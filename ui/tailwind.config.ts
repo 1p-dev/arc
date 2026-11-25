@@ -144,6 +144,15 @@ export default {
             height: "0",
           },
         },
+        // CollapsibleContent (components/ui/collapsible.tsx): the same, at Radix's measured height of a collapsible.
+        "collapsible-down": {
+          from: { height: "0" },
+          to: { height: "var(--radix-collapsible-content-height)" },
+        },
+        "collapsible-up": {
+          from: { height: "var(--radix-collapsible-content-height)" },
+          to: { height: "0" },
+        },
         thinking: {
           "0%, 100%": { height: "0.75rem", opacity: "0.4" },
           "50%": { height: "1.25rem", opacity: "1" },
@@ -178,6 +187,9 @@ export default {
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        // An expand in 220 ms ease-out, the exit shorter and ease-in (dev-skills/ui-motion, the timing table).
+        "collapsible-down": "collapsible-down 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "collapsible-up": "collapsible-up 160ms ease-in",
         "thinking-1": "thinking 1.2s ease-in-out infinite",
         "thinking-2": "thinking 1.2s ease-in-out 0.2s infinite",
         "thinking-3": "thinking 1.2s ease-in-out 0.4s infinite",

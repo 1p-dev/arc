@@ -15,6 +15,11 @@
 (function () {
   "use strict";
 
+  /** Settled rows shown at first, and how many more each press of its "N more" shows. */
+  var SETTLED_STEP = 24;
+  /** Filed decisions asked for at first, and how many more once those shown run out (newest first, no cursor). */
+  var RECORDS_PAGE = 50;
+
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
   var needs = window.ArcLiveNeeds;
@@ -80,7 +85,22 @@
     };
     var drawSettled = dom.keyedList(settledList, spec);
     var drawOpen = dom.keyedList(openList, spec);
-    var settledPart = h("section", { class: "rc-sec", "data-section": "settled", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-settled" }, "Settled"), settledCount), settledList);
+    // Settled shows the newest `SETTLED_STEP`; a counted "N more" shows the next ones in place, a step at a time, so
+    // no read ever draws a thousand rows at once (the Arc lead, 25 Nov 2026 17:58: Settled 1018 hung the page).
+    var settledShown = SETTLED_STEP;
+    var settledFold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold rc-fold", hidden: true, "aria-expanded": "false" });
+    settledFold.addEventListener("click", function () {
+      if (settledShown < settledTotal) settledShown += SETTLED_STEP;
+      else if (filedTruncated() && reader.more()) settledShown += SETTLED_STEP;
+      else settledShown = SETTLED_STEP;
+      paint();
+    });
+    /** Whether the files hold more decisions than the page has read. */
+    function filedTruncated() {
+      return reader.state().phase === "ok" && reader.state().truncated === true;
+    }
+    var settledTotal = 0;
+    var settledPart = h("section", { class: "rc-sec", "data-section": "settled", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-settled" }, "Settled"), settledCount), settledList, settledFold);
     var openPart = h("section", { class: "rc-sec", "data-section": "open", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-open" }, "Not decided yet"), openCount), openList);
     var box = h("div", { class: "rc-lists" }, settledPart, openPart);
     var hold = dom.held(
@@ -92,7 +112,7 @@
       keyOf,
     );
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
-    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw);
+    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, RECORDS_PAGE);
     // The journal's last days, for the decisions it records while the records feed is not live.
     var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 
@@ -118,8 +138,8 @@
             "div",
             { class: "meta" },
             h("span", { class: "who" }, dom.face(dom.agentOfKey(item.sessionKey), item.who, 18), item.who),
-            h("span", null, "· " + item.division),
-            h("span", { class: "tnum age" }),
+            item.division ? h("span", { class: "dv" }, "· " + item.division) : null,
+            h("time", { class: "tnum age" }),
             item.urgent ? h("span", { class: "chip urgent" }, "Urgent") : null,
           ),
           needs.answerBox(item, {
@@ -157,7 +177,7 @@
     function ages() {
       Array.prototype.forEach.call(list.querySelectorAll("li.ni"), function (row) {
         var age = row.querySelector(".age");
-        if (age && row._since) age.textContent = "· " + dom.ago(row._since, now);
+        if (age && row._since) dom.setTime(age, row._since, now, "· ");
       });
     }
 
@@ -186,7 +206,7 @@
 
     function drawWaiting(read) {
       unread = !read.needs;
-      questions = unread ? [] : model.needsOf(read.tree, read.needs.items);
+      questions = unread ? [] : model.needsOf(read.tree, read.needs.items, Date.now());
       counted();
       more.hidden = unread || !read.needs.truncated;
       held.update(questions);
@@ -210,7 +230,16 @@
       drawNote();
       if (!last) return;
       var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
-      hold.update(records.decisionRows(last.tree, entries, reader.state().phase === "ok" ? reader.state().items : []));
+      var phase = reader.state().phase;
+      // While the filed decisions are being read, no row shows: the journal's stood in for those seconds and were then
+      // swapped for the files, a flash and a shift (A-1125-66). The loading line says what is happening; the journal's
+      // show only once the feed has answered that it is refused or not there.
+      if (phase === "none" || phase === "reading") {
+        hold.update([], true);
+        return;
+      }
+      var live = phase === "ok";
+      hold.update(records.decisionRows(last.tree, entries, live ? reader.state().items : [], live));
     }
 
     function paint() {
@@ -228,17 +257,26 @@
       });
       settled.sort(records.newestFirst);
       open.sort(records.newestFirst);
-      settledCount.textContent = String(settled.length);
+      settledCount.textContent = settled.length + (filedTruncated() ? "+" : "");
       openCount.textContent = String(open.length);
       settledPart.hidden = !settled.length;
       openPart.hidden = !open.length;
-      drawSettled(settled);
+      settledTotal = settled.length;
+      if (settledTotal <= SETTLED_STEP && !filedTruncated()) settledShown = SETTLED_STEP;
+      var left = settledTotal - settledShown;
+      var older = left <= 0 && filedTruncated();
+      settledFold.hidden = settledTotal <= SETTLED_STEP && !filedTruncated();
+      // The count of what is read and not shown; past that, the files' older ones, which have no count until read.
+      settledFold.textContent = left > 0 ? left + " more" : older ? "Older decisions" : "Show fewer";
+      settledFold.setAttribute("aria-expanded", String(left <= 0 && !older));
+      drawSettled(settled.slice(0, settledShown));
       drawOpen(open);
       nodes.forEach(function (node, key) {
         if (!byKey.has(key)) nodes.delete(key);
       });
       var words = "";
-      if (reader.state().phase !== "ok" && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
+      var feed = reader.state().phase;
+      if ((feed === "refused" || feed === "unavailable") && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
       else if (reader.state().phase === "ok" && !applied.length) words = "No decisions filed yet.";
       else if (reader.state().phase === "ok" && !settled.length) words = "Nothing filed is settled yet.";
       empty.textContent = words;
@@ -261,16 +299,22 @@
       return node;
     }
 
-    /** A row's line: who decided it, with their face, its division and its day. */
+    /** When a decision was made: the journal's moment, or the day a filed record gives. */
+    function whenOf(row) {
+      if (row.at) return dom.time(row.at, Date.now());
+      return row.date ? kit.day(row.date, Date.now()) : null;
+    }
+
+    /** A row's line: who decided it, with their face, its division and when. */
     function metaOf(row) {
-      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null, row.fromJournal ? "from the journal" : null];
+      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, whenOf(row), row.fromJournal ? "from the journal" : null];
     }
 
     /** The open row: why, who decided and when, its division, and what it replaces or was replaced by. */
     function fillDetail(detail, row) {
       var list = kit.fields([
         [row.group === "open" ? "Decides" : "Decided by", row.owner ? kit.person(row.owner, ctx.openChat, false) : null],
-        ["Date", row.date ? kit.day(row.date) : null],
+        ["Date", whenOf(row)],
         ["Division", row.division],
         ["Status", row.status],
         ["Replaces", row.replaces.length ? kit.related(row.replaces, find, reveal) : null],

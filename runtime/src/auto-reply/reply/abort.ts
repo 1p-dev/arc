@@ -194,6 +194,8 @@ export function stopSubagentsForRequester(params: { cfg: PlayerOneConfig; reques
 export async function stopSubagentsForRequesterYielding(params: {
   cfg: PlayerOneConfig;
   requesterSessionKey?: string;
+  /** The child chats this stop may reach, for a caller held to a project (an Arc app); every child when absent. */
+  mayReach?: (childSessionKey: string) => boolean;
 }): Promise<{ stopped: number }> {
   const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
   if (!requesterKey) {
@@ -218,6 +220,10 @@ export async function stopSubagentsForRequesterYielding(params: {
         continue;
       }
       seenChildKeys.add(childKey);
+      // A child outside the caller's reach is neither stopped nor walked: its own subagents are its, not the caller's.
+      if (params.mayReach && !params.mayReach(childKey)) {
+        continue;
+      }
 
       if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey } })) {
         stopped += 1;

@@ -2,15 +2,16 @@ import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { SECTION_LIST_CLASS, SectionHeader } from "@/components/SectionHeader";
-import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
+import { ADMIN_ACTION_BUTTON_CLASS, AdminSettingRow } from "@/components/settings/AdminSettingRow";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
+import { Switch } from "@/components/ui/switch";
+import { useOperatorGravatar, useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 
 /**
- * The operator's face as the sidebar's person card draws it: the picture on their contact card, then their Gravatar,
- * then their initials on the primary tone.
+ * The operator's face as the sidebar's person card draws it: the picture on their contact card, then their Gravatar
+ * (only when they turned it on below), then their initials on the primary tone.
  */
 function OperatorFace() {
   const operator = useOperatorIdentity();
@@ -91,7 +92,37 @@ export function UserCardSection() {
             </Link>
           </Button>
         </div>
+        <GravatarRow />
       </div>
     </section>
+  );
+}
+
+/**
+ * Whether the app may show the operator's picture from gravatar.com (A-1125-41, Frank 25 Nov 2026: off by default).
+ * Off, nothing is sent to Gravatar; on, each fetch sends it a hash of their email-shaped name.
+ */
+function GravatarRow() {
+  const { on, setOn } = useOperatorGravatar();
+  const operator = useOperatorIdentity();
+  const [writing, setWriting] = useState(false);
+  return (
+    <AdminSettingRow
+      title="Use my Gravatar"
+      help="Shows your picture from gravatar.com when your name is your email and your card has no picture. Each time it loads, Gravatar is sent a hash of your email, so it is off unless you turn it on."
+      data-operator-gravatar-row
+      control={(titleId) => (
+        <Switch
+          checked={on}
+          disabled={writing || !operator.ready}
+          aria-labelledby={titleId}
+          data-operator-gravatar-switch
+          onCheckedChange={(next) => {
+            setWriting(true);
+            void setOn(next).finally(() => setWriting(false));
+          }}
+        />
+      )}
+    />
   );
 }

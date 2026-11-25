@@ -9,7 +9,7 @@ import "./org-chart-entry";
  * real pan is driven in a browser (`ui/dev-cards/org-chart-app.shoot.mjs`); jsdom has no layout, so this pins the contract.
  */
 
-type Handle = { update: (nodes: unknown[]) => void; focus: (id: string) => boolean; fit: () => boolean; destroy: () => void };
+type Handle = { update: (nodes: unknown[], options?: { now?: boolean }) => void; focus: (id: string) => boolean; fit: () => boolean; destroy: () => void };
 const PlayerOneUI = (window as unknown as { PlayerOneUI: { orgChart: (el: HTMLElement, options: unknown) => Handle } }).PlayerOneUI;
 
 const NODES = [
@@ -38,6 +38,19 @@ describe("the handle PlayerOneUI.orgChart returns", () => {
   it("draws every node with its id in data-org-chart-node, which the app's tabs light search matches by", () => {
     const { element } = mount();
     expect([...element.querySelectorAll("[data-org-chart-node]")].map((node) => node.getAttribute("data-org-chart-node")).sort()).toEqual(["alder", "birch", "morgan"]);
+  });
+
+  // A-1123-01: arc-live opens an arc's "N more chats" with update(..., { now: true }) while the person is on the chart.
+  it("shows an update with now at once while the pointer is on the chart", () => {
+    const { element, chart } = mount();
+    const section = element.querySelector("[data-org-chart-panel]")!;
+    act(() => {
+      section.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    });
+    const ids = () => [...element.querySelectorAll("[data-org-chart-node]")].map((node) => node.getAttribute("data-org-chart-node")).sort();
+    act(() => chart.update([...NODES, { id: "ash", label: "Ash", kind: "more", count: 3 }], { now: true }));
+    expect(ids()).toContain("ash");
+    expect(element.querySelector('[data-org-chart-node="ash"] [data-org-chart-face]')).toHaveTextContent("+3");
   });
 
   it("brings a node it holds into view, each time it is asked, and says so", () => {

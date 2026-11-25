@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { fallbackHeadline, rowHeadline } from "@/components/org-popup/org-headline";
-import { fullMapPath } from "@/components/org-popup/org-links";
-import { flattenOpen, initiallyOpen } from "@/components/org-popup/org-tree";
-import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, stateOf, summaryLine, waitingOnOthersOf } from "@/components/org-popup/org-model";
+import { MAX_CHILDREN, ROOTS, flattenOpen, foldChildren, foldLabel, initiallyOpen, initiallyUnfolded, type FlatRow } from "@/components/org-popup/org-tree";
+import { buildTree, needsOf, nameOf, recentFromTree, searchSnapshot, standingOf, stateOf, summaryLine, waitingKeysOf, waitingOnOthersOf } from "@/components/org-popup/org-model";
 import type { OrgSession, OrgUrgency, OrgWaitingItem } from "@/components/org-popup/org-types";
-import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, snapshot, waiting } from "./org-popup-fixtures";
+import { ADA, ARCM, CROWD, CROWD_ORDER, MAI, NOW, SESSIONS, UIM, helper, need, range, session, snapshot, waiting } from "./org-popup-fixtures";
+
+/** A row's key: a chat's session key, or a group row's own. */
+const keysOf = (rows: readonly FlatRow[]) => rows.map((row) => (row.kind === "chat" ? row.node.key : row.key));
 
 describe("the org pop-up's model", () => {
   it("never shows a machine key as a name", () => {
@@ -176,7 +178,7 @@ describe("the org pop-up's model", () => {
     expect(summaryLine(waits, counts(0, 0))).toBe("");
   });
 
-  it("makes the recent list from the tree, newest first, and counts states", () => {
+  it("makes the recent list from the tree, the running chat first, and says its role and division", () => {
     const sessions = [
       session("old", { lastActiveAt: "2026-11-23T10:00:00Z" }),
       session("new", { lastActiveAt: "2026-11-23T20:00:00Z", state: "running", role: "manager", divisionName: "Arc UI" }),
@@ -184,6 +186,31 @@ describe("the org pop-up's model", () => {
     const recent = recentFromTree(sessions, 4);
     expect(recent.map((r) => r.key)).toEqual(["new", "old"]);
     expect(recent[0].sub).toBe("Manager · Arc UI");
+  });
+
+  // Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and then idle", as the live arc's lists.
+  it("orders the recent list running, waiting, idle, then finished, stopped and failed, each the latest active first, before its cut", () => {
+    const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+    const entry = (status: string) => ({ id: 1, at: NOW - 90 * 60_000, kind: "status", status, taskId: "t", note: "n" });
+    const sessions = [
+      session("failed", { state: "failed", lastActiveAt: ago(1) }),
+      session("finished", { latestEntry: entry("completed"), lastActiveAt: ago(2) }),
+      session("halted", { state: "running", halted: true, lastActiveAt: ago(3) }),
+      session("idle", { latestEntry: entry("active"), lastActiveAt: ago(4) }),
+      session("blocked", { latestEntry: entry("blocked"), lastActiveAt: ago(5) }),
+      session("asked", { lastActiveAt: ago(6) }),
+      session("old-run", { state: "running", lastActiveAt: ago(60) }),
+      session("new-run", { state: "running", lastActiveAt: ago(7) }),
+      session("silent", { state: "running", lastActiveAt: null }),
+    ];
+    // A question it asked the person makes a chat a waiting one, as a waiting task does.
+    const waitingOn = waitingKeysOf({ needs: [need({ sessionKey: "asked" })], waiting: [] });
+    expect(sessions.map((s) => standingOf(s, waitingOn))).toEqual(["failed", "finished", "stopped", "idle", "waiting", "waiting", "running", "running", "running"]);
+    // The chat that never spoke is left out; the order is decided before the list is cut.
+    expect(recentFromTree(sessions, 20, waitingOn).map((r) => r.key)).toEqual(["new-run", "old-run", "blocked", "asked", "idle", "finished", "halted", "failed"]);
+    expect(recentFromTree(sessions, 3, waitingOn).map((r) => r.key)).toEqual(["new-run", "old-run", "blocked"]);
+    // With nothing waiting on it, the chat that asked is idle again.
+    expect(recentFromTree(sessions, 20).map((r) => r.key).slice(2, 5)).toEqual(["blocked", "idle", "asked"]);
   });
 
   it("searches names, roles, divisions and lines, every word, in any order", () => {
@@ -214,11 +241,54 @@ describe("the org pop-up's model", () => {
     const tree = buildTree([...SESSIONS, session("agent:coder:subagent:hawk", { parentKey: ARCM, depth: 2 })]);
     const open = initiallyOpen(tree, UIM);
     expect([...open].sort()).toEqual([ARCM, MAI, UIM].sort());
-    expect(flattenOpen(tree, open).map((row) => row.node.key)).toEqual([MAI, ARCM, UIM, ADA, "agent:coder:subagent:hawk"]);
-    expect(flattenOpen(tree, new Set()).map((row) => row.node.key)).toEqual([MAI]);
+    expect(keysOf(flattenOpen(tree, open))).toEqual([MAI, ARCM, UIM, ADA, "agent:coder:subagent:hawk"]);
+    expect(keysOf(flattenOpen(tree, new Set()))).toEqual([MAI]);
   });
 
-  it("sends Full map to the arc-live page on this chat's arc, with the key encoded", () => {
-    expect(fullMapPath("agent:main:chat:a b&c")).toBe("/apps/arc/arc-live?chat=agent%3Amain%3Achat%3Aa%20b%26c#org");
+  // Frank, 2026-11-25: recent chats only, 24 at most, and the rest behind a group that shows their number.
+  it("shows at most 24 of a parent's chats, running first then the latest, and the rest behind one counted row", () => {
+    expect(MAX_CHILDREN).toBe(24);
+    const tree = buildTree(CROWD);
+    const rows = flattenOpen(tree, new Set([MAI]));
+    expect(keysOf(rows)).toEqual([MAI, ...CROWD_ORDER.slice(0, 24).map(helper), `fold:${MAI}`]);
+    expect(rows.at(-1)).toEqual({ kind: "fold", key: `fold:${MAI}`, parent: MAI, count: 6, expanded: false, depth: 1 });
+    expect(foldLabel({ count: 6, expanded: false })).toBe("6 more chats");
+    expect(foldLabel({ count: 1, expanded: false })).toBe("1 more chat");
+    // A closed parent shows no group row: its chats are not on screen at all.
+    expect(keysOf(flattenOpen(tree, new Set()))).toEqual([MAI]);
+  });
+
+  it("opens the group in place with every chat and Show fewer after them, under the same key", () => {
+    const tree = buildTree(CROWD);
+    const rows = flattenOpen(tree, new Set([MAI]), new Set([MAI]));
+    expect(keysOf(rows)).toEqual([MAI, ...CROWD_ORDER.map(helper), `fold:${MAI}`]);
+    expect(rows.at(-1)).toMatchObject({ kind: "fold", key: `fold:${MAI}`, count: 0, expanded: true });
+    expect(foldLabel(rows.at(-1) as { count: number; expanded: boolean })).toBe("Show fewer");
+  });
+
+  it("folds each list on its own: a deeper parent, the roots, and never a list of 24 or fewer", () => {
+    const deep = buildTree([session(MAI, { title: "Mai" }), ...CROWD.slice(1).map((s) => ({ ...s, parentKey: helper(30), depth: 2 })).filter((s) => s.key !== helper(30)), { ...CROWD[30], parentKey: MAI }]);
+    const rows = flattenOpen(deep, new Set([MAI, helper(30)]));
+    expect(rows.filter((row) => row.kind === "fold")).toEqual([{ kind: "fold", key: `fold:${helper(30)}`, parent: helper(30), count: 5, expanded: false, depth: 2 }]);
+    const roots = buildTree(range(1, 25).map((n) => session(`agent:main:root-${n}`, { lastActiveAt: new Date(NOW - n * 60_000).toISOString() })));
+    expect(flattenOpen(roots, new Set()).at(-1)).toEqual({ kind: "fold", key: `fold:${ROOTS}`, parent: ROOTS, count: 1, expanded: false, depth: 0 });
+    const few = foldChildren(buildTree(CROWD)[0].children.slice(0, 24), false);
+    expect([few.shown.length, few.hidden.length, few.folds]).toEqual([24, 0, false]);
+    // A halted chat is not running: it takes its place by its activity.
+    const halted = foldChildren(buildTree(CROWD.map((s) => (s.key === helper(28) ? { ...s, halted: true } : s)))[0].children, false, 3);
+    expect(halted.shown.map((node) => node.key)).toEqual([helper(29), helper(30), helper(25)]);
+  });
+
+  it("opens at first the group that would hide the open chat or a chat above it, and no other", () => {
+    const tree = buildTree([...CROWD, session("agent:coder:subagent:under-23", { parentKey: helper(23), depth: 2 })]);
+    expect([...initiallyUnfolded(tree, helper(23))]).toEqual([MAI]);
+    expect([...initiallyUnfolded(tree, "agent:coder:subagent:under-23")]).toEqual([MAI]);
+    expect([...initiallyUnfolded(tree, helper(1))]).toEqual([]);
+    expect([...initiallyUnfolded(tree, MAI)]).toEqual([]);
+  });
+
+  it("the search still finds a chat its group has folded away", () => {
+    expect(keysOf(flattenOpen(buildTree(CROWD), new Set([MAI])))).not.toContain(helper(23));
+    expect(searchSnapshot(snapshot({ sessions: CROWD, needs: [] }), "helper 23").agents.map((node) => node.key)).toEqual([helper(23)]);
   });
 });

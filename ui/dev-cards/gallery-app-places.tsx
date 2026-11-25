@@ -8,7 +8,7 @@
  * drives it. Nothing here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-app-places.html`.
  *
- * Query parameters: `place=panel|window` (default panel), `theme=light|dark`, `chat=<sessionKey>` (the window's
+ * Query parameters: `place=panel|window` (default panel), `theme=light|dark|system` (system, as App.tsx allows), `chat=<sessionKey>` (the window's
  * chat, default the arc's root). The shooter opens the window at its real address, which it serves this page for.
  *
  * `window.__appPlaces` is for the shooter: where the main pane went (each allowed open), the drafts handed to a chat,
@@ -25,7 +25,11 @@ import "../src/index.css";
 import PanelHost from "../src/components/panels/PanelHost";
 import type { PanelsApi } from "../src/components/panels/usePanels";
 import type { PanelTab, PanelTabView } from "../src/components/panels/types";
+import AppPage from "../src/pages/AppPage";
+import { setCornerPageSlot } from "../src/components/shell/corner-page-slot";
+import { Bell } from "lucide-react";
 import AppWindowPage from "../src/pages/AppWindowPage";
+import { SiteAssistContext } from "../src/site-assist/SiteAssistContext";
 import { AppWindowOpenListener } from "../src/components/apps/AppWindowOpenListener";
 import { appOpenPath, type AppOpenKind } from "../src/components/apps/app-open";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -53,13 +57,15 @@ const PANEL_WIDTH = 560;
 
 const params = new URLSearchParams(window.location.search);
 const themeParam = params.get("theme");
-if (themeParam === "light" || themeParam === "dark") window.localStorage.setItem(THEME_KEY, themeParam);
+if (themeParam === "light" || themeParam === "dark" || themeParam === "system") window.localStorage.setItem(THEME_KEY, themeParam);
 // `?place=window` straight from the gallery's own address: the window's route, as a pop-out opens it.
 if (params.get("place") === "window") {
   const chat = params.get("chat") || ROOT_CHAT;
   window.history.replaceState(null, "", arcAppWindowHref(APP_NAME, new URLSearchParams({ chat }).toString(), chat));
 }
 const isWindow = window.location.pathname.startsWith("/apps/window/");
+/** `?place=page`: the app as a page, the real `AppPage` at `/apps/arc/<name>`, as its menu row opens it. */
+const isPage = params.get("place") === "page";
 
 type GalleryHook = {
   /** Every place the main pane went after it first showed the chat. */
@@ -262,6 +268,24 @@ function Gallery() {
     <Routes>
       <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
     </Routes>
+  ) : isPage ? (
+    // The page registers its help with the side chat, which the gallery stands in for.
+    <SiteAssistContext.Provider value={{ register: () => () => undefined } as never}>
+      {/* As the app's layout gives its pages, the page fills the window's height. */}
+      <div className="relative h-screen">
+        <Routes>
+          <Route path="/apps/arc/:name" element={<AppPage />} />
+        </Routes>
+        {/* A stand-in for the status corner at the page's top right (ShellCorner, PhoneCorner): the real slot the page
+            draws its control into, before a stand-in bell, where the shell puts them. */}
+        <div className="pointer-events-auto absolute right-3 top-3 z-10 flex items-center gap-2" data-gallery-corner>
+          <div ref={setCornerPageSlot} data-shell-corner-page-slot className="contents" />
+          <span className="shell-float flex h-8 w-8 items-center justify-center text-foreground" aria-hidden data-gallery-bell>
+            <Bell className="h-4 w-4" />
+          </span>
+        </div>
+      </div>
+    </SiteAssistContext.Provider>
   ) : (
     <Routes>
       <Route path="*" element={<PanelPlace />} />
@@ -279,14 +303,17 @@ function Gallery() {
     </>
   );
   return (
-    <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey={THEME_KEY}>
+    <ThemeProvider attribute="class" defaultTheme="light" storageKey={THEME_KEY}>
       <GatewayContext.Provider value={gateway}>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             {isWindow ? (
               <BrowserRouter future={{ v7_relativeSplatPath: true }}>{inside}</BrowserRouter>
             ) : (
-              <MemoryRouter future={{ v7_relativeSplatPath: true }} initialEntries={[chatPathForSessionKey(ROOT_CHAT)]}>
+              <MemoryRouter
+                future={{ v7_relativeSplatPath: true }}
+                initialEntries={[isPage ? `/apps/arc/arc-live?chat=${encodeURIComponent(ROOT_CHAT)}` : chatPathForSessionKey(ROOT_CHAT)]}
+              >
                 {inside}
               </MemoryRouter>
             )}

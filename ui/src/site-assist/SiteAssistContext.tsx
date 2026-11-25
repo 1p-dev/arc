@@ -257,7 +257,8 @@ interface SiteAssistContextValue {
   register: (def: SiteAssistDefinition, surface: AssistSurface) => () => void;
 }
 
-const SiteAssistContext = createContext<SiteAssistContextValue | null>(null);
+/** Exported for the dev-cards galleries, which stand in for the side chat; the app reads it through the hooks below. */
+export const SiteAssistContext = createContext<SiteAssistContextValue | null>(null);
 
 const SURFACE_PRECEDENCE: Record<AssistSurface, number> = { page: 0, tab: 1, modal: 2 };
 const PANEL_WIDTHS_PX = { sm: 368, md: 442, lg: 515 } as const;

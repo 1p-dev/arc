@@ -62,15 +62,37 @@ function setup(apps: Record<string, AppEntry | null> = { "arc-live": goodEntry(L
 }
 
 describe("apps.session.mint and apps.session.renew", () => {
-  it("are the two methods, both WRITE, beside the host's no-op context", () => {
+  it("are the two the operator's page calls, both WRITE, and the app host's no-op beside them", () => {
     const { sessions } = setup();
     expect(
       Object.keys(createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null })).toSorted(),
     ).toEqual([...APPS_SESSION_METHODS, APPS_SESSION_CONTEXT_METHOD].toSorted());
-    expect(resolveRequiredOperatorScopeForMethod(APPS_SESSION_CONTEXT_METHOD)).toBe(WRITE_SCOPE);
-    for (const method of APPS_SESSION_METHODS) {
+    for (const method of [...APPS_SESSION_METHODS, APPS_SESSION_CONTEXT_METHOD]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
+  });
+
+  it("answers the project the connection holds to apps.session.context, and nothing for any other caller", async () => {
+    const { sessions } = setup();
+    const handlers = createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null });
+    const answer = async (client: unknown) => {
+      let result: unknown;
+      await handlers[APPS_SESSION_CONTEXT_METHOD]?.({
+        params: {},
+        client,
+        respond: (ok: boolean, payload?: unknown) => {
+          result = { ok, payload };
+        },
+      } as never);
+      return result;
+    };
+    const mark = { source: "arc", name: "arc-live", scopeProjectId: "p-open", credential: "appcred_x" };
+    expect(await answer({ internal: { app: mark } })).toEqual({ ok: true, payload: { ok: true, projectId: "p-open" } });
+    expect(await answer({ internal: { app: { ...mark, currentProjectId: "p-now" } } })).toEqual({
+      ok: true,
+      payload: { ok: true, projectId: "p-now" },
+    });
+    expect(await answer({})).toEqual({ ok: true, payload: { ok: true, projectId: null } });
   });
 
   it("mints a credential for an app the registry holds, with its instance and frame address", async () => {
@@ -180,7 +202,14 @@ describe("apps.session.mint and apps.session.renew", () => {
       [
         "app",
         connection({
-          internal: { app: { source: "arc", name: "arc-live", credential: minted.credential } }, // secret-scan-ok -- the wire field, not a value
+          internal: {
+            app: {
+              source: "arc",
+              name: "arc-live",
+              scopeProjectId: "00000000-0000-0000-0000-000000000000",
+              credential: minted.credential, // secret-scan-ok -- the wire field, not a value
+            },
+          },
         }),
       ],
       ["no connection", null],
@@ -196,6 +225,26 @@ describe("apps.session.mint and apps.session.renew", () => {
       }
     }
     expect(sessions.size()).toBe(1);
+  });
+
+  // The review of #206 (25 Nov 2026, P3 1): only the operator's own page opens an app. The gate refuses both methods
+  // to every app (`APP_SESSION_METHODS`), and the handler refuses an app's connection on its own too: it has no device.
+  it("refuses an app's own connection, even one an owner's device opened", async () => {
+    const { call, sessions } = setup();
+    const parent = sessions.mint({ ref: LIVE, title: "Arc live", mintedByDeviceId: "device-1", mintedByOwner: true });
+    const app = connection({
+      id: "player-one-app",
+      mode: "app",
+      deviceId: "",
+      internal: { app: appConnectionMark(parent) },
+    });
+    const before = sessions.size();
+    const mint = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, app);
+    expect(mint.ok).toBe(false);
+    expect(mint.error?.details).toEqual({ reason: "operator_only" });
+    expect(sessions.size()).toBe(before);
+    const renew = { credential: parent.credential }; // secret-scan-ok -- the wire field, not a value
+    expect((await call(APPS_SESSION_RENEW_METHOD, renew, app)).payload).toMatchObject({ ok: false });
   });
 
   it("needs the minting page's device: a connection with no device can neither mint nor renew, so renew always checks it", async () => {

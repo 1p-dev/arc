@@ -9,7 +9,7 @@
  * chat started on acpx resumes here by its stored ACP session id.
  */
 
-import { harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
+import { checkHarnessComputer, harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
 import { harnessAgentHomeFolders } from "../../agents/harnesses/agent-home-folders.js";
 import {
   harnessEndpointArcModelName,
@@ -18,8 +18,10 @@ import {
 } from "../../agents/harnesses/index.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
@@ -72,6 +74,8 @@ const CAPABILITIES: AcpRuntimeCapabilities = {
 };
 
 export type ArcHarnessRuntimeDeps = {
+  /** A harness's reporting settings as a session starts; its stored list's (`reporting-store.ts`) when absent. */
+  reporting?: LiveSessionDeps["reporting"];
   /** The harness definitions (`canon/harnesses/`); tests hand in their own. */
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
   transport?: AcpTransport;
@@ -140,6 +144,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
+      reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
     };
   }
 
@@ -189,6 +194,21 @@ export class ArcHarnessRuntime implements AcpRuntime {
     });
     if (!deliverable.ok) {
       throw initError(deliverable.error);
+    }
+    // A session its computer cannot run (not connected, Windows, an old Sidekick, folder reach without a sandbox there)
+    // is refused here too, so a start says so in its own answer and leaves no session (A-1125-48: `teammate start`
+    // answered "accepted" and the first turn was refused). `facts` is the node registry's own record, read in memory,
+    // so the check costs nothing per turn; `HarnessComputerSide.place()` checks again at the open.
+    if (plan.computer && this.sessionDeps.computer) {
+      const verdict = checkHarnessComputer({
+        definition,
+        computer: plan.computer,
+        facts: this.sessionDeps.computer.facts(plan.computer.nodeId),
+        agentId: resolveAgentIdFromSessionKey(sessionKey),
+      });
+      if (!verdict.ok) {
+        throw initError(verdict.error);
+      }
     }
     const resumeSessionId = input.resumeSessionId?.trim() || undefined;
     const existing = this.sessions.get(sessionKey);

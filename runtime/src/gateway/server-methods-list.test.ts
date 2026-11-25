@@ -96,6 +96,7 @@ const ADVERTISED = [
   "arc.approve",
   "arc.move",
   // A live arc for the operator's pages (arc-live/rpc.ts).
+  "arc.records.list",
   "arc.needs",
   "arc.tree",
   "arc.waiting",
@@ -226,6 +227,7 @@ const ADVERTISED = [
   "harnesses.pool.get",
   "harnesses.pool.order",
   "harnesses.pool.remove",
+  "harnesses.settings.set",
   "health",
   "health.ready",
   "inbox.read",

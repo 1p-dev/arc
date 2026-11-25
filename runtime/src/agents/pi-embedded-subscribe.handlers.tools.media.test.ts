@@ -322,4 +322,55 @@ describe("handleToolExecutionEnd media emission", () => {
     expect(ctx.state.pendingToolMediaUrls).toEqual(["/tmp/reply.opus"]);
     expect(ctx.state.pendingToolAudioAsVoice).toBe(true);
   });
+
+  // A-1125-50 (mai, 25 Nov 2026): a binary that `nodes` fs_read fetched for the agent rode its next reply to the
+  // operator. A trusted tool's file attaches by itself only when it is a picture, a sound or a video.
+  it("keeps a trusted tool's file that is not a picture, sound or video off the reply", async () => {
+    const ctx = createMockContext({ shouldEmitToolOutput: false });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "nodes",
+      toolCallId: "tc-1",
+      isError: false,
+      result: {
+        content: [{ type: "text", text: "MEDIA:/tmp/player-one/managed/1p-fs-read-1.gold" }],
+        details: {
+          media: {
+            mediaUrls: [
+              "/tmp/player-one/managed/1p-fs-read-1.gold",
+              "/tmp/report.pdf",
+              "/tmp/notes.txt",
+              "/tmp/blob.bin",
+              "/tmp/capture.png",
+              "/tmp/clip.mp4",
+              "/tmp/record.webm",
+              "/tmp/reply.opus",
+            ],
+          },
+        },
+      },
+    });
+
+    expect(ctx.state.pendingToolMediaUrls).toEqual([
+      "/tmp/capture.png",
+      "/tmp/clip.mp4",
+      "/tmp/record.webm",
+      "/tmp/reply.opus",
+    ]);
+  });
+
+  it("queues nothing for a trusted tool whose only file is for the agent's own use", async () => {
+    const ctx = createMockContext({ shouldEmitToolOutput: false });
+
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "nodes",
+      toolCallId: "tc-1",
+      isError: false,
+      result: { content: [{ type: "text", text: "MEDIA:/tmp/player-one/managed/1p-fs-read-1.gold" }] },
+    });
+
+    expect(ctx.state.pendingToolMediaUrls ?? []).toEqual([]);
+  });
 });

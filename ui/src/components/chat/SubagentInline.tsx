@@ -8,6 +8,7 @@ import { GatewayContext } from "@/gateway/store";
 import { contextSearchHint } from "@/lib/progress-entries";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 import { Notice, NoticeText } from "@/components/ui/notice";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 
 /**
  * Shape returned by `debug.session.read`. The runtime flattens content into an
@@ -261,22 +262,26 @@ function ToolStepPill({
           expanded ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronRight className="w-3 h-3 shrink-0" />
         )}
       </button>
-      {expanded && (argsJson || trimmedResult) && (
-        <div className="mt-1 rounded-md border border-border bg-card/50 p-2 max-w-[680px] space-y-2">
-          {argsJson && (
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70 mb-1">Arguments</div>
-              <pre className="text-[11px] font-mono whitespace-pre-wrap break-words text-foreground max-h-[260px] overflow-auto">{argsJson}</pre>
-            </div>
-          )}
-          {trimmedResult && (
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70 mb-1">Result</div>
-              <pre className="text-[11px] font-mono whitespace-pre-wrap break-words text-foreground max-h-[260px] overflow-auto">{trimmedResult}{resultText && resultText.length > trimmedResult.length ? "\n…" : ""}</pre>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Opens and closes as a whole, kept drawn while it closes (the operator's principles of 25 Nov 2026, "expand and
+          collapse never jump"). */}
+      <Collapsible open={expanded && Boolean(argsJson || trimmedResult)}>
+        <CollapsibleContent className="pt-1">
+          <div className="rounded-md border border-border bg-card/50 p-2 max-w-[680px] space-y-2">
+            {argsJson && (
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70 mb-1">Arguments</div>
+                <pre className="text-[11px] font-mono whitespace-pre-wrap break-words text-foreground max-h-[260px] overflow-auto">{argsJson}</pre>
+              </div>
+            )}
+            {trimmedResult && (
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70 mb-1">Result</div>
+                <pre className="text-[11px] font-mono whitespace-pre-wrap break-words text-foreground max-h-[260px] overflow-auto">{trimmedResult}{resultText && resultText.length > trimmedResult.length ? "\n…" : ""}</pre>
+              </div>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

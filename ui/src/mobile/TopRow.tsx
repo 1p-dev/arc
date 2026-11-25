@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_INSET_PX, SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 
 export interface TopRowProps {
@@ -20,7 +20,39 @@ export interface TopRowProps {
  * page, Admin included. It is the page's own colour, with no border, shadow or blur: the page's wash runs up under it
  * (PhoneFrame).
  */
+/** The row's inset from the right edge, and the gap between the assistant's button and the corner. */
+const ROW_EDGE_PX = 12;
+const ASSIST_GAP_PX = 8;
+/** The corner's width when it is the bell alone, until it is measured. */
+const BELL_PX = 32;
+
+/**
+ * How wide the corner is now. It is the bell alone, unless the page draws a control of its own beside it (an app's
+ * menu, `corner-page-slot.ts`), and the assistant's button must stand clear of all of it.
+ */
+function useCornerWidth(): [(element: HTMLDivElement | null) => void, number] {
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(BELL_PX);
+  const latest = useRef(width);
+  useLayoutEffect(() => {
+    if (!element) return;
+    const measure = () => {
+      const next = Math.ceil(element.offsetWidth) || BELL_PX;
+      if (next !== latest.current) {
+        latest.current = next;
+        setWidth(next);
+      }
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [element]);
+  return [setElement, width];
+}
+
 export function TopRow({ toggle, onLaneSlot, assist = null, corner }: TopRowProps) {
+  const [cornerRef, cornerWidth] = useCornerWidth();
   return (
     <div data-phone-top-row className="relative shrink-0" style={{ height: SHELL_PHONE_ROW_PX }}>
       <div data-sidebar-toggle-holder className="absolute left-3 z-50" style={{ top: SHELL_PHONE_ROW_INSET_PX }}>
@@ -35,15 +67,19 @@ export function TopRow({ toggle, onLaneSlot, assist = null, corner }: TopRowProp
         style={{ left: `${SHELL_PHONE_ROW_CLEAR_PX}px`, top: SHELL_PHONE_ROW_INSET_PX }}
       />
       {assist ? (
-        // Before the bell, or at the right edge where there is no corner (Admin): 12px in, then the bell's 32px and the
-        // row's 8px gap.
-        <div data-phone-assist-slot className="absolute z-50" style={{ top: SHELL_PHONE_ROW_INSET_PX, right: corner ? 52 : 12 }}>
+        // Before the corner, or at the right edge where there is no corner (Admin): 12px in, then the corner's width (the
+        // bell's 32px, or more with a page's own control beside it) and the row's 8px gap.
+        <div
+          data-phone-assist-slot
+          className="absolute z-50"
+          style={{ top: SHELL_PHONE_ROW_INSET_PX, right: corner ? ROW_EDGE_PX + cornerWidth + ASSIST_GAP_PX : ROW_EDGE_PX }}
+        >
           {assist}
         </div>
       ) : null}
       {corner ? (
         <div data-shell-corner-layer className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0">
-          <div data-shell-corner-anchor="bell" className="absolute right-3" style={{ top: SHELL_PHONE_ROW_INSET_PX }}>
+          <div ref={cornerRef} data-shell-corner-anchor="bell" className="absolute right-3" style={{ top: SHELL_PHONE_ROW_INSET_PX }}>
             {corner}
           </div>
         </div>

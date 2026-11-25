@@ -52,6 +52,7 @@ import { resolveTranscriptPathForSession } from "../jobs/model/coordination-cont
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
+import { markResumed, notePause, readPause } from "./restart-pause-store.js";
 import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
 
 const log = createSubsystemLogger("active-runs");
@@ -357,6 +358,7 @@ function buildGatewayRestartText(
   restartCount: number,
   interruptedBy?: GatewayInterruptionCause,
   resumeExpired?: boolean,
+  loopedAfterRelease?: boolean,
 ): string {
   if (resumeExpired) {
     return (
@@ -387,10 +389,18 @@ function buildGatewayRestartText(
       `The gateway has restarted ${restartCount} times while this conversation was ` +
       "recovering from the same interrupted response. Treat this as a potential restart " +
       "loop. Unless the operator has explicitly instructed you to continue despite the " +
-      "repeated restarts, do not resume or repeat the unfinished actions. Tell the operator " +
-      "that repeated gateway restarts prevented safe automatic continuation, then stop and " +
-      "wait for a fresh instruction. An explicit operator instruction to continue overrides " +
-      "this automatic safeguard."
+      // A second loop after a release is the operator's alone: no release notice can arrive, so none is named.
+      (loopedAfterRelease
+        ? "repeated restarts, "
+        : "repeated restarts, or a gateway-restart-released notice from Arc says your lead or " +
+          "the operator's chat released you, ") +
+      "do not resume or repeat the unfinished actions. " +
+      "Tell the operator that repeated gateway restarts prevented safe automatic " +
+      "continuation, then stop and wait for a fresh instruction. An explicit operator " +
+      "instruction to continue overrides this automatic safeguard." +
+      (loopedAfterRelease
+        ? " You were released once already and this is a second loop: only the operator can release you now."
+        : "")
     );
   }
   if (restartCount === 2) {
@@ -435,6 +445,11 @@ export type GatewayInterruptionFacts = {
    */
   recoveryStopped?: boolean;
   /**
+   * The session was released from an earlier restart-loop pause within a day, so
+   * this pause is its second: only the operator can release it (A-1125-32).
+   */
+  loopedAfterRelease?: boolean;
+  /**
    * Boot recovery found the turn interrupted more than a day earlier and
    * started no turn (#813). The UI says it was not resumed.
    */
@@ -470,7 +485,12 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
       severity: "warn",
       // Model-facing recovery guidance. The UI deliberately replaces this with
       // concise operator copy in the typed gateway-restart notice card.
-      text: buildGatewayRestartText(facts.restartCount, facts.interruptedBy, facts.resumeExpired),
+      text: buildGatewayRestartText(
+        facts.restartCount,
+        facts.interruptedBy,
+        facts.resumeExpired,
+        facts.loopedAfterRelease,
+      ),
       rollupKey: "gateway-restart",
       data: {
         runId: facts.runId,
@@ -480,6 +500,8 @@ export function buildGatewayInterruptionInput(facts: GatewayInterruptionFacts): 
         rootRunId: facts.rootRunId,
         ...(facts.interruptedBy ? { interruptedBy: facts.interruptedBy } : {}),
         ...(facts.recoveryStopped ? { recoveryStopped: true } : {}),
+        // The card says whether a lead can still release the session: not after a second loop.
+        ...(facts.loopedAfterRelease ? { loopedAfterRelease: true } : {}),
         ...(facts.resumeExpired ? { resumeExpired: true } : {}),
         ...(facts.deliveredChars !== undefined ? { deliveredChars: facts.deliveredChars } : {}),
       },
@@ -496,6 +518,18 @@ function markerInterruptedAt(marker: ActiveRun): number {
   return marker.interruptedAt ?? marker.startedAt;
 }
 
+/**
+ * Notes that the safeguard pauses the session at this restart, from the third
+ * consecutive one on, so its lead or the operator's chat can release it
+ * (`restart-release.ts`). Idempotent for one recovery chain.
+ */
+function notePauseIfLooping(marker: ActiveRun): void {
+  const chain = gatewayRestartRecoveryMetadata(marker);
+  if (chain.restartCount + 1 >= RESTART_LOOP_WARNING_AT) {
+    notePause({ sessionKey: marker.sessionKey, restartCount: chain.restartCount + 1, rootRunId: chain.rootRunId });
+  }
+}
+
 type GatewayRestartEntryOptions = { recoveryStopped?: boolean; resumeExpired?: boolean };
 
 function buildGatewayRestartInput(
@@ -507,12 +541,17 @@ function buildGatewayRestartInput(
   consumeOnClaim: true;
 } {
   const previousRecovery = gatewayRestartRecoveryMetadata(marker);
+  const restartCount = previousRecovery.restartCount + 1;
   return buildGatewayInterruptionInput({
     runId: marker.runId,
     interruptedAt: markerInterruptedAt(marker),
     restartId: marker.instanceId,
-    restartCount: previousRecovery.restartCount + 1,
+    restartCount,
     rootRunId: previousRecovery.rootRunId,
+    // The pause was noted first (`notePauseIfLooping`): it says whether a release came within a day before it.
+    ...(restartCount >= RESTART_LOOP_WARNING_AT && readPause(marker.sessionKey)?.operatorOnly
+      ? { loopedAfterRelease: true }
+      : {}),
     ...(options?.recoveryStopped ? { recoveryStopped: true } : {}),
     ...(options?.resumeExpired ? { resumeExpired: true } : {}),
   });
@@ -673,6 +712,7 @@ function surfaceInterruptedRunNotice(params: {
   marker: ActiveRun;
   mode: "before-dispatch" | "after-active-run";
 }): void {
+  notePauseIfLooping(params.marker);
   surfaceGatewayRestartEntry({
     entry: buildGatewayRestartEntry(params.sessionKey, params.marker),
     mode: params.mode,
@@ -738,6 +778,10 @@ export function prepareGatewayRestartRecoveryForOperatorTurn(params: {
 
   gatewayRestartOperatorTurnSessions.add(sessionKey);
   surfaceInterruptedRun(sessionKey);
+  // The operator is typing in the chat: that ends a restart-loop pause, so nothing is left to release
+  // (`restart-release.ts`). Only an operator turn does: a timer, a lock wake or a teammate's ping starts a run on the
+  // paused session too, and must not lock its lead out of releasing it.
+  markResumed(sessionKey);
   const sessionHasActiveRun = [...params.chatAbortControllers.values()].some(
     (active) => active.sessionKey === sessionKey,
   );
@@ -869,6 +913,7 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
       );
       continue;
     }
+    notePauseIfLooping(marker);
     if (chain.restartCount + 1 > RESTART_LOOP_WARNING_AT) {
       // The model already had its count-3 turn telling it to stop, and the
       // gateway died under that turn too. Resuming again would hand boot back

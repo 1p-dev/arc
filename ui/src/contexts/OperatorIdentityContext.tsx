@@ -52,7 +52,11 @@ export type OperatorIdentity = {
   description?: string;
   /** The card's picture as a URL this browser can load, when it has one. */
   avatarUrl?: string;
-  /** A Gravatar for an email-shaped name, the fallback before initials. */
+  /**
+   * A Gravatar for an email-shaped name, the fallback before initials. Only
+   * when the operator turned Gravatar on (their card's switch, off by default,
+   * A-1125-41): off, nothing is sent to gravatar.com, not even the hash.
+   */
   gravatarUrl?: string;
   /** Up to two initials of the name, the last fallback. */
   initials: string;
@@ -101,6 +105,15 @@ const OperatorTeamChatDisplayContext = createContext<OperatorTeamChatDisplay>({
   setMode: async () => false,
 });
 
+export type OperatorGravatar = {
+  /** The card's switch: false until read, and false unless the operator turned it on. */
+  on: boolean;
+  /** Write the switch to the card. Answers false when the write was refused or failed. */
+  setOn: (on: boolean) => Promise<boolean>;
+};
+
+const OperatorGravatarContext = createContext<OperatorGravatar>({ on: false, setOn: async () => false });
+
 const CHANGED_EVENT = "player-one:operator-card-changed";
 
 /** Tell every mounted reader that the operator's card changed, so it reads it again. */
@@ -114,15 +127,19 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
   const [wire, setWire] = useState<WireOperatorIdentity | null>(null);
   const [gravatar, setGravatar] = useState<string | undefined>(undefined);
   const [teamChatDisplay, setTeamChatDisplay] = useState<TeamChatDisplayMode>(DEFAULT_TEAM_CHAT_DISPLAY);
+  const [gravatarOn, setGravatarOn] = useState(false);
 
   const read = useCallback(async () => {
     try {
       const res = await gateway.request("contacts.operator.get", {});
       if (!res.ok) return;
-      const payload = res.payload as { identity?: WireOperatorIdentity; teamChatDisplay?: unknown } | undefined;
+      const payload = res.payload as
+        | { identity?: WireOperatorIdentity; teamChatDisplay?: unknown; gravatar?: unknown }
+        | undefined;
       const identity = payload?.identity;
       if (identity && typeof identity === "object") setWire(identity);
       setTeamChatDisplay(readTeamChatDisplayMode(payload?.teamChatDisplay));
+      setGravatarOn(payload?.gravatar === true);
     } catch (error) {
       console.error("[operator-identity] failed to read the operator's card", error);
     }
@@ -152,7 +169,7 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
 
   useEffect(() => {
     let cancelled = false;
-    if (!isEmailLike(displayName)) {
+    if (!gravatarOn || !isEmailLike(displayName)) {
       setGravatar(undefined);
       return;
     }
@@ -160,7 +177,7 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
       .then((url) => { if (!cancelled) setGravatar(url); })
       .catch(() => { if (!cancelled) setGravatar(undefined); });
     return () => { cancelled = true; };
-  }, [displayName]);
+  }, [displayName, gravatarOn]);
 
   const avatarRef = isLocalAvatarRef(wire?.avatarRef) ? wire?.avatarRef : undefined;
   const value: OperatorIdentity = {
@@ -198,9 +215,35 @@ export function OperatorIdentityProvider({ children }: { children: ReactNode }) 
   );
   const display = useMemo<OperatorTeamChatDisplay>(() => ({ mode: teamChatDisplay, setMode }), [teamChatDisplay, setMode]);
 
+  // As the display mode: shown at once, written to the card, put back if refused.
+  const gravatarRef = useRef(gravatarOn);
+  gravatarRef.current = gravatarOn;
+  const setGravatarSwitch = useCallback(
+    async (on: boolean) => {
+      if (!contactId) return false;
+      const before = gravatarRef.current;
+      setGravatarOn(on);
+      try {
+        const res = await gateway.request("contacts.update", { id: contactId, gravatar: on });
+        if (res.ok) return true;
+      } catch (error) {
+        console.error("[operator-identity] failed to set the Gravatar switch", error);
+      }
+      setGravatarOn(before);
+      return false;
+    },
+    [contactId, gateway],
+  );
+  const gravatarSwitch = useMemo<OperatorGravatar>(
+    () => ({ on: gravatarOn, setOn: setGravatarSwitch }),
+    [gravatarOn, setGravatarSwitch],
+  );
+
   return (
     <OperatorIdentityContext.Provider value={value}>
-      <OperatorTeamChatDisplayContext.Provider value={display}>{children}</OperatorTeamChatDisplayContext.Provider>
+      <OperatorTeamChatDisplayContext.Provider value={display}>
+        <OperatorGravatarContext.Provider value={gravatarSwitch}>{children}</OperatorGravatarContext.Provider>
+      </OperatorTeamChatDisplayContext.Provider>
     </OperatorIdentityContext.Provider>
   );
 }
@@ -220,4 +263,9 @@ export function useOperatorIdentity(): OperatorIdentity {
  */
 export function useOperatorTeamChatDisplay(): OperatorTeamChatDisplay {
   return useContext(OperatorTeamChatDisplayContext);
+}
+
+/** Whether the operator's Gravatar is shown, and the way to change it. Outside the provider: off, and a setter that does nothing. */
+export function useOperatorGravatar(): OperatorGravatar {
+  return useContext(OperatorGravatarContext);
 }

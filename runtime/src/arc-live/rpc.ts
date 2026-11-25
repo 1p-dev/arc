@@ -5,6 +5,10 @@
  * waits in it as work status (`waiting.ts`), and `arc.needs`, the questions in
  * it that wait for the operator (`needs.ts`). Paged journal reads are
  * `journal.query`, and changes arrive as `arc.changed` (`events.ts`).
+ * `arc.records.list` is an arc's filed tasks and decisions, read from its
+ * record repo's checkout (`records/handler.ts`). It reads files on the host,
+ * so it answers only the operator's own connection or an Arc app of the
+ * chat's project (`records/caller.ts`).
  *
  * `arc.tree` and `arc.waiting` are READ scope, for any caller that holds it,
  * an agent's tool and an app included: they combine what `session_team.tree`
@@ -23,6 +27,7 @@ import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js"
 import { defaultArcLiveDeps, NEEDS_SCAN_ROWS, type ArcLiveDeps } from "./deps.js";
 import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
 import { buildNeedItems } from "./needs.js";
+import { ARC_RECORDS_LIST_METHOD, createArcRecordsHandler } from "./records/handler.js";
 import { buildArcTree } from "./tree.js";
 import { buildWaitingItems } from "./waiting.js";
 
@@ -140,6 +145,7 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
       WAITING_PARAMS,
     ),
 
+    [ARC_RECORDS_LIST_METHOD]: createArcRecordsHandler(deps),
     [ARC_LIVE_METHODS.needs]: liveRead(
       ({ sessionKey, params, respond }) => {
         const limit = readLimit(params.limit, ARC_NEEDS_DEFAULT_LIMIT, ARC_NEEDS_MAX_LIMIT, ARC_LIVE_METHODS.needs);

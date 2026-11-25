@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clampZoom, fitZoom, MAX_ZOOM, MIN_ZOOM, WHEEL_NOTCH_STEP, wheelZoomStep, zoomAtPoint } from "@/components/pan-zoom";
+import { clampZoom, fitZoom, floorFitZoom, MAX_ZOOM, MIN_ZOOM, OPEN_FIT_FLOOR, WHEEL_NOTCH_STEP, wheelZoomStep, zoomAtPoint } from "@/components/pan-zoom";
 
 describe("the zoom the maps share", () => {
   it("keeps the point under the pointer still, whatever the zoom does", () => {
@@ -53,5 +53,13 @@ describe("the zoom the maps share", () => {
     expect(fitZoom({ width: 1000, height: 500 }, { width: 100, height: 50 })).toBe(1);
     expect(fitZoom({ width: 1000, height: 500 }, { width: 100000, height: 50 })).toBe(MIN_ZOOM);
     expect(fitZoom({ width: 1000, height: 500 }, { width: 0, height: 0 })).toBe(1);
+  });
+
+  it("opens a map no smaller than the legible floor, and as fitted as before when that is larger", () => {
+    expect(floorFitZoom({ width: 1000, height: 500 }, { width: 5000, height: 400 })).toBe(OPEN_FIT_FLOOR);
+    expect(floorFitZoom({ width: 1000, height: 500 }, { width: 1100, height: 400 })).toBeCloseTo(1000 / 1100, 9);
+    expect(floorFitZoom({ width: 1000, height: 500 }, { width: 100, height: 50 })).toBe(1);
+    // A floor past life size is held at life size.
+    expect(floorFitZoom({ width: 1000, height: 500 }, { width: 5000, height: 400 }, 0, 3)).toBe(1);
   });
 });

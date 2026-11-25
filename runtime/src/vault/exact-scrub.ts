@@ -46,11 +46,19 @@ export function scrubExactValues(
   values: readonly string[],
   replacement: string = SCRUB_REPLACEMENT,
 ): ScrubResult {
-  if (!text) {
-    return { text, matches: 0, found: [] };
-  }
-  const patterns = orderScrubValues(values);
-  if (patterns.length === 0) {
+  return scrubOrderedValues(text, text ? orderScrubValues(values) : [], replacement);
+}
+
+/**
+ * `scrubExactValues` for `patterns` already put in order by `orderScrubValues`, so a caller that masks many strings
+ * against one list (every field of every item an answer holds) orders it once.
+ */
+export function scrubOrderedValues(
+  text: string,
+  patterns: readonly string[],
+  replacement: string = SCRUB_REPLACEMENT,
+): ScrubResult {
+  if (!text || patterns.length === 0) {
     return { text, matches: 0, found: [] };
   }
   const segments: string[] = [];

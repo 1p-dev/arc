@@ -230,6 +230,23 @@ afterEach(async () => {
 });
 
 describe("a harness agent's session on its paired computer", () => {
+  // A-1125-41a (Frank, 25 Nov 2026): off by default for all, a paired computer included, read from the harness's
+  // stored settings (none stored here).
+  it("sets Claude Code's reporting opt-outs and stops its claude.ai connectors there by default", async () => {
+    const handle = await onComputer("agent:robin:acp:quiet");
+    await turn(handle, "hello");
+    const opened = logged("session/new")[0];
+    const env = (opened.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
+    expect(env).toMatchObject({
+      DISABLE_TELEMETRY: "1",
+      DISABLE_ERROR_REPORTING: "1",
+      DO_NOT_TRACK: "1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+    });
+  });
+
   it("runs in the agent's folder there, in Claude Code's sandbox, reading only the project's settings", async () => {
     const handle = await onComputer("agent:robin:acp:a");
     expect(handle.cwd).toBeUndefined();
@@ -319,12 +336,11 @@ describe("a harness agent's session on its paired computer", () => {
     expect(JSON.stringify(launches)).not.toMatch(/eh_[A-Za-z0-9_-]{20,}|p1mcp-/u);
   });
 
-  it("refuses a bridged harness, before starting anything, on a computer whose Sidekick carries no relay", async () => {
+  it("refuses a bridged harness at its ensure, on a computer whose Sidekick carries no relay", async () => {
     facts = { ...facts, relay: false };
     const sessionKey = "agent:codex:acp:old-sidekick";
     ensureHarnessSessionCredential({ sessionKey, agent: "codex" });
-    const handle = await onComputer(sessionKey, { ...SAMS, reach: "computer" }, "codex");
-    await expect(turn(handle, "hello")).rejects.toThrow(/Update Sidekick/u);
+    await expect(onComputer(sessionKey, { ...SAMS, reach: "computer" }, "codex")).rejects.toThrow(/Update Sidekick/u);
     expect(launches).toEqual([]);
   });
 
@@ -367,13 +383,22 @@ describe("a harness agent's session on its paired computer", () => {
     expect(new Set(logged("session/new").map((entry) => entry.pid)).size).toBe(2);
   });
 
-  it("refuses with a sentence, before starting anything there: Windows, and folder reach with no sandbox", async () => {
+  // A-1125-48: refused at the ensure, which a start's spawn runs before it answers, so a start says so itself and its
+  // rollback leaves no session; before, the ensure passed, the start answered "accepted" and the first turn was refused.
+  it("refuses with a sentence at the ensure, before anything exists: Windows, folder reach with no sandbox, away", async () => {
     facts = { ...facts, platform: "win32" };
-    await expect(turn(await onComputer("agent:robin:acp:win"), "hello")).rejects.toThrow(/cmd\.exe/u);
+    await expect(onComputer("agent:robin:acp:win")).rejects.toThrow(/cmd\.exe/u);
     facts = { ...facts, platform: "freebsd" };
-    await expect(turn(await onComputer("agent:robin:acp:bsd"), "hello")).rejects.toThrow(/change anything/u);
+    await expect(onComputer("agent:robin:acp:bsd")).rejects.toThrow(/no sandbox on Sam's server .*not started there/u);
     facts = { connected: false };
-    await expect(turn(await onComputer("agent:robin:acp:off"), "hello")).rejects.toThrow(/not connected/u);
+    await expect(onComputer("agent:robin:acp:off")).rejects.toThrow(/not connected/u);
+    expect(launches).toEqual([]);
+  });
+
+  it("is still refused at its open when its computer goes away after a good ensure", async () => {
+    const handle = await onComputer("agent:robin:acp:then-away");
+    facts = { connected: false };
+    await expect(turn(handle, "hello")).rejects.toThrow(/not connected/u);
     expect(launches).toEqual([]);
   });
 

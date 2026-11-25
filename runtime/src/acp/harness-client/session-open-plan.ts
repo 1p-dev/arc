@@ -14,7 +14,7 @@ import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
 import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { harnessAdapterLaunch } from "./launch.js";
 import type { HarnessSessionPlan, LiveSessionDeps } from "./live-session.js";
-import { type HarnessSessionRead, readHarnessSessionFacts } from "./session-facts.js";
+import { type HarnessSessionRead, harnessOptOutArgs, readHarnessSessionFacts } from "./session-facts.js";
 import type { AcpLaunch } from "./transport.js";
 
 function hash(value: unknown): string {
@@ -53,7 +53,11 @@ export async function prepareHarnessOpen(params: {
   const { plan, deps, computerSide, arcMcp } = params;
   const place: ComputerPlace | undefined = await computerSide?.place();
   const ownProcess = harnessNeedsOwnProcess(plan.definition);
+  // Read with the rest of its facts, as it opens and before each turn: a change reopens a running session at its next
+  // turn, with its environment fixed again from then on (`gateway/harness-pool/reporting.ts`).
+  const reporting = deps.reporting?.(plan.definition.id) ?? { reporting: false, connectors: false };
   const read = readHarnessSessionFacts({
+    reporting,
     sessionKey: plan.sessionKey,
     definition: plan.definition,
     cwd: place?.cwd ?? plan.cwd,
@@ -123,8 +127,12 @@ export async function prepareHarnessOpen(params: {
     ...(processEnv ? { sessionEnv: processEnv } : {}),
     ...(place ? { onComputer: true } : {}),
   });
-  // Arc's bridge on the command line, for a harness that takes stdio servers only at launch: the process is the session's.
-  const launched = ownProcess && arc.launchArgs ? { ...launch, args: [...launch.args, ...arc.launchArgs] } : launch;
+  // Arc's bridge on the command line, for a harness that takes stdio servers only at launch, and its reporting
+  // switches for one that takes them there (Copilot's): the process is the session's.
+  const launchArgs = ownProcess
+    ? [...(arc.launchArgs ?? []), ...harnessOptOutArgs(plan.definition, reporting.reporting)]
+    : [];
+  const launched = launchArgs.length > 0 ? { ...launch, args: [...launch.args, ...launchArgs] } : launch;
   return {
     // The relay is the session's because the process is (a `stdio-bridge` harness runs one per session).
     launch: ownProcess && arc.relay ? { ...launched, relay: arc.relay } : launched,

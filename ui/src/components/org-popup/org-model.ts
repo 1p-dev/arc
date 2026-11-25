@@ -246,12 +246,48 @@ export function waitingOnOthersOf(snapshot: Pick<OrgSnapshot, "sessions" | "wait
     .sort((a, b) => b.since - a.since);
 }
 
-/** The chats that spoke last, from the tree: the jump list inside an arc. */
-export function recentFromTree(sessions: readonly OrgSession[], limit: number): OrgRecent[] {
+/**
+ * The order the recent list takes (Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and
+ * then idle"), the ended ones after: the live arc app's `STANDINGS` and `standingOf` (the parity test).
+ */
+export const STANDINGS = ["running", "waiting", "idle", "finished", "stopped", "failed"] as const;
+export type OrgStanding = (typeof STANDINGS)[number];
+
+/** A run that ended badly (`error` is a harness's own word for it). */
+const BAD_RUNS: ReadonlySet<string> = new Set(["failed", "error", "timeout"]);
+/** A latest entry that ends the chat's work, and the standing it gives. */
+const ENDED_ENTRIES: Readonly<Record<string, OrgStanding>> = { completed: "finished", stopped: "stopped", failed: "failed" };
+
+/**
+ * How a chat stands for the order: running; else stopped by a manager's halt or a kill; else failed when its run
+ * ended badly; else waiting (its latest entry waits or is blocked, or `waiting` holds it: a question or a task waits on
+ * it); else finished, stopped or failed by its latest entry (unless a run is queued); else idle.
+ */
+export function standingOf(session: OrgSession, waiting?: ReadonlySet<string>): OrgStanding {
+  if (session.state === "running" && !session.halted) return "running";
+  if (session.halted || session.state === "killed") return "stopped";
+  if (session.state && BAD_RUNS.has(session.state)) return "failed";
+  const status = session.latestEntry?.status ?? "";
+  if (WAITING_STATUSES.has(status) || waiting?.has(session.key)) return "waiting";
+  const ended = Object.hasOwn(ENDED_ENTRIES, status) ? ENDED_ENTRIES[status] : null;
+  return ended && session.state !== "queued" ? ended : "idle";
+}
+
+/** The chats something waits on: the ones that asked the person a question, and the ones whose task waits. */
+export function waitingKeysOf(snapshot: Pick<OrgSnapshot, "needs" | "waiting">): Set<string> {
+  return new Set([...snapshot.needs, ...snapshot.waiting].map((item) => item.sessionKey));
+}
+
+/**
+ * The jump list inside an arc, from the tree: the chats that have spoken, the running first, then the waiting, the
+ * idle and the ended (`standingOf`), each the latest active first, and the first `limit` of them.
+ */
+export function recentFromTree(sessions: readonly OrgSession[], limit: number, waiting?: ReadonlySet<string>): OrgRecent[] {
   const names = divisionNamesOf(sessions);
+  const rank = (session: OrgSession) => STANDINGS.indexOf(standingOf(session, waiting));
   return sessions
     .filter((session) => activeAt(session) > 0)
-    .sort((a, b) => activeAt(b) - activeAt(a))
+    .sort((a, b) => rank(a) - rank(b) || activeAt(b) - activeAt(a))
     .slice(0, limit)
     .map((session) => ({
       key: session.key,

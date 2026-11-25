@@ -1,5 +1,7 @@
 import { getChannelPlugin, normalizeChannelId } from "../channels/plugins/index.js";
 import { normalizeTargetForProvider } from "../infra/outbound/target-normalization.js";
+import { mediaKindFromMime } from "../media/constants.js";
+import { isAudioFileName, mimeFromFilePath } from "../media/mime.js";
 import { splitMediaFromOutput } from "../media/parse.js";
 import { truncateUtf16Safe } from "../utils.js";
 import { collectTextContentBlocks } from "./content-blocks.js";
@@ -170,6 +172,18 @@ export function isToolResultMediaTrusted(toolName?: string, result?: unknown): b
   return TRUSTED_TOOL_RESULT_MEDIA.has(normalized);
 }
 
+/**
+ * Whether a local file a tool result names may ride the next reply by itself: only a picture, a sound or a video, by
+ * its name. A screenshot, a camera photo, spoken audio and a generated image are made for the person to see or hear; any
+ * other file a tool wrote is for the agent's own use, and reaches the person only when the agent sends it (the message
+ * tool, or MEDIA: in its own reply). A 3.2 MB binary that `nodes` fs_read fetched went to the operator's chat this way
+ * (mai, 25 Nov 2026, A-1125-50).
+ */
+export function isSelfAttachingToolMedia(filePath: string): boolean {
+  const kind = mediaKindFromMime(mimeFromFilePath(filePath));
+  return kind === "image" || kind === "audio" || kind === "video" || isAudioFileName(filePath);
+}
+
 export function filterToolResultMediaUrls(
   toolName: string | undefined,
   mediaUrls: string[],
@@ -179,7 +193,7 @@ export function filterToolResultMediaUrls(
     return mediaUrls;
   }
   if (isToolResultMediaTrusted(toolName, result)) {
-    return mediaUrls;
+    return mediaUrls.filter((url) => HTTP_URL_RE.test(url.trim()) || isSelfAttachingToolMedia(url.trim()));
   }
   return mediaUrls.filter((url) => HTTP_URL_RE.test(url.trim()));
 }

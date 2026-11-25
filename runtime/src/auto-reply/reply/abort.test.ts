@@ -898,4 +898,39 @@ describe("abort detection", () => {
     await expect(stopping).resolves.toEqual({ stopped: 2 });
     expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(2);
   });
+
+  it("stops only the children the caller may reach, and walks none past them: an app's abort stays in its project", async () => {
+    // The #206 delta review, P3 2: a subagent moved to another project is not the app's to stop.
+    subagentRegistryMocks.listSubagentRunsForRequester.mockClear();
+    subagentRegistryMocks.markSubagentRunTerminated.mockClear();
+    const sessionKey = "agent:main:main";
+    const inProject = "agent:main:subagent:in-a";
+    const moved = "agent:main:subagent:moved-to-b";
+    const { cfg } = await createAbortConfig({
+      sessionIdsByKey: { [inProject]: "session-in-a", [moved]: "session-moved" },
+    });
+    const run = (runId: string, childSessionKey: string) => ({
+      runId,
+      childSessionKey,
+      requesterSessionKey: sessionKey,
+      requesterDisplayKey: sessionKey,
+      task: runId,
+      cleanup: "keep" as const,
+      createdAt: Date.now(),
+    });
+    subagentRegistryMocks.listSubagentRunsForRequester
+      .mockReturnValueOnce([run("run-in-a", inProject), run("run-moved", moved)])
+      .mockReturnValue([]);
+
+    const result = await stopSubagentsForRequesterYielding({
+      cfg,
+      requesterSessionKey: sessionKey,
+      mayReach: (key) => key !== moved,
+    });
+
+    expect(result).toEqual({ stopped: 1 });
+    expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(1);
+    // The moved child was not walked: its own runs were never listed.
+    expect(subagentRegistryMocks.listSubagentRunsForRequester.mock.calls.map((call) => call[0])).not.toContain(moved);
+  });
 });

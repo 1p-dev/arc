@@ -19,6 +19,15 @@ export type OrgChartNode = {
   face?: ReactNode;
   /** An icon, when there is no face. With neither, the node wears its name's first letter. */
   icon?: LucideIcon;
+  /**
+   * What the node stands for, when it is not one person or chat: a division wears a division mark, not a letter; "more"
+   * is the group of the nodes left out (an arc's older chats), which shows `count` in its face and opens them in place.
+   */
+  kind?: "division" | "more";
+  /** On a "more" node: how many it stands for, written in its face. */
+  count?: number;
+  /** A short tag on the face's corner (a few letters), telling apart nodes that share one face. */
+  badge?: string;
   /** The nodes under this one, in order. */
   children?: OrgChartNode[];
 };

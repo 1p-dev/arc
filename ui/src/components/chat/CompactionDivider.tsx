@@ -6,6 +6,7 @@ import { useCompactionReport, useGatewayCompactionReportLoader } from "@/lib/com
 import { compactionStarterText } from "@/lib/compaction-starter";
 import { formatExactTokens } from "@/lib/exact-tokens";
 import { CompactionReportBody } from "./CompactionReportPanel";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 
 interface CompactionDividerProps {
   /** Compaction entry id from the runtime marker; used to match its report. */
@@ -118,16 +119,20 @@ export function CompactionDivider({
         <Squiggle animate={animateEntrance} />
       </div>
 
-      {expanded && (
-        <CompactionReportBody
-          completion={completion}
-          // No episode claims this boundary, so only the report list can say what started it.
-          startedBy={data ? compactionStarterText(data) : null}
-          loading={loading}
-          error={error}
-          data={data}
-        />
-      )}
+      {/* Opens and closes as a whole, kept drawn while it closes (the operator's principles of 25 Nov 2026, "expand and
+          collapse never jump"). */}
+      <Collapsible open={expanded}>
+        <CollapsibleContent>
+          <CompactionReportBody
+            completion={completion}
+            // No episode claims this boundary, so only the report list can say what started it.
+            startedBy={data ? compactionStarterText(data) : null}
+            loading={loading}
+            error={error}
+            data={data}
+          />
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

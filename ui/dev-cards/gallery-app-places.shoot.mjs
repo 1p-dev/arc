@@ -58,7 +58,10 @@ const SOCKET_URL = "ws://gateway.app-places.test/ws";
 const ROOT = "agent:main:main";
 const PANEL_URL = (theme) => `${base}/dev-cards/gallery-app-places.html?place=panel&theme=${theme}`;
 const WINDOW_URL = `${base}/apps/window/arc/arc-live?chat=${encodeURIComponent(ROOT)}`;
-const POP_OUT = '[aria-label="Pop out to a window of its own"]';
+const PAGE_URL = `${base}/dev-cards/gallery-app-places.html?place=page&theme=light`;
+// The app menu in the app's bar (`AppPlaceMenu`), and its "In its own window".
+const APP_MENU = '[data-app-menu]';
+const POP_OUT = '[data-app-place-move="window"]';
 
 /** A fresh sample arc, from the same file the arc-live shots use, run here rather than in a page. */
 function sampleArc() {
@@ -99,6 +102,10 @@ async function kase(name, run) {
 }
 async function shot(page, name) {
   await page.evaluate(() => document.fonts.ready);
+  // A menu fades in and the full screen bar slides: shoot once every animation and transition has ended.
+  await page
+    .waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"), null, { timeout: 3000 })
+    .catch(() => undefined);
   await page.screenshot({ path: path.join(out, `${name}.png`) });
   if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(path.join(out, `${name}.png`)).toString("base64")}`);
 }
@@ -112,9 +119,19 @@ const LOCAL_NETWORK_CHECKS = ["LocalNetworkAccessChecks", "BlockInsecurePrivateN
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", `--disable-features=${LOCAL_NETWORK_CHECKS.join(",")}`] });
 
 /** A browser context with the runtime's side wired: the app's files, the window's address and the app's socket. */
-async function openContext(label) {
+async function openContext(label, { viewport = { width: 1440, height: 900 }, colorScheme } = {}) {
   const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...(colorScheme ? { colorScheme } : {}) });
+  // Every <html data-theme> a document wears, from before its first script: the app's frame shows whether its first
+  // paint was already in Arc's theme (A-1123-01, part 2), not only where it ends.
+  await context.addInitScript(() => {
+    const seen = [];
+    Object.defineProperty(window, "__themesWorn", { value: seen });
+    new MutationObserver(() => {
+      const now = document.documentElement?.getAttribute("data-theme");
+      if (now && seen[seen.length - 1] !== now) seen.push(now);
+    }).observe(document, { attributes: true, subtree: true, attributeFilter: ["data-theme"] });
+  });
   // The runner's sans-serif resolves to a monospace face; a real browser draws a sans, so the shots do too.
   await context.addInitScript((css) => {
     document.addEventListener("DOMContentLoaded", () => {
@@ -393,7 +410,7 @@ for (const theme of ["light", "dark"]) {
     }
     await shot(page, "popout-before");
     const mintsBefore = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length;
-    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.pathname === "/apps/window/arc/arc-live", `the window opened at ${at.pathname}`);
@@ -435,7 +452,7 @@ for (const theme of ["light", "dark"]) {
     await frame.evaluate(() => window.PlayerOne.connect().then((gw) => gw.setView("chat=agent:main:garden-beds&tab=organization")));
     await page.waitForFunction(() => window.__appPlaces.views.some((v) => String(v.query).includes("garden-beds")), null, { timeout: 5000 });
     const tabMints = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint");
-    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(POP_OUT)]);
+    const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 10_000 }), page.click(APP_MENU).then(() => page.click(POP_OUT))]);
     await popup.waitForLoadState("load");
     const at = new URL(popup.url());
     check(at.searchParams.get("Chat") === ROOT, `the window's host chat is ${at.searchParams.get("Chat")}, not ${ROOT}`);
@@ -467,7 +484,12 @@ for (const theme of ["light", "dark"]) {
       return went;
     });
 
-  await opened("chat: the app's own Open the chat button", async () => (await aHand(page), frame.click(".ni .btn")), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  // A question's title opens its chat (Frank, 25 Nov 2026, 12:05: titles are the click; Live arc has no Open the chat
+  // button since #276, as its own test pins).
+  {
+    const title = ".nd-card .ni h3 > button.title-link";
+    await opened("chat: a question's title in the app", async () => (await aHand(page), frame.click(title)), [await pathFor(page, "chat", "agent:main:ui"), await pathFor(page, "chat", "agent:main:orch")]);
+  }
   const draft = "Yes, start the first real test task now.";
   await opened("chat-draft: a chat with its composer prefilled, not sent", () => appOpen(frame, "chat", "agent:main:designer", { draft }), await pathFor(page, "chat", "agent:main:designer"));
   await kase("open chat-draft: the draft is in the chat's composer, and only there", async () => {
@@ -530,6 +552,172 @@ for (const theme of ["light", "dark"]) {
   await context.close();
 }
 
+
+// (e) The app menu Arc draws in the bar of every app (Frank, 25 Nov 2026, 15:00): the same in the pane, on a page and
+// in a window, with the places, full screen, and the bar that hides in full screen until the pointer nears the top.
+{
+  const { context } = await openContext("menu");
+  const page = await context.newPage();
+  await kase("menu-panel: the app menu in the pane's app bar, with the three places and the pane ticked", async () => {
+    await goto(page, PANEL_URL("light"));
+    await appFrame(page, "panel");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "panel", `the menu ticks ${ticked}`);
+    check((await page.locator("[data-app-place-move]").count()) === 3, "the menu does not list the three places");
+    await shot(page, "menu-panel");
+    await page.keyboard.press("Escape");
+  });
+  await kase("page: Live arc as a page, with the same app bar and menu", async () => {
+    await goto(page, PAGE_URL);
+    await appFrame(page, "page");
+    // No header and no bar on the page (Frank, 25 Nov 2026, 19:26-19:28): the menu is in the corner, before the bell.
+    check((await page.locator("[data-app-bar]").count()) === 0, "the page still draws a bar over the app");
+    check((await page.locator("[data-app-page] h1:not(.sr-only)").count()) === 0, "the page still shows a title");
+    check((await page.locator("[data-gallery-corner] [data-shell-corner-page-slot] [data-app-menu]").count()) === 1, "the app menu is not in the corner");
+    const bleed = await page.evaluate(() => {
+      const frame = document.querySelector("[data-app-place='page'] iframe").getBoundingClientRect();
+      const corner = document.querySelector("[data-gallery-corner]").getBoundingClientRect();
+      return { left: frame.left, right: Math.round(innerWidth - frame.right), bottom: Math.round(innerHeight - frame.bottom), top: frame.top, cornerBottom: corner.bottom };
+    });
+    check(bleed.left === 0 && bleed.right === 0 && bleed.bottom === 0, `the frame is not full-bleed: ${JSON.stringify(bleed)}`);
+    check(bleed.top >= bleed.cornerBottom, `the frame starts under the corner's row: ${JSON.stringify(bleed)}`);
+    await shot(page, "page-light");
+    await page.click(APP_MENU);
+    const ticked = await page.locator('[data-app-place-move][data-state="checked"]').getAttribute("data-app-place-move");
+    check(ticked === "page", `the menu ticks ${ticked}`);
+    await shot(page, "menu-page");
+    await page.keyboard.press("Escape");
+  });
+  await context.close();
+}
+{
+  const { context } = await openContext("full-screen");
+  const page = await context.newPage();
+  await kase("full screen: the app fills the screen, the bar slides away and comes back near the top", async () => {
+    await goto(page, WINDOW_URL);
+    await appFrame(page, "window");
+    await page.click(APP_MENU);
+    await page.click("[data-app-full-screen]");
+    await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5000 });
+    await page.waitForSelector("[data-app-view][data-app-full-screen]", { timeout: 5000 }).catch(() => undefined);
+    check((await page.locator("[data-app-view][data-app-full-screen]").count()) === 1, "the app's view is not the full screen element");
+    await page.mouse.move(400, 500);
+    await sleep(400);
+    const state = await page.locator("[data-app-bar]").evaluate((bar) => ({
+      bottom: bar.getBoundingClientRect().bottom,
+      cls: bar.className,
+      shown: bar.getAttribute("data-app-bar-shown"),
+      fs: document.fullscreenElement?.getAttribute("data-app-view") ?? null,
+      active: document.activeElement?.getAttribute("data-app-menu") ?? document.activeElement?.tagName,
+    }));
+    check(state.bottom <= 1, `the bar did not slide away with the pointer below it: ${JSON.stringify(state)}`);
+    await shot(page, "full-screen-bar-hidden");
+    await page.mouse.move(400, 2);
+    await sleep(400);
+    const shown = await page.locator("[data-app-bar]").evaluate((bar) => bar.getBoundingClientRect().top >= 0 && bar.getBoundingClientRect().bottom > 20);
+    await page.mouse.move(400, 20);
+    check(shown, "the bar did not come back with the pointer near the top");
+    const solid = await page.locator("[data-app-bar]").evaluate((bar) => getComputedStyle(bar).backgroundColor);
+    check(!/(,|\/)\s*0?\.\d+\)$/.test(solid), `the bar lets the app show through: ${solid}`);
+    const focused = await page.evaluate(() => document.activeElement?.hasAttribute("data-app-menu") ?? false);
+    check(!focused, "the menu's button holds focus in full screen, so the bar shows a ring");
+    await shot(page, "full-screen-bar-shown");
+  });
+  await context.close();
+}
+
+// (f) The app wears Arc's theme where it is open, never the device's (Frank, 25 Nov 2026, 18:56-18:57: on his phone
+// Arc is light and the system dark, and Live arc was dark). Each Arc setting against the opposite system setting, in
+// the side panel, on a page and in a window, at a phone's size and a desktop's; then a change while it is open.
+{
+  const DARK_BACKGROUND = "60 3% 14%";
+  const LIGHT_BACKGROUND = "60 25% 98%";
+  const PHONE = { width: 390, height: 844 };
+  const DESKTOP = { width: 1440, height: 900 };
+  const urlFor = (place, theme) =>
+    place === "panel"
+      ? PANEL_URL(theme)
+      : place === "page"
+        ? PAGE_URL.replace("theme=light", `theme=${theme}`)
+        : `${WINDOW_URL}&theme=${theme}`;
+  /** What the frame wears, and what the device it runs on says. */
+  const worn = (frame) =>
+    frame.evaluate(() => ({
+      theme: document.documentElement.dataset.theme ?? null,
+      background: getComputedStyle(document.documentElement).getPropertyValue("--background").trim(),
+      deviceDark: matchMedia("(prefers-color-scheme: dark)").matches,
+    }));
+  const settings = [
+    { arc: "light", os: "dark", expect: "light" },
+    { arc: "dark", os: "light", expect: "dark" },
+    { arc: "system", os: "dark", expect: "dark" },
+    { arc: "system", os: "light", expect: "light" },
+  ];
+  for (const [size, viewport] of [
+    ["phone", PHONE],
+    ["desktop", DESKTOP],
+  ]) {
+    for (const { arc, os, expect } of settings) {
+      const { context } = await openContext(`theme-${size}-${arc}-${os}`, { viewport, colorScheme: os });
+      const page = await context.newPage();
+      for (const place of ["panel", "page", "window"]) {
+        await kase(`theme ${size}, ${place}: Arc ${arc} on a ${os} device wears ${expect}`, async () => {
+          await goto(page, urlFor(place, arc));
+          const { frame } = await appFrame(page, place);
+          await frame.waitForFunction((want) => document.documentElement.dataset.theme === want, expect, { timeout: 5000 }).catch(() => undefined);
+          const now = await worn(frame);
+          check(now.deviceDark === (os === "dark"), `the device is not ${os}: ${JSON.stringify(now)}`);
+          check(now.theme === expect, `the frame says ${now.theme}, not ${expect}: ${JSON.stringify(now)}`);
+          const want = expect === "dark" ? DARK_BACKGROUND : LIGHT_BACKGROUND;
+          check(now.background === want, `the frame's background is ${now.background}, not ${want}: ${JSON.stringify(now)}`);
+          const wornFromStart = await frame.evaluate(() => window.__themesWorn.slice());
+          check(wornFromStart.length === 1 && wornFromStart[0] === expect, `the frame wore ${wornFromStart.join(" -> ")} from its first paint, not ${expect} alone`);
+          if (arc !== "system") await shot(page, `theme-${size}-${place}-arc-${arc}-device-${os}`);
+          return `${now.theme}, --background ${now.background}`;
+        });
+      }
+      await context.close();
+    }
+  }
+  // A change made in another tab of the same browser: the page hears it (`storage`) and the app follows, no reload.
+  {
+    const { context } = await openContext("theme-other-tab", { viewport: PHONE, colorScheme: "dark" });
+    const page = await context.newPage();
+    await kase("theme phone, page: Arc's theme changed in another tab reaches the open app without a reload", async () => {
+      await goto(page, urlFor("page", "light"));
+      const { frame } = await appFrame(page, "page");
+      const loadsBefore = await frame.evaluate(() => performance.timeOrigin);
+      const other = await context.newPage();
+      await goto(other, `${base}/dev-cards/gallery-app-places.html?place=panel`);
+      await other.evaluate((key) => window.localStorage.setItem(key, "dark"), "gallery-app-places-theme");
+      await frame.waitForFunction(() => document.documentElement.dataset.theme === "dark", null, { timeout: 5000 });
+      const now = await worn(frame);
+      check(now.background === DARK_BACKGROUND, `the background is ${now.background}`);
+      check((await frame.evaluate(() => performance.timeOrigin)) === loadsBefore, "the app was reloaded");
+      await other.close();
+      return `light -> ${now.theme} ${now.background}, same document`;
+    });
+    await context.close();
+  }
+  // A change while the app is open, on a phone whose system is dark: Arc light, then dark, then light again.
+  const { context } = await openContext("theme-switch", { viewport: PHONE, colorScheme: "dark" });
+  const page = await context.newPage();
+  await kase("theme phone, page: a change of Arc's theme while the app is open is worn at once", async () => {
+    await goto(page, urlFor("page", "light"));
+    const { frame } = await appFrame(page, "page");
+    const seen = [];
+    for (const next of ["dark", "light"]) {
+      await page.evaluate((mode) => window.__appPlaces.setTheme(mode), next);
+      await frame.waitForFunction((want) => document.documentElement.dataset.theme === want, next, { timeout: 5000 });
+      const now = await worn(frame);
+      check(now.background === (next === "dark" ? DARK_BACKGROUND : LIGHT_BACKGROUND), `after ${next} the background is ${now.background}`);
+      seen.push(`${now.theme} ${now.background}`);
+    }
+    return seen.join(" -> ");
+  });
+  await context.close();
+}
 
 // ---- the page context (Frank, 24 Nov 2026) -------------------------------------------------------------------------
 

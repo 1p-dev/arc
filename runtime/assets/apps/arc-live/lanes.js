@@ -3,7 +3,8 @@
  * division's lane, each task a thread along it; a new entry drops in and washes its lane, and a press on a mark opens
  * the chat that wrote it (`openChat`, the SDK's ask to the page). Positions are minutes from a
  * fixed origin (`--t`, `--s`, `--len`) times the scale (`--ppm`), and the whole picture slides by one transform
- * (`--tx`), so a step of the clock moves one layer and lays nothing out again.
+ * (`--tx`), so a step of the clock moves one layer and lays nothing out again. The ruler's ticks are clock times, as
+ * an axis is labelled; a mark or a thread says its moment as a person says it (`ArcLiveDom.when`).
  */
 (function () {
   "use strict";
@@ -102,12 +103,22 @@
       });
     }
 
+    /** A mark's card; its time is said when the card shows (`popover.js`), so it is never stale. */
     function markTip(mark, laneName) {
       var opens = "Opens the chat with " + mark.who;
-      return { meta: dom.clock(mark.at) + " · " + laneName, who: mark.who, text: mark.note, hint: mark.kind === "q" ? "Still waiting: its task has no later entry. " + opens : opens };
+      var meta = function (now) {
+        return dom.when(mark.at, now) + " · " + laneName;
+      };
+      return { meta: meta, who: mark.who, text: mark.note, hint: mark.kind === "q" ? "Still waiting: its task has no later entry. " + opens : opens };
     }
 
-    function drawMarks(list, fresh) {
+    /** What a mark says to a screen reader: when, who and what, its time as of `now`. */
+    function labelMark(el, now) {
+      var words = dom.when(el._at, now) + ", " + el._said;
+      if (el.getAttribute("aria-label") !== words) el.setAttribute("aria-label", words);
+    }
+
+    function drawMarks(list, fresh, now) {
       var keep = new Set();
       list.forEach(function (mark) {
         var r = rows.get(mark.lane);
@@ -135,7 +146,8 @@
         el._at = mark.at;
         el._sessionKey = mark.sessionKey;
         el.style.setProperty("--t", minutes(mark.at).toFixed(3));
-        el.setAttribute("aria-label", dom.clock(mark.at) + ", " + mark.who + ": " + mark.note);
+        el._said = mark.who + ": " + mark.note;
+        labelMark(el, now);
         el.textContent = "";
         if (ICON[mark.kind]) el.appendChild(dom.icon(ICON[mark.kind], mark.kind === "q" ? 11 : 9, 3));
         el._tip = markTip(mark, laneName);
@@ -164,14 +176,21 @@
         el._thread = t;
         el.style.setProperty("--s", minutes(t.start).toFixed(3));
         sizeThread(el, now);
-        var when = t.end !== null ? "closed " + dom.clock(t.end) : t.before ? "running from before this window" : STATE_WORDS[t.state] + " since " + dom.clock(t.start);
-        el._tip = { meta: laneNameOf(t.lane) + " · " + when, who: t.who, text: t.note, hint: "" };
+        el._tip = { meta: threadMeta(t, laneNameOf(t.lane)), who: t.who, text: t.note, hint: "" };
       });
       threads.forEach(function (el, key) {
         if (keep.has(key)) return;
         el.remove();
         threads.delete(key);
       });
+    }
+
+    /** A thread's card line, said when the card shows: when it closed, else how long it has been in its state. */
+    function threadMeta(t, laneName) {
+      return function (now) {
+        var when = t.end !== null ? "closed " + dom.when(t.end, now) : t.before ? "running from before this window" : STATE_WORDS[t.state] + " for " + dom.span(t.start, now);
+        return laneName + " · " + when;
+      };
     }
 
     function sizeThread(el, now) {
@@ -217,6 +236,9 @@
       threads.forEach(function (el) {
         sizeThread(el, now);
       });
+      marks.forEach(function (el) {
+        labelMark(el, now);
+      });
       drawRuler(now);
       if (snap) {
         void box.offsetWidth;
@@ -240,7 +262,7 @@
     function update(view) {
       if (!origin) step(view.now, true);
       drawLanes(view.lanes);
-      drawMarks(view.marks, view.fresh);
+      drawMarks(view.marks, view.fresh, view.now);
       drawThreads(view.threads, view.now);
       empty.hidden = view.marks.length > 0 || view.threads.length > 0;
     }

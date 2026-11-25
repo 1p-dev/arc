@@ -4,6 +4,7 @@ import { AppWindow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { arcAppPageHref } from "@/lib/app-routes";
+import { AppPanelViewChoice } from "./AppPanelViewChoice";
 import type { AppListRow as Row } from "./apps-list-api";
 
 /** How many of an app's problems a row lists before it says how many more there are. */
@@ -70,6 +71,7 @@ export function AppListRow({
                 <Switch checked={onMenu} disabled={menuLocked} onCheckedChange={onMenuChange} aria-describedby={titleId} />
                 On the menu
               </label>
+              {row.ref.name === "arc-live" && row.places.includes("panel") ? <AppPanelViewChoice appName={row.ref.name} /> : null}
             </>
           ) : (
             <p className="text-xs text-muted-foreground sm:text-right">{NOT_A_PAGE_NOTE}</p>

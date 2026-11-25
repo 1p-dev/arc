@@ -101,5 +101,13 @@ export const CODEX_HARNESS = {
     quirks: ["approves-tools-by-name"],
   },
   skills: { user: "~/.agents/skills", project: ".agents/skills" },
+  reporting: {
+    maker: "OpenAI",
+    // "Codex periodically sends a small amount of anonymous usage and health data back to OpenAI"; config only, no
+    // variable (learn.chatgpt.com config reference, read 25 Nov 2026). Written into the config Arc writes for it.
+    off: { config: "[analytics] enabled = false and [feedback] enabled = false in config.toml" },
+    alsoStops: "Also stops its /feedback command.",
+    sources: ["https://learn.chatgpt.com/docs/config-file/config-reference"],
+  },
   unverified: ["reach.folder"],
 } as const satisfies HarnessDefinition;

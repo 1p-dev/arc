@@ -1035,6 +1035,18 @@ export function deleteProjectLink(
   return changed;
 }
 
+/**
+ * The projects that link an entity of any type under this id (a job, a flow, a team, an agent...). The app fence reads
+ * what a request names by its values, so it asks of an id it cannot place by name which projects hold it.
+ */
+export function listProjectIdsLinkingEntityId(entityIdValue: string): string[] {
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const rows = getPlayerOneDb()
+    .prepare("SELECT DISTINCT project_id FROM project_links WHERE entity_id = ?")
+    .all(entityId) as Array<{ project_id: string }>;
+  return rows.map((row) => row.project_id);
+}
+
 export function getGlobalLink(entityTypeValue: GlobalLinkEntityType, entityIdValue: string): GlobalLink | null {
   const entityType = assertGlobalLinkEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");

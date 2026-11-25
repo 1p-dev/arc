@@ -37,7 +37,8 @@ type RecordsModel = {
   noteOf: (state: State, kind: string) => string;
   isDecisionNote: (note: unknown) => boolean;
   taskRows: (tree: unknown, entries: unknown[], records: Filed[]) => TaskRow[];
-  decisionRows: (tree: unknown, entries: unknown[], records: Filed[]) => DecisionRow[];
+  decisionRows: (tree: unknown, entries: unknown[], records: Filed[], feedLive?: boolean) => DecisionRow[];
+  readable: (text: string, titles: Map<string, string> | null, names: Map<string, string> | null) => string;
   byMoved: (a: TaskRow, b: TaskRow) => number;
   newestFirst: (a: DecisionRow, b: DecisionRow) => number;
 };
@@ -204,7 +205,7 @@ describe("the tasks", () => {
 
   it("lists a task only the journal names from the journal, by its headline or first sentence, with its division", () => {
     const hosting = byTitle(rowsOf([], JOURNAL), "Hosting is set up.");
-    expect([hosting.section, hosting.status, hosting.holder?.name, hosting.division, hosting.taskName]).toEqual(["done", "finished", "Lead chat", "Management chat", "hosting"]);
+    expect([hosting.section, hosting.status, hosting.holder?.name, hosting.division, hosting.taskName]).toEqual(["done", "finished", "Lead chat", "", "hosting"]);
     const logo = byTitle(rowsOf([], JOURNAL), "Which logo for the page");
     expect([logo.section, logo.division, logo.taskName]).toEqual(["waiting", "Brand", ""]);
   });
@@ -285,5 +286,238 @@ describe("the decisions", () => {
   it("orders them newest first, one with no date after every dated one", () => {
     const rows = records.decisionRows(TREE, [], filed(DECISIONS, "decision"));
     expect(rows.sort(records.newestFirst).map((row) => row.title)).toEqual(["The wordmark is the logo", "Which host", "The monogram is the logo", "Old rule", "Ship on Fridays"]);
+  });
+});
+
+// A-1125-60 (25 Nov 2026, mai): a decision written in prose is filed under its whole name, and the method answers that
+// name as its id (`D-1125-arc-skills-plan-approved`, `runtime/src/arc-live/records/parse.ts`). The page kept only hex
+// ids, so with the newest 50 read, all 21 of the day's decisions were dropped and the journal's showed alone.
+describe("decisions filed under their whole name", () => {
+  // Real ids from mai's record repo.
+  const TODAY = [
+    ["D-1125-arc-skills-plan-approved", "The arc-skills plan for Live arc is approved"],
+    ["D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser"],
+    ["D-1125-decisions-live-in-files", "Decisions live in the arc's decision files; the journal is the live log"],
+    ["D-1125-beta-round", "The Arc stable round closes, and a Beta round opens"],
+  ];
+  const day = { date: "2026-11-25", file: `${BRAND}/decisions/x.md` };
+
+  it("are read with their whole name as their id, beside hex ids", () => {
+    const got = filed(
+      [...TODAY.map(([id, title]) => item(id, title, "decided", day)), item("D-167ee89880cc", "The blur rule is retired", "decided", day)],
+      "decision",
+    );
+    expect(got.map((r) => r.id)).toEqual([...TODAY.map(([id]) => id), "D-167ee89880cc"]);
+  });
+
+  it("are no task, and a name with a space, a slash or past 255 characters is no id", () => {
+    expect(filed([item("T-1125-not-a-task", "No", "open")], "task")).toEqual([]);
+    // At most 252: the file name's 255 bytes less `.md`, as the runtime reads it.
+    expect(filed([item(`D-${"a".repeat(250)}`, "Longest", "decided", day)], "decision")).toHaveLength(1);
+    for (const id of ["D-1125 two words", "D-1125/../x", `D-${"a".repeat(251)}`, "D-", "D-.hidden"]) {
+      expect(filed([item(id, "No", "decided", day)], "decision"), id).toEqual([]);
+    }
+  });
+
+  it("link from Replaces by their whole name", () => {
+    const [one] = filed([item("D-1125-beta-round", "Beta", "decided", { replaces: ["D-1125-arc-skills-plan-approved", "D-004d51d6b7c2"] })], "decision");
+    expect(one.replaces).toEqual(["D-1125-arc-skills-plan-approved", "D-004d51d6b7c2"]);
+  });
+
+  it("lead the journal's decisions of the same day, then title order; an older day comes after both", () => {
+    const journal = [
+      entry(1, 30, LEAD, "completed", "Decided: Agents ask before using Frank's browser"),
+      entry(2, 20, LEAD, "completed", "Decided: All tests happen in the Testing project"),
+    ];
+    const rows = records
+      .decisionRows(
+        TREE,
+        journal,
+        filed(
+          [
+            ...TODAY.map(([id, title]) => item(id, title, "decided", day)),
+            item("D-0000aaaa1111", "An older one", "decided", { date: "2026-11-24" }),
+          ],
+          "decision",
+        ),
+        // The model's order over a mix; the page itself shows no journal row while the feed is live (A-1125-64).
+        false,
+      )
+      .slice()
+      .sort(records.newestFirst);
+    expect(rows.map((row) => [row.title, (row as { fromJournal?: boolean }).fromJournal === true])).toEqual([
+      ["Agents ask Frank before using his own Brave browser", false],
+      ["Decisions live in the arc's decision files; the journal is the live log", false],
+      ["The Arc stable round closes, and a Beta round opens", false],
+      ["The arc-skills plan for Live arc is approved", false],
+      ["Agents ask before using Frank's browser", true],
+      ["All tests happen in the Testing project", true],
+      ["An older one", false],
+    ]);
+  });
+
+  it("are named by their title in words, and a word that only starts like one is left as written", () => {
+    const titles = new Map([["D-1125-beta-round", "Beta"], ["D-004d51d6b7c2", "Records are local"]]);
+    expect(records.readable("Replaces D-1125-beta-round, and D-004d51d6b7c2-slug.", titles, null)).toBe("Replaces “Beta”, and “Records are local”-slug.");
+    expect(records.readable("On D-Day, T-shirts; D-cb093dd594ac too.", titles, null)).toBe("On D-Day, T-shirts; another decision too.");
+  });
+
+  it("stay linear on a worst-case line: 20 runs of each in under 200 ms", () => {
+    const time = (run: () => unknown) => {
+      const start = performance.now();
+      for (let i = 0; i < 20; i += 1) run();
+      return performance.now() - start;
+    };
+    const N = 20_000;
+    expect(time(() => records.answerOf(ok([item(`D-${"a".repeat(N)}`, "x", "decided"), item(`D-${"0".repeat(N)}!`, "x", "decided")]), "decision"))).toBeLessThan(200);
+    expect(time(() => records.readable("D-".repeat(N / 2), new Map(), null))).toBeLessThan(200);
+    expect(time(() => records.readable(`D-${"a".repeat(250)} `.repeat(N / 252), new Map(), null))).toBeLessThan(200);
+    expect(time(() => records.readable(`D-${"0".repeat(64)}`.repeat(N / 66), new Map(), null))).toBeLessThan(200);
+  });
+});
+
+// The Arc lead, 25 Nov 2026: a file has a date only, so the day's filed decisions sorted by title. Most say when in
+// their "Decided by" line: the first time there orders them, newest first; one with none comes after the timed ones.
+describe("the day's filed decisions, by the time their Decided by line gives", () => {
+  // Every decision filed on 25 Nov 2026 in mai's record repo, with its "Decided by" line as the method answers it.
+  const REAL: Array<[string, string]> = [
+    ["D-1125-arc-skills-plan-approved", "Frank (15:39)"],
+    ["D-1125-ask-before-franks-brave", "Frank (15:41)"],
+    ["D-1125-beta-round", "Frank (15:42)"],
+    ["D-1125-decisions-live-in-files", "Frank (15:16 and 15:31, through Mai)"],
+    ["D-1125-gemini-test-on-wsl", "Frank (15:40, 15:49)"],
+    ["D-1125-human-time", "Frank (14:21)"],
+    ["D-1125-job-origin-one-hop", "the Arc lead (13:16 Malta), applying Frank's rule"],
+    ["D-1125-live-arc-chats-rows", "Frank (15:05 to 15:10)"],
+    ["D-1125-merge-during-github-outage", "Frank (17:16, through Mai)"],
+    ["D-1125-now-keeps-what-waits", "Frank (15:35)"],
+    ["D-1125-one-app-menu", "Frank (14:57, 15:00-15:01)"],
+    ["D-1125-open-source-shape", 'Frank (15:41, from Live arc\'s Now: "Agree with all three")'],
+    ["D-1125-org-chart-recent-per-division", "Frank (14:23)"],
+    ["D-1125-restart-safeguard-release", "Frank (15:14, answered from Live arc's Now page; 17:12)"],
+    ["D-1125-skill-changes-plan-first", "Frank (15:16; 15:35)"],
+    ["D-1125-status-page-retired", "Frank (15:37)"],
+    ["D-1125-telemetry-off", "Frank (14:27 to 14:46)"],
+    ["D-1125-tests-in-testing-project", "Frank (15:54)"],
+    ["D-1125-windows-powershell-skill", "Frank (14:21; reviewed 15:18)"],
+    ["D-167ee89880cc", "Frank, relayed by the Arc lead"],
+    ["D-1a357ebe0c41", "Frank, relayed by the Arc lead"],
+  ];
+
+  /** A title from the file's slug, since a title that is an id is shown as no title; the two hex-named ones are their own. */
+  const titleOf = (id: string) =>
+    ({ "D-167ee89880cc": "The blur rule is retired", "D-1a357ebe0c41": "UI principles for any UI we make" })[id] ??
+    id.replace(/^D-1125-/, "").replaceAll("-", " ");
+
+  it("come newest first by that time, those with none after them, and the journal's of the day after all of them", () => {
+    // Titled so that title order is the reverse of time order: only the time can put the late one first.
+    const journal = [
+      entry(1, 300, LEAD, "completed", "Decided: An early journal decision"),
+      entry(2, 10, LEAD, "completed", "Decided: A late journal decision"),
+    ];
+    const rows = records
+      .decisionRows(
+        TREE,
+        journal,
+        filed(
+          REAL.map(([id, owner]) => item(id, titleOf(id), "decided", { owner, date: "2026-11-25", file: `${BRAND}/decisions/${id}.md` })),
+          "decision",
+        ),
+        // The model's order over a mix; the page itself shows no journal row while the feed is live (A-1125-64).
+        false,
+      )
+      .slice()
+      .sort(records.newestFirst);
+    expect(rows.map((row) => row.title)).toEqual([
+      "merge during github outage", // 17:16
+      "tests in testing project", // 15:54
+      "beta round", // 15:42
+      "ask before franks brave", // 15:41, then by title
+      "open source shape", // 15:41
+      "gemini test on wsl", // 15:40
+      "arc skills plan approved", // 15:39
+      "status page retired", // 15:37
+      "now keeps what waits", // 15:35
+      "decisions live in files", // 15:16
+      "skill changes plan first", // 15:16
+      "restart safeguard release", // 15:14
+      "live arc chats rows", // 15:05
+      "one app menu", // 14:57
+      "telemetry off", // 14:27
+      "org chart recent per division", // 14:23
+      "human time", // 14:21
+      "windows powershell skill", // 14:21
+      "job origin one hop", // 13:16
+      "The blur rule is retired", // no time
+      "UI principles for any UI we make", // no time
+      "A late journal decision", // the journal's of the day, by title as before
+      "An early journal decision",
+    ]);
+  });
+
+  it("reads no time from a number that is not one, and stays linear on a worst line", () => {
+    const one = (owner: string) =>
+      records
+        .decisionRows(TREE, [], filed([item("D-1125-x", "x", "decided", { owner, date: "2026-11-25" })], "decision"), true)
+        .map((row) => (row as unknown as { minute: number }).minute)[0];
+    expect(one("Frank (24:10, 9:75, 123:45)")).toBe(-1);
+    expect(one("Frank at 9:05")).toBe(545);
+    expect(one("Frank (1:23:45)")).toBe(83);
+    const start = performance.now();
+    for (let i = 0; i < 20; i += 1) {
+      one("9".repeat(50_000));
+      one("1:".repeat(25_000));
+    }
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
+// A-1125-64 (Ops' live check, 25 Nov 2026): with the records feed live, the journal's decisions showed beside their
+// filed ones under other words. Frank, 15:31: the files are the decisions, the journal is the log.
+describe("the journal's decisions while the records feed is live", () => {
+  const journal = [
+    entry(1, 30, LEAD, "completed", "Decided: Agents ask before using Frank's browser"),
+    entry(2, 20, LEAD, "completed", "Ruling: a decision no file holds yet"),
+  ];
+  // Read in each test: the model is loaded in `beforeAll`, after the describe blocks are collected.
+  const one = () => filed([item("D-1125-ask-before-franks-brave", "Agents ask Frank before using his own Brave browser", "decided", { date: "2026-11-25" })], "decision");
+
+  it("are not shown at all: only the filed decisions are", () => {
+    const rows = records.decisionRows(TREE, journal, one(), true);
+    expect(rows.map((row) => row.title)).toEqual(["Agents ask Frank before using his own Brave browser"]);
+  });
+
+  it("stand in while the feed is not live", () => {
+    expect(records.decisionRows(TREE, journal, [], false).map((row) => row.title)).toEqual([
+      "Agents ask before using Frank's browser",
+      "A decision no file holds yet",
+    ]);
+  });
+});
+
+// The Arc lead, 25 Nov 2026: "Some filed decisions are not shown here." showed above Settled whenever the page held only
+// its first page, and read as an error. With the method's total (#327), paging is the page's own "more"; the line stays
+// for files the walk left out.
+describe("the line that says some filed records are not shown", () => {
+  const answer = (items: unknown[], truncated: boolean, total?: number) => ({
+    ok: true,
+    payload: { ok: true, items, truncated, ...(total === undefined ? {} : { total }) },
+  });
+  const two = [item("D-1111aaaa", "One", "decided"), item("D-2222bbbb", "Two", "decided")];
+  const noteFor = (res: unknown) => records.noteOf(records.answerOf(res, "decision"), "decision");
+
+  it("is not shown for a first page of many: more pages follow, and the page's own more says so", () => {
+    expect(noteFor(answer(two, true, 3070))).toBe("");
+    // Still truncated, for the page's own paging.
+    expect(records.answerOf(answer(two, true, 3070), "decision").truncated).toBe(true);
+  });
+
+  it("is shown when the answer holds every match and is still truncated: the walk left files out", () => {
+    expect(noteFor(answer(two, true, 2))).toBe("Some filed decisions are not shown here.");
+  });
+
+  it("is not shown for a whole answer, and is shown as before by a gateway that answers no total", () => {
+    expect(noteFor(answer(two, false, 2))).toBe("");
+    expect(noteFor(answer(two, true))).toBe("Some filed decisions are not shown here.");
   });
 });

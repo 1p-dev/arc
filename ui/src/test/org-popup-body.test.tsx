@@ -9,10 +9,10 @@ import type { OrgNeedItem, OrgSession, OrgWaitingItem } from "@/components/org-p
 import { GatewayContext } from "@/gateway/store";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import type { AgentEntry } from "@/monitors/agents";
-import { ADA, ARCM, MAI, NOW, SESSIONS, UIM, need, session, waiting } from "./org-popup-fixtures";
+import { ADA, ARCM, CROWD, CROWD_ORDER, MAI, NOW, SESSIONS, UIM, helper, need, session, waiting } from "./org-popup-fixtures";
 
-const mocks = vi.hoisted(() => ({ openChat: vi.fn(), openAppInPanel: vi.fn(async () => true) }));
-vi.mock("@/components/apps/useOpenAppInPanel", () => ({ useOpenAppInPanel: () => mocks.openAppInPanel }));
+const mocks = vi.hoisted(() => ({ openChat: vi.fn(), openFullMap: vi.fn(async () => "panel") }));
+vi.mock("@/components/apps/useOpenFullMap", () => ({ useOpenFullMap: () => mocks.openFullMap }));
 vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => mocks.openChat }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [
@@ -95,8 +95,7 @@ const needTitles = () => screen.queryAllByTestId("org-need").map((card) => card.
 
 beforeEach(() => {
   mocks.openChat.mockClear();
-  mocks.openAppInPanel.mockClear();
-  mocks.openAppInPanel.mockImplementation(async () => true);
+  mocks.openFullMap.mockClear();
 });
 afterEach(cleanup);
 
@@ -480,8 +479,10 @@ describe("the screen never moves under input", () => {
   }, 10_000);
 
   it("a row moved by a live update is reordered, and only once the person is done", async () => {
-    const siblings = (first: number, second: number): World => ({
-      sessions: [SESSIONS[0], { ...SESSIONS[first], parentKey: MAI }, { ...SESSIONS[second], parentKey: MAI }],
+    // Two chats under Mai, neither running: the one heard from last comes first.
+    const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+    const siblings = (arcAgo: number, uiAgo: number): World => ({
+      sessions: [SESSIONS[0], { ...SESSIONS[1], parentKey: MAI, state: "done", lastActiveAt: ago(arcAgo) }, { ...SESSIONS[2], parentKey: MAI, lastActiveAt: ago(uiAgo) }],
       waiting: [],
       needs: [],
     });
@@ -491,7 +492,7 @@ describe("the screen never moves under input", () => {
 
     const body = screen.getByTestId("org-popup-body");
     fireEvent.pointerEnter(body);
-    change(siblings(2, 1));
+    change(siblings(3, 1));
     await waitFor(() => expect(screen.getByTestId("org-popup-summary").textContent).toBe("New activity, shown when you finish"), { timeout: 4000 });
     expect(treeNames()).toEqual(["Mai", "Arc manager", "UI manager"]);
 
@@ -500,13 +501,68 @@ describe("the screen never moves under input", () => {
   }, 10_000);
 });
 
+// Frank, 2026-11-25: recent chats only, 24 at most, and the rest behind a group that shows their number.
+describe("a parent with many chats", () => {
+  const crowd: World = { sessions: CROWD, waiting: [], needs: [] };
+  const foldButton = () => screen.getByTestId("org-tree-fold-button") as HTMLButtonElement;
+  const helpers = (order: number[]) => order.map((n) => `Helper ${n}`);
+
+  it("shows 24 of its chats, running first then the latest, and the rest behind a row that opens them in place and folds them again", async () => {
+    const { change } = mount(crowd);
+    await screen.findAllByTestId("org-tree-row");
+    expect(treeNames()).toEqual(["Mai", ...helpers(CROWD_ORDER.slice(0, 24))]);
+    const item = screen.getByTestId("org-tree-fold");
+    expect([item.getAttribute("role"), item.getAttribute("aria-level")]).toEqual(["treeitem", "2"]);
+    const button = foldButton();
+    // A native button, so Enter and Space work it; it says whether the group is open.
+    expect([button.tagName, button.type, button.getAttribute("aria-expanded")]).toEqual(["BUTTON", "button", "false"]);
+    expect(within(button).getByText("6 more chats")).toBeTruthy();
+    expect(button.textContent).not.toMatch(/open/i);
+
+    act(() => button.focus());
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(31));
+    expect(treeNames()).toEqual(["Mai", ...helpers(CROWD_ORDER)]);
+    // The same button, now after the whole list, still has focus.
+    expect(foldButton()).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(within(button).getByText("Show fewer")).toBeTruthy();
+    const rows = screen.getAllByTestId("org-tree-row");
+    expect(rows[rows.length - 1].compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mocks.openChat).not.toHaveBeenCalled();
+
+    // A new read keeps the group open.
+    change({ ...crowd, sessions: CROWD.map((s) => (s.key === helper(1) ? { ...s, statusLine: "Drafting the launch page" } : s)) });
+    await screen.findByText("Drafting the launch page", undefined, { timeout: 4000 });
+    expect(screen.getAllByTestId("org-tree-row")).toHaveLength(31);
+
+    fireEvent.click(foldButton());
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(25));
+    expect(foldButton().getAttribute("aria-expanded")).toBe("false");
+    expect(within(foldButton()).getByText("6 more chats")).toBeTruthy();
+    expect(mocks.openChat).not.toHaveBeenCalled();
+  }, 10_000);
+
+  it("the search reaches a chat its group folded away, and a click opens it", async () => {
+    mount(crowd);
+    await screen.findAllByTestId("org-tree-row");
+    expect(treeNames()).not.toContain("Helper 23");
+    fireEvent.change(screen.getByLabelText("Search the organisation"), { target: { value: "helper 23" } });
+    const rows = await screen.findAllByTestId("org-search-row");
+    expect(rows).toHaveLength(1);
+    fireEvent.click(rows[0]);
+    expect(mocks.openChat).toHaveBeenCalledWith(helper(23));
+  });
+});
+
 describe("Full map", () => {
   // Frank, 23 Nov 2026, 21:34: "Full map opens the app in the side panel".
-  it("closes the pop-up and opens Live arc in the side panel beside this chat", async () => {
+  it("closes the pop-up and opens Live arc where the person chose, the preview pane by default", async () => {
     const { onClose } = mount();
     fireEvent.click(screen.getByRole("button", { name: /open full map/i }));
     expect(onClose).toHaveBeenCalled();
-    await waitFor(() => expect(mocks.openAppInPanel).toHaveBeenCalledWith("arc-live", "Live arc"));
+    await waitFor(() => expect(mocks.openFullMap).toHaveBeenCalledTimes(1));
   });
 });
 

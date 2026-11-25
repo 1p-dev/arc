@@ -9,7 +9,7 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
 
 /**
  * Wire-only stamp set on messages this adapter converted from typed system
- * entries, all but `pinned-files` and `manager-stop`, which speak for a manager and never with
+ * entries, all but `pinned-files`, `manager-stop` and `gateway-restart-released`, which speak for a manager and never with
  * the operator's authority. Provider seams that support an operator-authority role for
  * mid-conversation messages (Anthropic system-role messages) key on it, so
  * promotion tracks the typed-entry conversion exactly — identically for live
@@ -175,8 +175,10 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   // text: no "[System message]" label, and no stamp, so no provider seam
   // promotes it to the operator-authority system role (arc lane B review,
   // finding 1).
-  // A manager's stop notice is the same: its manager's words (arc lane F).
-  const fromManager = meta.type === "pinned-files" || meta.type === "manager-stop";
+  // A manager's stop notice is the same: its manager's words (arc lane F). So is a release from the restart-loop
+  // pause, which quotes the releaser's reason (A-1125-32, `gateway/restart-release.ts`).
+  const fromManager =
+    meta.type === "pinned-files" || meta.type === "manager-stop" || meta.type === "gateway-restart-released";
   next.content =
     meta.type === "team-chat-guidance" || fromManager
       ? markPlainSystemMessageContent(raw.content)

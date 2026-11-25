@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { appFrameSrc } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
+import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
+import { AppPlaceMenu } from "./AppPlaceMenu";
 import { useAppSession, type AppSessionOptions, type AppSessionState } from "./useAppSession";
 import type { AppProject } from "./useAppProject";
 
@@ -15,6 +18,11 @@ import type { AppProject } from "./useAppProject";
  * kept by the place and never put back on the frame, so the frame is never reloaded under the person's hand. A reload
  * of the place, or a pop-out, opens it from the kept view, and so does "Open the app again" after a fault or an end:
  * the view the app last said it showed, not the one it first opened with.
+ *
+ * Above the frame, outside the app, Arc draws the app's bar with the app menu (`AppPlaceMenu`): the same in every place,
+ * so no app draws its own and none can fake it (Frank, 25 Nov 2026, 15:00-15:01). The menu moves the app between its
+ * places and turns full screen on, the whole view (bar and frame) filling the screen; there the bar slides away and
+ * comes back when the pointer nears the top, as a browser's full screen bar does.
  */
 
 const FAULT_WORDS: Record<AppFrameFault, string> = {
@@ -42,7 +50,32 @@ export type AppViewProps = AppSessionOptions & {
   className?: string;
   /** Hears the app's state, for a place that shows the app's title around it. */
   onState?: (state: AppSessionState) => void;
+  /** Closes this place once the app menu has moved the app out of it (a tab closes itself). */
+  onLeave?: () => void;
+  /**
+   * The app menu sits in the status corner beside the bell, not in a bar above the app (an app's page: Frank, 25 Nov
+   * 2026, 19:26-19:28, "the arc app should work like any other app, not appear like an app in a container"). In full
+   * screen the corner is out of sight, so the bar that hides at the top carries the menu there as it does elsewhere.
+   * With no corner on screen (a test, a page outside the shell) the bar stays.
+   */
+  menuInCorner?: boolean;
 };
+
+
+/** Full screen on one element (the app's whole view), and whether it is on now. */
+function useFullScreen(target: RefObject<HTMLElement | null>): { on: boolean; toggle: () => void } {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const sync = () => setOn(document.fullscreenElement !== null && document.fullscreenElement === target.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, [target]);
+  const toggle = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
+    else void target.current?.requestFullscreen?.().catch(() => {});
+  }, [target]);
+  return { on, toggle };
+}
 
 /** Shows the app once its project is known, says why when the host will not open it, and shows nothing while it is read. */
 export function AppInProject({ project, children }: { project: AppProject; children: (projectId: string) => ReactNode }) {
@@ -50,7 +83,20 @@ export function AppInProject({ project, children }: { project: AppProject; child
   return project.status === "refused" ? <Notice role="alert" message={project.message} /> : null;
 }
 
-export function AppView({ initialQuery, className, onState, ...options }: AppViewProps) {
+export function AppView({ initialQuery, className, onState, onLeave, menuInCorner = false, ...options }: AppViewProps) {
+  const root = useRef<HTMLDivElement | null>(null);
+  const fullScreen = useFullScreen(root);
+  // In full screen the bar hides until the pointer reaches the top edge. The frame takes the pointer's moves for
+  // itself, so the edge is a strip of Arc's own over it, and the bar hides again when the pointer leaves it. Escape
+  // leaves full screen, as the browser says, so a keyboard is never stuck behind a hidden bar.
+  const [barShown, setBarShown] = useState(true);
+  useEffect(() => {
+    setBarShown(!fullScreen.on);
+    // The menu hands focus back to its button as full screen starts; a focused bar would hold the person's eye.
+    if (fullScreen.on && document.activeElement instanceof HTMLElement && root.current?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }, [fullScreen.on]);
   const lastView = useRef<string | null>(null);
   const { state, reopen: reopenSession } = useAppSession({
     ...options,
@@ -92,9 +138,50 @@ export function AppView({ initialQuery, className, onState, ...options }: AppVie
       />
     );
   }
+  const title = state.status === "ready" || state.status === "ended" ? state.app.title : options.name;
+  const hidesBar = fullScreen.on;
+  const cornerSlot = useCornerPageSlot();
+  const inCorner = menuInCorner && cornerSlot !== null && !fullScreen.on;
+  const menu = (
+    <AppPlaceMenu
+      name={options.name}
+      title={title}
+      place={options.place}
+      chat={options.chat ?? null}
+      view={() => lastView.current ?? query}
+      onLeave={onLeave}
+      fullScreen={fullScreen}
+      look={inCorner ? "corner" : "bar"}
+    />
+  );
   return (
-    <div className={cn("h-full min-h-0 w-full", className)} data-app-view={options.name} data-app-place={options.place}>
-      {body}
+    <div
+      ref={root}
+      className={cn("relative flex h-full min-h-0 w-full flex-col bg-background", className)}
+      data-app-view={options.name}
+      data-app-place={options.place}
+      data-app-full-screen={fullScreen.on ? "" : undefined}
+    >
+      {hidesBar && !barShown ? (
+        <div aria-hidden className="absolute inset-x-0 top-0 z-20 h-3" data-app-bar-edge onPointerEnter={() => setBarShown(true)} />
+      ) : null}
+      {inCorner && cornerSlot ? (
+        createPortal(menu, cornerSlot)
+      ) : (
+        <div
+          data-app-bar
+          data-app-bar-shown={barShown ? "" : undefined}
+          className={cn(
+            "flex h-9 shrink-0 items-center justify-end gap-1 px-1.5 transition-transform duration-150 ease-out",
+            hidesBar && "absolute inset-x-0 top-0 z-10 bg-background shadow-[var(--shadow-floating)]",
+            hidesBar && !barShown && "-translate-y-full",
+          )}
+          onPointerLeave={hidesBar ? () => setBarShown(false) : undefined}
+        >
+          {menu}
+        </div>
+      )}
+      <div className="min-h-0 flex-1">{body}</div>
     </div>
   );
 }

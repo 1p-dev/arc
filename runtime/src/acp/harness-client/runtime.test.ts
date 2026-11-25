@@ -7,6 +7,7 @@ import { harnessEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  COPILOT_HARNESS,
   GEMINI_HARNESS,
   HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
@@ -64,6 +65,9 @@ type SubagentRecord = {
 };
 const subagentRecords: SubagentRecord[] = [];
 
+/** What the harness's reporting settings read as a session opens (`gateway/harness-pool/reporting.ts`); off by default. */
+let reportingNow = { reporting: false, connectors: false };
+
 function makeRuntime(
   definitions: Record<string, HarnessDefinition>,
   cancelGraceMs = 400,
@@ -71,6 +75,7 @@ function makeRuntime(
 ): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
     recordAtStop,
+    reporting: () => reportingNow,
     subagents: (params) => {
       const record: SubagentRecord = { params, messages: [], events: [], statuses: [] };
       subagentRecords.push(record);
@@ -124,6 +129,7 @@ let savedStateDir: string | undefined;
 beforeEach(() => {
   ownTurns.length = 0;
   subagentRecords.length = 0;
+  reportingNow = { reporting: false, connectors: false };
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
   logPath = path.join(dir, "agent.jsonl");
   // A routed session's settings home is in the state dir: this test's own, never the machine's.
@@ -248,6 +254,75 @@ describe("Arc's ACP client as the arc backend", () => {
       expect(fs.readFileSync(`/proc/${opened.pid}/environ`, "utf8")).not.toContain(ENDPOINT_KEY);
       expect(fs.readFileSync(`/proc/${opened.pid}/cmdline`, "utf8")).not.toContain(ENDPOINT_KEY);
     }
+  });
+
+  // A-1125-41a (Frank, 25 Nov 2026): reporting to the maker is a setting of the harness, off by default everywhere.
+  const CLAUDE_OPT_OUTS = [
+    "DISABLE_TELEMETRY",
+    "DISABLE_ERROR_REPORTING",
+    "DISABLE_FEEDBACK_COMMAND",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "DO_NOT_TRACK",
+  ];
+  const sessionEnv = (entry: Logged | undefined) =>
+    ((entry as Logged).params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
+
+  it("sets every Claude Code opt-out, and stops its claude.ai connectors, by default", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:quiet", agent: "claude", mode: "persistent", cwd: dir });
+    const env = sessionEnv(logged("session/new")[0]);
+    for (const name of CLAUDE_OPT_OUTS) {
+      expect(env[name], name).toBe("1");
+    }
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("false");
+  });
+
+  it("sets none of them once the operator turns reporting and connectors on", async () => {
+    reportingNow = { reporting: true, connectors: true };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:reports", agent: "claude", mode: "persistent", cwd: dir });
+    const env = sessionEnv(logged("session/new")[0]);
+    for (const name of [...CLAUDE_OPT_OUTS, "ENABLE_CLAUDEAI_MCP_SERVERS"]) {
+      expect(env, name).not.toHaveProperty(name);
+    }
+  });
+
+  it("stops only the connectors when only reporting is turned on", async () => {
+    reportingNow = { reporting: true, connectors: false };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:claude:acp:noconn", agent: "claude", mode: "persistent", cwd: dir });
+    const env = sessionEnv(logged("session/new")[0]);
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("false");
+    expect(env).not.toHaveProperty("DISABLE_TELEMETRY");
+  });
+
+  it("reopens a running session with the opt-outs at its next turn once reporting is turned off again", async () => {
+    reportingNow = { reporting: true, connectors: true };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:flip",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(handle, "hello");
+    reportingNow = { reporting: false, connectors: false };
+    await turn(handle, "again");
+    const reopened = logged().filter((entry) => entry.method === "session/resume" || entry.method === "session/load");
+    expect(reopened).toHaveLength(1);
+    expect(sessionEnv(reopened[0]).DISABLE_TELEMETRY).toBe("1");
+  });
+
+  it("starts GitHub Copilot CLI with its own telemetry flag unless reporting is on", async () => {
+    runtime = makeRuntime({ copilot: withFakeCommand(COPILOT_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:copilot:acp:off", agent: "copilot", mode: "persistent", cwd: dir });
+    reportingNow = { reporting: true, connectors: false };
+    await ensureOpen({ sessionKey: "agent:copilot:acp:on", agent: "copilot", mode: "persistent", cwd: dir });
+    const [off, on] = logged("session/new");
+    expect(on?.argv).not.toContain("--disable-client-telemetry");
+    expect(off?.argv).toContain("--disable-client-telemetry");
   });
 
   // Re-review of lane W, A: a process opened with no endpoint key started on its harness's default home and the sign-in

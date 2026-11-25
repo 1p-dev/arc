@@ -23,7 +23,7 @@ export const MAX_HALTED_INPUTS = 20;
 /** The longest text kept whole; a longer one is named by its first words only. */
 export const MAX_HALTED_INPUT_CHARS = 8_000;
 /** All the text a halted row keeps, as a text pin may hold: past it the rest are named only. */
-const MAX_HALTED_TOTAL_CHARS = 64_000;
+export const MAX_HALTED_TOTAL_CHARS = 64_000;
 /** How many a halted row names at all, whole or not. */
 const MAX_HALTED_NAMED = 100;
 const PREVIEW_CHARS = 200;
@@ -42,6 +42,11 @@ export type HaltedInput = {
   preview: string;
   /** What is passed on; absent when this one cannot move to another session. */
   input?: CarriedInput;
+  /**
+   * Written after the halt by a session that cannot resume it (A-1125-49): held without waking the session, and
+   * delivered to it when its lead or the operator resumes it (`resumedInputsOf`), where one the halt dropped is not.
+   */
+  afterHalt?: true;
 };
 
 /** A message that did not reach the session that took the position over: who wrote it and its first words. */
@@ -135,4 +140,34 @@ export function keptHaltedInputs(held: readonly HaltedInput[], added: readonly H
     chars += size;
     return item;
   });
+}
+
+/**
+ * Would a halted row keep a message of `chars` characters whole, beside what it holds (`keptHaltedInputs`)? A send
+ * to a stopped session says so: kept for its lead or the operator to see when they resume it, or not, at the cap
+ * (the Arc lead, 25 Nov 2026: "cap the held after-halt messages per session ... and tell the sender when one is
+ * dropped at the cap").
+ */
+export function keepsWhole(held: readonly HaltedInput[], chars: number): boolean {
+  if (chars > MAX_HALTED_INPUT_CHARS) {
+    return false;
+  }
+  let whole = 0;
+  let total = 0;
+  for (const item of held.slice(0, MAX_HALTED_NAMED)) {
+    if (item.input) {
+      whole += 1;
+      total += item.input.text.length;
+    }
+  }
+  return held.length < MAX_HALTED_NAMED && whole < MAX_HALTED_INPUTS && total + chars <= MAX_HALTED_TOTAL_CHARS;
+}
+
+/** The messages a lifted halt delivers to the session it resumes: those held after the halt, kept whole. */
+export function resumedInputsOf(
+  held: readonly HaltedInput[] | undefined,
+): Array<HaltedInput & { input: CarriedInput }> {
+  return (held ?? []).filter((item): item is HaltedInput & { input: CarriedInput } =>
+    Boolean(item.afterHalt && item.input),
+  );
 }
