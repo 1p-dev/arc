@@ -692,7 +692,11 @@ describe("ShellCorner", () => {
     expect(screen.getByTestId("item-bell").dataset.variant).toBeUndefined();
     expect(screen.queryByTestId("item-notes")).toBeNull();
     expect(screen.queryByText("scheduled")).toBeNull();
-    expect(pill()!.nextElementSibling).toBe(screen.getByTestId("item-bell"));
+    // Then the page's empty slot (corner-page-slot.ts, #341), then the bell.
+    const slot = pill()!.nextElementSibling as HTMLElement;
+    expect(slot.hasAttribute("data-shell-corner-page-slot")).toBe(true);
+    expect(slot.childElementCount).toBe(0);
+    expect(slot.nextElementSibling).toBe(screen.getByTestId("item-bell"));
 
     const corner = root()!;
     expect(corner.dataset.shellCornerMode).toBe("full");
