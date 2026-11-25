@@ -476,7 +476,6 @@ export async function runPreparedReply(
     sessionStore,
     sessionKey,
     storePath,
-    isNewSession,
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   const enqueuedAt = Date.now();

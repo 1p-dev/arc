@@ -3,12 +3,12 @@
  * start on, what each provider says their plans are worth, the room the usage
  * snapshot shows, and the account written on the session's row.
  *
- * Every path that starts a session goes through here once, when the row has no
- * account: an operator's chat (`session-override.ts`) and the `agent` path
- * (`commands/agent.ts`: teammate start, spawned helpers, job workers). After
- * that the session keeps its account; it moves only through the failover, and
- * the account it moved to is written back at the turn's end
- * (`run/session-last-turn-store.ts`).
+ * Every path that runs a turn settles the session's account here, by one rule
+ * (`settleSessionAccount`): an operator's chat (`session-override.ts`) and the
+ * `agent` path (`commands/agent.ts`: teammate start, spawned helpers, job
+ * workers). The session keeps its account until that account cannot serve; a
+ * move inside a turn goes through the failover, and the account it moved to is
+ * written back at the turn's end (`run/session-last-turn-store.ts`).
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -136,12 +136,18 @@ export function placeSessionAccount(params: {
 }
 
 /**
- * Places a session that has no account and writes it on the row as the placer's own choice (source `auto`), so the
- * run's selector keeps it while it is healthy and yields from it at a limit. A row that already has an account,
- * placed or named on purpose, is left as it is. Returns the placed account, or undefined when nothing was written; the
- * caller persists the row.
+ * The one rule for a session's account, on every path that runs a turn: an operator's chat
+ * (`session-override.ts`) and the `agent` path (`commands/agent.ts`: teammates, spawned helpers, job workers, system
+ * turns). A row with no account is placed. A placed account (source `auto`) is kept for the session's life, so its
+ * prompt cache stays warm, and is replaced only when it cannot serve: a usage limit, a failure window, a disable or
+ * an expired credential (`isProfileInCooldown`). A compaction, a new session id on the row and a fuller meter move
+ * nothing (Frank's account-placement rule 4, 23 Nov 2026). An account named on purpose (source `user`) is never
+ * replaced here.
+ *
+ * Writes the new account on the row as the placer's own and returns it; returns undefined when nothing was written.
+ * The caller persists the row.
  */
-export function ensureSessionAccount(params: {
+export function settleSessionAccount(params: {
   entry: SessionEntry;
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
@@ -151,14 +157,20 @@ export function ensureSessionAccount(params: {
   deps?: SessionPlacementDeps;
 }): string | undefined {
   const { entry } = params;
-  if (entry.authProfileOverride?.trim()) {
-    return undefined;
+  const current = entry.authProfileOverride?.trim() || undefined;
+  if (current) {
+    if (sessionAccountSource(entry) === "user") {
+      return undefined;
+    }
+    if (!isProfileInCooldown(params.store, current, params.now)) {
+      return undefined;
+    }
   }
   const placed = placeSessionAccount({ ...params, mayUseReserved: params.mayUseReserved ?? entry.role === "manager" });
   // Only an account stored under the provider's own id: the agent path clears a row's account whose stored provider
   // differs (an auth alias such as `volcengine-plan` for `volcengine`), so writing one would be cleared and placed
   // again on every turn.
-  if (!placed || params.store.profiles[placed]?.provider !== params.provider) {
+  if (!placed || placed === current || params.store.profiles[placed]?.provider !== params.provider) {
     return undefined;
   }
   entry.authProfileOverride = placed;
@@ -166,6 +178,19 @@ export function ensureSessionAccount(params: {
   entry.authProfileOverrideCompactionCount = entry.compactionCount ?? 0;
   entry.updatedAt = params.now ?? Date.now();
   return placed;
+}
+
+/**
+ * Who chose the row's account. A row written before the source was recorded counts as the placer's when it carries
+ * the placement's compaction mark, and as the user's otherwise.
+ */
+export function sessionAccountSource(entry: SessionEntry): "auto" | "user" | undefined {
+  if (!entry.authProfileOverride?.trim()) {
+    return undefined;
+  }
+  return (
+    entry.authProfileOverrideSource ?? (typeof entry.authProfileOverrideCompactionCount === "number" ? "auto" : "user")
+  );
 }
 
 /**

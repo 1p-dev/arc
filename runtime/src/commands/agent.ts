@@ -51,7 +51,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { ensureSessionAccount } from "../agents/auth-profiles/place-session-account.js";
+import { settleSessionAccount } from "../agents/auth-profiles/place-session-account.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
 import { autoMayAsk } from "../agents/auto-model/due.js";
@@ -2243,14 +2243,15 @@ async function agentCommandInternalAdmitted(
       }
     }
 
-    // A session started on the agent path (a teammate, a spawned helper, a job
-    // worker) is placed once, at its first run, and keeps that account: the
-    // placer's choice is written on the row as `auto`, so the run's selector
-    // holds it while it is healthy and yields from it at a limit. Without it
-    // every turn took the first free account. An account named on purpose, or
-    // one already placed, is left alone; a temporary voice route places nothing.
+    // The session's account, by the same rule as the chat path
+    // (`settleSessionAccount`): placed at its first run, then kept until it
+    // cannot serve (a limit or an error), when it is placed again. A compaction
+    // moves nothing on either path, so a chat whose turns arrive by both paths
+    // stays on one account and keeps its prompt cache. The placer's choice is
+    // written on the row as `auto`; an account named on purpose is left alone;
+    // a temporary voice route places nothing.
     if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey) {
-      const placed = ensureSessionAccount({
+      const placed = settleSessionAccount({
         entry: sessionEntry,
         cfg,
         store: ensureAuthProfileStore(),
