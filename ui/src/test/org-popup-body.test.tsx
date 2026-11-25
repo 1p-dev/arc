@@ -215,12 +215,48 @@ describe("the organisation pop-up", () => {
     expect(screen.queryByRole("link", { name: /open (the )?chat/i })).toBeNull();
   });
 
-  it("a click on a row opens its chat and closes the pop-up", async () => {
+  it("a tree row's title opens its chat and closes the pop-up, and does not open or close the team under it", async () => {
     const { onClose } = mount();
     const rows = await screen.findAllByTestId("org-tree-row");
     fireEvent.click(within(rows[3]).getByText("Ada"));
     expect(mocks.openChat).toHaveBeenCalledWith(ADA);
     expect(onClose).toHaveBeenCalled();
+    mocks.openChat.mockClear();
+    fireEvent.click(within(rows[0]).getByTestId("org-tree-title"));
+    expect(mocks.openChat).toHaveBeenCalledTimes(1);
+    expect(mocks.openChat).toHaveBeenCalledWith(MAI);
+    expect(screen.getAllByTestId("org-tree-row")).toHaveLength(4);
+  });
+
+  it("the rest of a tree row with a team opens and closes the team and opens no chat; on a row with none it opens the chat", async () => {
+    mount({ sessions: [SESSIONS[0], { ...SESSIONS[1], parentKey: MAI }, { ...SESSIONS[2], parentKey: ARCM }], waiting: [], needs: [] });
+    const rows = await screen.findAllByTestId("org-tree-row");
+    expect(rows).toHaveLength(3);
+    // The face of Mai's row: not the title, not the chevron.
+    fireEvent.click(rows[0].querySelector("img") as HTMLImageElement);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(1));
+    expect(screen.getAllByTestId("org-tree-row")[0].getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getAllByTestId("org-tree-row")[0]);
+    await waitFor(() => expect(screen.getAllByTestId("org-tree-row")).toHaveLength(3));
+    expect(mocks.openChat).not.toHaveBeenCalled();
+    // The UI manager has no team: the rest of its row opens its chat.
+    fireEvent.click(screen.getAllByTestId("org-tree-row")[2].querySelector("img") as HTMLImageElement);
+    expect(mocks.openChat).toHaveBeenCalledWith(UIM);
+  });
+
+  it("a tree row's title is a real button reached by Tab, so Enter opens the chat, with a hover and a focus state", async () => {
+    mount();
+    const titles = await screen.findAllByTestId("org-tree-title");
+    for (const title of titles as HTMLButtonElement[]) {
+      // A native button turns Enter and Space into its click; jsdom does not, so this pins that it is one.
+      expect(title.tagName).toBe("BUTTON");
+      expect(title.type).toBe("button");
+      expect(title.tabIndex).toBe(0);
+      expect(title.className).toMatch(/focus-visible:ring-2/);
+      expect(title.querySelector("b")?.className).toMatch(/group-hover\/title:underline/);
+    }
+    act(() => titles[3].focus());
+    expect(document.activeElement).toBe(titles[3]);
   });
 
   it("the chevron opens and closes the sessions under a row", async () => {
