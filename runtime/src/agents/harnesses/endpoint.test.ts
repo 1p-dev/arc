@@ -207,11 +207,19 @@ describe("a routed Claude Code on a model outside its own family", () => {
   });
 
   it("tells a session on its own strict surface nothing new: no window, no picker settings, its profile in the address", () => {
+    // Its settings hold only what every Claude Code session is handed: keep its conversations (below).
     const own = { ...ACCESS, models: { ...MODELS, provider: "anthropic", profile: "claude-code" } };
     const spawn = harnessEndpointSpawn("claude", own);
     expect(spawn?.environment).not.toHaveProperty("CLAUDE_CODE_MAX_CONTEXT_TOKENS");
     expect(spawn?.environment.ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:1/proxy/anthropic/p/claude-code");
-    expect(spawn?.sessionSettings).toBeUndefined();
+    expect(spawn?.sessionSettings).toEqual({ cleanupPeriodDays: 36_500 });
+  });
+
+  // 25 Nov 2026, Frank: "do we switch off claude code's recycling/archiving of old sessions properly?" Arc resumes a
+  // harness's session from its conversation, which Claude Code would delete after 30 days in a folder of Arc's.
+  it("hands every Claude Code session a setting that keeps its conversations, with any picker settings beside it", () => {
+    expect(harnessEndpointSpawn("claude", GPT)?.sessionSettings).toMatchObject({ cleanupPeriodDays: 36_500 });
+    expect(harnessEndpointSpawn("claude", ACCESS)?.sessionSettings).toMatchObject({ cleanupPeriodDays: 36_500 });
   });
 
   it("puts no profile in the address that is no profile id, nor any for a session with none", () => {
