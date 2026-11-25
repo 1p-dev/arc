@@ -8,7 +8,7 @@ import type { ArcAdoptRefusal } from "./arc-adopt.js";
 import { dropChildLink, readArcBranch, type ArcBranchNode, type ArcMoveDone } from "./arc-move-store.js";
 import { decideArcAttachAuthority, decideArcDetach, type ArcDetachPlan, type ArcPlaceRefusal } from "./arc-place.js";
 import { readArcTeamEntryFromStore } from "./arc-team-store.js";
-import { isInsideOrigin } from "./message-origin.js";
+import { turnIsInside } from "./message-origin.js";
 import { forgetRootSessionKeys } from "./root-session-key.js";
 import { isA2aSessionKeyShape } from "./session-key-utils.js";
 import { leadKeyOf, TOP_LEVEL_MARKER } from "./session-lineage.js";
@@ -137,7 +137,8 @@ export async function attachArcSession(
     callerKey: request.callerKey,
     caller: loadSessionEntry(request.callerKey).entry,
     session,
-    outside: origin !== undefined && !isInsideOrigin(origin),
+    // A recorded origin, read by the inside rule's own answer for a turn that carries it (#208).
+    outside: origin !== undefined && !turnIsInside({ origin, passedOn: false }),
     ...(request.turnRefusal ? { turnRefusal: request.turnRefusal } : {}),
     sessionKey: request.sessionKey,
     underKey: request.underKey,
