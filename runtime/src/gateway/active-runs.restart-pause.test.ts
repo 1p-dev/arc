@@ -10,7 +10,12 @@ const systemEntryMocks = vi.hoisted(() => ({
 
 vi.mock("./system-entry.js", () => systemEntryMocks);
 
-import { markRunActive, markRunEnded, recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
+import {
+  markRunActive,
+  markRunEnded,
+  recoverInterruptedRuns,
+  registerGatewayRestartRecoveryRun,
+} from "./active-runs.js";
 import { markReleased, notePause, readPause } from "./restart-pause-store.js";
 
 /**
