@@ -117,7 +117,7 @@
     lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
     var inFlight = model.runningOf(tree, read.entries);
     running.update(inFlight, RUNNING_LENGTH);
-    tabs.counts({ tasks: inFlight.length, decisions: waits.length, chats: tree.sessions.length });
+    tabs.counts({ tasks: inFlight.length, decisions: read.needs ? read.needs.items.length : 0, chats: tree.sessions.length });
     feed.update(model.feedOf(tree, read.entries, FEED_LENGTH));
     latest.update(model.latestChatsOf(tree, 4));
     byId("truncated").hidden = !tree.truncated;

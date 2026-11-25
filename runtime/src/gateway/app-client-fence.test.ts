@@ -201,7 +201,9 @@ describe("an Arc app's connection at the method gate", () => {
     expect((await call("someplugin.anything", operator)).reached).toBe(true);
   });
 
-  it("is refused everything admin, whatever its scopes: permissions, exec approvals, keys, secrets, config", async () => {
+  it("is refused everything admin, which its credential never holds: permissions, exec approvals, keys, secrets, config", async () => {
+    // Reach as the operator, never more than read and write: an admin method is refused by its scope, an approval by
+    // its group, before any handler.
     const { client } = appClient();
     for (const method of [
       "permission.request.resolve",
@@ -218,7 +220,7 @@ describe("an Arc app's connection at the method gate", () => {
     ]) {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(result.ok, method).toBe(false);
     }
   });
 

@@ -12,16 +12,17 @@
  *   the operator's, inside, as the UI's are (Frank, 24 Nov 2026). Layer 3's full-access permission is read there and
  *   nowhere else: it will turn on admin and the approvals and pairing groups together. `APP_ACT_METHODS` names the
  *   methods that start agent work, which layer 3's access levels gate; in layer 1 every app holds act.
- * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call. There
- *   is no allow-list.
+ * - `method-fence.ts`: the methods an app is refused whatever its scopes, the operator's answers it reaches only when it
+ *   acts as the owner, and its credential live on every call. There is no allow-list: this installation's apps reach
+ *   instance-wide and undeclared methods as the operator's page does.
  * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
  * - `event-fence.ts`: the broadcast events an app hears.
- * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). Whatever method it calls, every session,
- *   project, job and linked entity the request names, by name or by value (`project-touch.ts`), must be in the
- *   project its credential was opened in; a call that names nothing the fence can place is refused; the reads that
- *   would cover every project are pinned to it (`appProjectScope`); and an event about another project's session
- *   never reaches it (`appHearsPayload`). The store lookups are a dep (`AppProjectLookup`).
- * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner or runs a command (`appSenderFields`, `appProvenanceMayCommand`).
+ * - `project-fence.ts`: project scope (decision D-eb4868af24c2, 23 Nov 2026). A project method is held to the call's
+ *   project by its declared filter: every session, project, job and linked entity the request names, by name or by
+ *   value (`project-touch.ts`), must be in that project, and the reads that would cover every project are pinned to it
+ *   (`appProjectScope`); an event about another project's session never reaches it (`appHearsPayload`). An
+ *   instance-wide method or event holds nothing to a project. The store lookups are a dep (`AppProjectLookup`).
+ * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner or runs a command (`appSenderFields`, `appProvenanceMayCommand`), and who answered when an app answers (`appAnswerer`).
  *
  * Every door that asks it:
  *
@@ -38,6 +39,8 @@
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `apps/app-session-rpc.ts`: `appConnectionOf`, for `apps.session.context`, the no-op an app's host sends on a project switch.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
+ * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
+ *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
  * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).

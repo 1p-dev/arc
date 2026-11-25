@@ -78,14 +78,15 @@ describe("an Arc app's own connection", () => {
 
       // A method the credential's read scope reaches, pinned to the app's own project.
       expect((await rpcReq(ws, "session_index.list", {})).ok).toBe(true);
-      // The frame asked for admin, approvals and pairing; the credential holds none of them, and the registry declares
-      // no method that needs one project-scoped. Every instance-wide method is refused by name, before the scope check.
+      // An instance-wide method reaches it as the operator's page (Frank, 24 Nov 2026, 23:00-23:03); an admin one is
+      // refused by the scope the credential never holds.
+      expect((await rpcReq(ws, "health", {})).ok).toBe(true);
+      expect((await rpcReq(ws, "config.patch", {})).ok).toBe(false);
+      // The frame asked for admin, approvals and pairing; the credential holds none of them. The consents are refused
+      // by name, before the scope check.
       for (const method of [
-        "health",
-        "config.patch",
         "exec.approval.list",
         "device.pair.list",
-        "operator.respondToRequest",
         "apps.session.mint",
         "job.approvePlan",
         "flow.providers.setState",

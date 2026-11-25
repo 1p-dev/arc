@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { connectionCarriesOwnerAuthority, resolveSessionOwnerAuthority } from "../agents/session-owner-authority.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
-import { APP_METHOD_REFUSED_CODE } from "../apps/permissions/index.js";
 import { isOperatorChatConnection } from "../ui-cards/index.js";
 import { personDrivenConnection } from "./person-driven-connection.js";
 import { handleGatewayRequest } from "./server-methods.js";
@@ -90,7 +89,7 @@ describe("an Arc app's connection in the operator-only judgements", () => {
     ).toEqual({ isOwner: true, source: "session-stamp" });
   });
 
-  it("cannot make a memory account automatic, confirm one, or start a copy to Fold: they are not methods an app may call", async () => {
+  it("cannot make a memory account automatic, confirm one, or start a copy to Fold: the person's own yes, which can bill", async () => {
     const app = liveAppClient();
     for (const [method, params] of [
       ["memory_accounts.set_place", { id: "acct-1", place: "automatic" }],
@@ -98,10 +97,8 @@ describe("an Arc app's connection in the operator-only judgements", () => {
       ["memory_accounts.set_place", { id: "acct-1", place: "automatic", confirm: true }],
       ["memory_accounts.copy_start", { space: "s", account: "a" }],
     ] as const) {
-      expect(await call(method, { ...params }, app), `${method} ${JSON.stringify(params)}`).toMatchObject({
-        ok: false,
-        error: { details: { code: APP_METHOD_REFUSED_CODE } },
-      });
+      // Refused by the app's parameter table (`operator_only`) or by the handler's operator-only check.
+      expect(await call(method, { ...params }, app), `${method} ${JSON.stringify(params)}`).toMatchObject({ ok: false });
     }
   });
 });

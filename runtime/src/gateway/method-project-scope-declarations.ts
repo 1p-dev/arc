@@ -13,6 +13,8 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "apps.session.context": stamp(),
   "arc.tree": chat(["sessionKey"], "tree"),
   "arc.waiting": chat(["sessionKey"], "waiting"),
+  // The questions of the arc for the operator: each item names its chat, so the waiting filter keeps the project's.
+  "arc.needs": chat(["sessionKey"], "waiting"),
   "chat.abort": chat(["sessionKey"]),
   "chat.activity": chat(["sessionKey"]),
   "chat.appendMessage": chat(["sessionKey"]),
