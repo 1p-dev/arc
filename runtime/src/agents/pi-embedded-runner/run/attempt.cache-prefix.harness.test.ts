@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
 
 /**
- * Real turns of one chat, replayed through the embedded runner and the real
+ * Real turns of a chat, replayed through the embedded runner and the real
  * attempt (`run.ts` -> `attempt.ts`), on the real catalogue row of a Claude
  * model that takes a deferred tool universe, with the Anthropic requests they
  * send read off the wire.
@@ -26,7 +26,34 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  * wrapper included, has finished with. Nothing reaches Anthropic. The harness
  * adds its own session headers only for its own provider, so these requests
  * carry none: their captures are read from the harness's `all` key, and a
- * scripted reply is posted on its `default` scenario.
+ * scripted reply is posted on its `default` scenario. The core tools are
+ * installed as the gateway installs them, so the request carries the agent's
+ * real kernel and deferred universe.
+ *
+ * Time: the process's first turn loads the provider plugins (most of a minute
+ * on a light runner; dev-skills/testing-isolation, "The process's first agent
+ * turn"). Every turn after it is quick provided it sees the SAME config object,
+ * because the plugin hook cache is keyed by the config's identity: the file
+ * loads the config once. The global setup's plugin registry swap after each
+ * case is undone before the next (`beforeEach`), as the gateway e2e tests do.
+ * Each turn's time is printed at the end.
+ *
+ * The red proofs, run by hand on a runner from `runtime/` (each must turn its
+ * case red, then `git checkout -- src` puts the tree back):
+ *
+ *  (a) The old skip of the image prune for a system-entry turn, back in the
+ *      attempt itself: case "a system-entry turn" fails, its request sending
+ *      the answered image raw where the ordinary turn sent the marker.
+ *
+ *        sed -i 's/const didPruneImages = pruneHistoryImagesForTurn(/const didPruneImages = params.resumeFailedTurn || params.inputSystemEntry ? false : pruneHistoryImagesForTurn(/' \
+ *          src/agents/pi-embedded-runner/run/attempt.ts
+ *
+ *  (b) The live attach from before 572869a75e, which re-announced a tool the
+ *      model already sees: case "a repeat tools_load" fails, the held tool
+ *      moving from the immediate tools to the deferred block.
+ *
+ *        git show 572869a75e^:runtime/src/agents/pi-embedded-runner/live-tool-attach.ts \
+ *          > src/agents/pi-embedded-runner/live-tool-attach.ts
  */
 
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "attempt-cache-prefix-"));
@@ -45,19 +72,33 @@ process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER = "1";
 process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT = String(HARNESS_PORT);
 fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
+await import("../../tools/core-tools-install.js");
 const { testHarnessOrigin } = await import("../../test-harness/catalog.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServerState } =
   await import("../../test-harness/registry.js");
 const { runEmbeddedPiAgent } = await import("../run.js");
+const { PRUNED_HISTORY_IMAGE_MARKER } = await import("./history-image-prune.js");
 const { loadConfig } = await import("../../../config/config.js");
+const { mutateSessionStoreEntry, resolveStorePath } = await import("../../../config/sessions.js");
 const { setSessionsDbPathForTests } = await import("../../../config/sessions/sessions-db.js");
+const { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } =
+  await import("../../../plugins/runtime.js");
+const { clearLargeUploads, maybeRecordUpload } = await import("../../../workspaces/large-upload-tracker.js");
 const { upsertAuthProfile } = await import("../../auth-profiles/profiles.js");
 const { getDefaultConfig, writePromptConfig } = await import("../../prompt-config/config.js");
 const { LEAN_TOOL_KERNEL } = await import("../../tools/policy/lean-tool-kernel.js");
 
+type RunParams = Parameters<typeof runEmbeddedPiAgent>[0];
+type PlayerOneConfig = ReturnType<typeof loadConfig>;
+type PluginRegistry = NonNullable<ReturnType<typeof getActivePluginRegistry>>;
+type AnthropicTool = { name?: string; defer_loading?: boolean };
+type AnthropicBody = { model?: string; system?: unknown; tools?: AnthropicTool[]; messages?: unknown[] };
+
 const AGENT_ID = "dev";
 const PROVIDER = "anthropic";
 const MODEL = "claude-sonnet-5-5";
+/** A core tool in the agent's deferred universe, outside its kernel. */
+const HELD_TOOL = "todo";
 const workspaceDir = path.join(tempHome, "workspace");
 const agentHome = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
 const agentDir = path.join(agentHome, "agent");
@@ -67,10 +108,11 @@ const rawConfig = {
   agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } },
   models: { providers: { [PROVIDER]: { baseUrl: testHarnessOrigin(HARNESS_PORT), models: [] } } },
 };
+/** A 1x1 PNG. */
+const PNG_1X1 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-type AnthropicBody = { model?: string; system?: unknown; tools?: unknown[]; messages?: unknown[] };
-
-/** Every request the harness has received, oldest first. */
+/** Every Anthropic request the harness has received, oldest first. */
 function allBodies(): AnthropicBody[] {
   return (testHarnessServerState()?.getCaptures("all") ?? [])
     .filter((capture) => capture.protocol === "anthropic-messages")
@@ -98,20 +140,57 @@ const bytes = (value: unknown) => JSON.stringify(withoutCacheControl(value));
  * its system blocks and every message `previous` carried, one string each so
  * a failure names the message that moved.
  */
-function expectPrefixKept(previous: AnthropicBody, next: AnthropicBody): void {
-  const earlier = previous.messages ?? [];
+function expectPrefixKept(previous: AnthropicBody | undefined, next: AnthropicBody | undefined): void {
+  expect(previous).toBeDefined();
+  expect(next).toBeDefined();
+  const earlier = previous?.messages ?? [];
   expect(earlier.length).toBeGreaterThan(0);
-  expect((next.messages ?? []).length).toBeGreaterThan(earlier.length);
-  expect(bytes(next.tools)).toBe(bytes(previous.tools));
-  expect(bytes(next.system)).toBe(bytes(previous.system));
-  expect((next.messages ?? []).slice(0, earlier.length).map(bytes)).toEqual(earlier.map(bytes));
+  expect((next?.messages ?? []).length).toBeGreaterThan(earlier.length);
+  expect(bytes(next?.tools)).toBe(bytes(previous?.tools));
+  expect(bytes(next?.system)).toBe(bytes(previous?.system));
+  expect((next?.messages ?? []).slice(0, earlier.length).map(bytes)).toEqual(earlier.map(bytes));
+}
+
+/** Whether any message of the request carries an image block. */
+function sendsImage(body: AnthropicBody | undefined): boolean {
+  return /"type":"image"/u.test(JSON.stringify(body?.messages ?? []));
+}
+
+function tool(body: AnthropicBody | undefined, name: string): AnthropicTool | undefined {
+  return (body?.tools ?? []).find((entry) => entry.name === name);
+}
+
+/** Script the harness's next replies, for requests that carry no session header. */
+function script(steps: Array<Record<string, unknown>>): void {
+  testHarnessServerState()?.setScenario("default", { steps } as never);
+}
+
+function expectScriptSpent(): void {
+  expect(testHarnessServerState()?.getScenario("default")?.remaining ?? 0).toBe(0);
 }
 
 describe("a chat's turns through the real attempt keep the Anthropic cached prefix", () => {
-  const sessionId = "00000000-0000-4000-8000-00000000c001";
-  const sessionKey = `agent:${AGENT_ID}:aa:cache-prefix`;
-  const chatTurn = () =>
-    ({
+  let config: PlayerOneConfig;
+  let pluginRegistry: { registry: PluginRegistry; key: string } | undefined;
+  const timings: Array<{ runId: string; ms: number; requests: number }> = [];
+
+  function session(name: string, index: number) {
+    return {
+      sessionId: `00000000-0000-4000-8000-0000000c${String(index).padStart(4, "0")}`,
+      sessionKey: `agent:${AGENT_ID}:aa:cache-prefix-${name}`,
+      sessionFile: path.join(sessionsDir, `cache-prefix-${name}.jsonl`),
+    };
+  }
+
+  /** Runs one turn of a chat and returns the Anthropic requests it sent, in order. */
+  async function turn(
+    chat: ReturnType<typeof session>,
+    runId: string,
+    input: Pick<RunParams, "prompt"> & Partial<RunParams>,
+  ): Promise<AnthropicBody[]> {
+    const before = allBodies().length;
+    const startedAt = Date.now();
+    const result = await runEmbeddedPiAgent({
       agentId: AGENT_ID,
       trigger: "user",
       messageChannel: "webchat",
@@ -122,21 +201,17 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
       workspaceDir,
       agentDir,
-      config: loadConfig(),
+      config,
       provider: PROVIDER,
       model: MODEL,
-      sessionId,
-      sessionKey,
-      sessionFile: path.join(sessionsDir, "cache-prefix.jsonl"),
       timeoutMs: scaleTestTimeout(120_000),
-    }) as const;
-
-  /** Runs one turn and returns the requests it sent. */
-  async function turn(runId: string, extra: Partial<Parameters<typeof runEmbeddedPiAgent>[0]>) {
-    const before = allBodies().length;
-    const result = await runEmbeddedPiAgent({ ...chatTurn(), runId, prompt: "", ...extra });
+      ...chat,
+      runId,
+      ...input,
+    } as RunParams);
     expect(result.meta.error ?? null).toBeNull();
     const sent = allBodies().slice(before);
+    timings.push({ runId, ms: Date.now() - startedAt, requests: sent.length });
     expect(sent.length).toBeGreaterThan(0);
     return sent;
   }
@@ -161,12 +236,32 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
         key: "harness-loopback-key", // secret-scan-ok: inert loopback fixture
       },
     });
+    // Once, for every turn: the plugin hook cache is keyed by this object.
+    config = loadConfig();
     if (!ensureTestHarnessServerStarted()) {
       throw new Error("the test harness provider did not start");
     }
   }, CASE_BUDGET_MS);
 
+  beforeEach(() => {
+    if (pluginRegistry && getActivePluginRegistryKey() !== pluginRegistry.key) {
+      setActivePluginRegistry(pluginRegistry.registry, pluginRegistry.key);
+    }
+  });
+
+  // Runs before the global setup's own afterEach, which swaps the registry for its stub.
+  afterEach(() => {
+    const registry = getActivePluginRegistry();
+    const key = getActivePluginRegistryKey();
+    if (registry && key) {
+      pluginRegistry = { registry, key };
+    }
+    testHarnessServerState()?.deleteScenario("default");
+  });
+
   afterAll(async () => {
+    const lines = timings.map((entry) => `${entry.runId} ${entry.ms} ms (${entry.requests} req)`);
+    console.info(`[cache-prefix] turn times: ${lines.join("; ")}`);
     await stopTestHarnessServer();
     setSessionsDbPathForTests(null);
     fs.rmSync(tempHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
@@ -182,15 +277,113 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
   it(
     "an ordinary turn repeats the previous turn's request in bytes",
     async () => {
-      const [first] = await turn("cache-prefix-turn-1", { prompt: "first question" });
-      const [second] = await turn("cache-prefix-turn-2", { prompt: "second question" });
+      const chat = session("ordinary", 1);
+      const [first] = await turn(chat, "ordinary-1", { prompt: "first question" });
+      const [second] = await turn(chat, "ordinary-2", { prompt: "second question" });
 
       // The request is the real catalogue row's, on the Anthropic wire, with a
       // tool array and a system prompt worth comparing.
       expect(first?.model).toBe(MODEL);
       expect((first?.tools ?? []).length).toBeGreaterThan(0);
       expect(bytes(first?.system).length).toBeGreaterThan(1_000);
-      expectPrefixKept(first!, second!);
+      expectPrefixKept(first, second);
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "a system-entry turn sends the history an ordinary turn sends, an answered image as the marker",
+    async () => {
+      const chat = session("system-entry", 2);
+      const [withImage] = await turn(chat, "system-entry-1", {
+        prompt: "what is in this picture?",
+        images: [{ type: "image", data: PNG_1X1, mimeType: "image/png" }],
+      });
+      const [ordinary] = await turn(chat, "system-entry-2", { prompt: "thanks" });
+      const [systemEntry] = await turn(chat, "system-entry-3", {
+        prompt: "a system notice",
+        inputSystemEntry: {
+          type: "system-notice",
+          text: "The nightly index rebuild finished.",
+          idempotencyKey: "cache-prefix-system-notice-1",
+        },
+      });
+
+      // The image went to the model once, and the ordinary turn after the
+      // answer sent the marker in its place: the history to keep.
+      expect(sendsImage(withImage)).toBe(true);
+      expect(sendsImage(ordinary)).toBe(false);
+      expect(JSON.stringify(ordinary?.messages)).toContain(PRUNED_HISTORY_IMAGE_MARKER);
+      // The system-entry turn sends that same history, and the same tools and
+      // system prompt, so it reads the ordinary turn's cache.
+      expect(sendsImage(systemEntry)).toBe(false);
+      expectPrefixKept(ordinary, systemEntry);
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "a repeat tools_load of a tool the session already holds changes nothing on the next request",
+    async () => {
+      const chat = session("tools-load", 3);
+      // The session holds the tool before its first run and nothing in the
+      // transcript reveals it, as a pin or a delivery writes the row: the
+      // request sends it immediate.
+      await mutateSessionStoreEntry({
+        storePath: resolveStorePath(config.session?.store, { agentId: AGENT_ID }),
+        sessionKey: chat.sessionKey,
+        mutate: (existing) => ({
+          ...existing,
+          sessionId: chat.sessionId,
+          sessionFile: chat.sessionFile,
+          updatedAt: Date.now(),
+          loadedTools: [HELD_TOOL],
+        }),
+      });
+      script([
+        { type: "tool_call", name: "tools_load", arguments: { tools: [HELD_TOOL] } },
+        { type: "text", text: "ok" },
+      ]);
+      const [beforeLoad, afterLoad] = await turn(chat, "tools-load-1", { prompt: `load ${HELD_TOOL} please` });
+      expectScriptSpent();
+      const [nextTurn] = await turn(chat, "tools-load-2", { prompt: "and now?" });
+
+      expect(tool(beforeLoad, HELD_TOOL)).toBeDefined();
+      expect(tool(beforeLoad, HELD_TOOL)?.defer_loading).not.toBe(true);
+      // The load's own result is the notice; the request after it, and the
+      // next turn's, keep the tools, the system prompt and the history.
+      expect(JSON.stringify(afterLoad?.messages)).toContain("tools_load");
+      expectPrefixKept(beforeLoad, afterLoad);
+      expectPrefixKept(afterLoad, nextTurn);
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
+    "a pending large upload leaves the system prompt as it was",
+    async () => {
+      const chat = session("upload", 4);
+      const workspaceId = "cache-prefix-upload";
+      const [before] = await turn(chat, "upload-1", { prompt: "first question" });
+      try {
+        // An archive counts at any size.
+        expect(
+          maybeRecordUpload({
+            workspaceId,
+            workspaceRoot: workspaceDir,
+            path: "uploads/bundle.zip",
+            sizeBytes: 1,
+          }),
+        ).toBe(true);
+        const [pending] = await turn(chat, "upload-2", { prompt: "I sent you a file" });
+
+        // The upload reached the model, in the request's tail.
+        expect(JSON.stringify(pending?.messages)).toContain("UPLOADED_FILES");
+        expect(bytes(pending?.system)).toBe(bytes(before?.system));
+        expectPrefixKept(before, pending);
+      } finally {
+        clearLargeUploads(workspaceId);
+      }
     },
     CASE_BUDGET_MS,
   );
