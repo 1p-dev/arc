@@ -36,9 +36,15 @@ describe("decideHarnessSubagentRoot", () => {
   });
 
   it("leaves a subagent already right, a row no recorder wrote, and a chat that proves nothing", () => {
-    expect(decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: HARNESS, rootSessionKey: TOP }, parent })).toBeUndefined();
-    expect(decideHarnessSubagentRoot({ entry: { spawnedBy: HARNESS, rootSessionKey: HARNESS }, parent })).toBeUndefined();
-    expect(decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: HARNESS }, parent: undefined })).toBeUndefined();
+    expect(
+      decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: HARNESS, rootSessionKey: TOP }, parent }),
+    ).toBeUndefined();
+    expect(
+      decideHarnessSubagentRoot({ entry: { spawnedBy: HARNESS, rootSessionKey: HARNESS }, parent }),
+    ).toBeUndefined();
+    expect(
+      decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: HARNESS }, parent: undefined }),
+    ).toBeUndefined();
     // A chat with a lead and no stored root yet: its root is not proven here.
     expect(
       decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: HARNESS }, parent: { reportsTo: MANAGER } }),
@@ -46,9 +52,9 @@ describe("decideHarnessSubagentRoot", () => {
   });
 
   it("roots a top-level harness chat's subagent at the chat itself", () => {
-    expect(decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: LONE, rootSessionKey: TOP }, parent: {} })).toEqual(
-      { leadKey: LONE, root: LONE, depth: 1 },
-    );
+    expect(
+      decideHarnessSubagentRoot({ entry: { harnessSubagent, spawnedBy: LONE, rootSessionKey: TOP }, parent: {} }),
+    ).toEqual({ leadKey: LONE, root: LONE, depth: 1 });
   });
 });
 
@@ -70,12 +76,33 @@ describe("repairHarnessSubagentRoots", () => {
     for (const [key, entry] of [
       [TOP, {}],
       [HARNESS, { spawnedBy: TOP, reportsTo: MANAGER, rootSessionKey: TOP, spawnDepth: 2 }],
-      [STRAY, { spawnedBy: HARNESS, reportsTo: HARNESS, rootSessionKey: HARNESS, spawnDepth: 3, harnessSubagent: marked(HARNESS) }],
-      [RIGHT, { spawnedBy: HARNESS, reportsTo: HARNESS, rootSessionKey: TOP, spawnDepth: 3, harnessSubagent: marked(HARNESS) }],
+      [
+        STRAY,
+        {
+          spawnedBy: HARNESS,
+          reportsTo: HARNESS,
+          rootSessionKey: HARNESS,
+          spawnDepth: 3,
+          harnessSubagent: marked(HARNESS),
+        },
+      ],
+      [
+        RIGHT,
+        {
+          spawnedBy: HARNESS,
+          reportsTo: HARNESS,
+          rootSessionKey: TOP,
+          spawnDepth: 3,
+          harnessSubagent: marked(HARNESS),
+        },
+      ],
       // Not a harness subagent: the lineage sweep's to judge, never this repair's.
       [HELPER, { spawnedBy: HARNESS, reportsTo: HARNESS, rootSessionKey: HARNESS, spawnDepth: 3 }],
       [LONE, {}],
-      [LONE_CHILD, { spawnedBy: LONE, reportsTo: LONE, rootSessionKey: LONE, spawnDepth: 1, harnessSubagent: marked(LONE) }],
+      [
+        LONE_CHILD,
+        { spawnedBy: LONE, reportsTo: LONE, rootSessionKey: LONE, spawnDepth: 1, harnessSubagent: marked(LONE) },
+      ],
     ] as Array<[string, Partial<SessionEntry>]>) {
       await SessionStore.upsert(storePath(), key, { sessionId: `sid-${key}`, updatedAt: 1, ...entry } as SessionEntry);
     }

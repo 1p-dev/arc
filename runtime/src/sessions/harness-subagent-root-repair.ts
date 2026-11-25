@@ -30,7 +30,9 @@ export type HarnessSubagentRootFix = {
  */
 export function decideHarnessSubagentRoot(params: {
   entry: Pick<SessionEntry, "harnessSubagent" | "reportsTo" | "spawnedBy" | "parentSessionKey" | "rootSessionKey">;
-  parent: Pick<SessionEntry, "reportsTo" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth"> | undefined;
+  parent:
+    | Pick<SessionEntry, "reportsTo" | "spawnedBy" | "parentSessionKey" | "rootSessionKey" | "spawnDepth">
+    | undefined;
 }): { leadKey: string; root: string; depth: number } | undefined {
   const { entry, parent } = params;
   const leadKey = entry.harnessSubagent ? leadKeyOf(entry) : null;

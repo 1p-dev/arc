@@ -7,8 +7,8 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { type HarnessSubagentSessionDeps, recordHarnessSubagentSession } from "../gateway/harness-subagent-session.js";
+import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
 import { harnessSubagentSessionKey } from "./harness-subagent.js";
 import { projectSessionLineage } from "./session-lineage-stamp.js";
@@ -300,7 +300,12 @@ describe("every spawn path stamps helper lineage", () => {
       recordHarnessSubagentSession({ parentSessionKey: HARNESS, harness: "claude", childSessionId: "task-1" }, deps);
       await new Promise((resolve) => setTimeout(resolve, 0));
       const key = harnessSubagentSessionKey(HARNESS, "task-1") as string;
-      expect(store.get(key)).toMatchObject({ spawnedBy: HARNESS, reportsTo: HARNESS, rootSessionKey: TOP, spawnDepth: 3 });
+      expect(store.get(key)).toMatchObject({
+        spawnedBy: HARNESS,
+        reportsTo: HARNESS,
+        rootSessionKey: TOP,
+        spawnDepth: 3,
+      });
       expect(projected).toEqual([[key, expect.objectContaining({ leadKey: HARNESS, rootKey: TOP, depth: 3 })]]);
     });
   });
