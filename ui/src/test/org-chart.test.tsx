@@ -82,6 +82,13 @@ describe("the chart draws any tree of nodes", () => {
     expect(nodeEl("w1")!.querySelector("[data-org-chart-badge]")).toHaveTextContent("A2");
   });
 
+  it("draws a group that closes again (count 0) with a mark pointing up, not a number", () => {
+    render(<OrgChart nodes={[node("division:arc", [node("w1"), node("less:arc", [], { kind: "more", count: 0, label: "Show fewer" })], { kind: "division" })]} title="Less" />);
+    const face = nodeEl("less:arc")!.querySelector("[data-org-chart-face]")!;
+    expect(face.querySelector("svg")).not.toBeNull();
+    expect(face.textContent).toBe("");
+  });
+
   it("sizes a tray by the columns it is given, not a fixed width", () => {
     const leaves = Array.from({ length: 10 }, (_, i) => node(`l${i}`));
     render(<OrgChart nodes={[node("top", leaves)]} title="Tray" />);

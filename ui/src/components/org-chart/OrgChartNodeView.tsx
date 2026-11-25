@@ -1,13 +1,13 @@
-import { Network } from "lucide-react";
+import { ChevronsUp, Network } from "lucide-react";
 
 import { NamePopup, NamePopupText } from "@/components/name-popup";
 import { cn } from "@/lib/utils";
 import { WARNING_TEXT } from "@/components/warning-text";
 import type { OrgChartNode } from "./types";
 
-/** A "more" node's number: "+17", and "+99+" past what fits in the face. */
-function moreCount(count: number | undefined): string {
-  if (count === undefined || !Number.isFinite(count) || count <= 0) return "+";
+/** A "more" node's number: "+17", and "+999+" past what fits in the face. None for a group that closes (count 0). */
+function moreCount(count: number | undefined): string | null {
+  if (count === undefined || !Number.isFinite(count) || count <= 0) return null;
   return count > 999 ? "+999+" : `+${Math.floor(count)}`;
 }
 
@@ -27,7 +27,8 @@ function NodeFace({ node, className, small = false }: { node: OrgChartNode; clas
         : "rounded-full bg-muted text-muted-foreground [corner-shape:round]";
   const inner =
     node.kind === "more"
-      ? moreCount(node.count)
+      ? // A group that closes again ("Show fewer", count 0) points up, back to the group it folds into.
+        (moreCount(node.count) ?? <ChevronsUp className="h-1/2 w-1/2" />)
       : node.kind !== "division" && node.face
         ? node.face
         : Icon
