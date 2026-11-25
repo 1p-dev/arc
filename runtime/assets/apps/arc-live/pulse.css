@@ -36,6 +36,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .tabs [role="tab"][aria-selected="true"] { color: hsl(var(--foreground)); font-weight: 500; }
 .tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: hsl(var(--primary)); }
 .tabs .count { height: 20px; min-width: 20px; font-size: 11px; }
+/* A count that only says how many (Tasks, Chats) is quiet; only one that waits on the person (Decisions) is red. */
+.count.quiet { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .notice:empty { display: none; }
 
 /* Layouts: one column, two (Needs you and the journal beside the lanes), three (the mock-up's page). */

@@ -83,6 +83,8 @@ If DNS or an alias fails, use the confirmed LAN, VPN or Tailscale address. Do no
 
 ## Run PowerShell reliably
 
+Load `windows-powershell` before the first command: its quirks fail quietly.
+
 Use inline commands only for trivial, quote-safe work. Bash, SSH and PowerShell each interpret quoting, so variables, braces, pipelines, nested quotes and paths with spaces are unreliable in a single command.
 
 For non-trivial work:

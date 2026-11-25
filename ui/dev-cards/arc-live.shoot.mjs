@@ -12,7 +12,7 @@
  * `arc-live-sent-panel.png` (a message and an answer sent under the app's sandbox, which allows no forms), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
- * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ` and `AVATARS_FROM` are described where they are read.
+ * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM` and `MANY` are described where they are read.
  *
  * Then every page beside Now that has a tab in the row (Organization, and each other page once it is built), opened
  * with `?tab=<id>`: `arc-live-<id>-<width>-<theme>.png` at the page (1440), side panel (420) and phone (390) widths in
@@ -40,6 +40,8 @@ const clock = process.env.CLOCK ? new Date(process.env.CLOCK) : null;
 // `AVATARS_FROM=<origin>` answers /__avatars__/ from a live gateway (it needs no sign-in); without it the faces fall back
 // to their initials, as they do when a picture cannot load.
 const avatarsFrom = process.env.AVATARS_FROM ?? "";
+// `MANY=<n>` gives the sample's UI division n more chats, so the Organization shots show a division folded past 24.
+const many = Math.max(0, Math.floor(Number(process.env.MANY) || 0));
 const out = path.resolve(process.argv[2] ?? "arc-live-shots");
 mkdirSync(out, { recursive: true });
 
@@ -111,7 +113,7 @@ async function open({ width, height, theme, calm, query = "" }) {
     };
     window.__arcLive = { data, gw, sent };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
-  }, { calm });
+  }, { calm, many });
   await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}${query ? `&${query}` : ""}`, { waitUntil: "load" });
   // Drawn once the arc is read, on Now's page whether or not it is the one shown.
   await page.waitForSelector(".lane", { state: "attached", timeout: 20_000 });
@@ -314,6 +316,25 @@ async function orgZooms(page, base) {
   const ok = facts.forms === 0 && facts.sent.includes("chat.send") && facts.sent.includes("operator.respondToRequest");
   console.log(JSON.stringify({ shot: "arc-live-sent-panel.png", ...facts, ok }));
   if (!ok) errors.push(`sending: ${JSON.stringify(facts)}`);
+  await context.close();
+}
+
+// The Decisions page answers with Now's own answer box: the same check, on its own tab, under the same sandbox.
+if ((await tabsBesideNow()).includes("decisions")) {
+  const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false, query: "tab=decisions" });
+  await sleep(600);
+  const box = page.locator("#panel-decisions .ans-other").filter({ has: page.locator("button", { hasText: /^Send$/ }) }).first();
+  await box.locator(".ans-input").fill("Friday");
+  await box.locator(".ans-input").press("Enter");
+  await sleep(1200);
+  const facts = await page.evaluate(() => ({
+    forms: document.querySelectorAll("form").length,
+    sent: window.__arcLive.sent.map(([method]) => method),
+  }));
+  await page.screenshot({ path: path.join(out, "arc-live-decisions-sent-panel.png"), fullPage: false });
+  const ok = facts.forms === 0 && facts.sent.includes("operator.respondToRequest");
+  console.log(JSON.stringify({ shot: "arc-live-decisions-sent-panel.png", ...facts, ok }));
+  if (!ok) errors.push(`sending on Decisions: ${JSON.stringify(facts)}`);
   await context.close();
 }
 
