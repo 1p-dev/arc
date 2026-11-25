@@ -29,7 +29,7 @@ import {
 } from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appActsAsOwner, appConnectionOf, appSenderFields } from "../../apps/permissions/index.js";
+import { appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -436,14 +436,14 @@ function normalizeOptionalText(value?: string | null): string | undefined {
 /**
  * Whether a gateway stop on a coding harness's turn comes from the operator (`commands-acp/gate.ts`,
  * `acpSessionStopAdminRefusal`): a connection with operator.admin, or one of this installation's apps that acts as the
- * owner (`appActsAsOwner`), whose messages the inside rule already lets drive the harness.
+ * owner, whose messages the inside rule already lets drive the harness. The app half is `appSenderFields`' owner
+ * connection, which `apps/permissions` derives from `appActsAsOwner`, the one owner of that answer.
  */
 function connectionStopsAsOperator(
   client: GatewayRequestHandlerOptions["client"],
   requester: ChatAbortRequester,
 ): boolean {
-  const app = appConnectionOf(client);
-  return requester.isAdmin || (app !== undefined && appActsAsOwner(app));
+  return requester.isAdmin || appSenderFields(client).ownerConnection.ownerApp === true;
 }
 
 export function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"]): ChatAbortRequester {
