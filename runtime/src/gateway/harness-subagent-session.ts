@@ -33,8 +33,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
-import { projectSessionLineage, readLeadEntryFromStore, stampEntryLineage } from "../sessions/session-lineage-stamp.js";
-import { lineageUnder, type LineageEntryReader } from "../sessions/session-lineage.js";
+import { projectSessionLineage, stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import { writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import { callGateway } from "./call.js";
 
@@ -57,8 +56,6 @@ export type HarnessSubagentSessionDeps = {
     agentId: string;
   }) => Promise<{ append(message: Record<string, unknown>): Promise<void>; sessionFile: string }>;
   announce: (sessionFile: string, sessionKey: string) => void;
-  /** A row above the parent, read only when the parent's own row carries no root (`sessions/session-lineage.ts`). */
-  readLead: LineageEntryReader;
   /** The parent's project, which a helper takes. */
   inheritProject: (fromSessionKey: string, toSessionKey: string) => void;
   /** The helper's place in its team, on the chat list's row (`sessions/session-lineage-stamp.ts`). */
@@ -93,7 +90,6 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
     return { append: (message) => appender.append(message), sessionFile: opened.sessionFile };
   },
   announce: announceExternalTurnTranscript,
-  readLead: readLeadEntryFromStore,
   inheritProject: inheritSessionProjectId,
   projectLineage: projectSessionLineage,
   secretValues: (parentSessionKey) => harnessSecretValues(parentSessionKey),
@@ -182,21 +178,9 @@ export function recordHarnessSubagentSession(
           startedAt: existing?.startedAt ?? deps.now(),
           updatedAt: deps.now(),
         };
-        // Its place under the harness chat, by the one rule, from the chat's own row: the chat's root, not the chat.
-        // `resolveRootSessionKey` takes a chat whose key is not a helper's as its own root, so a harness chat that
-        // has a lead (its `acp:` key) rooted every subagent at itself, out of its team (A-1125-13, 25 Nov 2026).
-        const placed = lineageUnder({
-          sessionKey,
-          leadKey: parentSessionKey,
-          leadEntry: parent.entry ?? null,
-          read: deps.readLead,
-        });
-        if (!next.rootSessionKey) {
-          next.rootSessionKey = placed.rootKey;
-        }
-        if (typeof next.spawnDepth !== "number") {
-          next.spawnDepth = placed.depth;
-        }
+        // Its place under the harness chat by the one rule alone, from the chat's own stored root and depth
+        // (`stampEntryLineage`). A preset from `resolveRootSessionKey` took a harness chat, whose key is no helper's,
+        // as its own root, so a harness chat with a lead rooted every subagent at itself (A-1125-13, 25 Nov 2026).
         lineage = stampEntryLineage({ sessionKey, entry: next });
         return next;
       },

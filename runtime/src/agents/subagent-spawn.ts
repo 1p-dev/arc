@@ -21,7 +21,6 @@ import {
   type TurnOrigin,
   turnProvenanceStamp,
 } from "../sessions/message-origin.js";
-import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
@@ -1045,11 +1044,9 @@ export async function spawnSubagentDirect(
     messageOrigin: originToRecord(spawningTurnOrigin),
     // And the scheduled jobs it descends from, for good: every later turn of the helper carries them (G1).
     ...scheduledJobsStamp(spawningTurnOrigin),
-    // The team this chat belongs to, stamped at creation so the helper-chat
-    // surfaces read a whole team with one indexed query instead of walking the
-    // spawn chain. The lead's own row usually carries a root already, in which
-    // case this is one point query rather than a climb.
-    rootSessionKey: resolveRootSessionKey(spawnedByKey) ?? spawnedByKey,
+    // Its root is left to the patch's one derivation (`stampEntryLineage`), from the spawner's own stored root: a
+    // preset from `resolveRootSessionKey` took a spawner whose key is no helper's (a harness chat in an arc) as its
+    // own root (A-1125-13, 25 Nov 2026).
     ...(spawnedMetadata.workspaceDir ? { spawnedWorkspaceDir: spawnedMetadata.workspaceDir } : {}),
   });
   if (spawnLineagePatchError) {
