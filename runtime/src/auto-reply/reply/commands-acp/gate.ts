@@ -19,7 +19,9 @@
  * channel may drive one under the inside rule (A-1125-10, after #208). A contact, a group chat and every other outside
  * sender are still refused. An allowed sender's stop on any other session is left as it was (T-9d01c3c8537d). The
  * gateway's own stop doors (`chat.abort`, and `chat.send` with a stop word, in `gateway/server-methods/chat.ts`) have no
- * turn to read an origin from, so they meet the admin half (`acpSessionStopAdminRefusal`), on the connection's scopes.
+ * turn to read an origin from, so they ask the connection (`acpSessionStopAdminRefusal`): operator.admin, or one of
+ * this installation's apps that acts as the owner (`apps/permissions/access.ts`, `appActsAsOwner`), which the inside
+ * rule already lets drive the harness (Frank, 24 Nov 2026, 23:02-23:03; review of #219).
  */
 
 import { harnessTargetRefusal, isHarnessSession } from "../../../agents/harness-permissions/index.js";
@@ -97,20 +99,20 @@ export async function acpSessionTargetRefusal(
 const ACP_STOP_FIX =
   "To stop a coding harness's turn, open its chat on the dashboard, signed in as the operator, and press Stop or send /stop there.";
 
-/** The refusal for a stop on a harness without operator.admin, whichever door it came through. */
-const ACP_STOP_ADMIN_REFUSAL = `${ACP_STOP_FIX} Stopping a coding harness requires operator.admin, which no messaging channel carries, so the harness is still running.`;
+/** The refusal for a gateway stop on a harness from a connection that is not the operator's. */
+const ACP_STOP_ADMIN_REFUSAL = `${ACP_STOP_FIX} Stopping a coding harness here requires operator.admin, or an app the operator opened, so the harness is still running.`;
 
 /**
- * The admin half alone, for the gateway's stop doors, where `hasOperatorAdmin` is read from the connection's own scopes
- * (`chat.ts`, `resolveChatAbortRequester`): why the stop may not cancel the turn on `targetSessionKey`, or undefined
- * when the client holds operator.admin or the session is no harness.
+ * For the gateway's stop doors: why the stop may not cancel the turn on `targetSessionKey`, or undefined when the
+ * connection is the operator's or the session is no harness. `connectionIsOperator` is read by `chat.ts`
+ * (`connectionStopsAsOperator`): the connection holds operator.admin, or is an app that acts as the owner.
  */
 export function acpSessionStopAdminRefusal(
   cfg: AcpSessionGateParams["cfg"],
   targetSessionKey: string,
-  hasOperatorAdmin: boolean,
+  connectionIsOperator: boolean,
 ): string | undefined {
-  if (hasOperatorAdmin || !isHarnessSession(cfg, targetSessionKey)) {
+  if (connectionIsOperator || !isHarnessSession(cfg, targetSessionKey)) {
     return undefined;
   }
   return ACP_STOP_ADMIN_REFUSAL;

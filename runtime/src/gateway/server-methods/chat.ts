@@ -29,7 +29,7 @@ import {
 } from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { appSenderFields } from "../../apps/permissions/index.js";
+import { appActsAsOwner, appConnectionOf, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -431,6 +431,19 @@ function createChatAbortOps(context: GatewayRequestContext): ChatAbortOps {
 function normalizeOptionalText(value?: string | null): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
+}
+
+/**
+ * Whether a gateway stop on a coding harness's turn comes from the operator (`commands-acp/gate.ts`,
+ * `acpSessionStopAdminRefusal`): a connection with operator.admin, or one of this installation's apps that acts as the
+ * owner (`appActsAsOwner`), whose messages the inside rule already lets drive the harness.
+ */
+function connectionStopsAsOperator(
+  client: GatewayRequestHandlerOptions["client"],
+  requester: ChatAbortRequester,
+): boolean {
+  const app = appConnectionOf(client);
+  return requester.isAdmin || (app !== undefined && appActsAsOwner(app));
 }
 
 export function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"]): ChatAbortRequester {
@@ -1059,9 +1072,13 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const ops = createChatAbortOps(context);
     const requester = resolveChatAbortRequester(client);
-    // A coding harness's turn is stopped only with operator.admin, as /stop and every /acp session action
-    // (`commands-acp/gate.ts`): nothing here or on another instance is stopped, and the refusal says where to.
-    const harnessRefusal = acpSessionStopAdminRefusal(loadConfig(), rawSessionKey, requester.isAdmin);
+    // A coding harness's turn is stopped only by the operator's connection (`commands-acp/gate.ts`): nothing here or on
+    // another instance is stopped, and the refusal says where to.
+    const harnessRefusal = acpSessionStopAdminRefusal(
+      loadConfig(),
+      rawSessionKey,
+      connectionStopsAsOperator(client, requester),
+    );
     if (harnessRefusal) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
       return;
@@ -1730,8 +1747,12 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     if (stopCommand) {
       const stopRequester = resolveChatAbortRequester(client);
-      // The same admin half as `chat.abort` above, for a stop typed into a harness's chat.
-      const harnessRefusal = acpSessionStopAdminRefusal(cfg, rawSessionKey, stopRequester.isAdmin);
+      // The same check as `chat.abort` above, for a stop typed into a harness's chat.
+      const harnessRefusal = acpSessionStopAdminRefusal(
+        cfg,
+        rawSessionKey,
+        connectionStopsAsOperator(client, stopRequester),
+      );
       if (harnessRefusal) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal));
         return;

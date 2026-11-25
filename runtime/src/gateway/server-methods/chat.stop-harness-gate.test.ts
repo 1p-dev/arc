@@ -1,8 +1,9 @@
 /**
  * The gateway's own stop doors on a coding harness's turn (T-9d01c3c8537d, review of #219): `chat.abort`, and
  * `chat.send` with a stop word, need only operator.write, and an unowned run (a harness a manager or teammate started)
- * let any write client stop it. On a harness's session both now ask the admin half of #207's gate
- * (`commands-acp/gate.ts`, `acpSessionStopAdminRefusal`); every other session keeps its old rule.
+ * let any write client stop it. On a harness's session both now ask the connection (`commands-acp/gate.ts`,
+ * `acpSessionStopAdminRefusal`): operator.admin, or an app the operator opened (`appActsAsOwner`), which may drive the
+ * harness and so may stop it (review of #219, A-1125-10). Every other session keeps its old rule.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createActiveRun, createChatAbortContext, invokeChatAbortHandler } from "./chat.abort.test-helpers.js";
@@ -46,11 +47,22 @@ const { chatHandlers } = await import("./chat.js");
 const CHAT = "main";
 const REFUSAL_OPENING = "To stop a coding harness's turn, open its chat on the dashboard";
 
-function client(scopes: string[]) {
-  return { connId: "conn-1", connect: { device: { id: "device-1" }, scopes } };
+/** An app connection's mark, with a made-up credential: nothing here checks it. */
+const APP_MARK = { source: "arc", name: "org-view", credential: "appcred_test" } as const; // secret-scan-ok: test string
+
+function client(scopes: string[], app?: { mintedByOwner?: true }) {
+  return {
+    connId: "conn-1",
+    connect: { device: { id: "device-1" }, scopes },
+    // The mark an app credential's connection carries (`client.internal.app`), set by the runtime at connect.
+    ...(app ? { internal: { app: { ...APP_MARK, ...app } } } : {}),
+  };
 }
 const WRITE_ONLY = client(["operator.write"]);
-const APP_CREDENTIAL = client(["operator.read", "operator.write"]);
+/** An app a device without owner authority opened: no owner's (`appActsAsOwner`). */
+const NON_OWNER_APP = client(["operator.read", "operator.write"], {});
+/** An app the operator's own device opened: the operator, as their UI is. */
+const OWNER_APP = client(["operator.read", "operator.write"], { mintedByOwner: true });
 const OPERATOR = client(["operator.admin"]);
 
 /** A turn running in the chat that nobody's connection owns, as a harness a manager or teammate started. */
@@ -92,7 +104,7 @@ describe.each([
 ] as const)("%s", (_door, stop) => {
   it.each([
     ["a write-only connection", WRITE_ONLY],
-    ["an app credential's connection", APP_CREDENTIAL],
+    ["an app a device without owner authority opened", NON_OWNER_APP],
   ] as const)("refuses %s on a harness's turn, and nothing is stopped", async (_label, who) => {
     hoisted.harnessRow = true;
     const { run, context } = runningTurn();
@@ -103,7 +115,7 @@ describe.each([
     expect(ok).toBe(false);
     expect(payload).toBeUndefined();
     expect(error?.message).toMatch(new RegExp(`^${REFUSAL_OPENING}`));
-    expect(error?.message).toContain("operator.admin");
+    expect(error?.message).toContain("operator.admin, or an app the operator opened");
     expect(run.controller.signal.aborted).toBe(false);
     expect(context.chatAbortControllers.has("run-1")).toBe(true);
     expect(hoisted.cancelRemoteHalf).not.toHaveBeenCalled();
@@ -120,11 +132,14 @@ describe.each([
     expect(run.controller.signal.aborted).toBe(false);
   });
 
-  it("stops a harness's turn for the operator's dashboard, with operator.admin", async () => {
+  it.each([
+    ["the operator's dashboard, with operator.admin", OPERATOR],
+    ["an app the operator opened", OWNER_APP],
+  ] as const)("stops a harness's turn for %s", async (_label, who) => {
     hoisted.harnessRow = true;
     const { run, context } = runningTurn();
 
-    const respond = await stop(context, OPERATOR);
+    const respond = await stop(context, who);
 
     const [ok, payload] = respond.mock.calls.at(-1) ?? [];
     expect(ok).toBe(true);
