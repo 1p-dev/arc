@@ -74,11 +74,6 @@ export type AcpRuntimeEnsureInput = {
    * of this installation. Absent: this installation.
    */
   computer?: AcpRuntimeComputer;
-  /**
-   * This session takes the place of a stored one that could not be resumed: its first turn says it starts fresh
-   * (`acp/harness-client/fresh-session.ts`).
-   */
-  previousSessionLost?: boolean;
 };
 
 export type AcpRuntimeTurnAttachment = {
@@ -151,12 +146,12 @@ export type AcpRuntimeDoctorReport = {
 
 /**
  * A harness's notice, a usage or rate limit, read where its definition says it puts one
- * (`acp/harness-client/notices.ts`), or Arc's own about its session (`harness-session-fresh`: a new session took the
- * place of one that could not be resumed, `acp/harness-client/fresh-session.ts`), which its turn writes as Arc's own
- * typed entry.
+ * (`acp/harness-client/notices.ts`), which its turn writes as Arc's own typed entry. (`harness-session-fresh`, a new
+ * session in place of one that could not be resumed, is no longer made: a session is held instead,
+ * `acp/runtime/resume-held.ts`. Older chats keep their entries.)
  */
 export type AcpHarnessNotice = {
-  kind: "usage-limit" | "rate-limit" | "harness-session-fresh";
+  kind: "usage-limit" | "rate-limit";
   /** The limit is reached, not only close; a rate limit is always reached. */
   reached: boolean;
   /** When it lifts, in epoch milliseconds, when the harness said. */
