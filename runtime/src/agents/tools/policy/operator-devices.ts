@@ -114,6 +114,12 @@ export type OperatorDeviceTurn = {
    * root may pass an inside origin on (`insideSessionPassesOn`); every other harness-session refusal stands.
    */
   harnessOwnAsk?: boolean;
+  /**
+   * A coding harness's own session messaging another harness (`teammate` send, `harness-permissions/drive.ts`). Workers
+   * message each other anywhere (Frank, 25 Nov 2026, 09:48), so it passes on the same terms as `harnessOwnAsk`: an
+   * inside turn, in a session whose root may pass an inside origin on. It starts no harness and reaches no computer.
+   */
+  harnessMessage?: boolean;
 };
 
 /**
@@ -198,7 +204,7 @@ export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorD
     return undefined;
   }
   if (
-    turn.harnessOwnAsk === true &&
+    (turn.harnessOwnAsk === true || turn.harnessMessage === true) &&
     sessionKey &&
     isAcpSessionKey(sessionKey) &&
     turnIsInside(origin) &&
@@ -238,7 +244,7 @@ const DENIAL_REASON: Record<OperatorDeviceDenial, string> = {
   "outside-entry":
     "this work came in from outside this installation (a webhook, an API client or a job no inside maker wrote)",
   "harness-session":
-    "this is a coding harness's own session, which reaches neither the operator's computers nor other harnesses through Arc",
+    "this is a coding harness's own session, which may message other harnesses through Arc but starts none and reaches none of the operator's computers",
   "shared-chat":
     "this is a group or channel chat, or a contact's own chat, where other people's words are in the turn, the operator's own message there included",
 };
