@@ -138,6 +138,11 @@ describe("recordIdOfFile", () => {
     // Any D-*.md is a decision since 25 Nov 2026; one with no hex id is named by its whole name.
     ["decision", "D-XYZ-not-hex.md", "D-XYZ-not-hex"],
     ["decision", "D-004d51d6b7c2-x.md.bak", null],
+    // A date where a hex id would be takes the whole name, so decisions of one day keep apart (5d06abdb, #312).
+    ["decision", "D-251125-the-restart.md", "D-251125-the-restart"],
+    ["decision", "D-20261125-x.md", "D-20261125-x"],
+    // Twelve digits is the length of the ids Arc writes, and is one.
+    ["decision", "D-123456789012-x.md", "D-123456789012"],
   ] as const)("%s %s is %s", (kind, name, id) => {
     expect(recordIdOfFile(kind, name)).toBe(id);
   });

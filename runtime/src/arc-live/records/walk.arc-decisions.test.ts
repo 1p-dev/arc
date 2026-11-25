@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fixture from "./fixtures/arc-000000000000-decisions.json" with { type: "json" };
+import { dedupeById } from "./order.js";
 import { parseRecord, plainText, type ParsedRecord, recordIdOfFile } from "./parse.js";
 import { tempDir, withRoot, write } from "./records.test-helpers.js";
 import { readRecordFiles } from "./walk.js";
@@ -89,6 +90,21 @@ describe("an arc's own decision files all show", () => {
       id: "D-1125-arc-wide-example",
       division: "",
     });
+  });
+
+  it("reads the arc's top decisions/ first, so the caps leave out a division's records before them", async () => {
+    const { items } = await readAll();
+    expect(items[0]?.file).toBe("decisions/D-1125-arc-wide-example.md");
+  });
+
+  it("keeps decisions of one day apart when their names start with the date", async () => {
+    for (const name of ["D-251125-one.md", "D-251125-two.md"]) {
+      write(path.join(root, "decisions", name), "# A day's decision\n");
+    }
+    const ids = dedupeById((await readAll()).items)
+      .filter((item) => item.file.startsWith("decisions/D-251125"))
+      .map((item) => item.id);
+    expect(ids.toSorted()).toEqual(["D-251125-one", "D-251125-two"]);
   });
 
   it("is no decision for a name that is not D-<something>.md", () => {

@@ -163,6 +163,13 @@ describe("a record that replaces or is replaced by several records says all of t
     expect(item?.replacedBy).toEqual(["D-dddddddddddd", "D-eeeeeeeeeeee"]);
   });
 
+  it("links a decision named in prose by its whole name, and a hex one by its short id (5d06abdb, #312)", () => {
+    const item = decision(
+      "# D\n\n**Replaces:** [the release](D-1125-restart-safeguard-release.md), D-004d51d6b7c2-slug, D-251125-foo-.\n",
+    );
+    expect(item?.replaces).toEqual(["D-1125-restart-safeguard-release", "D-004d51d6b7c2", "D-251125-foo"]);
+  });
+
   it("answers at most ten", () => {
     const ids = Array.from({ length: 25 }, (_, i) => `D-${i.toString(16).padStart(12, "0")}`);
     const item = decision(`# D\n\n**Replaces:** ${ids.join(", ")}\n`);
@@ -200,6 +207,8 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     ["HEADER on repeated field-like openings", () => P.HEADER.exec("**a:".repeat(N / 4))],
     ["RECORD_IDS on one long hex run", all(P.RECORD_IDS, `T-${"0".repeat(N - 2)}`)],
     ["RECORD_IDS on many near-ids", all(P.RECORD_IDS, "T-00000 ".repeat(N / 8))],
+    ["RECORD_IDS on a line of id starts", all(P.RECORD_IDS, "D-".repeat(N / 2))],
+    ["RECORD_IDS on id starts each running to its bound", all(P.RECORD_IDS, `D-${"a".repeat(250)} `.repeat(N / 253))],
     ["ISO_DATE on a line of digits", () => P.ISO_DATE.exec("1".repeat(N))],
     ["ISO_DATE on many near-dates", () => P.ISO_DATE.exec("2026-11-2x".repeat(N / 10))],
     ["STATUS_PHRASE on alternating letters and hyphens", () => P.STATUS_PHRASE.exec("a-".repeat(N / 2))],
@@ -226,7 +235,9 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
       expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(200);
       const half = twentyRuns(() => plainText(line(M / 2)));
       const whole = twentyRuns(() => plainText(line(M)));
-      expect(whole).toBeLessThan(Math.max(4 * half, 5));
+      // The floor is for a loaded runner: on runner-host, with the whole folder's tests beside it, one took 18 ms against
+      // a floor of 5 (5d06abdb, #312). A pass gone quadratic costs seconds at this length, well past it.
+      expect(whole).toBeLessThan(Math.max(4 * half, 50));
     },
   );
 

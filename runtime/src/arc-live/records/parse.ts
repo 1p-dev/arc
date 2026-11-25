@@ -70,8 +70,12 @@ const ID_OF_FILE = { task: /^(T-[0-9a-f]{6,})(?:-.*)?\.md$/, decision: /^(D-[0-9
 // The value is `[\s\S]*`, not `.*`: a line separator (U+2028) inside a value must not make the field vanish.
 /** Anchored; the field name is at most 60 characters and cannot hold a `*`, so it ends at the first `:**`. */
 const HEADER = /^(?:[-*]\s+)?\*\*([^*\n]{1,60}?):\*\*\s*([\s\S]*)$/;
-/** One literal prefix and one hex run: each start is tried once and runs to the first non-hex character. */
-const RECORD_IDS = /\b([TD]-[0-9a-f]{6,})\b/g;
+/**
+ * A record id as a `Replaces` line writes it: a literal prefix and one bounded run of name characters, each start tried
+ * once. Each match is read as a file name is (`linkedIdOf`), so a hex id with a slug after it links by its short id,
+ * and a decision named in prose (`D-1125-restart-safeguard-release`) by its whole name (5d06abdb's look at #312).
+ */
+const RECORD_IDS = /\b([TD]-[0-9A-Za-z][0-9A-Za-z_-]{0,250})/g;
 /** Fixed width: at most ten characters are read from each start. */
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 /**
@@ -96,10 +100,31 @@ export function recordIdOfFile(kind: RecordKind, name: string): string | null {
     return null;
   }
   const short = ID_OF_FILE[kind].exec(name)?.[1];
-  if (short) {
+  if (short && !(kind === "decision" && isDateLikeShortId(short))) {
     return short;
   }
   return kind === "decision" ? wholeDecisionId(name) : null;
+}
+
+/** The length of the hex short ids Arc writes (`D-004d51d6b7c2`). */
+const WRITTEN_SHORT_ID_HEX = 12;
+
+/**
+ * Is a decision's hex prefix a date rather than an id: all digits, and not the length of the ids Arc writes? A name
+ * like `D-251125-x.md` or `D-20261125-x.md` would otherwise take the date as its id, and every decision of that day
+ * would share it and all but one be left out (5d06abdb's look at #312). Such a name takes its whole name instead.
+ */
+function isDateLikeShortId(short: string): boolean {
+  const hex = short.slice("D-".length);
+  if (hex.length === WRITTEN_SHORT_ID_HEX) {
+    return false;
+  }
+  for (const character of hex) {
+    if (character < "0" || character > "9") {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** `D-<anything>.md`, plain string handling: the name without `.md`, or null when it is no such name. */
@@ -266,8 +291,30 @@ function decisionStatus(header: Header): string {
 
 /** The record ids a link field names (`[T-6a4f...](...)`), from its raw text so a link target counts too; each once. */
 function linkedIds(header: Header, name: string): string[] {
-  const ids = [...(header.rawFields.get(name)?.matchAll(RECORD_IDS) ?? [])].map((match) => match[1]);
-  return [...new Set(ids)].slice(0, LINKED_IDS_MAX);
+  const ids = new Set<string>();
+  for (const match of header.rawFields.get(name)?.matchAll(RECORD_IDS) ?? []) {
+    const id = linkedIdOf(match[1]);
+    if (id) {
+      ids.add(id);
+      if (ids.size >= LINKED_IDS_MAX) {
+        break;
+      }
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * The record id a `Replaces` token names, read as its file's name is: a hex id with a slug after it is its short id,
+ * and any other decision its whole name. A trailing `-` or `_` is the sentence's, not the name's.
+ */
+function linkedIdOf(token: string): string | null {
+  let end = token.length;
+  while (end > 2 && (token[end - 1] === "-" || token[end - 1] === "_")) {
+    end -= 1;
+  }
+  const name = `${token.slice(0, end)}.md`;
+  return recordIdOfFile(token.startsWith("T-") ? "task" : "decision", name);
 }
 
 /** A field's text, left out when it is empty or says there is nothing. */

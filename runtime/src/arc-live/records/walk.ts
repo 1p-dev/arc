@@ -287,6 +287,14 @@ export async function readRecordFiles(
       }
     }
   };
+  // The arc's own decisions, at the repo's top (`decisions/`), with no division (25 Nov 2026). Read first, so the
+  // file and byte caps leave out a division's records before the arc's own (5d06abdb's look at #312).
+  await withSubfolder(
+    repo,
+    "decisions",
+    async (records) => readRecordFolder(records, "decision", "", "decisions"),
+    left,
+  );
   // A top folder named for a kind of record holds the arc's own records, not a division's.
   const divisions = await namesIn(
     repo,
@@ -315,15 +323,6 @@ export async function readRecordFiles(
     if (full) {
       break;
     }
-  }
-  // The arc's own decisions, at the repo's top (`decisions/`), with no division (25 Nov 2026).
-  if (!full) {
-    await withSubfolder(
-      repo,
-      "decisions",
-      async (records) => readRecordFolder(records, "decision", "", "decisions"),
-      left,
-    );
   }
   return { files, truncated, unsettled };
 }
