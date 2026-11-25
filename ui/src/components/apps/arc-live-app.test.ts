@@ -202,9 +202,9 @@ const READS = ["arc.tree", "arc.waiting", "arc.needs", "journal.query"];
 const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method]) => !READS.includes(method));
 const controls = (el: Element) => [...el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".ans-area button, .ans-area input")];
 /** Writes in a composer (a question's or the message's) and presses its Send, as the person does. */
-function write(form: Element, words: string) {
-  (form.querySelector(".ans-input") as HTMLInputElement).value = words;
-  (form.querySelector("button[type='submit']") as HTMLButtonElement).click();
+function write(box: Element, words: string) {
+  (box.querySelector(".ans-input") as HTMLInputElement).value = words;
+  (box.querySelector(".ans-other button") as HTMLButtonElement).click();
 }
 
 beforeEach(() => {
@@ -298,7 +298,7 @@ describe("the live arc app", () => {
     expect(askers()).toEqual([["designer", "· Brand"]]);
     expect(c.querySelector(".meta .chip.urgent")?.textContent).toBe("Urgent");
     expect(statusOf(c)).toBe("Urgent: an answer opens the chat with it typed, for you to send.");
-    expect(c.querySelector(".ans-other button[type='submit']")?.textContent).toBe("Type in the chat");
+    expect(c.querySelector(".ans-other button")?.textContent).toBe("Type in the chat");
     expect(c.textContent).not.toContain("bell");
     expect(text(".nd-card")).not.toContain("Blocked until");
   });
@@ -312,9 +312,9 @@ describe("the live arc app", () => {
     expect(c.querySelector(".opts")).toBeNull();
     expect(c.querySelector(".chip.urgent")).toBeNull();
     // The box is always there, never behind a press (Frank, 25 Nov 2026 12:06).
-    const form = c.querySelector("form.ans-other") as HTMLFormElement;
+    const box = c.querySelector(".ans-other") as HTMLElement;
     // Its name keeps the words it shows ("Write an answer") and says which question it answers.
-    expect([form.hidden, form.querySelector(".ans-input")?.getAttribute("aria-label")]).toEqual([false, "Write an answer to: Question plain?"]);
+    expect([box.hidden, box.querySelector(".ans-input")?.getAttribute("aria-label")]).toEqual([false, "Write an answer to: Question plain?"]);
     expect([...c.querySelectorAll(".ans-area button")].map((n) => n.textContent)).toEqual(["Send"]);
     expect(statusOf(c)).toBe("");
   });
@@ -617,11 +617,11 @@ describe("answering on Now", () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
     await settle();
     const c = card();
-    const form = c.querySelector("form.ans-other") as HTMLFormElement;
-    write(form, "   ");
+    const box = c.querySelector(".ans-other") as HTMLElement;
+    write(box, "   ");
     expect(statusOf(c)).toBe(ANSWER_FAILURE_WORDS.empty);
     expect(sent(gw)).toEqual([]);
-    write(form, "Ship it on Friday, <b>not</b> Monday");
+    write(box, "Ship it on Friday, <b>not</b> Monday");
     await settle();
     expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "plain", answer: "Ship it on Friday, <b>not</b> Monday" }]]);
     expect(statusOf(c)).toBe("Answered: Ship it on Friday, <b>not</b> Monday");
@@ -654,7 +654,7 @@ describe("answering on Now", () => {
     await settle();
     const c = card();
     (c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
-    write(c.querySelector("form.ans-other") as HTMLFormElement, "Neither: the photo");
+    write(c.querySelector(".ans-other") as HTMLElement, "Neither: the photo");
     await settle();
     expect(gw.open.mock.calls).toEqual([
       ["chat", WORKER, { draft: "Answer to “Which logo should the launch page use?”: Wordmark" }],
@@ -756,7 +756,7 @@ describe("answering on Now", () => {
     vi.advanceTimersByTime(1_000);
     await settle();
     expect(titles()).toEqual([QUESTION.question]);
-    write(card().querySelector("form.ans-other") as HTMLFormElement, "Wordmark");
+    write(card().querySelector(".ans-other") as HTMLElement, "Wordmark");
     await settle();
     vi.advanceTimersByTime(700);
     expect(titles()).toEqual(["Question asked-later?"]);
@@ -803,7 +803,7 @@ describe("answering on Now", () => {
     expect(document.activeElement).toBe(next);
     const field = card(0).querySelector(".ans-input") as HTMLInputElement;
     field.focus();
-    write(card(0).querySelector("form.ans-other") as HTMLFormElement, "Friday");
+    write(card(0).querySelector(".ans-other") as HTMLElement, "Friday");
     expect(document.activeElement).toBe(card(0).querySelector("p.how"));
     await settle();
     vi.advanceTimersByTime(700);
@@ -811,6 +811,50 @@ describe("answering on Now", () => {
     // The last one answered, the card is calm at once, never an empty list.
     expect([document.querySelectorAll(".nd-card .ni").length, (document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden]).toEqual([0, false]);
     expect(sent(gw).map(([, params]) => params.answer)).toEqual(["Wordmark", "Friday"]);
+  });
+});
+
+// Frank, 25 Nov 2026 14:00: "send doesnt seem to work". An app's frame is sandboxed without allow-forms and its CSP
+// closes form-action (page, side panel and window alike), so a browser blocks every form submit before any handler runs.
+describe("sending, in a frame that allows no forms", () => {
+  /** Presses a key in a field, as the person does. */
+  const key = (field: HTMLElement, init: KeyboardEventInit) => field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+
+  it("has no form anywhere on the page, and no script of the app makes one", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
+    await settle();
+    expect(document.querySelectorAll("form")).toHaveLength(0);
+    expect(document.querySelectorAll("button[type='submit']")).toHaveLength(0);
+    const scripts = [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => !name.startsWith("__"));
+    for (const name of scripts) expect([name, /h\(\s*["']form["']|createElement\(\s*["']form["']|requestSubmit\(|\.submit\(\)/.test(arcLiveFile(name))]).toEqual([name, false]);
+  });
+
+  it("sends an answer on Enter in its box and on its Send, both with no form", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
+    await settle();
+    const field = card().querySelector(".ans-input") as HTMLInputElement;
+    expect((card().querySelector(".ans-other button") as HTMLButtonElement).type).toBe("button");
+    field.value = "Friday";
+    key(field, { key: "Enter" });
+    await settle();
+    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "plain", answer: "Friday" }]]);
+  });
+
+  it("sends a message on Enter, and not while a word is still being composed or with a modifier held", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+    await settle();
+    const box = document.querySelector(".msg-card") as HTMLElement;
+    const field = box.querySelector(".ans-input") as HTMLInputElement;
+    expect((box.querySelector(".ans-other button") as HTMLButtonElement).type).toBe("button");
+    field.value = "Hold the launch.";
+    key(field, { key: "Enter", isComposing: true });
+    key(field, { key: "Enter", shiftKey: true });
+    key(field, { key: "a" });
+    await settle();
+    expect(sent(gw)).toEqual([]);
+    key(field, { key: "Enter" });
+    await settle();
+    expect(sent(gw)).toEqual([["chat.send", { sessionKey: LEAD, message: "Hold the launch.", idempotencyKey: expect.stringMatching(/^arc-live-/) }]]);
   });
 });
 
@@ -843,7 +887,7 @@ describe("the message to the arc", () => {
     await settle();
     const box = document.querySelector(".msg-card") as HTMLElement;
     const field = box.querySelector(".ans-input") as HTMLInputElement;
-    const send = box.querySelector("button[type='submit']") as HTMLButtonElement;
+    const send = box.querySelector(".ans-other button") as HTMLButtonElement;
     write(box, "Hold the launch.");
     expect([field.readOnly, field.disabled, field.getAttribute("aria-disabled"), send.getAttribute("aria-disabled")]).toEqual([true, false, "true", "true"]);
     send.click();
