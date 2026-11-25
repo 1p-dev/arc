@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { moveColdSessionAccount, placeMovingSession } from "./place-moving-session.js";
+import { moveColdSessionAccount, placeMovingSession, settleSessionAccountForTurn } from "./place-moving-session.js";
 import type { SessionPlacementDeps } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
 import { selectAuthProfile } from "./select.js";
@@ -320,5 +320,60 @@ describe("a quiet session's free move", () => {
         deps: deps(pastStop),
       }),
     ).toBe("anthropic:d2");
+  });
+});
+
+describe("the account for a turn, on either path", () => {
+  const pastStop = { [FULL]: 92, "anthropic:d2": 30, "anthropic:d4": 10, "anthropic:d1": 50 };
+
+  it("moves a cold session for free only when the turn may move", () => {
+    const held = entry({ compactionCount: 3, authProfileOverrideCompactionCount: 1 });
+    expect(
+      settleSessionAccountForTurn({ entry: held, store: store(), provider: "anthropic", now: NOW, deps: deps(pastStop) }),
+    ).toBeUndefined();
+    expect(held.authProfileOverride).toBe(FULL);
+
+    const free = entry();
+    expect(
+      settleSessionAccountForTurn({
+        entry: free,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: NOW - MIN },
+        now: NOW,
+        deps: deps(pastStop),
+      }),
+    ).toBe("anthropic:d4");
+    expect(free.authProfileMove).toMatchObject({ from: FULL, to: "anthropic:d4", cause: "cache_cold" });
+  });
+
+  it("keeps a warm session on its full account after a compaction", () => {
+    const row = entry({ compactionCount: 4, authProfileOverrideCompactionCount: 0 });
+    expect(
+      settleSessionAccountForTurn({
+        entry: row,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: NOW + 10 * MIN },
+        now: NOW,
+        deps: deps(pastStop),
+      }),
+    ).toBeUndefined();
+    expect(row.authProfileOverride).toBe(FULL);
+  });
+
+  it("places a session whose account is at a limit, without asking for a free move", () => {
+    const row = entry();
+    const limited = store({ usageStats: { [FULL]: { usageCooldownUntil: NOW + HOUR } } });
+    const moved = settleSessionAccountForTurn({
+      entry: row,
+      store: limited,
+      provider: "anthropic",
+      coldMove: { cacheColdAt: NOW - MIN },
+      now: NOW,
+      deps: deps({ "anthropic:d2": 30, "anthropic:d4": 10, "anthropic:d1": 50 }),
+    });
+    expect(moved).toBe("anthropic:d4");
+    expect(row.authProfileMove).toBeUndefined();
   });
 });

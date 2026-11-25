@@ -476,6 +476,8 @@ export async function runPreparedReply(
     sessionStore,
     sessionKey,
     storePath,
+    // Only a turn that starts now may move a cold session (part 6): never a steer or follow-up into an active run.
+    ...(isActive ? {} : { coldMove: { agentId } }),
   });
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   const enqueuedAt = Date.now();

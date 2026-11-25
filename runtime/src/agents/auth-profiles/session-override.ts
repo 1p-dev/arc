@@ -4,7 +4,9 @@ import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId } from "../model-selection.js";
-import { sessionAccountSource, settleSessionAccount } from "./place-session-account.js";
+import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
+import { settleSessionAccountForTurn } from "./place-moving-session.js";
+import { sessionAccountSource } from "./place-session-account.js";
 
 let sessionStoreRuntimePromise: Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
 
@@ -47,7 +49,8 @@ export async function clearSessionAuthProfileOverride(params: {
 
 /**
  * The account a chat's turn runs on (an operator's chat, a channel, a cron session, `/compact`, a side question),
- * settled by the same rule as the `agent` path (`settleSessionAccount`): placed once, then kept until it cannot serve.
+ * settled by the same rule as the `agent` path (`settleSessionAccountForTurn`): placed once, then kept until it cannot
+ * serve, and moved for free when the turn may move and the session's cache has gone cold on a full account.
  * A row's account that no longer exists, belongs to another provider or is out of the provider's order is cleared
  * first.
  */
@@ -59,6 +62,12 @@ export async function resolveSessionAuthProfileOverride(params: {
   sessionStore?: Record<string, SessionEntry>;
   sessionKey?: string;
   storePath?: string;
+  /**
+   * A turn is about to start and no run is active for the session, so a quiet session whose cache has gone cold may
+   * move for free (account placement, part 6). Unset for every other caller: a steer or follow-up while a run is
+   * active (whose requests keep the cache warm though the row's last turn is old), a side question, a manual compact.
+   */
+  coldMove?: { agentId?: string };
 }): Promise<string | undefined> {
   const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
   if (!sessionEntry || !sessionStore || !sessionKey) {
@@ -100,7 +109,16 @@ export async function resolveSessionAuthProfileOverride(params: {
   }
 
   // The operator's own chat may take an account kept back under `reserve`.
-  let written = settleSessionAccount({ entry: sessionEntry, cfg, store, provider, mayUseReserved: true });
+  let written = settleSessionAccountForTurn({
+    entry: sessionEntry,
+    cfg,
+    store,
+    provider,
+    mayUseReserved: true,
+    ...(params.coldMove
+      ? { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: params.coldMove.agentId }) } }
+      : {}),
+  });
   if (!written && !sessionEntry.authProfileOverride?.trim()) {
     // Nothing the placer could take (every account cooled, or one stored under a provider alias): the first
     // available in the order, as the placer's own, so the turn still has an account.

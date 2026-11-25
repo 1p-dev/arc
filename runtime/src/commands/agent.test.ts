@@ -136,8 +136,8 @@ vi.mock("../agents/auth-profiles/place-moving-session.js", async (importOriginal
   const actual = await importOriginal<typeof import("../agents/auth-profiles/place-moving-session.js")>();
   return {
     ...actual,
-    moveColdSessionAccount: vi.fn((params: Parameters<typeof actual.moveColdSessionAccount>[0]) =>
-      actual.moveColdSessionAccount(placementSeam.deps ? { ...params, deps: placementSeam.deps } : params),
+    settleSessionAccountForTurn: vi.fn((params: Parameters<typeof actual.settleSessionAccountForTurn>[0]) =>
+      actual.settleSessionAccountForTurn(placementSeam.deps ? { ...params, deps: placementSeam.deps } : params),
     ),
   };
 });

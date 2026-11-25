@@ -51,7 +51,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
-import { settleSessionAccount } from "../agents/auth-profiles/place-session-account.js";
+import { settleSessionAccountForTurn } from "../agents/auth-profiles/place-moving-session.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
 import { askAutoBeforeTurn } from "../agents/auto-model/ask.js";
 import { autoMayAsk } from "../agents/auto-model/due.js";
@@ -106,6 +106,8 @@ import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
+import { sessionCacheColdAt } from "../agents/pi-embedded-runner/run/session-cache-cold.js";
+import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
@@ -2249,13 +2251,20 @@ async function agentCommandInternalAdmitted(
     // moves nothing on either path, so a chat whose turns arrive by both paths
     // stays on one account and keeps its prompt cache. The placer's choice is
     // written on the row as `auto`; an account named on purpose is left alone;
-    // a temporary voice route places nothing.
+    // a temporary voice route places nothing. A placed session whose cache has
+    // gone cold, on an account past its stop point, may move now for free
+    // (part 6), but never while a run is active for the session: its requests
+    // keep the cache warm though the row's last turn is old.
     if (sessionEntry && !voiceRouteOverridesSessionModel && sessionStore && sessionKey) {
-      const placed = settleSessionAccount({
+      const runActive = Boolean(sessionEntry.sessionId && isEmbeddedPiRunActive(sessionEntry.sessionId));
+      const placed = settleSessionAccountForTurn({
         entry: sessionEntry,
         cfg,
         store: ensureAuthProfileStore(),
         provider: authProfileProvider,
+        ...(runActive
+          ? {}
+          : { coldMove: { cacheColdAt: sessionCacheColdAt({ cfg, entry: sessionEntry, agentId: sessionAgentId }) } }),
       });
       if (placed) {
         await persistSessionEntry({

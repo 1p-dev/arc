@@ -19,9 +19,14 @@ const moveSpy = vi.hoisted(() => ({
     vi.fn<(params: { entry: SessionEntry; cacheColdAt: number | undefined }) => string | undefined>(),
 }));
 
+// The chat settles through settleSessionAccountForTurn; its free move is the
+// stand-in, asked only when the chat passes `coldMove`.
 vi.mock("./place-moving-session.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./place-moving-session.js")>()),
-  moveColdSessionAccount: moveSpy.moveColdSessionAccount,
+  settleSessionAccountForTurn: (params: { entry: SessionEntry; coldMove?: { cacheColdAt: number | undefined } }) =>
+    params.coldMove
+      ? moveSpy.moveColdSessionAccount({ entry: params.entry, cacheColdAt: params.coldMove.cacheColdAt })
+      : undefined,
 }));
 
 const IDS = ["anthropic:d2", "anthropic:d4"];
@@ -78,7 +83,6 @@ describe("a quiet chat's free move", () => {
         sessionStore: { [KEY]: sessionEntry },
         sessionKey: KEY,
         storePath,
-        isNewSession: false,
         coldMove: { agentId: "main" },
       });
 
@@ -101,7 +105,6 @@ describe("a quiet chat's free move", () => {
         sessionStore: { [KEY]: sessionEntry },
         sessionKey: KEY,
         storePath,
-        isNewSession: false,
       });
 
       expect(resolved).toBe("anthropic:d2");
@@ -122,7 +125,6 @@ describe("a quiet chat's free move", () => {
         sessionStore: { [KEY]: sessionEntry },
         sessionKey: KEY,
         storePath,
-        isNewSession: false,
         coldMove: {},
       });
 

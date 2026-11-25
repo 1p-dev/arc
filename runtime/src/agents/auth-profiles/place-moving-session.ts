@@ -7,7 +7,13 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveAuthProfileOrder } from "./order.js";
-import { candidateOf, liveDeps, placeAmong, type SessionPlacementDeps } from "./place-session-account.js";
+import {
+  candidateOf,
+  liveDeps,
+  placeAmong,
+  type SessionPlacementDeps,
+  settleSessionAccount,
+} from "./place-session-account.js";
 import { isPastStopPoint } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
 import { isProfileInCooldown } from "./usage.js";
@@ -93,4 +99,36 @@ export function moveColdSessionAccount(params: {
   entry.authProfileMove = { from: current, to: next, at: now, cause: "cache_cold" };
   entry.updatedAt = now;
   return next;
+}
+
+/**
+ * The account for a turn about to start, on either path (the chat's `resolveSessionAuthProfileOverride`, the `agent`
+ * path in `commands/agent.ts`): `settleSessionAccount`'s rule (placed once, kept until it cannot serve), then, when
+ * the caller says the turn may move (`coldMove`: no run is active for the session), a quiet session's free move. Writes
+ * the account on the row and returns it when it changed; undefined when nothing was written. The caller persists.
+ */
+export function settleSessionAccountForTurn(params: {
+  entry: SessionEntry;
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  mayUseReserved?: boolean;
+  /** No run is active for the session, so its cache is as old as its last request; with when that request goes cold. */
+  coldMove?: { cacheColdAt: number | undefined };
+  now?: number;
+  deps?: SessionPlacementDeps;
+}): string | undefined {
+  const settled = settleSessionAccount(params);
+  if (settled || !params.coldMove) {
+    return settled;
+  }
+  return moveColdSessionAccount({
+    entry: params.entry,
+    ...(params.cfg ? { cfg: params.cfg } : {}),
+    store: params.store,
+    provider: params.provider,
+    cacheColdAt: params.coldMove.cacheColdAt,
+    ...(params.now !== undefined ? { now: params.now } : {}),
+    ...(params.deps ? { deps: params.deps } : {}),
+  });
 }
