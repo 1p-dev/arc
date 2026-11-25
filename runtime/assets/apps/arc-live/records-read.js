@@ -19,12 +19,17 @@
    * `ctx` is the page's context (`gw()`, `chat()`), `kind` "task" or "decision". `isShown()` says whether a read for
    * the arc that took another's place should follow; `onRead()` hears each change of state. Returns `forArc(rootKey)`,
    * `read(force)` and `state()`.
+   *
+   * `page`, when given, is how many records the first read asks for, and `more()` asks for that many more: the
+   * method answers the newest first and has no cursor, so a longer list is a read with a higher limit (Decisions: the
+   * arc-arc repo files thousands of decisions, and reading and drawing 1000 at once hung the page, 25 Nov 2026).
    */
-  function reader(ctx, kind, isShown, onRead) {
+  function reader(ctx, kind, isShown, onRead, page) {
     var root = null;
     var state = { phase: "none" };
     var busy = false;
     var at = 0;
+    var limit = page || LIMIT;
 
     /** The arc on screen: another arc's records are not this one's, so they go. */
     function forArc(rootKey) {
@@ -32,11 +37,12 @@
       root = rootKey;
       state = { phase: "none" };
       at = 0;
+      limit = page || LIMIT;
     }
 
     function ask(gw, chat) {
       try {
-        return Promise.resolve(gw.request("arc.records.list", { sessionKey: chat, kind: kind, limit: LIMIT }));
+        return Promise.resolve(gw.request("arc.records.list", { sessionKey: chat, kind: kind, limit: limit }));
       } catch (error) {
         return Promise.reject(error);
       }
@@ -76,9 +82,18 @@
         });
     }
 
+    /** The next `page` records: the same read with a higher limit. False when there is no more to ask for. */
+    function more() {
+      if (!page || limit >= LIMIT) return false;
+      limit = Math.min(LIMIT, limit + page);
+      read(true);
+      return true;
+    }
+
     return {
       forArc: forArc,
       read: read,
+      more: more,
       state: function () {
         return state;
       },

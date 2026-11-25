@@ -260,6 +260,44 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // The real shape on mai (the Arc lead, 25 Nov 2026 17:58): the files hold thousands of decisions and the journal of
+  // a week a thousand entries, and Settled 1018 left the frame blank for minutes. The records method answers the
+  // newest first up to the limit asked (its most is 1000) and says when there are more; the journal answers 1100
+  // entries, a hundred of them decisions said twice. Decisions must paint in under a second with 24 rows.
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false });
+  const found = await page.evaluate(async () => {
+    const { gw } = window.__arcLive;
+    const read = gw.request;
+    const day = (i) => new Date(Date.UTC(2026, 10, 25) - Math.floor(i / 3) * 86400000).toISOString().slice(0, 10);
+    const filed = Array.from({ length: 3000 }, (_, i) => ({ id: `D-${(0x10000000 + i).toString(16)}`, kind: "decision", title: `Filed decision ${i + 1}`, status: "decided", owner: null, division: "ui-0f868447db37", date: day(i), summary: "", file: `ui/decisions/${i}.md`, url: "", replaces: [], replacedBy: [] }));
+    const root = "agent:main:main";
+    const entries = Array.from({ length: 1100 }, (_, i) => ({ id: 50000 + i, at: Date.now() - i * 9 * 60000, who: "Arc lead", sessionKey: root, rootKey: root, arc: root, kind: i % 2 ? "status" : "event", scale: "task", urgency: "routine", status: "active", taskId: `t-${i}`, note: i % 11 === 0 ? `Decided: rule ${Math.floor(i / 22)} holds. Said again.` : i % 7 === 0 ? `Frank 14:${String(i % 60).padStart(2, "0")} (direct): agreed, rule ${i}.` : `Working on step ${i}.`, divisions: [], runtime: false }));
+    gw.request = (method, params) => {
+      if (method === "arc.records.list") {
+        const limit = params.limit || 1000;
+        return Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "decision" ? filed.slice(0, limit) : [], truncated: params.kind === "decision" && limit < filed.length } });
+      }
+      if (method === "journal.query" && params.scope === "tree" && params.history === true && params.runtime !== true && params.limit === 100 && !params.taskId) return Promise.resolve({ ok: true, payload: { ok: true, entries, nextCursor: null } });
+      return read(method, params);
+    };
+    const t0 = performance.now();
+    document.getElementById("tab-decisions").click();
+    const settled = () => document.querySelectorAll('#panel-decisions .rc-sec[data-section="settled"] .rc');
+    while (!settled().length && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const ms = Math.round(performance.now() - t0);
+    const fold = document.querySelector('#panel-decisions .rc-sec[data-section="settled"] .rc-fold');
+    const titles = [...settled()].map((row) => row.querySelector(".rc-title")?.textContent);
+    return { ms, rows: settled().length, count: document.querySelector('#panel-decisions .rc-sec[data-section="settled"] .rc-n')?.textContent ?? null, fold: fold && !fold.hidden ? fold.textContent : null, twice: titles.length - new Set(titles).size };
+  });
+  const ok = found.ms < 1000 && found.rows > 0 && found.rows <= 24 && found.twice === 0;
+  console.log(JSON.stringify({ check: "decisions-many", ...found, ok }));
+  if (!ok) errors.push(`decisions with thousands filed: ${JSON.stringify(found)}`);
+  await page.screenshot({ path: path.join(out, "arc-live-decisions-many-light.png"), fullPage: false });
+  await context.close();
+}
+
+{
   // A question as long as an agent can make it: it must wrap inside the card, never past it.
   const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
   await page.evaluate(() => {
