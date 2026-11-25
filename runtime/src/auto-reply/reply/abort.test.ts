@@ -137,6 +137,8 @@ describe("abort detection", () => {
         OriginatingChannel: channel,
         ...(params.scopes ? { GatewayClientScopes: params.scopes } : {}),
         From: params.from,
+        // The sender's own id, as a channel's ingress sets it: the owner list is matched on it.
+        SenderId: params.from.split(":").at(-1),
         To: params.to,
         ...(params.targetSessionKey ? { CommandTargetSessionKey: params.targetSessionKey } : {}),
         ...(params.messageSid ? { MessageSid: params.messageSid } : {}),
