@@ -61,7 +61,7 @@ export const FIELD_HELP: Record<string, string> = {
   update:
     "Update-channel and startup-check behavior for keeping Player One runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
   "update.channel": 'Update channel for git + npm installs ("stable", "beta", or "dev").',
-  "update.checkOnStart": "Check for npm updates when the gateway starts (default: true).",
+  "update.checkOnStart": "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/update-check.ts).",
   "update.auto.enabled": "Enable background auto-update for package installs (default: false).",
   "update.auto.stableDelayHours": "Minimum delay before stable-channel auto-apply starts (default: 6).",
   "update.auto.stableJitterHours": "Extra stable-channel rollout spread window in hours (default: 12).",
@@ -512,7 +512,7 @@ export const FIELD_HELP: Record<string, string> = {
   "diagnostics.flags":
     'Enable targeted diagnostics logs by flag (e.g. ["telegram.http"]). Supports wildcards like "telegram.*" or "*".',
   "diagnostics.enabled":
-    "Master toggle for diagnostics instrumentation output in logs and telemetry wiring paths. Keep enabled for normal observability, and disable only in tightly constrained environments.",
+    "Master toggle for diagnostics instrumentation output in logs and telemetry wiring paths. Off by default. Nothing leaves the machine unless the diagnostics-otel plugin is also enabled and given an endpoint (diagnostics.otel).",
   "diagnostics.stuckSessionWarnMs":
     "Milliseconds a running turn may go without progress (any provider, tool or lifecycle event) before it counts as stuck: the gateway logs a stuck-session warning and the chat shows a notice pointing at Stop. Default 300000 (5 minutes). Runs whether or not diagnostics are enabled, and never stops the turn.",
   "diagnostics.otel.enabled":

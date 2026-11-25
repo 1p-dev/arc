@@ -10,7 +10,12 @@ import { VERSION } from "../version.js";
 import { writeJsonAtomic } from "./json-files.js";
 import { resolvePlayerOnePackageRoot } from "./player-one-root.js";
 import { normalizeUpdateChannel, DEFAULT_PACKAGE_CHANNEL } from "./update-channels.js";
-import { compareSemverStrings, resolveNpmChannelTag, checkUpdateStatus } from "./update-check.js";
+import {
+  checkUpdateStatus,
+  compareSemverStrings,
+  NPM_REGISTRY_CHECK_DISABLED,
+  resolveNpmChannelTag,
+} from "./update-check.js";
 
 type UpdateCheckState = {
   lastCheckedAt?: string;
@@ -283,9 +288,6 @@ function clearAutoState(nextState: UpdateCheckState): void {
   delete nextState.autoFirstSeenAt;
 }
 
-// Typed as boolean (not literal true) so the body below stays reachable for
-// the type-checker; see the comment inside runGatewayUpdateCheck.
-const NPM_UPDATE_CHECK_DISABLED: boolean = true;
 
 export async function runGatewayUpdateCheck(params: {
   cfg: ReturnType<typeof loadConfig>;
@@ -304,7 +306,7 @@ export async function runGatewayUpdateCheck(params: {
   // comparison is meaningless, and with update.auto enabled it would install
   // over the running build. Tests keep exercising the machinery via
   // allowInTests.
-  if (NPM_UPDATE_CHECK_DISABLED && !params.allowInTests) {
+  if (NPM_REGISTRY_CHECK_DISABLED && !params.allowInTests) {
     return;
   }
   if (shouldSkipCheck(Boolean(params.allowInTests))) {

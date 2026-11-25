@@ -438,6 +438,17 @@ function comparePrerelease(a: string[] | null, b: string[] | null): number {
   return 0;
 }
 
+/**
+ * Arc never updates through npm: releases ship as runtime image tags. So
+ * nothing here asks registry.npmjs.org for player-one's latest version, which
+ * would only tell npm each install's version and address for an answer nobody
+ * uses (A-1125-41, Frank 25 Nov 2026: no phoning home). The startup check
+ * (`update-startup.ts`) and `player-one status` both read this. Flipping it
+ * turns a registry request back on from every install: treat it as a
+ * telemetry switch, not a feature flag.
+ */
+export const NPM_REGISTRY_CHECK_DISABLED: boolean = true;
+
 export async function checkUpdateStatus(params: {
   root: string | null;
   timeoutMs?: number;
@@ -446,19 +457,20 @@ export async function checkUpdateStatus(params: {
 }): Promise<UpdateCheckResult> {
   const timeoutMs = params.timeoutMs ?? 6000;
   const root = params.root ? path.resolve(params.root) : null;
+  const askRegistry = params.includeRegistry === true && !NPM_REGISTRY_CHECK_DISABLED;
   if (!root) {
     return {
       root: null,
       installKind: "unknown",
       packageManager: "unknown",
-      registry: params.includeRegistry ? await fetchNpmLatestVersion({ timeoutMs }) : undefined,
+      registry: askRegistry ? await fetchNpmLatestVersion({ timeoutMs }) : undefined,
     };
   }
 
   const [pm, gitRoot, registry] = await Promise.all([
     detectPackageManager(root),
     detectGitRoot(root),
-    params.includeRegistry ? fetchNpmLatestVersion({ timeoutMs }) : Promise.resolve(undefined),
+    askRegistry ? fetchNpmLatestVersion({ timeoutMs }) : Promise.resolve(undefined),
   ]);
   const isGit = gitRoot && path.resolve(gitRoot) === root;
 
