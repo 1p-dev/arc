@@ -64,6 +64,16 @@ describe("the org chart bundle for apps", () => {
     expect(css).not.toMatch(/url\(\s*["']?https?:/);
   });
 
+  // Frank, 25 Nov 2026: in an app a node had no padding, so the line under a division touched its text. `.pou button`
+  // and `.pou ul` outranked the chart's own `p-2` and `p-3`; the reset is at no specificity now.
+  it("resets under the chart's classes, never over them: every reset rule is at no specificity", () => {
+    const css = read("org-chart.css").toString("utf8");
+    expect(css).not.toMatch(/\.pou\s+(button|ul|img)\s*[{,]/);
+    expect(css).not.toMatch(/\.pou\s*\*\s*,[^{]*\{\s*box-sizing/);
+    expect(css).toMatch(/:where\([^)]*\.pou[^)]*\)\s*:where\(button\)\s*\{[^}]*padding:0/);
+    expect(css).toMatch(/:where\([^)]*\.pou[^)]*\)\s*:where\(ul\)\s*\{[^}]*padding:0/);
+  });
+
   it("draws every corner as a squircle, and leaves a circle a circle (dev-skills/ui-tokens, ui-surfaces)", () => {
     const css = read("org-chart.css").toString("utf8");
     const squircle = css.indexOf("corner-shape:squircle");
