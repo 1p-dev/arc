@@ -21,9 +21,19 @@ const { getAppCredentialStore } = await import("../apps/app-credential.js");
 const { handleGatewayRequest } = await import("./server-methods.js");
 
 function appClient() {
-  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Live arc", scopeProjectId: PROJECT_A });
+  const record = getAppCredentialStore().mint({
+    ref: { source: "arc", name: "arc-live" },
+    title: "Live arc",
+    scopeProjectId: PROJECT_A,
+  });
   return {
-    connect: { minProtocol: 1, maxProtocol: 1, role: "operator", scopes: ["operator.read", "operator.write"], client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" } },
+    connect: {
+      minProtocol: 1,
+      maxProtocol: 1,
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id: "player-one-app", mode: "app", displayName: "Live arc", version: "1", platform: "web" },
+    },
     connId: "app-conn",
     internal: {
       app: { source: "arc" as const, name: "arc-live", scopeProjectId: PROJECT_A, credential: record.credential }, // secret-scan-ok -- a test mark, not a value
@@ -57,7 +67,8 @@ describe("the keys row filter, through the gate", () => {
 describe("chat.abort's subagent cascade, as chat.ts wires it", () => {
   it("passes every cascade the app's reach (`mayReach: appCascadeFilter(...)`), and the stop takes it", () => {
     const chat = readFileSync(path.resolve(__dirname, "server-methods/chat.ts"), "utf8");
-    const cascades = chat.match(/cascadeSubagents: true,\n\s*mayReach: appCascadeFilter\(client, appProjectLookup\),/g) ?? [];
+    const cascades =
+      chat.match(/cascadeSubagents: true,\n\s*mayReach: appCascadeFilter\(client, appProjectLookup\),/g) ?? [];
     expect(cascades.length).toBe((chat.match(/cascadeSubagents: true,/g) ?? []).length);
     expect(cascades.length).toBeGreaterThan(0);
     expect(chat).toMatch(/\.\.\.\(params\.mayReach \? \{ mayReach: params\.mayReach \} : \{\}\)/);

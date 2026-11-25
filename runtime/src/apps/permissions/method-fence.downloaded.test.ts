@@ -87,9 +87,8 @@ describe("an app that is not this installation's", () => {
   // The review of #206 (25 Nov 2026, P3 2): the seam reaches the owner answer and the mint cap, not only the fences.
   it("is never the owner, and is minted read and write only, whatever the device that opened it holds", () => {
     expect(appActsAsOwner({ ...app, mintedByOwner: true })).toBe(false);
-    expect(appScopesAtMint(app, ["operator.admin", "operator.approvals", "operator.pairing", "operator.write"])).toEqual([
-      ...APP_CREDENTIAL_SCOPES,
-    ]);
+    expect(
+      appScopesAtMint(app, ["operator.admin", "operator.approvals", "operator.pairing", "operator.write"]),
+    ).toEqual([...APP_CREDENTIAL_SCOPES]);
   });
 });
-

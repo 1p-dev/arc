@@ -44,7 +44,6 @@ export function appHoldsFullAccess(_app: AppConnectionMark): boolean {
   return false;
 }
 
-
 /**
  * May this app's request act as the owner: the session's sticky owner stamp, the owner-only tools, `/approve`,
  * `/config` and `/exec`, a steer into a running turn that may be the owner's, and an inside origin? Yes for this
