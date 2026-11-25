@@ -91,6 +91,15 @@ export function claudeCodeForeignModelSettings(
 }
 
 /**
+ * Claude Code deletes a conversation's transcript once it is older than `cleanupPeriodDays` (30 by default), and a
+ * conversation is what Arc resumes a harness's session from, by its id. Its config folder is Arc's and holds no settings
+ * of Arc's, and on a paired computer Claude Code reads only the project's settings, so the person's own
+ * `~/.claude/settings.json` (36500 on Frank's PC) never reached it (25 Nov 2026, Frank: "do we switch off claude code's
+ * recycling/archiving of old sessions properly?"). It is handed to each session's Claude Code with its own settings.
+ */
+export const CLAUDE_CODE_KEEP_CONVERSATIONS = { cleanupPeriodDays: 36_500 } as const;
+
+/**
  * Claude Code reads the base URL and a bearer token from its environment, and the token outranks a saved sign-in. It
  * runs in a config folder of Arc's (`CLAUDE_CONFIG_DIR`, `<state>/claude/arc-endpoint`, or Arc's folder for it on a
  * paired computer), never the gateway user's `~/.claude`, where the toolbox projection keeps the operator's own Claude
@@ -108,6 +117,6 @@ export const CLAUDE_BEHAVIOUR: HarnessBehaviour = {
       ...claudeCodeModelEnvironment(models),
     }),
     files: async () => ({}),
-    sessionSettings: ({ models }) => claudeCodeForeignModelSettings(models),
+    sessionSettings: ({ models }) => ({ ...CLAUDE_CODE_KEEP_CONVERSATIONS, ...claudeCodeForeignModelSettings(models) }),
   },
 };
