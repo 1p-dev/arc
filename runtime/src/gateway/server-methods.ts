@@ -163,8 +163,9 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
     }
     return errorShape(ErrorCodes.INVALID_REQUEST, "method not permitted by local runtime capability");
   }
-  // An Arc app's own connection: its credential still live, and never the person's consents (`apps/permissions/`).
-  // Then the role and scope checks below, with the read and write scopes its credential carries.
+  // An Arc app's own connection: its credential still live, and for a downloaded app no consent of the person's
+  // (`apps/permissions/`). Then the role and scope checks below, with the scopes its credential carries: its minting
+  // device's, for this installation's apps.
   const app = appConnectionOf(client);
   if (app) {
     const refusal = appMethodRefusal(method, app, getAppCredentialStore());

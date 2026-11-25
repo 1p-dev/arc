@@ -203,6 +203,34 @@ describe("apps.session.mint and apps.session.renew", () => {
     expect(sessions.size()).toBe(1);
   });
 
+  // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. R7-1 still holds: an app
+  // never gets more than the device that opened it, so one it mints is capped by its own connection's scopes.
+  it("lets an app that is the operator mint, as its minting device and with no scope beyond its own connection's", async () => {
+    const { call, sessions } = setup();
+    const parent = sessions.mint({
+      ref: LIVE,
+      title: "Arc live",
+      mintedByDeviceId: "device-1",
+      mintedByOwner: true,
+      scopes: ["operator.read", "operator.write"],
+    });
+    const app = connection({
+      id: "player-one-app",
+      mode: "app",
+      deviceId: "",
+      internal: { app: appConnectionMark(parent) },
+    });
+    app.connect.scopes = [...parent.scopes];
+    const result = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, app);
+    expect(result.ok).toBe(true);
+    const child = sessions.get((result.payload as { credential: string }).credential);
+    expect(child?.mintedByDeviceId).toBe(parent.mintedByDeviceId);
+    expect([...(child?.scopes ?? [])].toSorted()).toEqual(["operator.read", "operator.write"]);
+    expect(child?.scopes).not.toContain("operator.admin");
+    // Read and write carry no owner authority, so the child is not the owner either.
+    expect(child?.mintedByOwner).toBeUndefined();
+  });
+
   it("needs the minting page's device: a connection with no device can neither mint nor renew, so renew always checks it", async () => {
     const { call, sessions } = setup();
     const deviceless = connection({ deviceId: "" });

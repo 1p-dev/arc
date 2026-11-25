@@ -331,9 +331,8 @@ export function appProjectScope(
 
 /** The one project a call names in its project parameters, when they agree; undefined when it names none or two. */
 function namedProject(sent: Record<string, unknown>): string | undefined {
-  const named = new Set(
-    PROJECT_PARAMS.map((name) => sent[name]).filter((value): value is string => isText(value)).map((value) => value.trim()),
-  );
+  // Exactly as sent: a project id with spaces round it is no project the store holds, so it is refused, not trimmed.
+  const named = new Set(PROJECT_PARAMS.map((name) => sent[name]).filter((value): value is string => isText(value)));
   return named.size === 1 ? [...named][0] : undefined;
 }
 

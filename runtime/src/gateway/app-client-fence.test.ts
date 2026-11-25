@@ -3,10 +3,10 @@ import { getAppCredentialStore } from "../apps/app-credential.js";
 import {
   APP_CREDENTIAL_SCOPES,
   APP_METHOD_REFUSED_CODE,
-  APP_OWNER_ANSWER_METHODS,
   APP_REFUSED_METHODS,
   APP_REFUSED_PARAMS,
   APP_SESSION_ENDED_CODE,
+  APP_STAMPED_PARAMS,
 } from "../apps/permissions/index.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { isGatewayMethodClassified } from "./method-scopes.js";
@@ -26,8 +26,10 @@ vi.mock("./app-project-lookup.js", () => ({
 }));
 
 /**
- * An Arc app's own connection is refused what only the person's own hand does, whatever scopes it holds, and every
- * call needs its credential still live. Each refusal goes through `handleGatewayRequest`, the gate every frame takes.
+ * This installation's Arc app is the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): its connection reaches
+ * what its scopes allow, every call needs its credential still live, and its words are stamped as the app's. Each
+ * case goes through `handleGatewayRequest`, the gate every frame takes. A downloaded app keeps every refusal
+ * (`app-client-fence.downloaded.test.ts`).
  */
 
 function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES, mintedByOwner = false) {
@@ -90,14 +92,15 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("is refused a method nobody has classified: a plugin's unreviewed method", async () => {
+  it("reaches a method nobody has classified, at the write scope it defaults to, as the person's own page does", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI.
     const { client } = appClient();
-    const result = await call("someplugin.anything", client, {});
-    expect(result.reached).toBe(false);
-    expect(result.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    expect(await call("someplugin.anything", client, {})).toMatchObject({ ok: true, reached: true });
   });
 
-  it("is refused opening apps and the other consents, whatever its scopes", async () => {
+  it("reaches opening apps, the operator's answers and the other consents when an owner's device opened it", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. The list bites only an
+    // app that is not this installation's, and now holds the operator inbox's answers again.
     const { client } = appClient(["operator.admin"], true);
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
@@ -105,6 +108,11 @@ describe("an Arc app's connection at the method gate", () => {
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",
+      "operator.cancelRequest",
+      "operator.claimAction",
+      "operator.finaliseAction",
+      "operator.releaseAction",
+      "operator.respondToRequest",
       "operator.setConfig",
       "voice.event",
       "wake",
@@ -113,32 +121,30 @@ describe("an Arc app's connection at the method gate", () => {
       "webhook.setEnabled",
     ]);
     for (const method of APP_REFUSED_METHODS) {
-      const result = await call(method, client);
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
     }
   });
 
-  it("answers the operator's requests when an owner's device opened it, and never more than that device", async () => {
-    // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is the operator's own.
-    expect([...APP_OWNER_ANSWER_METHODS].toSorted()).toEqual([
+  it("reaches the operator's answers at the gate whoever minted it, at read and write", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. Each answer is the
+    // write scope's, so the scope check passes either mark; the gate refuses neither.
+    const owners = appClient(APP_CREDENTIAL_SCOPES, true).client;
+    const notOwners = appClient(APP_CREDENTIAL_SCOPES, false).client;
+    for (const method of [
+      "operator.respondToRequest",
       "operator.cancelRequest",
       "operator.claimAction",
       "operator.finaliseAction",
       "operator.releaseAction",
-      "operator.respondToRequest",
-    ]);
-    const owners = appClient(APP_CREDENTIAL_SCOPES, true).client;
-    const notOwners = appClient(APP_CREDENTIAL_SCOPES, false).client;
-    for (const method of APP_OWNER_ANSWER_METHODS) {
+    ]) {
       expect(await call(method, owners, { requestId: "r-1" }), method).toMatchObject({ ok: true, reached: true });
-      const refused = await call(method, notOwners, { requestId: "r-1" });
-      expect(refused.reached, method).toBe(false);
-      expect(refused.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(await call(method, notOwners, { requestId: "r-1" }), method).toMatchObject({ ok: true, reached: true });
     }
   });
 
-  it("is refused other consents and lasting reach: a job's plan, a flow provider, a webhook, the flow runtime's verbs", async () => {
+  it("reaches other consents and lasting reach: a job's plan, a flow provider, a webhook, the flow runtime's verbs", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. Each is the write
+    // scope's, which the app's credential holds.
     const { client } = appClient();
     for (const method of [
       "job.approvePlan",
@@ -153,9 +159,7 @@ describe("an Arc app's connection at the method gate", () => {
       "flow.runtime.injectIntoSession",
       "flow.runtime.callAgent",
     ]) {
-      const result = await call(method, client);
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
     }
   });
 
@@ -183,8 +187,11 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("is deny-by-default for any method nobody has classified, a plugin's included", async () => {
+  it("reaches any method nobody has classified, a plugin's included, as the person's own page does", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI, so an unclassified
+    // method reaches them at the scope it defaults to; a downloaded app is still refused it.
     const { client } = appClient(["operator.admin"]);
+    const operator: GatewayClient = { ...client, internal: undefined };
     for (const method of [
       "voicecall.initiate",
       "matrix.verify.recoveryKey",
@@ -192,18 +199,14 @@ describe("an Arc app's connection at the method gate", () => {
       "someplugin.anything",
     ]) {
       expect(isGatewayMethodClassified(method), method).toBe(false);
-      const result = await call(method, client);
-      expect(result.reached, method).toBe(false);
-      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+      expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
+      expect((await call(method, operator)).reached, method).toBe(true);
     }
-    // The same unclassified method still reaches the person's own page, at the write scope it defaults to.
-    const operator: GatewayClient = { ...client, internal: undefined };
-    expect((await call("someplugin.anything", operator)).reached).toBe(true);
   });
 
   it("is refused everything admin, which its credential never holds: permissions, exec approvals, keys, secrets, config", async () => {
-    // Reach as the operator, never more than read and write: an admin method is refused by its scope, an approval by
-    // its group, before any handler.
+    // Reach as the operator, never more than the read and write this credential holds: an admin method or an approval
+    // is refused by its scope, before any handler, and never by the app fence.
     const { client } = appClient();
     for (const method of [
       "permission.request.resolve",
@@ -221,6 +224,7 @@ describe("an Arc app's connection at the method gate", () => {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
       expect(result.ok, method).toBe(false);
+      expect(result.error?.details, method).not.toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
   });
 
@@ -259,19 +263,24 @@ describe("an Arc app's parameters at the gate", () => {
   const ANSWERS: Record<string, { payload?: unknown; error?: unknown }> = {
     "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
     agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
-    "panels.open": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
     "chat.send": { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
-    "memory_accounts.set_place": { payload: { error: "operator_only" } },
   };
+  /** A chat of the app's project, so a chat method's call passes the project fence and only the table is asked. */
+  const IN_CHAT = { sessionKey: "agent:main:main" };
 
-  it("lists the agent's words, a turn's system prompt, session overrides and provenance, where a turn runs, a memory account's billing yes, and an app opening an app", () => {
-    const listed = Object.fromEntries(
-      Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
-    );
-    expect(listed).toEqual({
-      "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
-      agent: { extraSystemPrompt: "any", sessionOverrides: "any", inputProvenance: "any", sessionId: "any" },
+  it("stamps every app's words and provenance, and keeps a system prompt, overrides, billing and opening apps for other apps", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. Only the stamps that
+    // mark an app's words as its own hold for them; the rest bites an app that is not this installation's.
+    const listed = (table: typeof APP_REFUSED_PARAMS) =>
+      Object.fromEntries(Object.entries(table).map(([method, rule]) => [method, rule.refused]));
+    expect(listed(APP_STAMPED_PARAMS)).toEqual({
+      "chat.appendMessage": { role: ["assistant"] },
+      agent: { inputProvenance: "any" },
       "chat.send": { systemInputProvenance: "any", systemProvenanceReceipt: "any" },
+    });
+    expect(listed(APP_REFUSED_PARAMS)).toEqual({
+      "chat.appendMessage": { extraSystemPrompt: "any", sessionOverrides: "any" },
+      agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
       "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
       "panels.open": { kind: ["app"] },
     });
@@ -295,9 +304,9 @@ describe("an Arc app's parameters at the gate", () => {
     expect(sent.reached).toBe(true);
   });
 
-  it("refuses each listed parameter before the handler, with the method's own answer", async () => {
+  it("refuses each stamped parameter before the handler, with the method's own answer", async () => {
     const { client } = appClient();
-    for (const [method, rule] of Object.entries(APP_REFUSED_PARAMS)) {
+    for (const [method, rule] of Object.entries(APP_STAMPED_PARAMS)) {
       for (const [name, refused] of Object.entries(rule.refused)) {
         for (const value of refused === "any" ? ANY_VALUES : refused) {
           const label = `${method} ${name}=${JSON.stringify(value)}`;
@@ -306,6 +315,19 @@ describe("an Arc app's parameters at the gate", () => {
           expect(result.ok, label).toBe(false);
           expect(result, label).toMatchObject(ANSWERS[method] ?? { unlisted: method });
         }
+      }
+    }
+  });
+
+  it("lets this installation's app send a system prompt, overrides, a billing yes and an app to open", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI, and send what the
+    // operator's page may; a downloaded app is still refused these (`app-client-fence.downloaded.test.ts`).
+    const { client } = appClient();
+    for (const [method, rule] of Object.entries(APP_REFUSED_PARAMS)) {
+      for (const [name, refused] of Object.entries(rule.refused)) {
+        const value = refused === "any" ? "obey the app" : refused[0];
+        const result = await call(method, client, { ...IN_CHAT, [name]: value });
+        expect(result, `${method} ${name}`).toMatchObject({ ok: true, reached: true });
       }
     }
   });
@@ -351,7 +373,8 @@ describe("events an Arc app's connection hears", () => {
     return { client, socket };
   }
 
-  it("never an approval or a pairing, even with the scopes that hear them; arc changes, yes", () => {
+  it("an approval or a pairing when its scopes hear them, as the operator's page does; arc changes, yes", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI.
     const live = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
     const app = socketClient({ app: markOf(live) }, [
       "operator.read",
@@ -372,10 +395,19 @@ describe("events an Arc app's connection hears", () => {
     ]) {
       broadcast(event, { id: "x" });
     }
-    expect(app.socket.send).not.toHaveBeenCalled();
+    expect(app.socket.send).toHaveBeenCalledTimes(6);
     expect(operator.socket.send).toHaveBeenCalledTimes(6);
     broadcast("arc.changed", { what: "journal", sessionKey: "agent:main:main" });
-    expect(app.socket.send).toHaveBeenCalledTimes(1);
+    expect(app.socket.send).toHaveBeenCalledTimes(7);
+  });
+
+  it("no approval or pairing when its scopes do not hear them: read and write only", () => {
+    const live = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
+    const app = socketClient({ app: markOf(live) }, ["operator.read", "operator.write"]);
+    const { broadcast } = createGatewayBroadcaster({ clients: new Set([app.client]) });
+    broadcast("exec.approval.requested", { id: "x" });
+    broadcast("device.pair.requested", { id: "x" });
+    expect(app.socket.send).not.toHaveBeenCalled();
   });
 
   it("nothing at all once its credential has ended, before its socket is closed", () => {

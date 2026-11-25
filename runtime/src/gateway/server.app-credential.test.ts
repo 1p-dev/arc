@@ -67,7 +67,7 @@ function closed(ws: WebSocket): Promise<{ code: number; reason: string }> {
 }
 
 describe("an Arc app's own connection", () => {
-  test("connects with its credential alone, gets no device token, and holds read and write only", async () => {
+  test("connects with its credential alone, gets no device token, holds read and write, and meets no app fence", async () => {
     const record = mint();
     const { ws, response } = await connectApp(record.credential);
     try {
@@ -82,11 +82,18 @@ describe("an Arc app's own connection", () => {
       // refused by the scope the credential never holds.
       expect((await rpcReq(ws, "health", {})).ok).toBe(true);
       expect((await rpcReq(ws, "config.patch", {})).ok).toBe(false);
-      // The frame asked for admin, approvals and pairing; the credential holds none of them. The consents are refused
-      // by name, before the scope check.
+      // The frame asked for admin, approvals and pairing; a credential minted with no scopes holds none of them, so the
+      // scope check refuses approvals and pairing. Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the
+      // operator, like the UI, so the app fence refuses them nothing and what the write scope covers passes it.
+      for (const [method, scope] of [
+        ["exec.approval.list", "operator.approvals"],
+        ["device.pair.list", "operator.pairing"],
+      ] as const) {
+        const refused = await rpcReq(ws, method, {});
+        expect(refused.ok, method).toBe(false);
+        expect(refused.error?.message, method).toBe(`missing scope: ${scope}`);
+      }
       for (const method of [
-        "exec.approval.list",
-        "device.pair.list",
         "apps.session.mint",
         "job.approvePlan",
         "flow.providers.setState",
@@ -97,14 +104,13 @@ describe("an Arc app's own connection", () => {
         // A system event the gateway stamps with the owner's run authority, and the voice bot's own verb.
         "wake",
         "voice.event",
-        // Nobody classified it, so an app does not reach it, whether or not a plugin registered it.
+        // Nobody classified it; it defaults to the write scope, as for the person's own page.
         "voicecall.initiate",
       ]) {
-        const refused = await rpcReq(ws, method, {});
-        expect(refused.ok, method).toBe(false);
-        expect(refused.error?.message, method).toBe(`method not permitted for an app: ${method}`);
+        const answer = await rpcReq(ws, method, {});
+        expect(answer.error?.message, method).not.toBe(`method not permitted for an app: ${method}`);
       }
-      // The agent's words, through the real gate: an app writes the person's own message and nothing else.
+      // The agent's words, through the real gate: every app's message is stamped as its own, never the agent's.
       const forged = await rpcReq(ws, "chat.appendMessage", {
         sessionKey: "agent:main:main",
         message: "x",

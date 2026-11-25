@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAppCredentialStore, type AppConnectionMark } from "../apps/app-credential.js";
-import { APP_CREDENTIAL_SCOPES, APP_METHOD_REFUSED_CODE, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
+import { APP_CREDENTIAL_SCOPES, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type { GatewayClient } from "./server-methods/types.js";
@@ -198,15 +198,14 @@ describe("project A's app, through the gate", () => {
     expect(JSON.stringify((await call(client, "arc.tree", { sessionKey: A_KEY })).payload)).toContain("B secret");
   });
 
-  it("reaches every instance-wide method and may deliver, as the operator's page does; a method on no list is refused", async () => {
-    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
+  it("reaches every instance-wide method, a method on no list and delivery, as the operator's page does", async () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI, so the method gate
+    // refuses them nothing, an unclassified method included; a downloaded app is still refused it.
     const client = appClient();
     for (const method of ["sessions.list", "search.query", "job.operatorInbox", "job.clear", "health", "cron.list"]) {
       expect(await call(client, method, { sessionKey: A_KEY }), method).toMatchObject({ ok: true, reached: true });
     }
-    const unlisted = await call(client, "someplugin.anything", { sessionKey: A_KEY });
-    expect(unlisted.reached).toBe(false);
-    expect(unlisted.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    expect(await call(client, "someplugin.anything", { sessionKey: A_KEY })).toMatchObject({ ok: true, reached: true });
     for (const delivery of [
       { replyTo: "+15550100" },
       { deliver: true, replyChannel: "telegram", replyTo: "+1" },
@@ -299,15 +298,22 @@ describe("a run an app names", () => {
 });
 
 describe("project.members.list for an app", () => {
-  it("answers the project's own members, and none of another project's linked entities", async () => {
+  it("answers the project's own members, and another project's only when the call names that project", async () => {
     const client = appClient();
     const result = await call(client, "project.members.list", { projectId: PROJECT_A, entityType: "flow" });
     expect(result.ok).toBe(true);
     expect(result.payload).toEqual({ entityIds: ["flow-a-1"], linkedEntityIds: ["flow-a-1"] });
     expect(JSON.stringify(result.payload)).not.toContain("secret-flow");
-    // Another project's members are not the app's to list.
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. Naming B holds the call
+    // to B, as the UI switches project; a project the store does not hold is refused.
     const other = await call(client, "project.members.list", { projectId: PROJECT_B, entityType: "flow" });
-    expect(other.reached).toBe(false);
+    expect(other).toMatchObject({ ok: true, reached: true });
+    const unknown = await call(client, "project.members.list", {
+      projectId: "cccccccc-0000-4000-8000-00000000000c",
+      entityType: "flow",
+    });
+    expect(unknown.reached).toBe(false);
+    expect(unknown.error?.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
   });
 });
 

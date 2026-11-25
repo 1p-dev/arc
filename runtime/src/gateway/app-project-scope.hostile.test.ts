@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { getAppCredentialStore } from "../apps/app-credential.js";
-import { APP_CREDENTIAL_SCOPES, APP_METHOD_REFUSED_CODE, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
+import { APP_CREDENTIAL_SCOPES, APP_OUTSIDE_PROJECT_CODE } from "../apps/permissions/index.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type { GatewayClient } from "./server-methods/types.js";
@@ -117,18 +117,16 @@ describe("an app scoped to project A at the gate", () => {
 describe("a method on no list, through the gate", () => {
   // `teams.update` is a classified write method that is instance-wide in the registry: it holds nothing to a project,
   // so it reaches this installation's app whatever it names (Frank, 24 Nov 2026, 23:00-23:03: this installation's
-  // apps are the operator). A method no list classifies is still refused.
-  it("reaches an instance-wide method whatever it names, and is refused one no list classifies", async () => {
+  // apps are the operator, like the UI). A method no list classifies reaches it too, at the write scope it defaults
+  // to; a downloaded app is still refused it (`app-client-fence.downloaded.test.ts`).
+  it("reaches an instance-wide method whatever it names, and one no list classifies", async () => {
     for (const params of [{ target: A_KEY }, { team: "flow-a" }, { sessionKey: A_KEY, projectId: PROJECT_A }, {}]) {
       expect(await call("teams.update", { ...params }), JSON.stringify(params)).toMatchObject({
         ok: true,
         reached: true,
       });
     }
-    const unlisted = await call("someplugin.anything", { target: A_KEY });
-    expect(unlisted.reached).toBe(false);
-    expect(unlisted.ok).toBe(false);
-    expect(unlisted.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    expect(await call("someplugin.anything", { target: A_KEY })).toMatchObject({ ok: true, reached: true });
   });
 
   it("is, for a project-scoped method, refused another project's chat, flow or id named anywhere beside its own chat", async () => {

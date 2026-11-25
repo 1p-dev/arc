@@ -56,7 +56,7 @@ describe("an app's sessions stay in its project", () => {
   it("refuses another project's tree, and reads its own", () => {
     expectOutside("session_team.tree", { rootKey: B_KEY });
     expectOutside("session_team.tree", { sessionKey: B_KEY });
-    expect(scope("session_team.tree", { rootKey: A_KEY })).toEqual({ ok: true });
+    expect(scope("session_team.tree", { rootKey: A_KEY })).toEqual({ ok: true, project: PROJECT_A });
   });
 
   it("refuses sending into another project's session, and passes its own", () => {
@@ -64,8 +64,8 @@ describe("an app's sessions stay in its project", () => {
     expectOutside("sessions.steer", { key: B_KEY, message: "hi" });
     expectOutside("chat.send", { sessionKey: B_KEY, message: "hi" });
     expectOutside("chat.appendMessage", { sessionKey: B_KEY, message: "hi" });
-    expect(scope("sessions.send", { key: A_KEY, message: "hi" })).toEqual({ ok: true });
-    expect(scope("chat.send", { sessionKey: A_KEY, message: "hi" })).toEqual({ ok: true });
+    expect(scope("sessions.send", { key: A_KEY, message: "hi" })).toEqual({ ok: true, project: PROJECT_A });
+    expect(scope("chat.send", { sessionKey: A_KEY, message: "hi" })).toEqual({ ok: true, project: PROJECT_A });
   });
 
   it("refuses another project's session under every name and list that carries one, on a project method", () => {
@@ -80,8 +80,11 @@ describe("an app's sessions stay in its project", () => {
   it("lets an instance-wide method name another project's session, as the operator's page may", () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, so an instance method holds nothing
     // to a project.
-    expect(scope("sessions.list", { spawnedBy: B_KEY })).toEqual({ ok: true });
-    expect(scope("trash.move", { type: "chat", items: [{ key: A_KEY }, { key: B_KEY }] })).toEqual({ ok: true });
+    expect(scope("sessions.list", { spawnedBy: B_KEY })).toEqual({ ok: true, project: PROJECT_A });
+    expect(scope("trash.move", { type: "chat", items: [{ key: A_KEY }, { key: B_KEY }] })).toEqual({
+      ok: true,
+      project: PROJECT_A,
+    });
   });
 
   it("refuses a crafted key that the store would read as another session", () => {
@@ -92,7 +95,10 @@ describe("an app's sessions stay in its project", () => {
     // An app in the Default Project: B's key in capitals has no row as sent, but the store reads it as B's.
     expectOutside("sessions.send", { key: `  ${B_KEY.toUpperCase()} ` }, inDefault);
     // A brand-new key is the Default Project's, so the Default Project's app may name it.
-    expect(scope("chat.send", { sessionKey: "agent:main:dashboard:new" }, inDefault)).toEqual({ ok: true });
+    expect(scope("chat.send", { sessionKey: "agent:main:dashboard:new" }, inDefault)).toEqual({
+      ok: true,
+      project: DEFAULT_PROJECT_ID,
+    });
   });
 });
 
@@ -103,15 +109,28 @@ describe("an app names only its own project", () => {
     expectOutside("journal.query", { project: PROJECT_B });
     expectOutside("journal.query", { project: "Project A" });
     expectOutside("journal.query", { project: null });
-    expect(scope("journal.query", { project: PROJECT_A })).toEqual({ ok: true });
+    expect(scope("journal.query", { project: PROJECT_A })).toEqual({ ok: true, project: PROJECT_A });
   });
 
   it("pins journal.query, session_index.list, job.list and sessions.create to its project when they name none", () => {
-    expect(scope("journal.query", { limit: 10 })).toEqual({ ok: true, params: { limit: 10, project: PROJECT_A } });
-    expect(scope("session_index.list", {})).toEqual({ ok: true, params: { projectId: PROJECT_A } });
-    expect(scope("job.list", { summary: true })).toEqual({ ok: true, params: { summary: true, projectId: PROJECT_A } });
+    expect(scope("journal.query", { limit: 10 })).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      params: { limit: 10, project: PROJECT_A },
+    });
+    expect(scope("session_index.list", {})).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      params: { projectId: PROJECT_A },
+    });
+    expect(scope("job.list", { summary: true })).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      params: { summary: true, projectId: PROJECT_A },
+    });
     expect(scope("sessions.create", { message: "hi" })).toEqual({
       ok: true,
+      project: PROJECT_A,
       params: { message: "hi", projectId: PROJECT_A },
     });
     expectOutside("session_index.list", { projectId: PROJECT_B });
@@ -121,7 +140,7 @@ describe("an app names only its own project", () => {
 
   it("refuses a job outside its project", () => {
     expectOutside("job.get", { jobId: "job-b" });
-    expect(scope("job.get", { jobId: A_JOB })).toEqual({ ok: true });
+    expect(scope("job.get", { jobId: A_JOB })).toEqual({ ok: true, project: PROJECT_A });
   });
 });
 
@@ -146,16 +165,54 @@ describe("an app's agent call", () => {
     expectOutside("agent", { message: "hi", agentId: "main" });
     expectOutside("agent", { message: "hi", sessionKey: "" });
     expectOutside("agent", { message: "hi", sessionKey: B_KEY });
-    expect(scope("agent", { message: "hi", sessionKey: A_KEY })).toEqual({ ok: true });
+    expect(scope("agent", { message: "hi", sessionKey: A_KEY })).toEqual({ ok: true, project: PROJECT_A });
   });
 
-  it("sends no session id, and may name a delivery target", () => {
+  it("is refused a session id by the project fence, not the parameter table, and may name a delivery target", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. The parameter table
+    // keeps only the stamps, so a session id passes it; the fence still refuses it, since it names a chat by no key.
     const withId = { message: "hi", sessionKey: A_KEY, sessionId: "s-1" };
-    expect(appParamsRefusal("agent", withId, inA)?.error?.details, JSON.stringify(withId)).toEqual({
-      code: APP_METHOD_REFUSED_CODE,
-    });
+    expect(appParamsRefusal("agent", withId, inA), JSON.stringify(withId)).toBeNull();
+    expectOutside("agent", withId);
+    // An app's message still carries the provenance the runtime stamps, never its own.
+    const forged = { message: "hi", sessionKey: A_KEY, inputProvenance: {} };
+    expect(appParamsRefusal("agent", forged, inA)?.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, and the operator's page may deliver.
     expect(appParamsRefusal("agent", { message: "hi", sessionKey: A_KEY, to: "+15550100" }, inA)).toBeNull();
+  });
+});
+
+describe("an app's call that names a project", () => {
+  // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. The project is context, so
+  // a call that names one project the store holds is held to that one, as the UI switches project.
+  const held: AppProjectLookup = { ...lookup, isProject: (id) => id === PROJECT_A || id === PROJECT_B };
+
+  it("is held to the project it names, and reaches that project's chat and nothing of another's", () => {
+    expect(appProjectScope("journal.query", { project: PROJECT_B }, inA, held)).toEqual({
+      ok: true,
+      project: PROJECT_B,
+    });
+    const intoB = { projectId: PROJECT_B, sessionKey: B_KEY, message: "hi" };
+    expect(appProjectScope("chat.send", intoB, inA, held)).toEqual({ ok: true, project: PROJECT_B });
+    // Held to B, A's chat is now the other project's.
+    const crossed = appProjectScope("chat.send", { projectId: PROJECT_B, sessionKey: A_KEY, message: "hi" }, inA, held);
+    expect(crossed.ok).toBe(false);
+    // Naming none keeps the app's own project, so B's chat stays refused.
+    expect(appProjectScope("chat.send", { sessionKey: B_KEY, message: "hi" }, inA, held).ok).toBe(false);
+  });
+
+  it("is refused a project the store does not hold, and two different projects at once", () => {
+    for (const lookupOf of [held, lookup]) {
+      const unheld = { project: "cccccccc-0000-4000-8000-00000000000c" };
+      const answer = appProjectScope("journal.query", unheld, inA, lookupOf);
+      expect(answer.ok).toBe(false);
+      if (!answer.ok) {
+        expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+        expect(answer.error.message).toContain("the store does not hold");
+      }
+    }
+    const two = appProjectScope("session_index.list", { projectId: PROJECT_B, project: PROJECT_A }, inA, held);
+    expect(two.ok).toBe(false);
   });
 });
 

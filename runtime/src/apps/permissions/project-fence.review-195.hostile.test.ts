@@ -41,10 +41,13 @@ function expectFencedToA(method: string, params: Record<string, unknown>, pin: s
   expect(answer.params?.[pin], `${method} ${JSON.stringify(params)} reaches every project`).toBe(PROJECT_A);
 }
 
-/** Reached as the operator's page reaches it: past the method gate and the fence, with nothing pinned to a project. */
+/** Reached as the operator's page reaches it: past the gate and the fence, held to A as context, nothing pinned. */
 function expectReaches(method: string, params: Record<string, unknown>): void {
   expect(appMethodRefusal(method, mark, live), method).toBeNull();
-  expect(appProjectScope(method, params, inA, lookup), `${method} ${JSON.stringify(params)}`).toEqual({ ok: true });
+  expect(appProjectScope(method, params, inA, lookup), `${method} ${JSON.stringify(params)}`).toEqual({
+    ok: true,
+    project: PROJECT_A,
+  });
 }
 
 /** Refused at the method gate or the fence. */

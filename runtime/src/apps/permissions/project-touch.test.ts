@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import {
-  APP_METHOD_REFUSED_CODE,
   APP_OUTSIDE_PROJECT_CODE,
   APP_PROJECT_PINS,
+  APP_SESSION_ENDED_CODE,
   appMethodRefusal,
   appProjectScope,
   type AppProjectLookup,
@@ -71,26 +71,33 @@ const allowed = (method: string, params: unknown) => {
 const send = (extra: Record<string, unknown>) => ({ sessionKey: A_KEY, message: "hi", ...extra });
 
 describe("a method that is instance-wide or declares no scope", () => {
-  it("reaches this installation's app whatever it names, another project's things included, and pins nothing", () => {
-    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator.
+  it("reaches this installation's app whatever it names, held to the project it names or its own, and pins nothing", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator. The project is context: a call that
+    // names one the store holds is held to it, and one that names none stays on the app's own.
     for (const method of ["cron.list", "cron.add", "agents.list", "agents.update", "teams.update", "health", "apps.list"]) {
       expect(appMethodRefusal(method, mark, live), method).toBeNull();
-      for (const params of [
-        {},
-        { limit: 5, message: "hello there" },
-        { target: A_KEY },
-        { sessionKey: A_KEY, jobId: "job-a", projectId: PROJECT_A },
-        { target: B_KEY, jobId: "job-b", projectId: PROJECT_B },
-      ]) {
-        expect(scope(method, params), `${method} ${JSON.stringify(params)}`).toEqual({ ok: true });
+      for (const [params, project] of [
+        [{}, PROJECT_A],
+        [{ limit: 5, message: "hello there" }, PROJECT_A],
+        [{ target: A_KEY }, PROJECT_A],
+        [{ sessionKey: A_KEY, jobId: "job-a", projectId: PROJECT_A }, PROJECT_A],
+        [{ target: B_KEY, jobId: "job-b", projectId: PROJECT_B }, PROJECT_B],
+      ] as const) {
+        expect(scope(method, params), `${method} ${JSON.stringify(params)}`).toEqual({ ok: true, project });
       }
     }
     allowed("cron.list", [1, 2]);
     allowed("cron.list", null);
   });
 
-  it("is still refused at the method gate when it is on no list at all", () => {
-    expect(appMethodRefusal("someplugin.anything", mark, live)?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+  it("reaches this installation's app at the method gate even when it is on no list at all", () => {
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI, so the method gate
+    // refuses them nothing; a downloaded app is still refused it (`method-fence.downloaded.test.ts`).
+    expect(appMethodRefusal("someplugin.anything", mark, live)).toBeNull();
+    // An ended credential is still refused, whatever the method.
+    expect(appMethodRefusal("someplugin.anything", mark, { isLive: () => false })?.details).toEqual({
+      code: APP_SESSION_ENDED_CODE,
+    });
   });
 });
 
@@ -179,7 +186,7 @@ describe("a fence that cannot read the link table", () => {
 });
 
 describe("the reads that cover every project", () => {
-  it("are pinned to the call's project, from the registry's declarations", () => {
+  it("are pinned to the call's project, from the registry's declarations, and held to another project they name", () => {
     expect(Object.keys(APP_PROJECT_PINS).toSorted()).toEqual(
       [
         "job.list",
@@ -195,8 +202,15 @@ describe("the reads that cover every project", () => {
     );
     expect(scope("session_index.search", { query: "salary" })).toEqual({
       ok: true,
+      project: PROJECT_A,
       params: { query: "salary", projectId: PROJECT_A },
     });
-    refused("session_index.search", { query: "salary", projectId: PROJECT_B });
+    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. A project the store
+    // holds, named in the call, is the one the read is held to; one it does not hold is refused.
+    expect(scope("session_index.search", { query: "salary", projectId: PROJECT_B })).toEqual({
+      ok: true,
+      project: PROJECT_B,
+    });
+    refused("session_index.search", { query: "salary", projectId: "cccccccc-0000-4000-8000-00000000000c" });
   });
 });

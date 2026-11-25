@@ -28,12 +28,12 @@ const mark: AppConnectionMark = {
 const inA = { internal: { app: mark } };
 const live = { isLive: () => true };
 
-/** Past the method gate, the parameter table and the fence, with nothing pinned to a project. */
+/** Past the method gate, the parameter table and the fence, held to A as context, with nothing pinned. */
 function expectReaches(method: string, params: Record<string, unknown>): void {
   const label = `${method} ${JSON.stringify(params)}`;
   expect(appMethodRefusal(method, mark, live), label).toBeNull();
   expect(appParamsRefusal(method, params, inA), label).toBeNull();
-  expect(appProjectScope(method, params, inA, lookup), label).toEqual({ ok: true });
+  expect(appProjectScope(method, params, inA, lookup), label).toEqual({ ok: true, project: PROJECT_A });
 }
 
 describe("#206: the app's own project as cover for a read that ignores it", () => {
