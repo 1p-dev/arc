@@ -632,11 +632,11 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("checks and records the harness's keys in the project it is filed under, and the starter's when none is named", async () => {
-    const resolve = vi.fn(async () => ({
+    const resolve = vi.fn(async (_params: Record<string, unknown>) => ({
       ok: true as const,
       keys: [{ itemId: "item-1", env: "P1_KEY_FILE_X", label: "x" }],
     }));
-    const record = vi.fn(async () => {});
+    const record = vi.fn(async (_params: Record<string, unknown>) => {});
     const { deps } = setup({
       harnessKeys: { resolve, write: async () => true, record },
       startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
@@ -658,7 +658,7 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("starts nothing when the keys are refused in the named project", async () => {
-    const resolve = vi.fn(async () => ({
+    const resolve = vi.fn(async (_params: Record<string, unknown>) => ({
       ok: false as const,
       error: "x is not granted to the claude harness in project Harness Testing. Nothing was started.",
     }));
