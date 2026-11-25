@@ -984,8 +984,10 @@ describe("ShellCorner", () => {
 
   describe("the route rule (B33)", () => {
     it("names the new-chat page and chat sessions, and nothing else", () => {
-      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def"]) expect(isFullCornerRoute(path), path).toBe(true);
-      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin"]) expect(isFullCornerRoute(path), path).toBe(false);
+      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def", "/dashboard"]) expect(isFullCornerRoute(path), path).toBe(true);
+      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin", "/dashboards", "/dashboard/x"]) {
+        expect(isFullCornerRoute(path), path).toBe(false);
+      }
     });
 
     it("shows the full set and the chevron in a chat session", async () => {
@@ -1313,7 +1315,7 @@ describe("the corner's search (B75)", () => {
 
   it("stays in the bell-only corner away from chat", async () => {
     const gateway = new MockGatewayClient();
-    renderCorner(gateway, { path: "/dashboard", onSearch: vi.fn() });
+    renderCorner(gateway, { path: "/jobs", onSearch: vi.fn() });
     await settle(gateway);
     expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
   });
