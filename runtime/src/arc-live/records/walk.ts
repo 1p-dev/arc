@@ -55,6 +55,8 @@ const RECORD_FOLDERS: ReadonlyArray<{ folder: string; kind: RecordKind }> = [
   { folder: "decisions", kind: "decision" },
 ];
 const SKIPPED_FOLDERS = new Set(["node_modules"]);
+/** The top folders that are the arc's own record folders, never a division (`decisions/`). */
+const ROOT_RECORD_FOLDERS = new Set(["decisions", "tasks"]);
 
 /** What a search may still spend. `exhausted` is set when it stopped with folders left unlooked at. */
 export type SearchBudget = ByteBudget & { folders: number; exhausted: boolean };
@@ -234,7 +236,8 @@ export type RecordFile = { kind: RecordKind; division: string; name: string; fil
 
 /**
  * Hands each record file of the checkout `repo` to `onFile` as it is read
- * (`<division>/tasks/T-*.md` and `<division>/decisions/D-*.md`), so only what
+ * (`<division>/tasks/T-*.md`, `<division>/decisions/D-*.md`, and the arc's own `decisions/D-*.md` at the top, whose
+ * division is ""), so only what
  * the caller keeps of a file stays in memory. Answers `truncated` when the
  * list may be missing a record: it stopped at `RECORD_FILES_MAX` files or
  * `RECORD_BYTES_MAX` bytes, listed more than `LIST_NAMES_MAX` names in a
@@ -259,7 +262,36 @@ export async function readRecordFiles(
   const left = () => {
     truncated = true;
   };
-  const divisions = await namesIn(repo, (name) => DIVISION_NAME.test(name) && !(name in Object.prototype));
+  // One record folder: its record files, read as `<path>/<name>` of `division`. Answers false once a limit is reached.
+  const readRecordFolder = async (records: TreeFolder, kind: RecordKind, division: string, path: string) => {
+    const listed = await namesIn(records, (name) => recordIdOfFile(kind, name) !== null);
+    if (listed.capped) {
+      truncated = true;
+    }
+    for (const name of listed.names) {
+      if (files >= RECORD_FILES_MAX || bytes >= RECORD_BYTES_MAX) {
+        truncated = true;
+        full = true;
+        return;
+      }
+      const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES);
+      if (read.kind === "left-out") {
+        truncated = true;
+        unsettled ||= read.why === "changed";
+      } else if (read.kind === "none") {
+        unsettled ||= read.gone;
+      } else {
+        files += 1;
+        bytes += read.bytes.length;
+        onFile({ kind, division, name, file: `${path}/${name}`, text: read.bytes.toString("utf8") });
+      }
+    }
+  };
+  // A top folder named for a kind of record holds the arc's own records, not a division's.
+  const divisions = await namesIn(
+    repo,
+    (name) => DIVISION_NAME.test(name) && !(name in Object.prototype) && !ROOT_RECORD_FOLDERS.has(name),
+  );
   truncated = divisions.capped;
   for (const division of divisions.names) {
     await withSubfolder(
@@ -270,31 +302,7 @@ export async function readRecordFiles(
           await withSubfolder(
             folder,
             kindFolder,
-            async (records) => {
-              const listed = await namesIn(records, (name) => recordIdOfFile(kind, name) !== null);
-              if (listed.capped) {
-                truncated = true;
-              }
-              for (const name of listed.names) {
-                if (files >= RECORD_FILES_MAX || bytes >= RECORD_BYTES_MAX) {
-                  truncated = true;
-                  full = true;
-                  return;
-                }
-                const read = await readPlain(records, name, RECORD_FILE_MAX_BYTES);
-                if (read.kind === "left-out") {
-                  truncated = true;
-                  unsettled ||= read.why === "changed";
-                } else if (read.kind === "none") {
-                  unsettled ||= read.gone;
-                } else {
-                  files += 1;
-                  bytes += read.bytes.length;
-                  const file = `${division}/${kindFolder}/${name}`;
-                  onFile({ kind, division, name, file, text: read.bytes.toString("utf8") });
-                }
-              }
-            },
+            async (records) => readRecordFolder(records, kind, division, `${division}/${kindFolder}`),
             left,
           );
           if (full) {
@@ -307,6 +315,10 @@ export async function readRecordFiles(
     if (full) {
       break;
     }
+  }
+  // The arc's own decisions, at the repo's top (`decisions/`), with no division (25 Nov 2026).
+  if (!full) {
+    await withSubfolder(repo, "decisions", async (records) => readRecordFolder(records, "decision", "", "decisions"), left);
   }
   return { files, truncated, unsettled };
 }

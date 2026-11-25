@@ -57,6 +57,8 @@ const PLAIN_TEXT_MAX_CHARS = 4_000;
  * `**Field:**` lines are not fields. With `FIELD_CHARS` it bounds the pattern work of one file (the delta look of #191).
  */
 export const HEADER_FIELDS_MAX = 40;
+/** A file name is at most 255 bytes on every file system a checkout is on; a longer one is no record's. */
+const DECISION_NAME_MAX_CHARS = 255;
 /** The most record ids a `Replaces` or `Replaced by` line answers. */
 export const LINKED_IDS_MAX = 10;
 
@@ -82,10 +84,32 @@ const NOTHING = /^(nothing|none|no one|nobody|n\/a|-)\.?$/i;
 /** Header words a decision uses when it is still a question. */
 const OPEN_DECISION_FIELDS = new Set(["until decided", "answered, not yet resolved", "decides"]);
 
-/** The record id a file name carries, or null for a file that is not a record of `kind`. */
+/**
+ * The record id a file name carries, or null for a file that is not a record of `kind`. A task's id is its
+ * `T-<hex>` prefix. A decision's is its `D-<hex>` prefix when it has one (the form `Replaces` lines link by), and
+ * otherwise its whole name without `.md`: an arc writes its own decisions as `D-<date>-<slug>.md`, and every one
+ * must show (Frank, 25 Nov 2026: "yes, ofc this needs to be a working product").
+ */
 export function recordIdOfFile(kind: RecordKind, name: string): string | null {
   // A name that hides or reorders text (a bidi override, an escape) is no record's, whatever else it says.
-  return hasControlOrInvisibleCharacter(name) ? null : (ID_OF_FILE[kind].exec(name)?.[1] ?? null);
+  if (hasControlOrInvisibleCharacter(name)) {
+    return null;
+  }
+  const short = ID_OF_FILE[kind].exec(name)?.[1];
+  if (short) {
+    return short;
+  }
+  return kind === "decision" ? wholeDecisionId(name) : null;
+}
+
+/** `D-<anything>.md`, plain string handling: the name without `.md`, or null when it is no such name. */
+function wholeDecisionId(name: string): string | null {
+  if (!name.startsWith("D-") || !name.endsWith(".md") || name.length > DECISION_NAME_MAX_CHARS) {
+    return null;
+  }
+  const stem = name.slice(0, -".md".length);
+  // Something after `D-`, and no path separator or space, which no record file name holds.
+  return stem.length > 2 && !stem.includes("/") && !stem.includes("\\") && !stem.includes(" ") ? stem : null;
 }
 
 /** Markdown links to their text, emphasis and code marks dropped, white space folded, hidden characters removed. */
