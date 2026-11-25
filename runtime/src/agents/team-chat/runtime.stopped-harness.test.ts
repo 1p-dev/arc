@@ -18,6 +18,11 @@ import { __testing as resolutionTesting } from "../tools/sessions-resolution.js"
  */
 
 vi.mock("../../acp/harness-steer.js", () => ({ harnessDeliveryOutlook: () => undefined }));
+// Who may drive a harness at all is its own guard's (`harness-permissions/drive.ts`), tested there.
+vi.mock("../harness-permissions/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../harness-permissions/index.js")>()),
+  harnessTargetRefusal: async () => undefined,
+}));
 
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
@@ -51,6 +56,15 @@ function seed(haltedInputs: HaltedInput[] = []): void {
       sessionId: "s-halted",
       updatedAt: 1,
       spawnedBy: LEAD,
+      // The metadata the ACP runtime writes on a harness's chat, without which it is no chat to send to.
+      acp: {
+        backend: "acpx",
+        agent: "gemini",
+        runtimeSessionName: "s-halted",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
       haltedAt: 1_764_000_000_000,
       haltedBy: LEAD,
       ...(haltedInputs.length > 0 ? { haltedInputs } : {}),
