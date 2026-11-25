@@ -3,11 +3,21 @@ import { runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
  * The Organization tab's tests' sample arcs and fakes (`arc-live-org.test.ts`): an arc with three divisions, one whose
- * names are machine-made, Arc's org chart for apps faked, a stage's ResizeObserver driven by hand, and the page mounted
- * on its own over a fake SDK.
+ * names are machine-made, a crowded one that folds, Arc's org chart for apps faked, a stage's ResizeObserver driven by
+ * hand, and the page mounted on its own over a fake SDK.
  */
 
-export type OrgNode = { id: string; label: string; sublabel?: string; detail?: string; warning?: boolean; face?: string; children?: OrgNode[] };
+export type OrgNode = {
+  id: string;
+  kind?: "division" | "more";
+  count?: number;
+  label: string;
+  sublabel?: string;
+  detail?: string;
+  warning?: boolean;
+  face?: string;
+  children?: OrgNode[];
+};
 export type ChartOptions = { nodes: OrgNode[]; title?: string; focusId?: string | null; onOpenNode?: (node: OrgNode) => void; zoom?: boolean; fit?: boolean };
 export type Page = { el: HTMLElement; update: (read: unknown, now: number) => void; shown: () => void };
 
@@ -130,11 +140,58 @@ export const OPS_READ = {
   },
 };
 
+/**
+ * A crowded arc: the Crowd division with 30 chats, its lead (quiet for 15 hours) and 29 helpers, helper n last heard
+ * from n × 10 minutes ago. The three oldest helpers are running, and helper 20 spoke long ago but wrote a minute ago.
+ * `loose` adds that many chats in no division, under the arc's own chat, loose n last heard from n minutes ago.
+ */
+export const CROWD = "crowd-5d0c7e2a";
+export const CROWD_LEAD = "agent:main:crowd-lead";
+export const RUNNING_HELPERS = [27, 28, 29];
+export const helper = (n: number) => `agent:main:helper-${n}`;
+export const loose = (n: number) => `agent:main:loose-${n}`;
+export const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+export function crowdedRead(looseCount = 0) {
+  const helpers = range(1, 29).map((n) =>
+    session(helper(n), CROWD_LEAD, {
+      depth: 2,
+      label: `Helper ${n}`,
+      role: "worker",
+      divisionId: CROWD,
+      divisionName: "Crowd",
+      state: RUNNING_HELPERS.includes(n) ? "running" : "idle",
+      lastActiveAt: iso(n * 10),
+      latestEntry: n === 20 ? { id: 2000, at: NOW - MIN, kind: "status", status: "active", taskId: "notes", note: "Writing the launch notes." } : null,
+    }),
+  );
+  return {
+    ...READ,
+    entries: [],
+    tree: {
+      rootKey: ROOT,
+      truncated: false,
+      divisions: [{ id: CROWD, name: "Crowd", leadKey: CROWD_LEAD, managerKeys: [CROWD_LEAD], counts: {} }],
+      sessions: [
+        session(ROOT, null, { depth: 0, title: "Northwind launch", role: "manager", lastActiveAt: iso(1) }),
+        ...range(1, looseCount).map((n) => session(loose(n), ROOT, { label: `Loose ${n}`, role: "worker", lastActiveAt: iso(n) })),
+        session(CROWD_LEAD, ROOT, { label: "Crowd lead", role: "manager", divisionId: CROWD, divisionName: "Crowd", lastActiveAt: iso(900) }),
+        ...helpers,
+      ],
+    },
+  };
+}
+
 /** Arc's org chart for apps, faked: what it was given, its fits and focuses, and each node drawn as a button. */
-export function fakeChart() {
+/**
+ * `holds`: the chart as main's was before Ada 995f2f59's, which keeps every update while the pointer is on it and knows
+ * no { now: true }: an update is recorded but not drawn.
+ */
+export function fakeChart({ holds = false }: { holds?: boolean } = {}) {
   const made: Array<{ el: HTMLElement; options: ChartOptions }> = [];
   const updates: OrgNode[][] = [];
   const focused: string[] = [];
+  // Whether the chart held each node it was asked to bring into view, as the real one answers.
+  const held: boolean[] = [];
   let fits = 0;
   let destroyed = 0;
   const draw = (el: HTMLElement, nodes: OrgNode[]) => {
@@ -155,11 +212,12 @@ export function fakeChart() {
     return {
       update: (nodes: OrgNode[]) => {
         updates.push(nodes);
-        draw(el, nodes);
+        if (!holds) draw(el, nodes);
       },
       focus: (id: string) => {
         focused.push(id);
-        return true;
+        held.push(find(id) !== undefined);
+        return held[held.length - 1];
       },
       fit: () => {
         fits += 1;
@@ -182,7 +240,9 @@ export function fakeChart() {
   };
   /** A press on a node, as the chart reports one: the app's own node, through `onOpenNode`. */
   const press = (id: string) => made.at(-1)?.options.onOpenNode?.(find(id) as OrgNode);
-  return { orgChart, made, updates, focused, shown, find, press, fits: () => fits, destroyed: () => destroyed };
+  /** The ids of a node's children as drawn now. */
+  const childIds = (id: string) => (find(id)?.children ?? []).map((node) => node.id);
+  return { orgChart, made, updates, focused, held, shown, find, childIds, press, fits: () => fits, destroyed: () => destroyed };
 }
 
 /** A stage that changes size: the ResizeObserver the page watches its stage with, driven by hand. */

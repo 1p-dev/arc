@@ -254,7 +254,7 @@
 
     /** A row's line: who decided it, with their face, its division and its day. */
     function metaOf(row) {
-      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null];
+      return [row.owner ? kit.person(row.owner, null, true) : null, row.division, row.date ? kit.day(row.date) : null, row.fromJournal ? "from the journal" : null];
     }
 
     /** The open row: why, who decided and when, its division, and what it replaces or was replaced by. */

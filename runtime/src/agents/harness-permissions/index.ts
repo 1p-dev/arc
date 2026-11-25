@@ -121,7 +121,12 @@
  * file the header does not name, and a rule read by hand outside it.
  */
 
-export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
+export {
+  type ApprovalRefusal,
+  decideHarnessPermission,
+  type PermissionDecision,
+  type PermissionOptionView,
+} from "./approvals.js";
 export { harnessSessionHasArcMcp } from "./arc-mcp.js";
 export {
   checkHarnessComputer,

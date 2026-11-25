@@ -76,6 +76,28 @@ describe("check-landing", () => {
     expect(lintOf(plan("runtime/src/agents/skills/bundled-dir.ts"))).toBe("lint (1):\n  src/agents/skills/bundled-dir.ts\n");
   }, 120_000);
 
+  // A-1125-33 (25 Nov 2026): two reds reached main and were first seen by the battery's gateway lanes: a first-start
+  // config write (#228, gateway/server.impl.ts) broke the wizard test, and a tool factory count was left stale
+  // (gateway/player-one-registrations). Both tests import what they check, so the rules never selected them.
+  it("runs the boot canaries for a change to gateway boot, the tool registry or config loading", () => {
+    for (const path of [
+      "runtime/src/gateway/server.impl.ts",
+      "runtime/src/gateway/turn-limit-seed.ts",
+      "runtime/src/gateway/player-one-registrations/registration-order.json",
+      "runtime/src/config/io.ts",
+    ]) {
+      const out = plan(path);
+      expect(out, path).toContain("  src/gateway/gateway.test.ts");
+      expect(out, path).toContain("  src/gateway/player-one-registrations/install.test.ts");
+    }
+  }, 240_000);
+
+  it("runs the registration pin for every runtime change, and the boot canary only for boot code", () => {
+    const out = plan("runtime/src/browser/locate/read.runtime.ts");
+    expect(out).toContain("src/gateway/player-one-registrations/install.test.ts");
+    expect(out).not.toContain("  src/gateway/gateway.test.ts");
+  }, 120_000);
+
   it("has nothing to check for prose", () => {
     // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
     expect(plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");

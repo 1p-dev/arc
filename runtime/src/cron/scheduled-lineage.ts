@@ -76,7 +76,11 @@ export function parentLineageOf(turn: ScheduledJobsCarrier): {
   parentJobs?: string[];
   parentJobMakers?: ScheduledJobMakers;
 } {
-  return normalizeParentLineage(turn.scheduledJobs, turn.scheduledJobMakers);
+  // Never the jobs the turn only received in a message another session sent: a timer or job set in that turn would
+  // carry them on at every callback, the spread A-1125-28 stopped (the review of #282, P2). `scheduledJobsStamp`
+  // leaves them out.
+  const own = scheduledJobsStamp(turn);
+  return normalizeParentLineage(own.scheduledJobs, own.scheduledJobMakers);
 }
 
 /**

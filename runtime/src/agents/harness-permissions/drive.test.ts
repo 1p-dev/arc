@@ -128,7 +128,7 @@ describe("a message to a coding harness", async () => {
 describe("a send the delivery would refuse is refused at the send, never accepted", () => {
   const scheduledDeps = (mayStart: boolean) => ({
     readJob: vi.fn(async () => undefined),
-    mayStartHarness: vi.fn(async () => mayStart),
+    makerIsOwnAgent: vi.fn(() => mayStart),
     isSessionSandboxed: vi.fn(async () => false),
   });
   const send = (
@@ -152,13 +152,13 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     );
   });
 
-  it("refuses a send carrying a job whose maker could not start the harness", async () => {
+  it("refuses a send carrying a job whose maker is not one of this installation's own trusted agents", async () => {
     const origin = {
       ...operator,
       scheduledJobs: ["timer-1"],
       scheduledJobMakers: { "timer-1": { makerSessionKey: "agent:helper:main", timer: true as const } },
     };
-    expect(await send(origin, undefined, false)).toContain("do not include coding harnesses");
+    expect(await send(origin, undefined, false)).toContain("is not one of this installation's own trusted agents");
   });
 
   // Review of PR #176, P3 (a): the delivery merges the jobs the harness session was started with; so does the send.
@@ -177,8 +177,22 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     expect(refusal).toContain("Nothing was sent.");
   });
 
+  // A-1125-28: the turn a job's message woke is judged by the jobs it received, though it passes none on.
+  it("judges a woken turn's send by the jobs it only received: an outside maker's is refused, an own agent's taken", async () => {
+    const woken = {
+      ...operator,
+      scheduledJobs: ["timer-ops"],
+      scheduledJobMakers: { "timer-ops": { makerSessionKey: "agent:ops-manager:subagent:lead", timer: true as const } },
+      receivedScheduledJobs: ["timer-ops"],
+    };
+    expect(turnProvenanceStamp(woken).scheduledJobs).toBeUndefined();
+    expect(await send(woken, undefined, false)).toContain("is not one of this installation's own trusted agents");
+    // A lead's own timer reaching its worker: the job's maker is one of this installation's own agents.
+    expect(await send(woken, undefined, true)).toBeUndefined();
+  });
+
   // Cases 1 and 4: a timer set in the operator's turn, its callback's send, and a send one hop further on.
-  it("takes a send from a fired timer's chain whose maker could start the harness, after the timer is gone", async () => {
+  it("takes a send from a fired timer's chain an own agent made, after the timer is gone", async () => {
     const callbackTurn = {
       ...operator,
       scheduledJobs: ["timer-1"],

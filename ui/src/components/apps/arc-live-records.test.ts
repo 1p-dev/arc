@@ -157,10 +157,10 @@ describe("an answer of arc.records.list", () => {
     expect(words).not.toMatch(/no record repo|no repo/i);
   });
 
-  it("takes an error answer, as a gateway that does not know the method gives, as records that cannot be read here yet", () => {
+  it("takes an error answer, as a gateway that does not know the method gives, as a records feed not live yet", () => {
     const unknown = records.answerOf({ ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } }, "task");
     expect(unknown).toEqual({ phase: "unavailable", code: "INVALID_REQUEST" });
-    expect(records.noteOf(unknown, "task")).toBe("Filed tasks cannot be read here yet.");
+    expect(records.noteOf(unknown, "task")).toBe("From the journal for now: full records once the records feed is live.");
     const down = records.answerOf({ ok: false, error: { code: "UNAVAILABLE", message: "The record repository could not be read." } }, "decision");
     expect(records.noteOf(down, "decision")).toBe("The filed decisions could not be read just now.");
     // An answer that holds no list is a read that failed, never an empty one.

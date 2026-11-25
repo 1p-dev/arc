@@ -101,6 +101,12 @@ export type ScheduledJobMakers = Readonly<Record<string, ScheduledJobMakerStamp>
 export type ScheduledJobsCarrier = {
   readonly scheduledJobs?: readonly string[];
   readonly scheduledJobMakers?: ScheduledJobMakers;
+  /**
+   * Of `scheduledJobs`, those the carrier only received, in a message another session sent: the turn that message
+   * woke is judged by them, but they go no further (A-1125-28). `scheduledJobsStamp` leaves them out, so nothing that
+   * turn sends, starts, schedules or records carries them on.
+   */
+  readonly receivedScheduledJobs?: readonly string[];
 };
 
 /** The fields a carrier stamps onto a message, a turn or a row: none for a turn with no jobs. */
@@ -188,7 +194,25 @@ export function mergeScheduledJobsCarriers(
  * through this or `turnProvenanceStamp`, so neither half is dropped on the way.
  */
 export function scheduledJobsStamp(carrier: ScheduledJobsCarrier | undefined): ScheduledJobsStamp {
-  return mergeScheduledJobsCarriers(carrier);
+  const stamp = mergeScheduledJobsCarriers(carrier);
+  const received = carrier?.receivedScheduledJobs;
+  return received?.length ? withoutScheduledJobs(stamp, received) : stamp;
+}
+
+/** Pure. A stamp without the given jobs, and without their maker stamps. */
+export function withoutScheduledJobs(stamp: ScheduledJobsStamp, drop: readonly string[]): ScheduledJobsStamp {
+  const dropped = new Set(drop.map((id) => id.toLowerCase()));
+  const kept = (stamp.scheduledJobs ?? []).filter((id) => !dropped.has(id.toLowerCase()));
+  if (kept.length === 0) {
+    return {};
+  }
+  const makers = stamp.scheduledJobMakers
+    ? Object.fromEntries(Object.entries(stamp.scheduledJobMakers).filter(([id]) => !dropped.has(id.toLowerCase())))
+    : undefined;
+  return {
+    scheduledJobs: kept,
+    ...(makers && Object.keys(makers).length > 0 ? { scheduledJobMakers: makers as ScheduledJobMakers } : {}),
+  };
 }
 
 /** Pure. A stored or stated carrier (a row, a provenance, a job's lineage), cleaned. */

@@ -6,9 +6,12 @@
  * A press on a box opens its detail beside the map, or as a sheet from the bottom at a side panel's or a phone's width:
  * who it is, where it sits and whom it reports to, its status line and latest entry, and the sessions under it. Titles
  * are the click (Frank, 25 Nov 2026): the name at the top of the detail opens its chat, and so does each session's name,
- * with no separate Open buttons. A search above the map lists the boxes that match and lights them. When the chart did
- * not load, one calm line says so and the same boxes are a plain list, which the search and the detail work on just the
- * same.
+ * with no separate Open buttons. A division shows at most 24 chats, and its rest are one counted box: a press on it
+ * opens the group in place, with "Show fewer" after the whole list to fold it again, and the page keeps what was open
+ * from read to read (Frank, 25 Nov 2026). A search above the map lists the boxes that match and lights them; a folded
+ * chat it finds lights its group's box, and a press on it opens the group first, so its box is there to bring into
+ * view. When the chart did not load, one calm line says so and the same boxes are a plain list, folded the same, which
+ * the search and the detail work on just the same.
  *
  * It reads nothing of its own: every read of the arc brings `read.tree` and `read.entries`. Names, notes and status
  * lines were written by agents: text only, never markup.
@@ -51,7 +54,8 @@
    * A row of a list on this page: the agent's face, a name and a line. The name is the row's one control, a title that
    * does `press(id)`: in the detail it opens that chat (`chat`), in the search's results and the plain list it opens the
    * box's detail, as a press on the map does. A plain-list row carries the chart's box attribute, so a search lights it
-   * as it lights the map.
+   * as it lights the map. A group's row in the plain list ("6 more chats", "Show fewer") has no face, and its name is
+   * the button that opens or folds the group, saying which it is (`aria-expanded`).
    */
   function rowSpec(press, opts) {
     var plain = !!(opts && opts.plain);
@@ -60,11 +64,13 @@
       return (item.agentId || "") + "\n" + item.name;
     }
     function fill(row, item) {
-      if (row._face !== faceKey(item)) {
+      if (!item.toggle && row._face !== faceKey(item)) {
         row.replaceChild(dom.face(item.agentId, item.name, ROW_FACE_PX), row.firstChild);
         row._face = faceKey(item);
       }
-      row.querySelector(".n").textContent = item.name;
+      var name = row.querySelector(".n");
+      name.textContent = item.name;
+      if (item.toggle) name.setAttribute("aria-expanded", String(!!item.expanded));
       var line = row.querySelector("small");
       line.textContent = item.sub;
       line.hidden = !item.sub;
@@ -82,7 +88,8 @@
             press(item.id);
           },
         });
-        var row = h("li", { class: "org-row", "data-org-chart-node": plain ? item.id : null }, dom.face(item.agentId, item.name, ROW_FACE_PX), h("span", { class: "org-rt" }, name, h("small")));
+        var lead = item.toggle ? h("span", { class: "org-gap", "aria-hidden": "true" }) : dom.face(item.agentId, item.name, ROW_FACE_PX);
+        var row = h("li", { class: item.toggle ? "org-row org-more" : "org-row", "data-org-chart-node": plain ? item.id : null }, lead, h("span", { class: "org-rt" }, name, h("small")));
         row._face = faceKey(item);
         fill(row, item);
         return row;
@@ -225,6 +232,9 @@
     var order = [];
     var nodes = [];
     var rootKey = null;
+    var lastRead = null;
+    // The groups the person opened (a division's id, or "top"), kept from read to read.
+    var expanded = new Set();
     var chart = null;
     var plain = false;
     var hasRead = false;
@@ -271,7 +281,7 @@
     var chartBox = h("div", { class: "org-chart", hidden: true });
     var calm = h("p", { class: "quiet org-calm" }, "Reading the arc…");
     var plainRows = h("ul", { class: "org-rows", "aria-label": "Organization, as a list" });
-    var plainList = dom.held(plainRows, dom.keyedList(plainRows, rowSpec(detail.show, { plain: true })), keyOf);
+    var plainList = dom.held(plainRows, dom.keyedList(plainRows, rowSpec(pressBox, { plain: true })), keyOf);
     var plainBox = h("div", { class: "org-plain", hidden: true }, plainList.pill, plainRows);
     stage = h("div", { class: "org-stage", "data-state": "reading" }, h("div", { class: "org-map" }, calm, chartBox, plainBox), detail.el);
     var hint = h("p", { class: "org-hint", hidden: true }, HINT);
@@ -310,26 +320,64 @@
      * The map from the boxes of the last read. The chart is made the first time its tab is on screen, in a stage that
      * already has its height, and fits the whole tree as it opens; a chart drawn in a hidden tab would have no size to
      * fit. Every read after is handed to it, and it holds a new tree itself while the pointer or focus is on it.
+     * `atOnce` draws the plain list at once, under the pointer too: a group the person opened or folded.
      */
-    function drawMap() {
+    function drawMap(atOnce) {
       if (!plain && !chartApi()) plain = true;
       var state = !hasRead ? "reading" : !nodes.length ? "empty" : plain ? "plain" : "map";
       showState(state);
-      if (state === "plain") plainList.update(orgTree.flatten(nodes, info));
+      if (state === "plain") plainList.update(orgTree.flatten(nodes, info), !!atOnce);
       if (state !== "map") return;
-      if (chart) return chart.update(nodes);
+      if (chart && !atOnce) return chart.update(nodes);
+      if (chart) {
+        // A group the person opened or folded is their own doing and is drawn at once. A chart that takes { now: true }
+        // does so; one that does not (main's, before Ada 995f2f59's) holds the update while the pointer is on it, so
+        // when the box the press asked for is not drawn soon after, a fresh chart draws the tree, on that box.
+        chart.update(nodes, { now: true });
+        var expect = atOnce && atOnce.expect;
+        // A short wait lets a chart that draws in its next frame do so before the check.
+        if (expect) {
+          window.setTimeout(function () {
+            if (chart && !drawnBox(expect)) remount(expect);
+          }, 50);
+        }
+        return;
+      }
       if (!visible()) return;
       measure();
+      mount(rootKey, true);
+    }
+
+    /** The chart's own box for this node id, when it has drawn one. */
+    function drawnBox(id) {
+      return Array.prototype.some.call(chartBox.querySelectorAll("[data-org-chart-node]"), function (box) {
+        return box.getAttribute("data-org-chart-node") === id;
+      });
+    }
+
+    /** A fresh chart over the current tree, brought to `focusId`; it draws at once, whatever the pointer is doing. */
+    function remount(focusId) {
+      try {
+        chart.destroy();
+      } catch (error) {
+        // Already gone: a new one is made below either way.
+      }
+      chart = null;
+      chartBox.textContent = "";
+      mount(focusId, false);
+    }
+
+    function mount(focusId, fit) {
       try {
         chart = chartApi().orgChart(chartBox, {
           nodes: nodes,
           title: "Organization",
-          focusId: rootKey,
+          focusId: focusId,
           onOpenNode: function (node) {
-            detail.show(node.id);
+            pressBox(node.id);
           },
           zoom: true,
-          fit: true,
+          fit: fit,
         });
       } catch (error) {
         chart = null;
@@ -339,8 +387,42 @@
       }
     }
 
-    /** A press on a result: its detail, and its box brought into view on the map. */
+    /** The boxes from a read, with the groups the person opened. */
+    function take(next) {
+      rootKey = next.rootKey;
+      nodes = next.nodes;
+      info = next.info;
+      order = next.order;
+    }
+
+    /**
+     * A group opened or folded by the person: the last read drawn again, at once. In the plain list focus stays on the
+     * group's own row, which is now "Show fewer" or the count again.
+     */
+    function regroup(group, open) {
+      if (!lastRead || open === expanded.has(group)) return;
+      if (open) expanded.add(group);
+      else expanded.delete(group);
+      var inList = plainRows.contains(document.activeElement);
+      take(orgTree.picture(lastRead, now, expanded));
+      // The box that shows the change: Show fewer at the end of an opened group, the count again on a folded one.
+      drawMap({ expect: (open ? orgTree.LESS : orgTree.MORE) + group });
+      search();
+      var toggle = inList && plainRows.querySelector(orgTree.selectorOf((open ? orgTree.LESS : orgTree.MORE) + group) + " .n");
+      if (toggle) toggle.focus({ preventScroll: true });
+    }
+
+    /** A press on a box, on the map or in the plain list: a group's box opens or folds it in place, any other its detail. */
+    function pressBox(id) {
+      var toggle = orgTree.toggleOf(id);
+      if (toggle) regroup(toggle.group, toggle.opens);
+      else detail.show(id);
+    }
+
+    /** A press on a result: its detail, and its box brought into view on the map, its group opened first if folded. */
     function pressResult(id) {
+      var item = info.get(id);
+      if (item && item.folded) regroup(item.folded, true);
       detail.show(id);
       if (chart && typeof chart.focus === "function") chart.focus(id);
     }
@@ -367,7 +449,14 @@
           return { id: id, name: item.name, sub: item.kind === "division" ? item.meta + " · " + item.status : item.meta, warning: item.warning, agentId: item.agentId };
         }),
       );
-      lit.textContent = ids.length ? ids.map(orgTree.selectorOf).join(",\n") + " { " + LIT + " }" : "";
+      // A folded chat has no box of its own: its group's box is lit for it.
+      var boxes = new Set(
+        ids.map(function (id) {
+          var folded = info.get(id).folded;
+          return folded ? orgTree.MORE + folded : id;
+        }),
+      );
+      lit.textContent = boxes.size ? Array.from(boxes).map(orgTree.selectorOf).join(",\n") + " { " + LIT + " }" : "";
     }
 
     function clearSearch() {
@@ -377,18 +466,20 @@
 
     function update(read, at) {
       now = at;
-      var next = orgTree.picture(read, at);
-      // Another arc: its own chart, fitted to its own tree.
+      lastRead = read;
+      var next = orgTree.picture(read, at, expanded);
+      // Another arc: its own chart, fitted to its own tree, every group folded.
       if (next.rootKey !== rootKey) {
         detail.hide();
         if (chart) chart.destroy();
         chart = null;
         chartBox.textContent = "";
+        if (expanded.size) {
+          expanded.clear();
+          next = orgTree.picture(read, at, expanded);
+        }
       }
-      rootKey = next.rootKey;
-      nodes = next.nodes;
-      info = next.info;
-      order = next.order;
+      take(next);
       hasRead = true;
       // A line above the page (a notice) can come and go with a read: the stage keeps to the room left.
       measure();

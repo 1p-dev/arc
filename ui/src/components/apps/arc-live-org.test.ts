@@ -3,13 +3,15 @@ import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.
 import type { OrgNode, Page } from "./arc-live-org.test-helpers";
 import { NOW, MIN, ROOT, PLANNER, ARC_LEAD, UI_LEAD, CODER, DESIGNER, BRAND_LEAD, ARC, UI, BRAND, MARKUP, CODER_NOTE, session, TREE, ENTRIES, READ, readWith, OPS, OPS_ROOT, OPS_LEAD, OPS_TEAM, DOTS, SLASH, WRITER, IDS, OPS_READ } from "./arc-live-org.test-helpers";
 import { fakeChart, fakeResizeObserver, mountOrg, shape, all, ids, panel, heading, titleLink, rowNames, rowLinks, lit, button, shownText, openButtons, typeIn } from "./arc-live-org.test-helpers";
+import { CROWD, CROWD_LEAD, crowdedRead, helper, loose, range } from "./arc-live-org.test-helpers";
 
 /**
  * The live arc's Organization tab (`runtime/assets/apps/arc-live/org.js`, its tree from `org-tree.js`), run over a fake
  * of Arc's org chart for apps (`PlayerOneUI.orgChart`), which records the nodes and options it is given, its `fit` and
  * `focus` calls, and draws each node as a button, and over a fake SDK. Frank's rules of 25 Nov 2026 are the spine: no id
  * anywhere, the agents' own faces, titles that are the click with no Open buttons, a chart that fits on open, the arc's
- * own chat alone on top, and a plain list with the same boxes when the chart did not load. What agents wrote stays text.
+ * own chat alone on top, at most 24 chats a division with the rest in a counted box that opens in place, and a plain
+ * list with the same boxes when the chart did not load. What agents wrote stays text.
  */
 
 beforeEach(() => {
@@ -25,7 +27,7 @@ afterEach(() => {
 
 describe("the live arc's Organization tab", () => {
   // Frank, 25 Nov 2026: the top row is the arc's own chat alone; the chats in no division sit under it with the divisions.
-  it("draws the arc's own chat alone on top, its chats in no division and each division under it, a division's lead first", () => {
+  it("draws the arc's own chat alone on top, its chats in no division and each division under it, a division's lead first, then its running chats by latest activity", () => {
     const chart = fakeChart();
     const { page } = mountOrg();
     page.update(READ, NOW);
@@ -40,7 +42,8 @@ describe("the live arc's Organization tab", () => {
         id: ROOT,
         children: [
           { id: PLANNER },
-          { id: `division:${ARC}`, children: [{ id: ARC_LEAD }, { id: `division:${UI}`, children: [{ id: UI_LEAD }, { id: CODER }, { id: DESIGNER }] }] },
+          // The designer wrote two minutes ago, the coder three: both run, so the latest comes first.
+          { id: `division:${ARC}`, children: [{ id: ARC_LEAD }, { id: `division:${UI}`, children: [{ id: UI_LEAD }, { id: DESIGNER }, { id: CODER }] }] },
           { id: `division:${BRAND}`, children: [{ id: BRAND_LEAD }] },
         ],
       },
@@ -62,9 +65,11 @@ describe("the live arc's Organization tab", () => {
     expect(node(CODER)).toEqual({ id: CODER, label: "<b>Coder</b>", sublabel: "Worker · 6 min ago", detail: "Waiting on the build host.", warning: true, face });
     expect(node(DESIGNER)).toEqual({ id: DESIGNER, label: "Designer", sublabel: "Worker · 2 min ago", detail: MARKUP, face });
     expect(node(BRAND_LEAD)).toMatchObject({ label: "Brand manager", sublabel: "Manager · an hour ago", warning: true });
-    // A division is no agent: it wears its name's first letter.
-    expect(node(`division:${UI}`)).toEqual({ id: `division:${UI}`, label: "UI", sublabel: "2 running · 3 chats", detail: "Led by UI manager" });
-    expect(node(`division:${ARC}`)).toMatchObject({ label: "Arc", sublabel: "1 running · 1 chat" });
+    // A division is no agent: it has no face, and says it is a division, for the chart to mark it as one.
+    expect(node(`division:${UI}`)).toEqual({ id: `division:${UI}`, kind: "division", label: "UI", sublabel: "2 running · 3 chats", detail: "Led by UI manager" });
+    expect(node(`division:${ARC}`)).toMatchObject({ kind: "division", label: "Arc", sublabel: "1 running · 1 chat" });
+    // A chat's box says nothing of a kind: the chart's own.
+    expect(all(chart.shown()).filter((n) => n.kind).map((n) => n.id)).toEqual([`division:${ARC}`, `division:${UI}`, `division:${BRAND}`]);
   });
 
   // Frank, 25 Nov 2026: nothing that reaches him shows an id. A lead reads as "<Division> lead", a division by its name.
@@ -235,7 +240,7 @@ describe("the live arc's Organization tab", () => {
     expect(openButtons(page.el)).toEqual([]);
   });
 
-  it("opens a division as its chats, lead first, and its name opens its lead's chat", () => {
+  it("opens a division as its chats, lead first then the running by latest activity, and its name opens its lead's chat", () => {
     const chart = fakeChart();
     const { page, sdk } = mountOrg();
     page.update(READ, NOW);
@@ -245,10 +250,10 @@ describe("the live arc's Organization tab", () => {
     expect(detail.querySelector(".org-meta")?.textContent).toBe("Division · led by UI manager");
     expect(detail.querySelector(".org-status")?.textContent).toBe("2 running · 3 chats");
     expect(detail.querySelector(".org-sess .org-lh")?.textContent).toBe("Chats3");
-    expect(rowNames(detail.querySelector(".org-sess"))).toEqual(["UI manager", "<b>Coder</b>", "Designer"]);
+    expect(rowNames(detail.querySelector(".org-sess"))).toEqual(["UI manager", "Designer", "<b>Coder</b>"]);
     titleLink(page)?.click();
     expect(sdk.openChat.mock.calls).toEqual([[UI_LEAD]]);
-    rowLinks(detail.querySelector(".org-sess"))[2].click();
+    rowLinks(detail.querySelector(".org-sess"))[1].click();
     expect(sdk.openChat).toHaveBeenLastCalledWith(DESIGNER);
   });
 
@@ -354,7 +359,7 @@ describe("the live arc's Organization tab", () => {
     expect((page.el.querySelector(".org-hint") as HTMLElement).hidden).toBe(true);
     const list = page.el.querySelector(".org-plain") as HTMLElement;
     expect(list.hidden).toBe(false);
-    expect(rowNames(list)).toEqual(["Northwind launch", "Planner", "Arc", "Arc lead", "UI", "UI manager", "<b>Coder</b>", "Designer", "Brand", "Brand manager"]);
+    expect(rowNames(list)).toEqual(["Northwind launch", "Planner", "Arc", "Arc lead", "UI", "UI manager", "Designer", "<b>Coder</b>", "Brand", "Brand manager"]);
     expect([...list.querySelectorAll("li")].map((row) => (row as HTMLElement).style.getPropertyValue("--d"))).toEqual(["0", "1", "1", "2", "2", "3", "3", "3", "1", "2"]);
     // The chats wear their agents' faces; the divisions their initials.
     expect(list.querySelectorAll(".org-row .av img")).toHaveLength(7);
@@ -429,6 +434,145 @@ describe("the live arc's Organization tab", () => {
     expect((lit(page).match(/"/g) ?? []).length).toBe(2);
     expect(lit(page)).toContain("\\22 ");
     expect(lit(page)).toContain("\\5c ");
+  });
+});
+
+// Frank, 25 Nov 2026: recent chats only, 24 at most a division, and the rest behind a group that shows their number.
+describe("a crowded division on the Organization tab", () => {
+  const MORE = `more:${CROWD}`;
+  const LESS = `less:${CROWD}`;
+  // The lead, the three running helpers by latest activity, helper 20 (it wrote a minute ago), then helpers 1 to 19.
+  const FIRST_24 = [CROWD_LEAD, helper(27), helper(28), helper(29), helper(20), ...range(1, 19).map(helper)];
+  const FOLDED = range(21, 26).map(helper);
+  const ALL_30 = [...FIRST_24, ...FOLDED];
+
+  it("shows 24 of a division's 30 chats, the lead first, then the running ones, then the latest, and counts the rest in one box", () => {
+    const chart = fakeChart();
+    const { page } = mountOrg();
+    page.update(crowdedRead(), NOW);
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...FIRST_24, MORE]);
+    const division = { ...(chart.find(`division:${CROWD}`) as OrgNode) };
+    delete division.children;
+    expect(division).toEqual({ id: `division:${CROWD}`, kind: "division", label: "Crowd", sublabel: "3 running · 30 chats", detail: "Led by Crowd lead" });
+    // No face and no badge: the chart draws the count itself.
+    expect(chart.find(MORE)).toEqual({ id: MORE, kind: "more", count: 6, label: "6 more chats", sublabel: "older, by latest activity" });
+    for (const key of FOLDED) expect([key, chart.find(key)]).toEqual([key, undefined]);
+    // The division's detail still lists every one of its chats, in the same order.
+    chart.press(`division:${CROWD}`);
+    expect(panel(page).querySelector(".org-sess .count")?.textContent).toBe("30");
+    expect(rowNames(panel(page).querySelector(".org-sess"))).toEqual(["Crowd lead", "Helper 27", "Helper 28", "Helper 29", "Helper 20", ...range(1, 19).map((n) => `Helper ${n}`), ...range(21, 26).map((n) => `Helper ${n}`)]);
+  });
+
+  it("folds the chats in no division under the arc's own chat the same, and says one more chat in the singular", () => {
+    const chart = fakeChart();
+    const { page } = mountOrg();
+    page.update(crowdedRead(25), NOW);
+    expect(chart.childIds(ROOT)).toEqual([...range(1, 24).map(loose), "more:top", `division:${CROWD}`]);
+    expect(chart.find("more:top")).toEqual({ id: "more:top", kind: "more", count: 1, label: "1 more chat", sublabel: "older, by latest activity" });
+  });
+
+  it("opens the group in place from its box, keeps it open from read to read, and folds it from Show fewer, never opening a detail", () => {
+    const chart = fakeChart();
+    const { page, sdk } = mountOrg();
+    page.update(crowdedRead(), NOW);
+    chart.press(MORE);
+    expect(chart.updates).toHaveLength(1);
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...ALL_30, LESS]);
+    expect(chart.find(LESS)).toEqual({ id: LESS, kind: "more", label: "Show fewer", count: 0 });
+    expect(panel(page).hidden).toBe(true);
+    // A new read of the arc: the group the person opened stays open.
+    page.update(crowdedRead(), NOW + MIN);
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...ALL_30, LESS]);
+    chart.press(LESS);
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...FIRST_24, MORE]);
+    expect(panel(page).hidden).toBe(true);
+    expect(sdk.openChat).not.toHaveBeenCalled();
+    expect(chart.orgChart).toHaveBeenCalledTimes(1);
+  });
+
+  // Mai, 25 Nov 2026 14:40: on main's chart a press on the group only selected it. That chart holds every update while
+  // the pointer is on it and knows no { now: true }, so the page draws the tree on a fresh chart instead.
+  it("opens the group on a chart that holds updates under the pointer, by drawing a fresh chart on the group", () => {
+    const chart = fakeChart({ holds: true });
+    const { page, sdk } = mountOrg();
+    page.update(crowdedRead(), NOW);
+    chart.press(MORE);
+    vi.advanceTimersByTime(60);
+    expect([chart.orgChart.mock.calls.length, chart.destroyed()]).toEqual([2, 1]);
+    expect([chart.made[1].options.focusId, chart.made[1].options.fit]).toEqual([LESS, false]);
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...ALL_30, LESS]);
+    chart.press(LESS);
+    vi.advanceTimersByTime(60);
+    expect([chart.orgChart.mock.calls.length, chart.made[2].options.focusId]).toEqual([3, MORE]);
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...FIRST_24, MORE]);
+    expect(panel(page).hidden).toBe(true);
+    expect(sdk.openChat).not.toHaveBeenCalled();
+  });
+
+  it("finds a folded chat, lights its group's box, and a press on it opens the group before bringing its box into view", () => {
+    const chart = fakeChart();
+    const { page, sdk } = mountOrg();
+    page.update(crowdedRead(), NOW);
+    typeIn(page, "helper 23");
+    const results = page.el.querySelector(".org-results") as HTMLElement;
+    expect(rowNames(results)).toEqual(["Helper 23"]);
+    const selector = lit(page).split(" {")[0];
+    expect([...document.querySelectorAll(selector)].map((box) => box.getAttribute("data-org-chart-node"))).toEqual([MORE]);
+    rowLinks(results)[0].click();
+    expect(chart.childIds(`division:${CROWD}`)).toEqual([...ALL_30, LESS]);
+    expect(chart.focused).toEqual([helper(23)]);
+    expect(chart.held).toEqual([true]);
+    expect(heading(page).textContent).toBe("Helper 23");
+    expect(sdk.openChat).not.toHaveBeenCalled();
+    // Open now, the chat's own box is lit.
+    expect([...document.querySelectorAll(lit(page).split(" {")[0])].map((box) => box.getAttribute("data-org-chart-node"))).toEqual([helper(23)]);
+  });
+
+  it("folds the plain list the same: a row counts the rest, its name a button that opens the group in place and says so", () => {
+    const { page, sdk } = mountOrg();
+    page.update(crowdedRead(), NOW);
+    const list = page.el.querySelector(".org-plain") as HTMLElement;
+    const names = (keys: string[]) => keys.map((key) => (key === CROWD_LEAD ? "Crowd lead" : `Helper ${key.split("-").pop()}`));
+    expect(rowNames(list)).toEqual(["Northwind launch", "Crowd", ...names(FIRST_24), "6 more chats"]);
+    const more = button(list, "6 more chats");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    const moreRow = more.closest("li") as HTMLElement;
+    expect([moreRow.getAttribute("data-org-chart-node"), moreRow.querySelector(".av"), moreRow.querySelector("small")?.textContent]).toEqual([MORE, null, "older, by latest activity"]);
+    // Pressed with focus on it, as a keyboard would: the list does not hold the change the person asked for.
+    more.focus();
+    more.click();
+    expect(rowNames(list)).toEqual(["Northwind launch", "Crowd", ...names(ALL_30), "Show fewer"]);
+    const fewer = button(list, "Show fewer");
+    expect(fewer.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(fewer);
+    expect(panel(page).hidden).toBe(true);
+    fewer.click();
+    expect(rowNames(list)).toEqual(["Northwind launch", "Crowd", ...names(FIRST_24), "6 more chats"]);
+    expect(document.activeElement).toBe(button(list, "6 more chats"));
+    // The search finds a folded chat in the list too, and a press on it opens its group and its detail.
+    typeIn(page, "helper 25");
+    rowLinks(page.el.querySelector(".org-results"))[0].click();
+    expect(rowNames(list)).toContain("Helper 25");
+    expect(heading(page).textContent).toBe("Helper 25");
+    expect(sdk.openChat).not.toHaveBeenCalled();
+    expect(openButtons(page.el)).toEqual([]);
+  });
+
+  it("orders and folds with the tree's own function, at most 24 by default", () => {
+    runArcLiveScripts(["dom.js", "model.js", "org-tree.js"]);
+    const tree = (window as unknown as { ArcLiveOrgTree: { MAX_PER_DIVISION: number; foldChats: (s: unknown[], open: boolean, max?: number, lead?: string | null) => { chats: Array<{ key: string }>; shown: Array<{ key: string }>; hidden: Array<{ key: string }>; opened: boolean } } }).ArcLiveOrgTree;
+    expect(tree.MAX_PER_DIVISION).toBe(24);
+    // The arc's own chat aside, every chat of the crowded arc is the Crowd division's.
+    const sessions = crowdedRead().tree.sessions.filter((s) => s.key !== ROOT);
+    const folded = tree.foldChats(sessions, false, undefined, CROWD_LEAD);
+    expect([folded.shown.map((s) => s.key), folded.hidden.map((s) => s.key), folded.opened]).toEqual([FIRST_24, FOLDED, false]);
+    const opened = tree.foldChats(sessions, true, undefined, CROWD_LEAD);
+    expect([opened.shown.map((s) => s.key), opened.hidden, opened.opened]).toEqual([ALL_30, [], true]);
+    // A group within its limit never folds, open or not; a halted chat is not running.
+    const few = tree.foldChats(sessions.slice(0, 5), true, 24, CROWD_LEAD);
+    expect([few.shown.length, few.opened]).toEqual([5, false]);
+    const halted = tree.foldChats(sessions.map((s) => (s.key === helper(27) ? { ...s, halted: true } : s)), false, 3, null);
+    expect(halted.shown.map((s) => s.key)).toEqual([helper(28), helper(29), helper(20)]);
   });
 });
 

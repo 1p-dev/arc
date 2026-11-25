@@ -7,3 +7,16 @@ export {
   ensureHarnessSessionKey,
   harnessSessionWasRouted,
 } from "../../seat-keys/harness-session.js";
+
+/** The halt standing on a harness session's row, with its lead; none when it is not stopped or will not read. */
+export async function harnessSessionStop(sessionKey: string): Promise<{ haltedAt: number; lead?: string } | undefined> {
+  const [{ loadSessionEntry }, { sessionStopOf }] = await Promise.all([
+    import("../../gateway/session-utils.lookup.js"),
+    import("../../sessions/session-stopped.js"),
+  ]);
+  try {
+    return sessionStopOf(loadSessionEntry(sessionKey).entry);
+  } catch {
+    return undefined;
+  }
+}
