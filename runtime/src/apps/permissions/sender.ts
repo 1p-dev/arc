@@ -10,8 +10,8 @@
  * anything the app sends: an app may not state its own provenance (`param-rules.ts`).
  */
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { appActsAsOwner } from "./access.js";
 import type { AppConnectionMark } from "../app-credential.js";
+import { appActsAsOwner } from "./access.js";
 import { appCallerKey, appConnectionOf, type AppMarkedClient } from "./identity.js";
 
 /** The channel an Arc app's own message is filed under: not the person's web chat, and never the owner's. */
@@ -71,14 +71,24 @@ export type AppSenderFields = {
  */
 export function appProvenanceMayCommand(provenance: unknown): boolean {
   const value = provenance as { kind?: unknown; sourceChannel?: unknown; origin?: unknown } | null | undefined;
-  return !(value?.kind === "external_user" && value.sourceChannel === ARC_APP_SOURCE_CHANNEL && value.origin !== "operator");
+  return !(
+    value?.kind === "external_user" &&
+    value.sourceChannel === ARC_APP_SOURCE_CHANNEL &&
+    value.origin !== "operator"
+  );
 }
 
 /** Empty for anyone else's connection. */
 export function appSenderFields(client: AppMarkedClient): AppSenderFields {
   const app = appConnectionOf(client);
   if (!app) {
-    return { ownerConnection: {}, messageContext: {}, queuedInput: {}, turnProvenance: undefined, textMayCommand: true };
+    return {
+      ownerConnection: {},
+      messageContext: {},
+      queuedInput: {},
+      turnProvenance: undefined,
+      textMayCommand: true,
+    };
   }
   if (appActsAsOwner(app)) {
     // The operator talking, as through their own UI: the connection carries owner authority, the message context is

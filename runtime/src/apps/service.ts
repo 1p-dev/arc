@@ -9,8 +9,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
-import { APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
 import type { AppWriteFailure } from "./app-files.js";
+import { APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
 import { emitAppsChanged } from "./events.js";
 import { DEFAULT_APP_ROOTS, type AppRoots } from "./folders.js";
 import {
@@ -36,7 +36,11 @@ export type AppsRefusal = { ok: false; code: string; message: string };
 export type AppsService = {
   list: (params: { projectIds?: readonly string[] }) => Promise<AppEntry[]>;
   get: (ref: AppRef) => Promise<AppEntry | null>;
-  add: (params: { projectId: string; name: unknown; files: unknown }) => Promise<{ ok: true; ref: AppRef } | AppWriteFailure>;
+  add: (params: {
+    projectId: string;
+    name: unknown;
+    files: unknown;
+  }) => Promise<{ ok: true; ref: AppRef } | AppWriteFailure>;
   copy: (params: {
     from: AppRef;
     projectId: string;

@@ -64,7 +64,13 @@ describe("app placements", () => {
     }
     const stored = {
       v: 1,
-      page: [arc("a"), arc("a"), { source: "arc", name: "../x" }, { source: "project", projectId: "nope", name: "b" }, mine("b")],
+      page: [
+        arc("a"),
+        arc("a"),
+        { source: "arc", name: "../x" },
+        { source: "project", projectId: "nope", name: "b" },
+        mine("b"),
+      ],
       tile: Array.from({ length: APP_PLACEMENTS_MAX + 5 }, (_, i) => arc(`t${i}`)),
     };
     const read = parseAppPlacements(stored);
