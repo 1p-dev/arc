@@ -4,8 +4,8 @@
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { HarnessSettingChoice } from "./list.js";
 import { readHarnessPoolRecord, writeHarnessPoolRecord } from "./list-store.js";
+import type { HarnessSettingChoice } from "./list.js";
 import { type HarnessSessionReporting, resolveHarnessSessionReporting, withHarnessSetting } from "./reporting.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");

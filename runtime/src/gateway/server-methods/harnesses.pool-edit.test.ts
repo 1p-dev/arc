@@ -132,9 +132,15 @@ describe("harnesses.settings.set", () => {
   beforeEach(() => settings.write.mockClear());
 
   it("sets reporting and Claude Code's connectors, or puts one back on its default", async () => {
-    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", setting: "reporting", value: "off" }))[0]).toBe(true);
+    expect(
+      (await send("harnesses.settings.set", operatorUi, { harness: "claude", setting: "reporting", value: "off" }))[0],
+    ).toBe(true);
     expect(settings.write).toHaveBeenLastCalledWith("claude", "reporting", "off");
-    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", setting: "connectors", value: "default" }))[0]).toBe(true);
+    expect(
+      (
+        await send("harnesses.settings.set", operatorUi, { harness: "claude", setting: "connectors", value: "default" })
+      )[0],
+    ).toBe(true);
     expect(settings.write).toHaveBeenLastCalledWith("claude", "connectors", "default");
   });
 

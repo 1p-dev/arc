@@ -436,4 +436,3 @@ export type HarnessReporting =
       sources: readonly string[];
     }
   | { maker: string; none: string; sources: readonly string[] };
-

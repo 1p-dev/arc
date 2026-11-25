@@ -10,6 +10,11 @@ export const CODEX_BEHAVIOUR: HarnessBehaviour = {
       [HARNESS_ENDPOINT_KEY_ENV]: token,
     }),
     files: async ({ baseUrl, models, reporting }, home) =>
-      await codexEndpointFiles({ baseUrl, ...(models ? { models } : {}), home: home.dir, reporting: reporting === true }),
+      await codexEndpointFiles({
+        baseUrl,
+        ...(models ? { models } : {}),
+        home: home.dir,
+        reporting: reporting === true,
+      }),
   },
 };

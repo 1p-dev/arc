@@ -27,7 +27,10 @@ describe("a harness's reporting settings", () => {
       out: ["x"],
       reporting: "on",
     });
-    expect(withHarnessSetting(record, "reporting", "default")).toEqual({ accounts: [{ profileId: "anthropic:work" }], out: ["x"] });
+    expect(withHarnessSetting(record, "reporting", "default")).toEqual({
+      accounts: [{ profileId: "anthropic:work" }],
+      out: ["x"],
+    });
     // Anything else stored there reads as no choice, so off.
     expect(parseHarnessPoolRecord({ accounts: [], reporting: "maybe" })?.reporting).toBeUndefined();
   });
