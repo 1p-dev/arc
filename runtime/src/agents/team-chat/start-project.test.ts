@@ -56,8 +56,8 @@ describe("a start that names a project its own agent is linked to", () => {
     expect(readStartProject({ ...START, raw: "harness testing" }, deps())).toEqual({ ok: true, projectId: TESTING });
   });
 
-  it("takes the project the starter is already in, without a link check beyond the usual", () => {
-    expect(readStartProject({ ...START, raw: HOME }, deps())).toEqual({ ok: true, projectId: HOME });
+  it("takes the project the starter is already in as naming none: nothing moves", () => {
+    expect(readStartProject({ ...START, raw: HOME }, deps())).toEqual({ ok: true });
   });
 });
 

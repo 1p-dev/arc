@@ -8,7 +8,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import { inheritSessionProjectId } from "../../projects/store.js";
+import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -52,6 +52,7 @@ import {
 } from "./position-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { readSenderPlace } from "./sender-place.js";
+import type { StartProjectDeps } from "./start-project.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
   enqueueTeamChatPost,
@@ -69,6 +70,10 @@ export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
+  /** Files a new chat under the project a start named (`start-project.ts`), which it did not inherit. */
+  setSessionProjectId: typeof setSessionProjectId;
+  /** What the start's `project` is read against; the project store's when left out. */
+  startProject?: StartProjectDeps;
   resolveAgentProjectScope: typeof resolveAgentProjectScope;
   /** Pins and kept skills `start` hands the session it creates (`session-hand-over-apply.ts`). */
   applySessionHandOver: ApplySessionHandOver;
@@ -212,6 +217,12 @@ export async function resolveTeamChatThread(params: {
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
   forceNew?: boolean;
+  /**
+   * A start that files its new chat in another project than the starter's: that project's roster (the starter's agent
+   * and the new session's agent both in it) was checked by `readStartProject`, so the starter's own project's roster,
+   * which the chat will not live in, is not asked again.
+   */
+  projectChecked?: boolean;
 }): Promise<
   { ok: true; oriented: OrientedThread; created: boolean } | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
@@ -240,12 +251,14 @@ export async function resolveTeamChatThread(params: {
         result: jsonResult({ status: target.status, error: target.error }),
       };
     }
-    const projectError = rejectUnavailableProjectAgent({
-      targetAgentId: target.target.targetAgentId,
-      targetSessionKey: target.target.targetSessionKey,
-      context: params.context,
-      deps: params.deps,
-    });
+    const projectError = params.projectChecked
+      ? undefined
+      : rejectUnavailableProjectAgent({
+          targetAgentId: target.target.targetAgentId,
+          targetSessionKey: target.target.targetSessionKey,
+          context: params.context,
+          deps: params.deps,
+        });
     if (projectError) {
       return { ok: false, result: projectError };
     }
@@ -421,6 +434,8 @@ async function createTeamChatSession(params: {
   identity?: TeamChatSessionIdentity;
   /** The files, texts, skills and tools `start` named, already validated; pinned to the new session below. */
   handOver?: SessionHandOver;
+  /** The project the start named, already checked (`start-project.ts`); left out, the new chat takes the starter's. */
+  projectId?: string;
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
@@ -597,7 +612,11 @@ async function createTeamChatSession(params: {
     if (refused) {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
-    params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    if (params.projectId) {
+      params.deps.setSessionProjectId(params.oriented.recipientSessionKey, params.projectId);
+    } else {
+      params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    }
     // Its files, texts, skills and tools, once its row and project exist, so
     // every file is checked against the workspace it will be read from and
     // every tool against its agent's policy. A refusal rolls the session back
@@ -787,6 +806,8 @@ async function mayReachSession(params: {
 
 export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
+  /** The project a start named for its new chat (`start-project.ts`), already checked. */
+  projectId?: string;
   message: string;
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
@@ -875,6 +896,7 @@ export async function startTeamChatExchange(params: {
             ...(params.compaction ? { compaction: params.compaction } : {}),
             identity: params.identity,
             handOver: params.handOver,
+            ...(params.projectId ? { projectId: params.projectId } : {}),
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),
             scheduledJobs: params.senderOrigin,

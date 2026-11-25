@@ -198,6 +198,14 @@ const TeammateToolSchema = Type.Object({
       description: "place: a chat folder, by id or name, to file them in.",
     }),
   ),
+  project: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "start only. A project (id or exact name) to file the new chat under, one your agent is linked to. Left out, yours.",
+    }),
+  ),
   folder: Type.Optional(
     Type.String({
       minLength: 1,

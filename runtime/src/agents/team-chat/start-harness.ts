@@ -25,6 +25,7 @@ import {
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
+import { readStartProject, type StartProjectDeps } from "./start-project.js";
 import {
   recordHarnessKeyStart,
   resolveHarnessStartKeys,
@@ -93,6 +94,8 @@ export type StartHarnessDeps = {
   pinGate?: HarnessPinGate;
   /** What the scheduled-job rule reads of a job's maker; the cron store's and the start rule's when left out. */
   scheduled?: ScheduledMakerDeps;
+  /** What the start's `project` is read against; the project store's when left out. */
+  startProject?: StartProjectDeps;
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -259,6 +262,13 @@ export async function startHarnessTeammate(
   }
 
   // The keys it reads as files, checked against the harness's own grants before anything exists.
+  // Where the harness chat is filed: the starter's project unless the start names another its own agent is linked to
+  // and this harness agent works in (`start-project.ts`), refused before anything exists. The harness start rules
+  // above have already passed: the project decides where the chat is filed, and nothing else.
+  const filing = readStartProject({ raw: args.project, starterKey, targetAgentId: subject.agentId }, deps.startProject);
+  if (!filing.ok) {
+    return refuse(filing.error, filing.status);
+  }
   let keys: Awaited<ReturnType<HarnessStartKeys>> = { ok: true, keys: [] };
   const keyDeps = deps.harnessKeys ?? {
     resolve: resolveHarnessStartKeys,
@@ -302,6 +312,7 @@ export async function startHarnessTeammate(
         ...(readText(args.description) ? { description: readText(args.description) } : {}),
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effort ? { effort: settings.effort } : {}),
+        ...(filing.projectId ? { projectId: filing.projectId } : {}),
       },
       {
         agentSessionKey: starterKey,
