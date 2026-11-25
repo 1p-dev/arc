@@ -60,7 +60,9 @@ const SHOTS = [
   { name: "phone", width: 390, height: 844, full: false },
 ];
 
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
+// Classic scrollbars that take room, as on Windows (Frank's Brave), not the overlay kind a headless browser draws by
+// default: a page that scrolls is then narrower than one that does not unless the app keeps the room (scrollbar-gutter).
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", "--disable-features=OverlayScrollbar"] });
 const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -340,7 +342,8 @@ for (const width of [1440, 420]) {
           tab: chosen,
           scrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight,
           content: [Math.round(main.left), Math.round(main.width), document.documentElement.clientWidth],
-          tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => Math.round(tab.getBoundingClientRect().left * 10) / 10),
+          // Each tab's place in the row: the row scrolls itself to show the chosen tab on a narrow page, which is no move.
+          tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.offsetLeft, Math.round(tab.getBoundingClientRect().width * 10) / 10]),
         };
       }, id),
     );
