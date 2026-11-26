@@ -1,7 +1,9 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { sidekickRunCommandsRequirement } from "../infra/sidekick-linux-wording.js";
 import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeLabel } from "../infra/sidekick-mode.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
+import { resolveNodeMatches } from "../shared/node-match.js";
 import { describeOfflineNodes } from "../shared/node-offline-note.js";
 
 /**
@@ -37,7 +39,7 @@ export function isSidekickShellNode(node: NodeListNode | undefined): boolean {
 }
 
 function describe(node: NodeListNode): string {
-  const name = node.displayName?.trim();
+  const name = resolveShownDeviceName(node);
   const label = name ? `${name} (${node.nodeId})` : node.nodeId;
   const mode = readSidekickModeFromCaps(node.caps);
   return mode ? `${label} in ${sidekickModeLabel(mode)}` : label;
@@ -55,17 +57,17 @@ function ambiguous(kind: string, candidates: NodeListNode[]): ExecNodeSelection 
 /**
  * Choose the node for a command, given the model's optional `node` query.
  *
- * A named node is honoured as it always was, including a node that runs neither
- * exec shape -- that refusal belongs to the caller, which can say which shape is
- * missing.
+ * A named node resolves through the shared matcher (`shared/node-match.ts`),
+ * which reads each node's shown name (`shared/device-name.ts`: `label` over
+ * `displayName`) so the name on the Sidekick standing line reaches the same
+ * computer here as in `nodes` and `browser`. A node that runs neither exec
+ * shape is still returned -- that refusal belongs to the caller, which can say
+ * which shape is missing.
  */
 export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }): ExecNodeSelection {
   const query = params.query?.trim();
   if (query) {
-    const folded = query.toLowerCase();
-    const matches = params.nodes.filter(
-      (node) => node.nodeId === query || node.displayName?.trim().toLowerCase() === folded,
-    );
+    const matches = resolveNodeMatches(params.nodes, query);
     if (matches.length === 1) {
       return { ok: true, node: matches[0] };
     }

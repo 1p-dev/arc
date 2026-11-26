@@ -4,6 +4,7 @@
 // has to be an error that names the candidates.
 
 import { describe, expect, it } from "vitest";
+import { sidekickComputerName } from "../infra/sidekick-node-prompt.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { isSidekickShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 
@@ -102,6 +103,56 @@ describe("selectExecNode", () => {
     expect(!selection.ok && selection.message).toContain("Frank's PC (sidekick-1)");
   });
 
+  it("matches the numbered label shown by the Sidekick standing line, not the raw displayName behind it", () => {
+    const first = node({
+      nodeId: "sidekick-111111",
+      displayName: "devbox",
+      commands: ["shell.run", "shell.close"],
+      caps: ["sidekick.mode:full-access"],
+    });
+    const second = node({
+      nodeId: "sidekick-222222",
+      displayName: "devbox",
+      label: "devbox (2)",
+      commands: ["shell.run", "shell.close"],
+      caps: ["sidekick.mode:full-access"],
+    });
+
+    const shownSecond = sidekickComputerName(second);
+    expect(shownSecond).toBe("devbox (2)");
+
+    const byLabel = selectExecNode({ nodes: [first, second], query: shownSecond });
+    expect(byLabel).toEqual({ ok: true, node: second });
+
+    const byCaseFoldedLabel = selectExecNode({ nodes: [first, second], query: "DEVBOX (2)" });
+    expect(byCaseFoldedLabel).toEqual({ ok: true, node: second });
+
+    const byPlain = selectExecNode({ nodes: [first, second], query: "devbox" });
+    expect(byPlain).toEqual({ ok: true, node: first });
+
+    // A computer with a label must not be reachable under its raw displayName alone.
+    const rawOnly = selectExecNode({ nodes: [second], query: "devbox" });
+    expect(rawOnly.ok).toBe(false);
+    expect(!rawOnly.ok && rawOnly.message).toContain("devbox (2) (sidekick-222222)");
+  });
+
+  it("matches a custom operator label and lists labels in Known nodes and ambiguity errors", () => {
+    const renamed = node({
+      nodeId: "sidekick-333333",
+      displayName: "devbox",
+      label: "Build Box",
+      commands: ["shell.run", "shell.close"],
+      caps: ["sidekick.mode:full-access"],
+    });
+
+    expect(selectExecNode({ nodes: [renamed], query: "Build Box" })).toEqual({ ok: true, node: renamed });
+    expect(selectExecNode({ nodes: [renamed], query: "devbox" }).ok).toBe(false);
+
+    const miss = selectExecNode({ nodes: [renamed], query: "missing" });
+    expect(miss.ok).toBe(false);
+    expect(!miss.ok && miss.message).toContain("Build Box (sidekick-333333) in Full access");
+  });
+
   it("passes over a computer that has said it will not run a shell", () => {
     const observing = { ...secondSidekick, caps: ["sidekick.mode:observe"] };
     const working = { ...firstSidekick, caps: ["vault.substitute", "sidekick.mode:full-access"] };
@@ -167,6 +218,24 @@ describe("the refusal when the computer has just gone", () => {
     const selection = selectExecNode({ nodes: [phone] });
     expect(selection.ok).toBe(false);
     expect(!selection.ok && selection.message).not.toContain("paired but disconnected");
+  });
+
+  it("uses the shown label for a disconnected numbered computer", () => {
+    const gone = node({
+      nodeId: "sidekick-222222",
+      displayName: "devbox",
+      label: "devbox (2)",
+      connected: false,
+      commands: [],
+      disconnectedAtMs: Date.UTC(2026, 8, 7, 0, 31, 12),
+    });
+    const selection = selectExecNode({ nodes: [gone] });
+
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).toContain("devbox (2) (sidekick-222222)");
+    expect(!selection.ok && selection.message).toContain(
+      "devbox (2) is paired but disconnected since 2026-09-07T00:31Z",
+    );
   });
 
   it("still says a pairing is needed when there is no paired computer at all", () => {

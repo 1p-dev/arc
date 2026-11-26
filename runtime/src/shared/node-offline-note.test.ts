@@ -32,6 +32,12 @@ describe("describeOfflineNode", () => {
     expect(describeOfflineNode(offline())).toBe("host.example.com is paired but disconnected");
   });
 
+  it("prefers the shown label over the machine's raw displayName", () => {
+    expect(describeOfflineNode(offline({ displayName: "devbox", label: "devbox (2)", disconnectedAtMs: AT }))).toBe(
+      "devbox (2) is paired but disconnected since 2026-09-07T00:31Z",
+    );
+  });
+
   it("falls back to the node id when the pairing carries no name", () => {
     expect(describeOfflineNode({ nodeId: "n-1", connected: false })).toBe("n-1 is paired but disconnected");
   });
