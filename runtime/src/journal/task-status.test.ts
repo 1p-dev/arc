@@ -149,6 +149,72 @@ describe("a task's current status", () => {
     expect(read(deps, {})).toEqual([["Part 1 drafted", "completed", null]]);
   });
 
+  it("is ended at every resolution by a later end at task scale or above, though the read still shows its own row", async () => {
+    // A-1126-18, 26 Nov 2026: the milestone summary kept reading a task that had been closed at task scale as active.
+    const { deps } = journal();
+    const at = (scale: string, status: string, note: string, taskId = "T-9") =>
+      appendJournalEntry(
+        {
+          sessionKey: ARC.manager.sessionKey,
+          raw: { kind: "status", scale, urgency: "routine", status, note, taskId },
+          idemKey: null,
+        },
+        deps,
+      );
+    await at("milestone", "active", "Leaflet under way");
+    await at("task", "completed", "Leaflet done");
+    // The summary still shows its milestone row, and says the task is completed now.
+    expect(read(deps, { minScale: "milestone" })).toEqual([["Leaflet under way", "active", "completed"]]);
+    // A read of what is active at that scale no longer lists it; a read of every scale shows the end itself.
+    expect(read(deps, { minScale: "milestone", status: "active" })).toEqual([]);
+    expect(read(deps, {})).toEqual([["Leaflet done", "completed", null]]);
+    // With history, the milestone row says the same.
+    expect(read(deps, { minScale: "milestone", history: true })).toEqual([["Leaflet under way", "active", "completed"]]);
+
+    // A stop or a failure ends it too; a reopening after the end, at task scale, opens it again.
+    await at("milestone", "active", "Poster under way", "T-10");
+    await at("task", "failed", "Poster failed", "T-10");
+    await at("milestone", "active", "Banner under way", "T-11");
+    await at("task", "stopped", "Banner stopped", "T-11");
+    await at("task", "active", "Banner back on", "T-11");
+    expect(read(deps, { minScale: "milestone", status: "active" })).toEqual([["Banner under way", "active", null]]);
+    expect(read(deps, { minScale: "milestone", taskId: "T-10" })).toEqual([["Poster under way", "active", "failed"]]);
+  });
+
+  it("is not ended by a step's end: a step completing is progress within the task", async () => {
+    const { deps } = journal();
+    const at = (scale: string, status: string, note: string) =>
+      appendJournalEntry(
+        {
+          sessionKey: ARC.manager.sessionKey,
+          raw: { kind: "status", scale, urgency: "routine", status, note, taskId: "T-12" },
+          idemKey: null,
+        },
+        deps,
+      );
+    await at("milestone", "active", "Guide under way");
+    await at("step", "completed", "Chapter 1 drafted");
+    expect(read(deps, { minScale: "milestone", status: "active" })).toEqual([["Guide under way", "active", null]]);
+  });
+
+  it("is ended by a later end only as of a read's until", async () => {
+    const { deps } = journal();
+    const at = (scale: string, status: string, note: string) =>
+      appendJournalEntry(
+        {
+          sessionKey: ARC.manager.sessionKey,
+          raw: { kind: "status", scale, urgency: "routine", status, note, taskId: "T-13" },
+          idemKey: null,
+        },
+        deps,
+      );
+    await at("milestone", "active", "Map under way");
+    await at("task", "completed", "Map done");
+    // Written at 1001 and 1002: as of 1001 the end had not come.
+    expect(read(deps, { minScale: "milestone", until: 1_001 })).toEqual([["Map under way", "active", null]]);
+    expect(read(deps, { minScale: "milestone", until: 1_002 })).toEqual([["Map under way", "active", "completed"]]);
+  });
+
   it("is taken as of a read's until: the past shows where each task stood then", async () => {
     const { deps } = journal();
     await write(deps, ARC.worker1, "waiting", "R-1", "Asked");
