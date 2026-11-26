@@ -40,5 +40,10 @@ export function accountKindForCredential(
   provider: string,
   credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
 ): AccountKind | undefined {
+  // A sign-in held on a computer (canon `machine-sign-in.ts`) is the person's own plan, used only by its own harness:
+  // it is a subscription whatever its provider's catalogue says, and never bills.
+  if (credential?.type === "machine") {
+    return "subscription";
+  }
   return accountKindOf(curatedProviderBillingFacts(provider), credential ? credentialPlanFacts(credential) : undefined);
 }

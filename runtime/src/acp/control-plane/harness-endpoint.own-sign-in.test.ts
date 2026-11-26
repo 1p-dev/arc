@@ -9,6 +9,7 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
+import { type OwnSignInAccountFacts, ownSignInAccountRefusal } from "./own-sign-in-account.js";
 
 /**
  * The one waiver of "every harness talks only to Arc's endpoint" (Frank, 26 Nov 2026): Antigravity CLI runs on the
@@ -122,5 +123,99 @@ describe("every other harness keeps the endpoint rule", () => {
     const d = deps();
     expect(await route(d, { agent: "gemini", machine: MACHINE, runtime: routesAll })).toBe(true);
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "gemini", models: SERVED });
+  });
+});
+
+describe("the account of the sign-in on the agent's computer, at a session's start", () => {
+  const NOW = Date.parse("2026-11-26T22:00:00Z");
+  const PROFILE = "google-antigravity:node-1";
+
+  function withAccount(account: OwnSignInAccountFacts["account"]) {
+    const ownSignInAccount = vi.fn(
+      async (): Promise<OwnSignInAccountFacts> => ({
+        profileId: PROFILE,
+        computerName: MACHINE,
+        ...(account ? { account } : {}),
+      }),
+    );
+    return { ...deps(), ownSignInAccount, now: () => NOW } satisfies HarnessEndpointDeps;
+  }
+
+  const ok = { status: "signed-in", parked: false, removed: false } as const;
+
+  it("starts when that computer has no account yet, so its first read can create it", async () => {
+    const d = withAccount(undefined);
+    expect(await route(d, { agent: "antigravity", machine: MACHINE })).toBe(false);
+    expect(d.ownSignInAccount).toHaveBeenCalledWith({ harness: "antigravity", machine: MACHINE, now: NOW });
+  });
+
+  it("starts on a signed-in account, and on one Google asks to verify (the turn says so itself)", async () => {
+    expect(await route(withAccount(ok), { agent: "antigravity", machine: MACHINE })).toBe(false);
+    expect(
+      await route(withAccount({ ...ok, status: "needs-verifying" }), { agent: "antigravity", machine: MACHINE }),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["parked", { ...ok, parked: true }, /is turned off on Accounts\. Turn it back on there/u],
+    [
+      "taken out of its list",
+      { ...ok, removed: true },
+      /was taken out of Antigravity CLI's account list \(Admin, Harnesses\)\. Put it back/u,
+    ],
+    ["expired", { ...ok, status: "expired" as const }, /has expired\. Sign in again from that account on Accounts/u],
+    [
+      "resting",
+      { ...ok, restingUntil: Date.parse("2026-11-27T03:00:00Z") },
+      /is at its Google limit until 2026-11-27T03:00:00\.000Z, as Accounts shows/u,
+    ],
+  ])("refuses an account that is %s, saying where to fix it", async (_what, account, sentence) => {
+    const error: unknown = await route(withAccount(account), { agent: "antigravity", machine: MACHINE }).catch(
+      (thrown: unknown) => thrown,
+    );
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toMatch(/^Antigravity CLI was not started: /u);
+    expect(message).toContain(`its Google Antigravity account on ${MACHINE} (${PROFILE})`);
+    expect(message).toMatch(sentence);
+  });
+
+  it("a rest that has ended refuses nothing", async () => {
+    const d = withAccount({ ...ok, restingUntil: NOW - 1 });
+    expect(await route(d, { agent: "antigravity", machine: MACHINE })).toBe(false);
+  });
+
+  it("looks only at a start, and an account that cannot be read refuses nothing", async () => {
+    const d = withAccount({ ...ok, parked: true });
+    expect(await route(d, { agent: "antigravity", machine: MACHINE, starting: false })).toBe(false);
+    expect(d.ownSignInAccount).not.toHaveBeenCalled();
+    d.ownSignInAccount.mockRejectedValueOnce(new Error("store busy"));
+    expect(await route(d, { agent: "antigravity", machine: MACHINE })).toBe(false);
+  });
+
+  it("never moves to another computer's account when this one rests (Google allows no rotation between accounts)", async () => {
+    const accounts: Record<string, OwnSignInAccountFacts> = {
+      [MACHINE]: { profileId: PROFILE, computerName: MACHINE, account: { ...ok, restingUntil: NOW + 60_000 } },
+      "other-pc": { profileId: "google-antigravity:node-2", computerName: "other-pc", account: ok },
+    };
+    const ownSignInAccount = vi.fn(async ({ machine }: { machine: string }) => accounts[machine]);
+    const d = { ...deps(), ownSignInAccount, now: () => NOW } satisfies HarnessEndpointDeps;
+    await expect(route(d, { agent: "antigravity", machine: MACHINE })).rejects.toThrow(/at its Google limit/u);
+    expect(ownSignInAccount).toHaveBeenCalledTimes(1);
+    expect(ownSignInAccount).toHaveBeenCalledWith(expect.objectContaining({ machine: MACHINE }));
+    expect(d.routingAccount).not.toHaveBeenCalled();
+  });
+
+  it("is never asked for any other harness", async () => {
+    const d = withAccount({ ...ok, parked: true });
+    expect(await route(d, { agent: "gemini", machine: MACHINE, runtime: routesAll })).toBe(true);
+    expect(d.ownSignInAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe("the refusal sentence", () => {
+  it("is none with no account", () => {
+    expect(
+      ownSignInAccountRefusal({ harness: "Antigravity CLI", facts: { profileId: "p", computerName: "c" }, now: 0 }),
+    ).toBeUndefined();
   });
 });

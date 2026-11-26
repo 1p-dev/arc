@@ -4,6 +4,7 @@ import {
   type AuthProfileCredential,
   type AuthProfileStore,
 } from "../../agents/auth-profiles.js";
+import { storedSecretRefOf } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { oauthVaultSourceId, serializeOAuthCredentialBundle } from "../oauth-credentials.js";
 import { discoverIntegrationEnvironmentCandidates } from "./integration-env.js";
@@ -47,13 +48,7 @@ function sourcePrecedence(candidate: VaultMigrationCandidate): number {
 }
 
 function nativeVaultRef(credential: AuthProfileCredential /* secret-scan-ok */): boolean {
-  if (credential.type === "api_key") {
-    return credential.keyRef?.source === "vault";
-  }
-  if (credential.type === "token") {
-    return credential.tokenRef?.source === "vault";
-  }
-  return credential.oauthRef?.source === "vault";
+  return storedSecretRefOf(credential)?.source === "vault";
 }
 
 function authProfileCandidate(params: {
@@ -140,6 +135,10 @@ function discoverAuthProfileCandidates(input: {
   const unknown: VaultMigrationUnknownCandidate[] = [];
   const orderByProvider = new Map<string, string[]>();
   for (const [profileId, credential] of Object.entries(input.store.profiles)) {
+    // A sign-in held on a computer holds no secret, so there is nothing of it to move into the Vault.
+    if (credential.type === "machine") {
+      continue;
+    }
     const provider = credential.provider.trim().toLowerCase();
     let order = orderByProvider.get(provider);
     if (!order) {

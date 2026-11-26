@@ -663,6 +663,11 @@ export const ProvidersUsedForResultSchema = Type.Object(
     /** The last step of adding the account is still open: its uses that can bill are held off. */
     stepOpen: Type.Boolean(),
     rows: Type.Array(AccountUsedForRowSchema),
+    /**
+     * A sign-in held on a computer (credential type `machine`): the one harness whose agents use it (`antigravity`).
+     * Its `rows` are empty, since it serves no kind of Arc's; the page draws one row for that harness instead.
+     */
+    onlyHarness: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

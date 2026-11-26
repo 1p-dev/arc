@@ -42,11 +42,13 @@ import type {
   AcpSteerOutcome,
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
+import { type AgySignInChange, recordAgySignIn } from "./antigravity-account.js";
 import {
   AgyQuotaWatch,
   agyQuotaSummary,
   antigravityResting,
   antigravityRestingRefusal,
+  agySignInFailureOfError,
   isAgyLimitFailure,
 } from "./antigravity-quota.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
@@ -110,8 +112,19 @@ export type ArcHarnessRuntimeDeps = {
   ownTurns?: LiveSessionDeps["ownTurns"];
   /** Where a harness's own subagents are kept as sessions (`subagent-sessions.ts`, the gateway's `harness-subagent-session.ts`). */
   subagents?: LiveSessionDeps["subagents"];
-  /** The clock for Antigravity CLI's resting state (`antigravity-quota.ts`); tests give their own. */
-  agyQuota?: { now?: () => number };
+  /**
+   * The clock for Antigravity CLI's resting state (`antigravity-quota.ts`), and where what its turns find of the sign-in
+   * is kept (its account, `antigravity-account.ts`); tests give their own.
+   */
+  agyQuota?: {
+    now?: () => number;
+    account?: (params: {
+      nodeId: string;
+      computerName?: string;
+      now: number;
+      change: AgySignInChange;
+    }) => Promise<unknown>;
+  };
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -240,11 +253,18 @@ export class ArcHarnessRuntime implements AcpRuntime {
       this.sessions.delete(sessionKey);
       await existing.close().catch(() => {});
     }
-    const session = await HarnessLiveSession.open({
-      plan,
-      deps: this.sessionDeps,
-      ...(resumeSessionId ? { resumeSessionId } : {}),
-    });
+    let session: HarnessLiveSession;
+    try {
+      session = await HarnessLiveSession.open({
+        plan,
+        deps: this.sessionDeps,
+        ...(resumeSessionId ? { resumeSessionId } : {}),
+      });
+    } catch (error) {
+      // An open refused on the sign-in itself is its account's to show.
+      this.noteAgyOpenFailure(plan, error);
+      throw error;
+    }
     this.sessions.set(sessionKey, session);
     this.quotaWatches.delete(sessionKey);
     this.agyQuotaWatch(session);
@@ -270,6 +290,26 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   /** The session's view of its sign-in's limits: Antigravity CLI on a computer; none for any other harness. */
+  /** Where what a session's turns find of a sign-in goes: its account on that computer. */
+  private agySignInSink(computer: { name: string; nodeId: string }): (change: AgySignInChange) => Promise<void> {
+    const write = this.deps.agyQuota?.account ?? recordAgySignIn;
+    const now = this.deps.agyQuota?.now ?? Date.now;
+    return async (change) => {
+      await write({ nodeId: computer.nodeId, computerName: computer.name, now: now(), change });
+    };
+  }
+
+  /** An open of Antigravity CLI that failed on its sign-in: that is its account's status. */
+  private noteAgyOpenFailure(plan: HarnessSessionPlan, error: unknown): void {
+    if (!plan.computer || !harnessRunsOnOwnSignIn(plan.definition.id)) {
+      return;
+    }
+    const failed = agySignInFailureOfError(error);
+    if (failed) {
+      void this.agySignInSink(plan.computer)({ kind: "failed", status: failed }).catch(() => undefined);
+    }
+  }
+
   private agyQuotaWatch(session: HarnessLiveSession): AgyQuotaWatch | undefined {
     const { plan } = session;
     if (!plan.computer || !harnessRunsOnOwnSignIn(plan.definition.id)) {
@@ -285,6 +325,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       {
         now: this.deps.agyQuota?.now ?? Date.now,
         model: () => sessionModels(session.sessionState).current,
+        onSignIn: this.agySignInSink(plan.computer),
       },
     );
     this.quotaWatches.set(plan.sessionKey, watch);
@@ -313,7 +354,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
       return;
     }
     const quotaWatch = this.agyQuotaWatch(session);
-    await session.ensureCurrent();
+    try {
+      await session.ensureCurrent();
+    } catch (error) {
+      quotaWatch?.noteSignInFailure(error);
+      throw error;
+    }
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
     const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
@@ -342,20 +388,38 @@ export class ArcHarnessRuntime implements AcpRuntime {
       session.takeGone();
       session.markPrompted();
       let gone = false;
+      let failed = false;
+      let done = false;
       for await (const event of runHarnessTurn({
         session,
         prompt,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
-        ...(quotaWatch ? { onFailure: (error: unknown) => quotaWatch.afterFailure(isAgyLimitFailure(error)) } : {}),
+        ...(quotaWatch
+          ? {
+              onFailure: (error: unknown) => {
+                quotaWatch.noteSignInFailure(error);
+                quotaWatch.afterFailure(isAgyLimitFailure(error));
+              },
+            }
+          : {}),
       })) {
         if (attempt === 0 && event.type === "error" && session.takeGone()) {
           gone = true;
           break;
         }
+        if (event.type === "error") {
+          failed = true;
+        } else if (event.type === "done") {
+          done = true;
+        }
         yield event;
       }
       if (!gone) {
+        // A turn that ended well says the sign-in works: its account is signed in, made on its first such turn.
+        if (done && !failed) {
+          quotaWatch?.afterSuccess();
+        }
         return;
       }
       log.warn(

@@ -1,3 +1,4 @@
+import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
 import {
   ACCOUNT_USE_KINDS,
   type RoutingKind,
@@ -153,6 +154,11 @@ const CUSTOM_ENDPOINT_KEY_KINDS: readonly RoutingKind[] = ["chat", "image-genera
  * wrong for making and describing images.
  */
 export function kindsServedByAccount(params: { provider: string; signIn: boolean }): RoutingKind[] {
+  // A sign-in held on a computer (canon `machine-sign-in.ts`) serves no kind: an unknown provider would read as a
+  // custom endpoint that serves chat, so it is named here before that rule.
+  if (isMachineSignInProvider(params.provider.trim().toLowerCase())) {
+    return [];
+  }
   const offered = curatedProviderRoutingKinds(params.provider);
   if (!params.signIn) {
     return offered.length > 0 ? offered : [...CUSTOM_ENDPOINT_KEY_KINDS];

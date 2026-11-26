@@ -36,6 +36,7 @@ import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { resumeSentence } from "../../sessions/session-stopped.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime } from "../runtime/types.js";
+import { type OwnSignInAccountFacts, ownSignInAccountRefusal } from "./own-sign-in-account.js";
 
 const log = createSubsystemLogger("acp/harness-endpoint");
 
@@ -68,6 +69,16 @@ export type HarnessEndpointDeps = {
    * (taking the key out of the registry) is done before its first await.
    */
   endKey: (sessionKey: string, reason: SeatKeyEndReason) => Promise<void>;
+  /**
+   * The account Arc keeps for a harness's own sign-in on the computer an agent's row names, or none when that is no
+   * paired computer (`own-sign-in-account.ts`). Absent: no account is looked at.
+   */
+  ownSignInAccount?: (params: {
+    harness: string;
+    machine: string;
+    now: number;
+  }) => Promise<OwnSignInAccountFacts | undefined>;
+  now?: () => number;
 };
 
 const loadRuntime = async () => await import("./harness-endpoint.runtime.js");
@@ -86,6 +97,7 @@ export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
       await (await loadRuntime()).endTakenHarnessSessionKey(held, reason);
     }
   },
+  ownSignInAccount: async (params) => await (await loadRuntime()).readOwnSignInAccountFacts(params),
 };
 
 type RouteHarnessSessionParams = {
@@ -167,6 +179,27 @@ async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise
       "ACP_SESSION_INIT_FAILED",
       `${named(params.agent)} runs only on the paired computer where its own sign-in was made, and this session has no computer to run on, so it was not started. The operator sets its agent's computer on the agent's page; the ${harnessDefinitionOf(params.agent)?.setupSkill ?? "harness's setup"} skill says how to sign it in there.`,
     );
+  }
+  // The account of the sign-in on that computer: parked, taken out of the list, expired or resting refuses the start.
+  // None yet (a first session ever there) starts, so its first read can create it.
+  if (params.starting && deps.ownSignInAccount) {
+    const now = (deps.now ?? Date.now)();
+    let facts: OwnSignInAccountFacts | undefined;
+    try {
+      facts = await deps.ownSignInAccount({ harness: params.agent, machine: params.machine.trim(), now });
+    } catch (error) {
+      // An account that cannot be read now refuses nothing: the computer is still the deciding setting.
+      log.warn(
+        `evt=harness-own-sign-in-account-unread session=${sessionKey} error=${error instanceof Error ? error.name : "Error"}`,
+      );
+    }
+    const refusal = facts ? ownSignInAccountRefusal({ harness: named(params.agent), facts, now }) : undefined;
+    if (refusal) {
+      log.info(
+        `evt=harness-own-sign-in-refused session=${sessionKey} harness=${params.agent} profile=${facts?.profileId}`,
+      );
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", refusal);
+    }
   }
   return false;
 }

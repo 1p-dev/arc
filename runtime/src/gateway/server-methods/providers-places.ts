@@ -9,6 +9,7 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { readTurnedOffModelsOfProvider } from "../../agents/routing/store.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -201,6 +202,17 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
     }
     const { profileId } = params;
     try {
+      // A sign-in held on a computer serves no kind: only its own harness's agents use it (canon `machine-sign-in.ts`).
+      const credential = store().profiles[profileId]; // secret-scan-ok: a typed runtime value, not a literal
+      if (credential?.type === "machine") {
+        const onlyHarness = ownSignInHarnessOfProvider(credential.provider);
+        respond(
+          true,
+          { ok: true, profileId, stepOpen: false, rows: [], ...(onlyHarness ? { onlyHarness } : {}) },
+          undefined,
+        );
+        return;
+      }
       const rows = accountUsedFor({ store: store(), profileId });
       if (!rows) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));

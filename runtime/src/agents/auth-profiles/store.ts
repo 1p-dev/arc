@@ -20,11 +20,21 @@ import {
 import { environmentReferenceOf } from "./credential-state.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
+import {
+  machineSignInIdMatches,
+  parseMachineSignInCredential,
+  storedSecretRefOf,
+} from "./machine-sign-in-credential.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
-type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider" | "environment_reference";
+type CredentialRejectReason =
+  | "non_object"
+  | "invalid_type"
+  | "missing_provider"
+  | "environment_reference"
+  | "invalid_machine";
 type RejectedCredentialEntry = { key: string; reason: CredentialRejectReason };
 export type AuthProfileStoreLoadMode = "default" | "canonical-no-external-sync";
 type LoadAuthProfileStoreOptions = {
@@ -44,6 +54,7 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
   return options?.mode !== "canonical-no-external-sync";
 }
 
+/** The credential types that hold (or point at) a secret. A `machine` entry is read apart (`parseMachineSignInEntry`). */
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
 /** Top-level auth-store keys the runtime owns and rewrites on save. */
@@ -349,6 +360,22 @@ function parseCredentialEntry(
   };
 }
 
+/**
+ * A stored `machine` entry (a sign-in held on a computer, canon `machine-sign-in.ts`), or why it is dropped. Its id
+ * must be the one its provider and computer give (`google-antigravity:<nodeId>`), so one computer has one account and
+ * no other id can carry it. Only the legacy single-file store has no such entries: it predates them.
+ */
+function parseMachineSignInEntry(profileId: string, raw: unknown): ReturnType<typeof parseCredentialEntry> | undefined {
+  if (!raw || typeof raw !== "object" || (raw as Record<string, unknown>).type !== "machine") {
+    return undefined;
+  }
+  const account = parseMachineSignInCredential(raw as Record<string, unknown>);
+  if (!account || !machineSignInIdMatches(profileId, account)) {
+    return { ok: false, reason: "invalid_machine" };
+  }
+  return { ok: true, credential: account };
+}
+
 function warnRejectedCredentialEntries(source: string, rejected: RejectedCredentialEntry[]): void {
   if (rejected.length === 0) {
     return;
@@ -405,7 +432,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
   const normalized: Record<string, AuthProfileCredential> = {};
   const rejected: RejectedCredentialEntry[] = [];
   for (const [key, value] of Object.entries(profiles)) {
-    const parsed = parseCredentialEntry(value);
+    const parsed = parseMachineSignInEntry(key, value) ?? parseCredentialEntry(value);
     if (!parsed.ok) {
       rejected.push({ key, reason: parsed.reason });
       continue;
@@ -669,6 +696,10 @@ function applyLegacyStore(store: AuthProfileStore, legacy: LegacyAuthStore): voi
         ...(typeof cred.expires === "number" ? { expires: cred.expires } : {}),
         ...(cred.email ? { email: cred.email } : {}),
       };
+      continue;
+    }
+    // The legacy file predates sign-ins held on a computer, and its reader drops any (`parseCredentialEntry`).
+    if (cred.type !== "oauth") {
       continue;
     }
     store.profiles[profileId] = {
@@ -1131,7 +1162,7 @@ function isSameCredential(a: AuthProfileCredential, b: AuthProfileCredential): b
   if (a.type !== b.type || a.provider !== b.provider) {
     return false;
   }
-  const [refA, refB] = [coerceSecretRef(secretRefOf(a)), coerceSecretRef(secretRefOf(b))];
+  const [refA, refB] = [coerceSecretRef(storedSecretRefOf(a)), coerceSecretRef(storedSecretRefOf(b))];
   if (refA || refB) {
     return Boolean(
       refA && refB && refA.source === refB.source && refA.provider === refB.provider && refA.id === refB.id,
@@ -1141,18 +1172,6 @@ function isSameCredential(a: AuthProfileCredential, b: AuthProfileCredential): b
   return typeof inline === "string" && inline.length > 0 && inline === inlineSecretOf(b);
 }
 
-/** The reference a credential's secret is held by, if any. */
-function secretRefOf(entry: AuthProfileCredential): unknown {
-  switch (entry.type) {
-    case "api_key":
-      return entry.keyRef;
-    case "token":
-      return entry.tokenRef;
-    default:
-      return entry.oauthRef;
-  }
-}
-
 /** A credential's own value where it holds one inline (a refresh token for a sign-in). */
 function inlineSecretOf(entry: AuthProfileCredential): string | undefined {
   switch (entry.type) {
@@ -1160,8 +1179,10 @@ function inlineSecretOf(entry: AuthProfileCredential): string | undefined {
       return entry.key; // secret-scan-ok: a typed field, compared in memory and never logged
     case "token":
       return entry.token; // secret-scan-ok: a typed field, compared in memory and never logged
-    default:
+    case "oauth":
       return entry.refresh; // secret-scan-ok: a typed field, compared in memory and never logged
+    case "machine":
+      return undefined;
   }
 }
 

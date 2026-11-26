@@ -127,7 +127,7 @@ export async function runProviderPluginAuthMethod(params: {
     nextConfig = applyAuthProfileConfig(nextConfig, {
       profileId: stored.profileId,
       provider: profile.credential.provider,
-      mode: profile.credential.type === "token" ? "token" : profile.credential.type,
+      mode: stored.credential.type,
       ...("email" in profile.credential && profile.credential.email ? { email: profile.credential.email } : {}),
     });
   }

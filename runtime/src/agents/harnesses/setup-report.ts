@@ -8,15 +8,28 @@
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { type HarnessCliInstaller, type HarnessCliState, harnessSessionsRunCli } from "./cli-install.js";
 import { harnessSetupOptions, type HarnessSetupOption } from "./setup-options.js";
+import {
+  type OwnSignInSetup,
+  type OwnSignInSetupDeps,
+  type OwnSignInTold,
+  runOwnSignInSetup,
+} from "./setup-own-sign-in.js";
 import { type HarnessReadinessDeps, pickHarnessAgent, readArcAccountFacts } from "./setup-readiness-read.js";
 import { decideHarnessReadiness, type HarnessSetupCheck } from "./setup-readiness.js";
 
-export type HarnessSetupReportDeps = { cli: HarnessCliInstaller; readiness: HarnessReadinessDeps };
+export type HarnessSetupReportDeps = {
+  cli: HarnessCliInstaller;
+  readiness: HarnessReadinessDeps;
+  /** A harness's own sign-in on its agent's computer and its account there (`setup-own-sign-in.ts`); none looks at none. */
+  ownSignIn?: OwnSignInSetupDeps;
+};
 
 export type HarnessSetupReport = {
   cli: HarnessCliState;
   /** The harness agent checked, when there is one. */
   agentId?: string;
+  /** For a harness on its own sign-in: the agent's computer and its account there, after what was told. */
+  ownSignIn?: OwnSignInSetup;
   ready: boolean;
   checks: HarnessSetupCheck[];
   options: HarnessSetupOption[];
@@ -45,6 +58,8 @@ export async function reportHarnessSetup(params: {
   harness: HarnessDefinition;
   /** The harness agent asked about; the harness's seeded or first agent when none. */
   agentId?: string;
+  /** What the person told the setup about a harness's own sign-in: its email, a status the setup saw. */
+  told?: { email?: unknown; status?: OwnSignInTold["status"] };
   deps: HarnessSetupReportDeps;
 }): Promise<HarnessSetupReport> {
   const { harness, deps } = params;
@@ -56,17 +71,29 @@ export async function reportHarnessSetup(params: {
   const row = "row" in agent ? agent.row : undefined;
   // Every harness runs through Arc's endpoint (Frank, 22 Nov 2026).
   const arc = harness.endpoint ? await readArcAccountFacts(harness, row, deps.readiness) : undefined;
+  // On its own sign-in: the agent's computer and the account Arc keeps for it there; nothing runs on the computer.
+  const ownSignIn =
+    allowed && deps.ownSignIn
+      ? await runOwnSignInSetup({
+          harness,
+          row,
+          ...(params.told ? { told: params.told } : {}),
+          deps: deps.ownSignIn,
+        })
+      : undefined;
   const readiness = decideHarnessReadiness({
     harness,
     cli,
     allowed,
     agent,
     ...(arc ? { arc } : {}),
+    ...(ownSignIn ? { ownSignIn } : {}),
   });
   const next = readiness.nextStep;
   return {
     cli,
     ...(row ? { agentId: row.agentId } : {}),
+    ...(ownSignIn ? { ownSignIn } : {}),
     ready: readiness.ready,
     checks: readiness.checks,
     options: harnessSetupOptions(harness),

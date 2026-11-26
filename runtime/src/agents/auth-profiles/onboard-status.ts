@@ -28,6 +28,8 @@ import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
+import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
+import { MACHINE_SIGN_IN_METADATA, type MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
@@ -40,6 +42,7 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import {
   accountKindOfStoredProfile,
@@ -59,6 +62,28 @@ import type {
  * still open (its uses that can bill are held off). A place for every other kind is `providers.usedFor`'s answer.
  * The store here is the loose projection of the real one.
  */
+/** The row facts of a stored sign-in held on a computer, or undefined when the entry is not a well-formed one. */
+function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | undefined {
+  const account = parseMachineSignInCredential(entry);
+  if (!account) {
+    return undefined;
+  }
+  const facts = account.metadata ?? {};
+  const computerName = facts[MACHINE_SIGN_IN_METADATA.computerName];
+  const plan = facts[MACHINE_SIGN_IN_METADATA.plan];
+  const onlyHarness = ownSignInHarnessOfProvider(account.provider);
+  return {
+    nodeId: account.nodeId,
+    status: account.status,
+    statusAt: account.statusAt,
+    ...(computerName ? { computerName } : {}),
+    ...(account.email ? { email: account.email } : {}),
+    ...(account.email && facts[MACHINE_SIGN_IN_METADATA.emailTold] === "1" ? { emailUnchecked: true as const } : {}),
+    ...(plan ? { plan } : {}),
+    ...(onlyHarness ? { onlyHarness } : {}),
+  };
+}
+
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
@@ -379,6 +404,36 @@ export type ProviderInfo = {
    *  from the durable trail by the gateway's onboard.status handler, so the
    *  card can say so after the sign-in window that showed the error is gone. */
   lastSignIn?: LastSignInAttempt;
+  /**
+   * profile rows of a sign-in held on a computer only (`type: "machine"`, canon `machine-sign-in.ts`): the facts its
+   * row shows. It holds no secret, so it has no preview; it never routes and never bills, so `routable` is false and
+   * `billing` is in your plan.
+   */
+  machineSignIn?: MachineSignInRow;
+};
+
+/** What the Accounts row of a sign-in held on a computer shows. */
+export type MachineSignInRow = {
+  /** The Sidekick node that holds the sign-in. */
+  nodeId: string;
+  /** The computer's name at the last read, when known. */
+  computerName?: string;
+  /** The account's address, when the person told it. */
+  email?: string;
+  /** The address is what the person told, which nothing checked. Present only then. */
+  emailUnchecked?: true;
+  status: MachineSignInStatus;
+  /** When `status` was last set (ms since epoch). */
+  statusAt: number;
+  /** The plan worked out from the limits the last read showed ("Pro or Ultra"), when known. */
+  plan?: string;
+  /** The one harness that uses it (`antigravity`): it serves nothing else in Arc. */
+  onlyHarness?: string;
+  /**
+   * The whole account is at its Google limit until then (ms since epoch): every bucket group was out at the last read.
+   * Shown on the row, since provider health skips these accounts. Never moved onto another computer's account.
+   */
+  restingUntil?: number;
 };
 
 export type OnboardStatus = {
@@ -623,6 +678,38 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
       if (!provider) {
+        continue;
+      }
+      if (c.type === "machine") {
+        const parsedRow = machineSignInRowOf(c);
+        if (!parsedRow) {
+          continue;
+        }
+        const restingUntil = (store.usageStats?.[profileId] as { usageCooldownUntil?: unknown } | undefined)
+          ?.usageCooldownUntil;
+        const row: MachineSignInRow =
+          typeof restingUntil === "number" && restingUntil > Date.now() ? { ...parsedRow, restingUntil } : parsedRow;
+        seenProfileIds.add(profileId);
+        sources.push(`profile:${profileId}`);
+        const operatorDisable = store.operatorDisabled?.[profileId];
+        providers.push({
+          id: profileId,
+          provider,
+          providerSwitchedOff: isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth),
+          source: "profile",
+          type: "machine",
+          disabled: operatorDisable
+            ? {
+                until: operatorDisable.until ?? null,
+                setAt: operatorDisable.setAt,
+                ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
+              }
+            : undefined,
+          routable: false,
+          billing: "in_your_plan",
+          accountKind: "subscription",
+          machineSignIn: row,
+        });
         continue;
       }
       if (c.type !== "api_key" && c.type !== "token" && c.type !== "oauth") {

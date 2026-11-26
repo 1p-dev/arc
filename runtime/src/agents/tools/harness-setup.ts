@@ -12,9 +12,11 @@
  */
 
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
-import { HARNESS_IDS, harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { HARNESS_IDS, harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import { isMachineSignInStatus, MACHINE_SIGN_IN_STATUSES } from "../../canon/machine-sign-in.js";
+import { DEFAULT_OWN_SIGN_IN_SETUP_DEPS } from "../harnesses/setup-own-sign-in.js";
 import { DEFAULT_HARNESS_CLI_INSTALLER, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
-import { type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
+import { type HarnessSetupReport, type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
 import { mutateConfigSafely } from "./site-admin.js";
 
 function ok(data: Record<string, unknown>) {
@@ -22,6 +24,24 @@ function ok(data: Record<string, unknown>) {
 }
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+/** A harness's own sign-in as the tool answers it: the computer, what its read found, and the account after it. */
+function signInAnswer(found: NonNullable<HarnessSetupReport["ownSignIn"]>): Record<string, unknown> {
+  const account = found.account;
+  return {
+    computer: found.computer,
+    ...(found.noComputer ? { pairedComputer: false } : {}),
+    ...(found.profileId ? { accountId: found.profileId } : {}),
+    ...(account
+      ? {
+          status: account.status,
+          ...(account.metadata?.plan ? { plan: account.metadata.plan } : {}),
+          ...(account.email ? { email: account.email, emailChecked: false } : {}),
+        }
+      : {}),
+    ...(found.emailRefused ? { emailKept: false } : {}),
+  };
 }
 
 /** What the tool knows of the turn it runs in: whether the operator is driving it. */
@@ -48,6 +68,17 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
           description:
             "The harness agent to check, by id. Default: the one with the harness's own id (claude, codex), else the first made on the harness.",
         },
+        email: {
+          type: "string",
+          description:
+            "Antigravity CLI only: the Google account's email, as the person told it. Kept on its account in Accounts, shown as told and never checked.",
+        },
+        status: {
+          type: "string",
+          enum: [...MACHINE_SIGN_IN_STATUSES],
+          description:
+            "Antigravity CLI only: what the setup saw of its sign-in, kept on its account: needs-verifying when Google said the account is not eligible until verified, expired when agy is signed out, signed-in once it works again. Leave it out to keep what its chats found.",
+        },
         confirmedDangerouslySkipValidation: {
           type: "boolean",
           description:
@@ -68,6 +99,10 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         return err("unknown_harness", `No harness named '${named}'. Known: ${HARNESS_IDS.join(", ")}.`);
       }
       const agent = harness.id;
+      const status = params.status === undefined || params.status === "" ? undefined : params.status;
+      if (status !== undefined && !isMachineSignInStatus(status)) {
+        return err("invalid_status", `status is one of ${MACHINE_SIGN_IN_STATUSES.join(", ")}. Nothing was changed.`);
+      }
       const writeResult = await mutateConfigSafely(
         (config) => {
           // What the retired acpx plugin left under `plugins` is the boot's legacy migration's to remove
@@ -87,10 +122,19 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
       }
       const backendRegistered = Boolean(getAcpRuntimeBackend("arc"));
       const askedAgent = typeof params.agentId === "string" ? params.agentId.trim() : "";
+      const ownSignIn = harnessRunsOnOwnSignIn(harness.id);
+      const email = typeof params.email === "string" && params.email.trim() ? params.email : undefined;
       const report = await reportHarnessSetup({
         harness,
         ...(askedAgent ? { agentId: askedAgent } : {}),
-        deps: context.reportDeps ?? { cli: DEFAULT_HARNESS_CLI_INSTALLER, readiness: DEFAULT_HARNESS_READINESS_DEPS },
+        ...(ownSignIn && (email || status)
+          ? { told: { ...(email ? { email } : {}), ...(status ? { status } : {}) } }
+          : {}),
+        deps: context.reportDeps ?? {
+          cli: DEFAULT_HARNESS_CLI_INSTALLER,
+          readiness: DEFAULT_HARNESS_READINESS_DEPS,
+          ownSignIn: DEFAULT_OWN_SIGN_IN_SETUP_DEPS,
+        },
       });
       const { nextStep, nextStepBy } = report;
       return ok({
@@ -103,6 +147,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         cliInstalled: report.cli.path !== null,
         backendRegistered,
         ...(report.agentId ? { agentId: report.agentId } : {}),
+        ...(report.ownSignIn ? { signIn: signInAnswer(report.ownSignIn) } : {}),
         ready: report.ready,
         checks: report.checks,
         options: report.options,

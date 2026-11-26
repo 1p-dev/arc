@@ -34,6 +34,7 @@ import {
   phraseCanBill,
 } from "../../canon/billing-phrase.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { accountUseOf } from "../../canon/routing-kinds.js";
@@ -111,7 +112,8 @@ export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boo
 /** The kinds a stored account serves: a key every kind its provider offers, a sign-in the kinds a plan runs. */
 export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
-  return credential
+  // A sign-in held on a computer serves no kind of Arc's: only its own harness's agents use it.
+  return credential && credential.type !== "machine"
     ? kindsServedByAccount({
         provider: credential.provider,
         signIn: credential.type === "oauth" || credential.type === "token",
@@ -139,7 +141,8 @@ export function accountKindOfStoredProfile(store: AuthProfileStore, profileId: s
  * endpoint the operator added, which serves chat).
  */
 export function providerServesChat(provider: string): boolean {
-  if (isVoiceOnlyProvider(provider)) {
+  // A sign-in held on a computer serves only its own harness, never chat through Arc (canon `machine-sign-in.ts`).
+  if (isVoiceOnlyProvider(provider) || isMachineSignInProvider(provider.trim().toLowerCase())) {
     return false;
   }
   return (

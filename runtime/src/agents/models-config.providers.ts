@@ -642,7 +642,8 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
       | undefined;
     for (const id of ids) {
       const cred = authStore.profiles[id];
-      if (!cred) {
+      // A sign-in held on a computer holds no secret, so it is never a provider's auth.
+      if (!cred || cred.type === "machine") {
         continue;
       }
       if (cred.type === "oauth") {

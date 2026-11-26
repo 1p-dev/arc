@@ -1,8 +1,8 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import {
   type AuthCredentialReasonCode,
-  type AuthProfileCredential,
   type AuthProfileStore,
+  type SecretBearingCredential,
   resolveAuthProfileDisplayLabel,
 } from "./auth-profiles.js";
 import { evaluateStoredCredentialEligibility, resolveTokenExpiryState } from "./auth-profiles/credential-state.js";
@@ -94,7 +94,7 @@ function resolveOAuthStatus(
 
 function buildProfileHealth(params: {
   profileId: string;
-  credential: AuthProfileCredential;
+  credential: SecretBearingCredential; // secret-scan-ok: a type
   store: AuthProfileStore;
   cfg?: PlayerOneConfig;
   now: number;
@@ -189,6 +189,8 @@ export function buildAuthHealthSummary(params: {
 
   const profiles = Object.entries(params.store.profiles)
     .filter(([_, cred]) => (providerFilter ? providerFilter.has(cred.provider) : true))
+    // A sign-in held on a computer has no token to expire: its health is its own status, on its Accounts row.
+    .filter((entry): entry is [string, SecretBearingCredential] => entry[1].type !== "machine")
     .map(([profileId, credential]) =>
       buildProfileHealth({
         profileId,

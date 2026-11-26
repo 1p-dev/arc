@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import type { ApiKeyCredential, AuthProfileStore } from "../agents/auth-profiles.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import { PLAYER_ONE_VOICE_PROFILE_ID, PLAYER_ONE_VOICE_PROVIDER_ID } from "../canon/player-one-voice.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
@@ -246,7 +246,8 @@ describe("managed infrastructure credentials", () => {
     await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: value } }, deps);
     // An earlier build linked the same item as a groq account.
     const linked = authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID];
-    authStore.profiles["groq:easy-infrastructure"] = { ...linked, provider: "groq" };
+    expect(linked?.type).toBe("api_key");
+    authStore.profiles["groq:easy-infrastructure"] = { ...(linked as ApiKeyCredential), provider: "groq" };
     delete authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID];
 
     const result = await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: value } }, deps);

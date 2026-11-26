@@ -31,9 +31,9 @@ const OUT = JSON.stringify({
   },
 });
 
-function runtimeWith() {
-  const open = vi.fn(async () => {
-    throw new Error("no process is started in this test");
+function runtimeWith(account = vi.fn(async () => undefined), failWith = "no process is started in this test") {
+  const open = vi.fn(async (_launch: unknown) => {
+    throw new Error(failWith);
   });
   const transport: AcpTransport = { open };
   const runtime = new ArcHarnessRuntime({
@@ -43,7 +43,7 @@ function runtimeWith() {
       facts: () => ({ connected: true, platform: "linux", displayName: COMPUTER.name, relay: true }),
       publicEndpoints: () => undefined,
     },
-    agyQuota: { now: () => NOW },
+    agyQuota: { now: () => NOW, account },
   });
   return { runtime, open };
 }
@@ -87,5 +87,45 @@ describe("Antigravity CLI's quota in Arc's client", () => {
     const { runtime } = runtimeWith();
     const handle = await ensure(runtime, "claude", "agent:cc:acp:1");
     expect((await runtime.getStatus({ handle })).details).not.toHaveProperty("quota");
+  });
+
+  it("an open refused on the sign-in marks the computer's account expired, and nothing else runs there", async () => {
+    const account = vi.fn(async () => undefined);
+    const { runtime, open } = runtimeWith(account, "Antigravity CLI initialize failed: Authentication required");
+    const handle = await ensure(runtime, "antigravity", "agent:agy:acp:1");
+    const events: unknown[] = [];
+    await expect(
+      (async () => {
+        for await (const event of runtime.runTurn({ handle, text: "hi", mode: "prompt", requestId: "r1" } as never)) {
+          events.push(event);
+        }
+      })(),
+    ).rejects.toThrow();
+    await vi.waitFor(() =>
+      expect(account).toHaveBeenCalledWith({
+        nodeId: "node-1",
+        computerName: "Sam's server",
+        now: NOW,
+        change: { kind: "failed", status: "expired" },
+      }),
+    );
+    // The only process asked for is the session's own adapter: never agy's headless mode, never a /usage read.
+    for (const [launch] of open.mock.calls) {
+      expect(JSON.stringify(launch)).not.toMatch(/"-p"|\/usage/u);
+    }
+  });
+
+  it("never tells an account for any other harness", async () => {
+    const account = vi.fn(async () => undefined);
+    const { runtime } = runtimeWith(account, "Authentication required");
+    const handle = await ensure(runtime, "claude", "agent:cc:acp:1");
+    await expect(
+      (async () => {
+        for await (const _event of runtime.runTurn({ handle, text: "hi", mode: "prompt", requestId: "r1" } as never)) {
+          // drain
+        }
+      })(),
+    ).rejects.toThrow();
+    expect(account).not.toHaveBeenCalled();
   });
 });
