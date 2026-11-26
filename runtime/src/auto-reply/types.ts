@@ -66,6 +66,12 @@ export type GetReplyOptions = {
     sessionKey?: string;
     onAccepted?: () => void;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
+    /**
+     * The operator's message could not join the running turn and stopped it instead (T-0133da574a66): it runs as a
+     * turn of its own at once, or joins the earlier message of his that the stop let start. Fires in place of
+     * `onRejected`.
+     */
+    onInterrupted?: () => void;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   };
