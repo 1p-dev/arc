@@ -243,13 +243,50 @@
     node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-in", fill: "forwards" }).onfinish = done;
   }
 
+  /** A field's caret and selection, or null for an element that has none (a button, a choice, an input of a kind without one). */
+  function selectionOf(el) {
+    try {
+      return typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * Runs `move`, which moves nodes about the page, and hands focus back to the element that had it, with its caret,
+   * selection and scroll, if the move took it (Frank, 26 Nov 2026 09:31: nothing may take a text box from the person
+   * writing in it). A browser drops focus from an element whose node is taken out and put back, though its text stays,
+   * so the next keystroke went nowhere. An element the move removed for good is not followed: its row has gone.
+   */
+  function keepFocus(move) {
+    var el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return move();
+    var selection = selectionOf(el);
+    var scroll = [el.scrollTop, el.scrollLeft];
+    var result = move();
+    if (el.isConnected && document.activeElement !== el && typeof el.focus === "function") {
+      el.focus({ preventScroll: true });
+      if (selection && el.setSelectionRange) {
+        try {
+          el.setSelectionRange(selection[0], selection[1], selection[2] || "none");
+        } catch (e) {
+          /* a field whose kind changed under it keeps the caret the browser gives it */
+        }
+      }
+      el.scrollTop = scroll[0];
+      el.scrollLeft = scroll[1];
+    }
+    return result;
+  }
+
   /** Move a box's children from where they were to where `mutate` puts them, by transform only. */
   function flip(box, mutate) {
     var kids = Array.prototype.slice.call(box.children);
     var before = kids.map(function (kid) {
       return kid.getBoundingClientRect();
     });
-    mutate();
+    // A row moved to its new place is taken out and put back: what had focus in it keeps it.
+    keepFocus(mutate);
     if (reduce) return;
     kids.forEach(function (kid, i) {
       if (!kid.isConnected || !kid.animate) return;
@@ -425,6 +462,7 @@
 
   window.ArcLiveDom = Object.freeze({
     reduce: reduce,
+    keepFocus: keepFocus,
     h: h,
     icon: icon,
     avatar: avatar,
