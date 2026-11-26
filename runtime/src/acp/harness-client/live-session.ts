@@ -27,7 +27,7 @@
 
 import { randomBytes } from "node:crypto";
 import { rememberOwnOfferedModels } from "../../agents/harness-chat-model/own-offered-models.js";
-import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessOwnDefaultModel, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
@@ -35,6 +35,8 @@ import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notic
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
+import { recordAgyPlan } from "./antigravity-quota-store.js";
+import { agyPlanNameOf } from "./antigravity-quota.js";
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
@@ -640,6 +642,7 @@ export class HarnessLiveSession {
       });
     }
     this.state = sessionStateFromAnswer(answer);
+    this.rememberPlanName(answer);
     this.lostReason = undefined;
     this.opened = { connection, poolKey: prepared.poolKey, signature: prepared.signature, unlisten };
     await this.applyModes({
@@ -648,6 +651,26 @@ export class HarnessLiveSession {
       ...(prepared.reachMode ? { reachMode: prepared.reachMode } : {}),
     });
     this.rememberOfferedModels();
+  }
+
+  /**
+   * For a harness on its own sign-in on a paired computer, the plan its answer names (agy's tier), kept with that
+   * computer's sign-in for its usage tile (`gateway/antigravity-usage.ts`). Best effort: a failed write changes nothing
+   * of the session.
+   */
+  private rememberPlanName(answer: unknown): void {
+    const nodeId = this.plan.computer?.nodeId;
+    const name = nodeId && harnessRunsOnOwnSignIn(this.plan.definition.id) ? agyPlanNameOf(answer) : undefined;
+    if (!nodeId || !name) {
+      return;
+    }
+    try {
+      recordAgyPlan({ nodeId, name, now: Date.now() });
+    } catch (error) {
+      log.warn(
+        `evt=agy-plan-unrecorded session=${this.plan.sessionKey} error=${JSON.stringify(String(error).slice(0, 200))}`,
+      );
+    }
   }
 
   /**
