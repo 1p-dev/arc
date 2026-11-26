@@ -267,6 +267,14 @@
 .ch-rl { flex: none; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .ch-kids { display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
 .ch-kids li { min-width: 0; max-width: 100%; }
+/* A chat under it: how it stands, and when it was last active when two share a name; muted beside the name. */
+.ch-kw { font-size: 12px; color: hsl(var(--muted-foreground)); }
+/* The counted "N more" of the ended chats under it, opening them in place. */
+.ch-kfold { height: 24px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 12px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); cursor: pointer; }
+.ch-kfold:hover { background: hsl(var(--button-hover)); }
+.ch-kfold:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+/* What waits on the chat, one line each, so its "Waiting" pill always has its reason in the open row. */
+.ch-wl { display: grid; gap: 2px; min-width: 0; list-style: none; margin: 0; padding: 0; font-size: 13px; overflow-wrap: anywhere; }
 .ch-rel .title-link { max-width: 100%; font-weight: 500; overflow-wrap: anywhere; }
 .ch-deep { color: hsl(var(--tone-warning-fg)); }
 
