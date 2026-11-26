@@ -43,10 +43,10 @@ export const UNSTAMPED_BUILT_AT = "unknown";
 
 /**
  * Where the runtime build writes its stamp, relative to the module reading it:
- * `dist/build-info.json` from `dist/<domain>/<module>.js`, and the two
- * neighbours `src/version.ts` already walks.
+ * `dist/build-info.json` beside a bundled `dist/*.js` chunk, from
+ * `dist/<domain>/<module>.js`, or at the package root.
  */
-const BUILD_STAMP_CANDIDATES = ["../build-info.json", "../../build-info.json", "./build-info.json"] as const;
+const BUILD_STAMP_CANDIDATES = ["./build-info.json", "../build-info.json", "../../build-info.json"] as const;
 
 function nonEmpty(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -101,9 +101,17 @@ export function resolvePlayerOneBuildInfo(
   const moduleUrl = options.moduleUrl ?? import.meta.url;
   const stamp = readPlayerOneBuildStamp(moduleUrl);
   const commitFallback = options.commitFallback ?? commitFromCheckout;
+  const version = nonEmpty(options.version) ?? VERSION;
+  // Only an unstamped source checkout (`0.0.0`) falls back to reading git HEAD.
+  // A stamped build must never report a moved checkout's HEAD when build-info.json
+  // is missing or incomplete.
+  const commit =
+    nonEmpty(stamp?.commit) ??
+    (version === "0.0.0" ? nonEmpty(commitFallback(moduleUrl)) : undefined) ??
+    UNSTAMPED_COMMIT;
   return {
-    version: nonEmpty(options.version) ?? VERSION,
-    commit: nonEmpty(stamp?.commit) ?? nonEmpty(commitFallback(moduleUrl)) ?? UNSTAMPED_COMMIT,
+    version,
+    commit,
     builtAt: nonEmpty(stamp?.builtAt) ?? UNSTAMPED_BUILT_AT,
   };
 }

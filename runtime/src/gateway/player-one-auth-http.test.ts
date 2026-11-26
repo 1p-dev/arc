@@ -1,16 +1,19 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH } from "../infra/auth-users.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
 import { approveDevicePairing, requestDevicePairing } from "../infra/device-pairing.js";
-import { getPlayerOneBuildInfo } from "../platform/build-info.js";
+import { __testing as gitCommitTesting } from "../infra/git-commit.js";
+import { getPlayerOneBuildInfo, resolvePlayerOneBuildInfo, UNSTAMPED_COMMIT } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { resolveRuntimeServiceVersion } from "../version.js";
+import { resolveRuntimeServiceVersion, resolveVersionFromModuleUrl } from "../version.js";
 import {
   USERS_NOT_SAVED_ERROR,
   createPlayerOneAuthHttpHandler,
@@ -702,6 +705,78 @@ describe("Player One auth HTTP handler", () => {
     expect((body.version as string).length).toBeGreaterThan(0);
     expect(typeof body.commit).toBe("string");
     expect((body.commit as string).length).toBeGreaterThan(0);
+  });
+
+  it("reports the build's stamped sha on /health even after the git checkout moves ahead", async () => {
+    const repoRoot = mkdtempSync(path.join(tmpdir(), "player-one-health-commit-"));
+    try {
+      mkdirSync(path.join(repoRoot, "dist"), { recursive: true });
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repoRoot });
+      execFileSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "built"],
+        { cwd: repoRoot },
+      );
+      const builtSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+      const builtShort = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }).trim();
+      const stampedVersion = `4.0.40-dev.202611262147.${builtShort}`;
+
+      writeFileSync(
+        path.join(repoRoot, "package.json"),
+        `${JSON.stringify({ name: "player-one", version: stampedVersion }, null, 2)}\n`,
+      );
+      writeFileSync(
+        path.join(repoRoot, "dist", "build-info.json"),
+        `${JSON.stringify({ version: stampedVersion, commit: builtSha, builtAt: "2026-11-26T21:47:00.000Z" }, null, 2)}\n`,
+      );
+
+      // Move the checkout ahead of the build; /health must never report the moved HEAD.
+      execFileSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "pulled"],
+        { cwd: repoRoot },
+      );
+      const movedHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+      expect(movedHead).not.toBe(builtSha);
+
+      const moduleUrl = pathToFileURL(path.join(repoRoot, "dist", "gateway-cli-chunk.js")).href;
+      const service = await createService();
+      const handler = createPlayerOneAuthHttpHandler({
+        service,
+        readinessReader: async () => ({ status: "ready", elapsedMs: 1 }),
+        buildIdentity: () => {
+          const version = resolveVersionFromModuleUrl(moduleUrl) ?? "0.0.0";
+          return { version, commit: resolvePlayerOneBuildInfo({ moduleUrl, version }).commit };
+        },
+      });
+
+      const health = await dispatch(handler, { path: "/health" });
+      expect(health.status).toBe(200);
+      const body = parseJson(health) as { version: string; commit: string };
+      expect(body.version).toBe(stampedVersion);
+      expect(body.commit).toBe(builtSha);
+      expect(body.commit.startsWith(builtShort)).toBe(true);
+      expect(body.commit).not.toBe(movedHead);
+      expect(body.commit.startsWith(movedHead.slice(0, 7))).toBe(false);
+
+      // Even if dist/build-info.json is absent on a stamped build, /health still
+      // must not fall back to the moved checkout's HEAD.
+      rmSync(path.join(repoRoot, "dist", "build-info.json"));
+      gitCommitTesting.clearCachedGitCommits();
+      const withoutStamp = await dispatch(handler, { path: "/health" });
+      expect(withoutStamp.status).toBe(200);
+      const withoutStampBody = parseJson(withoutStamp) as { version: string; commit: string };
+      expect(withoutStampBody.version).toBe(stampedVersion);
+      expect(withoutStampBody.commit).toBe(UNSTAMPED_COMMIT);
+      expect(withoutStampBody.commit).not.toBe(movedHead);
+      expect(withoutStampBody.commit).not.toBe(movedHead.slice(0, 7));
+    } finally {
+      gitCommitTesting.clearCachedGitCommits();
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
   });
 
   it("stops reading the warmup file once a terminal state is observed", async () => {

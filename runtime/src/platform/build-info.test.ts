@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { __testing as gitCommitTesting } from "../infra/git-commit.js";
 import { VERSION } from "../version.js";
 import {
   getPlayerOneBuildInfo,
@@ -44,6 +46,7 @@ const noCheckout = () => null;
 
 afterEach(() => {
   resetPlayerOneBuildInfoForTests();
+  gitCommitTesting.clearCachedGitCommits();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir) {
@@ -118,6 +121,72 @@ describe("build info: a built gateway", () => {
         commitFallback: noCheckout,
       }),
     ).toMatchObject({ commit: "good", builtAt: "later" });
+  });
+
+  it("prefers sibling dist/build-info.json for a top-level dist chunk over a parent stamp", () => {
+    const root = makeTree();
+    writeStamp(root, "build-info.json", { commit: "parent-stale", builtAt: "old" });
+    writeStamp(root, "dist/build-info.json", { commit: "dist-current", builtAt: "new" });
+    const topLevelDistUrl = pathToFileURL(path.join(root, "dist", "gateway-cli-chunk.js")).href;
+    expect(
+      resolvePlayerOneBuildInfo({
+        moduleUrl: topLevelDistUrl,
+        version: "4.0.40",
+        commitFallback: noCheckout,
+      }),
+    ).toMatchObject({ commit: "dist-current", builtAt: "new" });
+  });
+
+  it("keeps the build's stamped commit when a real git checkout moves ahead of the build", () => {
+    const root = makeTree();
+    writeStamp(root, "package.json", { name: "player-one", version: "0.0.0" });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    execFileSync(
+      "git",
+      ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "built"],
+      { cwd: root },
+    );
+    const builtSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    const builtShort = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim();
+    const version = `4.0.40-dev.202611262147.${builtShort}`;
+    writeStamp(root, "dist/build-info.json", {
+      version,
+      commit: builtSha,
+      builtAt: "2026-11-26T21:47:00.000Z",
+    });
+
+    // Advance the checkout ahead of the built dist/.
+    execFileSync(
+      "git",
+      ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "pulled"],
+      { cwd: root },
+    );
+    const movedHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    expect(movedHead).not.toBe(builtSha);
+
+    const topLevelDistUrl = pathToFileURL(path.join(root, "dist", "gateway-cli-chunk.js")).href;
+    const info = resolvePlayerOneBuildInfo({ moduleUrl: topLevelDistUrl, version });
+    expect(info.commit).toBe(builtSha);
+    expect(info.commit.startsWith(builtShort)).toBe(true);
+    expect(info.commit).not.toBe(movedHead);
+  });
+
+  it("never falls back to the checkout's git HEAD when version is stamped but build-info.json is missing", () => {
+    const root = makeTree();
+    expect(
+      resolvePlayerOneBuildInfo({
+        moduleUrl: moduleUrlIn(root),
+        version: "4.0.40-dev.202611262147.5e3628bccf",
+        commitFallback: () => "d3487ab",
+      }),
+    ).toEqual({
+      version: "4.0.40-dev.202611262147.5e3628bccf",
+      commit: UNSTAMPED_COMMIT,
+      builtAt: UNSTAMPED_BUILT_AT,
+    });
   });
 });
 
