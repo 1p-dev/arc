@@ -63,7 +63,9 @@ function shownName(words: string, fallback: string): string {
     name = name.slice(0, -1).trim();
   }
   // No control, bidi or invisible character, as every text field of a record (`parse.ts`).
-  const clean = withoutControlOrInvisibleCharacters(name.slice(0, NAME_MAX * 4)).slice(0, NAME_MAX).trim();
+  const clean = withoutControlOrInvisibleCharacters(name.slice(0, NAME_MAX * 4))
+    .slice(0, NAME_MAX)
+    .trim();
   return clean || fallback;
 }
 
