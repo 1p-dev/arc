@@ -211,7 +211,7 @@ describe("the tasks", () => {
   });
 
   it("puts a filed task the journal has not spoken of by its own status, case-folded, and any other word under Open", () => {
-    const statuses = ["Done", "in progress", "On Hold", "blocked", "Merged, day 2", "planned", ""];
+    const statuses = ["Done", "in progress", "On Hold", "blocked", "Merged, day 2", "planned", "", "stopped (closed 26 Nov 2026 by the Arc lead: its division's office was retired on 24 Nov; reopen by filing anew)"];
     const rows = rowsOf(statuses.map((status, i) => item(`T-${String(i).padStart(10, "c")}`, `Task ${i}`, status)));
     expect(rows.map((row) => [row.section, row.status])).toEqual([
       ["done", "done"],
@@ -221,6 +221,7 @@ describe("the tasks", () => {
       ["done", "merged, day 2"],
       ["open", "planned"],
       ["open", "open"],
+      ["done", "stopped (closed 26 nov 2026 by the arc lead: its division's office was retired on 24 nov; reopen by filing anew)"],
     ]);
   });
 
