@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   describePublicUrl,
   ensureStableBinding,
+  liveBindingsFor,
   releasePublicAllocation,
 } from "../../runtime/src/agents/tools/host-app/player-one-admin-binding.js";
 import { PlayerOneAdminClient } from "../../runtime/src/platform/player-one-admin/client.js";
@@ -374,6 +375,30 @@ describe("Player One Admin stable binding", () => {
 });
 
 describe("hosting list's public address", () => {
+  // #395 review follow-up: only the gateway's start reconciles bindings, and only
+  // for apps it starts, so a hint must not promise more.
+  it("says a restart fixes it only for a running app", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, status: "off" }],
+      5173,
+    );
+    expect(String(shown.publicUrlProblem)).toContain("stopped or failed app is not checked");
+  });
+
+  it("reads the live bindings for list with a short timeout, and answers undefined when they fail", async () => {
+    const calls: unknown[] = [];
+    const client = {
+      getBindings: async (options: unknown) => {
+        calls.push(options);
+        throw new Error("timed out");
+      },
+    } as unknown as Parameters<typeof liveBindingsFor>[1];
+
+    await expect(liveBindingsFor([{ app: { urlBinding: allocated() } }], client)).resolves.toBeUndefined();
+    expect(calls).toEqual([{ timeoutMs: 3000 }]);
+  });
+
   it("gives no URL for a removed site, and says why", () => {
     const shown = describePublicUrl(
       allocated({ bindingId: undefined, personChange: { kind: "removed", since: 1 } }),

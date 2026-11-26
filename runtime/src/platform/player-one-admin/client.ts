@@ -119,6 +119,9 @@ export interface SidecarUpgradeResponse {
 
 export type PlayerOneAdminFetch = typeof fetch;
 
+/** How long a read of the bindings may take before it is abandoned. */
+export const BINDINGS_READ_TIMEOUT_MS = 10_000;
+
 export class PlayerOneAdminApiError extends Error {
   readonly status: number;
   readonly body: string;
@@ -182,8 +185,15 @@ export class PlayerOneAdminClient {
     return this.requestJson<AdminConfigResponse>("get config", "GET", "/api/sidecar/config");
   }
 
-  getBindings(): Promise<BindingResponse[]> {
-    return this.requestJson<BindingResponse[]>("get bindings", "GET", "/api/sidecar/bindings");
+  /**
+   * The instance's bindings. The read is aborted after `timeoutMs` (10 s by
+   * default), so a hung platform never holds a caller -- `hosting list` or the
+   * boot reconcile -- open: it fails as any unanswered read does.
+   */
+  getBindings(options: { timeoutMs?: number } = {}): Promise<BindingResponse[]> {
+    return this.requestJson<BindingResponse[]>("get bindings", "GET", "/api/sidecar/bindings", undefined, {
+      timeoutMs: options.timeoutMs ?? BINDINGS_READ_TIMEOUT_MS,
+    });
   }
 
   createSite(port: number): Promise<CreateSiteResponse> {
@@ -268,8 +278,14 @@ export class PlayerOneAdminClient {
     return this.requestJson<SidecarUpgradeResponse>("request upgrade", "POST", "/api/sidecar/upgrade", request);
   }
 
-  private async requestJson<T>(operation: string, method: string, path: string, body?: unknown): Promise<T> {
-    const text = await this.request(operation, method, path, body);
+  private async requestJson<T>(
+    operation: string,
+    method: string,
+    path: string,
+    body?: unknown,
+    options: { timeoutMs?: number } = {},
+  ): Promise<T> {
+    const text = await this.request(operation, method, path, body, options);
     if (!text) {
       throw new Error(`Player One Admin API ${operation} returned an empty response`);
     }
@@ -280,8 +296,15 @@ export class PlayerOneAdminClient {
     await this.request(operation, method, path, body);
   }
 
-  private async request(operation: string, method: string, path: string, body?: unknown): Promise<string> {
+  private async request(
+    operation: string,
+    method: string,
+    path: string,
+    body?: unknown,
+    options: { timeoutMs?: number } = {},
+  ): Promise<string> {
     const response = await this.fetchImpl(`${this.config.baseUrl}${path}`, {
+      ...(options.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(options.timeoutMs) }),
       method,
       headers: {
         Authorization: `Bearer ${this.config.instanceToken}`,
