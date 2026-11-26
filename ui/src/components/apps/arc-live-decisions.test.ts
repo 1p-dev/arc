@@ -64,13 +64,44 @@ const DECISIONS = [
   record("D-4444dddd", "Ship on Fridays", "decided", null, BRAND, ""),
 ];
 
+/** The statuses the feed counts open in these tests (the runtime's rule is `records/open-decisions.ts`). */
+const OPEN_STATUSES = new Set(["open", "proposed", "pending", "draft", "undecided"]);
+
+/**
+ * The feed's part of an answer, as `arc.records.list` does it since A-1126-12: each decision stamped open or not,
+ * then the repo, open and order asked for, then the page from offset, with the total and each repo's count of what it
+ * kept. A test gives the whole list; an answer that is no list (a refusal, an error) is answered as it is.
+ */
+function asFeed(params: Record<string, unknown>, res: unknown): unknown {
+  const answer = res as { ok?: boolean; payload?: { items?: Array<Record<string, unknown>> } & Record<string, unknown> };
+  if (!answer || answer.ok !== true || !answer.payload || !Array.isArray(answer.payload.items)) return res;
+  let items = answer.payload.items.map((d) => ({ ...d, open: typeof d.open === "boolean" ? d.open : OPEN_STATUSES.has(String(d.status ?? "").toLowerCase()) }));
+  if (typeof params.repo === "string") items = items.filter((d) => (d.source as { repo?: string } | undefined)?.repo === params.repo);
+  if (typeof params.open === "boolean") items = items.filter((d) => d.open === params.open);
+  if (params.order === "newest") {
+    items = items.toSorted((a, b) => {
+      const [x, y] = [String(a.date ?? ""), String(b.date ?? "")];
+      if (x !== y) return !x ? 1 : !y ? -1 : y.localeCompare(x);
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+  const totals: Record<string, number> = {};
+  for (const d of items) {
+    const repo = (d.source as { repo?: string } | undefined)?.repo;
+    if (repo) totals[repo] = (totals[repo] ?? 0) + 1;
+  }
+  const offset = typeof params.offset === "number" ? params.offset : 0;
+  const limit = typeof params.limit === "number" ? params.limit : 200;
+  return { ...answer, payload: { ...answer.payload, items: items.slice(offset, offset + limit), total: items.length, totals, truncated: items.length > offset + limit } };
+}
+
 const UNKNOWN_METHOD = { ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } };
 const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, message: "The runtime's own words." } });
 
 /**
- * `needs` are the questions; `needsRead` replaces the answer to `arc.needs`; `records` the answer to
- * `arc.records.list`, or a function of its params that gives it; `answerError` is the runtime's reason for refusing an
- * answer.
+ * `needs` are the questions; `needsRead` replaces the answer to `arc.needs`; `records` the whole list the feed holds
+ * (paged and filtered as the feed does, `asFeed`), or a function of its params that gives its answer as it is;
+ * `answerError` is the runtime's reason for refusing an answer.
  */
 function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: unknown | ((params: Record<string, unknown>) => unknown); answerError?: string; journal?: unknown[] } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
@@ -80,7 +111,7 @@ function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: u
   const request = vi.fn(async (method: string, params: Record<string, unknown>): Promise<unknown> => {
     if (method === "arc.records.list") {
       if (typeof opts.records === "function") return opts.records(params);
-      return opts.records ?? ok({ ok: true, items: params.kind === "decision" ? decisions : [], truncated: false });
+      return asFeed(params, opts.records ?? ok({ ok: true, items: params.kind === "decision" ? decisions : [], truncated: false }));
     }
     if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries: opts.journal ?? JOURNAL, nextCursor: null });
     if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
@@ -307,39 +338,47 @@ describe("what waits on the operator, on Decisions", () => {
 });
 
 describe("the filed decisions", () => {
-  // The Arc lead, 25 Nov 2026 17:58: 1000 drawn at once hung the page; Frank, 26 Nov 01:05: with only fifty read, "the
-  // decisions all seem to be out of date". The method answers the arc's own division first, so the page reads its most.
-  it("reads them once the tab is shown, with the arc's chat and their kind, the method's most", async () => {
+  // A-1126-12: the feed sorts and splits them, so the page reads the open ones whole and the settled 24 at a time,
+  // never the thousand it read before (the Arc lead, 25 Nov 2026 17:58: 1000 drawn at once hung the page).
+  it("reads them once the tab is shown: the open ones whole, the settled 24, both newest first", async () => {
     const gw = start();
     await settle();
     expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toHaveLength(0);
     await openTab("decisions");
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000 }]]);
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([
+      ["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000, open: true, order: "newest" }],
+      ["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 24, open: false, order: "newest" }],
+    ]);
   });
 
-  it("shows the newest 24 settled whatever order the files answer in, and opens the rest in place 24 at a time", async () => {
-    // The arc's own division first, every date of it, then the others newest first: as the method answers on mai.
+  it("shows the newest 24 settled, counts all the feed holds, and reads the next 24 in place on each press", async () => {
     const own = Array.from({ length: 40 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Own decision ${i + 1}`, "decided", "Frank", OPS, `2026-10-${String(30 - Math.floor(i / 2)).padStart(2, "0")}`));
     const others = Array.from({ length: 10 }, (_, i) => record(`D-${String(i).padStart(8, "b")}`, `Tonight ${i + 1}`, "decided", "designer", BRAND, "2026-11-26"));
     const ok = (payload: unknown) => ({ ok: true, payload });
-    start(fakeGateway({ records: ok({ ok: true, items: [...own, ...others], total: 3091, truncated: true }) }));
+    const gw = start(fakeGateway({ records: ok({ ok: true, items: [...own, ...others], truncated: false }) }));
     await settle();
     await openTab("decisions");
     const fold = panel().querySelector('.rc-sec[data-section="settled"] .rc-fold') as HTMLButtonElement;
     const count = () => (panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent;
+    const settledReads = () => gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && (params as { open?: boolean }).open === false).map(([, params]) => (params as { limit: number }).limit);
     const settled = titlesIn("settled");
     expect(settled).toHaveLength(24);
-    // Tonight's, from the division read last, lead the list.
+    // Tonight's lead the list.
     expect(settled.slice(0, 10).every((title) => /^Tonight /.test(title ?? ""))).toBe(true);
-    expect([fold.hidden, fold.textContent, count()]).toEqual([false, "26 more", "50+"]);
+    expect([fold.hidden, fold.textContent, count()]).toEqual([false, "26 more", "50"]);
     fold.click();
+    await settle();
     expect(titlesIn("settled")).toHaveLength(48);
     expect(fold.textContent).toBe("2 more");
     fold.click();
+    await settle();
     expect(titlesIn("settled")).toHaveLength(50);
     expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["Show fewer", "true"]);
     fold.click();
+    await settle();
     expect(titlesIn("settled")).toHaveLength(24);
+    // Each read asks for what is drawn, from the newest: never the thousand.
+    expect(settledReads()).toEqual([24, 48, 72, 24]);
   });
 
   // Frank, 26 Nov 2026 01:33: the company's decisions beside the arc's, "can we group them please (tabs)".
@@ -361,13 +400,16 @@ describe("the filed decisions", () => {
     expect(said()).toEqual([["All 6", "true"], ["Arc 4", "false"], ["Company 2", "false"]]);
     expect(titlesIn("settled")).toHaveLength(6);
     tabs()[2].click();
+    await settle();
     expect(said().map(([, on]) => on)).toEqual(["false", "false", "true"]);
     expect(titlesIn("settled")).toEqual(["Company decision 1", "Company decision 2"]);
     // The arrow keys move between them, as the app's own tabs do.
     tabs()[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await settle();
     expect(titlesIn("settled")).toHaveLength(4);
     expect(titlesIn("settled").every((title) => /^Arc /.test(title ?? ""))).toBe(true);
     tabs()[0].click();
+    await settle();
     expect(titlesIn("settled")).toHaveLength(6);
   });
 
@@ -383,60 +425,59 @@ describe("the filed decisions", () => {
     expect([...titlesIn("settled")].sort()).toEqual(["The beta ships tonight", "The company's beta note"]);
   });
 
-  // The Arc lead, 26 Nov 2026 01:51: each repo its own read, so Company never loses decisions to Arc ones.
-  it("reads each record repo the first read cut short again alone, so each tab holds all its decisions", async () => {
+  // A-1126-12: the tabs count what the feed holds of each repo, and a repo's tab reads that repo alone, 24 at a time,
+  // so Company never loses its decisions to Arc's newer ones (the Arc lead, 26 Nov 2026 01:51).
+  it("counts each repo's decisions from the feed, and reads a repo's tab alone, from its newest", async () => {
     const arc = { repo: "example-org/private-repo", name: "Arc" };
     const company = { repo: "example-org/private-repo", name: "Company" };
     const arcAll = Array.from({ length: 60 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: arc }));
     const companyAll = Array.from({ length: 12 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-20", { source: company }));
+    const asked = record("D-0000000q", "Which host for the site?", "proposed", "Frank", OPS, "2026-11-01", { source: company });
     const ok = (payload: unknown) => ({ ok: true, payload });
-    const totals = { [arc.repo]: 60, [company.repo]: 12 };
-    // The first read is cut at 32: Arc's newer decisions take most of it, and Company gets 2 of its 12.
-    const gw = start(
-      fakeGateway({
-        records: (params) =>
-          params.repo === company.repo
-            ? ok({ ok: true, items: companyAll, total: 12, totals: { [company.repo]: 12 }, truncated: false })
-            : params.repo === arc.repo
-              ? ok({ ok: true, items: arcAll, total: 60, totals: { [arc.repo]: 60 }, truncated: false })
-              : ok({ ok: true, items: [...arcAll.slice(0, 30), ...companyAll.slice(0, 2)], total: 72, totals, truncated: true }),
-      }),
-    );
+    const gw = start(fakeGateway({ records: ok({ ok: true, items: [...arcAll, ...companyAll, asked], truncated: false }) }));
     await settle();
     await openTab("decisions");
-    const reads = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => params);
-    expect(reads).toEqual([
-      { sessionKey: LEAD, kind: "decision", limit: 1000 },
-      { sessionKey: LEAD, kind: "decision", limit: 1000, repo: arc.repo },
-      { sessionKey: LEAD, kind: "decision", limit: 1000, repo: company.repo },
-    ]);
     const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
-    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 72", "Arc 60", "Company 12"]);
+    // The settled each repo holds, and the question Company asks.
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 73", "Arc 60", "Company 13"]);
     const count = () => (panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent;
-    expect(count()).toBe("72");
+    expect([count(), titlesIn("settled").length, titlesIn("open")]).toEqual(["72", 24, ["Which host for the site?"]]);
     tabs()[2].click();
-    expect(titlesIn("settled")).toHaveLength(12);
+    await settle();
+    const last = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").at(-1);
+    expect(last).toEqual(["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 24, open: false, order: "newest", repo: company.repo }]);
+    expect([count(), titlesIn("settled").length, titlesIn("open")]).toEqual(["12", 12, ["Which host for the site?"]]);
+    // The tab counts stay All's while a repo's tab is shown.
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 73", "Arc 60", "Company 13"]);
+    tabs()[1].click();
+    await settle();
+    expect([count(), titlesIn("settled").length, titlesIn("open")]).toEqual(["60", 24, []]);
   });
 
-  it("keeps what the first read gave of a repo whose own read fails, and says more is filed, under All and its tab", async () => {
-    const arc = { repo: "example-org/private-repo", name: "Arc" };
-    const company = { repo: "example-org/private-repo", name: "Company" };
-    const items = [
-      ...Array.from({ length: 4 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: arc })),
-      ...Array.from({ length: 2 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-20", { source: company })),
-    ];
+  it("draws a tab or the next 24 the person asked for at once, though the pointer is on the list", async () => {
     const ok = (payload: unknown) => ({ ok: true, payload });
-    start(
-      fakeGateway({
-        records: (params) =>
-          params.repo ? { ok: false, error: { code: "INVALID_REQUEST", message: "invalid arc.records.list params" } } : ok({ ok: true, items, total: 16, totals: { [arc.repo]: 4, [company.repo]: 12 }, truncated: true }),
-      }),
-    );
+    const items = Array.from({ length: 30 }, (_, i) => record(`D-${String(i).padStart(8, "d")}`, `Decision ${i + 1}`, "decided", "Frank", OPS, `2026-11-${String(26 - Math.floor(i / 3)).padStart(2, "0")}`));
+    start(fakeGateway({ records: ok({ ok: true, items, truncated: false }) }));
     await settle();
     await openTab("decisions");
-    const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
-    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 6+", "Arc 4", "Company 2+"]);
-    expect((panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent).toBe("6+");
+    const box = panel().querySelector(".rc-lists") as HTMLElement;
+    const hovered = vi.spyOn(box, "matches").mockImplementation((selector: string) => selector === ":hover");
+    const fold = panel().querySelector('.rc-sec[data-section="settled"] .rc-fold') as HTMLButtonElement;
+    fold.focus();
+    fold.click();
+    await settle();
+    expect(titlesIn("settled")).toHaveLength(30);
+    expect((panel().querySelector(".rc-held .held-pill") as HTMLElement).hidden).toBe(true);
+    hovered.mockRestore();
+  });
+
+  it("stamps nothing open itself: a status the feed does not call open is settled, whatever it says", async () => {
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const items = [record("D-5555eeee", "Under review by the trust lead", "under review", "Frank", OPS, "2026-11-25", { open: false }), record("D-6666ffff", "Still to settle", "decided", "Frank", OPS, "2026-11-24", { open: true })];
+    start(fakeGateway({ records: ok({ ok: true, items, truncated: false }) }));
+    await settle();
+    await openTab("decisions");
+    expect([titlesIn("settled"), titlesIn("open")]).toEqual([["Under review by the trust lead"], ["Still to settle"]]);
   });
 
   it("shows no tabs with one record repo, and says in one line which repo could not be read", async () => {

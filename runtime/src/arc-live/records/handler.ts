@@ -25,7 +25,17 @@ export const ARC_RECORDS_MAX_OFFSET = 100_000;
 /** Rows of the team tree read for the asking arc's divisions, as `arc.tree` reads at most. */
 const TREE_ROWS = 1_000;
 
-const PARAMS: ReadonlySet<string> = new Set(["sessionKey", "kind", "division", "status", "limit", "offset", "repo"]);
+const PARAMS: ReadonlySet<string> = new Set([
+  "sessionKey",
+  "kind",
+  "division",
+  "status",
+  "limit",
+  "offset",
+  "repo",
+  "order",
+  "open",
+]);
 /** One records repo, `owner/name`, as an arc's map names it (`arc-repos.ts`). */
 const REPO_PARAM = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
 const KINDS = new Set(["task", "decision"]);
@@ -75,7 +85,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     if (!params.ok) {
       return invalidRequest(respond, params.message);
     }
-    const { sessionKey: rawKey, kind, division, status, limit, offset, repo } = params.value;
+    const { sessionKey: rawKey, kind, division, status, limit, offset, repo, order, open } = params.value;
     const sessionKey = readSessionKeyParam(rawKey, `${ARC_RECORDS_LIST_METHOD} needs sessionKey: a chat in the arc.`);
     if (!sessionKey.ok) {
       return invalidRequest(respond, sessionKey.message);
@@ -113,6 +123,17 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
         `${ARC_RECORDS_LIST_METHOD} offset must be a whole number from 0 to ${ARC_RECORDS_MAX_OFFSET}.`,
       );
     }
+    // Plain newest first, for a page that reads a list a page at a time (A-1126-12).
+    if (order !== undefined && order !== "newest") {
+      return invalidRequest(respond, `${ARC_RECORDS_LIST_METHOD} order must be newest, or left out.`);
+    }
+    // Open or settled decisions; a task has its own statuses and no such split.
+    if (open !== undefined && (typeof open !== "boolean" || kind !== "decision")) {
+      return invalidRequest(
+        respond,
+        `${ARC_RECORDS_LIST_METHOD} open must be true or false, and only with kind decision.`,
+      );
+    }
     try {
       const live = deps();
       // One point read whether the chat is known or not: a range read for a known chat and a point read for an
@@ -128,8 +149,9 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
         return respond(true, { ok: false, code: "unknown_session", message: "No chat with that key is known here." });
       }
       // The asking arc's own division and those below it first (A-1125-60), from the team tree as `arc.tree` reads it.
-      // Not needed when one division is asked for.
-      const rankOf = divisionParam.value === undefined ? ranksOrNone(live, sessionKey.value) : undefined;
+      // Not needed when one division is asked for, or plain newest first.
+      const rankOf =
+        divisionParam.value === undefined && order === undefined ? ranksOrNone(live, sessionKey.value) : undefined;
       const answer = await listRecords(
         {
           projectId,
@@ -140,6 +162,8 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           offset: offset ?? 0,
           ...(typeof repo === "string" ? { repo } : {}),
           ...(rankOf ? { rankOf } : {}),
+          ...(order === "newest" ? { newest: true } : {}),
+          ...(typeof open === "boolean" ? { open } : {}),
         },
         sources,
       );

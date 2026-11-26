@@ -301,11 +301,21 @@ describe("the decisions", () => {
   const DECISIONS = [
     item("D-2222bbbb", "The monogram is the logo", "superseded", { owner: "designer", date: "2026-11-20", replacedBy: ["D-1111aaaa"] }),
     item("D-1111aaaa", "The wordmark is the logo", "decided", { owner: "Frank", date: "2026-11-24", summary: "It reads small; D-2222bbbb did not.", replaces: ["D-2222bbbb"] }),
-    item("D-3333cccc", "Which host", "Open", { date: "2026-11-23", division: OPS }),
+    // Open as the feed stamps it (the rule is the runtime's, `records/open-decisions.ts`).
+    item("D-3333cccc", "Which host", "Open", { date: "2026-11-23", division: OPS, open: true }),
     item("D-4444dddd", "Ship on Fridays", "decided", { date: "" }),
     item("D-5555eeee", "Old rule", "decided", { date: "2026-11-01", replacedBy: ["D-4444dddd"] }),
   ];
   const JOURNAL = [entry(3, 5, LEAD, "completed", "Filed D-1111aaaa: the wordmark is the logo."), entry(2, 9, WORKER, "active", "D-1111aaaab is another id.")];
+
+  it("takes open or settled from the feed's stamp alone, whatever the status says", () => {
+    const rows = records.decisionRows(TREE, [], filed([item("D-7777aaaa", "Says open, stamped settled", "open", { date: "2026-11-20", open: false }), item("D-8888bbbb", "Says decided, stamped open", "decided", { date: "2026-11-21", open: true }), item("D-9999cccc", "No stamp", "proposed", { date: "2026-11-22" })], "decision"));
+    expect(rows.map((row) => [row.title, row.group])).toEqual([
+      ["Says open, stamped settled", "settled"],
+      ["Says decided, stamped open", "open"],
+      ["No stamp", "settled"],
+    ]);
+  });
 
   it("puts each decision as settled or not decided yet, replaced when another took its place, with its replaces as lists", () => {
     const rows = records.decisionRows(TREE, JOURNAL, filed(DECISIONS, "decision"));

@@ -119,6 +119,21 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
       return read(method, params);
     };
     window.__arcLive = { data, gw, sent };
+    // The records feed's paging, for a check that fakes a list of decisions (A-1126-12): each stamped open or not, then
+    // the repo, open and order asked for, then the page from offset, with the total and each repo's count it kept.
+    window.__feed = (all, params) => {
+      let items = all.map((d) => ({ ...d, open: typeof d.open === "boolean" ? d.open : ["open", "proposed", "pending", "draft", "undecided"].includes(String(d.status || "")) }));
+      if (params.repo) items = items.filter((d) => d.source && d.source.repo === params.repo);
+      if (typeof params.open === "boolean") items = items.filter((d) => d.open === params.open);
+      if (params.order === "newest") items = items.slice().sort((a, b) => (a.date === b.date ? String(a.id).localeCompare(String(b.id)) : !a.date ? 1 : !b.date ? -1 : b.date.localeCompare(a.date)));
+      const totals = {};
+      items.forEach((d) => {
+        if (d.source) totals[d.source.repo] = (totals[d.source.repo] || 0) + 1;
+      });
+      const offset = params.offset || 0;
+      const limit = params.limit || 200;
+      return Promise.resolve({ ok: true, payload: { ok: true, items: items.slice(offset, offset + limit), total: items.length, totals, truncated: items.length > offset + limit } });
+    };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
   }, { calm, many });
   if (init) await page.addInitScript(init.fn, init.arg);
@@ -275,10 +290,7 @@ for (const theme of ["light", "dark"]) {
     const root = "agent:main:main";
     const entries = Array.from({ length: 1100 }, (_, i) => ({ id: 50000 + i, at: Date.now() - i * 9 * 60000, who: "Arc lead", sessionKey: root, rootKey: root, arc: root, kind: i % 2 ? "status" : "event", scale: "task", urgency: "routine", status: "active", taskId: `t-${i}`, note: i % 11 === 0 ? `Decided: rule ${Math.floor(i / 22)} holds. Said again.` : i % 7 === 0 ? `Frank 14:${String(i % 60).padStart(2, "0")} (direct): agreed, rule ${i}.` : `Working on step ${i}.`, divisions: [], runtime: false }));
     gw.request = (method, params) => {
-      if (method === "arc.records.list") {
-        const limit = params.limit || 1000;
-        return Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "decision" ? filed.slice(0, limit) : [], truncated: params.kind === "decision" && limit < filed.length } });
-      }
+      if (method === "arc.records.list") return window.__feed(params.kind === "decision" ? filed : [], params);
       if (method === "journal.query" && params.scope === "tree" && params.history === true && params.runtime !== true && params.limit === 100 && !params.taskId) return Promise.resolve({ ok: true, payload: { ok: true, entries, nextCursor: null } });
       return read(method, params);
     };
@@ -413,21 +425,14 @@ for (const theme of ["light", "dark"]) {
       const day = (i) => new Date(Date.UTC(2026, 10, 26) - Math.floor(i / 2) * 86400000).toISOString().slice(0, 10);
       const rec = (i, repo, name, prefix) => ({ id: `D-${(0x20000000 + i).toString(16)}${prefix}`, kind: "decision", title: `${name} decision ${i + 1}`, status: "decided", owner: "Frank", division: name === "Company" ? "arc-000000000000" : "arc-000000000000", date: day(i), summary: "", file: `${i}.md`, url: `https://github.com/${repo}/blob/HEAD/${i}.md`, replaces: [], replacedBy: [], source: { repo, name } });
       const items = [...Array.from({ length: 60 }, (_, i) => rec(i, "example-org/private-repo", "Arc", "a")), ...Array.from({ length: 12 }, (_, i) => rec(i, "example-org/private-repo", "Company", "c"))];
-      // The first read is cut short, the arc's newer decisions taking most of it, as on mai; each repo's own read
-      // (`repo`) answers all of it.
-      const arcAll = items.slice(0, 60);
-      const companyAll = items.slice(60);
-      const answer = (list, totals, truncated) => Promise.resolve({ ok: true, payload: { ok: true, items: list, total: Object.values(totals).reduce((a, b) => a + b, 0), totals, truncated } });
-      gw.request = (method, params) =>
-        method !== "arc.records.list"
-          ? read(method, params)
-          : params.kind !== "decision"
-            ? answer([], {}, false)
-            : params.repo === "example-org/private-repo"
-              ? answer(companyAll, { "example-org/private-repo": 12 }, false)
-              : params.repo === "example-org/private-repo"
-                ? answer(arcAll, { "example-org/private-repo": 60 }, false)
-                : answer([...arcAll.slice(0, 30), ...companyAll.slice(0, 2)], { "example-org/private-repo": 60, "example-org/private-repo": 12 }, true);
+      // The feed pages them: All reads the newest 24 of both, a repo's tab that repo's newest 24 (A-1126-12).
+      const reads = [];
+      gw.request = (method, params) => {
+        if (method !== "arc.records.list") return read(method, params);
+        reads.push(params);
+        return window.__feed(params.kind === "decision" ? items : [], params);
+      };
+      window.__decisionReads = reads;
       document.getElementById("tab-decisions").click();
       await new Promise((r) => setTimeout(r, 1500));
       const tabs = () => [...document.querySelectorAll("#panel-decisions .rc-srcs [role='tab']")];
@@ -437,10 +442,12 @@ for (const theme of ["light", "dark"]) {
       await new Promise((r) => setTimeout(r, 600));
       const company = { rows: titles().length, allCompany: titles().every((t) => /^Company /.test(t)), selected: tabs().map((t) => t.getAttribute("aria-selected")) };
       const row = document.querySelector("#panel-decisions .rc-srcs").getBoundingClientRect();
-      return { all, company, past: [...document.querySelectorAll("#panel-decisions .rc-srcs *")].filter((el) => el.getBoundingClientRect().right > Math.max(row.right, document.documentElement.clientWidth) + 0.5).length };
+      const most = Math.max(...window.__decisionReads.filter((p) => p.open === false).map((p) => p.limit));
+      return { all, company, most, past: [...document.querySelectorAll("#panel-decisions .rc-srcs *")].filter((el) => el.getBoundingClientRect().right > Math.max(row.right, document.documentElement.clientWidth) + 0.5).length };
     });
-    // All also counts any decision the sample's journal adds, so only its place and name are fixed.
-    const ok = /^All \d+$/.test(found.all.tabs[0] || "") && found.all.tabs.slice(1).join("|") === "Arc 60|Company 12" && found.all.rows === 24 && found.company.rows === 12 && found.company.allCompany && found.company.selected.join(",") === "false,false,true";
+    // All also counts any decision the sample's journal adds, so only its place and name are fixed; no settled read
+    // asks for more than it draws.
+    const ok = /^All \d+$/.test(found.all.tabs[0] || "") && found.all.tabs.slice(1).join("|") === "Arc 60|Company 12" && found.all.rows === 24 && found.company.rows === 12 && found.company.allCompany && found.company.selected.join(",") === "false,false,true" && found.most === 24;
     console.log(JSON.stringify({ check: `decisions-tabs-${width}`, ...found, ok }));
     if (!ok) errors.push(`decisions tabs at ${width}: ${JSON.stringify(found)}`);
     await page.screenshot({ path: path.join(out, `arc-live-decisions-tabs-${width}-light.png`), fullPage: false });

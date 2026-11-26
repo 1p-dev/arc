@@ -9,7 +9,9 @@
  * when, and what it replaces or was replaced by.
  *
  * The filed decisions are read when the tab is shown, and again on a read of the arc while it is shown, at most once a
- * minute (`records-read.js`); where they cannot be read one calm line says so. Nothing moves under the person: each
+ * minute (`records-read.js`); where they cannot be read one calm line says so. The feed sorts them and says which are
+ * still open (A-1126-12): those are read whole, and the settled 24 at a time, from the tab shown, so a page of
+ * thousands reads only what it draws. Nothing moves under the person: each
  * list holds what a read brings while the pointer or focus is on it, or anyone types (`dom.held`).
  */
 (function () {
@@ -88,13 +90,19 @@
     var settledShown = SETTLED_STEP;
     var settledFold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold rc-fold", hidden: true, "aria-expanded": "false" });
     settledFold.addEventListener("click", function () {
-      settledShown = settledShown < settledTotal ? settledShown + SETTLED_STEP : SETTLED_STEP;
+      // "N more" while some are not drawn; "Show fewer" once all are.
+      asked = true;
+      if (settledFold.getAttribute("aria-expanded") !== "true") {
+        settledShown += SETTLED_STEP;
+        // The next 24 from the feed; the rows read stay while it reads.
+        settled.more();
+      } else {
+        settledShown = SETTLED_STEP;
+        settled.reset();
+        settled.read(true);
+      }
       paint();
     });
-    /** Whether the files hold more decisions than the page has read. */
-    function filedTruncated() {
-      return reader.state().phase === "ok" && reader.state().truncated === true;
-    }
     var settledTotal = 0;
     var settledPart = h("section", { class: "rc-sec", "data-section": "settled", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-settled" }, "Settled"), settledCount), settledList, settledFold);
     var openPart = h("section", { class: "rc-sec", "data-section": "open", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-open" }, "Not decided yet"), openCount), openList);
@@ -110,12 +118,16 @@
       if (sourceTab === repo) return;
       sourceTab = repo;
       settledShown = SETTLED_STEP;
+      // A repo's tab reads that repo's settled alone, from its newest.
+      asked = true;
+      settled.reset();
+      settled.read(true);
       paint();
     }
     function drawTabs(tabs) {
       var key = tabs
         .map(function (t) {
-          return t.repo + "\u0000" + t.name + "\u0000" + t.count + (t.more ? "+" : "");
+          return t.repo + "\u0000" + t.name + "\u0000" + t.count;
         })
         .join("\u0001");
       srcTabs.hidden = tabs.length < 3;
@@ -123,7 +135,7 @@
         tabsKey = key;
         srcTabs.textContent = "";
         tabs.forEach(function (t) {
-          var tab = h("button", { type: "button", role: "tab", class: "tab", "data-repo": t.repo }, h("span", { class: "tab-name", "data-name": t.name }, t.name), " ", h("span", { class: "count quiet tnum" }, t.count + (t.more ? "+" : "")));
+          var tab = h("button", { type: "button", role: "tab", class: "tab", "data-repo": t.repo }, h("span", { class: "tab-name", "data-name": t.name }, t.name), " ", h("span", { class: "count quiet tnum" }, String(t.count)));
           tab.addEventListener("click", function () {
             chooseSource(t.repo);
           });
@@ -145,24 +157,31 @@
         tab.tabIndex = on ? 0 : -1;
       });
     }
-    /** The tabs for the rows read: All, then each record repo by how many it holds; none with one repo or none. */
+    /**
+     * The tabs: All, then each record repo by how many it holds, open and settled, as the feed counts them (the settled
+     * from the last read of All's, the open from their own read); none with one repo or none.
+     */
     function tabsOf(rows) {
       var by = new Map();
-      rows.forEach(function (row) {
-        if (!row.source) return;
-        var t = by.get(row.source.repo) || { repo: row.source.repo, name: row.source.name, count: 0, more: false };
-        t.count += 1;
-        by.set(row.source.repo, t);
+      function tab(repo) {
+        var t = by.get(repo) || { repo: repo, name: names.get(repo) || repo.split("/").pop(), count: 0 };
+        by.set(repo, t);
+        return t;
+      }
+      Object.keys(allTotals).forEach(function (repo) {
+        tab(repo).count += allTotals[repo];
       });
-      var totals = reader.state().phase === "ok" ? reader.state().totals || {} : {};
+      rows.forEach(function (row) {
+        if (row.source && row.group === "open") tab(row.source.repo).count += 1;
+      });
       var list = Array.from(by.values()).sort(function (a, b) {
         return b.count - a.count || a.name.localeCompare(b.name);
       });
-      list.forEach(function (t) {
-        t.more = typeof totals[t.repo] === "number" && totals[t.repo] > t.count;
-      });
       if (list.length < 2) return [];
-      return [{ repo: "", name: "All", count: rows.length, more: filedTruncated() }].concat(list);
+      var all = list.reduce(function (sum, t) {
+        return sum + t.count;
+      }, 0);
+      return [{ repo: "", name: "All", count: all }].concat(list);
     }
     var box = h("div", { class: "rc-lists" }, srcTabs, settledPart, openPart);
     var hold = dom.held(
@@ -174,11 +193,35 @@
       keyOf,
     );
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
-    // The method's most (1000): it answers the asking arc's own division first, all of it, and only then the others
-    // newest first, so a short read missed tonight's decisions of every other division (Frank, 26 Nov 2026 01:05: "the
-    // decisions all seem to be out of date"). The page sorts what it read newest first and draws 24 at a time. Each record
-    // repo that read cut short is read again alone, so the Company tab never loses its decisions to Arc's.
-    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, null, true);
+    // The feed answers plain newest first (`order`), the open apart from the settled (`open`), each decision stamped
+    // (A-1126-12). The questions are few and read whole; the settled are read 24 at a time, the tab's repo alone on a
+    // repo's tab, and "N more" reads the next 24. The feed's own order (the asking arc's first) hid every other
+    // division's newest (Frank, 26 Nov 2026 01:05: "the decisions all seem to be out of date").
+    var undecided = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, {
+      params: function () {
+        return { open: true, order: "newest" };
+      },
+    });
+    // A read the person asked for (a tab, "N more", "Show fewer") is drawn when it comes, though the pointer is on the
+    // list: holding it behind a pill would answer their own press with nothing. A read of the arc meanwhile still waits.
+    var asked = false;
+    function settledRead() {
+      var now = asked;
+      asked = false;
+      draw(now);
+    }
+    var settled = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, settledRead, {
+      page: SETTLED_STEP,
+      params: function () {
+        var params = { open: false, order: "newest" };
+        if (sourceTab) params.repo = sourceTab;
+        return params;
+      },
+    });
+    // How many settled each repo holds, from the last read of All's, and each repo's shown name: a repo's tab reads
+    // that repo alone and answers its own total only.
+    var allTotals = {};
+    var names = new Map();
     // The journal's last days, for the decisions it records while the records feed is not live.
     var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 
@@ -289,10 +332,10 @@
     var MISSING_WHY = { not_found: "its repo was not found", protected_path: "its repo is in a protected folder", search_incomplete: "the search for its repo stopped short" };
 
     function drawNote() {
-      var words = records.noteOf(reader.state(), "decision");
+      var words = records.noteOf(settled.state(), "decision");
       if (words === records.FEED_LATER) words += " " + FILED_WHERE;
       // A record repo that could not be read, while the others were: one plain line each.
-      var missing = reader.state().phase === "ok" ? reader.state().missing || [] : [];
+      var missing = settled.state().phase === "ok" ? settled.state().missing || [] : [];
       missing.forEach(function (m) {
         words += (words ? " " : "") + "The " + m.name + " decisions are not shown: " + (MISSING_WHY[m.code] || "they could not be read") + ".";
       });
@@ -300,11 +343,11 @@
       note.hidden = !words;
     }
 
-    function draw() {
+    function draw(now) {
       drawNote();
       if (!last) return;
       var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
-      var phase = reader.state().phase;
+      var phase = settled.state().phase;
       // While the filed decisions are being read, no row shows: the journal's stood in for those seconds and were then
       // swapped for the files, a flash and a shift (A-1125-66). The loading line says what is happening; the journal's
       // show only once the feed has answered that it is refused or not there.
@@ -313,7 +356,19 @@
         return;
       }
       var live = phase === "ok";
-      hold.update(records.decisionRows(last.tree, entries, live ? reader.state().items : [], live));
+      var read = live ? settled.state() : null;
+      if (read) {
+        read.items.forEach(function (r) {
+          if (r.source) names.set(r.source.repo, r.source.name);
+        });
+        if (!sourceTab) allTotals = read.totals || {};
+      }
+      // The open ones once their own read has answered; until then, none rather than a guess.
+      var notYet = live && undecided.state().phase === "ok" ? undecided.state().items : [];
+      notYet.forEach(function (r) {
+        if (r.source) names.set(r.source.repo, r.source.name);
+      });
+      hold.update(records.decisionRows(last.tree, entries, live ? notYet.concat(read.items) : [], live), now === true);
     }
 
     function paint() {
@@ -332,35 +387,38 @@
             return row.source && row.source.repo === sourceTab;
           })
         : applied;
-      var settled = inTab.filter(function (row) {
+      var done = inTab.filter(function (row) {
         return row.group === "settled";
       });
       var open = inTab.filter(function (row) {
         return row.group === "open";
       });
-      settled.sort(records.newestFirst);
+      done.sort(records.newestFirst);
       open.sort(records.newestFirst);
-      settledCount.textContent = settled.length + (!sourceTab && filedTruncated() ? "+" : "");
+      // How many are settled in the tab shown, as the feed counts them; the journal's stand-ins count themselves.
+      var counted = settled.state().phase === "ok" && typeof settled.state().total === "number" ? settled.state().total : null;
+      settledTotal = counted === null ? done.length : Math.max(counted, done.length);
+      settledCount.textContent = String(settledTotal);
       openCount.textContent = String(open.length);
-      settledPart.hidden = !settled.length;
+      settledPart.hidden = !done.length;
       openPart.hidden = !open.length;
-      settledTotal = settled.length;
       if (settledTotal <= SETTLED_STEP) settledShown = SETTLED_STEP;
-      var left = settledTotal - settledShown;
+      // What is filed and not drawn: the next 24 count only once the feed has answered them.
+      var left = settledTotal - Math.min(settledShown, done.length);
       settledFold.hidden = settledTotal <= SETTLED_STEP;
-      // The count of what is read and not shown, then "Show fewer" once all of it is.
+      // The count of what is filed and not shown, then "Show fewer" once all of it is.
       settledFold.textContent = left > 0 ? left + " more" : "Show fewer";
       settledFold.setAttribute("aria-expanded", String(left <= 0));
-      drawSettled(settled.slice(0, settledShown));
+      drawSettled(done.slice(0, settledShown));
       drawOpen(open);
       nodes.forEach(function (node, key) {
         if (!byKey.has(key)) nodes.delete(key);
       });
       var words = "";
-      var feed = reader.state().phase;
+      var feed = settled.state().phase;
       if ((feed === "refused" || feed === "unavailable") && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
-      else if (reader.state().phase === "ok" && !applied.length) words = "No decisions filed yet.";
-      else if (reader.state().phase === "ok" && !settled.length) words = "Nothing filed is settled yet.";
+      else if (feed === "ok" && !applied.length) words = "No decisions filed yet.";
+      else if (feed === "ok" && !done.length) words = "Nothing filed is settled yet.";
       empty.textContent = words;
       empty.hidden = !words;
     }
@@ -419,14 +477,21 @@
       if (read.tree.rootKey !== root) {
         root = read.tree.rootKey;
         expanded.clear();
+        // Another arc: its own repos, from All.
+        sourceTab = "";
+        settledShown = SETTLED_STEP;
+        allTotals = {};
+        names = new Map();
       }
-      reader.forArc(root);
+      undecided.forArc(root);
+      settled.forArc(root);
       journal.forArc(root);
       last = read;
       now = at;
       drawWaiting(read);
       if (isShown()) {
-        reader.read(false);
+        undecided.read(false);
+        settled.read(false);
         journal.read(false);
       }
       draw();
@@ -434,7 +499,8 @@
 
     function shown() {
       if (!last) return;
-      reader.read(true);
+      undecided.read(true);
+      settled.read(true);
       journal.read(true);
       draw();
       ages();

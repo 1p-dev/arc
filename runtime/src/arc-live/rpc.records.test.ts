@@ -410,6 +410,42 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
     expect(answer.ok).toBe(false);
   });
 
+  // A-1126-12: Decisions reads its questions whole and its settled a page at a time, plain newest first.
+  it("answers plain newest first when asked, the asking chat's own no longer first", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", order: "newest" });
+    expect(ids(answer)).toEqual(["D-004d51d6b7c2", "D-0aaaaaaaaaaa"]);
+  });
+
+  it("keeps only the open decisions, or only the settled, and stamps each", async () => {
+    write(
+      path.join(checkout, TREE_DIVISION, "decisions", "D-0bbbbbbbbbbb-asked.md"),
+      "# Asked\n\n**Date:** 2026-11-02\n**Status:** proposed\n",
+    );
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const open = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", open: true });
+    expect([ids(open), open.payload.total]).toEqual([["D-0bbbbbbbbbbb"], 1]);
+    expect((open.payload.items as Array<{ open: boolean }>)[0].open).toBe(true);
+    const settled = await call(handlers, RECORDS, {
+      sessionKey: KEYS.w1,
+      kind: "decision",
+      open: false,
+      order: "newest",
+    });
+    expect([ids(settled), settled.payload.total]).toEqual([["D-004d51d6b7c2", "D-0aaaaaaaaaaa"], 2]);
+  });
+
+  it.each([
+    ["an order it does not know", { order: "oldest" }],
+    ["an order that is not text", { order: 1 }],
+    ["open that is not true or false", { open: "true" }],
+    ["open with kind task", { kind: "task", open: true }],
+  ])("refuses %s", async (_what, extra) => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", ...extra });
+    expect(answer.ok).toBe(false);
+  });
+
   it("answers the one repo asked for, and nothing for another", async () => {
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
     const own = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", repo: "example-org/private-repo" });

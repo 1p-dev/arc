@@ -19,7 +19,10 @@
  * - A page at a time: `limit` (at most 1000) from `offset`, with `total`, the
  *   number that matched. The asking arc's own division and those below it come
  *   first, each newest first, so its own records are never the first cut
- *   (`own-divisions.ts`, A-1125-60).
+ *   (`own-divisions.ts`, A-1125-60); `newest` asks for plain newest first.
+ * - A decision says whether it is still open (`open-decisions.ts`), and `open`
+ *   keeps the open ones or the settled ones, so a page reads the questions
+ *   whole and the settled a page at a time (A-1126-12).
  */
 
 import path from "node:path";
@@ -28,6 +31,7 @@ import type { RepositoryFacts } from "../../memory-providers/repository-facts.js
 import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
 import { type ArcRecordRepo, readArcRecordRepos } from "./arc-repos.js";
 import { __testing as cacheTesting, makeRoomForRepos } from "./cache.js";
+import { isOpenDecision } from "./open-decisions.js";
 import { byDateThenId } from "./order.js";
 import type { DivisionRank } from "./own-divisions.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
@@ -37,7 +41,8 @@ import { readWorkspace } from "./workspace.js";
 /** Which records repo an item came from, and the name a page shows for it (`arc-repos.ts`). */
 export type RecordSource = { repo: string; name: string };
 
-export type RecordItem = ParsedRecord & { url: string; source: RecordSource };
+/** A decision carries `open`, whether it is still to be decided (`open-decisions.ts`); a task never does. */
+export type RecordItem = ParsedRecord & { url: string; source: RecordSource; open?: boolean };
 
 /** A records repo the arc names that was not read, and why. */
 export type MissingRepo = { repo: string; name: string; code: "not_found" | "protected_path" | "search_incomplete" };
@@ -55,6 +60,10 @@ export type RecordsQuery = {
   repo?: string;
   /** The rank of each division for the asking chat, its own first (`own-divisions.ts`); every division alike when absent. */
   rankOf?: DivisionRank;
+  /** Plain newest first: no division put first, whatever `rankOf` says (A-1126-12). */
+  newest?: boolean;
+  /** Decisions only: the open ones (true) or the settled ones (false); every one when absent. */
+  open?: boolean;
 };
 
 export type RecordsAnswer =
@@ -132,8 +141,20 @@ function matchingOf(records: readonly ParsedRecord[], query: RecordsQuery, divis
       // A line's folders, and the repo's own top `decisions/` (division "") as well (5d06abdb's look at #370).
       (divisions === null || record.division === "" || divisions.includes(record.division)) &&
       (query.division === undefined || record.division === query.division) &&
-      (query.status === undefined || record.status === query.status.toLowerCase()),
+      (query.status === undefined || record.status === query.status.toLowerCase()) &&
+      (query.open === undefined || (record.kind === "decision" && isOpenDecision(record.status) === query.open)),
   );
+}
+
+/** The item a record is answered as: its link and source, and for a decision whether it is open. */
+function itemOf(
+  record: ParsedRecord,
+  repo: RepositoryFacts,
+  source: RecordSource,
+  patterns: readonly string[],
+): RecordItem {
+  const open = record.kind === "decision" ? { open: isOpenDecision(record.status) } : {};
+  return maskItem({ ...record, url: recordUrl(repo, record.file), source, ...open }, patterns);
 }
 
 const repoKey = (repo: { owner: string; repo: string }) => `${repo.owner}/${repo.repo}`;
@@ -172,7 +193,7 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
       continue;
     }
     const matching = matchingOf(located.parsed.records, query, null).toSorted((left, right) => {
-      const rank = query.rankOf ? query.rankOf(left.division) - query.rankOf(right.division) : 0;
+      const rank = query.rankOf && !query.newest ? query.rankOf(left.division) - query.rankOf(right.division) : 0;
       return rank !== 0 ? rank : byDateThenId(left, right);
     });
     const end = query.offset + query.limit;
@@ -181,9 +202,7 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
       return { ok: true, items: [], total: 0, totals: {}, truncated: false };
     }
     // Masked again on the way out: the url and file are built after parsing.
-    const items = matching
-      .slice(query.offset, end)
-      .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file), source }, patterns));
+    const items = matching.slice(query.offset, end).map((record) => itemOf(record, located.repo, source, patterns));
     return {
       ok: true,
       items,
@@ -263,7 +282,7 @@ async function listNamedRepos(
   const end = query.offset + query.limit;
   const items = ordered
     .slice(query.offset, end)
-    .map(({ record, repo, source }) => maskItem({ ...record, url: recordUrl(repo, record.file), source }, patterns));
+    .map(({ record, repo, source }) => itemOf(record, repo, source, patterns));
   return {
     ok: true,
     items,
