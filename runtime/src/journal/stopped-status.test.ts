@@ -19,7 +19,7 @@ describe("a stopped task", () => {
     const deps = arcServiceDeps(memoryJournal().store);
     for (const status of ["stopped", "waiting", "completed"]) {
       const written = await appendJournalEntry(
-        { sessionKey: ARC.worker1.sessionKey, raw: { ...WRITE, status, note: status }, idemKey: null },
+        { sessionKey: ARC.worker1.sessionKey, raw: { ...WRITE, status, taskId: `t-${status}`, note: status }, idemKey: null },
         deps,
       );
       expect(written).toMatchObject({ ok: true });

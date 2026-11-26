@@ -99,7 +99,8 @@ describe("the journal's duplicate key", () => {
     advance(5 * 60_000);
     const third = await call("call_0", params);
     expect(third).not.toHaveProperty("duplicate");
-    const read = await call("call_1", { action: "read" });
+    // One task's three entries: a read keeps its latest only, so the history shows all three.
+    const read = await call("call_1", { action: "read", history: true });
     expect((read.entries as unknown[]).length).toBe(3);
   });
 

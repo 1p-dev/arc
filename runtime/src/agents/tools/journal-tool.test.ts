@@ -44,7 +44,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: "T-store", status: "active",
         note: "Building the store",
       }),
     ).toEqual({
@@ -52,6 +52,7 @@ describe("the journal tool", () => {
       id: 1,
       at: "2026-11-10T09:00:00.000Z",
       who: "worker-one",
+      taskId: "T-store",
     });
     expect(await run(ARC.manager.sessionKey, { action: "read" })).toEqual({
       scope: "branch",
@@ -68,7 +69,7 @@ describe("the journal tool", () => {
           kind: "status",
           scale: "task",
           urgency: "routine",
-          taskId: fixtureTask(), status: "active",
+          taskId: "T-store", status: "active",
           note: "Building the store",
         },
       ],
