@@ -135,7 +135,21 @@
         return source ? { repo: source.repo, name: source.name, code: str(m && m.code) } : null;
       })
       .filter(Boolean);
-    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut, total: total, totals: totals, missing: missing };
+    // How many tasks each section holds and how many records each division holds, by the feed's own count (A-1126-23).
+    var sections = null;
+    if (payload.sections && typeof payload.sections === "object") {
+      sections = {};
+      FILED_SECTIONS.forEach(function (id) {
+        sections[id] = typeof payload.sections[id] === "number" && payload.sections[id] >= 0 ? payload.sections[id] : 0;
+      });
+    }
+    var divisions = {};
+    if (payload.divisions && typeof payload.divisions === "object") {
+      Object.keys(payload.divisions).forEach(function (id) {
+        if (typeof payload.divisions[id] === "number" && payload.divisions[id] >= 0) divisions[id] = payload.divisions[id];
+      });
+    }
+    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut, total: total, totals: totals, missing: missing, sections: sections, divisions: divisions };
   }
 
   /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
@@ -595,6 +609,23 @@
     return a.title.localeCompare(b.title);
   }
 
+  /** The record ids a record's own lines name (part of, waits on, blocked by, replaces), so a page can read their titles. */
+  function idsRecordsName(items) {
+    var out = [];
+    (items || []).forEach(function (r) {
+      [r.partOf, r.waitsOn, r.blockedBy].concat(r.replaces || [], r.replacedBy || []).forEach(function (text) {
+        String(text || "").replace(RECORD_IDS, function (token) {
+          var id = token.replace(/[-_]+$/, "");
+          var hex = HEX_ID.exec(id);
+          var named = hex ? hex[0] : id;
+          if (RECORD_ID.test(named) && out.indexOf(named) < 0) out.push(named);
+          return token;
+        });
+      });
+    });
+    return out;
+  }
+
   /** The task ids the journal names, its newest first. */
   function journalTaskIds(entries) {
     return Array.from(journalTasks(entries).values())
@@ -608,6 +639,7 @@
 
   window.ArcLiveRecordsModel = Object.freeze({
     recordIdsNamedBy: recordIdsNamedBy,
+    idsRecordsName: idsRecordsName,
     journalTaskIds: journalTaskIds,
     SECTIONS: SECTIONS,
     STATUS_WORDS: STATUS_WORDS,

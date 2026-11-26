@@ -232,7 +232,24 @@
 
     function draw(now) {
       drawNote();
-      if (last) hold.update(records.taskRows(last.tree, last.entries, filed()), now === true);
+      if (!last) return;
+      var rows = filed();
+      // A task a read holds names others ("Waits on T-…"): the named read brings each, for its title.
+      var have = new Set(
+        rows.map(function (r) {
+          return r.id;
+        }),
+      );
+      var more = records.idsRecordsName(rows).filter(function (id) {
+        return !have.has(id) && !linked.has(id);
+      });
+      if (more.length) {
+        more.forEach(function (id) {
+          linked.add(id);
+        });
+        named.read(true);
+      }
+      hold.update(records.taskRows(last.tree, last.entries, rows), now === true);
     }
 
     /**
