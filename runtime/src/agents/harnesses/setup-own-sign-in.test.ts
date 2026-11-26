@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from "vitest";
+import { agySignInAccountOf, applyAgySignIn } from "../../acp/harness-client/antigravity-account.js";
+import { HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
+import type { MachineRecord } from "../../machines/types.js";
+import type { AgentHarnessRow } from "../agent-harness/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import type { OwnSignInSetupDeps } from "./setup-own-sign-in.js";
+import type { HarnessReadinessDeps } from "./setup-readiness-read.js";
+import { reportHarnessSetup } from "./setup-report.js";
+
+/**
+ * harness_setup for Antigravity CLI (plan A-1126-42): it runs nothing on the computer (no `agy -p`). It checks the
+ * agent's computer and the account its chats left there; with none yet it says the sign-in shows when its first chat
+ * runs. An email the person told is kept on the account as told, never checked, and a status the setup saw is kept too.
+ */
+
+const NOW = Date.parse("2026-11-26T22:00:00Z");
+const NODE = "node-7f3a";
+const STUDIO = { name: "studio", kind: "sidekick", nodeId: NODE } as unknown as MachineRecord;
+const SSH = { name: "box", kind: "ssh" } as unknown as MachineRecord;
+
+function row(harness: HarnessId, machine: string | null): AgentHarnessRow {
+  return {
+    agentId: `${harness}-code`,
+    harness,
+    machine,
+    reach: "folder",
+    readOnly: false,
+    model: null,
+    models: [],
+    effort: null,
+    mcpServers: [],
+    modelSetBy: null,
+    routingProfile: null,
+  } as AgentHarnessRow;
+}
+
+/** The setup's effects over one in-memory store, which a chat may already have written. */
+function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
+  const store: AuthProfileStore = { version: 1, profiles: {} };
+  if (chatSaw) {
+    applyAgySignIn(store, {
+      nodeId: NODE,
+      computerName: "studio",
+      now: NOW,
+      change: chatSaw === "turn-ok" ? { kind: "turn-ok" } : { kind: "failed", status: "expired" },
+    });
+  }
+  const ownSignIn: OwnSignInSetupDeps = {
+    machine: (name) => ({ studio: STUDIO, box: SSH })[name],
+    account: vi.fn((nodeId: string) => agySignInAccountOf(store, nodeId)),
+    tell: vi.fn(async ({ nodeId, computerName, told }) => {
+      applyAgySignIn(store, { nodeId, computerName, now: NOW + 1, change: { kind: "told", ...told } });
+      return agySignInAccountOf(store, nodeId);
+    }),
+  };
+  const readiness = {
+    config: () => ({}),
+    allowed: () => true,
+    agentRow: (id: string) => (id === agent.agentId ? agent : undefined),
+    agentRows: () => [agent],
+    routingAccount: vi.fn(),
+    servedModels: vi.fn(),
+    poolView: vi.fn(),
+  } as unknown as HarnessReadinessDeps;
+  const cli = { find: () => null, ensure: async () => ({ needed: false as const, path: null }) };
+  const run = (told?: { email?: unknown; status?: "signed-in" | "needs-verifying" | "expired" }) =>
+    reportHarnessSetup({
+      harness: HARNESSES[agent.harness],
+      agentId: agent.agentId,
+      ...(told ? { told } : {}),
+      deps: { cli, readiness, ownSignIn },
+    });
+  return { store, ownSignIn, run };
+}
+
+const accountCheck = (report: Awaited<ReturnType<ReturnType<typeof setup>["run"]>>) =>
+  report.checks.find((check) => check.id === "account");
+
+describe("harness_setup for Antigravity CLI", () => {
+  it("with no account yet, is ready and says it signs in when its first chat runs", async () => {
+    const { store, run } = setup(row("antigravity", "studio"));
+    const report = await run();
+    expect(report.ready).toBe(true);
+    expect(accountCheck(report)?.says).toMatch(/signs in when its first chat runs there/u);
+    expect(accountCheck(report)?.says).toContain(`google-antigravity:${NODE}`);
+    expect(store.profiles).toEqual({});
+  });
+
+  it("reports the account a chat made, signed in", async () => {
+    const report = await setup(row("antigravity", "studio"), "turn-ok").run();
+    expect(report.ready).toBe(true);
+    expect(report.ownSignIn?.account?.status).toBe("signed-in");
+  });
+
+  it("keeps a told email on the account, marked as told and never checked", async () => {
+    const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
+    const report = await run({ email: "sam@example.com" });
+    expect(agySignInAccountOf(store, NODE)).toMatchObject({ email: "sam@example.com", metadata: { emailTold: "1" } });
+    expect(accountCheck(report)?.says).toContain("sam@example.com (as told, not checked)");
+  });
+
+  it("keeps a told status, creating the account: needs-verifying is the operator's step", async () => {
+    const { store, run } = setup(row("antigravity", "studio"));
+    const report = await run({ status: "needs-verifying", email: "sam@example.com" });
+    expect(agySignInAccountOf(store, NODE)).toMatchObject({ status: "needs-verifying", email: "sam@example.com" });
+    expect(report.ready).toBe(false);
+    expect(report.nextStepBy).toBe("operator");
+    expect(report.nextStep).toMatch(/verifies their Google account/u);
+  });
+
+  it("an account a chat found signed out says to sign agy in again", async () => {
+    const report = await setup(row("antigravity", "studio"), "expired").run();
+    expect(report.ready).toBe(false);
+    expect(report.nextStep).toMatch(/Sign agy in on studio again/u);
+  });
+
+  it("refuses an email that is not an address, and keeps the rest", async () => {
+    const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
+    const report = await run({ email: "not an email" });
+    expect(agySignInAccountOf(store, NODE)?.email).toBeUndefined();
+    expect(report.ownSignIn?.emailRefused).toBe(true);
+  });
+
+  it("says so for a computer not paired through Sidekick", async () => {
+    const report = await setup(row("antigravity", "box")).run();
+    expect(report.ready).toBe(false);
+    expect(accountCheck(report)?.says).toMatch(/not a computer paired through Sidekick/u);
+  });
+
+  it("looks at nothing for an agent with no computer, or for any other harness", async () => {
+    const none = setup(row("antigravity", null));
+    expect((await none.run()).ownSignIn).toBeUndefined();
+    expect(none.ownSignIn.account).not.toHaveBeenCalled();
+    const claude = setup(row("claude", "studio"));
+    expect((await claude.run()).ownSignIn).toBeUndefined();
+    expect(claude.ownSignIn.account).not.toHaveBeenCalled();
+  });
+});

@@ -6,6 +6,8 @@ import {
   AGY_QUOTA_MAX_BYTES,
   AgyQuotaWatch,
   agyRestingFrom,
+  agySignInFailureOf,
+  agySignInFailureOfError,
   antigravityResting,
   antigravityRestingRefusal,
   isAgyLimitFailure,
@@ -254,3 +256,36 @@ describe("a session's limits, with no read of its own", () => {
     }
   });
 });
+
+describe("a failure of the sign-in itself", () => {
+  it.each([
+    ["Authentication required", "expired"],
+    ["Error: not logged in. Run `agy` to sign in.", "expired"],
+    ["You are not signed in", "expired"],
+    ["Please log in to continue", "expired"],
+    ["Your account is not eligible for Antigravity. Verify your account to continue.", "needs-verifying"],
+    ["Please verify your Google account", "needs-verifying"],
+  ] as const)("reads %j as %s", (text, status) => {
+    expect(agySignInFailureOf([text])).toBe(status);
+  });
+
+  it.each(["429 RESOURCE_EXHAUSTED", "getaddrinfo ENOTFOUND", "agy: command not found", ""])(
+    "reads %j as no failure of the sign-in",
+    (text) => {
+      expect(agySignInFailureOf([text])).toBeUndefined();
+    },
+  );
+
+  it("reads a failed prompt's message, stderr tail and JSON-RPC data", () => {
+    expect(agySignInFailureOfError(new Error("Antigravity CLI prompt failed: Authentication required"))).toBe(
+      "expired",
+    );
+    expect(agySignInFailureOfError({ message: "failed", stderr: "not authenticated" })).toBe("expired");
+    expect(
+      agySignInFailureOfError({ message: "failed", rpcData: { error: { message: "not eligible for Antigravity" } } }),
+    ).toBe("needs-verifying");
+    expect(agySignInFailureOfError({ message: "failed", rpcCode: 429 })).toBeUndefined();
+    expect(agySignInFailureOfError(undefined)).toBeUndefined();
+  });
+});
+

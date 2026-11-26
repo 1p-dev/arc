@@ -17,6 +17,7 @@
  * keeps both (`antigravity-quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
  */
 
+import type { MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   antigravityResting,
@@ -271,12 +272,81 @@ export function isAgyLimitFailure(error: unknown): boolean {
   );
 }
 
+/** A sign-in failure the account records: `expired` (signed out) or `needs-verifying` (Google refused it as not eligible). */
+export type AgySignInFailure = Extract<MachineSignInStatus, "expired" | "needs-verifying">;
+
+/** Google's answer for an account not yet eligible for Antigravity, which it asks the person to verify. */
+const AGY_NEEDS_VERIFYING_PATTERNS: readonly RegExp[] = [
+  /not eligible for (?:google )?antigravity/iu,
+  /verify your (?:google )?account/iu,
+];
+
+/** agy with no sign-in, or one that no longer holds. */
+const AGY_SIGNED_OUT_PATTERNS: readonly RegExp[] = [
+  /authentication required/iu,
+  /not (?:logged|signed) in/iu,
+  /not authenticated/iu,
+  /(?:please|you must|need to) (?:log ?in|sign ?in)\b/iu,
+  /login required/iu,
+];
+
+/** How much of each text is looked at: agy's own message is a line or two. */
+const MAX_FAILURE_TEXT = 4096;
+
+/**
+ * What a failed turn or open says of the sign-in itself, from agy's words (it gives no code for either): Google's "not
+ * eligible for Antigravity ... Verify your account" is `needs-verifying`, a missing or lapsed sign-in ("Authentication
+ * required", not logged in) is `expired`, and anything else (a limit, a network failure) is none, so it never changes
+ * the account.
+ */
+export function agySignInFailureOf(texts: readonly (string | undefined)[]): AgySignInFailure | undefined {
+  const bounded = texts.flatMap((text) => (typeof text === "string" && text ? [text.slice(0, MAX_FAILURE_TEXT)] : []));
+  if (bounded.some((text) => AGY_NEEDS_VERIFYING_PATTERNS.some((pattern) => pattern.test(text)))) {
+    return "needs-verifying";
+  }
+  return bounded.some((text) => AGY_SIGNED_OUT_PATTERNS.some((pattern) => pattern.test(text))) ? "expired" : undefined;
+}
+
+/** The same for a failed prompt or open: its message, the adapter's stderr tail and its JSON-RPC data. */
+export function agySignInFailureOfError(error: unknown): AgySignInFailure | undefined {
+  if (typeof error === "string") {
+    return agySignInFailureOf([error]);
+  }
+  if (!isFields(error) && !(error instanceof Error)) {
+    return undefined;
+  }
+  const fields = error as Fields;
+  let data: string | undefined;
+  try {
+    const raw = fields.rpcData ?? fields.data;
+    data = raw === undefined ? undefined : typeof raw === "string" ? raw : JSON.stringify(raw);
+  } catch {
+    data = undefined;
+  }
+  const message = error instanceof Error ? error.message : typeof fields.message === "string" ? fields.message : "";
+  return agySignInFailureOf([message, typeof fields.stderr === "string" ? fields.stderr : undefined, data]);
+}
+
+/**
+ * What a session's turns found out about the sign-in, for the account Arc keeps for it (`antigravity-account.ts`): a
+ * failure of the sign-in itself, a turn that ended well, or a Google limit that rests the whole account.
+ */
+export type AgySignInEvent =
+  | { kind: "failed"; status: AgySignInFailure }
+  | { kind: "turn-ok" }
+  | { kind: "resting"; rest: AgyResting };
+
 // ---- One session's limits ----
 
 export type AgyQuotaWatchDeps = {
   now: () => number;
   /** The session's model now, by the harness's own id, when it has said. */
   model: () => string | undefined;
+  /**
+   * What the session's turns found out about the sign-in, for its account (`antigravity-account.ts`); none keeps no
+   * account. Called without waiting, and never throws into the watch.
+   */
+  onSignIn?: (event: AgySignInEvent) => unknown;
 };
 
 /**
@@ -319,5 +389,32 @@ export class AgyQuotaWatch {
     log.info(
       `evt=agy-quota-resting session=${sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
     );
+    // The whole account rests with it unless the stored read shows another group with room: then only the models of
+    // the group that ran out wait, and the account stays available.
+    const whole = latest ? agyRestingFrom({ quota: latest, now }) : rest;
+    if (whole) {
+      this.tell({ kind: "resting", rest: whole });
+    }
+  }
+
+  /** A turn ended well: the sign-in works, whatever an earlier failure said of it. */
+  afterSuccess(): void {
+    this.tell({ kind: "turn-ok" });
+  }
+
+  /** A turn or an open failed: a failure of the sign-in itself is the account's. */
+  noteSignInFailure(error: unknown): void {
+    const status = agySignInFailureOfError(error);
+    if (status) {
+      this.tell({ kind: "failed", status });
+    }
+  }
+
+  private tell(event: AgySignInEvent): void {
+    try {
+      void Promise.resolve(this.deps.onSignIn?.(event)).catch(() => undefined);
+    } catch {
+      // The account is bookkeeping: it never changes how a turn ends.
+    }
   }
 }

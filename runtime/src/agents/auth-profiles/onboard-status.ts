@@ -429,6 +429,11 @@ export type MachineSignInRow = {
   plan?: string;
   /** The one harness that uses it (`antigravity`): it serves nothing else in Arc. */
   onlyHarness?: string;
+  /**
+   * The whole account is at its Google limit until then (ms since epoch): every bucket group was out at the last read.
+   * Shown on the row, since provider health skips these accounts. Never moved onto another computer's account.
+   */
+  restingUntil?: number;
 };
 
 export type OnboardStatus = {
@@ -676,10 +681,14 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
         continue;
       }
       if (c.type === "machine") {
-        const row = machineSignInRowOf(c);
-        if (!row) {
+        const parsedRow = machineSignInRowOf(c);
+        if (!parsedRow) {
           continue;
         }
+        const restingUntil = (store.usageStats?.[profileId] as { usageCooldownUntil?: unknown } | undefined)
+          ?.usageCooldownUntil;
+        const row: MachineSignInRow =
+          typeof restingUntil === "number" && restingUntil > Date.now() ? { ...parsedRow, restingUntil } : parsedRow;
         seenProfileIds.add(profileId);
         sources.push(`profile:${profileId}`);
         const operatorDisable = store.operatorDisabled?.[profileId];

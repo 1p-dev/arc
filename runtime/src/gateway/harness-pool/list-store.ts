@@ -5,6 +5,7 @@
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { readHarnessPoolValue, writeHarnessPoolValue } from "../../agents/routing/store.js";
+import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readProviderFamilyHarnessesWithPlugin } from "../../plugins/provider-runtime.js";
 import {
@@ -28,14 +29,20 @@ export function writeHarnessPoolRecord(harness: string, record: HarnessPoolRecor
   });
 }
 
-/** The family each provider's own plugin names; a plugin that cannot be read names none. */
+/**
+ * The family each provider's own plugin names, and the harness whose own sign-in on a computer the provider's accounts
+ * are (canon `login.provider`: Google Antigravity's in Antigravity CLI's list); a plugin that cannot be read names none.
+ */
 export function pluginFamilyReader(cfg: PlayerOneConfig | undefined): HarnessFamilyReader {
   return (provider) => {
+    const ownSignIn = ownSignInHarnessOfProvider(provider);
+    let named: readonly string[] = [];
     try {
-      return readProviderFamilyHarnessesWithPlugin({ provider, ...(cfg ? { config: cfg } : {}) });
+      named = readProviderFamilyHarnessesWithPlugin({ provider, ...(cfg ? { config: cfg } : {}) });
     } catch {
-      return [];
+      named = [];
     }
+    return ownSignIn && !named.includes(ownSignIn) ? [...named, ownSignIn] : named;
   };
 }
 

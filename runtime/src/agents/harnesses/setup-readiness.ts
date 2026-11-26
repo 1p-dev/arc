@@ -15,6 +15,7 @@ import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-acco
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import type { HarnessCliState } from "./cli-install.js";
 import { accountCheck } from "./setup-account-check.js";
+import type { OwnSignInSetup } from "./setup-own-sign-in.js";
 
 export type HarnessSetupCheckId = "cli" | "acp" | "allowed" | "agent" | "account";
 
@@ -56,6 +57,8 @@ export type HarnessReadinessFacts = {
   /** The harness agent checked, or the id asked for that is not one on this harness. */
   agent: { row: AgentHarnessRow } | { missing: string | undefined };
   arc?: ArcAccountFacts | { unreadable: string };
+  /** A harness on its own sign-in: what the setup's read on the agent's computer found (`setup-own-sign-in.ts`). */
+  ownSignIn?: OwnSignInSetup;
 };
 
 export type HarnessReadiness = { ready: boolean; checks: HarnessSetupCheck[]; nextStep?: HarnessSetupFix };
@@ -163,7 +166,7 @@ export function decideHarnessReadiness(facts: HarnessReadinessFacts): HarnessRea
     // The account before the agent: an account is the operator's one step, so the agent asks for it first, and a
     // harness agent made once its list holds an account is given the first model that account serves. Every harness
     // runs through Arc's endpoint, on an account of its list (Frank, 22 Nov 2026).
-    accountCheck(harness, row, facts.arc),
+    accountCheck(harness, row, facts.arc, facts.ownSignIn),
     agentCheck(harness, facts.agent),
   ];
   const failing = checks.find((check) => !check.ok);

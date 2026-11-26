@@ -1,5 +1,6 @@
 // The heavy half of a harness session's endpoint route, loaded on the first harness that routes: it reaches the
 // accounts, the routing table, the key store and the seat listener, which no other session needs.
+import type { OwnSignInAccountFacts } from "./own-sign-in-account.js";
 export { harnessPoolRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 export { readHarnessEndpointModels } from "../../gateway/harness-pool/served-models.js";
 export {
@@ -19,4 +20,57 @@ export async function harnessSessionStop(sessionKey: string): Promise<{ haltedAt
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The account Arc keeps for a harness's own sign-in on the computer an agent's row names (`own-sign-in-account.ts`);
+ * none when that computer is no paired one, or the harness keeps no such account.
+ */
+export async function readOwnSignInAccountFacts(params: {
+  harness: string;
+  machine: string;
+  now: number;
+}): Promise<OwnSignInAccountFacts | undefined> {
+  const [
+    { readMachine },
+    { loadAuthProfileStore },
+    { isMachineSignInCredential },
+    { readHarnessPoolRecord },
+    { ownSignInProviderOf, harnessDefinitionOf },
+    { isMachineSignInProvider, machineSignInProfileId },
+    { isOperatorDisableActive, isUsageCooldownActive },
+  ] = await Promise.all([
+    import("../../machines/store.js"),
+    import("../../agents/auth-profiles/store.js"),
+    import("../../agents/auth-profiles/machine-sign-in-credential.js"),
+    import("../../gateway/harness-pool/list-store.js"),
+    import("../../canon/harnesses/index.js"),
+    import("../../canon/machine-sign-in.js"),
+    import("../../canon/availability.js"),
+  ]);
+  const provider = ownSignInProviderOf(params.harness);
+  const machine = readMachine(params.machine);
+  if (!provider || !isMachineSignInProvider(provider) || machine?.kind !== "sidekick") {
+    return undefined;
+  }
+  const profileId = machineSignInProfileId(machine.nodeId, provider);
+  const facts: OwnSignInAccountFacts = { profileId, computerName: machine.name };
+  const store = loadAuthProfileStore();
+  const account = store.profiles[profileId];
+  if (!isMachineSignInCredential(account)) {
+    return facts;
+  }
+  const harness = harnessDefinitionOf(params.harness)?.id ?? params.harness;
+  const stats = store.usageStats?.[profileId];
+  return {
+    ...facts,
+    account: {
+      status: account.status,
+      parked: isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now),
+      removed: readHarnessPoolRecord(harness)?.out?.includes(profileId) === true,
+      ...(isUsageCooldownActive(stats, params.now) && typeof stats?.usageCooldownUntil === "number"
+        ? { restingUntil: stats.usageCooldownUntil }
+        : {}),
+    },
+  };
 }
