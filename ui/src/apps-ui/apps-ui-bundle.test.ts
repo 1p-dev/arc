@@ -20,11 +20,9 @@ const read = (file: string) => readFileSync(path.join(assets, file));
 /**
  * The most the script and the stylesheet may weigh gzipped together, in bytes. The 60 KB the plan named was a guess that
  * React alone (45.5 KB gzipped) already takes three quarters of; Preact would save about 40 KB and is not done (23 Nov
- * 2026, asked of the arc UI manager). Raise it only knowing why: 92 KB became 96 KB on 26 Nov 2026 (A-1126-29), when the
- * bundle took the question readers Live arc draws its question cards with (`question-readers.ts`) and the links'
- * allow-list they check against, about 4 KB, for 95.1 KB in all.
+ * 2026, asked of the arc UI manager). Raise it only knowing why.
  */
-const BUDGET_GZIP_BYTES = 96_000;
+const BUDGET_GZIP_BYTES = 92_000;
 
 /** The bundle's own source files that Tailwind need not scan, since none carries a class name (a hook, a number, a helper). */
 const CLASS_FREE: string[] = [
@@ -35,10 +33,10 @@ const CLASS_FREE: string[] = [
   "src/hooks/use-viewport.ts",
   "src/lib/reduced-motion.ts",
   "src/lib/utils.ts",
-  // The question readers (`question-readers.ts`) and the cards' link allow-list they ask.
+  // The question readers (`question-readers.ts`) and the link allow-list they ask.
   "src/lib/question-text.ts",
   "src/lib/question-choices.ts",
-  "src/components/ui-cards/components/link-policy.ts",
+  "src/lib/link-allow-list.ts",
 ];
 
 describe("the org chart bundle for apps", () => {
@@ -134,7 +132,7 @@ describe("the org chart bundle for apps", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    type Output = { fileName: string; type: string; code?: string; source?: string | Uint8Array; modules?: Record<string, { renderedLength?: number }> };
+    type Output = { fileName: string; type: string; code?: string; source?: string | Uint8Array; modules?: Record<string, unknown> };
     const outputs = (Array.isArray(result) ? result : [result as { output: Output[] }]).flatMap((r) => ("output" in r ? (r.output as Output[]) : []));
     const built = (name: string) => {
       const out = outputs.find((o) => o.fileName === name);
@@ -154,9 +152,7 @@ describe("the org chart bundle for apps", () => {
     const src = path.join(process.cwd(), "src") + path.sep;
     const inBundle = outputs
       .filter((o) => o.type === "chunk")
-      // A module that renders nothing into the bundle (a barrel of re-exports, such as `ui-cards/host/canon.ts`) has no
-      // class to scan.
-      .flatMap((o) => Object.entries(o.modules ?? {}).filter(([, rendered]) => (rendered.renderedLength ?? 1) > 0).map(([id]) => id))
+      .flatMap((o) => Object.keys(o.modules ?? {}))
       .filter((id) => id.startsWith(src))
       .map((id) => id.split("?")[0])
       // The stylesheet's own source is not scanned for classes: it is the rules.

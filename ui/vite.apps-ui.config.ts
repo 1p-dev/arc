@@ -24,8 +24,6 @@ export default defineConfig({
     alias: [
       // The web UI's hook reads the router; an app has none.
       { find: "@/hooks/use-mobile", replacement: path.resolve(__dirname, "src/apps-ui/use-mobile.ts") },
-      // The cards' link allow-list, which the question reader asks before it keeps a link (as in vite.config.ts).
-      { find: "@canon", replacement: path.resolve(__dirname, "../runtime/src/canon") },
       { find: "@", replacement: path.resolve(__dirname, "src") },
     ],
   },
