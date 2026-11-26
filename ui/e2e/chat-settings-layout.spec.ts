@@ -160,8 +160,8 @@ test.describe("on a desktop", () => {
     // The All chats line: 8px of air above and below its 16px, the rows' width, its words in the titles' type.
     const lineLocator = rail.getByRole("separator", { name: "All chats" });
     const line = await box(lineLocator);
-    near(line.y, tabs[2].y + tabs[2].height, "line's top, under This chat's last row");
-    near(line.y + line.height, tabs[3].y, "line's foot, over All chats' first row");
+    near(line.y, tabs[3].y + tabs[3].height, "line's top, under This chat's last row");
+    near(line.y + line.height, tabs[4].y, "line's foot, over All chats' first row");
     near(line.height, 32, "line with its air");
     near(line.x, tabs[0].x, "line's left edge, the rows'");
     near(line.x + line.width, tabs[0].x + tabs[0].width, "line's right edge, the rows'");
@@ -241,8 +241,18 @@ test.describe("on a desktop", () => {
     expect(rows.length).toBeGreaterThanOrEqual(4);
     sameValue(rows.map((row) => row.x), "row left edge");
     sameValue(rows.map((row) => row.width), "row width");
-    const controls = await boxes(dialog.locator("[data-chat-wide-control]"));
-    sameValue(controls.map((control) => control.x + control.width), "control's right edge");
+    // A control beside its name ends on the rows' one right edge; one too wide to sit beside it (Organisation's Open
+    // full map in, 25 Nov 2026) goes under the name, on the name's left edge, as ChatWideSettingRow lays it out.
+    const settings = dialog.locator("[data-chat-wide-setting]");
+    const beside: number[] = [];
+    for (let index = 0; index < (await settings.count()); index += 1) {
+      const name = await box(settings.nth(index).locator("h4").first());
+      const control = await box(settings.nth(index).locator("[data-chat-wide-control]"));
+      if (control.y >= name.y + name.height) near(control.x, name.x, "a control under its name, on the name's left edge");
+      else beside.push(control.x + control.width);
+    }
+    expect(beside.length).toBeGreaterThanOrEqual(3);
+    sameValue(beside, "control's right edge");
 
     // This chat's Messages, over the line, is the chat's own page.
     await rail.getByRole("tablist", { name: "This chat" }).getByRole("tab", { name: "Messages" }).click();
@@ -429,6 +439,8 @@ test.describe("on a phone", () => {
     await page.keyboard.press("ArrowRight");
     await expect(dialog.getByRole("tab", { name: "Pinned items" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(dialog.getByRole("tab", { name: "Organisation" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await expect(dialog.getByRole("tab", { name: "Display" })).toBeFocused();
   });
