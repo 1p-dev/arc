@@ -42,7 +42,8 @@ describe("the journal's duplicate key", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note: "Starting the build",
       }),
     ).not.toHaveProperty("duplicate");
@@ -88,7 +89,8 @@ describe("the journal's duplicate key", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: fixtureTask(), status: "waiting",
+      taskId: fixtureTask(),
+      status: "waiting",
       note: "Still waiting on the review",
     };
     const first = await call("call_0", params);
@@ -111,7 +113,8 @@ describe("the journal's duplicate key", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: fixtureTask(), status: "waiting",
+      taskId: fixtureTask(),
+      status: "waiting",
       note: "Still waiting on the review",
     };
     const inRun = (runId: string) =>

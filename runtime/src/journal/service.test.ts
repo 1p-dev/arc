@@ -14,7 +14,11 @@ function arc(): JournalServiceDeps {
 
 async function write(deps: JournalServiceDeps, sessionKey: string, raw: Record<string, unknown>) {
   const result = await appendJournalEntry(
-    { sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", ...raw }, idemKey: null },
+    {
+      sessionKey,
+      raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", ...raw },
+      idemKey: null,
+    },
     deps,
   );
   if (!result.ok) {

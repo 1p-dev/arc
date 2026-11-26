@@ -27,7 +27,8 @@ describe("a note that carries a secret", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: fixtureTask(), status: "blocked",
+      taskId: fixtureTask(),
+      status: "blocked",
       note: `Deploy failed with ${TOKEN} in the header`,
     });
     expect(parsed.ok).toBe(true);
@@ -41,7 +42,14 @@ describe("a note that carries a secret", () => {
     await appendJournalEntry(
       {
         sessionKey: ARC.worker1.sessionKey,
-        raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: `using ${TOKEN}` },
+        raw: {
+          kind: "status",
+          scale: "task",
+          urgency: "routine",
+          taskId: fixtureTask(),
+          status: "active",
+          note: `using ${TOKEN}`,
+        },
         idemKey: null,
       },
       deps,

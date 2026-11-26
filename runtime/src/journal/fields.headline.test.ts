@@ -18,7 +18,15 @@ const fixtureTask = (() => {
 const MARKER = "value-a-refusal-must-not-echo";
 
 const write = (overrides: Record<string, unknown>) =>
-  parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "ok", ...overrides });
+  parseJournalWrite({
+    kind: "status",
+    scale: "task",
+    urgency: "routine",
+    taskId: fixtureTask(),
+    status: "active",
+    note: "ok",
+    ...overrides,
+  });
 
 describe("a journal write's headline", () => {
   it("is kept trimmed, with line breaks and tabs folded to single spaces", () => {

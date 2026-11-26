@@ -80,7 +80,8 @@ describe("journal.append and journal.query", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: fixtureTask(), status: "active",
+      taskId: fixtureTask(),
+      status: "active",
       note: "x",
     });
     const refused = await call(M.query, { division: "team-build" });
@@ -112,7 +113,14 @@ describe("journal.append and journal.query", () => {
     ],
     [
       "a missing note",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active" },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        taskId: fixtureTask(),
+        status: "active",
+      },
       /^note is required/,
     ],
     [
@@ -122,12 +130,26 @@ describe("journal.append and journal.query", () => {
     ],
     [
       "a missing scale",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        urgency: "routine",
+        taskId: fixtureTask(),
+        status: "active",
+        note: "x",
+      },
       /^scale is required/,
     ],
     [
       "a missing urgency",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", taskId: fixtureTask(), status: "active", note: "x" },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        scale: "task",
+        taskId: fixtureTask(),
+        status: "active",
+        note: "x",
+      },
       /^urgency is required/,
     ],
     [
@@ -154,7 +176,8 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note: "x",
         managerKey: ARC.stranger.sessionKey,
       },
@@ -167,7 +190,8 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note: "x",
         who: "main",
       },
@@ -175,7 +199,15 @@ describe("journal.append and journal.query", () => {
     ],
     [
       "a malformed session",
-      { sessionKey: "agent::x", kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
+      {
+        sessionKey: "agent::x",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        taskId: fixtureTask(),
+        status: "active",
+        note: "x",
+      },
       /sessionKey must name a session/,
     ],
     [
@@ -185,7 +217,8 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note: "x",
         idempotencyKey: "a\nb",
       },
@@ -206,7 +239,8 @@ describe("journal.append and journal.query", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: fixtureTask(), status: "active",
+      taskId: fixtureTask(),
+      status: "active",
       note: "x",
     });
     expect(answer.result).toMatchObject({ ok: false, code: "unknown_session" });
@@ -237,7 +271,8 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note: `from ${who.who}`,
       });
     }

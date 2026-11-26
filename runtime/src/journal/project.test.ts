@@ -28,7 +28,15 @@ async function write(deps: JournalServiceDeps, who: Who, raw: Record<string, unk
   const result = await appendJournalEntry(
     {
       sessionKey: who.sessionKey,
-      raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: `from ${who.who}`, ...raw },
+      raw: {
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        taskId: fixtureTask(),
+        status: "active",
+        note: `from ${who.who}`,
+        ...raw,
+      },
       idemKey: null,
     },
     deps,
@@ -74,7 +82,8 @@ describe("a journal entry's project", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note: "x",
         project: PROJECTS.away.id,
       }),

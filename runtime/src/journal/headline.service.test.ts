@@ -25,7 +25,14 @@ const fixtureTask = (() => {
  * on every row written before the column existed.
  */
 
-const FIELDS = { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "working" };
+const FIELDS = {
+  kind: "status",
+  scale: "task",
+  urgency: "routine",
+  taskId: fixtureTask(),
+  status: "active",
+  note: "working",
+};
 
 const heard: ArcChangedPayload[] = [];
 let off: (() => void) | null = null;

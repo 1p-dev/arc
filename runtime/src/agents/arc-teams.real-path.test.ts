@@ -180,7 +180,8 @@ describe("arc teams through the registered tools and the session store", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: fixtureTask(), status: "active",
+      taskId: fixtureTask(),
+      status: "active",
       note: "Building the form",
     });
     const read = await createJournalTool({ sessionKey: MAIN }).execute("call-r", { action: "read", division: UI });
@@ -269,7 +270,8 @@ describe("a division with several managers, through the registered tools and the
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: fixtureTask(), status: "active",
+        taskId: fixtureTask(),
+        status: "active",
         note,
       });
     }
