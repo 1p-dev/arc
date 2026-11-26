@@ -10,9 +10,12 @@ const state = vi.hoisted(() => ({
     cacheLifetime: { kind: "ms", ms: 3_600_000 } as { kind: "ms"; ms: number } | { kind: "unknown" } | { kind: "none" },
     lastRequestStartedAt: 0 as number | null,
     lastRequestPromptTokens: 250_000 as number | null,
+    applies: false,
+    nextCheckAt: null as number | null,
     lastCheck: null as { at: number; outcome: "compacted" | "skipped" } | null,
   },
   reports: [] as Array<{ startedBy?: string; createdAt?: string }>,
+  surface: "webchat",
 }));
 
 vi.mock("@assistant-ui/store", () => ({
@@ -23,6 +26,7 @@ vi.mock("@assistant-ui/store", () => ({
 const gateway = vi.hoisted(() => ({}));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({ useChatPresenceSurface: () => state.surface }));
 vi.mock("@/components/chat-settings/compaction/compaction-read", () => ({
   readCompaction: async () => ({ idle: { ...state.idle } }),
 }));
@@ -38,7 +42,7 @@ vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
 }));
 
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
-import { CacheNoticeLine, QUIET_WORDS, TIDIED_WORDS } from "./CacheNoticeLine";
+import { CacheNoticeLine, QUIET_WORDS, QUIET_WORDS_IN_SIDEBAR, SUMMARISED_WORDS } from "./CacheNoticeLine";
 
 const MIN = 60_000;
 const START = 1_795_000_000_000;
@@ -69,8 +73,16 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   state.running = false;
   state.text = "";
-  state.idle = { cacheLifetime: { kind: "ms", ms: 60 * MIN }, lastRequestStartedAt: START, lastRequestPromptTokens: 250_000, lastCheck: null };
+  state.idle = {
+    cacheLifetime: { kind: "ms", ms: 60 * MIN },
+    lastRequestStartedAt: START,
+    lastRequestPromptTokens: 250_000,
+    applies: false,
+    nextCheckAt: null,
+    lastCheck: null,
+  };
   state.reports = [];
+  state.surface = "webchat";
 });
 afterEach(() => {
   cleanup();
@@ -100,7 +112,7 @@ describe("the end-of-chat cache line", () => {
   });
 
   // Frank, 26 Nov 2026 23:39: "only show the cache warnings when the chat is more than 200k tokens".
-  it("says nothing about the cache for a chat under 200k tokens, but still says it was tidied", async () => {
+  it("says nothing about the cache for a chat under 200k tokens, but still says it was summarised", async () => {
     state.idle.lastRequestPromptTokens = 199_999;
     vi.setSystemTime(START + 54 * MIN);
     await show("agent:main:abc", false);
@@ -112,7 +124,43 @@ describe("the end-of-chat cache line", () => {
     cleanup();
     state.idle.lastCheck = { at: START + 54 * MIN, outcome: "compacted" };
     await show();
-    expect(line()?.getAttribute("data-cache-notice")).toBe("tidied");
+    expect(line()?.getAttribute("data-cache-notice")).toBe("summarised");
+  });
+
+  // A-1127-03 (Frank, 27 Nov 2026 00:38-00:40): where idle summarising is at work, the line says it will summarise.
+  it("counts down to the idle check where summarising is at work, and says nothing where it will not run", async () => {
+    state.idle.applies = true;
+    state.idle.lastRequestPromptTokens = 90_000;
+    state.idle.nextCheckAt = START + 54 * MIN;
+    vi.setSystemTime(START + 39 * MIN);
+    await show();
+    expect(line()?.getAttribute("data-cache-notice")).toBe("summarising");
+    expect(line()?.textContent).toContain("In 15m, earlier messages will be summarised to keep this chat quick and cheap.");
+    expect(screen.getByRole("link", { name: "Change this" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "New chat" })).toBeNull();
+    cleanup();
+    // Under its threshold the timer arms nothing, and a cold line would be wrong too: nothing.
+    state.idle.nextCheckAt = null;
+    state.idle.lastRequestPromptTokens = 400_000;
+    vi.setSystemTime(START + 70 * MIN);
+    await show("agent:main:abc", false);
+    expect(document.querySelector("[data-cache-notice-room] p")).toBeNull();
+  });
+
+  it("in the Help sidebar shows its lines with no links, and gone quiet without the new chat", async () => {
+    state.surface = "site-assist";
+    vi.setSystemTime(START + 59 * MIN);
+    await show();
+    expect(line()?.getAttribute("data-cache-notice")).toBe("quiet");
+    expect(line()?.textContent).toBe(QUIET_WORDS_IN_SIDEBAR);
+    expect(line()?.querySelectorAll("a")).toHaveLength(0);
+    cleanup();
+    state.idle.applies = true;
+    state.idle.nextCheckAt = START + 54 * MIN;
+    vi.setSystemTime(START + 45 * MIN);
+    await show();
+    expect(line()?.getAttribute("data-cache-notice")).toBe("summarising");
+    expect(line()?.querySelectorAll("a")).toHaveLength(0);
   });
 
   it("at zero says the chat has gone quiet, in Frank's words, with a New chat link for the chat's agent", async () => {
@@ -123,16 +171,16 @@ describe("the end-of-chat cache line", () => {
     expect(screen.getByRole("link", { name: "New chat" }).getAttribute("href")).toBe("/chat/arc-coder");
   });
 
-  it("says the chat was tidied up after the idle timer compacted it, also from the past compactions after a restart", async () => {
+  it("says earlier messages were summarised after the idle timer compacted the chat, also from the past compactions after a restart", async () => {
     vi.setSystemTime(START + 70 * MIN);
     state.idle.lastCheck = { at: START + 54 * MIN, outcome: "compacted" };
     await show();
-    expect(line()?.textContent).toContain(TIDIED_WORDS);
+    expect(line()?.textContent).toContain(SUMMARISED_WORDS);
     cleanup();
     state.idle.lastCheck = null;
     state.reports = [{ startedBy: "idle", createdAt: new Date(START + 54 * MIN).toISOString() }];
     await show();
-    expect(line()?.getAttribute("data-cache-notice")).toBe("tidied");
+    expect(line()?.getAttribute("data-cache-notice")).toBe("summarised");
   });
 
   // Frank, 26 Nov 2026 23:47-23:48: a mark that says this is not the chat's text, "in the avatar column", and "on

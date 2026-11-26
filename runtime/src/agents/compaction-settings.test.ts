@@ -207,13 +207,19 @@ describe("isCompactionIdleOnByDefault", () => {
     {
       name: "the operator's chat another instance wrote to last",
       key: CHAT,
-      entry: lastTurnBy({ trigger: "user", inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" } }, OPERATOR_WROTE),
+      entry: lastTurnBy(
+        { trigger: "user", inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" } },
+        OPERATOR_WROTE,
+      ),
       on: false,
     },
     {
       name: "a group the operator once wrote in, an agent last",
       key: "agent:main:telegram:group:-100",
-      entry: lastTurnBy({ ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } }, { chatType: "group", ...OPERATOR_WROTE }),
+      entry: lastTurnBy(
+        { ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } },
+        { chatType: "group", ...OPERATOR_WROTE },
+      ),
       on: false,
     },
     {
@@ -280,7 +286,10 @@ describe("isCompactionIdleOnByDefault", () => {
     { name: "a person's chat with another agent", key: "agent:arc-coder:aa:0b6f4c8e-2f1d-4f6a-8d0e-3c9b1a7e5f20" },
   ])("is on at 30% for $name, by the operator's turn and after an agent's message", ({ key }) => {
     for (const entry of [lastTurnBy(OPERATOR_IN_WEB_CHAT, OPERATOR_WROTE), lastTurnBy(AN_AGENT_LAST, OPERATOR_WROTE)]) {
-      expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle).toEqual({ enabled: true, percent: 30 });
+      expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle).toEqual({
+        enabled: true,
+        percent: 30,
+      });
     }
   });
 
@@ -293,7 +302,10 @@ describe("isCompactionIdleOnByDefault", () => {
     const entry = lastTurnBy(AN_AGENT_LAST, over);
     expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle.enabled).toBe(false);
     const set = { ...entry, compaction: { idle: { enabled: true, percent: 35 } } };
-    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry: set }).idle).toEqual({ enabled: true, percent: 35 });
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry: set }).idle).toEqual({
+      enabled: true,
+      percent: 35,
+    });
   });
 
   it("still lets a session's own setting turn idle on for a chat driven from outside", () => {

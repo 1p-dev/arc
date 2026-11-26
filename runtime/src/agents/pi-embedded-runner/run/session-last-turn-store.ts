@@ -285,7 +285,11 @@ export async function persistSessionLastTurn(
         const lastTurn = toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: existing.skillsSnapshot });
         // The operator's own turn marks the chat as theirs, for idle's default once an agent's message or a
         // scheduled run is the last turn (compaction-settings.ts, A-1127-03).
-        const operatorsOwn = isOperatorsOwnLastTurn({ sessionId: existing.sessionId, chatType: existing.chatType, lastTurn });
+        const operatorsOwn = isOperatorsOwnLastTurn({
+          sessionId: existing.sessionId,
+          chatType: existing.chatType,
+          lastTurn,
+        });
         return {
           ...existing,
           lastTurn,

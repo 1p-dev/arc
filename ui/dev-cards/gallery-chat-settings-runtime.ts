@@ -42,7 +42,8 @@ const HOUR = 3_600_000;
 const DEFAULTS = {
   trigger: { percent: 95 },
   summary: { tokens: 10_000 },
-  idle: { enabled: true, percent: 60 },
+  // The built-in default since A-1127-03 (Frank, 27 Nov 2026: "Yes, at 30%").
+  idle: { enabled: true, percent: 30 },
   source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
 };
 
@@ -111,7 +112,40 @@ function onModel(stored: Stored) {
 
 /** What each setting is when the chat sets none: a brand-new chat has idle off, whatever kind of chat it will turn out to be. */
 function defaultsOf(scenario: Scenario) {
-  return scenario === "fresh" ? { ...DEFAULTS, idle: { enabled: false, percent: 60 } } : DEFAULTS;
+  return scenario === "fresh" ? { ...DEFAULTS, idle: { enabled: false, percent: 30 } } : DEFAULTS;
+}
+
+/**
+ * The end-of-chat cache line's states (A-1127-03), from the page's `cache=` parameter, for the chat and the Help panel
+ * alike: `summarising` (idle at work, its check armed 10 minutes from now) or `summarised` (the timer compacted the chat
+ * 15 minutes ago, after its last request). With no `cache=` the idle block is the scenario's.
+ */
+function withCacheLine(idle: ReturnType<typeof idleBlock>) {
+  const cache = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("cache");
+  const now = Date.now();
+  if (cache === "summarising") {
+    const startedAt = now - 44 * 60_000;
+    const { lastCheck: _earlier, reason: _reason, ...rest } = idle as typeof idle & { lastCheck?: unknown; reason?: unknown };
+    return {
+      ...rest,
+      applies: true,
+      cacheLifetime: HOUR,
+      lastRequest: { startedAt, provider: "anthropic", model: "claude-sonnet-5-5", promptTokens: 90_000 }, // secret-scan-ok -- token count
+      nextCheck: { at: startedAt + 54 * 60_000, lastRequestStartedAt: startedAt },
+    };
+  }
+  if (cache === "summarised") {
+    const startedAt = now - 70 * 60_000;
+    const { nextCheck: _gone, reason: _reason, ...rest } = idle as typeof idle & { nextCheck?: unknown; reason?: unknown };
+    return {
+      ...rest,
+      applies: true,
+      cacheLifetime: HOUR,
+      lastRequest: { startedAt, provider: "anthropic", model: "claude-sonnet-5-5", promptTokens: 90_000 }, // secret-scan-ok -- token count
+      lastCheck: { at: now - 15 * 60_000, outcome: "compacted" },
+    };
+  }
+  return idle;
 }
 
 function idleBlock(scenario: Scenario, stored: Stored) {
@@ -211,7 +245,7 @@ export function installCompactionRuntime(gateway: GatewayClient, sessionKey: str
           effective: { ...defaultsOf(scenario), source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" } },
           applies: true,
           onModel: onModel(stored),
-          idle: idleBlock(scenario, stored),
+          idle: withCacheLine(idleBlock(scenario, stored)),
         });
       case "sessions.patch":
         stored = applyPatch(stored, (params.compaction ?? {}) as Patch);
