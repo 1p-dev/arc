@@ -10,6 +10,7 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
+import { ANTIGRAVITY_HARNESS, harnessOwnModelRef } from "../canon/harnesses/index.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
@@ -625,6 +626,36 @@ describe("resolveSessionModelIdentityRef", () => {
       provider: "vercel-ai-gateway",
       model: "anthropic/claude-sonnet-4-6",
     });
+  });
+});
+
+describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", () => {
+  // On mai two Antigravity chats a `teammate` start set to a Gemini model were listed as the instance default: a start
+  // writes the model on the ACP meta only, and the row read the route default when `model` and the pin were empty.
+  const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-5" });
+  const ref = harnessOwnModelRef(ANTIGRAVITY_HARNESS, "gemini-9-unlisted");
+  const key = "agent:agy:acp:b338";
+  const store: Record<string, SessionEntry> = {
+    [key]: {
+      sessionId: "sess-agy",
+      updatedAt: Date.now(),
+      acp: {
+        backend: "arc",
+        agent: ANTIGRAVITY_HARNESS.id,
+        runtimeSessionName: "arc:v1:test",
+        mode: "persistent",
+        state: "running",
+        lastActivityAt: 0,
+        runtimeOptions: { model: ref },
+      },
+    } as SessionEntry,
+  };
+
+  test("lists the model the start set, with no catalogue row for it, never the route default", () => {
+    const row = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} }).sessions.find(
+      (session) => session.key === key,
+    );
+    expect(`${row?.modelProvider}/${row?.model}`).toBe(ref);
   });
 });
 
