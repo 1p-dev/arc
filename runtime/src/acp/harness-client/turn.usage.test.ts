@@ -22,6 +22,7 @@ function fakeSession(definition: HarnessDefinition, answer: () => Promise<unknow
   return {
     plan: { sessionKey: "agent:agy:acp:1", definition },
     setSink: () => {},
+    turnEnded: () => {},
     request: answer,
     notify: async () => {},
     markGone: () => {},

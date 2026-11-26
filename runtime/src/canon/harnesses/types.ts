@@ -285,12 +285,18 @@ export type HarnessDefinition = {
      */
     subagentTools?: { metaField: string; names: readonly string[]; stripTags?: readonly string[] };
     /**
-     * Its subagents as ACP sessions of their own, when Arc declares the `subagents` client capability: the shape its
-     * adapter sends them in (`rfd`: `subagent_update` naming the child's session and its state, the ACP subagents
-     * RFD; `spawned`: `subagent_spawned` and `subagent_state_update`), and where that was seen. Arc shows each as a
-     * helper session of the harness chat (`acp/harness-client/subagent-sessions.ts`). Absent: they stay steps.
+     * Its subagents, which Arc shows as helper sessions of the harness chat (`acp/harness-client/subagent-sessions.ts`),
+     * in the shape it sends them, and where that was seen. Absent: they stay steps.
+     *
+     * - `rfd` and `spawned`: ACP sessions of their own, when Arc declares the `subagents` client capability (`rfd`:
+     *   `subagent_update` naming the child's session and its state, the ACP subagents RFD; `spawned`:
+     *   `subagent_spawned` and `subagent_state_update`).
+     * - `prefixed-steps`: no session and no state of their own. The parent's tool call titled `call.title` starts one,
+     *   its JSON input naming it (`call.nameField`) and briefing it (`call.briefField`); the child's steps then come on
+     *   the parent's session, each `toolCallId` prefixed with the child's conversation id and a colon. A child whose
+     *   input sets `call.inheritsModel.field` to its `value` runs on its parent's model.
      */
-    subagentSessions?: { form: "rfd" | "spawned"; seen: string };
+    subagentSessions?: HarnessSubagentSessionsForm;
     /**
      * Which of its steps leave work running after they return, as Arc's transcript records a step (its `input`, its
      * title): a step whose input sets `inputFlag` true (Claude Code's `run_in_background`), or whose title is one of
@@ -464,6 +470,20 @@ export type HarnessDefinition = {
     | `acp.${"subagentSessions" | "subagentTools" | "ownTurns" | "notices"}`
   )[];
 };
+
+/** How a harness's own subagents reach Arc (`HarnessDefinition["acp"]["subagentSessions"]`). */
+export type HarnessSubagentSessionsForm =
+  | { form: "rfd" | "spawned"; seen: string }
+  | {
+      form: "prefixed-steps";
+      call: {
+        title: string;
+        nameField: string;
+        briefField: string;
+        inheritsModel?: { field: string; value: string };
+      };
+      seen: string;
+    };
 
 /**
  * A harness's reporting to its maker: who, the documented opt-outs (variables in its environment, arguments of a

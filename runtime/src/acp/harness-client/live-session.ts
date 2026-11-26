@@ -322,6 +322,11 @@ export class HarnessLiveSession {
     this.sink = sink;
   }
 
+  /** Arc's turn ended so: its subagents that never say their own end end with it (`subagent-sessions.ts`). */
+  turnEnded(status: "done" | "killed" | "failed"): void {
+    this.subagents.turnEnded(status);
+  }
+
   async request<T>(method: string, params: Record<string, unknown>): Promise<T> {
     const connection = this.requireConnection();
     return await connection.request<T>(method, { sessionId: this.sessionId, ...params });

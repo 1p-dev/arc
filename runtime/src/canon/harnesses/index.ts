@@ -48,6 +48,7 @@ export type {
   HarnessReporting,
   HarnessSessionIdSource,
   HarnessSettingDelivery,
+  HarnessSubagentSessionsForm,
 } from "./types.js";
 
 const DEFINITIONS = {
