@@ -189,6 +189,20 @@ describe("a project's own app", () => {
 });
 
 describe("the context a project's own app is told", () => {
+  // Live check of #378 on mai, 26 Nov 2026: beside a chat of another project the tab no longer passed the chat, but the
+  // context still named the chat the page was on, and the app fell back to it and was refused.
+  it("does not name the chat the page is on when none is given, where one of Arc's own does", () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={["/chat/agent/main/other-project"]}>{children}</MemoryRouter>
+    );
+    const own = renderHook(() => useAppContext({ projectId: P, chat: null, pinned: true }), { wrapper });
+    const arcs = renderHook(() => useAppContext({ projectId: "proj-selected", chat: null }), { wrapper });
+    const given = renderHook(() => useAppContext({ projectId: P, chat: "agent:main:mine", pinned: true }), { wrapper });
+    expect(own.result.current.sessionKey ?? null).toBeNull();
+    expect(arcs.result.current.sessionKey).toBe("agent:main:other-project");
+    expect(given.result.current.sessionKey).toBe("agent:main:mine");
+  });
+
   // The host stamps the context's project on every call the app makes (`app-connection-host.ts`), and the runtime
   // refuses a project's app a stamp of another project: a pinned app that followed the picker would be refused all.
   it("keeps its own project when the person switches, where one of Arc's own follows the switch", () => {

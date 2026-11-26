@@ -52,8 +52,11 @@ export function useAppContext({
   const theme = appThemeMode(resolvedTheme);
   const { contactId, displayName } = identity;
   const locale = typeof navigator === "undefined" ? undefined : navigator.languages?.[0] || navigator.language;
+  // A project's own app with no chat given is not handed the chat the page is on: that chat may be another project's,
+  // which the runtime refuses it, and the app would show only the refusal (A-1126-04, live check of #378).
+  const routePath = pinned && !chat?.trim() ? "" : pathname;
   return useMemo(
-    () => buildAppContext({ projectId: project, chat, pathname, identity: { contactId, displayName }, theme, locale }),
-    [project, chat, pathname, contactId, displayName, theme, locale],
+    () => buildAppContext({ projectId: project, chat, pathname: routePath, identity: { contactId, displayName }, theme, locale }),
+    [project, chat, routePath, contactId, displayName, theme, locale],
   );
 }
