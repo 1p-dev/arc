@@ -101,10 +101,14 @@
     function ask() {
       askedAt = Date.now();
     }
-    function readBack() {
-      draw(Date.now() - askedAt < ASKED_MS);
+    /** The search and division a read was asked with; its counts stand only while they still are (`countOf`). */
+    function filterKey() {
+      return search.value.trim() + "\u0000" + division.value;
     }
-    var named = recordsRead.reader(ctx, "task", isShown, readBack, {
+    /** The filters each reader last asked with, and those its answer on screen was asked with. */
+    var lastAsked = new Map();
+    var answeredFor = new Map();
+    var named = recordsRead.reader(ctx, "task", isShown, onAnswer, {
       params: function () {
         var ids = records.recordIdsNamedBy(last ? records.journalTaskIds(last.entries) : [], MAX_IDS);
         linked.forEach(function (id) {
@@ -113,24 +117,38 @@
         return { ids: ids };
       },
     });
-    var under = recordsRead.reader(ctx, "task", isShown, readBack, {
+    var under = recordsRead.reader(ctx, "task", isShown, onAnswer, {
       params: function () {
+        lastAsked.set(under, filterKey());
         return narrowed({ section: ["waiting", "blocked"], order: "newest" });
       },
     });
-    var open = recordsRead.reader(ctx, "task", isShown, readBack, {
+    var open = recordsRead.reader(ctx, "task", isShown, onAnswer, {
       page: STEP,
       params: function () {
+        lastAsked.set(open, filterKey());
         return narrowed({ section: ["open"], order: "newest" });
       },
     });
-    var done = recordsRead.reader(ctx, "task", isShown, readBack, {
+    var done = recordsRead.reader(ctx, "task", isShown, onAnswer, {
       page: STEP,
       params: function () {
+        lastAsked.set(done, filterKey());
         return narrowed({ section: ["done"], order: "newest" });
       },
     });
     var readers = [named, under, open, done];
+    function onAnswer() {
+      readers.forEach(function (reader) {
+        // Each reader's answer, once, as it comes: the one whose state changed since last seen.
+        var state = reader.state();
+        if (seenState.get(reader) === state) return;
+        seenState.set(reader, state);
+        if (state.phase === "ok") answeredFor.set(reader, lastAsked.get(reader) || filterKey());
+      });
+      draw(Date.now() - askedAt < ASKED_MS);
+    }
+    var seenState = new Map();
     /** Each division's name, as the choice shows it, to its id, as the feed takes it. */
     var divisionIds = new Map();
     function doneOpen() {
@@ -179,7 +197,7 @@
     });
     /** "N more" under Open and under Done: the next 24 from the feed. */
     function moreButton(reader) {
-      var button = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold rc-fold rc-more", hidden: true });
+      var button = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold tk-more", hidden: true });
       button.addEventListener("click", function () {
         ask();
         reader.more();
@@ -257,12 +275,15 @@
      * plus those it put there from elsewhere (and the journal's own). The rows the page holds are counted as they are.
      */
     function countOf(section, rows) {
-      var reader = section === "open" ? open : done;
+      // Every section's read counts all sections: Open's, always read, counts Done too, folded or not.
+      var reader = open;
       var state = reader.state();
       var shown = rows.filter(function (row) {
         return row.section === section;
       });
-      if (state.phase !== "ok" || !state.sections) return shown.length;
+      // A count asked with other words or another division than now shows what it was asked: the rows count until the
+      // read asked with these comes.
+      if (state.phase !== "ok" || !state.sections || answeredFor.get(reader) !== filterKey()) return shown.length;
       var filedThere = state.sections[section] || 0;
       var namedState = named.state();
       var moved = namedState.phase === "ok" ? namedState.items : [];
@@ -376,7 +397,8 @@
         [done, doneMore, doneOpen()],
       ].forEach(function (pair) {
         var state = pair[0].state();
-        var left = state.phase === "ok" && typeof state.total === "number" ? state.total - state.items.length : 0;
+        var current = answeredFor.get(pair[0]) === filterKey();
+        var left = current && state.phase === "ok" && typeof state.total === "number" ? state.total - state.items.length : 0;
         pair[1].hidden = !pair[2] || left <= 0;
         pair[1].textContent = left + " more";
       });

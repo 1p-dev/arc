@@ -248,17 +248,20 @@ describe("the Tasks tab", () => {
     expect(recordReads(gw, "task")).toBe(0);
     await openTab("tasks");
     const reads = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => params);
-    expect(reads).toEqual([
+    expect(reads.slice(0, 3)).toEqual([
       { sessionKey: LEAD, kind: "task", limit: 1000, ids: ["T-bbbb222222", "T-cccc333333"] },
       { sessionKey: LEAD, kind: "task", limit: 1000, section: ["waiting", "blocked"], order: "newest" },
       { sessionKey: LEAD, kind: "task", limit: 24, section: ["open"], order: "newest" },
     ]);
-    expect(recordReads(gw, "task")).toBe(3);
+    // Then the named read again, for the tasks those name ("Waits on T-dddd444444"), by id only; none asks for more.
+    expect(reads.slice(3).every((params) => Object.keys(params as object).sort().join() === "ids,kind,limit,sessionKey")).toBe(true);
+    expect((reads.at(-1) as { ids: string[] }).ids).toEqual(expect.arrayContaining(["T-dddd444444"]));
+    const first = recordReads(gw, "task");
     await changed(gw);
-    expect(recordReads(gw, "task")).toBe(3);
+    expect(recordReads(gw, "task")).toBe(first);
     vi.advanceTimersByTime(60_000);
     await changed(gw);
-    expect(recordReads(gw, "task")).toBe(6);
+    expect(recordReads(gw, "task")).toBe(first + 3);
     expect(recordReads(gw, "decision")).toBe(0);
   });
 
@@ -269,7 +272,7 @@ describe("the Tasks tab", () => {
     await settle();
     await openTab("tasks");
     const count = (id: string) => (panel().querySelector(`.rc-sec[data-section="${id}"] .rc-n`) as HTMLElement).textContent;
-    const more = (id: string) => panel().querySelector(`.rc-sec[data-section="${id}"] .rc-more`) as HTMLButtonElement;
+    const more = (id: string) => panel().querySelector(`.rc-sec[data-section="${id}"] .tk-more`) as HTMLButtonElement;
     const doneReads = () => gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && JSON.stringify((params as { section?: string[] }).section) === '["done"]').length;
     // Filed open: 63, the 60 and three of TASKS; the journal holds two of those elsewhere (the logo Waiting, the launch
     // Blocked), so Open counts 61. "N more" is what the feed holds past what is read.
@@ -281,7 +284,7 @@ describe("the Tasks tab", () => {
     expect(more("open").textContent).toBe(`${63 - 48} more`);
     // Done: counted from the feed, not read while folded.
     expect([count("done"), doneReads()]).toEqual(["32", 0]);
-    const fold = panel().querySelector('.rc-sec[data-section="done"] .rc-fold:not(.rc-more)') as HTMLButtonElement;
+    const fold = panel().querySelector('.rc-sec[data-section="done"] .rc-fold') as HTMLButtonElement;
     fold.click();
     await settle();
     expect(doneReads()).toBe(1);
