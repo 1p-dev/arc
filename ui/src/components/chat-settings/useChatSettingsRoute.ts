@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams, type To } from "react-router-dom";
 import { useIsHarnessChat } from "@/lib/harness-chat";
-import { applicableAreas, resolvePage } from "./chat-settings-address";
+import { applicableAreas, requestedItem, resolvePage } from "./chat-settings-address";
 import { rememberChatSettingsOpener } from "./chat-settings-opener";
 import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
 import { CHAT_SETTINGS_AREAS, CHAT_SETTINGS_OPENS_ON } from "./tabs";
@@ -45,6 +45,8 @@ export type ChatSettingsRoute = {
   isOpen: boolean;
   /** The page on screen while the modal is open, as its address (`<section>/<page>`). */
   activePage: string | null;
+  /** The setting the address names on that page (`<section>/<page>/<item>`), which the page brings into view. */
+  activeItem: string | null;
   /** Opens the modal on an address (a section or a page), This chat's first page by default (All chats' with no chat). */
   open: (address?: string, returnFocusTo?: HTMLElement | null) => void;
   selectPage: (address: string) => void;
@@ -73,6 +75,7 @@ export function useChatSettingsRoute(
   const requested = params.get(CHAT_SETTINGS_PARAM);
   const isOpen = requested !== null && areas.length > 0;
   const activePage = isOpen ? (resolvePage(areas, requested, opensOn)?.address ?? null) : null;
+  const activeItem = isOpen ? requestedItem(requested) : null;
   const firstPage = resolvePage(areas, null, opensOn)?.address ?? "";
   const openedHere = (location.state as Record<string, unknown> | null)?.[OPENED_HERE] === true;
 
@@ -123,6 +126,7 @@ export function useChatSettingsRoute(
     available: areas.length > 0,
     isOpen,
     activePage,
+    activeItem,
     open,
     selectPage,
     close,

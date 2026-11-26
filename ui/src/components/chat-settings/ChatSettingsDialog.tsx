@@ -11,6 +11,7 @@ import { assistPlace, menuItemAddress, menuItemOf, pageAddress, resolvePage } fr
 import { takeChatSettingsOpener } from "./chat-settings-opener";
 import { ChatSettingsNav } from "./ChatSettingsNav";
 import { LoadingLine } from "./LoadingLine";
+import { useRevealSettingsItem } from "./reveal-settings-item";
 import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
 import {
   BODY_DESKTOP,
@@ -63,6 +64,7 @@ export function ChatSettingsDialog({
   opensOn,
   open,
   activePage,
+  activeItem = null,
   onSelectPage,
   onClose,
 }: {
@@ -74,6 +76,8 @@ export function ChatSettingsDialog({
   open: boolean;
   /** The open page's address (`<section>/<page>`); one that names no page opens the nearest (`resolvePage`). */
   activePage: string | null;
+  /** The setting the address names on the page, brought into view and marked for a moment. */
+  activeItem?: string | null;
   onSelectPage: (address: string) => void;
   onClose: () => void;
 }) {
@@ -85,6 +89,8 @@ export function ChatSettingsDialog({
     if (open) returnFocusRef.current = takeChatSettingsOpener();
   }, [open]);
   const activeTriggerRef = useRef<HTMLButtonElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useRevealSettingsItem(pageRef, open ? activeItem : null, activePage ?? "");
 
   const active = resolvePage(areas, activePage, opensOn);
   if (!active) return null;
@@ -205,15 +211,17 @@ export function ChatSettingsDialog({
             {pageTabs}
             <TabsContent value={item.key} className={wide ? BODY_DESKTOP : BODY_PHONE}>
               {/* A page's code the first time it opens: nothing for a moment, then the line (`LoadingLine`). */}
-              <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
-                {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
-                <ActivePage
-                  key={`${chat.sessionKey ?? chat.agentId} ${active.address}`}
-                  sessionKey={chat.sessionKey}
-                  readOnly={chat.readOnly}
-                  agentId={chat.agentId}
-                />
-              </Suspense>
+              <div ref={pageRef} className="contents">
+                <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
+                  {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
+                  <ActivePage
+                    key={`${chat.sessionKey ?? chat.agentId} ${active.address}`}
+                    sessionKey={chat.sessionKey}
+                    readOnly={chat.readOnly}
+                    agentId={chat.agentId}
+                  />
+                </Suspense>
+              </div>
             </TabsContent>
           </div>
         </Tabs>

@@ -6,6 +6,9 @@ import type { ChatSettingsArea, ChatSettingsChat, ChatSettingsPage, ChatSettings
  *
  * The address is `?settings=<section>/<page>`, or `?settings=<section>` for the section's first page; section ids are
  * unique across the areas, so the address never names the area (`?settings=all/display`, `?settings=compaction`).
+ * `?settings=<section>/<page>/<item>` also names one setting on the page (`?settings=compaction/settings/idle`): the page
+ * opens, brings the setting marked `data-settings-item="<item>"` into view and marks it for a moment (A-1126-39: any
+ * notice, card or reply can link straight to the setting it is about).
  * Opening on a page the address does not name exactly takes the nearest one that applies: a page the section does
  * not hold (or that does not apply to this chat) opens the section's first page; a section no area holds, or an empty
  * value, opens the first page of the area the modal opens on (This chat). A section's former ids still open it.
@@ -14,6 +17,15 @@ import type { ChatSettingsArea, ChatSettingsChat, ChatSettingsPage, ChatSettings
 /** The address of one page: `<section>/<page>`. Also the value the frame's tabs use for it. */
 export function pageAddress(section: ChatSettingsSection, page: ChatSettingsPage): string {
   return `${section.id}/${page.id}`;
+}
+
+/** An item's id: plain letters, digits and dashes, as a page marks its settings. */
+const ITEM_ID = /^[a-z0-9][a-z0-9-]*$/i;
+
+/** The setting an address names after its page (`compaction/settings/idle` names `idle`), or null when it names none. */
+export function requestedItem(requested: string | null): string | null {
+  const item = (requested ?? "").split("/")[2] ?? "";
+  return ITEM_ID.test(item) ? item : null;
 }
 
 /**
