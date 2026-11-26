@@ -70,6 +70,11 @@ const HARNESS: HarnessChatModels = {
     [own("claude-opus-5-5")]: "anthropic/claude-opus-5-5",
     [own("claude-sonnet-5-5")]: "anthropic/claude-sonnet-5-5",
   },
+  // Google scopes ACP clients to Gemini; agy's other models are offered with one line (canon `models.own.outside`).
+  notes: {
+    [own("claude-opus-5-5")]: "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.",
+    [own("claude-sonnet-5-5")]: "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.",
+  },
   billing: "in_your_plan",
 };
 

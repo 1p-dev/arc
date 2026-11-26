@@ -73,6 +73,9 @@ facts.opusLevels = await (async () => {
   return await page.locator("[data-effort-shape] [role=radio]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
 })();
 facts.opus = await checked();
+facts.opusLine = await page.locator('[data-model-row="antigravity/claude-opus-5-5"]').innerText().then((t) => t.includes("Google says ACP clients get Gemini only"));
+facts.neonLine = await page.locator('[data-model-row="antigravity/gemini-4-neon"]').innerText().then((t) => t.includes("Google says"));
+await shoot(page, "agy-4-picker-opus");
 console.log(`Opus 5.5 highlighted, levels: ${facts.opusLevels.join(", ")} checked: ${facts.opus}`);
 facts.neonAgain = await pick("gemini-4-neon");
 console.log(`Neon highlighted again, checked level: ${facts.neonAgain}`);
@@ -88,6 +91,8 @@ const ok =
   level(facts.opus) === "High" &&
   facts.opusLevels.map(level).join() === "Low,Medium,High" &&
   level(facts.neonAgain) === "High" &&
+  facts.opusLine &&
+  !facts.neonLine &&
   facts.pictureMark.loaded;
 writeFileSync(path.join(out, "result.json"), JSON.stringify({ at: new Date().toISOString(), ok, facts, errors }, null, 2));
 console.log(`FACTS ${JSON.stringify(facts)}`);
