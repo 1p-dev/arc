@@ -45,6 +45,7 @@ function world() {
     inheritProject: vi.fn(),
     projectLineage: vi.fn(),
     secretValues: async () => [],
+    turnModel: vi.fn(async () => ({ provider: "antigravity", model: "gemini-pro-orchestrator-neon" })),
     now: () => (now += 10),
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -128,6 +129,47 @@ describe("a harness subagent's session", () => {
     const key = harnessSubagentSessionKey(PARENT, "task-1") as string;
     expect(store.get(key)).toMatchObject({ status: "done", endedAt: expect.any(Number) });
     expect(deps.announce).toHaveBeenCalledWith("/child.jsonl", key);
+  });
+
+  // A-1126-45: Antigravity CLI's `self` subagent runs on its parent's model, which its harness never names for it.
+  it("names its parent's model on its session and its replies when it runs on it, and none otherwise", async () => {
+    const { store, rows, deps, settle } = world();
+    const sink = recordHarnessSubagentSession(
+      {
+        parentSessionKey: PARENT,
+        harness: "antigravity",
+        childSessionId: "call_10946267357323078343",
+        title: "JavaScript App Developer",
+        inheritsParentModel: true,
+      },
+      deps,
+    );
+    sink?.event({ type: "tool_call", text: "ls", title: "ls", status: "completed", kind: "execute", toolCallId: "c:1" });
+    sink?.status("done");
+    await settle();
+    await settle();
+
+    expect(deps.turnModel).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: PARENT }));
+    expect(store.get(harnessSubagentSessionKey(PARENT, "call_10946267357323078343") as string)).toMatchObject({
+      modelProvider: "antigravity",
+      model: "gemini-pro-orchestrator-neon",
+    });
+    const replies = rows.filter((row) => row.role === "assistant");
+    expect(replies.length).toBeGreaterThan(0);
+    for (const reply of replies) {
+      expect(reply).toMatchObject({ provider: "antigravity", model: "gemini-pro-orchestrator-neon" });
+    }
+
+    const other = world();
+    recordHarnessSubagentSession(
+      { parentSessionKey: PARENT, harness: "claude", childSessionId: "task-2" },
+      other.deps,
+    )?.status("done");
+    await other.settle();
+    await other.settle();
+    expect(other.deps.turnModel).not.toHaveBeenCalled();
+    expect(other.store.get(harnessSubagentSessionKey(PARENT, "task-2") as string)?.model).toBeUndefined();
+    expect(other.rows.every((row) => row.model !== "gemini-pro-orchestrator-neon")).toBe(true);
   });
 
   it("runs again when its parent sends it more after it went idle, and says a failure in its own words", async () => {

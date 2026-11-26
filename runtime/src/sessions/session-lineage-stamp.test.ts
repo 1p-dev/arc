@@ -295,6 +295,7 @@ describe("every spawn path stamps helper lineage", () => {
         inheritProject: () => {},
         projectLineage: (sessionKey, lineage) => void projected.push([sessionKey, lineage]),
         secretValues: async () => [],
+        turnModel: async () => undefined,
         now: () => 1,
       };
       recordHarnessSubagentSession({ parentSessionKey: HARNESS, harness: "claude", childSessionId: "task-1" }, deps);

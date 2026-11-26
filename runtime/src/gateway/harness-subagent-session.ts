@@ -5,7 +5,8 @@
  * a session as a helper is (spawned by the harness chat, in its children, its project and its team), keeps
  * its status where the helper list reads it (`status`, `startedAt`, `endedAt`), and fills its transcript live: its
  * brief and any later message to it as messages from the harness chat, then its thinking, text and steps as
- * `acp-turn-transcript.ts` makes them.
+ * `acp-turn-transcript.ts` makes them. A subagent that runs on its parent's model (`inheritsParentModel`) names that
+ * model on its session and its replies, as the harness chat's own turns do (`harnessTurnModel`).
  *
  * Only its parent runs it: the session is marked `harnessSubagent`, which the chat reads to show no composer, and
  * which the send paths refuse (`sessions/harness-subagent.ts`).
@@ -18,6 +19,7 @@ import type {
   HarnessSubagentStatus,
 } from "../acp/harness-client/subagent-sessions.js";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
+import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { harnessSecretValues } from "../agents/tool-result-mask/harness-secrets.js";
 import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
@@ -65,6 +67,8 @@ export type HarnessSubagentSessionDeps = {
    * it runs in (`agents/tool-result-mask/harness-secrets.ts`).
    */
   secretValues: (parentSessionKey: string) => Promise<readonly string[]>;
+  /** The model the parent runs on now, for a subagent that runs on it. */
+  turnModel: typeof harnessTurnModel;
   now: () => number;
 };
 
@@ -93,6 +97,7 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
   inheritProject: inheritSessionProjectId,
   projectLineage: projectSessionLineage,
   secretValues: (parentSessionKey) => harnessSecretValues(parentSessionKey),
+  turnModel: harnessTurnModel,
   now: () => Date.now(),
 };
 
@@ -155,6 +160,7 @@ export function recordHarnessSubagentSession(
     return undefined;
   }
   const storePath = parent.storePath;
+  const parentModelOf = { cfg: parent.cfg, sessionKey: parentSessionKey, meta: parent.acp };
   liveSubagentSessions.add(sessionKey);
   // Every write in order, each after the session exists: what the adapter sends comes faster than a store write.
   let chain: Promise<unknown> = Promise.resolve();
@@ -182,9 +188,13 @@ export function recordHarnessSubagentSession(
   // Each update is taken in the write chain, in the order it came, after the values it is masked of are read; the
   // rows it makes are written in the same step.
   const pending: Array<Record<string, unknown>> = [];
+  // The parent's model, for a subagent that runs on it: read once, as its session is made.
+  let model: { provider: string; model: string } | undefined;
   const writePending = async () => {
     for (const row of pending.splice(0)) {
-      await transcript?.append(row);
+      await transcript?.append(
+        model && row.role === "assistant" ? { ...row, provider: model.provider, model: model.model } : row,
+      );
     }
     announce();
   };
@@ -207,6 +217,10 @@ export function recordHarnessSubagentSession(
 
   then(async () => {
     await refreshSecretValues();
+    if (params.inheritsParentModel) {
+      const turnModel = await deps.turnModel(parentModelOf).catch(() => undefined);
+      model = turnModel ? { provider: turnModel.provider, model: turnModel.model } : undefined;
+    }
     const title = scrubHarnessText(params.title ?? params.description ?? "Subagent", secretValues);
     const description = params.description ? scrubHarnessText(params.description, secretValues) : undefined;
     // Written by the runtime itself, as the helper it is. Not through `sessions.patch`: a harness agent's key that is
@@ -221,6 +235,7 @@ export function recordHarnessSubagentSession(
           ...(existing ?? { sessionId: crypto.randomUUID(), updatedAt: deps.now(), spawnedBy: parentSessionKey }),
           ...(description && !existing?.description ? { description } : {}),
           harnessSubagent: { harness: params.harness, parentSessionKey },
+          ...(model ? { modelProvider: model.provider, model: model.model } : {}),
           status: "running",
           startedAt: existing?.startedAt ?? deps.now(),
           updatedAt: deps.now(),
