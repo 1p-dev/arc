@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { APP_FRAME_NAME_PREFIX, appFrameName } from "./AppFrame";
 import { APP_CONNECTED, APP_INSTANCE_META, APP_PORT_KINDS, APP_READY, APP_STATUSES, APP_THEME_MODES, type AppContext } from "./app-frame-protocol";
+import { APP_OPEN_KINDS } from "./app-open";
 
 /**
  * The frame SDK (`runtime/assets/apps/sdk.js`) and this page speak one protocol and cannot import each other, so the
@@ -158,6 +159,18 @@ describe("the frame SDK speaks the page's frame protocol", () => {
       [{ t: APP_PORT_KINDS.open, kind: "agent", ref: "arc-coder" }],
       [{ t: APP_PORT_KINDS.open, kind: "job", ref: "job_1" }],
     ]);
+  });
+
+  it("asks the page to open an outside page as a link, its address as the ref, for the page to judge", async () => {
+    const { sdk, gw } = await connected();
+    gw.open("link", "https://example.com/a?b=1#c");
+    expect(sdk.port.postMessage.mock.calls).toEqual([[{ t: APP_PORT_KINDS.open, kind: "link", ref: "https://example.com/a?b=1#c" }]]);
+  });
+
+  it("sends every kind the page reads", async () => {
+    const { sdk, gw } = await connected();
+    for (const kind of APP_OPEN_KINDS) gw.open(kind, "x");
+    expect(sdk.port.postMessage.mock.calls.map(([message]) => (message as { kind: string }).kind)).toEqual([...APP_OPEN_KINDS]);
   });
 
   it("asks nothing for an unknown kind or an empty ref, and leaves out a draft that is not text", async () => {

@@ -269,3 +269,59 @@ describe("an app asking its page to open something", () => {
     stillOnApp();
   });
 });
+
+describe("an app asking its page to open an outside page (link, A-1126-29)", () => {
+  let windowOpen: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
+  });
+  afterEach(() => {
+    windowOpen.mockRestore();
+  });
+
+  it("opens an https address in a new tab with no opener, asks the page's connection nothing, and stays on the app", async () => {
+    await openApp();
+    const at = window.location.href;
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a?b=1#c" });
+    await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
+    expect(windowOpen).toHaveBeenCalledWith("https://example.com/a?b=1#c", "_blank", "noopener,noreferrer");
+    await settle();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+    expect(window.location.href).toBe(at);
+  });
+
+  it("opens nothing while the person has no hand on the page", async () => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    await openApp();
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/" });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
+    stillOnApp();
+  });
+
+  it.each([
+    ["http", "http://example.com/x"],
+    ["a script address", "javascript:alert(document.domain)"],
+    ["a data address", "data:text/html,<script>alert(1)</script>"],
+    ["a mail address", "mailto:sam@example.com"],
+    ["one of Arc's own paths", "/admin"],
+    ["a protocol-relative address", "//evil.example.com/"],
+    ["a user name and password", "https://sam:x@example.com/"], // secret-scan-ok
+  ])("opens nothing for %s", async (_why, ref) => {
+    await openApp();
+    fromApp({ t: "open", kind: "link", ref });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+  });
+
+  it("opens one tab for a flood of links", async () => {
+    await openApp();
+    for (let i = 0; i < 100; i += 1) fromApp({ t: "open", kind: "link", ref: `https://example.com/${i}` });
+    await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(windowOpen.mock.calls).toEqual([["https://example.com/0", "_blank", "noopener,noreferrer"]]);
+  });
+});

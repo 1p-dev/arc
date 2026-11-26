@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { MAX_HREF_CHARS } from "@/components/ui-cards/components/link-policy";
 import type { ResponseFrame } from "@/gateway/types";
 import {
   APP_OPEN_DRAFT_MAX_CHARS,
@@ -138,6 +139,80 @@ describe("an app's ask to open something, as the page reads it", () => {
   });
 });
 
+describe("an outside page an app asks to open (link)", () => {
+  it("takes an https address, as the browser will read it", () => {
+    expect(readAppOpen(open("link", "https://example.com/a?b=1#c"))).toEqual({ kind: "link", ref: "https://example.com/a?b=1#c" });
+    expect(readAppOpen(open("link", "  https://example.com/a  "))).toEqual({ kind: "link", ref: "https://example.com/a" });
+    expect(readAppOpen(open("link", "HTTPS://Example.COM/A"))).toEqual({ kind: "link", ref: "https://example.com/A" });
+    expect(readAppOpen(open("link", "https://example.com"))).toEqual({ kind: "link", ref: "https://example.com/" });
+  });
+
+  it.each([
+    ["http", "http://example.com/x"],
+    ["a script address", "javascript:alert(1)"],
+    ["a script address in capitals", "JavaScript:alert(1)"],
+    ["a data address", "data:text/html,<script>alert(1)</script>"],
+    ["a mail address, which the cards take", "mailto:sam@example.com"],
+    ["a phone number, which the cards take", "tel:+441234567890"],
+    ["a blob", "blob:https://example.com/0b3f6c1e-2d4a-4b8e-9f1a-7c5d3e2b1a09"],
+    ["a file", "file:///etc/passwd"],
+    ["an ftp address", "ftp://example.com/x"],
+    ["about:blank", "about:blank"],
+    ["one of Arc's own paths, which the cards take", "/chat/agent/main/main"],
+    ["a relative path", "chat/agent/main/main"],
+    ["a query alone", "?tab=settings"],
+    ["a fragment alone", "#x"],
+    ["a protocol-relative address", "//evil.example.com/x"],
+    ["a protocol-relative address with backslashes", "\\\\evil.example.com\\x"],
+    ["a bare scheme", "https:"],
+    ["a scheme with no host", "https://"],
+    ["a port past the range", "https://example.com:99999/"],
+    ["a user name", "https://sam@example.com/"], // secret-scan-ok
+    ["a password", "https://:x@example.com/"], // secret-scan-ok
+    ["a user name and password", "https://sam:x@example.com/"], // secret-scan-ok
+    ["a space inside", "https://example.com/a b"],
+    ["a tab inside, which the URL parser would drop", "https://exa\tmple.com/"],
+    ["a line break inside, which the URL parser would drop", "https://example.com/a\nb"],
+    ["a carriage return inside", "https://example.com/a\rb"],
+    ["a null character", "https://example.com/a\u0000"],
+    ["DEL", "https://example.com/a\u007f"],
+    ["a C1 control", "https://example.com/a\u0085b"],
+    ["a no-break space inside", "https://example.com/a\u00a0b"],
+    ["a zero-width space", "https://example.com/a\u200bb"],
+    ["a right-to-left mark", "https://example.com/a\u200fb"],
+    ["a right-to-left override", "https://example.com/a\u202eb"],
+    ["a first-strong isolate", "https://example.com/a\u2068b"],
+    ["a byte order mark inside", "https://exa\ufeffmple.com/"],
+    ["empty", ""],
+    ["white space alone", "   "],
+  ])("refuses %s", (_why, ref) => {
+    expect(readAppOpen(open("link", ref))).toBeNull();
+  });
+
+  it("takes an address at the cards' cap of 2048 characters, and not one character past it", () => {
+    const atCap = `https://example.com/${"a".repeat(MAX_HREF_CHARS - "https://example.com/".length)}`;
+    expect(atCap).toHaveLength(2048);
+    expect(readAppOpen(open("link", atCap))).toEqual({ kind: "link", ref: atCap });
+    expect(readAppOpen(open("link", `${atCap}a`))).toBeNull();
+  });
+
+  it("refuses an address the browser would spell past the cap, though it is written within it", () => {
+    // Each é is six characters once encoded: 20 + 6 x 400 is past 2048, though the address as written is 420.
+    expect(readAppOpen(open("link", `https://example.com/${"é".repeat(400)}`))).toBeNull();
+  });
+
+  it("refuses a draft, or any other field, with a link", () => {
+    expect(readAppOpen(open("link", "https://example.com/", { draft: "yes" }))).toBeNull();
+    expect(readAppOpen(open("link", "https://example.com/", { target: "_self" }))).toBeNull();
+    expect(readAppOpen(open("link", "https://example.com/", { features: "opener" }))).toBeNull();
+  });
+
+  it("refuses an address that is not a string", () => {
+    expect(readAppOpen(open("link", new URL("https://example.com/")))).toBeNull();
+    expect(readAppOpen(open("link", { toString: () => "https://example.com/" }))).toBeNull();
+  });
+});
+
 describe("a draft an app offers with a chat", () => {
   it("takes plain text for a chat, line breaks and tabs included, up to the limit", () => {
     const draft = "Answer to the logo question:\n\tthe second one.";
@@ -233,6 +308,12 @@ describe("the page's own word on an ask", () => {
     ["no payload", frame(true, undefined)],
   ])("refuses an agent on %s", async (_why, answer) => {
     await expect(pageOpenCheck(async () => answer, "proj-a")({ kind: "agent", ref: "main" })).resolves.toBe(false);
+  });
+
+  it("allows a link without asking the page's connection anything: it is in no project", async () => {
+    const uiRequest = vi.fn(async () => frame(false, undefined));
+    await expect(pageOpenCheck(uiRequest, "proj-a")({ kind: "link", ref: "https://example.com/" })).resolves.toBe(true);
+    expect(uiRequest).not.toHaveBeenCalled();
   });
 
   it("opens a job job.get finds in the app's project, and refuses one it does not or one for another id", async () => {

@@ -103,6 +103,78 @@ describe("an open needs the person's hand on the page", () => {
   });
 });
 
+describe("a link needs the person's hand as every open does (A-1126-29)", () => {
+  const link: AppOpenAsk = { kind: "link", ref: "https://example.com/" };
+  /** The page's real check, on a connection that would answer anything: a link asks it nothing. */
+  const realCheck = () => {
+    const request = vi.fn(async () => res({}));
+    return { request, check: pageOpenCheck(request, "proj-a") };
+  };
+
+  it("opens nothing for 20 links over 20 microtasks with no user activation, and asks nothing", async () => {
+    const { request, check } = realCheck();
+    const open = vi.fn();
+    const opener = createAppOpener({ check, open, active: () => false });
+    for (let i = 0; i < 20; i += 1) {
+      opener(link);
+      await Promise.resolve();
+    }
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("opens one link for 20 asks with activation: one at a time and one a second, though its check answers at once", async () => {
+    const { request, check } = realCheck();
+    let now = 10_000;
+    const open = vi.fn();
+    const opener = createAppOpener({ check, open, active: () => true, now: () => now });
+    for (let i = 0; i < 20; i += 1) {
+      opener({ kind: "link", ref: `https://example.com/${i}` });
+      await Promise.resolve();
+    }
+    await settle();
+    expect(open.mock.calls).toEqual([[{ kind: "link", ref: "https://example.com/0" }]]);
+    now += 999;
+    opener(link);
+    await settle();
+    expect(open).toHaveBeenCalledTimes(1);
+    now += 1;
+    opener(link);
+    await settle();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("shares the one-a-second gap with the other kinds: a link straight after a chat is dropped", async () => {
+    let now = 10_000;
+    const open = vi.fn();
+    const opener = createAppOpener({ check: async () => true, open, active: () => true, now: () => now });
+    opener({ kind: "chat", ref: "agent:main:main" });
+    await settle();
+    now += 500;
+    opener(link);
+    await settle();
+    expect(open.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:main" }]]);
+  });
+
+  it("drops a link when the activation has lapsed by the time its check answers", async () => {
+    let active = true;
+    const open = vi.fn();
+    const opener = createAppOpener({
+      check: async () => {
+        active = false;
+        return true;
+      },
+      open,
+      active: () => active,
+    });
+    opener(link);
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+  });
+});
+
 describe("an id never names another route", () => {
   it.each([
     ["the all-agents page", { t: "open", kind: "agent", ref: "all" }],
