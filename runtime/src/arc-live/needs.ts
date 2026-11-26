@@ -40,7 +40,7 @@ export type ArcNeedItem = {
   since: number;
   /** When it expires unanswered (ms), when it has a deadline. */
   deadline: number | null;
-  /** When the operator last pressed "Explain more" on it (ms), when they have: the card says so. */
+  /** When the operator last pressed "Explain more" on it (ms), until the asker updates it: the card says so. */
   explainRequestedAt?: number;
 };
 

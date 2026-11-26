@@ -175,7 +175,10 @@ export type OperatorRequest = {
   escalatedAt?: string;
   /**
    * When the operator last pressed "Explain more" on a question that waits
-   * (`explainOperatorRequest`), so a card can say it was asked to explain.
+   * (`explainOperatorRequest`), so a card can say it was asked to explain. It
+   * lasts until the asker next writes to the question: an update in place
+   * (`updateOperatorQuestionText`) clears it, which also lets the next press
+   * through at once for the new words. A replace is a new request, with none.
    */
   explainRequestedAt?: string;
 };
@@ -1780,8 +1783,10 @@ export async function cancelOperatorRequest(params: {
 /**
  * Change what a still-pending question says (its text, its context, its
  * choices, its recommendation), in the same row, so its timers and its place
- * on Now stay. The pages that show it read again. Refused for anything no
- * longer pending.
+ * on Now stay. The pages that show it read again. A request to explain it is
+ * then answered: `explainRequestedAt` is cleared, so the card no longer says
+ * "Asked to explain" and the operator may ask again of the new words. Refused
+ * for anything no longer pending.
  */
 export function updateOperatorQuestionText(params: {
   requestId: string;
@@ -1823,6 +1828,8 @@ export function updateOperatorQuestionText(params: {
   if (sets.length === 0) {
     return { ok: true };
   }
+  // The asker wrote to the question: any "Explain more" before this is answered.
+  sets.push("explainRequestedAt = NULL");
   const changed = db
     .prepare(`UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending'`)
     .run(...sqlParams(...values, params.requestId)).changes;

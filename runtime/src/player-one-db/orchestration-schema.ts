@@ -1395,7 +1395,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "operator_requests", "recommendation", "TEXT");
   // When the operator last pressed "Explain more" on a question that waits:
   // the asking chat is asked to explain it, at most once a minute, and the
-  // cards say so. NULL until they press it.
+  // cards say so. NULL until they press it, and again once the asker updates
+  // the question.
   migrateAddColumn(db, "operator_requests", "explainRequestedAt", "TEXT");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
