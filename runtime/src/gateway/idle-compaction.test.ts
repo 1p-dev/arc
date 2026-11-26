@@ -66,7 +66,7 @@ function row(
     updatedAt: startedAt,
     modelProvider: "anthropic",
     model: "claude-test",
-    // A base of 20,000: the threshold at the default 60% is 128,000.
+    // A base of 20,000: the threshold at the default 30% is 74,000.
     measuredBasePrompt: { tokens: 20_000, provider: "anthropic", model: "claude-test" },
     lastTurn: {
       sessionId: "s-1",
@@ -167,7 +167,7 @@ describe("arming the idle check", () => {
 
   it("arms nothing for a chat under its threshold with the base counted, or one turned off", () => {
     const { timer } = harness({
-      under: row({ promptTokens: 127_999 }), // secret-scan-ok -- token count
+      under: row({ promptTokens: 73_999 }), // secret-scan-ok -- token count
       off: row({ compaction: { idle: { enabled: false } } }),
     });
     expect(timer.arm({ sessionKey: "under" })).toEqual({ arm: false, reason: "under_threshold" });
@@ -412,18 +412,18 @@ describe("when a session's settings or the configuration's default change", () =
   });
 
   it("a new percent keeps the check's time, cancels it once the chat is under it, and arms it once it is over", () => {
-    const { timer, rows } = harness({ [CHAT]: row({ promptTokens: 100_000 }) }); // secret-scan-ok -- token count
+    const { timer, rows } = harness({ [CHAT]: row({ promptTokens: 60_000 }) }); // secret-scan-ok -- token count
     uninstall = installIdleCompactionTimer(timer);
-    // 100,000 is under the default's 128,000.
+    // 60,000 is under the default's 74,000.
     timer.observer.turnEnded({ sessionKey: CHAT });
     expect(readIdleCompactionChecks([CHAT])).toEqual({});
-    // At 30% the threshold is 74,000.
-    rows.set(CHAT, row({ promptTokens: 100_000, compaction: { idle: { percent: 30 } } })); // secret-scan-ok -- token count
+    // At 20% the threshold is 56,000.
+    rows.set(CHAT, row({ promptTokens: 60_000, compaction: { idle: { percent: 20 } } })); // secret-scan-ok -- token count
     rearmIdleCompactionCheck(CHAT);
     const armed = readIdleCompactionChecks([CHAT]).nextCheck;
     expect(armed?.at).toBe(STARTED_AT + 54 * MINUTE_MS);
     // At 50% (110,000) it is under again.
-    rows.set(CHAT, row({ promptTokens: 100_000, compaction: { idle: { percent: 50 } } })); // secret-scan-ok -- token count
+    rows.set(CHAT, row({ promptTokens: 60_000, compaction: { idle: { percent: 50 } } })); // secret-scan-ok -- token count
     rearmIdleCompactionCheck(CHAT);
     expect(readIdleCompactionChecks([CHAT])).toEqual({});
   });

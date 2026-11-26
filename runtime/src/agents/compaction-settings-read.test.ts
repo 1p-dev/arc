@@ -212,8 +212,8 @@ describe("describeCompactionSettings: where a setting cannot apply", () => {
     const read = describeCompactionSettings(
       inputs({ idleRouteContextWindowTokens: 50_000, idleRouteBasePromptTokens: 20_000 }), // secret-scan-ok -- token count
     );
-    // 20,000 + 60% of 30,000.
-    expect(read.idle.thresholdTokens).toBe(38_000);
+    // 20,000 + 30% of 30,000.
+    expect(read.idle.thresholdTokens).toBe(29_000);
     expect(describeCompactionSettings(inputs()).idle.thresholdTokens).toBeUndefined();
   });
 
