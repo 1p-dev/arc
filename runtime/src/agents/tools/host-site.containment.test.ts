@@ -57,6 +57,8 @@ vi.mock("../../platform/player-one-admin/client.js", () => ({
 vi.mock("./host-app/player-one-admin-binding.js", () => ({
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
+  describePublicUrl: vi.fn(() => ({ publicUrl: null })),
+  liveBindingsFor: vi.fn(async () => undefined),
 }));
 vi.mock("../../gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),

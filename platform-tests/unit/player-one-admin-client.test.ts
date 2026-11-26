@@ -138,6 +138,7 @@ describe("PlayerOneAdminClient operations", () => {
     await client.verifyDomain("app.example");
     await client.deleteDomain("app.example");
     await client.createBinding(3000, "app.example");
+    await client.moveSite(3000, 3001);
     await client.updateBinding(bindingId, false);
     await client.deleteBinding(bindingId);
     const upgradeStatus = await client.getUpgradeStatus();
@@ -165,6 +166,7 @@ describe("PlayerOneAdminClient operations", () => {
         path: "/api/sidecar/bindings",
         body: { port: 3000, domain: "app.example" },
       },
+      { method: "POST", path: "/api/sidecar/sites/3000/move", body: { port: 3001 } },
       {
         method: "PUT",
         path: `/api/sidecar/bindings/${bindingId}`,

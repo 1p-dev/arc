@@ -215,8 +215,10 @@ describe("hosting tool actions", () => {
   it("uses Player One Admin directly for public binding, boot reconciliation and teardown", async () => {
     vi.stubEnv("PLAYER_ONE_ADMIN_API_URL", "https://admin.example");
     vi.stubEnv("PLAYER_ONE_ADMIN_INSTANCE_TOKEN", "instance-token");
-    let phase: "create" | "reconcile" | "teardown" = "create";
+    let phase: "create" | "reconcile" | "list" | "teardown" = "create";
     const calls: Array<{ method: string; path: string; authorization: string | null }> = [];
+    const renamed = { id: "binding-1", port: 5173, domain: "renamed.example", isActive: true, status: "live" };
+    const personal = { id: "binding-p", port: 5173, domain: "shop.example.org", isActive: true, status: "live" };
     const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       const path = String(input).replace("https://admin.example", "");
@@ -230,9 +232,12 @@ describe("hosting tool actions", () => {
         : method === "GET" && path === "/api/sidecar/bindings"
           ? phase === "create"
             ? [{ id: "binding-1", port: 5173, domain: "stable.example", isActive: true }]
-            : [{ id: "binding-1", port: 9999, domain: "stable.example", isActive: true }]
-          : method === "POST" && path === "/api/sidecar/bindings"
-            ? { id: "binding-2", port: 5173, domain: "stable.example", isActive: true }
+            : phase === "reconcile"
+              // Renamed in the dashboard, and on another port than the app's.
+              ? [{ ...renamed, port: 9999 }]
+              : [renamed, personal]
+          : method === "POST" && path === "/api/sidecar/sites/9999/move"
+            ? { port: 5173, bindings: [renamed] }
             : undefined;
       return {
         ok: true,
@@ -258,20 +263,32 @@ describe("hosting tool actions", () => {
     phase = "reconcile";
     await expect(reconcileHostApps()).resolves.toEqual({ launched: 1, total: 1 });
 
+    // The agent reports the name the site has now, with the platform's status
+    // and the address a person added to the app.
+    phase = "list";
+    const listed = await run(tool, { action: "list" });
+    expect((listed.mounts as Array<Record<string, unknown>>)[0]).toMatchObject({
+      publicUrl: "https://renamed.example/",
+      publicUrlStatus: "live",
+      otherPublicUrls: ["https://shop.example.org/"],
+    });
+
     phase = "teardown";
-    await run(tool, { action: "unmount", id: hosted.id });
+    const removed = await run(tool, { action: "unmount", id: hosted.id });
+    // The stop removes every address on the port, a person's own included, and says which.
+    expect(removed.publicAddressesRemoved).toEqual(["renamed.example", "shop.example.org"]);
 
     expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "POST /api/sidecar/sites",
       "GET /api/sidecar/bindings",
+      // Boot: found by id after the rename, and moved, never deleted and made again.
       "GET /api/sidecar/bindings",
-      "DELETE /api/sidecar/bindings/binding-1",
-      "POST /api/sidecar/bindings",
-      // Teardown stops the SITE rather than deleting its binding. Plan quota
-      // counts sites, the system binding minted with the site is not deletable
-      // (Player One Admin answers 400 "Stop the site instead"), and the old
-      // delete-only teardown freed nothing, so every hosted app leaked a site
-      // until the tenant hit its plan limit (#188, fixed in 48948409a).
+      "POST /api/sidecar/sites/9999/move",
+      "GET /api/sidecar/bindings",
+      // Teardown stops the SITE rather than deleting its bindings. Plan quota
+      // counts sites, and the old delete-only teardown freed nothing, so every
+      // hosted app leaked a site until the tenant hit its plan limit (#188).
+      "GET /api/sidecar/bindings",
       "POST /api/sidecar/sites/5173/stop",
     ]);
     expect(calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);

@@ -16,11 +16,35 @@ export interface AdminConfigResponse {
   };
 }
 
+/** Who made a binding or changed its state (1p-platform ADR-056 rule 1). */
+export type SiteActorKind = "installation" | "person" | "admin";
+
+/** One of a binding's two newest state changes. */
+export interface BindingChange {
+  isActive: boolean;
+  by: { kind: SiteActorKind };
+  /** ISO time of the change. */
+  at: string;
+}
+
+/**
+ * A site: a domain to a port of this instance. `status`, `createdBy` and
+ * `changes` come from platform releases since v1.0.380; a binding stored before
+ * them reads as made by the installation with no changes.
+ */
 export interface BindingResponse {
   id: string;
   port: number;
   domain: string;
   isActive: boolean;
+  status?: "live" | "applying" | "failed" | "off" | "waiting-for-dns";
+  createdBy?: { kind: SiteActorKind };
+  changes?: BindingChange[];
+}
+
+export interface MoveSiteResponse {
+  port: number;
+  bindings: BindingResponse[];
 }
 
 export interface CreateSiteResponse {
@@ -202,6 +226,16 @@ export class PlayerOneAdminClient {
     return this.requestJson<BindingResponse>("create binding", "POST", "/api/sidecar/bindings", {
       port,
       domain,
+    });
+  }
+
+  /**
+   * Move every address on `fromPort` to `toPort`, ids and history kept. 404 when
+   * no site is on `fromPort`, 409 when `toPort` already has one.
+   */
+  moveSite(fromPort: number, toPort: number): Promise<MoveSiteResponse> {
+    return this.requestJson<MoveSiteResponse>("move site", "POST", `/api/sidecar/sites/${fromPort}/move`, {
+      port: toPort,
     });
   }
 

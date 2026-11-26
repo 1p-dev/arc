@@ -44,6 +44,17 @@ export interface AppUrlBinding {
     /** What Player One Admin said, for the operator and the heal path. */
     reason: string;
   };
+  /**
+   * A person changed this site in the dashboard, and the agent leaves it as
+   * they left it (Frank, 2026-11-26): `off` -- they turned it off, so it stays
+   * off at restart; `removed` -- they removed it, so it is not made again and
+   * the app has no public address. Surfaces say so instead of a bare URL.
+   */
+  personChange?: {
+    kind: "off" | "removed";
+    /** Epoch ms the agent first saw it. */
+    since: number;
+  };
 }
 
 /** The durable spec for a managed app. */

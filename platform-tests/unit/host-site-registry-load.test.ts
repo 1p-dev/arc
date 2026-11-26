@@ -42,6 +42,8 @@ vi.mock("../../runtime/src/platform/player-one-admin/client.js", () => ({
 vi.mock("../../runtime/src/agents/tools/host-app/player-one-admin-binding.js", () => ({
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
+  describePublicUrl: vi.fn(() => ({ publicUrl: null })),
+  liveBindingsFor: vi.fn(async () => undefined),
 }));
 vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
