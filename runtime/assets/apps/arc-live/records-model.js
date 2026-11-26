@@ -300,14 +300,19 @@
   var LIVE_SECTION = { active: "running", waiting: "waiting", blocked: "blocked", failed: "blocked", completed: "done", stopped: "done" };
   /** A journal status in words, as Now's lists say it. */
   var STATUS_WORDS = { active: "working", waiting: "waiting", blocked: "blocked", failed: "failed", completed: "finished", stopped: "stopped" };
-  /** Where a filed status puts a task the journal has not spoken of lately, by its phrase or its first word. */
+  /**
+   * Where a filed status puts a task the journal has not spoken of lately, by its phrase or its first word. A filed
+   * status never puts a task in Running: only a journal entry does. "Active", "in progress" and the like say the task is
+   * open, not that anyone is at work on it (Frank, 26 Nov 2026 09:37: "Active = open but idle"); a file left at active
+   * when its office closed counted as running for days.
+   */
   var FILED_SECTION = {
-    "in progress": "running",
-    "in review": "running",
-    active: "running",
-    running: "running",
-    working: "running",
-    started: "running",
+    "in progress": "open",
+    "in review": "open",
+    active: "open",
+    running: "open",
+    working: "open",
+    started: "open",
     waiting: "waiting",
     "on hold": "waiting",
     paused: "waiting",
@@ -332,8 +337,10 @@
     replaced: "done",
     withdrawn: "done",
   };
+  /** The tone of an open task, open but nobody at work on it: the one place to change it. "" is the quiet grey. */
+  var OPEN_TONE = "";
   /** A section's tone, as the dots on Now wear them. */
-  var TONE = { running: "running", waiting: "warn", blocked: "bad", open: "", done: "done" };
+  var TONE = { running: "running", waiting: "warn", blocked: "bad", open: OPEN_TONE, done: "done" };
 
   /** A status phrase's first word ("merged" of "merged, day 2"). */
   function firstWord(status) {
