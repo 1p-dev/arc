@@ -196,6 +196,12 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
     return route.fulfill({ status: 200, body, headers: { ...APP_HEADERS, "Content-Type": type } });
   });
 
+  // An agent's face (`/__avatars__/<agent>`), which the runtime serves to the page and to an app: a plain one here, since
+  // vite has no gateway behind it and answered 500, a console error in every case.
+  await context.route(/\/__avatars__\//, (route) =>
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#cbd5e1"/></svg>' }),
+  );
+
   // Install (A-1124-17): Arc's own manifest as the page names it, and an app's manifest and icon as the runtime builds
   // them (`APP_INSTALL_DIR`, written by `runtime/src/apps/app-install.ts`'s builder before the gallery runs).
   await context.route(/\/__branding__\/manifest\.webmanifest$/, (route) =>
