@@ -9,6 +9,7 @@
  *   gw.openChat(sessionKey);                                     // asks the page to open that chat; no answer
  *   gw.open("agent", "arc-coder");                               // a chat, session, agent or job; no answer
  *   gw.open("chat", sessionKey, { draft: "Answer to ..." });     // a chat with its composer prefilled, never sent
+ *   gw.open("link", "https://example.com/page");                 // an outside https page, in a new tab, on a press
  *   gw.setView("tab=organization");                              // what the app shows now, kept by its place
  *   gw.popout();                                                 // from a side panel tab: move to a window of its own
  *   gw.onTheme((mode) => { ... });                               // "light" | "dark", Arc's own; also on <html data-theme>
@@ -30,8 +31,8 @@
  * - to the parent, once: { type: "player-one-app:ready", instanceId }
  * - from the parent, with one MessagePort: { type: "player-one-app:connected", instanceId }
  * - over the port, out: { t: "req", id, method, params } | { t: "open", kind, ref, draft? } (the page opens it only
- *   when it is one the person may open in this app's project, and answers nothing either way) | { t: "view", query }
- *   | { t: "popout" }
+ *   when it is one the person may open in this app's project, or for a `link` an https address, and answers nothing
+ *   either way) | { t: "view", query } | { t: "popout" }
  * - over the port, in:  { t: "res", id, ok, payload, error } | { t: "evt", event, payload, seq } | { t: "status", status }
  *   | { t: "theme", mode } | { t: "context", context }
  *
@@ -59,7 +60,7 @@
   // `PlayerOne.context()` answers the moment the page speaks, whether or not the app has called `connect` yet.
   var context = null;
   var contextListeners = [];
-  var OPEN_KINDS = ["chat", "session", "agent", "job"];
+  var OPEN_KINDS = ["chat", "session", "agent", "job", "link"];
 
   function applyTheme(mode) {
     var root = document.documentElement;
@@ -203,7 +204,8 @@
       /**
        * Ask the page to open a chat, session, agent or job. `options.draft` (a chat only, plain text up to 500
        * characters) prefills its composer and is never sent. In a page or a tab Arc goes there; in a window, the Arc
-       * window that opened it does.
+       * window that opened it does. A `link` is an outside page, an https address: it opens in a new tab with no way
+       * back to Arc, and only from the person's own click or key, so call it from the press itself.
        */
       open: function (kind, ref, options) {
         if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || !ref) return;

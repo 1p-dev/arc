@@ -11,7 +11,8 @@
  *   only the first one for the load (`app-bridge-handshake.ts`). It answers `{ type: CONNECTED, instanceId }` and
  *   transfers one `MessagePort`.
  * - Over the port, frame to host: `{ t: "req", id, method, params }`; `{ t: "open", kind, ref, draft? }` to ask the page
- *   to open a chat, session, agent or job (`app-open.ts` decides whether it does; nothing is answered); `{ t: "view",
+ *   to open a chat, session, agent or job, or an outside https page (`link`) in a new tab (`app-open.ts` decides
+ *   whether it does; nothing is answered); `{ t: "view",
  *   query }` to say what the app shows now, as a query its own address would carry (`app-view.ts`), so a reload, a
  *   tab and a pop-out come back to it; and `{ t: "popout" }` to move the app to a window of its own (a panel tab
  *   only). Host to frame: `{ t: "res", id, ok, payload, error }`, `{ t: "evt", event, payload, seq }`, `{ t: "status",
