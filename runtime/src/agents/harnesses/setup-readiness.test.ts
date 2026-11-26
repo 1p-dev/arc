@@ -177,13 +177,26 @@ describe("a harness agent, which runs through Arc", () => {
   });
 
   // Frank, 22 Nov 2026: no harness keeps its own keys, so no check sends anyone to a harness's own login.
-  it("never names a harness's own login as a way to run it, for any harness", () => {
-    for (const id of HARNESS_IDS) {
+  it("never names a harness's own login as a way to run it, for any harness but the one on its own sign-in", () => {
+    for (const id of HARNESS_IDS.filter((one) => one !== "antigravity")) {
       const result = decide(id, {
         arc: arc({ route: "no-account", ...(HARNESSES[id].provider ? { provider: HARNESSES[id].provider } : {}) }),
       });
       expect(JSON.stringify(result), id).not.toMatch(/own login|its own sign-in|Vault/u);
     }
+  });
+
+  it("readies Antigravity CLI once its agent runs on a paired computer, with no account of Arc's and nothing installed", () => {
+    const here = decide("antigravity", { cli: { needed: false, path: null } });
+    expect(here.ready).toBe(false);
+    expect(failing(here)?.id).toBe("account");
+    expect(here.nextStep?.by).toBe("operator");
+    expect(here.nextStep?.step).toContain("computer");
+    expect(here.checks.find((check) => check.id === "cli")).toMatchObject({ ok: true });
+    expect(JSON.stringify(here)).not.toMatch(/npm|Accounts\]|Vault/u);
+    const placed = decide("antigravity", { agent: { row: row("antigravity", { machine: "studio-mac" }) } });
+    expect(placed.ready).toBe(true);
+    expect(placed.checks.find((check) => check.id === "account")?.says).toContain("studio-mac");
   });
 
   it("says which routing profile the agent runs on", () => {
@@ -271,7 +284,7 @@ describe("the checks before the account", () => {
 
 describe("the ways a harness runs", () => {
   // Frank, 22 Nov 2026: "we can get rid of harnesses using their own keys method". Every way runs through Arc.
-  it.each(HARNESS_IDS.map((id) => [id]))("%s: every way is through Arc's endpoint, its own list recommended", (id) => {
+  it.each(HARNESS_IDS.filter((id) => id !== "antigravity").map((id) => [id]))("%s: every way is through Arc's endpoint, its own list recommended", (id) => {
     const options = harnessSetupOptions(HARNESSES[id]);
     const recommended = options.filter((option) => option.recommended);
     expect(recommended).toHaveLength(1);
@@ -291,6 +304,15 @@ describe("the ways a harness runs", () => {
     const other = harnessSetupOptions(HARNESSES.claude).find((option) => !option.recommended)?.says ?? "";
     expect(other).toMatch(/routing profile/u);
     expect(other).toContain("set_profile");
+  });
+
+  // The one waiver (Frank, 26 Nov 2026): Antigravity CLI runs on the person's own sign-in on a paired computer.
+  it("says Antigravity CLI runs on the person's own sign-in on one paired computer, never through the endpoint", () => {
+    const options = harnessSetupOptions(HARNESSES.antigravity);
+    expect(options).toHaveLength(1);
+    expect(options[0]?.says).toMatch(/^On the person's own Google sign-in, on one paired computer/u);
+    expect(options[0]?.says).toContain("never goes through Arc's endpoint");
+    expect(options[0]?.says).not.toMatch(/Vault|list \(Admin/u);
   });
 
   it("says OpenCode's list starts empty and runs on any account", () => {

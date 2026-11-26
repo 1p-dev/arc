@@ -47,6 +47,7 @@ describe("one definition per harness", () => {
       opencode: "native-login",
       gemini: "none",
       copilot: "none",
+      antigravity: "own-sign-in-on-machine",
     });
     expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
   });
@@ -85,6 +86,8 @@ describe("one definition per harness", () => {
         levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
         throughEndpoint: false,
       },
+      // Its thinking level's values are the ones its session lists for the model it runs, never written here.
+      antigravity: { via: "acp-option", id: "thinking_level", levels: [], throughEndpoint: false },
     });
     // A default is one of the levels it takes, or there is none.
     for (const id of HARNESS_IDS) {
@@ -104,6 +107,8 @@ describe("one definition per harness", () => {
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);
+    // Antigravity CLI's sign-in stays on its own computer, never in the Vault (Frank, 26 Nov 2026).
+    expect(harnessAllowsVaultBinding("antigravity")).toBe(false);
     for (const name of ["opencode", "gemini", "kimi", "custom", undefined]) {
       expect(harnessAllowsVaultBinding(name)).toBe(true);
     }
@@ -149,6 +154,30 @@ describe("one definition per harness", () => {
       if (HARNESSES[id].login.kind === "none") {
         expect(HARNESSES[id].endpoint, id).toBeDefined();
       }
+    }
+  });
+
+  // The one waiver of the endpoint rule (Frank, 26 Nov 2026): a harness on its own sign-in has no route there, keeps its
+  // own home (moving it would lose the sign-in) and is installed by hand, from its maker's pinned builds.
+  it("gives a harness on its own sign-in no endpoint, no home of Arc's and no npm install", () => {
+    const own = HARNESS_IDS.filter((id) => HARNESSES[id].login.kind === "own-sign-in-on-machine");
+    expect(own).toEqual(["antigravity"]);
+    for (const id of own) {
+      const { endpoint, settings, install, provider } = HARNESSES[id];
+      expect(endpoint, id).toBeUndefined();
+      expect(settings.homeEnv, id).toBeUndefined();
+      expect(provider, id).toBeUndefined();
+      expect(install.npmPackage, id).toBeUndefined();
+      const builds = Object.values(install.downloads?.builds ?? {});
+      expect(builds.length, id).toBeGreaterThan(0);
+      for (const build of builds) {
+        expect(build.url, id).toMatch(new RegExp(`^https://storage\\.googleapis\\.com/.*/${install.version}-`, "u"));
+        expect(build.sha512, id).toMatch(/^[0-9a-f]{128}$/u);
+      }
+    }
+    // Every other harness is installed from npm.
+    for (const id of HARNESS_IDS.filter((one) => !own.includes(one))) {
+      expect(HARNESSES[id].install.npmPackage, id).toBeTruthy();
     }
   });
 
@@ -199,7 +228,9 @@ describe("one definition per harness", () => {
         }
       }
     }
-    expect(HARNESS_IDS.filter((id) => !("off" in HARNESSES[id].reporting))).toEqual(["opencode"]);
+    // Antigravity CLI's reports are off in its launch command itself, whatever the setting says.
+    expect(HARNESS_IDS.filter((id) => !("off" in HARNESSES[id].reporting))).toEqual(["opencode", "antigravity"]);
+    expect(HARNESSES.antigravity.acp.command.split(" ")).toContain("--disable-telemetry");
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].connectors)).toEqual(["claude"]);
     // Copilot's own flag, not COPILOT_OFFLINE, which would also limit what the CLI may reach.
     const copilot = HARNESSES.copilot.reporting;
@@ -219,6 +250,7 @@ describe("one definition per harness", () => {
       opencode: "stdio-bridge",
       gemini: "stdio-bridge",
       copilot: "stdio-bridge",
+      antigravity: "stdio-bridge",
     });
     for (const id of HARNESS_IDS) {
       const definition = HARNESSES[id];

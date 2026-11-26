@@ -14,6 +14,8 @@ const BEHAVIOURS: Readonly<Record<HarnessId, HarnessBehaviour>> = {
   opencode: OPENCODE_BEHAVIOUR,
   gemini: GEMINI_BEHAVIOUR,
   copilot: COPILOT_BEHAVIOUR,
+  // On its own sign-in on its paired computer: no endpoint settings and no home of Arc's (`canon/harnesses/antigravity.ts`).
+  antigravity: {},
 };
 
 /** What a harness does with its definition: its endpoint environment and settings. */

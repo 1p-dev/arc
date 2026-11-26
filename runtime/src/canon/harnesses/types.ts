@@ -11,18 +11,24 @@
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "copilot", "antigravity"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
  * How a harness's CLI signs in on its own: a canonical OAuth account of Arc's projected into its on-disk login
  * (`agents/claude-cli-provision.ts`), its own login in its own home, or `none`: it has no sign-in of its family. No
- * harness session uses it: every harness runs only through Arc's endpoint, on an account of its own list (Frank, 22 Nov
- * 2026: "we can get rid of harnesses using their own keys method"). It stays a fact for the CLI's own use (the
- * toolbox, the plugin SDK) and the billing rule: a key that bills does not start a harness on its own family's model
- * where a sign-in of that family exists (`gateway/harness-pool/plan-account.ts`).
+ * harness session uses the first three: those harnesses run only through Arc's endpoint, on an account of their own
+ * list (Frank, 22 Nov 2026: "we can get rid of harnesses using their own keys method"). They stay a fact for the CLI's
+ * own use (the toolbox, the plugin SDK) and the billing rule: a key that bills does not start a harness on its own
+ * family's model where a sign-in of that family exists (`gateway/harness-pool/plan-account.ts`).
+ *
+ * `own-sign-in-on-machine` is the one waiver of that rule (Frank, 26 Nov 2026, Antigravity CLI only): the harness runs
+ * on the person's own sign-in, made by hand on one paired computer and kept in the CLI's default home there. Arc never
+ * copies it, never holds it in the Vault and never calls its maker; a session of it runs only on that computer, never
+ * through Arc's endpoint, and is refused anywhere else (`acp/control-plane/harness-endpoint.ts`). Such a harness has no
+ * `endpoint` and no `settings.homeEnv`, since moving its home would lose the sign-in.
  */
-export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "none"] as const;
+export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "none", "own-sign-in-on-machine"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /**
@@ -201,8 +207,11 @@ export type HarnessDefinition = {
   /** The platform skill that sets it up (`runtime/assets/skills/<setupSkill>/SKILL.md`). */
   setupSkill: string;
   install: {
-    /** The npm package whose binary is `binary` (`npm i -g <npmPackage>`). */
-    npmPackage: string;
+    /**
+     * The npm package whose binary is `binary` (`npm i -g <npmPackage>`); absent for a harness Arc never installs, set
+     * up by hand from its maker's downloads (`downloads`).
+     */
+    npmPackage?: string;
     binary: string;
     /** Where an image bakes the binary, checked before the runtime's PATH. */
     binaryPaths: readonly string[];
@@ -212,6 +221,15 @@ export type HarnessDefinition = {
      * and that names none is never installed by Arc, since an unpinned install takes whatever the registry serves.
      */
     version?: string;
+    /**
+     * For a harness set up by hand on the computer it runs on: its maker's pinned build for each platform, as its
+     * maker's release manifest lists it (`manifest`, with `<platform>` in it), for the setup skill and the person to
+     * check a download against. Documentation only: Arc downloads none of them.
+     */
+    downloads?: {
+      manifest: string;
+      builds: Readonly<Record<string, { url: string; sha512: string }>>;
+    };
   };
   acp: {
     /** The command that starts its ACP adapter. */
