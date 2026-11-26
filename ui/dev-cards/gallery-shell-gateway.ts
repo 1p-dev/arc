@@ -309,6 +309,8 @@ function galleryQuestions(count: number) {
       createdAt: asked(14),
     },
   ];
+  // The third, written as a good card is, comes first, so the bell's shots show it without scrolling.
+  if (count >= 3) return [questions[2], questions[0], questions[1]];
   return questions.slice(0, Math.max(0, Math.min(count, questions.length)));
 }
 
