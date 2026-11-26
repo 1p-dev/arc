@@ -1,5 +1,5 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
-import { RETIRED_ACPX_NOTE, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
+import { isRetiredAcpxLoadPath, RETIRED_ACPX_NOTE, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
 import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
 import {
   hasMemorySearch,
@@ -391,4 +391,13 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     // 22 Nov 2026). Validation warns for it as a removed plugin's name (validation.ts).
     acceptAsStored: true as const,
   })),
+  // Its extension's folder in plugins.load.paths, gone from the image (A-1126-25, a hosted 4.0.38 install): reported
+  // so the boot migrates it even when it is all that is left. Kept as stored, as the names above are; validation warns
+  // for the missing path instead of refusing (validation.ts), so no write fails on it before the boot has run.
+  {
+    path: ["plugins", "load", "paths"],
+    message: `plugins.load.paths names the ${RETIRED_ACPX_PLUGIN_ID} extension, removed with its plugin (${RETIRED_ACPX_NOTE}); the path is removed automatically at the next start.`,
+    match: (value: unknown) => Array.isArray(value) && value.some(isRetiredAcpxLoadPath),
+    acceptAsStored: true as const,
+  },
 ];

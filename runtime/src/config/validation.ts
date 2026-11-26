@@ -20,7 +20,7 @@ import { appendAllowedValuesHint, summarizeAllowedValues } from "./allowed-value
 import { applyAgentDefaults, applyModelDefaults, applySessionDefaults } from "./defaults.js";
 import { listLegacyWebSearchConfigPaths, normalizeLegacyWebSearchConfig } from "./legacy-web-search.js";
 import { legacyIssuesForValidation } from "./legacy.js";
-import { RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
+import { isRetiredAcpxLoadPath, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
 import type { PlayerOneConfig, ConfigValidationIssue } from "./types.js";
 import { PlayerOneSchema } from "./zod-schema.js";
 
@@ -361,7 +361,11 @@ function validateConfigObjectWithPluginsBase(
       }
       const pluginLabel = diag.pluginId ? `plugin ${diag.pluginId}` : "plugin";
       const message = `${pluginLabel}: ${diag.message}`;
-      if (diag.level === "error") {
+      // The deleted acpx extension's folder warns, as its name in the lists does: refused, it stopped every write on
+      // an install whose stored config still named it, before the boot's migration took it out (A-1126-25).
+      const retiredAcpxPath =
+        path === "plugins.load.paths" && isRetiredAcpxLoadPath(diag.message.split("plugin path not found:")[1]);
+      if (diag.level === "error" && !retiredAcpxPath) {
         issues.push({ path, message });
       } else {
         warnings.push({ path, message });
