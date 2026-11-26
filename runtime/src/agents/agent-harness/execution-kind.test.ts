@@ -88,7 +88,12 @@ describe("the roster's harness block on its own sign-in", () => {
     const agy = rosterHarnessOf({ ...defaultAgentHarnessRow("agy-pc", "antigravity"), machine: "host.example.com" });
 
     expect(agy).toMatchObject({ id: "antigravity", ownSignIn: true });
-    const listed = { defaultId: "main", mainKey: "main", scope: "per-sender", agents: [{ id: "agy-pc", harness: agy }] };
+    const listed = {
+      defaultId: "main",
+      mainKey: "main",
+      scope: "per-sender",
+      agents: [{ id: "agy-pc", harness: agy }],
+    };
     expect(
       Value.Check(AgentsListResultSchema, listed),
       JSON.stringify([...Value.Errors(AgentsListResultSchema, listed)]),
