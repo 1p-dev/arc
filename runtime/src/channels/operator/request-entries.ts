@@ -15,6 +15,8 @@
  *   and the answer, whenever and wherever the operator answered.
  * - `routed`, appended to the channel's own conversation when the operator's
  *   reply there was passed on, tells that conversation not to redo the work.
+ * - `explain`, delivered to the asking chat as a turn when the operator pressed
+ *   "Explain more" on its question: not an answer, a request to explain it.
  *
  * The routing is by the request's source, so it is the same for every channel
  * that can carry a reply: the per-channel adapters only decide WHICH request a
@@ -43,7 +45,7 @@ const MAX_EXCERPT = 280;
 const MAX_QUESTION = 2000;
 const MAX_ANSWER = 4000;
 
-export type OperatorRequestEntryEvent = "sent" | "answered" | "reply" | "routed" | "expired";
+export type OperatorRequestEntryEvent = "sent" | "answered" | "reply" | "routed" | "expired" | "explain";
 
 export type OperatorRequestEntryData = {
   source: "operator-request";
@@ -55,7 +57,7 @@ export type OperatorRequestEntryData = {
   fromLabel: string;
   /** The asking chat, for an agent request made from one. */
   fromSessionKey?: string;
-  /** Where the answer came from (`answered`, `routed`): a channel id, `in-app` or `mcp`. */
+  /** Where the answer or the press came from (`answered`, `routed`, `explain`): a channel id, `in-app` or `mcp`. */
   via?: string;
   /** What the UI shows; the model reads the entry text instead. */
   uiMessage: string;
@@ -378,6 +380,62 @@ export async function returnOperatorAnswerToChat(
     }),
   );
   return delivered ? { handled: true } : { handled: false, error: "answer_delivery_failed" };
+}
+
+/**
+ * The operator pressed "Explain more" on a question (Frank, 26 Nov 2026): ask
+ * the chat that asked to explain it. It is not an answer, and the question
+ * stays open. Delivered as `returnOperatorAnswerToChat` delivers an answer, and
+ * always, even to a chat the press was made in, because a press is not a turn
+ * there. Each accepted press is its own turn, keyed on its time; the registry
+ * lets at most one a minute through (`explainOperatorRequest`). A delivery
+ * that fails is logged and leaves the press recorded.
+ */
+export async function requestOperatorExplanation(params: {
+  request: OperatorRequest;
+  /** When the press was recorded (`explainRequestedAt`). */
+  requestedAt: string;
+  via: string;
+  from?: OperatorAnswerSender;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestSourceChat(request.source);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge) {
+    return false;
+  }
+  const where = viaLabel(params.via, params.from);
+  // What the agent is told to do is the guidance lane's (A-1126-29, 99a68dcb's plan for Frank): keep it in step.
+  const text = [
+    `The operator pressed "Explain more" on your question (operator request ${request.id}) ${where}.`,
+    `Question: ${bounded(request.question, MAX_QUESTION)}`,
+    '"Explain more" is not an answer. Explain the question in plain words in this chat, and leave the question open; update or replace it if that makes it clearer.',
+  ].join("\n");
+  return await guarded(bridge, `explain request for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:explain:${chat}:${params.requestedAt}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text,
+        severity: "info",
+        // Its own key, so the model keeps the newest press in view and the
+        // answer that settles the question later does not hide it.
+        rollupKey: `${rollupKey(request.id)}:explain`,
+        modelContextLimit: 1,
+        data: entryData({
+          event: "explain",
+          request,
+          kind: "ask",
+          bridge,
+          via: params.via,
+          uiMessage: `The operator asked for an explanation ${where}`,
+        }),
+      },
+    }),
+  );
 }
 
 /**

@@ -239,7 +239,12 @@ describe("the normal channel path, end to end", () => {
 
     expect(notifiedChannels).toContain("dev-fake-channel");
     const [sent] = getDevFakeOutbox().list().messages;
-    expect(sent).toMatchObject({ conversationId: "operator", via: "outbound", buttons: [] });
+    // No choices, and still "Explain more": the platform adds it to every question a chat asked.
+    expect(sent).toMatchObject({
+      conversationId: "operator",
+      via: "outbound",
+      buttons: [{ id: `opx:${requestId}`, label: "Explain more" }],
+    });
     expect(sent.text).toContain("Ship the release?");
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
   });
@@ -291,6 +296,7 @@ describe("the normal channel path, end to end", () => {
     expect(deployMessage.buttons).toEqual([
       { id: `opr:${requestId}:0`, label: "Ship" },
       { id: `opr:${requestId}:1`, label: "Hold" },
+      { id: `opx:${requestId}`, label: "Explain more" },
     ]);
 
     await speak({ kind: "button", messageId: deployMessage.messageId, buttonId: `opr:${requestId}:1` });
@@ -310,6 +316,20 @@ describe("the normal channel path, end to end", () => {
     expect(
       parseDevFakeInboundParams({ kind: "button", messageId: deployMessage.messageId, buttonId: `opr:${requestId}:0` }),
     ).toMatchObject({ ok: false });
+  });
+
+  // Frank, 26 Nov 2026: "Explain more" is not an answer.
+  it("asks the chat that asked to explain when Explain more is pressed, and leaves the question open", async () => {
+    const { requestId } = await askOperator({ question: "Deploy?", options: ["Ship", "Hold"], source });
+    const [message] = getDevFakeOutbox().list().messages;
+
+    await speak({ kind: "button", messageId: message.messageId, buttonId: `opx:${requestId}` });
+
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending", explainRequestedAt: expect.any(String) });
+    expect(deliveredToChats).toContain(ASKING_CHAT);
+    // A press is not something to say to the channel's agent, and the question keeps its buttons.
+    expect(seen).toHaveLength(0);
+    expect(getDevFakeOutbox().get(message.messageId)?.buttons).toHaveLength(3);
   });
 
   it("answers the sole pending ask with a plain message", async () => {

@@ -653,6 +653,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `operator.read` is a separate decision with its own evidence.
     "operator.ask",
     "operator.respondToRequest",
+    // "Explain more" on a question: not an answer, but a press on the same
+    // card, so the same scope as answering it.
+    "operator.explainRequest",
     "operator.cancelRequest",
     "operator.claimAction",
     "operator.finaliseAction",

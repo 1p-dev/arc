@@ -15,7 +15,8 @@
       "recommendation": "Ship",
       "urgency": "critical",
       "since": 1795514460000,
-      "deadline": 1795600860000
+      "deadline": 1795600860000,
+      "explainRequestedAt": 1795514580000
     },
     {
       "id": "req-db",

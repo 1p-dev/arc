@@ -74,6 +74,7 @@ import {
   clearOperatorChannelAdapters,
   getOperatorRequest,
   notifyOperator,
+  OPERATOR_REPLY_MARK,
   registerOperatorChannelAdapter,
   respondToOperatorRequest,
   setOperatorConfigReader,
@@ -1731,7 +1732,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     });
   });
 
-  it("hands the choices to the channel send as buttons", async () => {
+  it("hands the choices to the channel send as buttons, Explain more last", async () => {
     uninstall();
     uninstall = installOperatorChatBridge({
       appendPassive: async () => {},
@@ -1757,6 +1758,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
               buttons: [
                 { label: "Ship it", value: `opr:${requestId}:0` },
                 { label: "Hold", value: `opr:${requestId}:1` },
+                { label: "Explain more", value: `opx:${requestId}` },
               ],
             },
           ],
@@ -1798,6 +1800,138 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       expect(result).toMatchObject({ matched: true, handled: true });
       expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer, answeredVia: "telegram" });
     }
+  });
+
+  // Frank, 26 Nov 2026: every question card gets "Explain more", added by the platform. A press is not an answer: the
+  // chat that asked is asked to explain, and the question stays open.
+  describe("Explain more", () => {
+    type Button = { label: string; value: string };
+
+    beforeEach(() => {
+      uninstall();
+      uninstall = installOperatorChatBridge({
+        appendPassive: async (params) => {
+          appended.push(params);
+        },
+        deliverTurn: async (params) => {
+          delivered.push(params);
+        },
+        chatTitle: () => undefined,
+        // Telegram draws buttons and has a native reply; fakechan has neither.
+        channelHasButtons: (channel) => channel === "telegram",
+        channelFormatting: (channel) =>
+          channel === "telegram" ? { markdown: false, nativeReply: true } : { markdown: false, nativeReply: false },
+      });
+    });
+
+    /** The last send on a channel: its text and its buttons, if it had any. */
+    function lastSend(channel: string): { text: string; buttons?: Button[] } {
+      const call = mocks.sendRuntimeChannelMessage.mock.calls.filter(([, params]) => params.channel === channel).at(-1);
+      const params = call?.[1] as { text: string; interactive?: { blocks: Array<{ buttons: Button[] }> } };
+      return { text: params.text, ...(params.interactive ? { buttons: params.interactive.blocks[0].buttons } : {}) };
+    }
+
+    async function shipQuestion(channels = ["telegram"]): Promise<string> {
+      const { requestId } = await askOperator({
+        question: "Ship the release?",
+        options: ["Ship it", "Hold"],
+        recommendation: "Hold",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels,
+      });
+      return requestId;
+    }
+
+    it("comes last, after the choices as drawn, with a value of its own inside 64 bytes", async () => {
+      const requestId = await shipQuestion();
+
+      const { text, buttons } = lastSend("telegram");
+      expect(buttons?.map((button) => button.label)).toEqual(["✓ Hold", "Ship it", "Explain more"]);
+      const explain = buttons?.at(-1);
+      expect(explain?.value).toBe(`opx:${requestId}`);
+      expect(Buffer.byteLength(explain?.value ?? "")).toBeLessThanOrEqual(64);
+      // Never a choice: no press on it can answer.
+      expect(buttons?.slice(0, -1).every((button) => button.value.startsWith(`opr:${requestId}:`))).toBe(true);
+      expect(hasPluginInteractiveHandler("telegram", explain?.value ?? "")).toBe(true);
+      expect(text).not.toContain(OPERATOR_REPLY_MARK);
+    });
+
+    it("is on a question with no options too, which keeps its reply mark: the answer is still written", async () => {
+      const { requestId } = await askOperator({
+        question: "What should the release be called?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+
+      expect(lastSend("telegram")).toEqual({
+        text: `What should the release be called?\n\n${OPERATOR_REPLY_MARK}`,
+        buttons: [{ label: "Explain more", value: `opx:${requestId}` }],
+      });
+    });
+
+    it("pressed, asks the asking chat to explain and answers nothing; again within the minute, nothing", async () => {
+      const requestId = await shipQuestion();
+      const explain = lastSend("telegram").buttons?.at(-1)?.value ?? "";
+
+      const first = await telegramPress(explain);
+      const second = await telegramPress(explain);
+
+      for (const { result, notices } of [first, second]) {
+        expect(result).toMatchObject({ matched: true, handled: true });
+        expect(notices).toEqual([]);
+      }
+      expect(getOperatorRequest(requestId)).toMatchObject({
+        status: "pending",
+        explainRequestedAt: expect.any(String),
+      });
+      expect(getOperatorRequest(requestId)?.answer).toBeUndefined();
+      expect(delivered.map((turn) => [turn.sessionKey, turn.input.data.event, turn.input.data.via])).toEqual([
+        [ASKING_CHAT, "explain", "telegram"],
+      ]);
+      expect(delivered[0].input.text).toContain('pressed "Explain more"');
+      expect(delivered[0].input.text).toContain("on telegram.");
+    });
+
+    it("pressed on a question that has closed, says how it ended and asks nothing", async () => {
+      const requestId = await shipQuestion();
+      const explain = lastSend("telegram").buttons?.at(-1)?.value ?? "";
+      await respondToOperatorRequest({ requestId, answer: "Ship it", via: "in-app" });
+      delivered.length = 0;
+
+      expect((await telegramPress(explain)).notices).toEqual(["✅ Ship it"]);
+      expect((await telegramPress("opx:op_gone_0000")).notices).toEqual(["⌛"]);
+      expect(delivered).toEqual([]);
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Ship it" });
+    });
+
+    it("pressed where a press arrives as an inbound, is claimed and explains, never answering", async () => {
+      const requestId = await shipQuestion();
+
+      expect(await press("fakechan", `opx:${requestId}`, "m-1")).toEqual({ handled: true });
+
+      expect(getOperatorRequest(requestId)?.status).toBe("pending");
+      expect(delivered.map((turn) => [turn.input.data.event, turn.input.data.via])).toEqual([["explain", "fakechan"]]);
+    });
+
+    it("is left off a channel without buttons, a notice, and a question no chat asked", async () => {
+      await shipQuestion(["fakechan"]);
+      expect(lastSend("fakechan").buttons).toBeUndefined();
+      expect(lastSend("fakechan").text).toBe("Ship the release?\n\n1. ✓ Hold\n2. Ship it");
+
+      await notifyOperator({
+        message: "The build is green.",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+      expect(lastSend("telegram")).toEqual({ text: "The build is green." });
+
+      await askOperator({
+        question: "What should it be called?",
+        source: { kind: "agent", agentId: "main" },
+        channels: ["telegram"],
+      });
+      expect(lastSend("telegram")).toEqual({ text: `What should it be called?\n\n${OPERATOR_REPLY_MARK}` });
+    });
   });
 
   it("lists the recommended choice first where there are no buttons, and a reply of 1 picks it", async () => {

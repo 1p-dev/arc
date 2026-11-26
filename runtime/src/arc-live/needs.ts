@@ -40,6 +40,8 @@ export type ArcNeedItem = {
   since: number;
   /** When it expires unanswered (ms), when it has a deadline. */
   deadline: number | null;
+  /** When the operator last pressed "Explain more" on it (ms), until the asker updates it: the card says so. */
+  explainRequestedAt?: number;
 };
 
 const toMs = (iso: string | undefined): number | null => {
@@ -70,6 +72,7 @@ export function buildNeedItems(params: {
       continue;
     }
     const divisionId = placed.get(row.key) ?? null;
+    const explainRequestedAt = toMs(request.explainRequestedAt);
     items.push({
       id: request.id,
       sessionKey: row.key,
@@ -83,6 +86,7 @@ export function buildNeedItems(params: {
       urgency: request.urgency,
       since: toMs(request.createdAt) ?? 0,
       deadline: toMs(request.deadline),
+      ...(explainRequestedAt !== null ? { explainRequestedAt } : {}),
     });
   }
   items.sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));

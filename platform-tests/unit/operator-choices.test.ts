@@ -3,7 +3,8 @@
  * buttons where the channel renders them, a numbered list elsewhere, and a
  * reply of a number or of a choice's text picking that choice. The asker's
  * recommendation comes first, marked, and every choice still answers with its
- * own text (Frank, 26 Nov 2026).
+ * own text (Frank, 26 Nov 2026). "Explain more" comes last, a button of its
+ * own that is never a choice (Frank, 26 Nov 2026).
  */
 
 import { describe, expect, it } from "vitest";
@@ -14,6 +15,7 @@ import {
   operatorChoiceAnswers,
   operatorOptionButtons,
   parseOperatorChoiceValue,
+  parseOperatorExplainValue,
   recommendationTooLong,
   resolveOperatorChoiceAnswer,
 } from "../../runtime/src/channels/operator/choices.js";
@@ -155,5 +157,47 @@ describe("operator choices: the asker's recommendation", () => {
     expect(resolveOperatorChoiceAnswer(options, "wait UNTIL monday", "Wait until Monday")).toBe("Wait until Monday");
     expect(resolveOperatorChoiceAnswer(undefined, "1", "Use SQLite")).toBe("Use SQLite");
     expect(resolveOperatorChoiceAnswer(options, "something else", "Hold")).toBe("something else");
+  });
+});
+
+describe("operator choices: Explain more", () => {
+  const options = ["Ship it", "Hold"];
+
+  it("comes last, after the choices and the recommended one first, when the question can be explained", () => {
+    expect(operatorOptionButtons("op_muie1yxr_e2faf401", options, "Hold", { explain: true }).blocks[0]).toEqual({
+      type: "buttons",
+      buttons: [
+        { label: "✓ Hold", value: "opr:op_muie1yxr_e2faf401:1" },
+        { label: "Ship it", value: "opr:op_muie1yxr_e2faf401:0" },
+        { label: "Explain more", value: "opx:op_muie1yxr_e2faf401" },
+      ],
+    });
+    // With no choices it is the one button; without `explain` nothing is added.
+    expect(operatorOptionButtons("op_abc_123", undefined, undefined, { explain: true }).blocks[0]).toEqual({
+      type: "buttons",
+      buttons: [{ label: "Explain more", value: "opx:op_abc_123" }],
+    });
+    expect(operatorOptionButtons("op_abc_123", options).blocks[0]).toEqual({
+      type: "buttons",
+      buttons: [
+        { label: "Ship it", value: "opr:op_abc_123:0" },
+        { label: "Hold", value: "opr:op_abc_123:1" },
+      ],
+    });
+  });
+
+  it("has a value of its own, read back only as an explain, never as a choice, inside Telegram's 64 bytes", () => {
+    expect(parseOperatorExplainValue("opx:op_abc_123")).toEqual({ requestId: "op_abc_123" });
+    expect(parseOperatorExplainValue(" opx:op_abc_123 ")).toEqual({ requestId: "op_abc_123" });
+    expect(parseOperatorChoiceValue("opx:op_abc_123")).toBeNull();
+    expect(parseOperatorExplainValue("opr:op_abc_123:0")).toBeNull();
+    expect(parseOperatorExplainValue("opx:op_abc_123:0")).toBeNull();
+    expect(parseOperatorExplainValue("please opx:op_abc_123")).toBeNull();
+    expect(parseOperatorExplainValue(undefined)).toBeNull();
+    // The longest id it reads still fits a Telegram button's data; a longer one is not read.
+    const longest = `opx:${"a".repeat(60)}`;
+    expect(Buffer.byteLength(longest)).toBe(64);
+    expect(parseOperatorExplainValue(longest)).toEqual({ requestId: "a".repeat(60) });
+    expect(parseOperatorExplainValue(`opx:${"a".repeat(61)}`)).toBeNull();
   });
 });

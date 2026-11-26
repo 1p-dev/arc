@@ -40,13 +40,15 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
-import { announceQuestionChange, quietReminderDelayMs } from "./question.js";
+import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   noteOperatorRequestSent,
   operatorChannelFormatting,
   operatorChannelHasButtons,
   operatorRequestSettledText,
+  operatorRequestSourceChat,
+  requestOperatorExplanation,
   returnOperatorAnswerToChat,
   settleOperatorRequestMessages,
   tellChatOperatorRequestExpired,
@@ -171,6 +173,14 @@ export type OperatorRequest = {
    */
   remindAt?: string;
   escalatedAt?: string;
+  /**
+   * When the operator last pressed "Explain more" on a question that waits
+   * (`explainOperatorRequest`), so a card can say it was asked to explain. It
+   * lasts until the asker next writes to the question: an update in place
+   * (`updateOperatorQuestionText`) clears it, which also lets the next press
+   * through at once for the new words. A replace is a new request, with none.
+   */
+  explainRequestedAt?: string;
 };
 
 /**
@@ -518,8 +528,9 @@ function generateRequestId(): string {
 
 /**
  * Put on a question, on its own line, where the channel's own Reply reaches
- * the chat that asked. Left off where the question has buttons, which say
- * the same thing, and on a notice, which waits for nothing.
+ * the chat that asked. Left off where the question's choices are buttons,
+ * which say the same thing, and on a notice, which waits for nothing. An
+ * "Explain more" button alone keeps it: the answer is still written.
  */
 export const OPERATOR_REPLY_MARK = "↩\uFE0E";
 
@@ -647,6 +658,7 @@ type Row = {
   remindAt?: string | null;
   escalatedAt?: string | null;
   recommendation?: string | null;
+  explainRequestedAt?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -676,6 +688,7 @@ function rowToRequest(row: Row): OperatorRequest {
     cancelReason: row.cancelReason ?? undefined,
     ...(row.remindAt ? { remindAt: row.remindAt } : {}),
     ...(row.escalatedAt ? { escalatedAt: row.escalatedAt } : {}),
+    ...(row.explainRequestedAt ? { explainRequestedAt: row.explainRequestedAt } : {}),
   };
 }
 
@@ -988,7 +1001,9 @@ async function deliverToChannels(params: {
   // The recommended choice first, then the other options in their order.
   const hasChoices = operatorChoiceAnswers(request.options, request.recommendation).length > 0;
   const numbered = numberedOperatorOptions(request.options, request.recommendation);
-  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation);
+  // "Explain more" last, on every question a chat can explain, choices or none.
+  const explain = expectReply && operatorRequestExplainable(request);
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
   const text = operatorRequestChannelText(request);
@@ -1027,11 +1042,14 @@ async function deliverToChannels(params: {
           ? `${channelId}[#${i}]`
           : channelId;
       // Choices go out as buttons where this channel and account render
-      // them, and as a numbered list in the text everywhere else.
-      const buttons = hasChoices && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
-      const body = hasChoices && !buttons ? `${text}\n\n${numbered}` : text;
+      // them, and as a numbered list in the text everywhere else. Where there
+      // are buttons, "Explain more" joins them; elsewhere a reply is an answer.
+      const drawsButtons =
+        (hasChoices || explain) && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
+      const choiceButtons = hasChoices && drawsButtons;
+      const body = hasChoices && !choiceButtons ? `${text}\n\n${numbered}` : text;
       const marked =
-        expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
+        expectReply && !choiceButtons && operatorChannelFormatting(channelId).nativeReply
           ? `${body}\n\n${OPERATOR_REPLY_MARK}`
           : body;
       const channelText = formatForChannel(marked, channelId);
@@ -1040,7 +1058,7 @@ async function deliverToChannels(params: {
           channel: channelId,
           target,
           text: channelText,
-          ...(buttons ? { interactive } : {}),
+          ...(drawsButtons ? { interactive } : {}),
           request,
         });
         if (result.ok) {
@@ -1643,6 +1661,94 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
 }
 
 // ---------------------------------------------------------------------------
+// explainOperatorRequest
+// ---------------------------------------------------------------------------
+
+/** "Explain more" reaches the asking chat at most once in this long, per question. */
+export const OPERATOR_EXPLAIN_INTERVAL_MS = 60_000;
+
+/**
+ * Can "Explain more" reach anyone: is this a question asked from a chat, which
+ * is asked to explain it? The one rule for where the button is drawn: the
+ * channels here, and the inbox's reads (`explainable`) for every page.
+ */
+export function operatorRequestExplainable(
+  request: Pick<OperatorRequest, "expectReply" | "action" | "source">,
+): boolean {
+  return asksForAnswer(request) && operatorRequestSourceChat(request.source) !== undefined;
+}
+
+export type ExplainParams = {
+  requestId: string;
+  /** Where the press was made: a channel id, `in-app`, an app's own channel or `mcp`. */
+  via: string;
+  from?: OperatorAnswerSender;
+};
+
+/** `explained` is false for a press within a minute of the last, which writes nothing. */
+export type ExplainResult = { ok: true; explained: boolean } | { ok: false; error: string; request?: OperatorRequest };
+
+/**
+ * The operator pressed "Explain more" on a question (Frank, 26 Nov 2026). It
+ * is not an answer: the question stays pending, and the chat that asked is
+ * asked, as a turn, to explain it in plain words (`requestOperatorExplanation`).
+ * At most once a minute per question: a press within a minute of the last is
+ * accepted and writes nothing. Each accepted press is claimed in the row
+ * before the turn is made, in one write (as a quiet question's push is), so
+ * two presses at once write one; its time is `explainRequestedAt`, which the
+ * cards read. Refused, as an answer is, for an unknown id, a request that is
+ * not a question (a notice, a bell) or no longer waits, and one asked from no
+ * chat, which nobody could explain.
+ */
+export async function explainOperatorRequest(params: ExplainParams): Promise<ExplainResult> {
+  const existing = getOperatorRequest(params.requestId);
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
+  if (!asksForAnswer(existing)) {
+    return { ok: false, error: "not_a_question" };
+  }
+  // Past its deadline but not yet stamped: time it out now, as an answer would.
+  if (existing.status === "pending" && !stillWaiting(existing)) {
+    await timeoutPastDeadline();
+    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
+    return { ok: false, error: `already_${expired.status}`, request: expired };
+  }
+  if (existing.status !== "pending") {
+    return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+  if (!operatorRequestExplainable(existing)) {
+    return { ok: false, error: "no_chat" };
+  }
+
+  const nowMs = Date.now();
+  const explainRequestedAt = new Date(nowMs).toISOString();
+  const lastAllowed = new Date(nowMs - OPERATOR_EXPLAIN_INTERVAL_MS).toISOString();
+  const written = getDb()
+    .prepare(
+      `UPDATE operator_requests SET explainRequestedAt = ?
+        WHERE id = ? AND status = 'pending' AND (explainRequestedAt IS NULL OR explainRequestedAt <= ?)`,
+    )
+    .run(...sqlParams(explainRequestedAt, existing.id, lastAllowed)).changes;
+  if (written === 0) {
+    // Pressed within the minute, or answered, cancelled or timed out since the read above.
+    const current = getOperatorRequest(existing.id) ?? existing;
+    return current.status === "pending"
+      ? { ok: true, explained: false }
+      : { ok: false, error: `already_${current.status}`, request: current };
+  }
+  const updated: OperatorRequest = { ...existing, explainRequestedAt };
+  announceQuestionChange(updated);
+  await requestOperatorExplanation({
+    request: updated,
+    requestedAt: explainRequestedAt,
+    via: params.via,
+    from: params.from,
+  });
+  return { ok: true, explained: true };
+}
+
+// ---------------------------------------------------------------------------
 // cancelOperatorRequest
 // ---------------------------------------------------------------------------
 
@@ -1675,8 +1781,10 @@ export async function cancelOperatorRequest(params: {
 /**
  * Change what a still-pending question says (its text, its context, its
  * choices, its recommendation), in the same row, so its timers and its place
- * on Now stay. The pages that show it read again. Refused for anything no
- * longer pending.
+ * on Now stay. The pages that show it read again. A request to explain it is
+ * then answered: `explainRequestedAt` is cleared, so the card no longer says
+ * "Asked to explain" and the operator may ask again of the new words. Refused
+ * for anything no longer pending.
  */
 export function updateOperatorQuestionText(params: {
   requestId: string;
@@ -1718,6 +1826,8 @@ export function updateOperatorQuestionText(params: {
   if (sets.length === 0) {
     return { ok: true };
   }
+  // The asker wrote to the question: any "Explain more" before this is answered.
+  sets.push("explainRequestedAt = NULL");
   const changed = db
     .prepare(`UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending'`)
     .run(...sqlParams(...values, params.requestId)).changes;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearOperatorChannelAdapters,
+  explainOperatorRequest,
   getOperatorRequest,
   listOperatorRequests,
   respondToOperatorRequest,
@@ -334,5 +335,49 @@ describe("the questions tool: a recommendation", () => {
       ok: true,
     });
     expect(getOperatorRequest(asked.requestId)).not.toHaveProperty("recommendation");
+  });
+});
+
+// Frank, 26 Nov 2026: the card says "Asked to explain" until the asker next writes to the question.
+describe("the questions tool: after Explain more", () => {
+  it("update: clears the request to explain, and the next press is taken at once for the new words", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const asked = await call(tool, {
+      action: "ask",
+      question: "Ship it?",
+      options: ["Ship", "Hold"],
+      urgency: "quiet",
+    });
+    expect(await explainOperatorRequest({ requestId: asked.requestId, via: "in-app" })).toEqual({
+      ok: true,
+      explained: true,
+    });
+    expect(getOperatorRequest(asked.requestId)?.explainRequestedAt).toBe("2026-11-26T10:00:00.000Z");
+
+    const updated = await call(tool, { action: "update", requestId: asked.requestId, context: "The tests pass." });
+    expect(updated).toMatchObject({ ok: true });
+
+    expect(getOperatorRequest(asked.requestId)).not.toHaveProperty("explainRequestedAt");
+    // The same minute, the clock frozen: a press about the new words is not held back.
+    expect(await explainOperatorRequest({ requestId: asked.requestId, via: "in-app" })).toEqual({
+      ok: true,
+      explained: true,
+    });
+  });
+
+  it("replace: the new question carries no request to explain", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const old = await call(tool, { action: "ask", question: "Ship 4.0.38?", urgency: "quiet" });
+    await explainOperatorRequest({ requestId: old.requestId, via: "in-app" });
+
+    const replaced = await call(tool, {
+      action: "replace",
+      requestId: old.requestId,
+      question: "Ship 4.0.39?",
+      urgency: "quiet",
+    });
+
+    expect(replaced).toMatchObject({ ok: true, replaced: old.requestId });
+    expect(getOperatorRequest(replaced.requestId)).not.toHaveProperty("explainRequestedAt");
   });
 });

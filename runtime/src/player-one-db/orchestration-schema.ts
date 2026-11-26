@@ -760,7 +760,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       readAt        TEXT,
       remindAt      TEXT,
       escalatedAt   TEXT,
-      recommendation TEXT
+      recommendation TEXT,
+      explainRequestedAt TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1392,6 +1393,11 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // A question's recommended answer: one of its options' text, or a short line
   // of the asker's own. Channels show it first and marked. NULL when none.
   migrateAddColumn(db, "operator_requests", "recommendation", "TEXT");
+  // When the operator last pressed "Explain more" on a question that waits:
+  // the asking chat is asked to explain it, at most once a minute, and the
+  // cards say so. NULL until they press it, and again once the asker updates
+  // the question.
+  migrateAddColumn(db, "operator_requests", "explainRequestedAt", "TEXT");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",

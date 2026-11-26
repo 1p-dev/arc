@@ -116,11 +116,13 @@ describe("an Arc app's connection at the method gate", () => {
   });
 
   it("answers the operator's requests: this installation's app answers as the operator, from that app", async () => {
-    // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is his own, marked as from that app.
+    // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is his own, marked as from that app. "Explain
+    // more" (Frank, 26 Nov 2026) is a press on the same card, so the app may press it as it may answer.
     const { client } = appClient();
     expect([...APP_ANSWER_METHODS].toSorted()).toEqual([
       "operator.cancelRequest",
       "operator.claimAction",
+      "operator.explainRequest",
       "operator.finaliseAction",
       "operator.releaseAction",
       "operator.respondToRequest",
@@ -169,6 +171,7 @@ describe("an Arc app's connection at the method gate", () => {
     const notOwners = appClient(APP_CREDENTIAL_SCOPES, false).client;
     for (const method of [
       "operator.respondToRequest",
+      "operator.explainRequest",
       "operator.cancelRequest",
       "operator.claimAction",
       "operator.finaliseAction",

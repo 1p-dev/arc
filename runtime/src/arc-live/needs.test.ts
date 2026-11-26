@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   askOperator,
   cancelOperatorRequest,
+  explainOperatorRequest,
   listOperatorRequests,
   notifyOperator,
 } from "../channels/operator/registry.js";
@@ -131,5 +132,24 @@ describe("over the inbox's own rows", () => {
     const byQuestion = new Map(items.map((item) => [item.question, item]));
     expect(byQuestion.get("Which database?")?.recommendation).toBe("SQLite");
     expect(byQuestion.get("Ship it?")).not.toHaveProperty("recommendation");
+  });
+
+  // Frank, 26 Nov 2026: the card says the operator asked for an explanation.
+  it('answers when "Explain more" was last pressed, in ms, and nothing for a question not explained', async () => {
+    const source = { kind: "agent" as const, agentId: "main", sessionKey: KEYS.w1 };
+    const pressed = await askOperator({ question: "Which database?", source });
+    await askOperator({ question: "Ship it?", source });
+    expect(await explainOperatorRequest({ requestId: pressed.requestId, via: "in-app" })).toEqual({
+      ok: true,
+      explained: true,
+    });
+
+    const requests = listOperatorRequests({ status: "pending", limit: 50 });
+    const stamped = requests.find((request) => request.id === pressed.requestId)?.explainRequestedAt;
+    const { items } = buildNeedItems({ rows: ROWS, requests, limit: 10 });
+    const byQuestion = new Map(items.map((item) => [item.question, item]));
+    expect(stamped).toEqual(expect.any(String));
+    expect(byQuestion.get("Which database?")?.explainRequestedAt).toBe(Date.parse(stamped ?? ""));
+    expect(byQuestion.get("Ship it?")).not.toHaveProperty("explainRequestedAt");
   });
 });

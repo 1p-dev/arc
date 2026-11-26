@@ -3,15 +3,18 @@ import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
+  explainOperatorRequest,
   finaliseOperatorRequestAction,
   getOperatorRequest,
   listOperatorRequests,
   markOperatorNoticesRead,
   normaliseChannelTargets,
   notifyOperator,
+  operatorRequestExplainable,
   releaseOperatorRequestAction,
   respondToOperatorRequest,
   type OperatorAnswerSender,
+  type OperatorRequest,
   type OperatorRequestAction,
   type OperatorRequestCursor,
   type OperatorRequestSource,
@@ -24,13 +27,15 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
  * box, the one-click nudges, and the Communication settings page.
  *
- * Twelve methods over the request registry in `channels/operator/registry.ts`
+ * Fourteen methods over the request registry in `channels/operator/registry.ts`
  * and its `operator.json` config store:
  *
  *   ask / respondToRequest / cancelRequest       the two-way lifecycle
+ *   explainRequest                               "Explain more": not an answer
  *   notify                                       one-way, for a harness (`/mcp`)
  *   claimAction / finaliseAction / releaseAction the in-app action lease
  *   listRequests / getRequest                    the inbox reads
+ *   markNoticesRead                              the bell's read notices
  *   getConfig / setConfig                        the Communication page
  *   testChannel                                  its "send a test" button
  *
@@ -41,17 +46,22 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * 17 frees it from `flowProviderRuntime.ts`). The bodies are the plugin's,
  * including their envelope: each answers `respond(ok, payload)` with a
  * hand-shaped payload carrying its own `error` key, never the runtime's
- * `ErrorShape`, because the operator UI reads those keys. All twelve are
+ * `ErrorShape`, because the operator UI reads those keys. All fourteen are
  * WRITE-scoped (`method-scopes.ts`) and advertised (`server-methods-list.ts`);
  * `notify` shares the envelope, and a harness reaches it only through its
  * key's method allowlist.
  *
  * `projectId` is decorated onto every request the inbox reads, so the
- * project-scoped Activity view can filter without a second round trip.
+ * project-scoped Activity view can filter without a second round trip, and
+ * `explainable: true` onto each one "Explain more" can reach, so no page
+ * restates the rule.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+
+const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["requestId"]);
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
 function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
@@ -76,6 +86,15 @@ function withProjectId<
     ...request,
     projectId: actionProjectId ?? projectIdForOperatorRequest(request.source),
   };
+}
+
+/**
+ * A request as the inbox reads it: its project, and `explainable: true` when
+ * "Explain more" can reach a chat (`operatorRequestExplainable`), worked out
+ * here on every read and never stored. Absent otherwise.
+ */
+function forTheInbox(request: OperatorRequest): OperatorRequest & { projectId?: string; explainable?: true } {
+  return { ...withProjectId(request), ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}) };
 }
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
@@ -163,6 +182,27 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
+  // "Explain more" on a question (Frank, 26 Nov 2026): not an answer. The
+  // asking chat is asked to explain it, at most once a minute; a press within
+  // the minute answers `explained: false`. Where it was pressed is the
+  // connection's, as for an answer: an app's press is marked as from that app.
+  "operator.explainRequest": async ({ params: raw, respond, client }) => {
+    const params = readRequestParams(raw, EXPLAIN_REQUEST_PARAMS, "operator.explainRequest");
+    if (!params.ok) {
+      return respond(false, { error: "invalid_params", message: params.message });
+    }
+    const id = typeof params.value.requestId === "string" ? params.value.requestId.trim() : "";
+    if (!id) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    try {
+      const result = await explainOperatorRequest({ requestId: id, ...resolveAnswerer(client, {}) });
+      respond(result.ok, result.ok ? { ok: true, explained: result.explained } : { ok: false, error: result.error });
+    } catch (e: unknown) {
+      respond(false, { error: "explain_failed", message: e instanceof Error ? e.message : String(e) });
+    }
+  },
+
   "operator.cancelRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
@@ -237,7 +277,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
-      }).map(withProjectId);
+      }).map(forTheInbox);
       respond(true, { requests });
     } catch (e: any) {
       respond(false, { error: "list_failed", message: e?.message ?? String(e) });
@@ -271,7 +311,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
           message: `Operator request ${String(params?.requestId ?? "")} not found.`,
         });
       }
-      respond(true, { request: withProjectId(request) });
+      respond(true, { request: forTheInbox(request) });
     } catch (e: any) {
       respond(false, { error: "get_failed", message: e?.message ?? String(e) });
     }

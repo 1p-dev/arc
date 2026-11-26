@@ -37,6 +37,7 @@
     "memory_systems.scan": "Scan (operator-triggered reconciliation; also runs on a schedule).",
     "memory_systems.update_access": "Update access.",
     "node.unpair.self": "Removes the calling connection's own paired device, drops its node registry entry and closes the socket. Takes no parameters, and does not denylist the device id.",
+    "operator.explainRequest": "\"Explain more\" on a pending question (`{ requestId }`): not an answer; it asks the chat that asked, as an `operator-request` turn with the event `explain`, to explain the question in plain words, at most once a minute (a press within the minute answers `explained: false` and writes nothing). The last accepted press is the request's `explainRequestedAt`, cleared when the asker updates the question, and `operator.listRequests` and `operator.getRequest` mark with `explainable: true` each request a press can reach.",
     "operator.listRequests": "Newest first; with `after: { createdAt, id }` from a row it returned, it reads forward, oldest first. Also `decisions_list` on `/mcp`.",
     "operator.notify": "One-way notification to the operator's channels; nothing waits for a reply. From a coding harness's key the source is the harness and the text says so. Also `notify_operator` on `/mcp`.",
     "operator.respondToRequest": "From a coding harness's key the answerer is the harness (`via: \"mcp\"`, its contact and name), whatever the params say. Also `decision_answer` on `/mcp`.",

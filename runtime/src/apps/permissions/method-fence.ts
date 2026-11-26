@@ -38,13 +38,15 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The operator inbox's answers and their action lease. This installation's apps answer as the operator, marked as
- * from that app (`appAnswerer`, `sender.ts`): "an answer from the org map app is Frank's own answer, marked 'from the
- * org app'" (Frank, 23 Nov 2026, 21:40-21:41; the Arc lead, 25 Nov 2026, 11:33). Any other app (a downloaded one, none
- * yet) is refused them.
+ * The operator inbox's answers, their "Explain more" and their action lease. This installation's apps answer as the
+ * operator, marked as from that app (`appAnswerer`, `sender.ts`): "an answer from the org map app is Frank's own
+ * answer, marked 'from the org app'" (Frank, 23 Nov 2026, 21:40-21:41; the Arc lead, 25 Nov 2026, 11:33). "Explain
+ * more" (Frank, 26 Nov 2026) is a press on the same card that writes a turn into the asking chat, so it is classed
+ * with the answers. Any other app (a downloaded one, none yet) is refused them.
  */
 export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
   "operator.respondToRequest",
+  "operator.explainRequest",
   "operator.cancelRequest",
   "operator.claimAction",
   "operator.finaliseAction",

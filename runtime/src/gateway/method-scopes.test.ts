@@ -265,6 +265,7 @@ describe("method scope resolution", () => {
     "operator.finaliseAction",
     "operator.releaseAction",
     "operator.markNoticesRead",
+    "operator.explainRequest",
   ])("keeps project and in-app action mutation %s behind operator.write", (method) => {
     expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
       allowed: false,

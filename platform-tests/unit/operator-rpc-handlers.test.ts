@@ -67,9 +67,17 @@ import {
   askOperator,
   clearOperatorChannelAdapters,
   getOperatorRequest,
+  notifyOperator,
+  OPERATOR_EXPLAIN_INTERVAL_MS,
+  respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  stopOperatorDeadlineTimer,
 } from "../../runtime/src/channels/operator/registry.js";
+import {
+  installOperatorChatBridge,
+  type OperatorChatBridge,
+} from "../../runtime/src/channels/operator/request-entries.js";
 import { operatorHandlers } from "../../runtime/src/gateway/server-methods/operator.js";
 import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
 
@@ -146,11 +154,12 @@ afterEach(() => {
 });
 
 describe("the operator.* method set (A12)", () => {
-  it("is exactly these thirteen core handlers", () => {
+  it("is exactly these fourteen core handlers", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "operator.ask",
       "operator.cancelRequest",
       "operator.claimAction",
+      "operator.explainRequest",
       "operator.finaliseAction",
       "operator.getConfig",
       "operator.getRequest",
@@ -275,6 +284,172 @@ describe("operator.respondToRequest (A2)", () => {
     const { ok, payload } = await call("operator.respondToRequest", { answer: "yes" });
     expect(ok).toBe(false);
     expect(payload).toMatchObject({ error: "missing_identifier" });
+  });
+});
+
+// Frank, 26 Nov 2026: "Explain more" on a question card. It is not an answer: the chat that asked is asked to explain
+// the question in plain words, at most once a minute, and the question stays open.
+describe("operator.explainRequest", () => {
+  const ASKING_CHAT = "agent:main:aa:chat-1";
+  const T0 = Date.parse("2026-11-26T15:00:00.000Z");
+  type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
+  let delivered: Delivered[];
+  let uninstall: () => void;
+
+  beforeEach(() => {
+    delivered = [];
+    uninstall = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async (params) => {
+        delivered.push(params);
+      },
+      chatTitle: () => undefined,
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+  });
+
+  afterEach(() => {
+    // A question with a short deadline arms the real deadline timer on the faked clock; it must not outlive the case.
+    stopOperatorDeadlineTimer();
+    vi.useRealTimers();
+    uninstall();
+  });
+
+  async function question(fields: Partial<Parameters<typeof askOperator>[0]> = {}): Promise<string> {
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      ...fields,
+    });
+    return requestId;
+  }
+
+  function explains(): Delivered[] {
+    return delivered.filter((turn) => turn.input.data.event === "explain");
+  }
+
+  it("asks the chat that asked to explain, as an explain turn, and leaves the question open", async () => {
+    const requestId = await question();
+
+    expect(await call("operator.explainRequest", { requestId })).toEqual({
+      ok: true,
+      payload: { ok: true, explained: true },
+    });
+
+    // Not an answer: the question still waits, and the only turn is the explain one.
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
+    expect(getOperatorRequest(requestId)?.answer).toBeUndefined();
+    expect(delivered.map((turn) => turn.input.data.event)).toEqual(["explain"]);
+    const [turn] = delivered;
+    expect(turn).toMatchObject({
+      sessionKey: ASKING_CHAT,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "operator-request",
+        rollupKey: `operator-request:${requestId}:explain`,
+        data: { source: "operator-request", event: "explain", requestId, kind: "ask", via: "in-app" },
+      },
+    });
+    expect(turn.input.text).toContain(`pressed "Explain more" on your question (operator request ${requestId})`);
+    expect(turn.input.text).toContain("Question: Ship the release?");
+    expect(turn.input.text).toContain('"Explain more" is not an answer.');
+    expect(turn.input.text).toContain("in plain words in this chat, and leave the question open");
+    expect(turn.input.text).not.toContain("—");
+  });
+
+  it("writes nothing for a second press within a minute, and answers explained: false", async () => {
+    const requestId = await question();
+    await call("operator.explainRequest", { requestId });
+
+    vi.setSystemTime(T0 + OPERATOR_EXPLAIN_INTERVAL_MS - 1);
+    expect(await call("operator.explainRequest", { requestId })).toEqual({
+      ok: true,
+      payload: { ok: true, explained: false },
+    });
+
+    expect(explains()).toHaveLength(1);
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "pending",
+      explainRequestedAt: new Date(T0).toISOString(),
+    });
+  });
+
+  it("writes again a minute after the last press, as a turn of its own", async () => {
+    const requestId = await question();
+    await call("operator.explainRequest", { requestId });
+
+    vi.setSystemTime(T0 + OPERATOR_EXPLAIN_INTERVAL_MS);
+    expect(await call("operator.explainRequest", { requestId })).toEqual({
+      ok: true,
+      payload: { ok: true, explained: true },
+    });
+
+    expect(explains()).toHaveLength(2);
+    expect(new Set(explains().map((turn) => turn.idempotencyKey)).size).toBe(2);
+    expect(getOperatorRequest(requestId)?.explainRequestedAt).toBe(
+      new Date(T0 + OPERATOR_EXPLAIN_INTERVAL_MS).toISOString(),
+    );
+  });
+
+  it("refuses a notice, an answered or expired question, one from no chat and an unknown id", async () => {
+    const source = { kind: "agent" as const, agentId: "main", sessionKey: ASKING_CHAT };
+    const { requestId: notice } = await notifyOperator({ message: "The build is green.", source });
+    const { requestId: bell } = await askOperator({ question: "Someone asks to join.", source, expectReply: false });
+    const answered = await question();
+    await respondToOperatorRequest({ requestId: answered, answer: "Ship", via: "in-app" });
+    const expired = await question({ timeoutMs: 60_000 });
+    const noChat = await question({ source: { kind: "agent", agentId: "main" } });
+    vi.setSystemTime(T0 + 2 * 60_000);
+
+    for (const [id, error] of [
+      [notice, "not_a_question"],
+      [bell, "not_a_question"],
+      [answered, "already_answered"],
+      [expired, "already_timed_out"],
+      [noChat, "no_chat"],
+      ["op_absent", "not_found"],
+    ]) {
+      expect(await call("operator.explainRequest", { requestId: id }), id).toEqual({ ok: false, payload: { ok: false, error } });
+    }
+    expect(explains()).toEqual([]);
+    for (const id of [notice, bell, answered, expired, noChat]) {
+      expect(getOperatorRequest(id), id).not.toHaveProperty("explainRequestedAt");
+    }
+    expect(getOperatorRequest(answered)).toMatchObject({ status: "answered", answer: "Ship" });
+  });
+
+  it("takes an id and nothing else, so no answer rides on it", async () => {
+    const requestId = await question();
+
+    expect(await call("operator.explainRequest", {})).toEqual({
+      ok: false,
+      payload: { error: "missing_param", message: "requestId is required" },
+    });
+    expect(await call("operator.explainRequest", { requestId, answer: "Ship" })).toMatchObject({
+      ok: false,
+      payload: { error: "invalid_params" },
+    });
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
+    expect(explains()).toEqual([]);
+  });
+
+  it("is answered by operator.getRequest and operator.listRequests once pressed, and absent before", async () => {
+    const pressed = await question();
+    const untouched = await question({ question: "Hold the release?" });
+    await call("operator.explainRequest", { requestId: pressed });
+
+    const { payload } = await call("operator.listRequests", { status: "pending" });
+    const byId = new Map(
+      (payload as { requests: Array<Record<string, unknown>> }).requests.map((request) => [request.id, request]),
+    );
+    expect(byId.get(pressed)).toMatchObject({ status: "pending", explainRequestedAt: new Date(T0).toISOString() });
+    expect(byId.get(untouched)).not.toHaveProperty("explainRequestedAt");
+    expect((await call("operator.getRequest", { requestId: pressed })).payload).toMatchObject({
+      request: { explainRequestedAt: new Date(T0).toISOString() },
+    });
   });
 });
 
@@ -429,6 +604,43 @@ describe("operator.listRequests (A7)", () => {
     );
     expect(byQuestion.get("b?")).toMatchObject({ options: ["Ship", "Hold"], recommendation: "Ship" });
     expect(byQuestion.get("a?")).not.toHaveProperty("recommendation");
+  });
+
+  // Frank, 26 Nov 2026: the bell draws "Explain more" only where a press can reach a chat, from this flag.
+  it("says which requests Explain more can reach: a question from a chat, not a flow's or a notice", async () => {
+    const fromChat = await askOperator({
+      question: "a?",
+      source: { kind: "agent", agentId: "a", sessionKey: "agent:a:aa:chat-1" },
+    });
+    const fromFlow = await askOperator({
+      question: "b?",
+      source: { kind: "flow", runId: "run-1", dispatchId: "d-1", stepName: "Ask" },
+    });
+    const fromNoChat = await askOperator({ question: "c?", source: { kind: "agent", agentId: "a" } });
+    const notice = await notifyOperator({
+      message: "d",
+      source: { kind: "agent", agentId: "a", sessionKey: "agent:a:aa:chat-1" },
+    });
+
+    const { payload } = await call("operator.listRequests", {});
+
+    const byId = new Map(
+      (payload as { requests: Array<Record<string, unknown>> }).requests.map((request) => [request.id, request]),
+    );
+    expect(byId.get(fromChat.requestId)).toMatchObject({ explainable: true });
+    for (const id of [fromFlow.requestId, fromNoChat.requestId, notice.requestId]) {
+      expect(byId.get(id), id).toBeDefined();
+      expect(byId.get(id), id).not.toHaveProperty("explainable");
+    }
+    expect((await call("operator.getRequest", { requestId: fromChat.requestId })).payload).toMatchObject({
+      request: { explainable: true },
+    });
+    expect((await call("operator.getRequest", { requestId: fromFlow.requestId })).payload).not.toHaveProperty(
+      "request.explainable",
+    );
+    // Worked out on the read, never stored.
+    const columns = getDb().prepare("PRAGMA table_info(operator_requests)").all() as Array<{ name: string }>;
+    expect(columns.map((column) => column.name)).not.toContain("explainable");
   });
 
   it("prefers an open_chat action's own projectId over the source lookup", async () => {

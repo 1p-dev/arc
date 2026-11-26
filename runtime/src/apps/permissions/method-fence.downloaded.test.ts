@@ -32,7 +32,7 @@ const lookup = {
 
 describe("an app that is not this installation's", () => {
   it("is refused instance-wide methods and the operator's answers, which this installation's apps reach", () => {
-    for (const method of ["health", "sessions.list", "operator.respondToRequest"]) {
+    for (const method of ["health", "sessions.list", "operator.respondToRequest", "operator.explainRequest"]) {
       expect(appMethodRefusal(method, app, live)?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
     expect(appProjectScope("health", {}, { internal: { app } }, lookup)).toMatchObject({ ok: false });
