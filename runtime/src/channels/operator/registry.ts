@@ -1544,7 +1544,13 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
      WHERE id = ? AND status = 'pending'`,
     )
     .run(
-      ...sqlParams(params.answer, answeredAt, params.via, params.from ? JSON.stringify(params.from) : null, existing.id),
+      ...sqlParams(
+        params.answer,
+        answeredAt,
+        params.via,
+        params.from ? JSON.stringify(params.from) : null,
+        existing.id,
+      ),
     ).changes;
   if (written === 0) {
     // Another answer, a cancel or a timeout landed since the read above: the first one stands.

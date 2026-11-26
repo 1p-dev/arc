@@ -384,7 +384,11 @@ describe("a chat records an answer the operator gave in it", () => {
 
     expect(raced).toBe(true);
     expect(result).toEqual({ ok: false, error: "already_answered", answer: "No, hold", answeredVia: "telegram" });
-    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "No, hold", answeredVia: "telegram" });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "answered",
+      answer: "No, hold",
+      answeredVia: "telegram",
+    });
     expect(getOperatorRequest(requestId)?.answeredFrom).toBeUndefined();
   });
 
