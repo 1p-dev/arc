@@ -14,7 +14,7 @@
  */
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { boardPoint, middle, scrollOf } from "./pan-viewport";
+import { boardPoint, middle, pictureBox, scrollOf } from "./pan-viewport";
 
 const GALLERY = "/dev-cards/gallery-org-chart.html?tree=platform&view=box";
 
@@ -46,7 +46,8 @@ test("a chart wider and taller than its box stays inside it and opens centred on
   const frame = middle(await viewport.boundingBox());
   const head = middle(await node("morgan").boundingBox());
   expect(Math.abs(head.x - frame.x), "Morgan is in the middle across").toBeLessThanOrEqual(2);
-  expect(scroll.top, "on the top row, so the chart starts at its top").toBe(0);
+  // The picture's own top, not the scroll offset: the drag room above it is scrollable since 25 Nov (`pictureBox`).
+  expect(Math.abs((await pictureBox(viewport)).top), "on the top row, so the chart starts at its top").toBeLessThanOrEqual(1);
 });
 
 test("a drag between the nodes pans the chart, the wheel zooms it in its box, and a node then opens", async ({ page }) => {

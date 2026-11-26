@@ -13,7 +13,7 @@
  */
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { scrollOf } from "./pan-viewport";
+import { pictureBox, scrollOf } from "./pan-viewport";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -91,7 +91,8 @@ for (const { way, deltaY } of WAYS) {
   test(`as the chart opens (scrolled to the top), the wheel zooming ${way} holds the point under the cursor`, async ({ page }) => {
     const { viewport, level, errors } = await open(page);
     const rest = await scrollOf(viewport);
-    expect(rest.top, "the resting view opens at the top edge down").toBe(0);
+    // The picture's own top at the box's top: the scroll offset measures the drag room above it too (`pictureBox`).
+    expect(Math.abs((await pictureBox(viewport)).top), "the resting view opens at the top edge down").toBeLessThanOrEqual(1);
     expect(Math.min(rest.rangeX, rest.rangeY), "the chart is larger than its box both ways").toBeGreaterThan(40);
     const moved = await drift(page, viewport, level, await cursorIn(viewport, "bottom-right"), deltaY);
     expect(moved.after > moved.before, `one notch ${way}`).toBe(way === "in");

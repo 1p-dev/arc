@@ -12,7 +12,7 @@
  */
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { boardPoint, middle } from "./pan-viewport";
+import { boardPoint, middle, pictureBox } from "./pan-viewport";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -97,10 +97,13 @@ test("the wheel does not scroll the page under it, and the buttons and fit keep 
   await page.getByRole("button", { name: "Zoom in" }).click();
   await page.getByRole("button", { name: "Fit to the view" }).click();
   const fit = await level();
-  const room = await range(viewport);
+  const picture = await pictureBox(viewport);
   expect(fit, "fit never enlarges past life size").toBeLessThanOrEqual(1);
-  expect(room.maxX, "the whole chart is in the box across").toBeLessThanOrEqual(1);
-  expect(room.maxY, "and down").toBeLessThanOrEqual(1);
+  // Its edges inside the box, not a zero scroll range: the drag room round a zoomed picture scrolls (`pictureBox`).
+  expect(picture.left, "the whole chart is in the box across").toBeGreaterThanOrEqual(-1);
+  expect(picture.right, "the whole chart is in the box across").toBeLessThanOrEqual(picture.width + 1);
+  expect(picture.top, "and down").toBeGreaterThanOrEqual(-1);
+  expect(picture.bottom, "and down").toBeLessThanOrEqual(picture.height + 1);
   await shoot(page, "org-chart-inline-fit");
 });
 

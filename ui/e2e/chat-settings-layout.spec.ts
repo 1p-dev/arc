@@ -140,7 +140,17 @@ test.describe("on a desktop", () => {
     await expect(rail.getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
     await expect(rail.getByRole("heading")).toHaveText(["Chat settings"]);
     const tabs = await boxes(rail.getByRole("tab"));
-    expect(await rail.getByRole("tab").allTextContents()).toEqual(["Compaction", "Pinned items", "Messages", "Display", "Security", "Messages", "Voice"]);
+    // This chat's Organisation came in on 25 Nov 2026 (6be9f75723, Frank: Open full map's place is a setting).
+    expect(await rail.getByRole("tab").allTextContents()).toEqual([
+      "Compaction",
+      "Pinned items",
+      "Messages",
+      "Organisation",
+      "Display",
+      "Security",
+      "Messages",
+      "Voice",
+    ]);
     for (const tab of tabs) near(tab.height, 32, "row height");
     sameValue(tabs.map((tab) => tab.x), "rows' left edge");
     sameValue(tabs.map((tab) => tab.width), "rows' width");
@@ -150,8 +160,8 @@ test.describe("on a desktop", () => {
     // The All chats line: 8px of air above and below its 16px, the rows' width, its words in the titles' type.
     const lineLocator = rail.getByRole("separator", { name: "All chats" });
     const line = await box(lineLocator);
-    near(line.y, tabs[2].y + tabs[2].height, "line's top, under This chat's last row");
-    near(line.y + line.height, tabs[3].y, "line's foot, over All chats' first row");
+    near(line.y, tabs[3].y + tabs[3].height, "line's top, under This chat's last row");
+    near(line.y + line.height, tabs[4].y, "line's foot, over All chats' first row");
     near(line.height, 32, "line with its air");
     near(line.x, tabs[0].x, "line's left edge, the rows'");
     near(line.x + line.width, tabs[0].x + tabs[0].width, "line's right edge, the rows'");
@@ -216,7 +226,7 @@ test.describe("on a desktop", () => {
     const dialog = await openModal(page, { settings: "all/display" });
     await shoot(page, "chat-settings-desktop-all-chats");
     const rail = dialog.locator("[data-chat-settings-nav]");
-    await expect(rail.getByRole("tab")).toHaveCount(7);
+    await expect(rail.getByRole("tab")).toHaveCount(8);
     await expect(rail.getByRole("tablist", { name: "All chats" }).getByRole("tab")).toHaveText(["Display", "Security", "Messages", "Voice"]);
     await expect(rail.getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true");
     // The title keeps the area's name, so All chats › Messages reads apart from This chat's Messages; no page tabs.
@@ -231,8 +241,19 @@ test.describe("on a desktop", () => {
     expect(rows.length).toBeGreaterThanOrEqual(4);
     sameValue(rows.map((row) => row.x), "row left edge");
     sameValue(rows.map((row) => row.width), "row width");
-    const controls = await boxes(dialog.locator("[data-chat-wide-control]"));
-    sameValue(controls.map((control) => control.x + control.width), "control's right edge");
+    // A control beside its name ends on the rows' one right edge; one too wide to sit beside it (Organisation's Open
+    // full map in, 25 Nov 2026) goes under the name, on the name's left edge, as ChatWideSettingRow lays it out.
+    const settings = dialog.locator("[data-chat-wide-setting]");
+    const beside: number[] = [];
+    for (let index = 0; index < (await settings.count()); index += 1) {
+      // The name and its help, the block a control sits beside (centred on it) or under.
+      const name = await box(settings.nth(index).locator("h4").first().locator("xpath=.."));
+      const control = await box(settings.nth(index).locator("[data-chat-wide-control]"));
+      if (control.y >= name.y + name.height) near(control.x, name.x, "a control under its name, on the name's left edge");
+      else beside.push(control.x + control.width);
+    }
+    expect(beside.length).toBeGreaterThanOrEqual(3);
+    sameValue(beside, "control's right edge");
 
     // This chat's Messages, over the line, is the chat's own page.
     await rail.getByRole("tablist", { name: "This chat" }).getByRole("tab", { name: "Messages" }).click();
@@ -360,22 +381,30 @@ test.describe("on a phone", () => {
 
     await expect(dialog.locator("[data-chat-settings-nav]").getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
 
-    // A row per area, This chat's three items and All chats' four, each on one line inside the sheet, with the All
-    // chats line between them; no row label column and no sub-lists.
+    // A row per area, This chat's four items and All chats' four, each whole inside the sheet, with the All chats line
+    // between them; no row label column and no sub-lists. A row wraps when its items are wider than the sheet: This
+    // chat's four are (Organisation, 25 Nov 2026), and its fourth went on under the first rather than off the edge.
     const rows = dialog.locator("[data-chat-settings-area-items]");
     await expect(rows).toHaveCount(2);
     expect((await box(rows.first())).y).toBeGreaterThanOrEqual(title.y + title.height);
-    for (const [index, count] of [[0, 3], [1, 4]] as const) {
+    for (const [index, count] of [[0, 4], [1, 4]] as const) {
       const tabs = await boxes(rows.nth(index).getByRole("tab"));
       expect(tabs).toHaveLength(count);
-      sameValue(tabs.map((tab) => tab.y), "a row's tabs on one line");
-      near(tabs[0].x, 16, "a row's first tab at the sheet's content edge");
+      // Each line of a row starts at the sheet's content edge.
+      for (const tab of tabs) {
+        if (!tabs.some((other) => Math.abs(other.y - tab.y) < 1 && other.x < tab.x)) {
+          near(tab.x, 16, "a line's first tab at the sheet's content edge");
+        }
+      }
+      // A wrapped line sits straight under the one above, no gap of its own.
+      const tops = [...new Set(tabs.map((tab) => Math.round(tab.y)))].sort((a, b) => a - b);
+      for (let line = 1; line < tops.length; line += 1) near(tops[line], tops[line - 1] + tabs[0].height, "a wrapped line under the one above");
       for (const tab of tabs) {
         expect(tab.height, "a tab is a 44px touch target").toBeGreaterThanOrEqual(44);
         expect(tab.x + tab.width, "a tab inside the sheet").toBeLessThanOrEqual(390 - 16 + 1);
       }
     }
-    expect(await rows.first().getByRole("tab").allTextContents()).toEqual(["Compaction", "Pinned items", "Messages"]);
+    expect(await rows.first().getByRole("tab").allTextContents()).toEqual(["Compaction", "Pinned items", "Messages", "Organisation"]);
     const line = await box(dialog.getByRole("separator", { name: "All chats" }));
     const first = await box(rows.first());
     expect(line.y).toBeGreaterThanOrEqual(first.y + first.height - 1);
@@ -415,7 +444,29 @@ test.describe("on a phone", () => {
     await expect(dialog.getByRole("tab", { name: "Pinned items" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
+    await expect(dialog.getByRole("tab", { name: "Organisation" })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
     await expect(dialog.getByRole("tab", { name: "Display" })).toBeFocused();
+  });
+
+  test("on a 360px phone, every item whole inside the sheet, nothing to scroll sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const dialog = await openModal(page);
+    await shoot(page, "chat-settings-phone-360-sections");
+    const tabs = await boxes(dialog.locator("[data-chat-settings-area-items]").getByRole("tab"));
+    expect(tabs).toHaveLength(8);
+    for (const tab of tabs) {
+      expect(tab.x, "a tab inside the sheet").toBeGreaterThanOrEqual(16 - 1);
+      expect(tab.x + tab.width, "a tab inside the sheet").toBeLessThanOrEqual(360 - 16 + 1);
+    }
+    // A label is never cut: each tab's text fits its tab.
+    const cut = await dialog.locator("[data-chat-settings-area-items] [role=tab] span").evaluateAll((spans) =>
+      spans.map((span) => span.scrollWidth - span.clientWidth),
+    );
+    for (const extra of cut) expect(extra).toBeLessThanOrEqual(0);
+    for (const selector of ["[data-chat-settings-dialog]", "[data-chat-settings-sections]"]) {
+      expect(await page.locator(selector).evaluate((element) => element.scrollWidth - element.clientWidth), selector).toBeLessThanOrEqual(0);
+    }
   });
 
   test("opens on All chats › Display on a phone, its row under the line, every control inside the sheet", async ({ page }) => {

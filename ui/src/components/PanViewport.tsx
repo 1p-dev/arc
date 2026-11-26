@@ -82,8 +82,12 @@ export type PanViewportProps = {
  * move; with no target, the content's middle. Measured from the boxes on
  * screen and divided by the frame's own scale, so a dialog still popping in
  * (drawn at 90% on its first frame) centres where it will settle.
+ *
+ * With `picture` (a zoomable viewport's layer), never above the picture's top: a zoomed picture has half the box of
+ * drag room round it (`usePanZoom`, 25 Nov 2026), so the clamp at 0 that kept a chart's top row at the box's top no
+ * longer bound, and the org chart opened with its first node in the middle and empty room above (the 26 Nov gate).
  */
-function centreOn(viewport: HTMLElement, target: Element | null): void {
+function centreOn(viewport: HTMLElement, target: Element | null, picture?: Element | null): void {
   const frame = viewport.getBoundingClientRect();
   const scale = viewport.offsetWidth > 0 && frame.width > 0 ? frame.width / viewport.offsetWidth : 1;
   const box = target?.getBoundingClientRect();
@@ -97,7 +101,10 @@ function centreOn(viewport: HTMLElement, target: Element | null): void {
     viewport.scrollLeft = Math.max(0, x - viewport.clientWidth / 2);
   }
   if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) {
-    viewport.scrollTop = Math.max(0, y - viewport.clientHeight / 2);
+    const pictureTop = picture
+      ? (picture.getBoundingClientRect().top - frame.top) / scale - viewport.clientTop + viewport.scrollTop
+      : 0;
+    viewport.scrollTop = Math.max(0, pictureTop, y - viewport.clientHeight / 2);
   }
 }
 
@@ -154,8 +161,8 @@ export function PanViewport({
     centredKey.current = focusKey;
     const viewport = viewportRef.current;
     if (!viewport || focusKey === null) return;
-    centreOn(viewport, focusRef.current?.(viewport) ?? null);
-  }, [focusKey]);
+    centreOn(viewport, focusRef.current?.(viewport) ?? null, zoom ? panZoom.layerRef.current : null);
+  }, [focusKey, zoom, panZoom.layerRef]);
 
   // After the centring above, so a fit asked with a new focus wins: the whole picture is in view then.
   const fittedKey = useRef<unknown>(UNCENTRED);
