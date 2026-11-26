@@ -116,6 +116,65 @@ describe("inside input still joins an inside running turn", () => {
   });
 });
 
+// A-1126-08 (26 Nov 2026, 00:36 Malta): Frank's own webchat message was steered into Mai's run that held `contact` (a
+// turn a contact-stamped teammate message had started), so his words sat in an outside turn and every send for him was
+// refused "passed on from a turn that may not use them". Inside input into an outside-held turn takes a turn of its own,
+// which holds the inside origin: the converse of the outside-input rule above.
+describe("inside input into an outside running turn", () => {
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+    __testingPendingSteers.reset();
+    resetRunTurnOriginsForTest();
+  });
+
+  const inside: Array<[string, "user" | "inter_session", InputProvenance]> = [
+    ["the operator's own mid-turn message in their chat", "user", { kind: "external_user", origin: "operator" }],
+    [
+      "an inside agent's teammate message, stamped with the operator's origin",
+      "inter_session",
+      { kind: "inter_session", origin: "operator", sourceSessionKey: "agent:arc-manager:subagent:lead" },
+    ],
+  ];
+
+  for (const [name, source, inputProvenance] of inside) {
+    it(`${name} is refused, to take a turn of its own, and the running turn stays outside`, () => {
+      setActiveEmbeddedRun("sid-mai", { ...runHandle(), runId: "run-mai-contact" }, "agent:main:aa:mai", "main");
+      const release = holdRunTurnOrigin("run-mai-contact", { origin: "contact", passedOn: true }, "agent:main:aa:mai");
+      const rejected: string[] = [];
+      const steered = steerIntoActiveRun("sid-mai", "do that now, and deploy to mai", {
+        source,
+        sessionKey: "agent:main:aa:mai",
+        inputProvenance,
+        onRejected: (reason) => rejected.push(reason),
+      });
+      expect(steered).toBe(false);
+      expect(rejected).toEqual(["origin_mismatch"]);
+      expect(turnIsInside(readRunTurnOrigin("run-mai-contact"))).toBe(false);
+      release();
+    });
+  }
+
+  it("a runtime note still joins an outside turn: it is no one's word", () => {
+    setActiveEmbeddedRun("sid-mai", { ...runHandle(), runId: "run-mai-contact" }, "agent:main:aa:mai", "main");
+    const release = holdRunTurnOrigin("run-mai-contact", { origin: "contact", passedOn: true }, "agent:main:aa:mai");
+    expect(steerIntoActiveRun("sid-mai", "disk is low", { source: "runtime", sessionKey: "agent:main:aa:mai" })).toBe(
+      true,
+    );
+    release();
+  });
+
+  it("inside input still joins a run whose origin this process does not hold", () => {
+    setActiveEmbeddedRun("sid-mai", { ...runHandle(), runId: "run-not-held" }, "agent:main:aa:mai", "main");
+    expect(
+      steerIntoActiveRun("sid-mai", "and the tests", {
+        source: "user",
+        sessionKey: "agent:main:aa:mai",
+        inputProvenance: { kind: "external_user", origin: "operator" },
+      }),
+    ).toBe(true);
+  });
+});
+
 describe("a system entry steered into an inside running turn", () => {
   afterEach(() => {
     __testing.resetActiveEmbeddedRuns();
