@@ -154,18 +154,20 @@ describe("a project's own app", () => {
     gw.request.mockImplementation(async (method: string) => {
       if (method === "apps.get") return res({ ok: true, app: { ok: true, manifest: { title: "Standup", description: "", places: ["panel"] } } });
       if (method === "apps.session.mint") return res(SESSION);
-      if (method === "session_index.get") return res({ session: { sessionKey: HOST, projectId: P } });
+      if (method === "session_index.get") return res({ session: { sessionKey: OWN_CHAT, projectId: P } });
       return res({ ok: true });
     });
+    // A chat of its own: the page's catalogue cache keeps a row for a few seconds, per key.
+    const OWN_CHAT = "agent:main:own-host";
     const panels = { saveView: vi.fn(), close: vi.fn() } as unknown as PanelsApi;
     const tab = { id: "t1", kind: "app", title: "Standup", source: { appName: "standup", projectId: P } } as unknown as PanelTab;
     render(
       <MemoryRouter>
-        <AppTabBody tab={tab} panels={panels} sessionKey={HOST} />
+        <AppTabBody tab={tab} panels={panels} sessionKey={OWN_CHAT} />
       </MemoryRouter>,
     );
     const shown = await screen.findByTestId("app-frame");
-    expect(shown.getAttribute("data-src")).toBe(`${SESSION.src}?chat=${encodeURIComponent(HOST)}`);
+    expect(shown.getAttribute("data-src")).toBe(`${SESSION.src}?chat=${encodeURIComponent(OWN_CHAT)}`);
     expect(calls("apps.session.mint")).toEqual([OWN]);
   });
 
