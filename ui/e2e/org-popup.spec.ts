@@ -252,7 +252,8 @@ test("a tree row's title opens its chat, and the rest of the row opens and close
 test("a question with no choices is answered in the person's own words", async ({ page }) => {
   await open(page);
   const card = page.getByTestId("org-need").filter({ hasText: "Who should review the vault migration" });
-  await expect(card.getByRole("group", { name: "Choices" })).toHaveCount(0);
+  // No choices: the row holds Explain more alone (Frank, 26 Nov 2026).
+  await expect(card.getByRole("group", { name: "Choices" }).getByRole("button")).toHaveText(["Explain more"]);
   await card.getByLabel(/Your answer to/).fill("Ada, please");
   await card.getByRole("button", { name: "Send" }).click();
   await expect(card.getByTestId("org-need-answered")).toContainText("Answered: Ada, please");
@@ -271,7 +272,7 @@ test("an answer the runtime refuses says why in the card's words, and the card s
   await shoot(page, "03c-answer-refused");
 });
 
-test("a card built to break holds: HTML stays text, twelve choices and long labels wrap inside it", async ({ page }) => {
+test("a card built to break holds: HTML stays text, twelve choices fold behind a count, and long labels are cut inside it", async ({ page }) => {
   const problems = watchConsole(page);
   await page.goto(`${GALLERY}?stress=1`);
   await expect(page.getByTestId("org-popup")).toBeVisible();
@@ -280,7 +281,11 @@ test("a card built to break holds: HTML stays text, twelve choices and long labe
   // HTML in the asker's words makes no element; their Markdown is read (A-1126-29), so a bold word may be <strong>.
   expect(await card.locator("b, i, img, a, script, [onerror]").count()).toBe(0);
   await expect(card.getByTestId("org-need-context")).toContainText("<i>I recommend waiting.</i>");
-  await expect(card.getByRole("group", { name: "Choices" }).getByRole("button")).toHaveCount(12);
+  // Three choices and a counted "9 more", then Explain more; opened, all twelve and "Show fewer" (Frank, 26 Nov 2026).
+  const choices = card.getByRole("group", { name: "Choices" }).getByRole("button");
+  await expect(choices).toHaveText(["Option 1", "Option 2", "Option 3", "9 more", "Explain more"]);
+  await card.getByRole("button", { name: "9 more" }).click();
+  await expect(choices).toHaveCount(14);
   const spill = await card.evaluate((element) => {
     const edge = element.getBoundingClientRect().right;
     return [...element.querySelectorAll("button, p, h4, input")].filter((el) => el.getBoundingClientRect().right > edge + 1).map((el) => (el.textContent ?? "").slice(0, 40));
@@ -288,6 +293,24 @@ test("a card built to break holds: HTML stays text, twelve choices and long labe
   expect(spill).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shoot(page, "03d-stress-question");
+  expect(problems).toEqual([]);
+});
+
+test("the recommended choice comes first and highlighted, and Explain more asks the chat without answering", async ({ page }) => {
+  const problems = watchConsole(page);
+  await open(page);
+  const card = page.getByTestId("org-need").filter({ hasText: "Release v0.4.12" });
+  const choices = card.getByRole("group", { name: "Choices" }).getByRole("button");
+  await expect(choices).toHaveText(["Wait for Sam's go", "Release now", "Explain more"]);
+  await expect(choices.first()).toHaveAttribute("data-recommended", "true");
+  await expect(choices.first()).toHaveAccessibleName("Recommended: Wait for Sam's go");
+  await shoot(page, "03e-recommended-first");
+  await card.getByRole("button", { name: "Explain more" }).click();
+  await expect(card.getByTestId("org-need-actions-asked")).toHaveText("Asked to explain");
+  await expect(card.getByTestId("org-need-answered")).toHaveCount(0);
+  expect(await page.evaluate(() => window.orgGallery.explains)).toEqual(["req-release"]);
+  expect(await page.evaluate(() => window.orgGallery.answers)).toEqual([]);
+  await shoot(page, "03f-asked-to-explain");
   expect(problems).toEqual([]);
 });
 
