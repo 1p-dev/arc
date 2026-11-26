@@ -1685,10 +1685,8 @@ export type ExplainParams = {
   from?: OperatorAnswerSender;
 };
 
-export type ExplainResult =
-  /** `explained` is false for a press within a minute of the last, which writes nothing. */
-  | { ok: true; explained: boolean }
-  | { ok: false; error: string; request?: OperatorRequest };
+/** `explained` is false for a press within a minute of the last, which writes nothing. */
+export type ExplainResult = { ok: true; explained: boolean } | { ok: false; error: string; request?: OperatorRequest };
 
 /**
  * The operator pressed "Explain more" on a question (Frank, 26 Nov 2026). It
