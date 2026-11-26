@@ -118,7 +118,12 @@ export type ArcHarnessRuntimeDeps = {
    */
   agyQuota?: {
     now?: () => number;
-    account?: (params: { nodeId: string; computerName?: string; now: number; change: AgySignInChange }) => Promise<unknown>;
+    account?: (params: {
+      nodeId: string;
+      computerName?: string;
+      now: number;
+      change: AgySignInChange;
+    }) => Promise<unknown>;
   };
 };
 

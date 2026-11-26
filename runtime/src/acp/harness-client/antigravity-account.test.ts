@@ -97,9 +97,9 @@ describe("the account from a session's turns", () => {
   it("a later turn with nothing new writes nothing, and a new computer name is kept with the status time", () => {
     const store = empty();
     applyAgySignIn(store, { nodeId: NODE, computerName: "Studio", now: NOW, change: { kind: "turn-ok" } });
-    expect(applyAgySignIn(store, { nodeId: NODE, computerName: "Studio", now: NOW + 1, change: { kind: "turn-ok" } })).toBe(
-      false,
-    );
+    expect(
+      applyAgySignIn(store, { nodeId: NODE, computerName: "Studio", now: NOW + 1, change: { kind: "turn-ok" } }),
+    ).toBe(false);
     expect(
       applyAgySignIn(store, { nodeId: NODE, computerName: "Studio Mac", now: NOW + 2, change: { kind: "turn-ok" } }),
     ).toBe(true);
@@ -139,8 +139,13 @@ describe("statuses from failures", () => {
       { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId: NODE },
       { now: () => NOW, model: () => undefined, onSignIn: (event) => void events.push(event) },
     );
-    watch.noteSignInFailure(Object.assign(new Error("Antigravity CLI prompt failed: Authentication required"), { rpcCode: -32000 }));
-    watch.noteSignInFailure({ message: "failed", rpcData: { message: "You are not eligible for Antigravity. Verify your account." } });
+    watch.noteSignInFailure(
+      Object.assign(new Error("Antigravity CLI prompt failed: Authentication required"), { rpcCode: -32000 }),
+    );
+    watch.noteSignInFailure({
+      message: "failed",
+      rpcData: { message: "You are not eligible for Antigravity. Verify your account." },
+    });
     watch.noteSignInFailure(new Error("Antigravity CLI prompt failed: 429 RESOURCE_EXHAUSTED"));
     watch.afterSuccess();
     expect(events).toEqual([
@@ -226,7 +231,10 @@ describe("whole-account resting, from a turn's Google limit", () => {
         return store;
       }),
       markCooldown: vi.fn(async ({ profileId, until, reason }) => {
-        store.usageStats = { ...store.usageStats, [profileId]: { usageCooldownUntil: until, usageCooldownReason: reason } };
+        store.usageStats = {
+          ...store.usageStats,
+          [profileId]: { usageCooldownUntil: until, usageCooldownReason: reason },
+        };
       }),
       storedPlan: () => undefined,
     };
@@ -255,7 +263,12 @@ describe("whole-account resting, from a turn's Google limit", () => {
 describe("through the real store", () => {
   it("writes the account through the store's locked update, rests it, and the Accounts row shows the rest", async () => {
     recordAgyQuota({ nodeId: NODE, quota: quota(0.5, 1) });
-    const account = await recordAgySignIn({ nodeId: NODE, computerName: "Studio", now: NOW, change: { kind: "turn-ok" } });
+    const account = await recordAgySignIn({
+      nodeId: NODE,
+      computerName: "Studio",
+      now: NOW,
+      change: { kind: "turn-ok" },
+    });
     expect(account).toMatchObject({
       type: "machine",
       status: "signed-in",

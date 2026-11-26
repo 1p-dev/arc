@@ -31,10 +31,7 @@ const OUT = JSON.stringify({
   },
 });
 
-function runtimeWith(
-  account = vi.fn(async () => undefined),
-  failWith = "no process is started in this test",
-) {
+function runtimeWith(account = vi.fn(async () => undefined), failWith = "no process is started in this test") {
   const open = vi.fn(async (_launch: unknown) => {
     throw new Error(failWith);
   });

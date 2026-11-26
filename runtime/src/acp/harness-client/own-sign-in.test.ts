@@ -98,7 +98,8 @@ describe("Antigravity CLI's process environment", () => {
     expect(harnessAllowsVaultBinding(" Antigravity ")).toBe(false);
     expect(antigravity.endpoint).toBeUndefined();
     expect(antigravity.settings).toEqual({});
-    expect(antigravity.login).toEqual({ kind: "own-sign-in-on-machine" });
+    // Its account is the sign-in on each computer (`google-antigravity:<nodeId>`), which holds no secret.
+    expect(antigravity.login).toEqual({ kind: "own-sign-in-on-machine", provider: "google-antigravity" });
   });
 
   it("is the only harness on its own sign-in", () => {

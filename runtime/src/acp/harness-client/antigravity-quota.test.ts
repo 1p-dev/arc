@@ -288,4 +288,3 @@ describe("a failure of the sign-in itself", () => {
     expect(agySignInFailureOfError(undefined)).toBeUndefined();
   });
 });
-
