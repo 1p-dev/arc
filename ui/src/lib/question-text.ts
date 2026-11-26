@@ -19,7 +19,7 @@
  * The question itself is a title (on Live arc, the button that opens the asker's chat), so it takes the inline part
  * only (`questionInline`): bold, italic, code and line breaks, with a link kept as its words.
  */
-import { isAllowedLinkHref } from "@/components/ui-cards/components/link-policy";
+import { isAllowedLinkHref } from "@/lib/link-allow-list";
 
 export type QuestionInline =
   | { t: "text"; text: string }

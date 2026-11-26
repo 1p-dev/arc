@@ -1,4 +1,4 @@
-import { isAllowedLinkHref, MAX_HREF_CHARS } from "@/components/ui-cards/components/link-policy";
+import { isAllowedLinkHref, MAX_HREF_CHARS } from "@/lib/link-allow-list";
 import { chatPathForSessionKey, parseChatRoute } from "@/lib/chat-routes";
 import { APP_PORT_KINDS } from "./app-frame-protocol";
 import type { UiRequest } from "./app-session";
