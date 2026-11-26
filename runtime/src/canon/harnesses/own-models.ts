@@ -40,3 +40,13 @@ export function harnessOwnModelValue(definition: OwnFacts, ref: string): string 
   const prefix = `${definition.id}/`;
   return trimmed.startsWith(prefix) && trimmed.length > prefix.length ? trimmed.slice(prefix.length) : undefined;
 }
+
+/**
+ * The model a new session of the harness runs when nothing names one: the first of its definition's `defaults` that
+ * `offered` (the values its session's own model option lists) holds. Read from the live list, never assumed, since each
+ * sign-in offers its own models. Undefined when the list offers none of them, or is empty.
+ */
+export function harnessOwnDefaultModel(definition: OwnFacts, offered: readonly string[]): string | undefined {
+  const listed = new Set(offered.map((value) => value.trim()));
+  return definition.models.own?.defaults?.find((value) => listed.has(value));
+}
