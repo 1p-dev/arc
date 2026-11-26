@@ -129,7 +129,10 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     }
     // Open or settled decisions; a task has its own statuses and no such split.
     if (open !== undefined && (typeof open !== "boolean" || kind !== "decision")) {
-      return invalidRequest(respond, `${ARC_RECORDS_LIST_METHOD} open must be true or false, and only with kind decision.`);
+      return invalidRequest(
+        respond,
+        `${ARC_RECORDS_LIST_METHOD} open must be true or false, and only with kind decision.`,
+      );
     }
     try {
       const live = deps();

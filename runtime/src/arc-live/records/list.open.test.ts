@@ -84,7 +84,11 @@ describe("arc.records.list's open decisions and plain newest first, one repo", (
       ["Oldest", false],
     ]);
     const open = okOf(await ask({ open: true }));
-    expect([open.items.map((item) => item.title), open.total, open.truncated]).toEqual([["Asked", "Own open"], 2, false]);
+    expect([open.items.map((item) => item.title), open.total, open.truncated]).toEqual([
+      ["Asked", "Own open"],
+      2,
+      false,
+    ]);
     const settled = okOf(await ask({ open: false, limit: 2 }));
     expect([settled.items.map((item) => item.title), settled.total, settled.truncated]).toEqual([
       ["Newest settled", "Own older"],
@@ -144,6 +148,8 @@ describe("arc.records.list's open decisions over several repos", () => {
     const tab = okOf(await ask({ open: false, newest: true, limit: 1, offset: 1, repo: "example-org/private-repo" }));
     expect([tab.items.map((item) => item.title), tab.total]).toEqual([["Arc B"], 2]);
     const open = okOf(await ask({ open: true, newest: true }));
-    expect(open.items.map((item) => [item.title, item.open, item.source.name])).toEqual([["Arc question", true, "Arc"]]);
+    expect(open.items.map((item) => [item.title, item.open, item.source.name])).toEqual([
+      ["Arc question", true, "Arc"],
+    ]);
   });
 });

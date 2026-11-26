@@ -147,7 +147,12 @@ function matchingOf(records: readonly ParsedRecord[], query: RecordsQuery, divis
 }
 
 /** The item a record is answered as: its link and source, and for a decision whether it is open. */
-function itemOf(record: ParsedRecord, repo: RepositoryFacts, source: RecordSource, patterns: readonly string[]): RecordItem {
+function itemOf(
+  record: ParsedRecord,
+  repo: RepositoryFacts,
+  source: RecordSource,
+  patterns: readonly string[],
+): RecordItem {
   const open = record.kind === "decision" ? { open: isOpenDecision(record.status) } : {};
   return maskItem({ ...record, url: recordUrl(repo, record.file), source, ...open }, patterns);
 }
@@ -197,9 +202,7 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
       return { ok: true, items: [], total: 0, totals: {}, truncated: false };
     }
     // Masked again on the way out: the url and file are built after parsing.
-    const items = matching
-      .slice(query.offset, end)
-      .map((record) => itemOf(record, located.repo, source, patterns));
+    const items = matching.slice(query.offset, end).map((record) => itemOf(record, located.repo, source, patterns));
     return {
       ok: true,
       items,
