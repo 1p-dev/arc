@@ -121,10 +121,25 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
     window.__arcLive = { data, gw, sent };
     // The records feed's paging, for a check that fakes a list of decisions (A-1126-12): each stamped open or not, then
     // the repo, open and order asked for, then the page from offset, with the total and each repo's count it kept.
+    // A task is stamped with its section, counted by section and division, and kept by section, ids and words (A-1126-23).
+    const FILED = { open: "open", active: "open", "in progress": "open", waiting: "waiting", blocked: "blocked", done: "done", completed: "done" };
     window.__feed = (all, params) => {
-      let items = all.map((d) => ({ ...d, open: typeof d.open === "boolean" ? d.open : ["open", "proposed", "pending", "draft", "undecided"].includes(String(d.status || "")) }));
+      let items = all.map((d) => (d.kind === "task" ? { ...d, section: d.section || FILED[String(d.status || "")] || "open" } : { ...d, open: typeof d.open === "boolean" ? d.open : ["open", "proposed", "pending", "draft", "undecided"].includes(String(d.status || "")) }));
       if (params.repo) items = items.filter((d) => d.source && d.source.repo === params.repo);
       if (typeof params.open === "boolean") items = items.filter((d) => d.open === params.open);
+      const divisions = {};
+      items.forEach((d) => {
+        divisions[d.division || ""] = (divisions[d.division || ""] || 0) + 1;
+      });
+      const words = String(params.text || "").trim().toLowerCase();
+      if (params.division) items = items.filter((d) => d.division === params.division);
+      if (Array.isArray(params.ids)) items = items.filter((d) => params.ids.includes(d.id));
+      if (words) items = items.filter((d) => [d.title, d.owner, d.id].some((t) => String(t || "").toLowerCase().includes(words)));
+      const sections = { open: 0, waiting: 0, blocked: 0, done: 0 };
+      items.forEach((d) => {
+        if (d.section) sections[d.section] += 1;
+      });
+      if (Array.isArray(params.section)) items = items.filter((d) => params.section.includes(d.section));
       if (params.order === "newest") items = items.slice().sort((a, b) => (a.date === b.date ? String(a.id).localeCompare(String(b.id)) : !a.date ? 1 : !b.date ? -1 : b.date.localeCompare(a.date)));
       const totals = {};
       items.forEach((d) => {
@@ -132,7 +147,7 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
       });
       const offset = params.offset || 0;
       const limit = params.limit || 200;
-      return Promise.resolve({ ok: true, payload: { ok: true, items: items.slice(offset, offset + limit), total: items.length, totals, truncated: items.length > offset + limit } });
+      return Promise.resolve({ ok: true, payload: { ok: true, items: items.slice(offset, offset + limit), total: items.length, totals, truncated: items.length > offset + limit, divisions, ...(params.kind === "task" ? { sections } : {}) } });
     };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
   }, { calm, many });
@@ -739,7 +754,7 @@ for (const width of [1440, 420]) {
     // At work by the journal, but its chat is no longer in the tree: open, nobody at it.
     const left = { ...worked, id: 90002, at: Date.now() - 5 * 60000, who: "Voice worker", sessionKey: "agent:voice:ended-1", taskId: filed[4].id, note: "Wiring the voice tools." };
     gw.request = (method, params) => {
-      if (method === "arc.records.list") return Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "task" ? filed : [], truncated: false } });
+      if (method === "arc.records.list") return window.__feed(params.kind === "task" ? filed : [], params);
       if (method === "journal.query" && params.taskId === filed[5].id) return Promise.resolve({ ok: true, payload: { ok: true, entries: [worked], nextCursor: null } });
       if (method === "journal.query" && params.taskId === filed[4].id) return Promise.resolve({ ok: true, payload: { ok: true, entries: [left], nextCursor: null } });
       if (method === "journal.query" && !params.taskId) return Promise.resolve(read(method, params)).then((answer) => (answer && answer.ok && answer.payload && Array.isArray(answer.payload.entries) ? { ...answer, payload: { ...answer.payload, entries: [worked, left, ...answer.payload.entries] } } : answer));
@@ -762,6 +777,41 @@ for (const width of [1440, 420]) {
   console.log(JSON.stringify({ check: "tasks-filed-active", ...found, ok: onlyJournalRuns }));
   if (!onlyJournalRuns && process.env.EXPECT_TASKS !== "0") errors.push(`filed tasks at active: ${JSON.stringify(found)}`);
   await page.screenshot({ path: path.join(out, "arc-live-tasks-filed-light.png"), fullPage: true });
+  await context.close();
+}
+
+{
+  // Tasks with thousands filed (A-1126-23): mai files 774 and growing, 548 open. The page reads Open 24 at a time and
+  // Done not at all while folded, counts both from the feed, and paints in under a second.
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false });
+  const found = await page.evaluate(async () => {
+    const { gw } = window.__arcLive;
+    const read = gw.request;
+    const day = (i) => new Date(Date.UTC(2026, 10, 25) - Math.floor(i / 5) * 86400000).toISOString().slice(0, 10);
+    const filed = Array.from({ length: 3000 }, (_, i) => ({ id: `T-${(0x30000000 + i).toString(16)}`, kind: "task", title: `Filed task ${i + 1}`, status: i % 3 ? "open" : "done", owner: null, division: "ui-0f868447db37", date: day(i), summary: "", file: `ui/tasks/${i}.md`, url: "", replaces: [], replacedBy: [] }));
+    const reads = [];
+    gw.request = (method, params) => {
+      if (method !== "arc.records.list") return read(method, params);
+      reads.push(params);
+      return window.__feed(params.kind === "task" ? filed : [], params);
+    };
+    const t0 = performance.now();
+    document.getElementById("tab-tasks").click();
+    const rows = () => document.querySelectorAll('#panel-tasks .rc-sec[data-section="open"] .rc');
+    while (!rows().length && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const ms = Math.round(performance.now() - t0);
+    await new Promise((r) => setTimeout(r, 800));
+    const count = (id) => document.querySelector(`#panel-tasks .rc-sec[data-section="${id}"] .rc-n`)?.textContent ?? null;
+    const more = document.querySelector('#panel-tasks .rc-sec[data-section="open"] .rc-more');
+    const most = Math.max(0, ...reads.filter((p) => Array.isArray(p.section) && (p.section.includes("open") || p.section.includes("done"))).map((p) => p.limit));
+    return { ms, rows: rows().length, open: count("open"), done: count("done"), more: more && !more.hidden ? more.textContent : null, most, doneRead: reads.some((p) => Array.isArray(p.section) && p.section.includes("done")) };
+  });
+  // EXPECT_TASKS=0 records an older copy's facts without failing the run.
+  const ok = found.ms < 1000 && found.rows > 0 && found.rows <= 24 && found.open === "2000" && found.done === "1000" && found.more === "1976 more" && found.most === 24 && !found.doneRead;
+  console.log(JSON.stringify({ check: "tasks-many", ...found, ok }));
+  if (!ok && process.env.EXPECT_TASKS !== "0") errors.push(`tasks with thousands filed: ${JSON.stringify(found)}`);
+  await page.screenshot({ path: path.join(out, "arc-live-tasks-many-light.png"), fullPage: false });
   await context.close();
 }
 

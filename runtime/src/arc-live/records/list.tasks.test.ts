@@ -111,8 +111,9 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
     // The owner `arc-000000000000 manager` reads "Arc runtime manager" on the page.
     expect(okOf(await ask({ text: "runtime manager" })).items.map((item) => item.title)).toEqual(["Stuck on the disk"]);
     expect(okOf(await ask({ text: "t-aaaa00000006" })).items.map((item) => item.title)).toEqual(["Closed by the pass"]);
+    // The counts are of what the search found, every section's ("Shipped it" holds no "o").
     const found = okOf(await ask({ text: "o", sections: ["done"] }));
-    expect(found.sections).toEqual({ open: 2, waiting: 1, blocked: 1, done: 2 });
+    expect([found.items.map((item) => item.title), found.sections]).toEqual([["Closed by the pass"], { open: 2, waiting: 1, blocked: 1, done: 1 }]);
     // The Division choice still lists every division, whatever is searched.
     expect(okOf(await ask({ text: "nothing like this" })).divisions).toEqual({ [UI]: 4, [RUNTIME]: 2 });
   });

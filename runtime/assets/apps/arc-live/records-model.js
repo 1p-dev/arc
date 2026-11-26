@@ -87,6 +87,8 @@
       source: sourceOf(item.source),
       // A decision still to be decided, as the feed says: the rule lives in the runtime (`records/open-decisions.ts`).
       open: kind === "decision" && item.open === true,
+      // Where a task's filed status puts it, as the feed says (`records/task-sections.ts`, A-1126-23); open without one.
+      section: kind === "task" ? (FILED_SECTIONS.indexOf(item.section) >= 0 ? item.section : "open") : "",
     };
   }
 
@@ -304,45 +306,8 @@
   var ENDED_WORDS = "its chat ended";
   /** A journal status in words, as Now's lists say it. */
   var STATUS_WORDS = { active: "working", waiting: "waiting", blocked: "blocked", failed: "failed", completed: "finished", stopped: "stopped" };
-  /**
-   * Where a filed status puts a task the journal has not spoken of lately, by its phrase or its first word. A filed
-   * status never puts a task in Running: only a journal entry does. "Active", "in progress" and the like say the task is
-   * open, not that anyone is at work on it (Frank, 26 Nov 2026 09:37: "Active = open but idle"); a file left at active
-   * when its office closed counted as running for days.
-   */
-  var FILED_SECTION = {
-    "in progress": "open",
-    "in review": "open",
-    active: "open",
-    running: "open",
-    working: "open",
-    started: "open",
-    waiting: "waiting",
-    "on hold": "waiting",
-    paused: "waiting",
-    queued: "waiting",
-    blocked: "blocked",
-    stuck: "blocked",
-    failed: "blocked",
-    done: "done",
-    complete: "done",
-    completed: "done",
-    finished: "done",
-    closed: "done",
-    merged: "done",
-    shipped: "done",
-    landed: "done",
-    resolved: "done",
-    cancelled: "done",
-    canceled: "done",
-    // The journal's own word for an end, and the record pass's (26 Nov 2026: "stopped (closed ... by the Arc lead ...)").
-    stopped: "done",
-    dropped: "done",
-    abandoned: "done",
-    superseded: "done",
-    replaced: "done",
-    withdrawn: "done",
-  };
+  /** The sections a filed status can put a task in, as the feed stamps them: it never says running. */
+  var FILED_SECTIONS = ["open", "waiting", "blocked", "done"];
   /**
    * A section's tone, as the dots on Now wear them. Open, a task filed and nobody at work on it, is amber, filled; a
    * task that waits keeps amber as a hollow ring, as the timeline marks still waiting (Frank, 26 Nov 2026 11:24: "Active
@@ -355,25 +320,28 @@
     return (/^[a-z]+/.exec(status) || [""])[0];
   }
 
-  function filedSection(status) {
-    if (!status) return "open";
-    return FILED_SECTION[status] || FILED_SECTION[firstWord(status)] || "open";
-  }
-
   /**
-   * Whether the chat that wrote a task's latest entry has ended: halted, killed, or gone from the tree. A chat between
-   * turns ("done") has not: a worker waiting on a long check is still at work. A tree read cut short (`partial`) may
-   * leave a live chat out, so a missing chat counts as ended only in a whole one.
+   * The record ids the journal's task ids could name (`namesRecord`), for the feed's `ids`: each id itself when it is a
+   * record's, and its hex id when more follows it. At most `max`, the newest first as given.
    */
-  function holderEnded(index, latest, partial) {
-    var session = index.sessions.get(latest.sessionKey);
-    if (!session) return !partial;
-    return !!session.halted || session.state === "killed";
+  function recordIdsNamedBy(taskIds, max) {
+    var out = [];
+    var seen = new Set();
+    (taskIds || []).forEach(function (taskId) {
+      if (typeof taskId !== "string") return;
+      var hex = /^[TD]-[0-9a-f]{6,64}/.exec(taskId);
+      [taskId, hex && hex[0].length < taskId.length && /^[^0-9a-f]/i.test(taskId.charAt(hex[0].length)) ? hex[0] : ""].forEach(function (id) {
+        if (!id || seen.has(id) || out.length >= max || !RECORD_ID.test(id)) return;
+        seen.add(id);
+        out.push(id);
+      });
+    });
+    return out;
   }
 
   function taskRow(index, titles, record, latest, taskIds, partial) {
     var liveStatus = latest ? str(latest.currentStatus) || str(latest.status) : "";
-    var section = LIVE_SECTION[liveStatus] || (record ? filedSection(record.status) : "open");
+    var section = LIVE_SECTION[liveStatus] || (record ? record.section || "open" : "open");
     // A task is running only while the chat at work on it is alive: one whose chat ended is open, nobody at it.
     var ended = section === "running" && holderEnded(index, latest, partial);
     if (ended) section = "open";
@@ -616,7 +584,20 @@
     return a.title.localeCompare(b.title);
   }
 
+  /** The task ids the journal names, its newest first. */
+  function journalTaskIds(entries) {
+    return Array.from(journalTasks(entries).values())
+      .sort(function (a, b) {
+        return b.at - a.at;
+      })
+      .map(function (e) {
+        return e.taskId;
+      });
+  }
+
   window.ArcLiveRecordsModel = Object.freeze({
+    recordIdsNamedBy: recordIdsNamedBy,
+    journalTaskIds: journalTaskIds,
     SECTIONS: SECTIONS,
     STATUS_WORDS: STATUS_WORDS,
     recordOf: recordOf,

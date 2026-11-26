@@ -83,18 +83,64 @@ const TASKS = [
   record("T-eeee555555", "<b>Move</b> the domain", "blocked", null, OPS, "2026-11-19", { blockedBy: "T-9999999999 at the registrar" }),
 ];
 
+/** Where these tests' statuses put a filed task, as the feed stamps it (the runtime's rule is `records/task-sections.ts`). */
+const FILED: Record<string, string> = { open: "open", active: "open", "in progress": "open", waiting: "waiting", "on hold": "waiting", blocked: "blocked", done: "done", completed: "done" };
+
+/** A filed task as the fake feed holds it: the fields a test gave, and the feed's section. */
+type FeedTask = Record<string, unknown> & { section: string; id?: unknown; title?: unknown; owner?: unknown; division?: unknown; date?: unknown };
+
+/**
+ * The feed's part of an answer for tasks, as `arc.records.list` does it since A-1126-23: each task stamped with its
+ * section, the counts by section (before `section`) and by division (before the rest), then the sections, ids and words
+ * asked for, newest first when asked, and the page from offset. An answer that is no list is answered as it is.
+ */
+function asFeed(params: Record<string, unknown>, res: unknown): unknown {
+  const answer = res as { ok?: boolean; payload?: { items?: Array<Record<string, unknown>>; truncated?: boolean } & Record<string, unknown> };
+  if (!answer || answer.ok !== true || !answer.payload || !Array.isArray(answer.payload.items)) return res;
+  const all: FeedTask[] = answer.payload.items.map((t) => ({ ...t, section: typeof t.section === "string" ? t.section : (FILED[String(t.status ?? "").toLowerCase()] ?? "open") }));
+  const divisions: Record<string, number> = {};
+  for (const t of all) divisions[String(t.division ?? "")] = (divisions[String(t.division ?? "")] ?? 0) + 1;
+  const words = typeof params.text === "string" ? params.text.trim().toLowerCase() : "";
+  const ids = Array.isArray(params.ids) ? new Set(params.ids as string[]) : null;
+  let items = all.filter(
+    (t) =>
+      (typeof params.division !== "string" || t.division === params.division) &&
+      (ids === null || ids.has(String(t.id))) &&
+      (!words || [t.title, t.owner, t.id].some((text) => String(text ?? "").toLowerCase().includes(words))),
+  );
+  const sections: Record<string, number> = { open: 0, waiting: 0, blocked: 0, done: 0 };
+  for (const t of items) sections[t.section] += 1;
+  if (Array.isArray(params.section)) items = items.filter((t) => (params.section as string[]).includes(t.section));
+  if (params.order === "newest") {
+    items = [...items].sort((a, b) => {
+      const [x, y] = [String(a.date ?? ""), String(b.date ?? "")];
+      if (x !== y) return !x ? 1 : !y ? -1 : y.localeCompare(x);
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+  const offset = typeof params.offset === "number" ? params.offset : 0;
+  const limit = typeof params.limit === "number" ? params.limit : 200;
+  return {
+    ...answer,
+    payload: { ...answer.payload, items: items.slice(offset, offset + limit), total: items.length, sections, divisions, truncated: answer.payload.truncated === true || items.length > offset + limit },
+  };
+}
+
 const UNKNOWN_METHOD = { ok: false, error: { code: "INVALID_REQUEST", message: "unknown method: arc.records.list" } };
 const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, message: "The runtime's own words." } });
 
-/** `records` replaces the answer to `arc.records.list`; with `holdRecords` it waits until `release(answer)`. */
+/**
+ * `records` is the whole list the feed holds (paged and filtered as the feed does, `asFeed`); with `holdRecords` every
+ * read waits until `release(answer)`, which answers each as the feed would.
+ */
 function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?: boolean } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const ok = (payload: unknown) => ({ ok: true, payload });
   const entries = journal();
-  let release: (answer: unknown) => void = () => {};
+  const held: Array<(answer: unknown) => void> = [];
   const request = vi.fn(async (method: string, params: Record<string, unknown>): Promise<unknown> => {
-    if (method === "arc.records.list" && opts.holdRecords) return new Promise((resolve) => (release = resolve));
-    if (method === "arc.records.list") return opts.records ?? ok({ ok: true, items: opts.tasks ?? TASKS, truncated: false });
+    if (method === "arc.records.list" && opts.holdRecords) return new Promise((resolve) => held.push((answer) => resolve(asFeed(params, answer))));
+    if (method === "arc.records.list") return asFeed(params, opts.records ?? ok({ ok: true, items: opts.tasks ?? TASKS, truncated: false }));
     if (method === "journal.query" && typeof params.taskId === "string") return ok({ ok: true, entries: HISTORY[params.taskId] ?? [], nextCursor: null });
     if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries, nextCursor: null });
     if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
@@ -106,7 +152,7 @@ function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?:
   return {
     request,
     journal: entries,
-    release: (answer: unknown) => release(answer),
+    release: (answer: unknown) => held.splice(0).forEach((resolve) => resolve(answer)),
     openChat: vi.fn(),
     open: vi.fn(),
     setView: vi.fn(),
@@ -194,19 +240,78 @@ describe("the Tasks tab", () => {
     expect(order.indexOf("tasks.js")).toBeLessThan(order.indexOf("app.js"));
   });
 
-  it("reads the filed tasks once its tab is shown, for the arc's chat and with the method's most, then at most once a minute", async () => {
+  // A-1126-23: never the thousand. The tasks the journal names and those filed waiting or blocked are read whole, Open
+  // 24 at a time; Done is read only once unfolded.
+  it("reads the filed tasks once its tab is shown, a page at a time, then at most once a minute", async () => {
     const gw = start();
     await settle();
     expect(recordReads(gw, "task")).toBe(0);
     await openTab("tasks");
-    expect(gw.request).toHaveBeenCalledWith("arc.records.list", { sessionKey: LEAD, kind: "task", limit: 1000 });
-    expect(recordReads(gw, "task")).toBe(1);
+    const reads = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => params);
+    expect(reads).toEqual([
+      { sessionKey: LEAD, kind: "task", limit: 1000, ids: ["T-bbbb222222", "T-cccc333333"] },
+      { sessionKey: LEAD, kind: "task", limit: 1000, section: ["waiting", "blocked"], order: "newest" },
+      { sessionKey: LEAD, kind: "task", limit: 24, section: ["open"], order: "newest" },
+    ]);
+    expect(recordReads(gw, "task")).toBe(3);
     await changed(gw);
-    expect(recordReads(gw, "task")).toBe(1);
+    expect(recordReads(gw, "task")).toBe(3);
     vi.advanceTimersByTime(60_000);
     await changed(gw);
-    expect(recordReads(gw, "task")).toBe(2);
+    expect(recordReads(gw, "task")).toBe(6);
     expect(recordReads(gw, "decision")).toBe(0);
+  });
+
+  it("counts Open from the feed and reads its next 24 on each press; Done is read only once unfolded", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => record(`T-f${String(i).padStart(9, "0")}`, `Open task ${i + 1}`, "open", "Frank", BRAND, `2026-10-${String(30 - Math.floor(i / 3)).padStart(2, "0")}`));
+    const finished = Array.from({ length: 30 }, (_, i) => record(`T-e${String(i).padStart(9, "0")}`, `Done task ${i + 1}`, "done", "Frank", OPS, "2026-09-01"));
+    const gw = start(fakeGateway({ tasks: [...TASKS, ...many, ...finished] }));
+    await settle();
+    await openTab("tasks");
+    const count = (id: string) => (panel().querySelector(`.rc-sec[data-section="${id}"] .rc-n`) as HTMLElement).textContent;
+    const more = (id: string) => panel().querySelector(`.rc-sec[data-section="${id}"] .rc-more`) as HTMLButtonElement;
+    const doneReads = () => gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && JSON.stringify((params as { section?: string[] }).section) === '["done"]').length;
+    // Filed open: 63, the 60 and three of TASKS; the journal holds two of those elsewhere (the logo Waiting, the launch
+    // Blocked), so Open counts 61. "N more" is what the feed holds past what is read.
+    expect(count("open")).toBe("61");
+    expect(sectionTitles("open").length).toBeLessThanOrEqual(24);
+    expect([more("open").hidden, more("open").textContent]).toEqual([false, `${63 - 24} more`]);
+    more("open").click();
+    await settle();
+    expect(more("open").textContent).toBe(`${63 - 48} more`);
+    // Done: counted from the feed, not read while folded.
+    expect([count("done"), doneReads()]).toEqual(["32", 0]);
+    const fold = panel().querySelector('.rc-sec[data-section="done"] .rc-fold:not(.rc-more)') as HTMLButtonElement;
+    fold.click();
+    await settle();
+    expect(doneReads()).toBe(1);
+    expect([more("done").hidden, more("done").textContent]).toEqual([false, `${31 - 24} more`]);
+  });
+
+  it("asks the feed for the words searched and the division chosen, a moment after the last key", async () => {
+    const gw = start();
+    await settle();
+    await openTab("tasks");
+    const search = panel().querySelector(".rc-search") as HTMLInputElement;
+    search.value = "logo";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    const last = () => gw.request.mock.calls.filter(([method]) => method === "arc.records.list").at(-1)?.[1];
+    expect(last()).not.toHaveProperty("text");
+    vi.advanceTimersByTime(300);
+    await settle();
+    expect(last()).toMatchObject({ section: ["open"], text: "logo" });
+    const division = panel().querySelector(".rc-pick select") as HTMLSelectElement;
+    division.value = "Brand";
+    division.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(last()).toMatchObject({ section: ["open"], text: "logo", division: BRAND });
+  });
+
+  it("takes a task's filed section from the feed's stamp alone, whatever its status says", async () => {
+    start(fakeGateway({ tasks: [record("T-abcd000001", "Says done, filed waiting", "done", "Frank", BRAND, "2026-11-20", { section: "waiting" })] }));
+    await settle();
+    await openTab("tasks");
+    expect(sectionTitles("waiting")).toContain("Says done, filed waiting");
   });
 
   it("lists every task in sections by state, each with its count, and folds Done away behind a button", async () => {
