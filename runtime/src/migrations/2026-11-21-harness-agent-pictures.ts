@@ -34,8 +34,9 @@ import { listAgentHarnesses } from "../agents/agent-harness/store.js";
 import { AGENT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { resolveAvatarAssetsDir } from "../canon/avatar-assets.js";
 import type { HarnessId } from "../canon/harnesses/index.js";
-import { readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
+import { agentCardPictureDigestOf, readAgentCardNames } from "../flowdown/runtime/agent-card-names.js";
 import { fileEncodedAgentCardPictureSync } from "../flowdown/runtime/agent-card-picture.js";
+import { getContact } from "../flowdown/runtime/contacts.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
 export const HARNESS_AGENT_PICTURES_ID = "2026-11-21-harness-agent-pictures";
@@ -151,8 +152,14 @@ export function createHarnessAgentPicturesMigration(
       }
       // A mark that could not be read or re-encoded is reported once and does
       // not keep the step from being marked.
+      // The card holds the drawn picture itself, so a card that had another picture (a later step's domain face) is
+      // not taken as done before it runs; one the operator chose in its place is theirs and counts.
       const cards = readAgentCardNames();
-      return prepared.pictures.every((face) => Boolean(cards.get(face.agentId)?.avatarRef));
+      return prepared.pictures.every((face) => {
+        const card = cards.get(face.agentId);
+        const contact = card?.avatarRef ? getContact(card.contactId) : undefined;
+        return contact?.avatarSource === "operator" || agentCardPictureDigestOf(contact?.metadata) === face.digest;
+      });
     },
   };
 }
