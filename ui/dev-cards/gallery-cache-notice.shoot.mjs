@@ -3,7 +3,7 @@
  * stand-in gateway, `gallery-shell-gateway.ts`, whose `cache=` parameter sets the chat's compaction read): the
  * countdown, the last two minutes in seconds, gone quiet with New chat, and tidied up. Each state is checked and shot;
  * typing hides the line and an emptied box brings it back; "Change this" opens Chat settings at the idle setting,
- * marked. Run vite from `ui/` first, then:
+ * marked. A chat under 200k tokens at the countdown's moment shows no line (Frank, 26 Nov 2026 23:39). Run vite from `ui/` first, then:
  *
  *   node dev-cards/gallery-cache-notice.shoot.mjs http://127.0.0.1:3441 <out-dir>
  */
@@ -82,6 +82,24 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
     } finally {
       await context.close();
     }
+  }
+  // The countdown's moment on a chat of 120k tokens: no line, since only a chat of 200k or more is warned.
+  const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.name === "phone" ? 2 : 1 });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(`${viewport.name}/small: ${error.message}`));
+  try {
+    await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=small`, { waitUntil: "load", timeout: 60_000 });
+    await page.getByRole("textbox").last().waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(3000);
+    const shown = await page.locator("[data-cache-notice]").count();
+    console.log(`CASE ${viewport.name}/small ${JSON.stringify({ shown })}`);
+    check(shown === 0, `${viewport.name}/small: a line on a chat under 200k tokens`);
+    await page.screenshot({ path: path.join(out, `cache-notice-small-${viewport.name}.png`) });
+  } catch (error) {
+    failed = true;
+    console.log(`FAIL ${viewport.name}/small: ${String(error.message).split("\n")[0]}`);
+  } finally {
+    await context.close();
   }
 }
 

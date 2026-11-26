@@ -145,6 +145,7 @@ function readIdle(value: unknown): IdleInfo | null {
     minimumCacheLifetimeMs: count(idle.minimumCacheLifetimeMs) ?? 0,
     hasLastRequest: count(lastRequest?.startedAt) !== undefined,
     lastRequestStartedAt: count(lastRequest?.startedAt) ?? null,
+    lastRequestPromptTokens: count(lastRequest?.promptTokens) ?? null, // secret-scan-ok -- token count
     nextCheckAt: nextAt ?? null,
     lastCheck:
       last && lastAt !== undefined && (last.outcome === "compacted" || last.outcome === "skipped")

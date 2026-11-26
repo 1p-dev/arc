@@ -17,7 +17,12 @@ export const QUIET_WORDS = "This chat has gone quiet, so your next message will 
 export const TIDIED_WORDS = "This chat was tidied up while you were away, so your next message is quick and cheap.";
 export const countdownWords = (time: string) => `This chat goes quiet in ${time}: after that your next message takes a little longer and costs more.`;
 
-type CacheFacts = { lifetime: CacheLifetimeInput; lastRequestStartedAt: number | null; idleCompactedAt: number | null };
+type CacheFacts = {
+  lifetime: CacheLifetimeInput;
+  lastRequestStartedAt: number | null;
+  lastRequestPromptTokens: number | null;
+  idleCompactedAt: number | null;
+};
 
 /** A new chat with this chat's agent: `/chat` for the default agent, else `/chat/<agentId>` (web-ui-pages). */
 export function newChatPathFor(sessionKey: string): string {
@@ -28,12 +33,13 @@ export function newChatPathFor(sessionKey: string): string {
 /**
  * The line at the end of a web chat about its prompt cache (A-1126-39, `lib/cache-notice.ts` has the rule): a
  * countdown to when the chat goes quiet, then a line suggesting a new chat, or, once the idle timer compacted the chat,
- * a line saying it was tidied up. It is the page's own: never in the transcript, never sent to the agent. It goes while
+ * a line saying it was tidied up. The countdown and the quiet line are for a large chat only (200k prompt tokens on its
+ * last request, `CACHE_NOTICE_MIN_PROMPT_TOKENS`); the tidied line shows whatever the size. It is the page's own: never in the transcript, never sent to the agent. It goes while
  * the person types and comes back when the box is empty again, and never shows while a reply runs. "Change this" opens
  * Chat settings at the chat's idle compaction setting.
  *
  * It reads the chat's compaction settings (`sessions.compaction.get`: the cache's lifetime on the last request's route
- * and when that request started, and the idle timer's last check), and the past compactions when the timer's own
+ * when that request started and how large it was, and the idle timer's last check), and the past compactions when the timer's own
  * memory of a check is gone (after a gateway restart). It reads again when a reply ends, when a compaction ends, and
  * when the person comes back to the page.
  */
@@ -59,7 +65,12 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
         if (Number.isFinite(madeAt)) idleCompactedAt = madeAt;
       }
       if (!alive.current || mine !== reads.current) return;
-      setFacts({ lifetime: read.idle.cacheLifetime, lastRequestStartedAt: read.idle.lastRequestStartedAt, idleCompactedAt });
+      setFacts({
+        lifetime: read.idle.cacheLifetime,
+        lastRequestStartedAt: read.idle.lastRequestStartedAt,
+        lastRequestPromptTokens: read.idle.lastRequestPromptTokens, // secret-scan-ok -- token count
+        idleCompactedAt,
+      });
       setNow(Date.now());
     } catch {
       // Nothing to say without the facts: the line stays as it was.

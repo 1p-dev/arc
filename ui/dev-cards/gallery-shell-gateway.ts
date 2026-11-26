@@ -326,12 +326,13 @@ function galleryQuestions(count: number) {
 /**
  * The chat's compaction read for the end-of-chat cache line (A-1126-39), from the page's `cache=` parameter: `countdown`
  * (5m left of an hour's cache), `seconds` (1m30s left), `quiet` (gone cold) or `tidied` (the idle timer compacted the
- * chat after its last request). A real answer the runtime gave (`src/test/fixtures/sessions-compaction-get.answers.json`)
+ * chat after its last request), on a chat of 250k tokens; `small` is the countdown's moment on a chat of 120k, which
+ * shows no line (only a chat of 200k or more is warned). A real answer the runtime gave (`src/test/fixtures/sessions-compaction-get.answers.json`)
  * with its idle block set to match. With no `cache=` the read answers as before, with nothing the page can read.
  */
 function galleryCompactionRead(): unknown {
   const cache = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("cache");
-  const elapsedMin = { countdown: 54, seconds: 57.5, quiet: 70, tidied: 70 }[cache ?? ""];
+  const elapsedMin = { countdown: 54, seconds: 57.5, quiet: 70, tidied: 70, small: 54 }[cache ?? ""];
   if (elapsedMin === undefined) return {};
   const now = Date.now();
   const answer = structuredClone(COMPACTION_ANSWERS.plain) as Record<string, unknown>;
@@ -340,7 +341,12 @@ function galleryCompactionRead(): unknown {
     applies: true,
     reason: undefined,
     cacheLifetime: 3_600_000,
-    lastRequest: { startedAt: now - elapsedMin * 60_000, provider: "anthropic", model: "claude-sonnet-5-5" },
+    lastRequest: {
+      startedAt: now - elapsedMin * 60_000,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      promptTokens: cache === "small" ? 120_000 : 250_000, // secret-scan-ok -- token count
+    },
     ...(cache === "tidied" ? { lastCheck: { at: now - 15 * 60_000, outcome: "compacted" } } : {}),
   };
   return answer;

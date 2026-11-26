@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   idle: {
     cacheLifetime: { kind: "ms", ms: 3_600_000 } as { kind: "ms"; ms: number } | { kind: "unknown" } | { kind: "none" },
     lastRequestStartedAt: 0 as number | null,
+    lastRequestPromptTokens: 250_000 as number | null,
     lastCheck: null as { at: number; outcome: "compacted" | "skipped" } | null,
   },
   reports: [] as Array<{ startedBy?: string; createdAt?: string }>,
@@ -62,7 +63,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   state.running = false;
   state.text = "";
-  state.idle = { cacheLifetime: { kind: "ms", ms: 60 * MIN }, lastRequestStartedAt: START, lastCheck: null };
+  state.idle = { cacheLifetime: { kind: "ms", ms: 60 * MIN }, lastRequestStartedAt: START, lastRequestPromptTokens: 250_000, lastCheck: null };
   state.reports = [];
 });
 afterEach(() => {
@@ -90,6 +91,22 @@ describe("the end-of-chat cache line", () => {
     vi.setSystemTime(START + 30 * MIN);
     await show("agent:main:abc", false);
     expect(line()).toBeNull();
+  });
+
+  // Frank, 26 Nov 2026 23:39: "only show the cache warnings when the chat is more than 200k tokens".
+  it("says nothing about the cache for a chat under 200k tokens, but still says it was tidied", async () => {
+    state.idle.lastRequestPromptTokens = 199_999;
+    vi.setSystemTime(START + 54 * MIN);
+    await show("agent:main:abc", false);
+    expect(line()).toBeNull();
+    cleanup();
+    vi.setSystemTime(START + 70 * MIN);
+    await show("agent:main:abc", false);
+    expect(line()).toBeNull();
+    cleanup();
+    state.idle.lastCheck = { at: START + 54 * MIN, outcome: "compacted" };
+    await show();
+    expect(line()?.getAttribute("data-cache-notice")).toBe("tidied");
   });
 
   it("at zero says the chat has gone quiet, in Frank's words, with a New chat link for the chat's agent", async () => {
