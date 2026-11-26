@@ -44,7 +44,7 @@ export async function runComputerNodeScript(params: {
 
 /**
  * Runs one fixed command on the computer, as the account Sidekick runs as and in its environment, never through a
- * shell: a harness's own short command (`antigravity-quota.ts`: `agy -p /usage`). The same rule holds for its words
+ * shell: a harness's own short command (`computer-cli.ts`: the look for its CLI). The same rule holds for its words
  * as for a script's: fixed or checked, never a secret, model text or a person's text.
  */
 export async function runComputerCommand(params: {

@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { recordAgyQuota } from "./antigravity-quota-store.js";
 import {
-  AGY_QUOTA_AFTER_FAILURE_GAP_MS,
+  AGY_LIMIT_REST_FALLBACK_MS,
   AGY_QUOTA_MAX_BYTES,
-  AGY_QUOTA_READ_EVERY_MS,
   AgyQuotaWatch,
   agyRestingFrom,
   antigravityResting,
@@ -10,14 +11,11 @@ import {
   isAgyLimitFailure,
   parseAgyUsage,
   resetAntigravityRestingForTests,
-  runAgyUsage,
 } from "./antigravity-quota.js";
-import { COMPUTER_CLI_SHELL, resetComputerCliForTests } from "./computer-cli.js";
-import type { AcpLaunch, AcpTransport } from "./transport.js";
 
 /**
- * Antigravity CLI's quota, read from `agy -p /usage --output-format json` on its computer, and the resting state it
- * puts that agent's sign-in on that computer in.
+ * Antigravity CLI's quota as agy's `/usage` answer says it (the last stored read), and the resting state a turn's
+ * Google limit puts that sign-in on that computer in. Arc runs no `agy -p` of its own.
  */
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
@@ -56,6 +54,15 @@ function answer(gemini: number, claude5h = 1, claudeReset = "1970-01-01T00:00:00
     },
     usage: { inputTokens: 0, outputTokens: 0 },
   });
+}
+
+/** A stored `/usage` read, as the store holds one. */
+function readOf(text: string, at: number) {
+  const quota = parseAgyUsage(text, at);
+  if (!quota) {
+    throw new Error("the test's answer did not parse");
+  }
+  return quota;
 }
 
 afterEach(() => {
@@ -162,11 +169,12 @@ describe("resting at a limit", () => {
   });
 
   it("is kept by computer, holds for every agent there, refuses with the reset time, and ends at it", async () => {
+    recordAgyQuota({ agentId: "agy", nodeId: "node-1", quota: readOf(answer(0), NOW) });
     const watch = new AgyQuotaWatch(
       { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId: "node-1" },
-      { run: async () => ({ code: 0, answer: answer(0) }), now: () => NOW, model: () => "gemini-4-hydrogen" },
+      { now: () => NOW, model: () => "gemini-4-hydrogen" },
     );
-    await watch.readIfDue();
+    watch.afterFailure(true);
     const computer = { name: "studio-mac", nodeId: "node-1" };
     expect(antigravityRestingRefusal({ agentId: "agy", computer, now: NOW, refused: "start" })).toBe(
       "Antigravity CLI on studio-mac is at its Google limit until 2026-12-03T21:17:23.000Z (weekly-limit), so its session was not started. It can run again after that time.",
@@ -197,132 +205,52 @@ describe("resting at a limit", () => {
   });
 });
 
-describe("a session's reads", () => {
-  function watchWith(answers: Array<{ code: number | null; answer: string } | Error>) {
+describe("a session's limits, with no read of its own", () => {
+  function watchFor(nodeId: string) {
     let now = NOW;
-    const run = vi.fn(async () => {
-      const next = answers.shift() ?? { code: 0, answer: answer(1) };
-      if (next instanceof Error) {
-        throw next;
-      }
-      return next;
-    });
     const watch = new AgyQuotaWatch(
-      { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId: "node-1" },
-      { run, now: () => now, model: () => "gemini-4-hydrogen" },
+      { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId },
+      { now: () => now, model: () => "gemini-4-hydrogen" },
     );
     return {
       watch,
-      run,
       advance: (ms: number) => (now += ms),
-      resting: () => antigravityResting({ agentId: "agy", nodeId: "node-1", now }),
+      resting: () => antigravityResting({ agentId: "agy", nodeId, now }),
     };
   }
 
-  it("reads at the start, then at most every 15 minutes", async () => {
-    const { watch, run, advance } = watchWith([]);
-    await watch.readIfDue();
-    expect(watch.readIfDue()).toBeUndefined();
-    advance(AGY_QUOTA_READ_EVERY_MS - 1);
-    expect(watch.readIfDue()).toBeUndefined();
-    expect(run).toHaveBeenCalledTimes(1);
-    advance(1);
-    await watch.readIfDue();
-    expect(run).toHaveBeenCalledTimes(2);
+  it("shows the last stored read, of whatever age", () => {
+    const { watch } = watchFor("node-latest");
+    expect(watch.latest).toBeUndefined();
+    const old = readOf(answer(0.5), NOW - 6 * 60 * 60_000);
+    recordAgyQuota({ agentId: "agy", nodeId: "node-latest", quota: old });
+    expect(watch.latest?.readAt).toBe(old.readAt);
     expect(watch.latest?.groups).toHaveLength(2);
   });
 
-  it("reads after a failed turn, at most once a minute, and a limit failure rests on the latest read", async () => {
-    const { watch, run, advance, resting } = watchWith([
-      { code: 0, answer: answer(0.5) },
-      { code: 0, answer: answer(0.5) },
-    ]);
-    await watch.readIfDue();
-    advance(AGY_QUOTA_AFTER_FAILURE_GAP_MS - 1);
-    expect(watch.afterFailure(true)).toBeUndefined();
-    expect(run).toHaveBeenCalledTimes(1);
-    // The gemini bucket is half used and resets: the failure on a limit rests the sign-in until then.
+  it("a turn's Google limit rests the sign-in until the stored read's reset", () => {
+    recordAgyQuota({ agentId: "agy", nodeId: "node-stored", quota: readOf(answer(0.5), NOW) });
+    const { watch, resting } = watchFor("node-stored");
+    watch.afterFailure(false);
+    expect(resting()).toBeUndefined();
+    watch.afterFailure(true);
     expect(resting()?.until).toBe(Date.parse(GEMINI_RESET));
-    advance(1);
-    await watch.afterFailure(false);
-    expect(run).toHaveBeenCalledTimes(2);
-    // A read that finds room, with no limit failure since, lets it run again.
+  });
+
+  it("with no stored read to say when, a turn's limit rests it for the fallback, then lets the next turn try", () => {
+    const { watch, advance, resting } = watchFor("node-none");
+    watch.afterFailure(true);
+    expect(resting()).toEqual({ until: NOW + AGY_LIMIT_REST_FALLBACK_MS, reason: "limit" });
+    advance(AGY_LIMIT_REST_FALLBACK_MS);
     expect(resting()).toBeUndefined();
   });
 
-  it("a failed or junk read changes nothing and never throws", async () => {
-    const { watch, run, advance, resting } = watchWith([
-      { code: 0, answer: answer(0) },
-      new Error("not connected"),
-      { code: 0, answer: "junk" },
-      { code: 1, answer: answer(1) },
-    ]);
-    await watch.readIfDue();
-    expect(resting()?.until).toBe(Date.parse(GEMINI_RESET));
-    for (let i = 0; i < 3; i += 1) {
-      advance(AGY_QUOTA_READ_EVERY_MS);
-      await expect(watch.readIfDue()).resolves.toBeUndefined();
+  it("never runs agy's headless mode: the module has no `-p` command and nothing that runs one", () => {
+    const source = readFileSync(new URL("./antigravity-quota.ts", import.meta.url), "utf8");
+    const runtime = readFileSync(new URL("./runtime.ts", import.meta.url), "utf8");
+    for (const text of [source, runtime]) {
+      expect(text).not.toMatch(/["']-p["']/u);
+      expect(text).not.toMatch(/runComputerCommand|runAgyUsage/u);
     }
-    expect(run).toHaveBeenCalledTimes(4);
-    expect(resting()?.until).toBe(Date.parse(GEMINI_RESET));
-  });
-});
-
-describe("the read on the computer", () => {
-  const SAMS = { nodeId: "node-1", name: "sams-server" };
-  afterEach(() => {
-    resetComputerCliForTests();
-  });
-
-  function transport(stdout: string, code = 0): { transport: AcpTransport; launches: AcpLaunch[] } {
-    const launches: AcpLaunch[] = [];
-    return {
-      launches,
-      transport: {
-        open: async (launch) => {
-          launches.push(launch);
-          // The look for agy on the computer (`computer-cli.ts`) finds it where Google's installer puts it.
-          const said = launch.command === COMPUTER_CLI_SHELL ? "/home/sam/.local/bin/agy" : stdout;
-          return {
-            stdin: new WritableStream<Uint8Array>(),
-            stdout: new ReadableStream<Uint8Array>({
-              start(controller) {
-                controller.enqueue(new TextEncoder().encode(said));
-                controller.close();
-              },
-            }),
-            stop: async () => {},
-            exited: Promise.resolve(code),
-          };
-        },
-      },
-    };
-  }
-
-  it("runs exactly `agy -p /usage --output-format json` by agy's path found there, no shell, nothing added to its environment", async () => {
-    const fake = transport(answer(1));
-    const result = await runAgyUsage({
-      transport: fake.transport,
-      computer: SAMS,
-      cwd: "/home/sam/.player-one/agents/agy",
-    });
-    expect(fake.launches.slice(1)).toEqual([
-      {
-        command: "/home/sam/.local/bin/agy",
-        args: ["-p", "/usage", "--output-format", "json"],
-        env: {},
-        cwd: "/home/sam/.player-one/agents/agy",
-      },
-    ]);
-    expect(result.code).toBe(0);
-    expect(parseAgyUsage(result.answer, NOW)).toBeDefined();
-  });
-
-  it("refuses an answer longer than its bound", async () => {
-    const fake = transport("x".repeat(AGY_QUOTA_MAX_BYTES + 1));
-    await expect(runAgyUsage({ transport: fake.transport, computer: SAMS })).rejects.toThrow(
-      /more than it was asked for/u,
-    );
-    expect(fake.launches[1]?.cwd).toBe("/");
   });
 });

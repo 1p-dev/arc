@@ -1,15 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
 import { NodeProcessStreamError } from "../../infra/node-process-stream-call.js";
 import { SIDEKICK_STREAM_SPAWN_FAILED } from "../../infra/sidekick-process-stream.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { resetAntigravityRestingForTests, runAgyUsage } from "./antigravity-quota.js";
+import { resetAntigravityRestingForTests } from "./antigravity-quota.js";
 import { COMPUTER_CLI_SHELL, resetComputerCliForTests } from "./computer-cli.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
 
 /**
- * T-4f7c2a9e0b13 (26 Nov 2026): Antigravity CLI's session and its quota read start agy on the paired computer by the
+ * T-4f7c2a9e0b13 (26 Nov 2026): Antigravity CLI's session starts agy on the paired computer by the
  * absolute path Arc found there, never by a name Sidekick's PATH may not hold; a path that stops starting is looked
  * for once more.
  */
@@ -58,8 +58,6 @@ function runtimeOn(transport: AcpTransport) {
       facts: () => ({ connected: true, platform: "linux", displayName: COMPUTER.name, relay: true }),
       publicEndpoints: () => undefined,
     },
-    // The quota read is its own test below.
-    agyQuota: { run: vi.fn(async () => ({ code: 1, answer: "" })) as never },
   });
 }
 
@@ -129,14 +127,5 @@ describe("Antigravity CLI started on the computer by the path Arc found", () => 
     expect(launches.filter((launch) => launch.command !== "node" && launch.command !== COMPUTER_CLI_SHELL)).toEqual([]);
   });
 
-  it("reads the quota by the same path", async () => {
-    const { transport, launches } = computer([{ answer: "/home/sam/.local/bin/agy" }], () => ({ answer: "{}" }));
-    await runAgyUsage({ transport, computer: COMPUTER, cwd: HOME });
-    await runAgyUsage({ transport, computer: COMPUTER, cwd: HOME });
-    expect(launches.map((launch) => [launch.command, launch.args[0]])).toEqual([
-      [COMPUTER_CLI_SHELL, "-c"],
-      ["/home/sam/.local/bin/agy", "-p"],
-      ["/home/sam/.local/bin/agy", "-p"],
-    ]);
-  });
+
 });

@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANTIGRAVITY_HARNESS, CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { resetAntigravityRestingForTests } from "./antigravity-quota.js";
+import { recordAgyQuota, setAntigravityResting } from "./antigravity-quota-store.js";
+import { parseAgyUsage, resetAntigravityRestingForTests } from "./antigravity-quota.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpTransport } from "./transport.js";
 
 /**
- * Antigravity CLI's quota read through Arc's client: read when its session starts on its computer, shown in the
- * session's status, and a sign-in at its Google limit refuses the next start with the reset time. Another harness on
- * the same agent and computer never reads it and is never refused by it.
+ * Antigravity CLI's quota through Arc's client: the sign-in's last stored read is shown in the session's status with
+ * when it was read, a sign-in at rest refuses the next start with the reset time, and Arc starts no process on the
+ * computer to read it (no `agy -p`). Another harness on the same agent and computer is never refused by it.
  */
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
@@ -30,21 +31,21 @@ const OUT = JSON.stringify({
   },
 });
 
-function runtimeWith(run: ReturnType<typeof vi.fn>) {
-  const transport: AcpTransport = {
-    open: async () => {
-      throw new Error("no process is started in this test");
-    },
-  };
-  return new ArcHarnessRuntime({
+function runtimeWith() {
+  const open = vi.fn(async () => {
+    throw new Error("no process is started in this test");
+  });
+  const transport: AcpTransport = { open };
+  const runtime = new ArcHarnessRuntime({
     definitionOf: (agent) => ({ antigravity: ANTIGRAVITY_HARNESS, claude: CLAUDE_HARNESS })[agent ?? ""],
     computer: {
       transport: () => transport,
       facts: () => ({ connected: true, platform: "linux", displayName: COMPUTER.name, relay: true }),
       publicEndpoints: () => undefined,
     },
-    agyQuota: { run: run as never, now: () => NOW },
+    agyQuota: { now: () => NOW },
   });
+  return { runtime, open };
 }
 
 const ensure = (runtime: ArcHarnessRuntime, agent: string, sessionKey: string) =>
@@ -55,30 +56,36 @@ afterEach(() => {
 });
 
 describe("Antigravity CLI's quota in Arc's client", () => {
-  it("is read at its start, shown in its status, and rests the sign-in until the bucket resets", async () => {
-    const run = vi.fn(async () => ({ code: 0, answer: OUT }));
-    const runtime = runtimeWith(run);
+  it("shows the last stored read with its time, starts nothing to read it, and a rest refuses the next start", async () => {
+    const quota = parseAgyUsage(OUT, NOW - 60 * 60_000);
+    if (!quota) {
+      throw new Error("the test's answer did not parse");
+    }
+    recordAgyQuota({ agentId: "agy", nodeId: COMPUTER.nodeId, quota });
+    const { runtime, open } = runtimeWith();
     const handle = await ensure(runtime, "antigravity", "agent:agy:acp:1");
-    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    await vi.waitFor(async () =>
-      expect((await runtime.getStatus({ handle })).details).toMatchObject({
-        quota: "Gemini Models: weekly 0% left, resets 2026-12-03T21:17:23.000Z",
-        restingUntil: "2026-12-03T21:17:23.000Z",
-      }),
-    );
+    expect((await runtime.getStatus({ handle })).details).toMatchObject({
+      quota: "Gemini Models: weekly 0% left, resets 2026-12-03T21:17:23.000Z",
+      quotaReadAt: new Date(NOW - 60 * 60_000).toISOString(),
+    });
+    expect(open).not.toHaveBeenCalled();
+
+    setAntigravityResting({
+      agentId: "agy",
+      nodeId: COMPUTER.nodeId,
+      resting: { until: Date.parse("2026-12-03T21:17:23Z"), reason: "limit" },
+    });
     await expect(ensure(runtime, "antigravity", "agent:agy:acp:2")).rejects.toThrow(
       "Antigravity CLI on Sam's server is at its Google limit until 2026-12-03T21:17:23.000Z",
     );
     // Another harness of the same agent on the same computer is not Antigravity's sign-in.
     await expect(ensure(runtime, "claude", "agent:agy:acp:3")).resolves.toBeDefined();
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
   });
 
-  it("never reads for any other harness", async () => {
-    const run = vi.fn(async () => ({ code: 0, answer: OUT }));
-    const runtime = runtimeWith(run);
+  it("shows nothing for any other harness", async () => {
+    const { runtime } = runtimeWith();
     const handle = await ensure(runtime, "claude", "agent:cc:acp:1");
-    expect(run).not.toHaveBeenCalled();
     expect((await runtime.getStatus({ handle })).details).not.toHaveProperty("quota");
   });
 });
