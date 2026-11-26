@@ -166,13 +166,21 @@ export function pageHasUserActivation(): boolean {
 export type AppOpenerDeps = {
   check: AppOpenCheck;
   open: (ask: AppOpenAsk) => void;
+  /**
+   * Whether this app's own frame has the page's focus now (`document.activeElement` is its iframe). The page's user
+   * activation comes from a press anywhere in Arc, the chat's composer included, so activation alone would let a hidden
+   * app act on a keystroke the person gave elsewhere (5d06abdb's review of #404, 26 Nov 2026). Required: an opener
+   * with no frame to ask opens nothing.
+   */
+  inFrame: () => boolean;
   /** Whether the person has a hand on the page now; the page's own user activation by default. */
   active?: () => boolean;
   now?: () => number;
 };
 
 /**
- * Opens what an app asks for when the person has a hand on the page and the check allows it, one ask at a time and at
+ * Opens what an app asks for when the person has a hand on the page, in this app's own frame, and the check allows it,
+ * one ask at a time and at
  * most one a second: an app asking again while the first is checked, or too soon after, is ignored, so it cannot queue
  * up places to send the person or move the main pane under their hands. Activation is asked when the ask arrives and
  * again when the check answers (a check that outlasts it opens nothing, as a window would be blocked anyway). A refusal
@@ -184,14 +192,15 @@ export function createAppOpener(deps: AppOpenerDeps): (ask: AppOpenAsk) => void 
   let busy = false;
   let lastTaken = Number.NEGATIVE_INFINITY;
   return (ask) => {
-    if (busy || !active() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
+    // The person's press must be in this app: activation and the focus on its frame, on arrival and after the check.
+    if (busy || !active() || !deps.inFrame() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
     busy = true;
     lastTaken = now();
     deps
       .check(ask)
       .then(
         (allowed) => {
-          if (allowed && active()) deps.open(ask);
+          if (allowed && active() && deps.inFrame()) deps.open(ask);
         },
         () => undefined,
       )

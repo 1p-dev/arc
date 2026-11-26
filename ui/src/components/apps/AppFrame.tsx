@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useTheme } from "next-themes";
 import { connectApp, judgeReady } from "./app-bridge-handshake";
 
@@ -39,10 +39,19 @@ export type AppFrameProps = {
   onPort: (port: MessagePort) => void;
   onFault: (fault: AppFrameFault) => void;
   className?: string;
+  /** Holds the iframe element, so the place can tell whether the person's focus is in this app (`useAppSession`). */
+  elementRef?: { current: HTMLIFrameElement | null };
 };
 
-export function AppFrame({ src, instanceId, title, onPort, onFault, className }: AppFrameProps) {
-  const frameRef = useRef<HTMLIFrameElement>(null);
+export function AppFrame({ src, instanceId, title, onPort, onFault, className, elementRef }: AppFrameProps) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const setFrame = useCallback(
+    (element: HTMLIFrameElement | null) => {
+      frameRef.current = element;
+      if (elementRef) elementRef.current = element;
+    },
+    [elementRef],
+  );
   const loadsRef = useRef(0);
   const latest = useRef({ onPort, onFault });
   latest.current = { onPort, onFault };
@@ -73,7 +82,7 @@ export function AppFrame({ src, instanceId, title, onPort, onFault, className }:
   return (
     <iframe
       key={`${instanceId}:${src}`}
-      ref={frameRef}
+      ref={setFrame}
       title={title}
       name={appFrameName(resolvedTheme)}
       src={src}

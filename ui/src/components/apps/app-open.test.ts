@@ -331,7 +331,7 @@ describe("the page's own word on an ask", () => {
 /** A person's hand on the page, one second apart for each ask: what the opener needs to take an ask at all. */
 function hand() {
   let at = 0;
-  return { active: () => true, now: () => (at += 1000) };
+  return { active: () => true, inFrame: () => true, now: () => (at += 1000) };
 }
 
 describe("opening what an app asks for", () => {

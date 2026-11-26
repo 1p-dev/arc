@@ -117,8 +117,11 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
     }
   }, [fullScreen.on]);
   const lastView = useRef<string | null>(null);
+  // The app's iframe: an open it asks for is taken only while the person's focus is in it (5d06abdb's review of #404).
+  const frameElement = useRef<HTMLIFrameElement | null>(null);
   const { state, reopen: reopenSession, reconnecting } = useAppSession({
     ...options,
+    frameHasFocus: () => frameElement.current !== null && document.activeElement === frameElement.current,
     onView: (viewed) => {
       lastView.current = viewed;
       options.onView?.(viewed);
@@ -158,6 +161,7 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
       <div className="relative h-full w-full">
         {bar}
         <AppFrame
+          elementRef={frameElement}
           src={appFrameSrc(frameSession.src, query)}
           instanceId={frameSession.instanceId}
           title={state.app.title}

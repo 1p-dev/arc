@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
@@ -49,9 +49,16 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
 }));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ title, onPort }: { title: string; onPort: (port: unknown) => void }) => {
+  AppFrame: ({ title, onPort, elementRef }: { title: string; onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
+    const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(frame.port), [onPort]);
-    return <div data-testid="app-frame" title={title} />;
+    // The person's press is in this app: its frame has the page's focus, as after a click in it (once, on mount).
+    useEffect(() => {
+      if (elementRef) elementRef.current = own.current;
+      own.current?.focus();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <iframe ref={own} data-testid="app-frame" title={title} tabIndex={0} />;
   },
 }));
 
@@ -63,11 +70,12 @@ function Elsewhere() {
   return <p>At {useLocation().pathname}</p>;
 }
 
-function openApp() {
+function openApp(at = "/apps/arc/arc-live") {
   render(
-    <MemoryRouter initialEntries={["/apps/arc/arc-live"]}>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route path="/apps/arc/:name" element={<AppPage />} />
+        <Route path="/apps/project/:projectId/:name" element={<AppPage />} />
         <Route path="*" element={<Elsewhere />} />
       </Routes>
     </MemoryRouter>,
@@ -314,6 +322,31 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     await settle();
     expect(windowOpen).not.toHaveBeenCalled();
     expect(checks()).toEqual([]);
+    stillOnApp();
+  });
+
+  // 5d06abdb's review of #404 (26 Nov 2026): activation from a keystroke anywhere in Arc let a hostile app open tabs, and
+  // move the main pane, while the person typed in the chat's composer. An ask is taken only while the app's frame has focus.
+  it("opens nothing, a chat or a link, while the person's focus is outside the app, as when typing in the chat's composer", async () => {
+    await openApp();
+    const composer = document.createElement("textarea");
+    document.body.appendChild(composer);
+    composer.focus();
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
+    aSecondLater();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(catalogueReads()).toEqual([]);
+    stillOnApp();
+    composer.remove();
+  });
+
+  it("opens no outside page for a project's own app: links are Arc's own apps' for now", async () => {
+    await openApp("/apps/project/11111111-1111-4111-8111-111111111111/arc-live");
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
     stillOnApp();
   });
 

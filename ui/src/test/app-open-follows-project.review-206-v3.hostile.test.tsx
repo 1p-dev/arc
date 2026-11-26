@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
@@ -49,9 +49,16 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   openAppSocket: () => app.socket,
 }));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ onPort }: { onPort: (port: unknown) => void }) => {
+  AppFrame: ({ onPort, elementRef }: { onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
+    const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(app.port), [onPort]);
-    return <div data-testid="app-frame" />;
+    // The person's press is in this app: its frame has the page's focus (an open is taken only then), once, on mount.
+    useEffect(() => {
+      if (elementRef) elementRef.current = own.current;
+      own.current?.focus();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <iframe ref={own} data-testid="app-frame" tabIndex={0} />;
   },
 }));
 
