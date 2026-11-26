@@ -9,8 +9,9 @@ import tailwind from "../../tailwind.apps-ui.config";
 /**
  * The org chart bundle apps load (`runtime/assets/apps/org-chart.js` and `.css`, built by `vite.apps-ui.config.ts`) is
  * committed, like the SDK beside it, so the runtime serves it with no build of its own. This pins what an app relies on:
- * it is there, it is one classic script that sets `PlayerOneUI.orgChart`, it reaches for nothing the app's CSP refuses
- * and nothing outside its own root, it stays inside its size budget, and it is the build of today's sources.
+ * it is there, it is one classic script that sets `PlayerOneUI.orgChart` and the question readers beside it, it reaches
+ * for nothing the app's CSP refuses and nothing outside its own root, it stays inside its size budget, and it is the
+ * build of today's sources.
  */
 
 const assets = path.join(process.cwd(), "../runtime/assets/apps");
@@ -19,9 +20,11 @@ const read = (file: string) => readFileSync(path.join(assets, file));
 /**
  * The most the script and the stylesheet may weigh gzipped together, in bytes. The 60 KB the plan named was a guess that
  * React alone (45.5 KB gzipped) already takes three quarters of; Preact would save about 40 KB and is not done (23 Nov
- * 2026, asked of the arc UI manager). Raise it only knowing why.
+ * 2026, asked of the arc UI manager). Raise it only knowing why: 92 KB became 94 KB on 26 Nov 2026 (A-1126-29), when the
+ * bundle took the question readers Live arc draws its question cards with (`question-readers.ts`: the Markdown reader,
+ * the button order and the link allow-list), 1.7 KB, for 92,601 bytes in all.
  */
-const BUDGET_GZIP_BYTES = 92_000;
+const BUDGET_GZIP_BYTES = 94_000;
 
 /** The bundle's own source files that Tailwind need not scan, since none carries a class name (a hook, a number, a helper). */
 const CLASS_FREE: string[] = [
@@ -32,6 +35,10 @@ const CLASS_FREE: string[] = [
   "src/hooks/use-viewport.ts",
   "src/lib/reduced-motion.ts",
   "src/lib/utils.ts",
+  // The question readers (`question-readers.ts`) and the link allow-list they ask.
+  "src/lib/question-text.ts",
+  "src/lib/question-choices.ts",
+  "src/lib/link-allow-list.ts",
 ];
 
 describe("the org chart bundle for apps", () => {
@@ -41,10 +48,13 @@ describe("the org chart bundle for apps", () => {
     expect(existsSync(path.join(assets, "sdk.js"))).toBe(true);
   });
 
-  it("is a classic script that sets PlayerOneUI.orgChart, with no import, no export and no eval", () => {
+  it("is a classic script that sets PlayerOneUI.orgChart and the question readers, with no import, no export and no eval", () => {
     const js = read("org-chart.js").toString("utf8");
     expect(js).toContain("PlayerOneUI");
     expect(js).toContain("orgChart");
+    // Live arc's question cards read these (`arc-live/question.js`); without them they fall back to plain text.
+    expect(js).toContain("questionText");
+    expect(js).toContain("questionChoices");
     expect(js).not.toMatch(/^\s*(import|export)\s/m);
     // The app's CSP has no 'unsafe-eval': a script that needs one would break in the frame and nowhere else.
     expect(js).not.toMatch(/\beval\s*\(/);

@@ -7,7 +7,8 @@ import { defineConfig } from "vite";
 /**
  * The components Arc's apps load, built as classic scripts with React inside, served into an app's page as
  * `__ui/<name>.js` and `__ui/<name>.css` (`runtime/src/apps/app-serve.ts`). From `ui/`: `npm run build:apps-ui`.
- * Today that is the org chart (`src/apps-ui/org-chart-entry.tsx`, the global `PlayerOneUI.orgChart`).
+ * Today that is the org chart (`src/apps-ui/org-chart-entry.tsx`, the global `PlayerOneUI.orgChart`), and on the same
+ * global the readers of a question to the operator (`PlayerOneUI.questionText`, `PlayerOneUI.questionChoices`).
  *
  * The output is committed beside the SDK (`runtime/assets/apps/`), as `sdk.js` is, so the runtime serves it with no
  * build of its own; `src/apps-ui/apps-ui-bundle.test.ts` fails when it is missing, over its size budget, or older than

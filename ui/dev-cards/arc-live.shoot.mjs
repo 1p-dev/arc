@@ -9,7 +9,9 @@
  * It writes `arc-live-{page,panel,phone}-{light,dark}.png` (page, side panel and phone widths, the mock-up's three),
  * `arc-live-calm-light.png` (no question for the operator), `arc-live-drop-light.png` (a new entry dropping in) and
  * `arc-live-long-panel.png` (a question, context and fifty choices as long as an agent can write them) and
- * `arc-live-sent-panel.png` (a message and an answer sent under the app's sandbox, which allows no forms), and prints what
+ * `arc-live-sent-panel.png` (a message and an answer sent under the app's sandbox, which allows no forms),
+ * `arc-live-question-{folded,open}-{page,panel}.png` (the sample's formatted question: its list and link, the recommended
+ * answer first, "2 more" opened, and "Explain more" pressed), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
  * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM` and `MANY` are described where they are read.
@@ -78,7 +80,9 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
   if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
-    if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}`);
+    // The address a failed load asked for, which the message itself does not name.
+    const where = message.location()?.url ? ` (${message.location().url})` : "";
+    if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}${where}`);
   });
   await page.route(`${ORIGIN}/**`, async (route) => {
     const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
@@ -108,17 +112,20 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
   await page.addInitScript((opts) => {
     const data = window.__arcLiveSample(Date.now(), opts);
     const gw = window.__arcLiveFakeSdk(data);
-    // What the page sends (an answer, a message), kept for the send check and answered as the gateway does.
+    // What the page sends (an answer, a message, an ask to explain), kept for the send checks and answered as the
+    // gateway does; and what it asks the page to open (a chat, a link).
     const sent = [];
+    const opened = [];
     const read = gw.request.bind(gw);
     gw.request = (method, params) => {
-      if (method === "chat.send" || method === "operator.respondToRequest") {
+      if (method === "chat.send" || method === "operator.respondToRequest" || method === "operator.explainRequest") {
         sent.push([method, params]);
-        return Promise.resolve({ ok: true, payload: { ok: true } });
+        return Promise.resolve({ ok: true, payload: { ok: true, ...(method === "operator.explainRequest" ? { explained: true } : {}) } });
       }
       return read(method, params);
     };
-    window.__arcLive = { data, gw, sent };
+    gw.open = (kind, ref) => opened.push([kind, ref]);
+    window.__arcLive = { data, gw, sent, opened };
     // The records feed's paging, for a check that fakes a list of decisions (A-1126-12): each stamped open or not, then
     // the repo, open and order asked for, then the page from offset, with the total and each repo's count it kept.
     // A task is stamped with its section, counted by section and division, and kept by section, ids and words (A-1126-23).
@@ -486,6 +493,58 @@ for (const theme of ["light", "dark"]) {
   });
   await page.screenshot({ path: path.join(out, "arc-live-long-panel.png"), fullPage: true });
   console.log(JSON.stringify({ ...(await facts(page, "arc-live-long-panel.png")), pastTheCard: past }));
+  await context.close();
+}
+
+/*
+ * The sample's formatted question (Frank, 26 Nov 2026: "no formatting, links dont work"), on Now at the
+ * page's and the side panel's widths: its context drawn as paragraphs, a list and a link by the reader Arc ships to apps
+ * (`__ui/org-chart.js`, `PlayerOneUI.questionText`), the recommended answer first with "2 more" after three, then opened,
+ * then "Explain more" pressed. Without the reader in the bundle the words show as written, and the check says so.
+ */
+for (const [name, width] of [["page", 1440], ["panel", 420]]) {
+  const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+  const card = page.locator(".nd-card .ni").filter({ hasText: "Which page should the launch site build first?" }).first();
+  const facts = () =>
+    card.evaluate((li) => {
+      const shown = [...li.querySelectorAll(".ans-area .opts button")].filter((b) => !b.hidden);
+      const ctx = li.querySelector(".ctx");
+      return {
+        reader: !!(window.PlayerOneUI && window.PlayerOneUI.questionText),
+        context: ctx ? [...ctx.children].map((el) => el.tagName.toLowerCase()) : null,
+        items: ctx ? ctx.querySelectorAll("li").length : 0,
+        link: ctx?.querySelector("a")?.getAttribute("href") ?? null,
+        row: shown.map((b) => b.textContent),
+        first: shown[0]?.getAttribute("aria-label") ?? null,
+        note: li.querySelector(".q-note")?.textContent ?? null,
+      };
+    });
+  await card.scrollIntoViewIfNeeded();
+  const folded = await facts();
+  await card.screenshot({ path: path.join(out, `arc-live-question-folded-${name}.png`) });
+  await card.locator(".q-fold").click();
+  const opened = await facts();
+  await card.locator(".q-explain").click();
+  await sleep(300);
+  const explained = await facts();
+  if (folded.link) await card.locator(".ctx a").first().click();
+  await card.screenshot({ path: path.join(out, `arc-live-question-open-${name}.png`) });
+  const asked = await page.evaluate(() => ({ sent: window.__arcLive.sent.map(([method]) => method), opened: window.__arcLive.opened }));
+  const ok =
+    folded.first === "Recommended: Home page" &&
+    JSON.stringify(folded.row) === JSON.stringify(["Home page", "Pricing page", "Docs", "2 more", "Explain more"]) &&
+    opened.row.length === 7 &&
+    opened.row.includes("Show fewer") &&
+    explained.note === "Asked to explain" &&
+    !explained.row.includes("Explain more") &&
+    asked.sent.includes("operator.explainRequest") &&
+    !asked.sent.includes("operator.respondToRequest") &&
+    // With the reader, the context is formatted and its link opens through the page; without it, plain text.
+    (folded.reader
+      ? JSON.stringify(folded.context) === JSON.stringify(["p", "ul", "p"]) && folded.items === 2 && folded.link === "https://example.com/launch-plan" && asked.opened.some(([kind]) => kind === "link")
+      : folded.context?.length === 0);
+  console.log(JSON.stringify({ check: `question-${name}`, folded, opened: opened.row, explained: explained.note, ...asked, ok }));
+  if (!ok) errors.push(`the formatted question at ${width}: ${JSON.stringify({ folded, opened, explained, asked })}`);
   await context.close();
 }
 

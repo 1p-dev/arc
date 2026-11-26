@@ -138,9 +138,13 @@
           need("orch", "req-3c91d4", 29, "What budget should the coding harness get for the first real test task?", {
             context: "I suggest 20 USD. With no answer the task waits and nothing is spent.",
           }),
+          // Written as agents write: Markdown with a short list and a bare link, a recommendation and five choices, so
+          // the shots show the card formatted, the recommended answer first and the rest folded behind "2 more".
           need("ui", "req-7a20e8", 16, "Which page should the launch site build first?", {
-            context: "I recommend the home page: the other two link from it. With no answer I start on it in 30 minutes.",
-            options: ["Home page", "Pricing page", "Docs"],
+            context:
+              "I recommend the **home page**: the other pages link from it.\n- Home page: about a day\n- Pricing and docs: half a day each\nThe plan is at https://example.com/launch-plan. With no answer I start on the home page in 30 minutes.",
+            options: ["Pricing page", "Home page", "Docs", "Blog", "Changelog"],
+            recommendation: "Home page",
             deadline: at(-30),
           }),
           need("platform", "req-b5f0c2", 5, "The build host is out of disk. Delete the 40 GB of old images now?", {

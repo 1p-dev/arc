@@ -1,7 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appQuestionChoices, appQuestionText } from "@/apps-ui/question-readers";
 import { ANSWER_FAILURE_WORDS } from "@/components/org-popup/answer-need";
+import { EXPLAIN_FAILURE_WORDS } from "@/lib/operator-explain";
+import { questionChoices } from "@/lib/question-choices";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
@@ -9,8 +12,10 @@ import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } f
  * it re-reads only for its own arc, that a new entry drops into its lane, and that Needs you holds the operator's real
  * questions (`arc.needs`) and nothing from the journal. Then Now as Frank set it on 25 Nov 2026: a question answered from
  * its own card, a message to the arc's own chat, titles that open their chat, names that never show an id, the agents'
- * own faces, Blocked and on hold and Recently done, and lists that hold still under the person. Last, the row of the arc's
- * pages: a tab only for a page that is built, opened at `?tab=` and alone with `single=1`.
+ * own faces, Blocked and on hold and Recently done, and lists that hold still under the person. Then a question as Frank
+ * asked for it on 26 Nov 2026: its words formatted by the reader Arc ships to apps, links that open, the recommended
+ * answer first, a fold past four choices and "Explain more". Last, the row of the arc's pages: a tab only for a page that
+ * is built, opened at `?tab=` and alone with `single=1`.
  */
 
 const LEAD = "agent:main:lead";
@@ -93,12 +98,35 @@ const QUESTION = {
 const asking = (id: string, minAgo: number, extra: Record<string, unknown> = {}) => ({ ...QUESTION, id, question: `Question ${id}?`, context: null, options: [], urgency: "normal", since: NOW - minAgo * MIN, ...extra });
 /** The same question, not urgent: a press answers it at once. */
 const ROUTINE = { ...QUESTION, urgency: "normal" };
+/** A question an agent wrote with Markdown, a recommendation and five choices, as Frank's crowded ones were. */
+const FORMATTED = asking("fmt", 3, {
+  question: "Ship **the login form** today?",
+  context: "I recommend **Ship**: the tests pass.\n- the form\n- the `login` page\nThe plan: https://example.com/plan",
+  options: ["Hold", "Ship", "Ship on Monday", "Ask design", "Split it"],
+  recommendation: "Ship",
+});
+/** Agents' words that look like markup: they show as the text they are. */
+const HOSTILE = asking("hostile", 2, {
+  question: "<b>bold</b> <img src=x onerror=alert(1)>",
+  context: "<script>alert(2)</script><a href=\"javascript:alert(3)\">click</a>",
+  options: ["<b>yes</b>", "<img src=x onerror=alert(4)>"],
+  label: "<i>sneaky</i>",
+  sessionKey: "agent:main:gone",
+  divisionId: null,
+});
+/** The readers Arc ships to apps on `PlayerOneUI` (`__ui/org-chart.js`), handed to the page as the bundle sets them. */
+function withReaders() {
+  (window as unknown as { PlayerOneUI: unknown }).PlayerOneUI = { questionText: appQuestionText, questionChoices: appQuestionChoices };
+}
 
 /**
  * `needsRead` replaces the whole answer to `arc.needs`, for a read that fails. `answerError` is the runtime's reason for
- * refusing an answer; `sendFails` makes a message to a chat fail; `recent` replaces the arcs that wrote last.
+ * refusing an answer, and `explainError` for refusing "Explain more"; `sendFails` makes a message to a chat fail;
+ * `recent` replaces the arcs that wrote last.
  */
-function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?: unknown; pages?: number; pageMinutes?: number; answerError?: string; sendFails?: boolean; recent?: string[] } = {}) {
+function fakeGateway(
+  opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?: unknown; pages?: number; pageMinutes?: number; answerError?: string; explainError?: string; sendFails?: boolean; recent?: string[] } = {},
+) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const journal = [
     entry(9, 4, WORKER, "waiting", "Which logo?", { taskId: "logo" }),
@@ -150,6 +178,8 @@ function fakeGateway(opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?:
     if (method === "arc.needs") return needsRead ?? { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: needs } };
     // The runtime answers a refused answer with ok false and the reason in the payload (`respondToOperatorRequest`).
     if (method === "operator.respondToRequest") return opts.answerError ? { ok: false, payload: { ok: false, error: opts.answerError } } : { ok: true, payload: { ok: true } };
+    // "Explain more" (`explainOperatorRequest`): accepted, or refused with the reason in the payload as an answer is.
+    if (method === "operator.explainRequest") return opts.explainError ? { ok: false, payload: { ok: false, error: opts.explainError } } : { ok: true, payload: { ok: true, explained: true } };
     if (method === "chat.send") return opts.sendFails ? { ok: false, error: { code: "UNAVAILABLE", message: "The gateway is restarting." } } : { ok: true, payload: { runId: "run-1", status: "started" } };
     return { ok: false, error: { code: "UNKNOWN", message: "unknown" } };
   });
@@ -225,6 +255,15 @@ describe("the live arc app", () => {
     for (const name of named) expect(() => arcLiveFile(name)).not.toThrow();
   });
 
+  // An app holds at most `APP_MAX_FILES` files (`runtime/src/apps/app-files.ts`), and `apps.copy` refuses one with more,
+  // so a new file of Live arc's must leave room for itself (A-1126-29 took the 30th).
+  it("holds no more files than an app may, so it can still be copied into a project", () => {
+    const limits = readFileSync(path.join(process.cwd(), "../runtime/src/apps/app-files.ts"), "utf8");
+    const most = Number(/export const APP_MAX_FILES = (\d+);/.exec(limits)?.[1]);
+    expect(most).toBeGreaterThan(0);
+    expect(readdirSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live")).length).toBeLessThanOrEqual(most);
+  });
+
   it("shows the arc it was opened with: a lane per division, the questions for the operator and what runs", async () => {
     const gw = start(`?chat=${encodeURIComponent(WORKER)}`);
     await settle();
@@ -294,8 +333,10 @@ describe("the live arc app", () => {
     await settle();
     const c = card();
     expect(c.querySelector(".ctx")?.textContent).toBe("I recommend the wordmark. With no answer the placeholder stays.");
-    const options = [...c.querySelectorAll(".ans-area .opts button")];
+    const options = [...c.querySelectorAll(".ans-area .opts .opt")];
     expect(options.map((n) => n.textContent)).toEqual(["Wordmark", "Monogram"]);
+    // "Explain more" closes the row, quiet, after the choices.
+    expect([...c.querySelectorAll(".ans-area .opts button")].map((n) => n.textContent)).toEqual(["Wordmark", "Monogram", "Explain more"]);
     // The choices are one group, named for the question they answer.
     const group = c.querySelector(".ans-area .opts") as HTMLElement;
     expect([group.getAttribute("role"), group.getAttribute("aria-label")]).toEqual(["group", `Choices for: ${QUESTION.question}`]);
@@ -313,13 +354,14 @@ describe("the live arc app", () => {
     const c = card();
     expect(c.querySelector("h3")?.textContent).toBe("Question plain?");
     expect(c.querySelector(".ctx")).toBeNull();
-    expect(c.querySelector(".opts")).toBeNull();
+    expect(c.querySelectorAll(".opts .opt")).toHaveLength(0);
     expect(c.querySelector(".chip.urgent")).toBeNull();
     // The box is always there, never behind a press (Frank, 25 Nov 2026 12:06).
     const box = c.querySelector(".ans-other") as HTMLElement;
     // Its name keeps the words it shows ("Write an answer") and says which question it answers.
     expect([box.hidden, box.querySelector(".ans-input")?.getAttribute("aria-label")]).toEqual([false, "Write an answer to: Question plain?"]);
-    expect([...c.querySelectorAll(".ans-area button")].map((n) => n.textContent)).toEqual(["Send"]);
+    // With no choices, the row holds "Explain more" alone.
+    expect([...c.querySelectorAll(".ans-area button")].map((n) => n.textContent)).toEqual(["Explain more", "Send"]);
     expect(statusOf(c)).toBe("");
   });
 
@@ -408,16 +450,12 @@ describe("the live arc app", () => {
     expect(text("#notice")).toBe("");
   });
 
-  it("shows a question, its context and its choices as text, never as markup", async () => {
-    const hostile = asking("hostile", 2, {
-      question: "<b>bold</b> <img src=x onerror=alert(1)>",
-      context: "<script>alert(2)</script><a href=\"javascript:alert(3)\">click</a>",
-      options: ["<b>yes</b>", "<img src=x onerror=alert(4)>"],
-      label: "<i>sneaky</i>",
-      sessionKey: "agent:main:gone",
-      divisionId: null,
-    });
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [hostile] }));
+  it.each([
+    ["without the reader Arc ships to apps", false],
+    ["with the reader Arc ships to apps", true],
+  ])("shows a question, its context and its choices as text, never as markup, %s", async (_how, readers) => {
+    if (readers) withReaders();
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [HOSTILE] }));
     await settle();
     const c = card();
     expect(c.querySelector("b, i, script, a")).toBeNull();
@@ -437,7 +475,10 @@ describe("the live arc app", () => {
     const c = card();
     expect(c.querySelector("h3")?.textContent).toBe(long);
     expect(c.querySelector(".ctx")?.textContent).toBe(long);
-    expect(c.querySelectorAll(".opts .opt")).toHaveLength(50);
+    // Fifty choices are fifty buttons, three of them shown and the rest behind their count, each label cut short.
+    const choices = [...c.querySelectorAll<HTMLButtonElement>(".opts .opt")];
+    expect([choices.length, choices.filter((b) => !b.hidden).length, c.querySelector(".q-fold")?.textContent]).toEqual([50, 3, "47 more"]);
+    expect(choices.every((b) => Array.from(b.textContent ?? "").length <= 32 && b.getAttribute("title") === options[choices.indexOf(b)])).toBe(true);
   });
 
   it("wraps what an agent wrote on the card, however long the word", () => {
@@ -643,7 +684,8 @@ describe("answering on Now", () => {
     (c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
     expect(statusOf(c)).toBe("Sending…");
     // While it goes, nothing on the card can answer a second time.
-    expect(controls(c).map((control) => control.disabled)).toEqual([true, true, true, true]);
+    // The choices, Explain more, the box and its Send.
+    expect(controls(c).map((control) => control.disabled)).toEqual([true, true, true, true, true]);
     await settle();
     expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" }]]);
     expect(statusOf(c)).toBe("Answered: Wordmark");
@@ -814,24 +856,48 @@ describe("answering on Now", () => {
     expect(titles()).toEqual(["Question asked-later?"]);
   });
 
-  it("makes a question's choices one tab stop that the arrows, Home and End move along, round from the last to the first", async () => {
+  it("makes a question's buttons one tab stop that the arrows, Home and End move along, round from the last to the first", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("pick", 2, { options: ["Red", "Green", "Blue"] })] }));
     await settle();
+    // The choices, then Explain more: one row, one stop.
     const options = [...card().querySelectorAll<HTMLButtonElement>(".ans-area .opts button")];
     const at = () => [document.activeElement?.textContent, options.map((button) => button.tabIndex)];
     const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    expect(options.map((button) => button.tabIndex)).toEqual([0, -1, -1]);
+    expect(options.map((button) => button.tabIndex)).toEqual([0, -1, -1, -1]);
     options[0].focus();
     press("ArrowRight");
-    expect(at()).toEqual(["Green", [-1, 0, -1]]);
+    expect(at()).toEqual(["Green", [-1, 0, -1, -1]]);
     press("End");
-    expect(at()).toEqual(["Blue", [-1, -1, 0]]);
+    expect(at()).toEqual(["Explain more", [-1, -1, -1, 0]]);
     press("ArrowRight");
-    expect(at()).toEqual(["Red", [0, -1, -1]]);
+    expect(at()).toEqual(["Red", [0, -1, -1, -1]]);
     press("ArrowLeft");
-    expect(at()).toEqual(["Blue", [-1, -1, 0]]);
+    expect(at()).toEqual(["Explain more", [-1, -1, -1, 0]]);
     press("Home");
-    expect(at()).toEqual(["Red", [0, -1, -1]]);
+    expect(at()).toEqual(["Red", [0, -1, -1, -1]]);
+  });
+
+  it("moves along only the buttons shown: past a fold, its count, and once it is opened, every choice", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("many", 2, { options: ["A", "B", "C", "D", "E"] })] }));
+    await settle();
+    const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    const first = card().querySelector(".ans-area .opts .opt") as HTMLButtonElement;
+    first.focus();
+    const walk = () => {
+      const seen: Array<string | null | undefined> = [];
+      for (let i = 0; i < 7; i += 1) {
+        press("ArrowRight");
+        seen.push(document.activeElement?.textContent);
+      }
+      return seen;
+    };
+    expect(walk()).toEqual(["B", "C", "2 more", "Explain more", "A", "B", "C"]);
+    const fold = card().querySelector(".q-fold") as HTMLButtonElement;
+    fold.focus();
+    fold.click();
+    expect([document.activeElement, fold.textContent]).toEqual([fold, "Show fewer"]);
+    press("Home");
+    expect(walk()).toEqual(["B", "C", "D", "E", "Show fewer", "Explain more", "A"]);
   });
 
   it("keeps focus while an answer goes: on its status line while the controls are off, then the next question, then the heading", async () => {
@@ -859,6 +925,182 @@ describe("answering on Now", () => {
     // The last one answered, the card is calm at once, never an empty list.
     expect([document.querySelectorAll(".nd-card .ni").length, (document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden]).toEqual([0, false]);
     expect(sent(gw).map(([, params]) => params.answer)).toEqual(["Wordmark", "Friday"]);
+  });
+});
+
+// Frank, 26 Nov 2026 14:45 and 14:51: "no formatting, links dont work... clean
+// formatting", the agent's recommendation as a button, "Explain more", and "make sure the buttons are simple and properly
+// organized". The words are read by the reader Arc ships to apps (`withReaders`); without it they show as written.
+describe("a question formatted, with its buttons in order", () => {
+  /** The buttons of a card's row that show, in order. */
+  const row = (c: Element) => [...c.querySelectorAll<HTMLButtonElement>(".ans-area .opts button")].filter((b) => !b.hidden).map((b) => b.textContent);
+  const explainOf = (c: Element) => c.querySelector(".ans-area .q-explain") as HTMLButtonElement;
+  const noteOf = (c: Element) => c.querySelector(".ans-area .q-note")?.textContent ?? "";
+
+  it("draws the context as paragraphs, a list and a link, and the title with its bold and no link", async () => {
+    withReaders();
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const c = card();
+    const ctx = c.querySelector(".ctx") as HTMLElement;
+    expect([...ctx.children].map((el) => el.tagName)).toEqual(["P", "UL", "P"]);
+    expect(ctx.querySelector("p strong")?.textContent).toBe("Ship");
+    expect([...ctx.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["the form", "the login page"]);
+    expect(ctx.querySelector("li code")?.textContent).toBe("login");
+    const link = ctx.querySelector("a") as HTMLAnchorElement;
+    expect([link.getAttribute("href"), link.getAttribute("rel"), link.textContent]).toEqual(["https://example.com/plan", "noopener noreferrer", "https://example.com/plan"]);
+    // The title is the way into the chat: its bold shows, and nothing in it is a link of its own.
+    const title = c.querySelector("h3 > button.title-link") as HTMLButtonElement;
+    expect([title.querySelector("strong")?.textContent, title.textContent, title.querySelector("a")]).toEqual(["the login form", "Ship the login form today?", null]);
+    // What a screen reader names the row and the box by is the words, not the marks.
+    expect(c.querySelector(".ans-area .opts")?.getAttribute("aria-label")).toBe("Choices for: Ship the login form today?");
+    expect(c.querySelector(".ans-input")?.getAttribute("aria-label")).toBe("Write an answer to: Ship the login form today?");
+  });
+
+  it("opens a link in the context through the page, on its press, and sends nothing", async () => {
+    withReaders();
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const press = new MouseEvent("click", { bubbles: true, cancelable: true });
+    (card().querySelector(".ctx a") as HTMLAnchorElement).dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    expect(gw.open.mock.calls).toEqual([["link", "https://example.com/plan"]]);
+    expect(gw.openChat).not.toHaveBeenCalled();
+    expect(sent(gw)).toEqual([]);
+  });
+
+  it("puts the recommended answer first, as the primary button with a tick, named as recommended", async () => {
+    withReaders();
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const [first, ...others] = [...card().querySelectorAll<HTMLButtonElement>(".ans-area .opts .opt")];
+    expect([first.textContent, first.getAttribute("aria-label"), first.dataset.recommended, first.classList.contains("btn-primary"), !!first.querySelector("svg")]).toEqual([
+      "Ship",
+      "Recommended: Ship",
+      "true",
+      true,
+      true,
+    ]);
+    // The others in the asker's order, as outline buttons, with the recommended one not again among them.
+    expect(others.map((b) => b.textContent)).toEqual(["Hold", "Ship on Monday", "Ask design", "Split it"]);
+    expect(others.every((b) => b.classList.contains("btn-outline") && !b.dataset.recommended && !b.querySelector("svg"))).toBe(true);
+  });
+
+  it("answers the recommended answer with one press, as any choice", async () => {
+    withReaders();
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    (card().querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
+    await settle();
+    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "fmt", answer: "Ship" }]]);
+  });
+
+  it("shows three of five choices and a counted 2 more, opens the rest in place, and Show fewer folds them again", async () => {
+    withReaders();
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const c = card();
+    const fold = c.querySelector(".q-fold") as HTMLButtonElement;
+    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "2 more", "Explain more"]);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    fold.focus();
+    fold.click();
+    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "Ask design", "Split it", "Show fewer", "Explain more"]);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    // The press keeps focus on the button the person pressed.
+    expect(document.activeElement).toBe(fold);
+    fold.click();
+    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "2 more", "Explain more"]);
+  });
+
+  it("shows four choices whole, with no count", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("four", 2, { options: ["A", "B", "C", "D"] })] }));
+    await settle();
+    expect([row(card()), card().querySelector(".q-fold")]).toEqual([["A", "B", "C", "D", "Explain more"], null]);
+  });
+
+  it("cuts a long choice's label with an ellipsis, keeps the whole text on hover and for screen readers, and answers with all of it", async () => {
+    const long = "Ship it on Friday after the standup and the review";
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("long-choice", 2, { options: [long, "Hold"] })] }));
+    await settle();
+    const button = card().querySelector(".ans-area .opts .opt") as HTMLButtonElement;
+    expect([button.textContent, button.getAttribute("title"), button.getAttribute("aria-label")]).toEqual([questionChoices([long])[0].label, long, long]);
+    expect(button.textContent).toMatch(/…$/);
+    expect(Array.from(button.textContent ?? "")).toHaveLength(32);
+    button.click();
+    await settle();
+    expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "long-choice", answer: long }]]);
+  });
+
+  it("asks the chat to explain with Explain more, answers nothing, keeps the card, and then says Asked to explain", async () => {
+    withReaders();
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const c = card();
+    const explain = explainOf(c);
+    expect([explain.textContent, explain.hidden, explain.classList.contains("btn-ghost")]).toEqual(["Explain more", false, true]);
+    explain.focus();
+    explain.click();
+    // A second press while it asks asks nothing more.
+    explain.click();
+    await settle();
+    expect(sent(gw)).toEqual([["operator.explainRequest", { requestId: "fmt" }]]);
+    expect([explain.hidden, noteOf(c), c.querySelector(".q-note")?.getAttribute("role")]).toEqual([true, "Asked to explain", "status"]);
+    // Focus waits on the line that says so, never lost with the button that went.
+    expect(document.activeElement).toBe(c.querySelector(".q-note"));
+    vi.advanceTimersByTime(2_000);
+    await settle();
+    expect(titles()).toEqual(["Ship the login form today?"]);
+    expect([statusOf(c), (c.querySelector(".ans-input") as HTMLInputElement).disabled]).toEqual(["", false]);
+  });
+
+  it("says Asked to explain from the start when the question says Explain more was pressed, with no button to press again", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [{ ...FORMATTED, explainRequestedAt: NOW - MIN }] }));
+    await settle();
+    expect([explainOf(card()).hidden, noteOf(card())]).toEqual([true, "Asked to explain"]);
+    expect(row(card())).toEqual(["Ship", "Hold", "Ship on Monday", "2 more"]);
+  });
+
+  it("follows a later read: pressed elsewhere it says so, and once the asker changes the question the button is back", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const reread = async () => {
+      gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
+      vi.advanceTimersByTime(1_000);
+      await settle();
+    };
+    gw.needs[0] = { ...FORMATTED, explainRequestedAt: NOW };
+    await reread();
+    expect([explainOf(card()).hidden, noteOf(card())]).toEqual([true, "Asked to explain"]);
+    gw.needs[0] = { ...FORMATTED };
+    await reread();
+    expect([explainOf(card()).hidden, noteOf(card())]).toEqual([false, ""]);
+  });
+
+  it.each<[string, keyof typeof EXPLAIN_FAILURE_WORDS]>([
+    ["not_found", "not-waiting"],
+    ["no_chat", "no-chat"],
+    ["something_new", "unavailable"],
+  ])("says the UI's words when Explain more is refused (%s), and keeps the button to try again", async (error, reason) => {
+    withReaders();
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED], explainError: error }));
+    await settle();
+    const explain = explainOf(card());
+    explain.click();
+    await settle();
+    expect([explain.hidden, explain.disabled, explain.hasAttribute("aria-disabled"), noteOf(card())]).toEqual([false, false, false, EXPLAIN_FAILURE_WORDS[reason]]);
+    expect(sent(gw).map(([method]) => method)).toEqual(["operator.explainRequest"]);
+    expect(titles()).toEqual(["Ship the login form today?"]);
+  });
+
+  it("shows the words as written, and the buttons in the same order, when the reader Arc ships to apps did not load", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED] }));
+    await settle();
+    const c = card();
+    expect([c.querySelector(".ctx")?.textContent, c.querySelector(".ctx")?.children.length]).toEqual([FORMATTED.context, 0]);
+    expect([c.querySelector("h3")?.textContent, c.querySelector("h3 strong")]).toEqual([FORMATTED.question, null]);
+    expect(row(c)).toEqual(["Ship", "Hold", "Ship on Monday", "2 more", "Explain more"]);
+    expect((c.querySelector(".ans-area .opts .opt") as HTMLButtonElement).getAttribute("aria-label")).toBe("Recommended: Ship");
   });
 });
 

@@ -108,6 +108,17 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 /* A question and its context are an agent's words, of any length: they wrap, even unbroken, and never leave the card. */
 .ni h3 { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .ni .ctx { margin-top: 2px; font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
+/* The question read for a little formatting (question.js), as the web UI's QuestionText draws it: paragraphs and short
+   lists with a small gap, bold, code on the muted ground, and a link underlined in the primary tone. */
+.ni .ctx > * + * { margin-top: 4px; }
+.ni .ctx ul { padding-left: 16px; list-style: disc; }
+.ni .ctx ol { padding-left: 16px; list-style: decimal; }
+.ni .ctx li + li { margin-top: 2px; }
+.ni .ctx strong { font-weight: 600; }
+.ni h3 strong { font-weight: 700; }
+.ni code { padding: 0 4px; border-radius: 4px; background: hsl(var(--muted)); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
+.ni .ctx a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ni .ctx a:hover { text-decoration: none; }
 .ni .opts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .ni .opt { display: inline-block; max-width: 100%; height: auto; padding: 2px 8px; border-radius: 10px; line-height: 16px; }
 .ni .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
@@ -126,7 +137,15 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ans-input:disabled, .ans-input[aria-disabled="true"] { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .ni .ans-area { margin-top: 8px; }
 .ni .ans-area .opts { align-items: center; margin-top: 0; }
-.ni .ans-area .opt { height: auto; min-height: 28px; padding: 4px 10px; border-radius: 8px; white-space: normal; text-align: left; line-height: 18px; font-size: 12px; color: hsl(var(--foreground)); }
+.ni .ans-area .opt { display: inline-flex; gap: 4px; height: auto; min-height: 28px; padding: 4px 10px; border-radius: 8px; white-space: normal; text-align: left; line-height: 18px; font-size: 12px; color: hsl(var(--foreground)); }
+/* The asker's recommended answer (question.js, actions): first, the primary button, with a tick. */
+.ni .ans-area .opt.btn-primary:not(:disabled) { color: hsl(var(--primary-foreground)); }
+/* "N more" and "Explain more": quiet beside the choices, the muted words on no ground until hovered. */
+.btn-ghost { color: hsl(var(--muted-foreground)); }
+.btn-ghost:hover { background: hsl(var(--button-hover)); color: hsl(var(--foreground)); }
+.ni .q-note { padding: 0 4px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.ni .q-note:focus { outline: none; }
+.ni .q-note.err { color: hsl(var(--tone-danger-fg)); }
 .ans-other { display: flex; gap: 6px; margin-top: 6px; }
 .ans-input { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
 .ans-input:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
