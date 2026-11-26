@@ -160,7 +160,7 @@ describe("resting at a limit", () => {
     expect(agyRestingFrom({ quota: quotaAt(1), model: "claude-x", limitHit: true, now: NOW })).toBeUndefined();
   });
 
-  it("is kept by agent and computer, refuses with the reset time, and ends at it", async () => {
+  it("is kept by computer, holds for every agent there, refuses with the reset time, and ends at it", async () => {
     const watch = new AgyQuotaWatch(
       { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId: "node-1" },
       { run: async () => ({ code: 0, answer: answer(0) }), now: () => NOW, model: () => "gemini-4-hydrogen" },
@@ -170,8 +170,11 @@ describe("resting at a limit", () => {
     expect(antigravityRestingRefusal({ agentId: "agy", computer, now: NOW, refused: "start" })).toBe(
       "Antigravity CLI on studio-mac is at its Google limit until 2026-12-03T21:17:23.000Z (weekly-limit), so its session was not started. It can run again after that time.",
     );
-    // Another agent, or the same agent on another computer, is another sign-in.
-    expect(antigravityRestingRefusal({ agentId: "other", computer, now: NOW, refused: "start" })).toBeUndefined();
+    // agy keeps one sign-in per computer: another agent there shares it, and rests with it.
+    expect(antigravityRestingRefusal({ agentId: "other", computer, now: NOW, refused: "start" })).toContain(
+      "at its Google limit",
+    );
+    // The same agent on another computer is another sign-in.
     expect(
       antigravityRestingRefusal({
         agentId: "agy",

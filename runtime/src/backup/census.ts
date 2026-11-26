@@ -284,6 +284,12 @@ export const CENSUS: readonly CensusEntry[] = [
   ),
   pathOwner("leave", "state", "active-runs.json", "Live run state."),
   pathOwner("leave", "state", "restart-sentinel.json", "Live restart state."),
+  pathOwner(
+    "leave",
+    "state",
+    "antigravity-quota.json*",
+    "Each Antigravity CLI sign-in's last quota read and resting state: the next read on that computer refills it.",
+  ),
   pathOwner("leave", "state", "delivery-queue", "The outbound delivery queue, in flight on the source."),
   pathOwner("leave", "state", "subagents", "Live sub-agent run registry."),
   pathOwner("leave", "state", "sandbox", "The sandbox container and browser registries of this machine."),

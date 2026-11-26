@@ -161,7 +161,11 @@ function AccountHeader({
 
   const body = (
     <span className="flex min-w-0 items-start gap-3">
-      <ProviderLogo providerId={headerChipProviderId(chip)} name={chip.family} className="mt-0.5 h-9 w-9 rounded-[10px]" />
+      <ProviderLogo
+        providerId={chip.family === "Google" ? "google" : headerChipProviderId(chip)}
+        name={chip.family}
+        className="mt-0.5 h-9 w-9 rounded-[10px]"
+      />
       <span className="block min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-[15px] font-semibold leading-5 text-foreground" title={label} data-account-name>
@@ -181,7 +185,12 @@ function AccountHeader({
             {subtitle.join("\u00a0· ")}
           </span>
         ) : null}
-        <AccountTags plan={account ? planTierLabel(account) : undefined} uses={uses} account={account} />
+        {/* A harness sign-in's plan is the runtime's inference from its limits ("Pro or Ultra (inferred)"). */}
+        <AccountTags
+          plan={account ? planTierLabel(account) : chip.provider?.signIn ? chip.provider.plan : undefined}
+          uses={uses}
+          account={account}
+        />
       </span>
     </span>
   );
