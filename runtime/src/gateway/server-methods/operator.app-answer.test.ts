@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const registry = vi.hoisted(() => ({
   respond: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
   cancel: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true })),
+  explain: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true, explained: true })),
 }));
 vi.mock("../../channels/operator/registry.js", async (load) => ({
   ...(await load<typeof import("../../channels/operator/registry.js")>()),
   respondToOperatorRequest: registry.respond,
   cancelOperatorRequest: registry.cancel,
+  explainOperatorRequest: registry.explain,
 }));
 
 const { operatorHandlers } = await import("./operator.js");
@@ -24,7 +26,10 @@ const appClient = {
   },
 };
 
-async function call(method: "operator.respondToRequest" | "operator.cancelRequest", params: Record<string, unknown>) {
+async function call(
+  method: "operator.respondToRequest" | "operator.cancelRequest" | "operator.explainRequest",
+  params: Record<string, unknown>,
+) {
   const respond = vi.fn();
   await operatorHandlers[method]({
     params,
@@ -40,6 +45,7 @@ async function call(method: "operator.respondToRequest" | "operator.cancelReques
 beforeEach(() => {
   registry.respond.mockClear();
   registry.cancel.mockClear();
+  registry.explain.mockClear();
 });
 
 // Frank, 23 Nov 2026, 21:40-21:41: an answer from the org map app is his own, marked as from that app; the app cannot
@@ -68,5 +74,21 @@ describe("an operator request an app answers or cancels", () => {
       requestId: "r-2",
       reason: "cancelled by the operator from the Live arc app",
     });
+  });
+
+  // Frank, 26 Nov 2026: "Explain more" is a press on the same card; the chat is told which app it came from.
+  it("records an Explain more press as from the app, by its key and minted title, and takes no via", async () => {
+    const respond = await call("operator.explainRequest", { id: "r-3" });
+    expect(registry.explain).toHaveBeenCalledWith({
+      requestId: "r-3",
+      via: "arc-app",
+      from: { senderId: "app:arc:arc-live", displayName: "Live arc" },
+    });
+    expect(respond).toHaveBeenCalledWith(true, { ok: true, explained: true });
+
+    registry.explain.mockClear();
+    const spoofed = await call("operator.explainRequest", { id: "r-3", via: "telegram" });
+    expect(spoofed).toHaveBeenCalledWith(false, expect.objectContaining({ error: "invalid_params" }));
+    expect(registry.explain).not.toHaveBeenCalled();
   });
 });

@@ -331,6 +331,8 @@ const ADVERTISED = [
   "operator.ask",
   "operator.cancelRequest",
   "operator.claimAction",
+  // "Explain more" on a question: not an answer (Frank, 26 Nov 2026).
+  "operator.explainRequest",
   "operator.finaliseAction",
   "operator.getConfig",
   "operator.getRequest",

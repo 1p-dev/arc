@@ -114,6 +114,7 @@ describe("arc.needs", () => {
             source: { kind: "agent", agentId: "main", sessionKey: KEYS.mgr },
             createdAt: "2026-11-24T10:01:00.000Z",
             deadline: "2026-11-25T10:01:00.000Z",
+            explainRequestedAt: "2026-11-24T10:03:00.000Z",
           }),
           inboxRequest({
             id: "req-elsewhere",

@@ -40,13 +40,15 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
-import { announceQuestionChange, quietReminderDelayMs } from "./question.js";
+import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   noteOperatorRequestSent,
   operatorChannelFormatting,
   operatorChannelHasButtons,
   operatorRequestSettledText,
+  operatorRequestSourceChat,
+  requestOperatorExplanation,
   returnOperatorAnswerToChat,
   settleOperatorRequestMessages,
   tellChatOperatorRequestExpired,
@@ -171,6 +173,11 @@ export type OperatorRequest = {
    */
   remindAt?: string;
   escalatedAt?: string;
+  /**
+   * When the operator last pressed "Explain more" on a question that waits
+   * (`explainOperatorRequest`), so a card can say it was asked to explain.
+   */
+  explainRequestedAt?: string;
 };
 
 /**
@@ -647,6 +654,7 @@ type Row = {
   remindAt?: string | null;
   escalatedAt?: string | null;
   recommendation?: string | null;
+  explainRequestedAt?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -676,6 +684,7 @@ function rowToRequest(row: Row): OperatorRequest {
     cancelReason: row.cancelReason ?? undefined,
     ...(row.remindAt ? { remindAt: row.remindAt } : {}),
     ...(row.escalatedAt ? { escalatedAt: row.escalatedAt } : {}),
+    ...(row.explainRequestedAt ? { explainRequestedAt: row.explainRequestedAt } : {}),
   };
 }
 
@@ -1640,6 +1649,96 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   }
 
   return { ok: true, sourceHandled, request: updated };
+}
+
+// ---------------------------------------------------------------------------
+// explainOperatorRequest
+// ---------------------------------------------------------------------------
+
+/** "Explain more" reaches the asking chat at most once in this long, per question. */
+export const OPERATOR_EXPLAIN_INTERVAL_MS = 60_000;
+
+/**
+ * Can "Explain more" reach anyone: is this a question asked from a chat, which
+ * is asked to explain it? The one rule for where the button is drawn: the
+ * channels here, and the inbox's reads (`explainable`) for every page.
+ */
+export function operatorRequestExplainable(
+  request: Pick<OperatorRequest, "expectReply" | "action" | "source">,
+): boolean {
+  return asksForAnswer(request) && operatorRequestSourceChat(request.source) !== undefined;
+}
+
+export type ExplainParams = {
+  requestId: string;
+  /** Where the press was made: a channel id, `in-app`, an app's own channel or `mcp`. */
+  via: string;
+  from?: OperatorAnswerSender;
+};
+
+export type ExplainResult =
+  /** `explained` is false for a press within a minute of the last, which writes nothing. */
+  | { ok: true; explained: boolean }
+  | { ok: false; error: string; request?: OperatorRequest };
+
+/**
+ * The operator pressed "Explain more" on a question (Frank, 26 Nov 2026). It
+ * is not an answer: the question stays pending, and the chat that asked is
+ * asked, as a turn, to explain it in plain words (`requestOperatorExplanation`).
+ * At most once a minute per question: a press within a minute of the last is
+ * accepted and writes nothing. Each accepted press is claimed in the row
+ * before the turn is made, in one write (as a quiet question's push is), so
+ * two presses at once write one; its time is `explainRequestedAt`, which the
+ * cards read. Refused, as an answer is, for an unknown id, a request that is
+ * not a question (a notice, a bell) or no longer waits, and one asked from no
+ * chat, which nobody could explain.
+ */
+export async function explainOperatorRequest(params: ExplainParams): Promise<ExplainResult> {
+  const existing = getOperatorRequest(params.requestId);
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
+  if (!asksForAnswer(existing)) {
+    return { ok: false, error: "not_a_question" };
+  }
+  // Past its deadline but not yet stamped: time it out now, as an answer would.
+  if (existing.status === "pending" && !stillWaiting(existing)) {
+    await timeoutPastDeadline();
+    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
+    return { ok: false, error: `already_${expired.status}`, request: expired };
+  }
+  if (existing.status !== "pending") {
+    return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+  if (!operatorRequestExplainable(existing)) {
+    return { ok: false, error: "no_chat" };
+  }
+
+  const nowMs = Date.now();
+  const explainRequestedAt = new Date(nowMs).toISOString();
+  const lastAllowed = new Date(nowMs - OPERATOR_EXPLAIN_INTERVAL_MS).toISOString();
+  const written = getDb()
+    .prepare(
+      `UPDATE operator_requests SET explainRequestedAt = ?
+        WHERE id = ? AND status = 'pending' AND (explainRequestedAt IS NULL OR explainRequestedAt <= ?)`,
+    )
+    .run(...sqlParams(explainRequestedAt, existing.id, lastAllowed)).changes;
+  if (written === 0) {
+    // Pressed within the minute, or answered, cancelled or timed out since the read above.
+    const current = getOperatorRequest(existing.id) ?? existing;
+    return current.status === "pending"
+      ? { ok: true, explained: false }
+      : { ok: false, error: `already_${current.status}`, request: current };
+  }
+  const updated: OperatorRequest = { ...existing, explainRequestedAt };
+  announceQuestionChange(updated);
+  await requestOperatorExplanation({
+    request: updated,
+    requestedAt: explainRequestedAt,
+    via: params.via,
+    from: params.from,
+  });
+  return { ok: true, explained: true };
 }
 
 // ---------------------------------------------------------------------------
