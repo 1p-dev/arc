@@ -39,18 +39,18 @@ export type AppFrameProps = {
   onPort: (port: MessagePort) => void;
   onFault: (fault: AppFrameFault) => void;
   className?: string;
-  /** Hears the iframe element as it comes and goes, for the place's guard on the person's typing (`app-frame-guard.ts`). */
-  onElement?: (element: HTMLIFrameElement | null) => void;
+  /** Holds the iframe element, so the place can tell whether the person's focus is in this app (`useAppSession`). */
+  elementRef?: { current: HTMLIFrameElement | null };
 };
 
-export function AppFrame({ src, instanceId, title, onPort, onFault, className, onElement }: AppFrameProps) {
+export function AppFrame({ src, instanceId, title, onPort, onFault, className, elementRef }: AppFrameProps) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const setFrame = useCallback(
     (element: HTMLIFrameElement | null) => {
       frameRef.current = element;
-      onElement?.(element);
+      if (elementRef) elementRef.current = element;
     },
-    [onElement],
+    [elementRef],
   );
   const loadsRef = useRef(0);
   const latest = useRef({ onPort, onFault });

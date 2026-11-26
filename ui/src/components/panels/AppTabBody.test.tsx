@@ -50,29 +50,13 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/apps/app-socket")>()),
   openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
 }));
-// The real guard counts only trusted events, which jsdom never makes (app-frame-guard.test.ts tests it): here the
-// person's press is in the app while its frame has the page's focus.
-vi.mock("@/components/apps/app-frame-guard", () => ({
-  createAppFrameGuard: () => {
-    let frame: HTMLIFrameElement | null = null;
-    return {
-      attach: (next: HTMLIFrameElement | null) => {
-        frame = next;
-      },
-      pressedIn: () => frame !== null && document.activeElement === frame,
-      hidden: () => false,
-      show: () => {},
-      dispose: () => {},
-    };
-  },
-}));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ src, title, onPort, onElement }: { src: string; title: string; onPort: (port: unknown) => void; onElement?: (element: HTMLIFrameElement | null) => void }) => {
+  AppFrame: ({ src, title, onPort, elementRef }: { src: string; title: string; onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
     const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(frame.port), [onPort]);
     // The person's press is in this app: its frame has the page's focus (an open is taken only then), once, on mount.
     useEffect(() => {
-      onElement?.(own.current);
+      if (elementRef) elementRef.current = own.current;
       own.current?.focus();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

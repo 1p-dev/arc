@@ -23,10 +23,9 @@ const gw = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
-type FakePort = { postMessage: ReturnType<typeof vi.fn>; onmessage: null | ((event: { data: unknown }) => void); close: () => void };
-/** A new port each test: a host the last test left closing never holds this test's. */
-const newPort = (): FakePort => ({ postMessage: vi.fn(), onmessage: null, close: () => {} });
-const frame = vi.hoisted(() => ({ port: null as unknown as FakePort }));
+const frame = vi.hoisted(() => ({
+  port: { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void), close: () => {} },
+}));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
@@ -49,28 +48,14 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/apps/app-socket")>()),
   openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
 }));
-// The real guard counts only trusted events, which jsdom never makes (app-frame-guard.test.ts tests it): here the
-// person's press is in the app while its frame has the page's focus.
-vi.mock("@/components/apps/app-frame-guard", () => ({
-  createAppFrameGuard: () => {
-    let frame: HTMLIFrameElement | null = null;
-    return {
-      attach: (next: HTMLIFrameElement | null) => {
-        frame = next;
-      },
-      pressedIn: () => frame !== null && document.activeElement === frame,
-      hidden: () => false,
-      show: () => {},
-      dispose: () => {},
-    };
-  },
-}));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ title, onPort, onElement }: { title: string; onPort: (port: unknown) => void; onElement?: (element: HTMLIFrameElement | null) => void }) => {
+  AppFrame: ({ title, onPort, elementRef }: { title: string; onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
     const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(frame.port), [onPort]);
+    // The person's press is in this app: its frame has the page's focus, as after a click in it (once, on mount).
     useEffect(() => {
-      onElement?.(own.current);
+      if (elementRef) elementRef.current = own.current;
+      own.current?.focus();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return <iframe ref={own} data-testid="app-frame" title={title} tabIndex={0} />;
@@ -85,7 +70,7 @@ function Elsewhere() {
   return <p>At {useLocation().pathname}</p>;
 }
 
-async function openApp(at = "/apps/arc/arc-live") {
+function openApp(at = "/apps/arc/arc-live") {
   render(
     <MemoryRouter initialEntries={[at]}>
       <Routes>
@@ -95,24 +80,11 @@ async function openApp(at = "/apps/arc/arc-live") {
       </Routes>
     </MemoryRouter>,
   );
-  const found = await screen.findByTestId("app-frame");
-  // The page wires the app's port in an effect once its host is ready, which may be a render after the frame shows. An
-  // app speaks only once it has its port, so a test does too: it waits for the wiring, not for wall time. (Sending
-  // before it was the flake: the ask was dropped unread, 3 of 38 cases at random, 5d06abdb's review of #404.)
-  await waitFor(() => expect(frame.port.onmessage).not.toBeNull());
-  return found;
+  return screen.findByTestId("app-frame");
 }
 
-/**
- * What the app sends over its port, as the person presses in it: its frame has the page's focus at that moment, set
- * here rather than once on mount, so no other focus the page moves while it opens can decide a test.
- */
-const fromApp = (data: unknown) => {
-  screen.queryByTestId("app-frame")?.focus();
-  frame.port.onmessage?.({ data });
-};
-/** What the app sends while the person's focus is somewhere else on the page. */
-const fromAppUnpressed = (data: unknown) => frame.port.onmessage?.({ data });
+/** What the app sends over its port. */
+const fromApp = (data: unknown) => frame.port.onmessage?.({ data });
 const callsOf = (name: string) => gw.request.mock.calls.filter(([method]) => method === name);
 const catalogueReads = () => callsOf("session_index.get");
 /** The calls that open the app: bare, the page first looks for the arc that wrote last (`useNewestArcChat`). */
@@ -131,7 +103,8 @@ beforeEach(() => {
   // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
   Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
   vi.useFakeTimers({ toFake: ["Date"] });
-  frame.port = newPort();
+  frame.port.onmessage = null;
+  frame.port.postMessage.mockReset();
   gw.catalogue = {
     "agent:main:main": { trashed: false, projectId: "proj-a" },
     "agent:main:binned": { trashed: true, projectId: "proj-a" },
@@ -359,9 +332,9 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     const composer = document.createElement("textarea");
     document.body.appendChild(composer);
     composer.focus();
-    fromAppUnpressed({ t: "open", kind: "link", ref: "https://example.com/a" });
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
     aSecondLater();
-    fromAppUnpressed({ t: "open", kind: "chat", ref: "agent:main:main" });
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
     await settle();
     expect(windowOpen).not.toHaveBeenCalled();
     expect(catalogueReads()).toEqual([]);

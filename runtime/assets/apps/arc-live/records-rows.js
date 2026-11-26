@@ -114,7 +114,7 @@
    * A row that opens in place. `spec.openChat(sessionKey)` is the way into a chat, `spec.meta(item)` the parts of the
    * row's line, `spec.detail(box, item)` fills the open row (each time it opens, and as the item changes while it is
    * open), `spec.toggled(item, open)` hears it open and close. Each item has `title`, `chat` (or null), `status` and
-   * `tone`. Returns the row, with `_set(item)`, `_open(open, animate)`, `_isOpen()`, `_refresh()` and `_focus(later)` (`bringIn`).
+   * `tone`. Returns the row, with `_set(item)`, `_open(open, animate)`, `_isOpen()`, `_refresh()` and `_focus()`.
    */
   function openRow(spec) {
     var id = "rc-detail-" + (serial += 1);
@@ -180,21 +180,16 @@
     node._refresh = function () {
       if (isOpen()) spec.detail(detail, item);
     };
-    node._focus = function (later) {
-      if (later) dom.focusHere(more, { preventScroll: true });
-      else more.focus({ preventScroll: true });
+    node._focus = function () {
+      more.focus({ preventScroll: true });
     };
     return node;
   }
 
-  /**
-   * Brings a row into view, smoothly unless motion is reduced, and puts focus on its chevron. `later` is a row brought
-   * after the press that asked for it (a read it waited for): focus goes to it then only while this frame has the
-   * person's focus (`dom.focusHere`), never taken back from Arc's page.
-   */
-  function bringIn(node, later) {
+  /** Brings a row into view, smoothly unless motion is reduced, and puts focus on its chevron. */
+  function bringIn(node) {
     if (node.scrollIntoView) node.scrollIntoView({ block: "nearest", behavior: dom.reduce ? "auto" : "smooth" });
-    node._focus(later);
+    node._focus();
   }
 
   window.ArcLiveRecordsRows = Object.freeze({ day: day, joined: joined, swap: swap, fields: fields, person: person, related: related, openRow: openRow, bringIn: bringIn });

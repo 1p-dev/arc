@@ -212,8 +212,7 @@
       onToggle(false);
       var back = opener;
       opener = null;
-      // A read closes it too (another arc): focus goes back only while this frame has the person's focus.
-      if (back && back.isConnected && back.closest && back.closest(".org")) dom.focusHere(back, { preventScroll: true });
+      if (back && back.isConnected && back.closest && back.closest(".org") && typeof back.focus === "function") back.focus({ preventScroll: true });
     }
 
     return {
@@ -404,7 +403,7 @@
       if (!lastRead || open === expanded.has(group)) return;
       if (open) expanded.add(group);
       else expanded.delete(group);
-      var inList = dom.hasFocusIn(plainRows);
+      var inList = plainRows.contains(document.activeElement);
       take(orgTree.picture(lastRead, now, expanded));
       // The box that shows the change: Show fewer at the end of an opened group, the count again on a folded one.
       drawMap({ expect: (open ? orgTree.LESS : orgTree.MORE) + group });
