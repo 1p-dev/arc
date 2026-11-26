@@ -72,14 +72,18 @@ const OPEN_STATUSES = new Set(["open", "proposed", "pending", "draft", "undecide
  * then the repo, open and order asked for, then the page from offset, with the total and each repo's count of what it
  * kept. A test gives the whole list; an answer that is no list (a refusal, an error) is answered as it is.
  */
+/** A decision as the fake feed holds it: the fields a test gave, and the feed's stamp. */
+type FeedItem = Record<string, unknown> & { open: boolean; source?: { repo?: string }; date?: unknown; id?: unknown; status?: unknown };
+
 function asFeed(params: Record<string, unknown>, res: unknown): unknown {
   const answer = res as { ok?: boolean; payload?: { items?: Array<Record<string, unknown>> } & Record<string, unknown> };
   if (!answer || answer.ok !== true || !answer.payload || !Array.isArray(answer.payload.items)) return res;
-  let items = answer.payload.items.map((d) => ({ ...d, open: typeof d.open === "boolean" ? d.open : OPEN_STATUSES.has(String(d.status ?? "").toLowerCase()) }));
-  if (typeof params.repo === "string") items = items.filter((d) => (d.source as { repo?: string } | undefined)?.repo === params.repo);
+  let items: FeedItem[] = answer.payload.items.map((d) => ({ ...d, open: typeof d.open === "boolean" ? d.open : OPEN_STATUSES.has(String(d.status ?? "").toLowerCase()) }));
+  if (typeof params.repo === "string") items = items.filter((d) => d.source?.repo === params.repo);
   if (typeof params.open === "boolean") items = items.filter((d) => d.open === params.open);
   if (params.order === "newest") {
-    items = items.toSorted((a, b) => {
+    // A copy sorted, not toSorted: the ui's lib is below es2023.
+    items = [...items].sort((a, b) => {
       const [x, y] = [String(a.date ?? ""), String(b.date ?? "")];
       if (x !== y) return !x ? 1 : !y ? -1 : y.localeCompare(x);
       return String(a.id).localeCompare(String(b.id));
@@ -87,7 +91,7 @@ function asFeed(params: Record<string, unknown>, res: unknown): unknown {
   }
   const totals: Record<string, number> = {};
   for (const d of items) {
-    const repo = (d.source as { repo?: string } | undefined)?.repo;
+    const repo = d.source?.repo;
     if (repo) totals[repo] = (totals[repo] ?? 0) + 1;
   }
   const offset = typeof params.offset === "number" ? params.offset : 0;
