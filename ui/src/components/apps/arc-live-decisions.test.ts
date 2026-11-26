@@ -367,6 +367,18 @@ describe("the filed decisions", () => {
     expect(titlesIn("settled")).toHaveLength(6);
   });
 
+  it("keeps two decisions of one id from two record repos as two rows", async () => {
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const items = [
+      record("D-1126-the-beta-ships", "The beta ships tonight", "decided", "Frank", OPS, "2026-11-26", { source: { repo: "example-org/private-repo", name: "Arc" } }),
+      record("D-1126-the-beta-ships", "The company's beta note", "decided", "Frank", OPS, "2026-11-26", { source: { repo: "example-org/private-repo", name: "Company" } }),
+    ];
+    start(fakeGateway({ records: ok({ ok: true, items, total: 2, truncated: false }) }));
+    await settle();
+    await openTab("decisions");
+    expect([...titlesIn("settled")].sort()).toEqual(["The beta ships tonight", "The company's beta note"]);
+  });
+
   it("shows no tabs with one record repo, and says in one line which repo could not be read", async () => {
     const ok = (payload: unknown) => ({ ok: true, payload });
     const items = DECISIONS.map((d) => ({ ...d, source: { repo: "example-org/private-repo", name: "Arc" } }));

@@ -102,8 +102,11 @@
     var items = [];
     payload.items.forEach(function (item) {
       var record = recordOf(item, kind);
-      if (!record || seen.has(record.id)) return;
-      seen.add(record.id);
+      // Once each answer: an id repeats only across record repos (a whole-name id such as D-1126-x in both), so a record
+      // is its repo and its id.
+      var once = (record && record.source ? record.source.repo : "") + "\u0000" + (record ? record.id : "");
+      if (!record || seen.has(once)) return;
+      seen.add(once);
       items.push(record);
     });
     // The method says `truncated` for more than it answers, and for a record file it left out (its size, a second name).
@@ -508,7 +511,7 @@
       var replaced = !open && (!!(REPLACED_DECISION[status] || REPLACED_DECISION[first]) || record.replacedBy.length > 0);
       var owner = record.owner ? ownerOf(record.owner, index, titles) : null;
       return {
-        key: "rec:" + record.id,
+        key: "rec:" + (record.source ? record.source.repo + ":" : "") + record.id,
         id: record.id,
         title: titles.get(record.id),
         status: status,
