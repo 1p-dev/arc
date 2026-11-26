@@ -3,7 +3,9 @@
  * gateway (`questions=1|2`, gallery-shell-gateway.ts): the desktop's popover (gallery-shell.html, the bell pressed) in
  * light and dark, and the phone's sheet (gallery-shell-phone.html, `bell=open`). Each question shows the line its
  * asker added under it, its recommendation and what happens with no answer, then the choices and the reply box.
- * `questions=2` adds a question built to break a row: markup in its text and a very long unbroken word.
+ * `questions=2` adds a question built to break a row: markup in its text and a very long unbroken word. `questions=3`
+ * adds one written as a good card is (A-1126-29: Frank's "no formatting, links dont work"): a bold recommendation,
+ * a short list, a bare GitHub address and the no-answer line, each a paragraph of its own.
  *
  * Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3441 --strictPort --host 127.0.0.1`),
  * then, on a runner (RUN_ON_IMAGE=browser), never on the dev machine:
@@ -29,6 +31,8 @@ const SHOTS = [
   { name: "desktop-light", gallery: "gallery-shell.html", query: "questions=1", viewport: { width: 1280, height: 860 }, press: true },
   { name: "desktop-dark", gallery: "gallery-shell.html", query: "questions=1&theme=dark", viewport: { width: 1280, height: 860 }, press: true },
   { name: "desktop-hostile", gallery: "gallery-shell.html", query: "questions=2", viewport: { width: 1280, height: 860 }, press: true },
+  { name: "desktop-formatted", gallery: "gallery-shell.html", query: "questions=3", viewport: { width: 1280, height: 860 }, press: true },
+  { name: "phone-formatted", gallery: "gallery-shell-phone.html", query: "thread=new&questions=3&bell=open", phone: phone("iphone-14-pro-max") },
   { name: "phone-sheet", gallery: "gallery-shell-phone.html", query: "thread=new&questions=1&bell=open", phone: phone("iphone-14-pro-max") },
 ];
 
@@ -58,14 +62,18 @@ for (const shot of SHOTS) {
         contexts: lines.map((line) => line.textContent),
         questions: lines.map((line) => line.previousElementSibling?.textContent ?? null),
         choices: [...document.querySelectorAll('[role="group"][aria-label="Choices"] button')].map((button) => button.textContent),
-        // An element inside a context line is markup that got through: the line is text.
-        markup: lines.reduce((sum, line) => sum + line.querySelectorAll("*").length, 0),
+        // The question card's own formatting (question-text.ts) draws only these; any other element in a context line
+        // is markup from the asker's words that got through.
+        markup: lines.reduce((sum, line) => sum + [...line.querySelectorAll("*")].filter((el) => !["P", "UL", "OL", "LI", "STRONG", "EM", "CODE", "A", "BR"].includes(el.tagName)).length, 0),
+        drawn: lines.map((line) => [...line.querySelectorAll("strong, li, a")].map((el) => el.tagName.toLowerCase()).join(" ")),
+        // A link opens in a new tab that cannot reach back to Arc.
+        unsafeLinks: lines.reduce((sum, line) => sum + [...line.querySelectorAll("a")].filter((a) => a.target !== "_blank" || a.rel !== "noopener noreferrer" || !a.href.startsWith("https:")).length, 0),
         sideways: panel.scrollWidth > panel.clientWidth + 1,
       };
     });
     await page.screenshot({ path: path.join(out, `bell-question-${shot.name}.png`) });
     console.log(`SHOT bell-question-${shot.name}  ${JSON.stringify(facts)}`);
-    if (facts.contexts.length === 0 || facts.markup > 0) failed = true;
+    if (facts.contexts.length === 0 || facts.markup > 0 || facts.unsafeLinks > 0) failed = true;
   } catch (error) {
     failed = true;
     console.log(`FAILED ${shot.name}: ${error.message.split("\n")[0]}`);

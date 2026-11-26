@@ -295,6 +295,19 @@ function galleryQuestions(count: number) {
       status: "pending",
       createdAt: asked(9),
     },
+    {
+      id: "question-3",
+      token: "token-question-3", // secret-scan-ok: the fixture request's reply id
+      question: "Send the updated draft to **Alex's team**?",
+      context:
+        "**Recommendation:** send it, signed \"Mai (Frank's Assistant)\".\n\nWhat changed since 23 Nov:\n- two points dropped\n- a shorter introduction\n\nThe draft: https://github.com/example-org/private-repo/blob/main/company/drafts/dmitry.md\n\nWith no answer it stays a draft.",
+      options: ["Send it", "Changes (I'll say)", "Hold it"],
+      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:main" },
+      urgency: "normal",
+      channels: ["in-app"],
+      status: "pending",
+      createdAt: asked(14),
+    },
   ];
   return questions.slice(0, Math.max(0, Math.min(count, questions.length)));
 }
@@ -484,7 +497,7 @@ export function createShellGateway(
 
 /**
  * The galleries' `alert=1` (a provider signed out, so the bell is red), `notices=1` (a notice in the bell) and
- * `questions=<1|2>` (questions an agent asked the operator).
+ * `questions=<1|2|3>` (questions an agent asked the operator; the third written as a good card is, formatted).
  */
 export function galleryBell(params: URLSearchParams): GalleryBell {
   return { alert: params.get("alert") === "1", notices: params.get("notices") === "1", questions: Number(params.get("questions")) || 0 };
