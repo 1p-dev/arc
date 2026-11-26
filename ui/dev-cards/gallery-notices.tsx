@@ -85,7 +85,6 @@ const THREAD_CASES: NoticeCase[] = [
   { id: "mcp-notice", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:1587 (operator-request)", thread: true, node: notice("operator-request", "info", "", { uiMessage: "Notice from Claude Code (MCP)" }) },
   { id: "timer-callback", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2216 (timer-callback)", thread: true, node: notice("timer-callback", "info", "", { uiMessage: "Scheduled callback: check the deploy" }) },
   { id: "chat-joined", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2187 (a2a chat joined)", thread: true, node: notice("a2a-chat-joined", "info", "Sam from Studio North joined this chat with an invite.") },
-  { id: "turn-interrupted", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx (turn-interrupted, drawn by the browser)", thread: true, node: notice("turn-interrupted", "info", "Stopped the current reply to answer this.") },
   { id: "browser-handback", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2223 (browser-handback)", thread: true, node: notice("browser-handback", "info", "The login page is signed in; the agent can carry on.") },
   { id: "gateway-restart", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2254 (gateway-restart)", thread: true, node: notice("gateway-restart", "warn", "", {}) },
   { id: "disk-safeguard", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2063 (disk-safeguard)", thread: true, node: notice("disk-safeguard", "warn", "") },
