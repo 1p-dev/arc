@@ -23,9 +23,10 @@ const gw = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
-const frame = vi.hoisted(() => ({
-  port: { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void), close: () => {} },
-}));
+type FakePort = { postMessage: ReturnType<typeof vi.fn>; onmessage: null | ((event: { data: unknown }) => void); close: () => void };
+/** A new port each test: a host the last test left closing never holds this test's. */
+const newPort = (): FakePort => ({ postMessage: vi.fn(), onmessage: null, close: () => {} });
+const frame = vi.hoisted(() => ({ port: null as unknown as FakePort }));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
@@ -84,7 +85,7 @@ function Elsewhere() {
   return <p>At {useLocation().pathname}</p>;
 }
 
-function openApp(at = "/apps/arc/arc-live") {
+async function openApp(at = "/apps/arc/arc-live") {
   render(
     <MemoryRouter initialEntries={[at]}>
       <Routes>
@@ -94,7 +95,12 @@ function openApp(at = "/apps/arc/arc-live") {
       </Routes>
     </MemoryRouter>,
   );
-  return screen.findByTestId("app-frame");
+  const found = await screen.findByTestId("app-frame");
+  // The page wires the app's port in an effect once its host is ready, which may be a render after the frame shows. An
+  // app speaks only once it has its port, so a test does too: it waits for the wiring, not for wall time. (Sending
+  // before it was the flake: the ask was dropped unread, 3 of 38 cases at random, 5d06abdb's review of #404.)
+  await waitFor(() => expect(frame.port.onmessage).not.toBeNull());
+  return found;
 }
 
 /**
@@ -125,8 +131,7 @@ beforeEach(() => {
   // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
   Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
   vi.useFakeTimers({ toFake: ["Date"] });
-  frame.port.onmessage = null;
-  frame.port.postMessage.mockReset();
+  frame.port = newPort();
   gw.catalogue = {
     "agent:main:main": { trashed: false, projectId: "proj-a" },
     "agent:main:binned": { trashed: true, projectId: "proj-a" },
