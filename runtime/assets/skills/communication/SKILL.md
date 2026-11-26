@@ -211,6 +211,8 @@ With no answer by 22:00, it waits for tomorrow's release.
 https://example.com/changes/42
 ```
 
+**"Explain more" is not an answer.** When the person presses it, explain the question in plain words in the chat that asked, and leave the question open on their Now page.
+
 Every operator-facing string you pass (`question`, `context`, `operator_notify`'s
 `message`, and any option labels/descriptions on a prompt) is rendered **verbatim**
 in the in-app widget and forwarded as-is to Telegram / Slack / email. It is NOT
