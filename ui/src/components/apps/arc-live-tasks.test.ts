@@ -395,6 +395,28 @@ describe("the Tasks tab", () => {
     expect(document.activeElement).toBe(launch.querySelector(".rc-more"));
   });
 
+  // Frank, 26 Nov 2026 09:31: nothing, a read of the arc included, takes an input from the person using it.
+  it("never rebuilds the division choice under the person choosing: a new division waits until they leave it", async () => {
+    const tasks = [...TASKS];
+    const gw = start(fakeGateway({ tasks }));
+    await settle();
+    await openTab("tasks");
+    const select = panel().querySelector(".rc-pick select") as HTMLSelectElement;
+    select.focus();
+    select.value = "Operations";
+    select.dispatchEvent(new Event("change"));
+    const before = [...select.options];
+    tasks.push(record("T-ffff666666", "Test the release", "active", null, "qa-0f868447db37", "2026-11-25"));
+    vi.advanceTimersByTime(60_000);
+    await changed(gw);
+    // The same choice, the very same options (not drawn again), the same one chosen, and still focused.
+    const same = select.options.length === before.length && [...select.options].every((option, i) => option === before[i]);
+    expect([document.activeElement === select, select.value, same]).toEqual([true, "Operations", true]);
+    select.blur();
+    expect([...select.options].map((option) => option.textContent)).toEqual(["All divisions", "Brand", "Lead chat", "Operations", "Qa"]);
+    expect(select.value).toBe("Operations");
+  });
+
   it("filters by division and by a search over titles and names", async () => {
     start();
     await settle();
