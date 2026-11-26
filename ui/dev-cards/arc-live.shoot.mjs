@@ -421,7 +421,8 @@ for (const theme of ["light", "dark"]) {
       const row = document.querySelector("#panel-decisions .rc-srcs").getBoundingClientRect();
       return { all, company, past: [...document.querySelectorAll("#panel-decisions .rc-srcs *")].filter((el) => el.getBoundingClientRect().right > Math.max(row.right, document.documentElement.clientWidth) + 0.5).length };
     });
-    const ok = found.all.tabs.join("|") === "All 72|Arc 60|Company 12" && found.all.rows === 24 && found.company.rows === 12 && found.company.allCompany && found.company.selected.join(",") === "false,false,true";
+    // All also counts any decision the sample's journal adds, so only its place and name are fixed.
+    const ok = /^All \d+$/.test(found.all.tabs[0] || "") && found.all.tabs.slice(1).join("|") === "Arc 60|Company 12" && found.all.rows === 24 && found.company.rows === 12 && found.company.allCompany && found.company.selected.join(",") === "false,false,true";
     console.log(JSON.stringify({ check: `decisions-tabs-${width}`, ...found, ok }));
     if (!ok) errors.push(`decisions tabs at ${width}: ${JSON.stringify(found)}`);
     await page.screenshot({ path: path.join(out, `arc-live-decisions-tabs-${width}-light.png`), fullPage: false });
