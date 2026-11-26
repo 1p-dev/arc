@@ -48,6 +48,7 @@ import {
   useSelectProjectForNavigation,
 } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
+import { QuestionActions } from "@/components/operator/QuestionActions";
 import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { assignInitialSessionProject } from "@/monitors/projects";
@@ -94,6 +95,12 @@ const SESSION_KEY_REGEX = /\bagent:[^\s)\],;]+/;
 const UUID_IN_PARENS_REGEX = /\(([0-9a-fA-F-]{36})\)/g;
 
 let alertAudioContext: AudioContext | null = null;
+
+/** An ISO time as ms, or null when absent or unreadable. */
+function isoMs(iso: string | undefined): number | null {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
 
 function timeAgo(iso: string): string {
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -291,6 +298,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     requests: allPendingRequests,
     notices: allUnreadNotices = NO_NOTICES,
     respond: respondToRequest,
+    explain: explainRequest,
     cancel: cancelRequest,
     markNoticesRead,
     claimAction,
@@ -1466,23 +1474,24 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <X className="w-3 h-3 text-muted-foreground" />
                         </button>
                       </div>
-                      {req.options && req.options.length > 0 ? (
-                        <div className="mb-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Choices">
-                          {req.options.map((option) => (
-                            <button
-                              key={option}
-                              type="button"
-                              onClick={() => {
-                                void respondToRequest(req.id, option);
-                              }}
-                              disabled={sending}
-                              className="rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-                            >
-                              {option}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
+                      {/* The recommended answer first, the other choices, then "Explain more": the org pop-up's row. */}
+                      <div className="mb-1.5">
+                        <QuestionActions
+                          density="compact"
+                          testId="operator-request-actions"
+                          options={req.options ?? []}
+                          recommendation={req.recommendation ?? null}
+                          disabled={sending}
+                          onAnswer={(answer) => {
+                            void respondToRequest(req.id, answer);
+                          }}
+                          explain={
+                            req.explainable
+                              ? { askedAt: isoMs(req.explainRequestedAt), ask: () => explainRequest(req.id) }
+                              : null
+                          }
+                        />
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <input
                           type="text"

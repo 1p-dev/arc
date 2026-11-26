@@ -166,6 +166,10 @@ export type OrgNeed = {
   context: string | null;
   urgency: OrgNeedUrgency;
   options: string[];
+  /** The asker's recommended answer, shown first and highlighted; null when it gave none. */
+  recommendation: string | null;
+  /** When the person last pressed "Explain more" (ms), until the asker changes the question; null when not. */
+  explainRequestedAt: number | null;
   since: number;
   /** When it expires unanswered (ms), or null. */
   deadline: number | null;
@@ -187,6 +191,8 @@ export function needOf(item: OrgNeedItem, session: OrgSession | undefined, names
     context: filled(item.context) ? item.context.trim() : null,
     urgency: item.urgency,
     options: item.options,
+    recommendation: item.recommendation,
+    explainRequestedAt: item.explainRequestedAt,
     since: item.since,
     deadline: item.deadline,
   };

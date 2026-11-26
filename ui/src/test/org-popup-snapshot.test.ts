@@ -167,6 +167,8 @@ describe("the questions at the boundary", () => {
       question: "",
       context: null,
       options: [],
+      recommendation: null,
+      explainRequestedAt: null,
       urgency: "normal",
       since: 0,
       deadline: null,

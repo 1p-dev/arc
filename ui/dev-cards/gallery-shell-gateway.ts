@@ -269,6 +269,10 @@ function galleryNotice() {
 
 /** The questions of `bell.questions`: pending, expecting a reply, as `operator.ask` leaves them. */
 function galleryQuestions(count: number) {
+  // A real request's payload, read from a gateway and given at run time (`BELL_PAYLOAD_FILE` in the bell's shooter), so
+  // a shot shows exactly the card an agent filed. Never committed: it is a real arc's data.
+  const given = (globalThis as { __galleryBellQuestions?: unknown }).__galleryBellQuestions;
+  if (count > 0 && Array.isArray(given)) return given;
   const asked = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
   const questions = [
     {
@@ -277,6 +281,7 @@ function galleryQuestions(count: number) {
       question: "Merge #178 into main?",
       context: "I recommend Merge: Hawk checked it on afl and all 41 files pass. With no answer by 22:00 I hold it, so the tenant roll waits until tomorrow.",
       options: ["Merge", "Hold"],
+      explainable: true,
       source: { kind: "agent", agentId: "main", sessionKey: "agent:main:main" },
       urgency: "normal",
       channels: ["telegram", "in-app"],
@@ -301,7 +306,10 @@ function galleryQuestions(count: number) {
       question: "Send the updated draft to **Alex's team**?",
       context:
         "**Recommendation:** send it, signed \"Mai (Frank's Assistant)\".\n\nWhat changed since 23 Nov:\n- two points dropped\n- a shorter introduction\n\nThe draft: https://github.com/example-org/private-repo/blob/main/company/drafts/dmitry.md\n\nWith no answer it stays a draft.",
-      options: ["Send it", "Changes (I'll say)", "Hold it"],
+      // Five choices and the asker's recommendation (A-1126-29): it shows first, two more beside it, "2 more" the rest.
+      options: ["Changes (I'll say)", "Hold it", "Send it", "Send to Alex only", "Ask Sam first"],
+      recommendation: "Send it",
+      explainable: true,
       source: { kind: "agent", agentId: "main", sessionKey: "agent:main:main" },
       urgency: "normal",
       channels: ["in-app"],
@@ -323,6 +331,9 @@ function answer(
   bell: GalleryBell,
 ): unknown {
   switch (method) {
+    case "operator.explainRequest":
+      // Not an answer: the question stays. The next read would carry explainRequestedAt; the card says it at once.
+      return { ok: true, explained: true };
     case "operator.listRequests":
       if (params.unreadNotices) return { requests: bell.notices ? [galleryNotice()] : [] };
       return { requests: params.status === "pending" ? galleryQuestions(bell.questions ?? 0) : [] };

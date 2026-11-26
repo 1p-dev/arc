@@ -8,8 +8,8 @@
  * The questions come from `arc.needs`, as the runtime lists the operator inbox's open questions; the journal's
  * waiting entries (`arc.waiting`) are work status and are listed apart. The page exposes `window.orgGallery`:
  * `update({ sessions, waiting, needs })` is a live change in the arc (the gateway answers the next read with it and
- * announces `arc.changed`), `answers` is what reached `operator.respondToRequest`, and `reads` counts the `arc.tree`
- * reads made.
+ * announces `arc.changed`), `answers` is what reached `operator.respondToRequest`, `explains` the requests
+ * `operator.explainRequest` was sent for, and `reads` counts the `arc.tree` reads made.
  *
  * Query parameters: `open=0` leaves the pop-up closed on load; `empty=1` starts the arc with no question and no
  * waiting entry; `plain=N` adds N waiting journal entries (agents' own notes, as the journal holds many);
@@ -89,7 +89,7 @@ const NOTES: OrgWaitingItem[] = Array.from({ length: Math.min(Number(PARAMS.get(
 function need(id: string, over: Partial<OrgNeedItem>): OrgNeedItem {
   return {
     id, sessionKey: ARCM, label: "arc-manager", divisionId: "mgmt", divisionName: "Management", question: "", context: null, options: [],
-    urgency: "normal", since: NOW - 10 * 60_000, deadline: null, ...over,
+    recommendation: null, explainRequestedAt: null, urgency: "normal", since: NOW - 10 * 60_000, deadline: null, ...over,
   };
 }
 
@@ -105,7 +105,7 @@ const NEEDS: OrgNeedItem[] = [
   }),
   need("req-release", {
     question: "Release v0.4.12 to every tenant now?", since: NOW - 30 * 60_000, sessionKey: UIM, label: "ui-manager", divisionId: "ui", divisionName: "Arc UI",
-    urgency: "critical", options: ["Release now", "Wait for Sam's go"], deadline: NOW + 7_200_000,
+    urgency: "critical", options: ["Release now", "Wait for Sam's go"], recommendation: "Wait for Sam's go", deadline: NOW + 7_200_000,
     context: "I recommend waiting: the roll cannot be undone and two lanes have not run. With no answer by 18:00 I do not release.",
   }),
 ];
@@ -133,6 +133,8 @@ const EMPTY = PARAMS.get("empty") === "1";
 const REFUSE = PARAMS.get("refuse");
 let world: World = { sessions: SESSIONS, waiting: [...(EMPTY ? [] : WAITS), ...NOTES], needs: EMPTY ? [] : [...NEEDS, ...STRESS] };
 const answers: Array<{ requestId: string; answer: string; via: string }> = [];
+/** The requests "Explain more" was pressed on (`operator.explainRequest`). */
+const explains: string[] = [];
 const answerListeners = new Set<() => void>();
 const changeListeners = new Set<(payload: unknown) => void>();
 const reads = { tree: 0 };
@@ -169,6 +171,12 @@ const gateway = {
       announce({ needs: world.needs.filter((item) => item.id !== params.requestId) }, QUESTION_CHANGE);
       return { ok: true, payload: { ok: true, sourceHandled: true, request: { id: params.requestId, status: "answered" } } };
     }
+    if (method === "operator.explainRequest") {
+      // As the runtime does: not an answer; the question stays, marked with when it was asked to explain.
+      explains.push(String(params.requestId));
+      announce({ needs: world.needs.map((item) => (item.id === params.requestId ? { ...item, explainRequestedAt: Date.now() } : item)) }, QUESTION_CHANGE);
+      return { ok: true, payload: { ok: true, explained: true } };
+    }
     return { ok: false, error: { code: "unavailable", message: `The gallery does not answer ${method}.` } };
   },
 } as unknown as GatewayClient;
@@ -185,11 +193,13 @@ declare global {
       /** The records chat and the UI manager, both under the arc manager, swap places. */
       swapRows: () => void;
       answers: typeof answers;
+      explains: typeof explains;
       reads: typeof reads;
     };
   }
 }
 window.orgGallery = {
+  explains,
   update: (next) => announce(next, QUESTION_CHANGE),
   addQuestion: (question) => announce({ needs: [need("req-9", { question, since: NOW - 40 * 60_000, options: ["Yes", "No"] }), ...world.needs] }, QUESTION_CHANGE),
   removeQuestion: (question) => announce({ needs: world.needs.filter((item) => item.question !== question) }, QUESTION_CHANGE),

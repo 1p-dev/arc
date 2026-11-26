@@ -90,6 +90,8 @@ export function need(over: Partial<OrgNeedItem> = {}): OrgNeedItem {
     question: "Merge #178 into main?",
     context: "I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.",
     options: ["Merge", "Hold"],
+    recommendation: null,
+    explainRequestedAt: null,
     urgency: "normal",
     since: NOW - 4 * 60_000,
     deadline: NOW + 3_600_000,

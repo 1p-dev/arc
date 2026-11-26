@@ -15,7 +15,7 @@
  * Each shot prints what a person would notice: the context lines found, the choices, any element drawn as markup, and
  * whether the panel scrolls sideways. Exits 1 when a context line is missing or markup got through.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { phone } from "../e2e/phones.mjs";
@@ -27,14 +27,25 @@ const [base, out] = process.argv.slice(2);
 if (!base || !out) throw new Error("usage: gallery-shell-bell-question.shoot.mjs <base-url> <out-dir>");
 mkdirSync(out, { recursive: true });
 
-const SHOTS = [
+/**
+ * `BELL_PAYLOAD_FILE=<file>`: a JSON list of requests as `operator.listRequests` answers them, read from a real gateway.
+ * The bell then shows exactly those (desktop and phone), for a shot of a real card; the file stays on the machine.
+ */
+const PAYLOAD = process.env.BELL_PAYLOAD_FILE ? JSON.parse(readFileSync(process.env.BELL_PAYLOAD_FILE, "utf8")) : null;
+
+const SHOTS = PAYLOAD
+  ? [
+      { name: "desktop-payload", gallery: "gallery-shell.html", query: "questions=1", viewport: { width: 1280, height: 860 }, press: true },
+      { name: "phone-payload", gallery: "gallery-shell-phone.html", query: "thread=new&questions=1&bell=open", phone: phone("iphone-14-pro-max") },
+    ]
+  : [
   { name: "desktop-light", gallery: "gallery-shell.html", query: "questions=1", viewport: { width: 1280, height: 860 }, press: true },
   { name: "desktop-dark", gallery: "gallery-shell.html", query: "questions=1&theme=dark", viewport: { width: 1280, height: 860 }, press: true },
   { name: "desktop-hostile", gallery: "gallery-shell.html", query: "questions=2", viewport: { width: 1280, height: 860 }, press: true },
   { name: "desktop-formatted", gallery: "gallery-shell.html", query: "questions=3", viewport: { width: 1280, height: 860 }, press: true },
   { name: "phone-formatted", gallery: "gallery-shell-phone.html", query: "thread=new&questions=3&bell=open", phone: phone("iphone-14-pro-max") },
   { name: "phone-sheet", gallery: "gallery-shell-phone.html", query: "thread=new&questions=1&bell=open", phone: phone("iphone-14-pro-max") },
-];
+    ];
 
 const browser = await chromium.launch();
 let failed = false;
@@ -46,6 +57,7 @@ for (const shot of SHOTS) {
       ? { viewport: { width: shot.phone.width, height: shot.phone.height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
       : { viewport: shot.viewport, deviceScaleFactor: 1 },
   );
+  if (PAYLOAD) await context.addInitScript((questions) => Object.assign(window, { __galleryBellQuestions: questions }), PAYLOAD);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${shot.name}: ${error.message}`));
   page.on("console", (message) => message.type() === "error" && errors.push(`${shot.name}: console ${message.text()}`));
