@@ -860,6 +860,29 @@ if (!process.env.SAMPLE) {
       results.push({ box: `${tab}/${name}`, during: "read", before, ...after, ok: after.focused && after.connected && after.value === before });
       await page.evaluate(() => window.__probeEl.blur());
     }
+    // A row that moves keeps the focus in it: a keyed list in the page's own code, its rows each with a box and a
+    // button, reordered while one is focused (the box with its caret, then the button).
+    for (const kind of ["box", "button"]) {
+      const fact = await page.evaluate(async (what) => {
+        const dom = window.ArcLiveDom;
+        const list = document.createElement("ul");
+        document.querySelector("main").appendChild(list);
+        const draw = dom.keyedList(list, {
+          key: (item) => item,
+          make: (item) => dom.h("li", null, dom.h("input", { type: "text", value: `row ${item}` }), dom.h("button", { type: "button" }, item)),
+        });
+        draw(["a", "b", "c"]);
+        const target = list.children[2].querySelector(what === "box" ? "input" : "button");
+        target.focus();
+        if (what === "box") target.setSelectionRange(1, 3);
+        draw(["c", "a", "b"]);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const out = { focused: document.activeElement === target, moved: list.children[0].contains(target), sel: what === "box" ? [target.selectionStart, target.selectionEnd] : null };
+        list.remove();
+        return out;
+      }, kind);
+      results.push({ box: `list/${kind}`, during: "reorder", ...fact, ok: fact.focused && fact.moved && (kind !== "box" || JSON.stringify(fact.sel) === "[1,3]") });
+    }
     const failed = results.filter((r) => !r.ok);
     console.log(JSON.stringify({ check: `typing-holds-${width}`, held: results.filter((r) => r.ok).map((r) => `${r.box}@${r.during}`), failed, ok: failed.length === 0 }));
     if (failed.length) errors.push(`typing at ${width}: ${JSON.stringify(failed)}`);
