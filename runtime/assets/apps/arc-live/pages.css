@@ -402,3 +402,6 @@
 @media (pointer: coarse) {
   .rc-search, .rc-pick select { height: 44px; }
 }
+/* Decisions by where they are filed: the app's own tab row, smaller, above the lists. */
+.rc-srcs { margin: 0 0 10px; }
+.rc-srcs [role="tab"] { height: 32px; font-size: 13px; }

@@ -338,6 +338,45 @@ describe("the filed decisions", () => {
     expect(titlesIn("settled")).toHaveLength(24);
   });
 
+  // Frank, 26 Nov 2026 01:33: the company's decisions beside the arc's, "can we group them please (tabs)".
+  it("groups the decisions by where they are filed in tabs, All first, once they come from more than one record repo", async () => {
+    const arc = { repo: "example-org/private-repo", name: "Arc" };
+    const company = { repo: "example-org/private-repo", name: "Company" };
+    const items = [
+      ...Array.from({ length: 4 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, `2026-11-2${i}`, { source: arc })),
+      ...Array.from({ length: 2 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: company })),
+    ];
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    start(fakeGateway({ records: ok({ ok: true, items, total: 6, totals: { "example-org/private-repo": 4, "example-org/private-repo": 2 }, truncated: false }) }));
+    await settle();
+    await openTab("decisions");
+    const row = panel().querySelector(".rc-srcs") as HTMLElement;
+    const tabs = () => [...row.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const said = () => tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")]);
+    expect(row.hidden).toBe(false);
+    expect(said()).toEqual([["All 6", "true"], ["Arc 4", "false"], ["Company 2", "false"]]);
+    expect(titlesIn("settled")).toHaveLength(6);
+    tabs()[2].click();
+    expect(said().map(([, on]) => on)).toEqual(["false", "false", "true"]);
+    expect(titlesIn("settled")).toEqual(["Company decision 1", "Company decision 2"]);
+    // The arrow keys move between them, as the app's own tabs do.
+    tabs()[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(titlesIn("settled")).toHaveLength(4);
+    expect(titlesIn("settled").every((title) => /^Arc /.test(title ?? ""))).toBe(true);
+    tabs()[0].click();
+    expect(titlesIn("settled")).toHaveLength(6);
+  });
+
+  it("shows no tabs with one record repo, and says in one line which repo could not be read", async () => {
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const items = DECISIONS.map((d) => ({ ...d, source: { repo: "example-org/private-repo", name: "Arc" } }));
+    start(fakeGateway({ records: ok({ ok: true, items, total: items.length, truncated: false, missing: [{ repo: "example-org/private-repo", name: "Company", code: "not_found" }] }) }));
+    await settle();
+    await openTab("decisions");
+    expect((panel().querySelector(".rc-srcs") as HTMLElement).hidden).toBe(true);
+    expect([note().hidden, note().textContent]).toEqual([false, "The Company decisions are not shown: its repo was not found."]);
+  });
+
   it("lists the settled ones newest first, then those not decided yet, each with who decided, its division and its day", async () => {
     start();
     await settle();

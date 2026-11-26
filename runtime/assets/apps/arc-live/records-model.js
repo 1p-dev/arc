@@ -50,6 +50,18 @@
   }
 
   /** One filed record as the pages use it, every field text, or null when it is not a record of `kind`. */
+  /**
+   * Where a record is filed, as the method says it once it reads several record repos (Frank, 26 Nov 2026 01:33: the
+   * company's decisions beside the arc's, in tabs): `{ repo: "example-org/private-repo", name: "Company" }`, the name from the
+   * arc's own list of record repos, else the repo's own name. Null from a gateway that reads one repo and says nothing.
+   */
+  function sourceOf(source) {
+    var repo = source && typeof source === "object" ? str(source.repo) : "";
+    if (!repo) return null;
+    var name = model.shownName(str(source.name)) || repo.split("/").pop();
+    return { repo: repo, name: name };
+  }
+
   function recordOf(item, kind) {
     var id = item && str(item.id);
     if (!id || !RECORD_ID.test(id) || id.charAt(0) !== LETTER[kind]) return null;
@@ -72,6 +84,7 @@
       blockedBy: str(item.blockedBy),
       replaces: idsOf(item.replaces),
       replacedBy: idsOf(item.replacedBy),
+      source: sourceOf(item.source),
     };
   }
 
@@ -101,7 +114,21 @@
     var answered = payload.items.length;
     var total = typeof payload.total === "number" && payload.total >= 0 ? payload.total : null;
     var leftOut = truncated && (total === null || answered >= total);
-    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut };
+    // How many each record repo holds, and the repos that could not be read (`not_found`, `protected_path`,
+    // `search_incomplete`), when the method reads several.
+    var totals = {};
+    if (payload.totals && typeof payload.totals === "object") {
+      Object.keys(payload.totals).forEach(function (repo) {
+        if (typeof payload.totals[repo] === "number" && payload.totals[repo] >= 0) totals[repo] = payload.totals[repo];
+      });
+    }
+    var missing = (Array.isArray(payload.missing) ? payload.missing : [])
+      .map(function (m) {
+        var source = sourceOf(m);
+        return source ? { repo: source.repo, name: source.name, code: str(m && m.code) } : null;
+      })
+      .filter(Boolean);
+    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut, totals: totals, missing: missing };
   }
 
   /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
@@ -497,6 +524,8 @@
         summary: readable(record.summary, titles, index.names),
         replaces: record.replaces,
         replacedBy: record.replacedBy,
+        // Where it is filed, for the page's tabs when it reads several record repos.
+        source: record.source,
       };
     // With the records feed live, the files are the arc's decisions and the journal is its log (Frank, 25 Nov 2026
     // 15:31): a journal decision showed beside its filed one under other words ("Agents ask before using Frank's
