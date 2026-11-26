@@ -427,6 +427,31 @@ describe("error classifiers", () => {
   });
 });
 
+describe("too many images for one request (A-1126)", () => {
+  // The provider's own shape, as Anthropic returns it once a request carries more than 20 images.
+  const MANY_IMAGES =
+    '400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.84.content.1.image.source.base64.data: At least one of the image dimensions exceed max allowed size for many-image requests: 2000 pixels"}}';
+
+  it("is a context overflow, so the run compacts and retries", () => {
+    expect(isContextOverflowError(MANY_IMAGES)).toBe(true);
+    expect(isLikelyContextOverflowError(MANY_IMAGES)).toBe(true);
+    expect(isLikelyContextOverflowError("messages: too many images in this request")).toBe(true);
+  });
+
+  it("is still read as an image-dimension error for the log line", () => {
+    expect(parseImageDimensionError(MANY_IMAGES)?.maxDimensionPx).toBe(2000);
+  });
+
+  it("leaves a single oversized image alone, which compaction cannot fix", () => {
+    expect(
+      isLikelyContextOverflowError(
+        "messages.1.content.0.image.source.base64.data: At least one of the image dimensions exceed max allowed size: 8000 pixels",
+      ),
+    ).toBe(false);
+    expect(isLikelyContextOverflowError("image exceeds 5 MB maximum")).toBe(false);
+  });
+});
+
 describe("isLikelyContextOverflowError", () => {
   it("matches context overflow hints", () => {
     const samples = [

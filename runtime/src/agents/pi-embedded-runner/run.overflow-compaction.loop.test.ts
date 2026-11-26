@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   makeAttemptResult,
   makeCompactionSuccess,
@@ -337,6 +337,37 @@ describe("overflow compaction in run loop", () => {
     expect(mockedLog.warn).toHaveBeenCalledWith(expect.stringContaining("source=assistantError"));
     expect(result.meta.error).toBeUndefined();
     expect(lifecycle).toEqual([{ phase: "attempt_error", error: "Context window exceeded." }, { phase: "end" }]);
+  });
+
+  // A long chat keeps its answered images until compaction (A-1126). Once a request carries more than 20, Anthropic
+  // refuses it with this 400. The run must compact and go on, read by the real classifier, never fail every turn.
+  it("compacts and goes on when the request carries too many images", async () => {
+    const real = await vi.importActual<typeof import("../pi-embedded-helpers.js")>("../pi-embedded-helpers.js");
+    mockedIsLikelyContextOverflowError.mockImplementation((msg?: string) => real.isLikelyContextOverflowError(msg));
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(
+        makeAttemptResult({
+          promptError: null,
+          lastAssistant: {
+            stopReason: "error",
+            errorMessage:
+              '400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.84.content.1.image.source.base64.data: At least one of the image dimensions exceed max allowed size for many-image requests: 2000 pixels"}}',
+          } as EmbeddedRunAttemptResult["lastAssistant"],
+        }),
+      )
+      .mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValueOnce(
+      makeCompactionSuccess({ summary: "Compacted session", firstKeptEntryId: "entry-5", tokensBefore: 150000 }),
+    );
+
+    const result = await runEmbeddedPiAgent(baseParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledTimes(1);
+    expect(mockedCompactDirect).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeContext: expect.objectContaining({ trigger: "overflow" }) }),
+    );
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(2);
+    expect(result.meta.error).toBeUndefined();
   });
 
   it("keeps a thinking downgrade attempt error non-terminal", async () => {
