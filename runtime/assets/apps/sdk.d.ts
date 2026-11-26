@@ -29,7 +29,8 @@ export interface AppResponse<T = unknown> {
   error?: { code: string; message: string };
 }
 
-export type OpenKind = "chat" | "session" | "agent" | "job";
+/** A place in Arc, or `link`: an outside https page, in a new tab with no way back to Arc. */
+export type OpenKind = "chat" | "session" | "agent" | "job" | "link";
 
 export interface AppGateway {
   readonly instanceId: string;
@@ -42,7 +43,10 @@ export interface AppGateway {
   on(event: string, fn: (payload: unknown) => void): () => void;
   onStatus(fn: (status: AppStatus) => void): () => void;
   onTheme(fn: (mode: "light" | "dark") => void): () => void;
-  /** Ask the page to open a chat, session, agent or job. A chat takes a draft for its composer, never sent. No answer. */
+  /**
+   * Ask the page to open a chat, session, agent or job, or an outside https page (`link`, its address as `ref`). A chat
+   * takes a draft for its composer, never sent. Opens only on the person's own click or key. No answer.
+   */
   open(kind: OpenKind, ref: string, options?: { draft?: string }): void;
   openChat(sessionKey: string): void;
   /** Say what the app shows now, as a query its address would carry, kept by its place. */

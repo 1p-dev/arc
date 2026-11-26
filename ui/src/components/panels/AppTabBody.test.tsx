@@ -6,7 +6,7 @@
  * app's project is stood in for (`useAppProject` has its own reads).
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
@@ -51,9 +51,16 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
 }));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ src, title, onPort }: { src: string; title: string; onPort: (port: unknown) => void }) => {
+  AppFrame: ({ src, title, onPort, elementRef }: { src: string; title: string; onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
+    const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(frame.port), [onPort]);
-    return <div data-testid="app-frame" data-src={src} title={title} />;
+    // The person's press is in this app: its frame has the page's focus (an open is taken only then), once, on mount.
+    useEffect(() => {
+      if (elementRef) elementRef.current = own.current;
+      own.current?.focus();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <iframe ref={own} data-testid="app-frame" data-src={src} title={title} tabIndex={0} />;
   },
 }));
 

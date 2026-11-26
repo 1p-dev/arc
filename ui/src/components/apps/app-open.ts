@@ -1,32 +1,40 @@
+import { isAllowedLinkHref, MAX_HREF_CHARS } from "@/components/ui-cards/components/link-policy";
 import { chatPathForSessionKey, parseChatRoute } from "@/lib/chat-routes";
 import { APP_PORT_KINDS } from "./app-frame-protocol";
 import type { UiRequest } from "./app-session";
 
 /**
  * An app asking its page to open something: a chat, a session, an agent or a job (operator, 23 Nov 2026; the org
- * view's part 1). The frame sends `{ t: "open", kind, ref, draft? }` over its port, and the page opens it only when the
- * person may open it and it is in the app's own project. Anything else is ignored, with no answer, so an app learns
- * nothing about what it was not already shown.
+ * view's part 1), or an outside page (`link`, A-1126-29). The frame sends `{ t: "open", kind, ref, draft? }` over its
+ * port, and the page opens it only when the person may open it and it is in the app's own project. Anything else is
+ * ignored, with no answer, so an app learns nothing about what it was not already shown.
  *
  * - Only the port carries it, and the port is the frame's alone (`app-bridge-handshake.ts`): no other window or origin
  *   can send one, and a window message of this shape is not read at all.
  * - The message is exactly `{ t, kind, ref }`, plus `draft` for a chat. A chat's or session's `ref` is a session key
  *   whose every segment is plain (no `.` or `..`, no slash, query or scheme), and its path must read back on the chat
  *   page as that same session. An agent's is an agent id, a job's a job id, each of plain characters.
+ * - A link's `ref` is an outside address (`readLink`): `https:` only, on the cards' allow-list, with no user name or
+ *   password. It opens in a new tab with no opener (`openLink`, `app-open-actions.ts`); the frame's sandbox has no
+ *   popups and no top navigation, so this is the one way an app's link leaves it.
  * - `draft` is plain text of at most `APP_OPEN_DRAFT_MAX_CHARS`, for a chat only: it prefills the composer and is never
  *   sent by itself. The person reads it and presses send (hard-to-undo answers, the plan's "Answer buttons").
  * - The page's OWN connection is asked, never the app's: the chat catalogue (`session_index.get`, out of the Trash
  *   and in the app's project) for a chat or session, the agents list for an agent, and for a job `job.get` and the
  *   project's own links (`project.links.list`: `job.get` carries no project, and the runtime's fence reads the same
  *   link). An agent is the person's own roster, not project data, and the runtime has no per-agent fence for an app.
- * - Only the person's hand opens anything: an ask is taken only while the page has user activation (a click or key in
- *   the frame counts, since activation reaches the page that holds it), and at most one a second (`createAppOpener`).
+ *   A link is in no project and the page's connection knows nothing of it, so nothing is asked for one.
+ * - Only the person's hand opens anything, a link too: an ask is taken only while the page has user activation (a click
+ *   or key in the frame counts, since activation reaches the page that holds it), and at most one a second
+ *   (`createAppOpener`).
  */
 
 export const APP_OPEN_KEY_MAX_CHARS = 512;
 export const APP_OPEN_DRAFT_MAX_CHARS = 500;
-export const APP_OPEN_KINDS = ["chat", "session", "agent", "job"] as const;
+export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link"] as const;
 export type AppOpenKind = (typeof APP_OPEN_KINDS)[number];
+/** The kinds that open a place in Arc. A `link` is an outside page and never becomes a path here (`openLink`). */
+export type AppPlaceKind = Exclude<AppOpenKind, "link">;
 
 export type AppOpenAsk = { kind: AppOpenKind; ref: string; draft?: string };
 
@@ -41,6 +49,29 @@ const RESERVED_JOB_IDS: ReadonlySet<string> = new Set(["view"]);
 // C0 controls but tab and line feed, DEL and the bidirectional overrides: a draft is text the person reads before sending.
 // eslint-disable-next-line no-control-regex
 const DRAFT_REFUSED = /[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/;
+// Inside an address: controls (C0, DEL, C1), any white space, and the invisible and direction marks. The URL parser
+// drops a tab or line break silently, so an address that carries one is refused rather than read as another.
+// eslint-disable-next-line no-control-regex
+const LINK_REFUSED = /[\u0000-\u001f\u007f-\u009f\s\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
+
+/**
+ * An outside page: trimmed, on the cards' allow-list (`isAllowedLinkHref`, within its cap), then `https:` only, as the
+ * list also takes `mailto:`, `tel:` and Arc's own paths. No user name or password. Read back as the address the browser
+ * will open (`URL.href`), held to the same cap, so what was checked is exactly what opens.
+ */
+function readLink(ref: string): string | null {
+  if (!isAllowedLinkHref(ref)) return null;
+  const trimmed = ref.trim();
+  if (LINK_REFUSED.test(trimmed)) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
+  return url.href.length <= MAX_HREF_CHARS ? url.href : null;
+}
 
 function readSessionKey(ref: string): string | null {
   if (ref.length > APP_OPEN_KEY_MAX_CHARS) return null;
@@ -53,6 +84,7 @@ function readSessionKey(ref: string): string | null {
 function readRef(kind: AppOpenKind, ref: string): string | null {
   if (kind === "chat" || kind === "session") return readSessionKey(ref);
   if (kind === "agent") return AGENT_ID.test(ref) && !RESERVED_AGENT_IDS.has(ref.toLowerCase()) ? ref : null;
+  if (kind === "link") return readLink(ref);
   return JOB_ID.test(ref) && !RESERVED_JOB_IDS.has(ref.toLowerCase()) ? ref : null;
 }
 
@@ -77,7 +109,7 @@ export function readAppOpen(data: unknown): AppOpenAsk | null {
 }
 
 /** Where an ask goes in the UI, once it has been allowed. */
-export function appOpenPath(ask: AppOpenAsk): string {
+export function appOpenPath(ask: { kind: AppPlaceKind; ref: string }): string {
   if (ask.kind === "chat" || ask.kind === "session") return chatPathForSessionKey(ask.ref);
   if (ask.kind === "agent") return `/agents/${encodeURIComponent(ask.ref)}`;
   return `/jobs/${encodeURIComponent(ask.ref)}`;
@@ -90,9 +122,11 @@ export type AppOpenCheck = (ask: AppOpenAsk) => Promise<boolean>;
  * The checks on the page's own connection. A chat or session must be the catalogue's row for exactly that key, out of
  * the Trash and in `projectId`, the project the host holds now (a getter follows the project picker); an agent must be on
  * the agents list; a job must be there for `job.get` and linked to `projectId`. A row for any other key than the one asked is no answer.
+ * A link asks nothing: `readAppOpen` has already held it to `https:`, and it is in no project.
  */
 export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => string)): AppOpenCheck {
   return async (ask) => {
+    if (ask.kind === "link") return true;
     // The project the host holds when the ask is checked: after a switch it is the new one, not the one the app opened in.
     const projectId = typeof project === "function" ? project() : project;
     if (ask.kind === "chat" || ask.kind === "session") {
@@ -132,13 +166,21 @@ export function pageHasUserActivation(): boolean {
 export type AppOpenerDeps = {
   check: AppOpenCheck;
   open: (ask: AppOpenAsk) => void;
+  /**
+   * Whether this app's own frame has the page's focus now (`document.activeElement` is its iframe). The page's user
+   * activation comes from a press anywhere in Arc, the chat's composer included, so activation alone would let a hidden
+   * app act on a keystroke the person gave elsewhere (5d06abdb's review of #404, 26 Nov 2026). Required: an opener
+   * with no frame to ask opens nothing.
+   */
+  inFrame: () => boolean;
   /** Whether the person has a hand on the page now; the page's own user activation by default. */
   active?: () => boolean;
   now?: () => number;
 };
 
 /**
- * Opens what an app asks for when the person has a hand on the page and the check allows it, one ask at a time and at
+ * Opens what an app asks for when the person has a hand on the page, in this app's own frame, and the check allows it,
+ * one ask at a time and at
  * most one a second: an app asking again while the first is checked, or too soon after, is ignored, so it cannot queue
  * up places to send the person or move the main pane under their hands. Activation is asked when the ask arrives and
  * again when the check answers (a check that outlasts it opens nothing, as a window would be blocked anyway). A refusal
@@ -150,14 +192,15 @@ export function createAppOpener(deps: AppOpenerDeps): (ask: AppOpenAsk) => void 
   let busy = false;
   let lastTaken = Number.NEGATIVE_INFINITY;
   return (ask) => {
-    if (busy || !active() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
+    // The person's press must be in this app: activation and the focus on its frame, on arrival and after the check.
+    if (busy || !active() || !deps.inFrame() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
     busy = true;
     lastTaken = now();
     deps
       .check(ask)
       .then(
         (allowed) => {
-          if (allowed && active()) deps.open(ask);
+          if (allowed && active() && deps.inFrame()) deps.open(ask);
         },
         () => undefined,
       )

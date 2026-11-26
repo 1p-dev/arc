@@ -50,7 +50,7 @@ describe("an open needs the person's hand on the page", () => {
 
   it("opens nothing for 20 asks over 20 microtasks with no user activation", async () => {
     const open = vi.fn();
-    const opener = createAppOpener({ check: async () => true, open, active: () => false });
+    const opener = createAppOpener({ inFrame: () => true, check: async () => true, open, active: () => false });
     for (let i = 0; i < 20; i += 1) {
       opener(ask);
       await Promise.resolve();
@@ -61,7 +61,7 @@ describe("an open needs the person's hand on the page", () => {
 
   it("opens at most once for 20 asks over 20 microtasks with activation, however fast the check answers", async () => {
     const open = vi.fn();
-    const opener = createAppOpener({ check: async () => true, open, active: () => true });
+    const opener = createAppOpener({ inFrame: () => true, check: async () => true, open, active: () => true });
     for (let i = 0; i < 20; i += 1) {
       opener(ask);
       await Promise.resolve();
@@ -73,7 +73,7 @@ describe("an open needs the person's hand on the page", () => {
   it("takes the next ask once a second has passed, and not before", async () => {
     let now = 10_000;
     const open = vi.fn();
-    const opener = createAppOpener({ check: async () => true, open, active: () => true, now: () => now });
+    const opener = createAppOpener({ inFrame: () => true, check: async () => true, open, active: () => true, now: () => now });
     opener(ask);
     await settle();
     now += 999;
@@ -89,7 +89,7 @@ describe("an open needs the person's hand on the page", () => {
   it("drops an ask whose check outlasted the activation", async () => {
     let active = true;
     const open = vi.fn();
-    const opener = createAppOpener({
+    const opener = createAppOpener({ inFrame: () => true,
       check: async () => {
         active = false;
         return true;
@@ -98,6 +98,78 @@ describe("an open needs the person's hand on the page", () => {
       active: () => active,
     });
     opener(ask);
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe("a link needs the person's hand as every open does (A-1126-29)", () => {
+  const link: AppOpenAsk = { kind: "link", ref: "https://example.com/" };
+  /** The page's real check, on a connection that would answer anything: a link asks it nothing. */
+  const realCheck = () => {
+    const request = vi.fn(async () => res({}));
+    return { request, check: pageOpenCheck(request, "proj-a") };
+  };
+
+  it("opens nothing for 20 links over 20 microtasks with no user activation, and asks nothing", async () => {
+    const { request, check } = realCheck();
+    const open = vi.fn();
+    const opener = createAppOpener({ inFrame: () => true, check, open, active: () => false });
+    for (let i = 0; i < 20; i += 1) {
+      opener(link);
+      await Promise.resolve();
+    }
+    await settle();
+    expect(open).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("opens one link for 20 asks with activation: one at a time and one a second, though its check answers at once", async () => {
+    const { request, check } = realCheck();
+    let now = 10_000;
+    const open = vi.fn();
+    const opener = createAppOpener({ inFrame: () => true, check, open, active: () => true, now: () => now });
+    for (let i = 0; i < 20; i += 1) {
+      opener({ kind: "link", ref: `https://example.com/${i}` });
+      await Promise.resolve();
+    }
+    await settle();
+    expect(open.mock.calls).toEqual([[{ kind: "link", ref: "https://example.com/0" }]]);
+    now += 999;
+    opener(link);
+    await settle();
+    expect(open).toHaveBeenCalledTimes(1);
+    now += 1;
+    opener(link);
+    await settle();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("shares the one-a-second gap with the other kinds: a link straight after a chat is dropped", async () => {
+    let now = 10_000;
+    const open = vi.fn();
+    const opener = createAppOpener({ inFrame: () => true, check: async () => true, open, active: () => true, now: () => now });
+    opener({ kind: "chat", ref: "agent:main:main" });
+    await settle();
+    now += 500;
+    opener(link);
+    await settle();
+    expect(open.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:main" }]]);
+  });
+
+  it("drops a link when the activation has lapsed by the time its check answers", async () => {
+    let active = true;
+    const open = vi.fn();
+    const opener = createAppOpener({ inFrame: () => true,
+      check: async () => {
+        active = false;
+        return true;
+      },
+      open,
+      active: () => active,
+    });
+    opener(link);
     await settle();
     expect(open).not.toHaveBeenCalled();
   });
@@ -115,5 +187,41 @@ describe("an id never names another route", () => {
   it("still reads an ordinary agent and job id", () => {
     expect(readAppOpen({ t: "open", kind: "agent", ref: "arc-coder" })).toEqual({ kind: "agent", ref: "arc-coder" });
     expect(readAppOpen({ t: "open", kind: "job", ref: "job_1" })).toEqual({ kind: "job", ref: "job_1" });
+  });
+});
+
+// 5d06abdb's review of #404 (26 Nov 2026): the page's activation comes from a press anywhere in Arc, so a hostile app
+// opened five tabs while the person typed in the chat composer. An ask is taken only while this app's frame has focus.
+describe("a press outside the app's frame", () => {
+  const chat = { kind: "chat" as const, ref: "agent:main:main" };
+  const page = { kind: "link" as const, ref: "https://example.com/x" };
+
+  it("opens nothing: activation from a keystroke in the composer is not this app's press, for a chat or a link", async () => {
+    const open = vi.fn();
+    let now = 0;
+    const opener = createAppOpener({ check: async () => true, open, active: () => true, inFrame: () => false, now: () => (now += 1500) });
+    opener(chat);
+    opener(page);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("drops an ask when the focus left the app's frame by the time its check answers", async () => {
+    let inFrame = true;
+    const open = vi.fn();
+    const opener = createAppOpener({
+      check: async () => {
+        inFrame = false;
+        return true;
+      },
+      open,
+      active: () => true,
+      inFrame: () => inFrame,
+    });
+    opener(page);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(open).not.toHaveBeenCalled();
   });
 });

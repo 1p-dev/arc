@@ -32,7 +32,7 @@ import { Bell } from "lucide-react";
 import AppWindowPage from "../src/pages/AppWindowPage";
 import { SiteAssistContext } from "../src/site-assist/SiteAssistContext";
 import { AppWindowOpenListener } from "../src/components/apps/AppWindowOpenListener";
-import { appOpenPath, type AppOpenKind } from "../src/components/apps/app-open";
+import { appOpenPath, type AppPlaceKind } from "../src/components/apps/app-open";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { ProjectProvider, useProject } from "../src/contexts/ProjectContext";
 import type { GatewayClient } from "../src/gateway/client";
@@ -83,7 +83,7 @@ type GalleryHook = {
   views: PanelTabView[];
   setTheme: ((theme: string) => void) | null;
   switchProject: ((projectId: string) => void) | null;
-  pathFor: (kind: AppOpenKind, ref: string) => string;
+  pathFor: (kind: AppPlaceKind, ref: string) => string;
   draftOf: (sessionKey: string) => string | null;
   /** The pane's own `panels.open`, as the runtime would add the tab: set by the side panel stand-in. */
   openPaneTab: ((tab: { title: string; source: PanelTab["source"]; fresh: boolean }) => string) | null;

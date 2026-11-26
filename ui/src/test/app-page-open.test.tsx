@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
@@ -23,9 +23,10 @@ const gw = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
-const frame = vi.hoisted(() => ({
-  port: { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void), close: () => {} },
-}));
+type FakePort = { postMessage: ReturnType<typeof vi.fn>; onmessage: null | ((event: { data: unknown }) => void); close: () => void };
+/** A new port each test: a host the last test left closing never holds this test's. */
+const newPort = (): FakePort => ({ postMessage: vi.fn(), onmessage: null, close: () => {} });
+const frame = vi.hoisted(() => ({ port: null as unknown as FakePort }));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
@@ -49,9 +50,16 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
 }));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ title, onPort }: { title: string; onPort: (port: unknown) => void }) => {
+  AppFrame: ({ title, onPort, elementRef }: { title: string; onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
+    const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(frame.port), [onPort]);
-    return <div data-testid="app-frame" title={title} />;
+    // The person's press is in this app: its frame has the page's focus, as after a click in it (once, on mount).
+    useEffect(() => {
+      if (elementRef) elementRef.current = own.current;
+      own.current?.focus();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <iframe ref={own} data-testid="app-frame" title={title} tabIndex={0} />;
   },
 }));
 
@@ -63,16 +71,22 @@ function Elsewhere() {
   return <p>At {useLocation().pathname}</p>;
 }
 
-function openApp() {
+async function openApp(at = "/apps/arc/arc-live") {
   render(
-    <MemoryRouter initialEntries={["/apps/arc/arc-live"]}>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route path="/apps/arc/:name" element={<AppPage />} />
+        <Route path="/apps/project/:projectId/:name" element={<AppPage />} />
         <Route path="*" element={<Elsewhere />} />
       </Routes>
     </MemoryRouter>,
   );
-  return screen.findByTestId("app-frame");
+  const found = await screen.findByTestId("app-frame");
+  // The page wires the app's port in an effect once its host is ready, which may be a render after the frame shows. An
+  // app speaks only once it has its port, so a test does too: it waits for the wiring, not for wall time. (Sending
+  // before it was the flake: the ask was dropped unread, 3 of 38 cases at random, 5d06abdb's review of #404.)
+  await waitFor(() => expect(frame.port.onmessage).not.toBeNull());
+  return found;
 }
 
 /** What the app sends over its port. */
@@ -95,8 +109,7 @@ beforeEach(() => {
   // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
   Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
   vi.useFakeTimers({ toFake: ["Date"] });
-  frame.port.onmessage = null;
-  frame.port.postMessage.mockReset();
+  frame.port = newPort();
   gw.catalogue = {
     "agent:main:main": { trashed: false, projectId: "proj-a" },
     "agent:main:binned": { trashed: true, projectId: "proj-a" },
@@ -267,5 +280,87 @@ describe("an app asking its page to open something", () => {
     await settle();
     expect(checks()).toEqual([]);
     stillOnApp();
+  });
+});
+
+describe("an app asking its page to open an outside page (link, A-1126-29)", () => {
+  let windowOpen: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
+  });
+  afterEach(() => {
+    windowOpen.mockRestore();
+  });
+
+  it("opens an https address in a new tab with no opener, asks the page's connection nothing, and stays on the app", async () => {
+    await openApp();
+    const at = window.location.href;
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a?b=1#c" });
+    await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
+    expect(windowOpen).toHaveBeenCalledWith("https://example.com/a?b=1#c", "_blank", "noopener,noreferrer");
+    await settle();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+    expect(window.location.href).toBe(at);
+  });
+
+  it("opens nothing while the person has no hand on the page", async () => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    await openApp();
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/" });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
+    stillOnApp();
+  });
+
+  it.each([
+    ["http", "http://example.com/x"],
+    ["a script address", "javascript:alert(document.domain)"],
+    ["a data address", "data:text/html,<script>alert(1)</script>"],
+    ["a mail address", "mailto:sam@example.com"],
+    ["one of Arc's own paths", "/admin"],
+    ["a protocol-relative address", "//evil.example.com/"],
+    ["a user name and password", "https://sam:x@example.com/"], // secret-scan-ok
+  ])("opens nothing for %s", async (_why, ref) => {
+    await openApp();
+    fromApp({ t: "open", kind: "link", ref });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(checks()).toEqual([]);
+    stillOnApp();
+  });
+
+  // 5d06abdb's review of #404 (26 Nov 2026): activation from a keystroke anywhere in Arc let a hostile app open tabs, and
+  // move the main pane, while the person typed in the chat's composer. An ask is taken only while the app's frame has focus.
+  it("opens nothing, a chat or a link, while the person's focus is outside the app, as when typing in the chat's composer", async () => {
+    await openApp();
+    const composer = document.createElement("textarea");
+    document.body.appendChild(composer);
+    composer.focus();
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
+    aSecondLater();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    await settle();
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(catalogueReads()).toEqual([]);
+    stillOnApp();
+    composer.remove();
+  });
+
+  // Frank, 26 Nov 2026 16:23. A project's app is the owner's own too.
+  it("opens an outside page for a project's own app as for one of Arc's", async () => {
+    await openApp("/apps/project/11111111-1111-4111-8111-111111111111/arc-live");
+    fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
+    await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
+    expect(windowOpen).toHaveBeenCalledWith("https://example.com/a", "_blank", "noopener,noreferrer");
+    stillOnApp();
+  });
+
+  it("opens one tab for a flood of links", async () => {
+    await openApp();
+    for (let i = 0; i < 100; i += 1) fromApp({ t: "open", kind: "link", ref: `https://example.com/${i}` });
+    await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(windowOpen.mock.calls).toEqual([["https://example.com/0", "_blank", "noopener,noreferrer"]]);
   });
 });

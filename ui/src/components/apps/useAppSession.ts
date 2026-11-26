@@ -41,6 +41,12 @@ export type AppSessionOptions = {
   onView?: (query: string) => void;
   /** The app asks for a window of its own: only a place that can give one passes this. */
   onPopout?: () => void;
+  /**
+   * Whether the app's own frame has the page's focus (`AppView` holds the iframe): an open the app asks for is taken
+   * only then, so a press elsewhere in Arc never opens what a hidden or idle app asks (5d06abdb's review of #404).
+   * Absent, nothing opens.
+   */
+  frameHasFocus?: () => boolean;
 };
 
 /**
@@ -97,6 +103,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         if (cancelled) return;
         const open = createAppOpener({
           check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
+          inFrame: () => latest.current.options.frameHasFocus?.() === true,
           open: (ask) => {
             if (!cancelled) latest.current.options.onOpen(ask);
           },

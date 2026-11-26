@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHAT_DRAFT_OFFERED_EVENT } from "@/lib/chat-draft-handoff";
 import { readComposerDraft } from "@/lib/composer-drafts";
-import { APP_WINDOW_OPEN_MESSAGE, openFromAppWindow, openInThisWindow, readAppWindowOpen } from "./app-open-actions";
+import { APP_WINDOW_OPEN_MESSAGE, openFromAppWindow, openInThisWindow, openLink, readAppWindowOpen } from "./app-open-actions";
 import type { AppOpenAsk } from "./app-open";
 
 /**
@@ -114,6 +114,71 @@ describe("opening an allowed ask from an app's own window", () => {
   });
 });
 
+describe("opening an outside page an app asked for (link)", () => {
+  const URL_ASKED = "https://example.com/a?b=1#c";
+
+  /** A window whose `open` is a spy and whose `location` and `opener` count every read: a link reads neither. */
+  function watchedWindow(opener: unknown = null) {
+    const reads = { location: 0, opener: 0 };
+    const open = vi.fn(() => null);
+    const win = { open, dispatchEvent: vi.fn(() => true) };
+    Object.defineProperty(win, "location", {
+      get() {
+        reads.location += 1;
+        return { origin: ORIGIN, href: `${ORIGIN}/apps/arc/arc-live`, assign: vi.fn(), replace: vi.fn() };
+      },
+    });
+    Object.defineProperty(win, "opener", {
+      get() {
+        reads.opener += 1;
+        return opener;
+      },
+    });
+    return { win, open, reads };
+  }
+
+  it("opens it in a new tab with no opener and no referrer, and never touches this window's location", () => {
+    const { win, open, reads } = watchedWindow();
+    openLink(URL_ASKED, win as unknown as Window);
+    expect(open.mock.calls).toEqual([[URL_ASKED, "_blank", "noopener,noreferrer"]]);
+    expect(reads.location).toBe(0);
+  });
+
+  it("opens it from a page or a tab in a new tab, never moving the main pane or writing a draft", () => {
+    const { win, open, reads } = watchedWindow();
+    const navigate = vi.fn();
+    const heard = offered();
+    openInThisWindow({ kind: "link", ref: URL_ASKED }, navigate, win as unknown as Window);
+    heard.stop();
+    expect(open.mock.calls).toEqual([[URL_ASKED, "_blank", "noopener,noreferrer"]]);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(reads.location).toBe(0);
+    expect(heard.seen).toEqual([]);
+  });
+
+  it("opens it from an app's own window itself, and never hands it to the Arc window that opened it", () => {
+    const opener = sameOriginOpener();
+    const { win, open, reads } = watchedWindow(opener);
+    openFromAppWindow({ kind: "link", ref: URL_ASKED }, win as unknown as Window);
+    expect(open.mock.calls).toEqual([[URL_ASKED, "_blank", "noopener,noreferrer"]]);
+    expect(opener.postMessage).not.toHaveBeenCalled();
+    expect(opener.focus).not.toHaveBeenCalled();
+    expect(reads).toEqual({ location: 0, opener: 0 });
+  });
+
+  it("opens it through this page's own window.open when no window is named, and this page stays where it is", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const before = window.location.href;
+    try {
+      openInThisWindow({ kind: "link", ref: URL_ASKED }, vi.fn());
+      expect(open.mock.calls).toEqual([[URL_ASKED, "_blank", "noopener,noreferrer"]]);
+      expect(window.location.href).toBe(before);
+    } finally {
+      open.mockRestore();
+    }
+  });
+});
+
 describe("an ask handed to the main window, as it reads it", () => {
   const source = {} as MessageEventSource;
   const event = (data: unknown, over: Partial<{ origin: string; source: MessageEventSource | null }> = {}) =>
@@ -160,6 +225,7 @@ describe("an ask handed to the main window, as it reads it", () => {
     ["a draft with a right-to-left override", { kind: "chat", ref: KEY, draft: "Yes ‮" }],
     ["its own t of another kind", { t: "view", kind: "chat", ref: KEY }],
     ["its own t of a request", { t: "req", kind: "chat", ref: KEY }],
+    ["an outside page, which an app's window opens itself", { kind: "link", ref: "https://example.com/" }],
   ])("reads the ask again as the port does, and refuses %s", (_why, ask) => {
     expect(readAppWindowOpen(event(handed(ask)), ORIGIN)).toBeNull();
   });

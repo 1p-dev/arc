@@ -9,7 +9,8 @@
  */
 import { isAllowedLinkHref as canonAllows } from "../host/canon";
 
-const MAX_HREF_CHARS = 2048;
+/** The longest href drawn, and the longest outside address an app may open (`app-open.ts`). */
+export const MAX_HREF_CHARS = 2048;
 
 /** True for a trimmed `https:`, `mailto:` or `tel:` URL within the href cap that the canon accepts. */
 export function isAllowedLinkHref(value: unknown): boolean {
