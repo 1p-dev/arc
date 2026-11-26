@@ -9,6 +9,9 @@ import type { GatewayRequestHandlerOptions } from "./types.js";
  */
 const PLAIN_MESSAGE_FIELDS = new Set(["message", "agentId", "sessionKey", "idempotencyKey", "deliver"]);
 
+/** The page's own context for the operator's words: plain only on the operator's own send (`senderIsOwner`). */
+const OPERATOR_CONTEXT_FIELDS = new Set(["extraSystemPrompt"]);
+
 /**
  * Does this `agent` request join the session's running turn, as the web chat's
  * own mid-turn send does?
@@ -21,6 +24,15 @@ const PLAIN_MESSAGE_FIELDS = new Set(["message", "agentId", "sessionKey", "idemp
  * worker's chat 16 s into its run and the message waited 86 s, past five
  * tool-call seams, for the run to end. The operator's word must be at least as
  * prompt as a teammate's.
+ *
+ * The page's own context for the words (`extraSystemPrompt`: the chat page's
+ * panels note and skill nudges, voice repair's instruction) counts as part of
+ * them, on the operator's own send only: anyone else's keeps its own dispatch.
+ * Every send from the chat page carries one, so without it no message
+ * typed there joined a turn the page had not started: a scheduled task's run on
+ * mai at 23:32:41 on 26 Nov 2026 kept the operator waiting 36 s
+ * (T-9d2b4e6a1f37). It goes on with the words through chat.send, as the
+ * message's hidden context.
  *
  * Only a request that carries nothing but the operator's words, from a
  * connection that is not the runtime's own, to a session with a run going. A
@@ -42,6 +54,8 @@ export function agentRequestJoinsRunningTurn(params: {
   sessionKey: string;
   runActive: boolean;
   agentIsPassthrough: boolean;
+  /** The sender holds the owner's authority (agent.ts `senderIsOwner`), so the page's context is the operator's. */
+  senderIsOwner?: boolean;
 }): boolean {
   if (!params.runActive) {
     return false;
@@ -56,6 +70,9 @@ export function agentRequestJoinsRunningTurn(params: {
     return false;
   }
   return Object.keys(params.request).every(
-    (field) => PLAIN_MESSAGE_FIELDS.has(field) || params.request[field] === undefined,
+    (field) =>
+      PLAIN_MESSAGE_FIELDS.has(field) ||
+      (params.senderIsOwner === true && OPERATOR_CONTEXT_FIELDS.has(field)) ||
+      params.request[field] === undefined,
   );
 }

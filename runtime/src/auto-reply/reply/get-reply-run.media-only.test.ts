@@ -194,6 +194,20 @@ describe("runPreparedReply media-only handling", () => {
     }
   });
 
+  // T-9d2b4e6a1f37: the sending page's context for one message (chat.send `extraSystemPrompt`) rides the message's
+  // hidden request context, which a steer into a running turn carries as well as its own turn.
+  it("carries the sending page's context for the message in its hidden request context, never in the prompt", async () => {
+    const params = baseParams();
+    await runPreparedReply({
+      ...params,
+      sessionCtx: { ...params.sessionCtx, RequestSystemPrompt: "Panels note for this message." },
+    });
+
+    const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
+    expect(call?.followupRun.inboundSystemContext).toContain("Panels note for this message.");
+    expect(call?.followupRun.prompt).not.toContain("Panels note for this message.");
+  });
+
   it("keeps thread history context on follow-up turns", async () => {
     const result = await runPreparedReply(
       baseParams({

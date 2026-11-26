@@ -127,6 +127,11 @@ export const ChatSendParamsSchema = Type.Object(
     idempotencyKey: NonEmptyString,
     /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
     uiResponse: Type.Optional(UiResponseSchema),
+    /**
+     * The page's own context for the message, as the `agent` request carries it (the chat page's panels note, voice
+     * repair's instruction). Model-only: it rides the message's hidden context, in its own turn or steered in.
+     */
+    extraSystemPrompt: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
 );

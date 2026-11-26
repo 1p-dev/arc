@@ -156,6 +156,12 @@ export type MsgContext = {
   GroupSpace?: string;
   GroupMembers?: string;
   GroupSystemPrompt?: string;
+  /**
+   * The sending page's own context for this one message (`chat.send` `extraSystemPrompt`). Model-only: it rides the
+   * message's hidden request context, so it reaches the model whether the message runs as its own turn or is steered
+   * into a running one.
+   */
+  RequestSystemPrompt?: string;
   /** Untrusted metadata that must not be treated as system instructions. */
   UntrustedContext?: string[];
   /** System-attached provenance for the current inbound message. */

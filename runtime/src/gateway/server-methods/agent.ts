@@ -1232,6 +1232,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           sessionKey: canonicalKey,
           runActive: Boolean(entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)),
           agentIsPassthrough: resolveAgentIdFromSessionKey(canonicalKey) === FALLBACK_AGENT_ID,
+          senderIsOwner,
         })
       ) {
         // The operator's words to a running session join its current turn
@@ -1250,6 +1251,7 @@ export const agentHandlers: GatewayRequestHandlers = {
             message: request.message,
             idempotencyKey: idem,
             ...(request.deliver === false ? { deliver: false } : {}),
+            ...(request.extraSystemPrompt?.trim() ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
           },
           respond: (ok, payload, error, meta) => {
             if (ok || acknowledged) {

@@ -1268,6 +1268,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       idempotencyKey: string;
       /** A card press (private-repo/1p/plans/ui-cards/, seam S5): the normal parameters plus this. */
       uiResponse?: unknown;
+      /** The page's own context for the message (`ChatSendParamsSchema`): model-only, never shown. */
+      extraSystemPrompt?: string;
     };
     if ((p.systemInputProvenance || p.systemProvenanceReceipt) && !isAcpBridgeClient(client)) {
       respond(
@@ -2017,6 +2019,12 @@ export const chatHandlers: GatewayRequestHandlers = {
         // connection without the admin scope.
         SessionOwnerAuthority: sessionOwnerAuthorityStamp,
         SenderIsExternalUser: senderIsExternalUser,
+        // The page's own context for the words, model-only (`ChatSendParamsSchema`, T-9d2b4e6a1f37): taken only from
+        // the operator's own connection (the owner rule's connection arm), never from a card press, and dropped
+        // from anyone else's send.
+        ...(!uiPress && turnOwnerAuthority.source === "connection" && p.extraSystemPrompt?.trim()
+          ? { RequestSystemPrompt: p.extraSystemPrompt.trim() }
+          : {}),
         // Last, so it overrides: an Arc app's message never inherits the stamp, is never a command, and carries
         // `SenderIsApp`, because the reply pipeline's command check resolves owner authority again from these fields
         // and the runner never steers it into a running turn (`apps/permissions/`, `appSenderFields`).

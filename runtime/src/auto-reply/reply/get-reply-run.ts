@@ -486,6 +486,9 @@ export async function runPreparedReply(
     // instance started, which keep UTC (`operatorTimeZoneForTurn`).
     buildAgentRequestTimeContext(enqueuedAt, operatorTimeZoneForTurn({ agentId, sessionKey })),
     inboundUserContext || undefined,
+    // The sending page's context for this message (`chat.send` `extraSystemPrompt`, T-9d2b4e6a1f37): here, not in
+    // the system prompt, so a message steered into a running turn carries it too.
+    sessionCtx.RequestSystemPrompt?.trim() || undefined,
   ]
     .filter((value): value is string => Boolean(value))
     .join("\n\n");
