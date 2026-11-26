@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-
-import { PlayerOneAdminClient } from "../../runtime/src/platform/player-one-admin/client.js";
 import {
   describePublicUrl,
   ensureStableBinding,
   releasePublicAllocation,
 } from "../../runtime/src/agents/tools/host-app/player-one-admin-binding.js";
+import { PlayerOneAdminClient } from "../../runtime/src/platform/player-one-admin/client.js";
 
 const config = { baseUrl: "https://admin.example", instanceToken: "instance-token" };
 
@@ -30,9 +29,7 @@ function makeFetch(handlers: Record<string, (body?: Record<string, unknown>) => 
     const url = String(input);
     const method = init?.method ?? "GET";
     const path = url.startsWith(config.baseUrl) ? url.slice(config.baseUrl.length) : url;
-    const body = typeof init?.body === "string"
-      ? (JSON.parse(init.body) as Record<string, unknown>)
-      : undefined;
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
     const headers = new Headers(init?.headers);
     calls.push({
       method,
@@ -167,7 +164,10 @@ describe("Player One Admin stable binding", () => {
             domain: "abc.t.example.com",
             isActive: false,
             status: "off",
-            changes: [changedBy("person", false, "2026-11-26T10:00:00Z"), changedBy("installation", true, "2026-11-25T08:00:00Z")],
+            changes: [
+              changedBy("person", false, "2026-11-26T10:00:00Z"),
+              changedBy("installation", true, "2026-11-25T08:00:00Z"),
+            ],
           },
         ]),
     });
@@ -181,7 +181,9 @@ describe("Player One Admin stable binding", () => {
   it("leaves a site an admin turned off off", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
-        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, changes: [changedBy("admin", false)] }]),
+        response([
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, changes: [changedBy("admin", false)] },
+        ]),
     });
 
     const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
@@ -193,10 +195,16 @@ describe("Player One Admin stable binding", () => {
   it("keeps the first time it saw a site off across restarts", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
-        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, changes: [changedBy("person", false)] }]),
+        response([
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, changes: [changedBy("person", false)] },
+        ]),
     });
 
-    const binding = await ensureStableBinding(allocated({ personChange: { kind: "off", since: 42 } }), 5173, fixture.client);
+    const binding = await ensureStableBinding(
+      allocated({ personChange: { kind: "off", since: 42 } }),
+      5173,
+      fixture.client,
+    );
 
     expect(binding.personChange).toEqual({ kind: "off", since: 42 });
   });
@@ -204,10 +212,16 @@ describe("Player One Admin stable binding", () => {
   it("is routed again once a person turns the site back on", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
-        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true, changes: [changedBy("person", true)] }]),
+        response([
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true, changes: [changedBy("person", true)] },
+        ]),
     });
 
-    const binding = await ensureStableBinding(allocated({ personChange: { kind: "off", since: 42 } }), 5173, fixture.client);
+    const binding = await ensureStableBinding(
+      allocated({ personChange: { kind: "off", since: 42 } }),
+      5173,
+      fixture.client,
+    );
 
     expect(binding).toEqual(allocated());
   });
@@ -325,7 +339,10 @@ describe("Player One Admin stable binding", () => {
       "GET /api/sidecar/bindings": () => response([]),
     });
 
-    const result = await releasePublicAllocation(allocated({ personChange: { kind: "removed", since: 1 } }), fixture.client);
+    const result = await releasePublicAllocation(
+      allocated({ personChange: { kind: "removed", since: 1 } }),
+      fixture.client,
+    );
 
     expect(result).toEqual({ released: [], errors: [] });
     expect(mutations(fixture.calls)).toEqual([]);
@@ -355,7 +372,10 @@ describe("Player One Admin stable binding", () => {
 
 describe("hosting list's public address", () => {
   it("gives no URL for a removed site, and says why", () => {
-    const shown = describePublicUrl(allocated({ bindingId: undefined, personChange: { kind: "removed", since: 1 } }), undefined);
+    const shown = describePublicUrl(
+      allocated({ bindingId: undefined, personChange: { kind: "removed", since: 1 } }),
+      undefined,
+    );
     expect(shown.publicUrl).toBeNull();
     expect(String(shown.publicUrlProblem)).toContain("removed in the dashboard");
   });

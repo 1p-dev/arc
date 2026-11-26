@@ -82,7 +82,12 @@ export async function ensureStableBinding(
     // Removed outside the agent. The record keeps the last name, so the agent
     // can say which address went; nothing is made in its place.
     const since = existing.personChange?.kind === "removed" ? existing.personChange.since : Date.now();
-    return { port: existing.port, domain: existing.domain, kind: existing.kind, personChange: { kind: "removed", since } };
+    return {
+      port: existing.port,
+      domain: existing.domain,
+      kind: existing.kind,
+      personChange: { kind: "removed", since },
+    };
   }
 
   const found: AppUrlBinding = { port: own.port, domain: own.domain, bindingId: own.id, kind: existing.kind };
@@ -113,7 +118,10 @@ export async function ensureStableBinding(
  * a person) is turned on; if that fails, the record says so rather than
  * reporting a working URL.
  */
-async function settleActive(client: PlayerOneAdminClient, bindingId: string): Promise<Pick<AppUrlBinding, "notRouting">> {
+async function settleActive(
+  client: PlayerOneAdminClient,
+  bindingId: string,
+): Promise<Pick<AppUrlBinding, "notRouting">> {
   try {
     const updated = await client.updateBinding(bindingId, true);
     if (updated?.isActive) {
@@ -176,7 +184,9 @@ export function describePublicUrl(
     };
   }
   const own = live?.find((b) => b.id === binding.bindingId);
-  const others = live?.filter((b) => b.port === binding.port && b.id !== binding.bindingId).map((b) => `https://${b.domain}/`);
+  const others = live
+    ?.filter((b) => b.port === binding.port && b.id !== binding.bindingId)
+    .map((b) => `https://${b.domain}/`);
   return {
     publicUrl: `https://${binding.domain}/`,
     ...(own?.status ? { publicUrlStatus: own.status } : {}),

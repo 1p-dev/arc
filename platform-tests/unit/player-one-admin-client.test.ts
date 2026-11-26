@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   PlayerOneAdminApiError,
   PlayerOneAdminClient,
@@ -106,6 +105,9 @@ describe("PlayerOneAdminClient operations", () => {
           domain: "app.example",
           isActive: false,
         });
+      }
+      if (call.path === "/api/sidecar/sites/3000/move") {
+        return jsonResponse({ port: 3001, bindings: [] });
       }
       if (call.path === "/api/sidecar/upgrade" && call.method === "GET") {
         return jsonResponse({
