@@ -77,6 +77,11 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
     refused: { extraSystemPrompt: "any", sessionOverrides: "any" },
     answer: { in: "error", message: "an app sends a message, never a system prompt or session overrides" },
   },
+  // The same context through the web chat's own door (T-9d2b4e6a1f37).
+  "chat.send": {
+    refused: { extraSystemPrompt: "any" },
+    answer: { in: "error", message: "an app sends a message, never a system prompt" },
+  },
   // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own (the
   // design review of 21 Nov 2026). An app may still move an account to when-picked.
   "memory_accounts.set_place": {

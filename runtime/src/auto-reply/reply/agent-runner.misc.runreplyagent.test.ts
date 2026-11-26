@@ -276,7 +276,7 @@ describe("runReplyAgent deferred webchat steering", () => {
 
   function createDeferredRun(
     sessionCtxOverrides: Partial<TemplateContext> = {},
-    runState: { isStreaming: boolean; owner?: boolean } = { isStreaming: true },
+    runState: { isStreaming: boolean; owner?: boolean; inboundSystemContext?: string } = { isStreaming: true },
   ) {
     const typing = createMockTypingController();
     const onAccepted = vi.fn();
@@ -289,6 +289,7 @@ describe("runReplyAgent deferred webchat steering", () => {
     const followupRun = {
       prompt: "new direction",
       summaryLine: "new direction",
+      ...(runState.inboundSystemContext ? { inboundSystemContext: runState.inboundSystemContext } : {}),
       messageId: "client-run-deferred",
       enqueuedAt: Date.now(),
       originatingChannel: "webchat",
@@ -714,6 +715,42 @@ describe("runReplyAgent deferred webchat steering", () => {
         expect(deferred.onInterrupted).toHaveBeenCalledTimes(1);
         expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
       } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    // T-9d2b4e6a1f37: the chat page's context for the words goes with them both ways.
+    it("takes the page's context with it into its own turn after stopping a scheduled task's run", async () => {
+      runQueuedFollowupImmediately();
+      const handle = createHeldHandle({ closedToSteering: "scheduled-task" });
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: true, inboundSystemContext: "Panels note." });
+      try {
+        await deferred.run();
+        expect(handle.abort).toHaveBeenCalledTimes(1);
+        const queued = vi.mocked(enqueueFollowupRun).mock.calls[0]?.[1] as FollowupRun | undefined;
+        expect(queued?.inboundSystemContext).toBe("Panels note.");
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it("takes the page's context with it into a teammate's turn it joins", async () => {
+      const handle = createHeldHandle();
+      const release = holdRunTurnOrigin(HELD_RUN, { origin: "operator", passedOn: true }, "agent:main:main");
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: true, inboundSystemContext: "Panels note." });
+      try {
+        const resultPromise = deferred.run();
+        await vi.waitFor(() => expect(deferred.onAccepted).toHaveBeenCalledTimes(1));
+        flushPendingMidTurnSteersForSession(sessionId, () => true, false);
+        await resultPromise;
+        const steered = handle.steerCustom.mock.calls[0]?.[0] as { content?: string } | undefined;
+        expect(steered?.content).toContain("Panels note.");
+        expect(steered?.content).toContain("new direction");
+        expect(handle.abort).not.toHaveBeenCalled();
+      } finally {
+        release();
         clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
       }
     });

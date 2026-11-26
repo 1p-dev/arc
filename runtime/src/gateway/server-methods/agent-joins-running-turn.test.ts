@@ -21,6 +21,7 @@ describe("an agent request that joins the session's running turn", () => {
       runActive?: boolean;
       agentIsPassthrough?: boolean;
       sessionKey?: string;
+      senderIsOwner?: boolean;
     } = {},
   ) =>
     agentRequestJoinsRunningTurn({
@@ -29,6 +30,7 @@ describe("an agent request that joins the session's running turn", () => {
       sessionKey: overrides.sessionKey ?? sessionKey,
       runActive: overrides.runActive ?? true,
       agentIsPassthrough: overrides.agentIsPassthrough ?? false,
+      senderIsOwner: overrides.senderIsOwner ?? true,
     });
 
   it("takes the operator's words to a running session", () => {
@@ -43,6 +45,18 @@ describe("an agent request that joins the session's running turn", () => {
     );
   });
 
+  // T-9d2b4e6a1f37: every send from the chat page carries the page's context, so without this no message typed there
+  // joined a turn the page had not started (a scheduled task's run on mai, 26 Nov 2026 23:32:41).
+  it("takes the operator's words with the page's own context for them", () => {
+    expect(joins({ ...words, extraSystemPrompt: "Panels note." })).toBe(true);
+  });
+
+  it("keeps the dispatch of a sender who is not the owner when it carries that context", () => {
+    expect(joins({ ...words, extraSystemPrompt: "Panels note." }, { senderIsOwner: false })).toBe(false);
+    // Its plain words still join, as before.
+    expect(joins(words, { senderIsOwner: false })).toBe(true);
+  });
+
   it("leaves a session with no run going to start its own turn", () => {
     expect(joins(words, { runActive: false })).toBe(false);
   });
@@ -54,7 +68,6 @@ describe("an agent request that joins the session's running turn", () => {
     ["attachments", { attachments: [{ mimeType: "image/png", content: "abcd" }] }],
     ["a model override", { model: "claude-sonnet-5-5" }],
     ["session overrides", { sessionOverrides: { thinkingLevel: "high" } }],
-    ["extra system prompt", { extraSystemPrompt: "Be brief." }],
     ["a card press", { uiResponse: { uiId: "u1", values: {} } }],
     ["a delivery", { deliver: true, channel: "telegram", to: "123" }],
     ["a team-chat record", { teamChat: { record: {} } }],

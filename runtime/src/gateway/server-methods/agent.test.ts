@@ -3309,6 +3309,59 @@ describe("the operator's words to a running session", () => {
     }
   });
 
+  // T-9d2b4e6a1f37: every send from the chat page carries the page's context (`extraSystemPrompt`), and a scheduled
+  // task's run on mai kept such a send waiting 36 s (26 Nov 2026, 23:32:41).
+  it("join with the page's own context for the operator's words, which goes on through chat.send", async () => {
+    prime("running-with-context");
+    runOn("running-with-context");
+    try {
+      await invokeAgent(
+        {
+          message: "Make Part 2 a numbered list.",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: "join-with-context",
+          extraSystemPrompt: "Panels note.",
+        },
+        { client: { connect: { scopes: ["operator.admin"] } } as AgentHandlerArgs["client"] },
+      );
+
+      expect(mocks.chatSend).toHaveBeenCalledOnce();
+      const handedOff = mocks.chatSend.mock.calls[0]?.[0] as { params: unknown } | undefined;
+      expect(handedOff?.params).toEqual({
+        sessionKey: "agent:main:main",
+        message: "Make Part 2 a numbered list.",
+        idempotencyKey: "join-with-context",
+        extraSystemPrompt: "Panels note.",
+      });
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
+    }
+  });
+
+  it("keep their own dispatch when a sender who is not the owner carries that context", async () => {
+    prime("running-non-owner");
+    runOn("running-non-owner");
+    try {
+      await invokeAgent(
+        {
+          message: "Make Part 2 a numbered list.",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: "non-owner-context",
+          extraSystemPrompt: "Panels note.",
+        },
+        { client: { connect: { scopes: ["operator.write"] } } as AgentHandlerArgs["client"] },
+      );
+
+      expect(mocks.chatSend).not.toHaveBeenCalled();
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
+    }
+  });
+
   it("CONTROL: start a turn of their own on an idle session", async () => {
     prime("idle-session");
 
