@@ -1,25 +1,23 @@
-import { createHash, randomBytes } from "node:crypto";
-import { resolveGlobalMap } from "../../shared/global-singleton.js";
+import {
+  clearConfirmTokensForTest as clearSharedConfirmTokensForTest,
+  CONFIRM_TOKEN_TTL_MS,
+  consumeConfirmToken as consumeSharedConfirmToken,
+  issueConfirmToken as issueSharedConfirmToken,
+  MAX_LIVE_TOKENS_PER_SESSION as SHARED_MAX_LIVE_TOKENS_PER_SESSION,
+  type ConfirmBinding as SharedConfirmBinding,
+} from "../confirm/tokens.js";
 import type { ExecConfirmClassId } from "./types.js";
 
 /**
- * One-time confirmation tokens (operator ruling 2026-10-20). A token is bound
- * to the exact command text, its working directory, the run that was shown the
- * facts (session and run id), the class, and a fingerprint of the targets as
- * they were then. It lasts about two minutes and is spent the first time it is
- * presented, whether or not it matches. Kept in memory only: a restart forgets
- * every token, which only means the agent is asked again.
+ * Exec's one-time confirmation tokens (operator ruling 2026-10-20), now the shared confirm module's
+ * (`agents/confirm/tokens.ts`, A-1126-37). A token is bound to the exact command text, its working directory, the
+ * run that was shown the facts (session and run id), the class, and a fingerprint of the targets as they were. It
+ * lasts about two minutes and is spent the first time it is presented, whether or not it matches. This file keeps
+ * exec's own shape and words for a refused token, so exec's gate and result read as they did.
  */
 
-export const EXEC_CONFIRM_TOKEN_TTL_MS = 2 * 60 * 1000;
-/** Bounds memory if something mints tokens in a loop; the oldest go first. */
-const MAX_LIVE_TOKENS = 512;
-/**
- * One session's own bound, so a session minting tokens in a loop retires its
- * own oldest rather than another session's (security review, 2026-10-20).
- */
-export const MAX_LIVE_TOKENS_PER_SESSION = 16;
-const TOKEN_PREFIX = "confirm-";
+export const EXEC_CONFIRM_TOKEN_TTL_MS = CONFIRM_TOKEN_TTL_MS;
+export const MAX_LIVE_TOKENS_PER_SESSION = SHARED_MAX_LIVE_TOKENS_PER_SESSION;
 
 export type ConfirmBinding = {
   classId: ExecConfirmClassId;
@@ -29,8 +27,6 @@ export type ConfirmBinding = {
   runId: string;
   fingerprint: string;
 };
-
-type StoredConfirmation = Omit<ConfirmBinding, "command"> & { commandSha: string; expiresAtMs: number };
 
 /** Why a presented token was not accepted. */
 export type TokenRefusal =
@@ -42,88 +38,47 @@ export type TokenRefusal =
   | "other-class"
   | "targets-changed";
 
-/** On globalThis, so the plugin loader's second copy of this module shares the one store. */
-const STORE_KEY = Symbol.for("player-one.exec-confirm.tokens");
-
-function store(): Map<string, StoredConfirmation> {
-  return resolveGlobalMap<string, StoredConfirmation>(STORE_KEY);
-}
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
-function prune(now: number, sessionKey: string): void {
-  const tokens = store();
-  const mine: string[] = [];
-  for (const [token, stored] of tokens) {
-    if (!(Number.isFinite(stored.expiresAtMs) && stored.expiresAtMs > now)) {
-      tokens.delete(token);
-    } else if (stored.sessionKey === sessionKey) {
-      mine.push(token);
-    }
-  }
-  // Insertion order is age order, so the first of this session's are its oldest.
-  for (const token of mine.slice(0, Math.max(0, mine.length - MAX_LIVE_TOKENS_PER_SESSION + 1))) {
-    tokens.delete(token);
-  }
-  // Insertion order is age order.
-  while (tokens.size >= MAX_LIVE_TOKENS) {
-    const oldest = tokens.keys().next().value;
-    if (oldest === undefined) {
-      break;
-    }
-    tokens.delete(oldest);
-  }
+/** The shared binding for an exec command: its class is the kind, its command and working directory the parts. */
+function shared(binding: ConfirmBinding): SharedConfirmBinding {
+  return {
+    kind: `exec:${binding.classId}`,
+    sessionKey: binding.sessionKey,
+    runId: binding.runId,
+    parts: { command: binding.command, cwd: binding.cwd },
+    fingerprint: binding.fingerprint,
+  };
 }
 
 export function issueConfirmToken(binding: ConfirmBinding, now: number): { token: string; expiresAtMs: number } {
-  prune(now, binding.sessionKey);
-  const minted = `${TOKEN_PREFIX}${randomBytes(12).toString("base64url")}`;
-  const { command, ...rest } = binding;
-  const expiresAtMs = now + EXEC_CONFIRM_TOKEN_TTL_MS;
-  store().set(minted, { ...rest, commandSha: sha256(command), expiresAtMs });
-  return { token: minted, expiresAtMs };
+  return issueSharedConfirmToken(shared(binding), now);
 }
 
 /**
- * Spend a token against what is being run now. It is gone afterwards whatever
- * the answer, so a token shown for one command can never be tried on another
- * and then still work for the first.
+ * Spend a token against what is being run now. It is gone afterwards whatever the answer, so a token shown for one
+ * command can never be tried on another and then still work for the first.
  */
 export function consumeConfirmToken(
   token: string,
   presented: ConfirmBinding,
   now: number,
 ): { ok: true } | { ok: false; refusal: TokenRefusal } {
-  const tokens = store();
-  const stored = tokens.get(token);
-  tokens.delete(token);
-  if (!stored) {
-    return { ok: false, refusal: "unknown-or-used" };
+  const spent = consumeSharedConfirmToken(token, shared(presented), now);
+  if (spent.ok) {
+    return { ok: true };
   }
-  if (!(Number.isFinite(now) && Number.isFinite(stored.expiresAtMs) && now < stored.expiresAtMs)) {
-    return { ok: false, refusal: "expired" };
+  switch (spent.refusal) {
+    case "other-part":
+      return { ok: false, refusal: spent.part === "cwd" ? "other-cwd" : "other-command" };
+    case "other-kind":
+      return { ok: false, refusal: "other-class" };
+    case "facts-changed":
+      return { ok: false, refusal: "targets-changed" };
+    default:
+      return { ok: false, refusal: spent.refusal };
   }
-  if (stored.sessionKey !== presented.sessionKey || stored.runId !== presented.runId) {
-    return { ok: false, refusal: "other-run" };
-  }
-  if (stored.commandSha !== sha256(presented.command)) {
-    return { ok: false, refusal: "other-command" };
-  }
-  if (stored.cwd !== presented.cwd) {
-    return { ok: false, refusal: "other-cwd" };
-  }
-  if (stored.classId !== presented.classId) {
-    return { ok: false, refusal: "other-class" };
-  }
-  if (stored.fingerprint !== presented.fingerprint) {
-    return { ok: false, refusal: "targets-changed" };
-  }
-  return { ok: true };
 }
 
 /** For tests: forget every token. */
 export function clearConfirmTokensForTest(): void {
-  store().clear();
+  clearSharedConfirmTokensForTest();
 }
