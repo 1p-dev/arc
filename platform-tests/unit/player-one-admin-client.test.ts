@@ -257,3 +257,35 @@ describe("PlayerOneAdminClient operations", () => {
     });
   });
 });
+
+describe("PlayerOneAdminClient binding reads", () => {
+  const config = { baseUrl: "https://admin.example", instanceToken: "instance-token" };
+
+  // A hung platform must not hold hosting list or the boot reconcile open (#395 review follow-up).
+  it("abandons a bindings read that does not answer within its timeout", async () => {
+    const hung = (async (_input: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      })) as typeof fetch;
+    const client = new PlayerOneAdminClient(config, hung);
+
+    const started = Date.now();
+    await expect(client.getBindings({ timeoutMs: 20 })).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("gives every bindings read a timeout, and a mutation none", async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal ?? undefined);
+      return { ok: true, status: 200, text: async () => "[]" } as Response;
+    }) as typeof fetch;
+    const client = new PlayerOneAdminClient(config, fetchImpl);
+
+    await client.getBindings();
+    await client.stopSite(3000);
+
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeUndefined();
+  });
+});
