@@ -252,6 +252,68 @@ describe("operator-channel: a question's reply mark on external channels", () =>
   });
 });
 
+// Frank, 26 Nov 2026: channels get the full card, and a written `\n` is a line break wherever the question is read.
+describe("operator-channel: what a question says on a channel, and as filed", () => {
+  const SOURCE = { kind: "agent", agentId: "main" } as const;
+
+  /** Signal declares neither markdown, a native reply nor buttons: the text arrives as composed. */
+  function sentToSignal(): string[] {
+    configureOperator({ signal: { to: "+15551212" } }, { default: ["signal"] });
+    const sent: string[] = [];
+    setOperatorOutboundSender(async ({ text }) => {
+      sent.push(text);
+      return { ok: true, messageId: `m-${sent.length}`, conversationId: "+15551212" };
+    });
+    return sent;
+  }
+
+  it("sends the question, a blank line, then its context", async () => {
+    const sent = sentToSignal();
+    await askOperator({ question: "Ship it?", context: "The tests pass. With no answer I hold.", source: SOURCE });
+    expect(sent).toEqual(["Ship it?\n\nThe tests pass. With no answer I hold."]);
+  });
+
+  it("sends the question alone when it has no context", async () => {
+    const sent = sentToSignal();
+    await askOperator({ question: "Ship it?", source: SOURCE });
+    await askOperator({ question: "Ship it now?", context: "   ", source: SOURCE });
+    expect(sent).toEqual(["Ship it?", "Ship it now?"]);
+  });
+
+  it("puts the choices after the context, the recommended one first", async () => {
+    const sent = sentToSignal();
+    await askOperator({
+      question: "Ship it?",
+      context: "The tests pass.",
+      options: ["Ship", "Hold"],
+      recommendation: "hold",
+      source: SOURCE,
+    });
+    expect(sent).toEqual(["Ship it?\n\nThe tests pass.\n\n1. ✓ Hold\n2. Ship"]);
+  });
+
+  it("keeps the context when a delivered copy is settled", async () => {
+    uninstallBridge();
+    const edits: string[] = [];
+    uninstallBridge = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async () => {},
+      chatTitle: () => undefined,
+      channelFormatting: (channel) => DECLARED[channel],
+      editMessage: async ({ text }) => {
+        edits.push(text);
+        return true;
+      },
+    });
+    sentToSignal();
+    const { requestId } = await askOperator({ question: "Ship it?", context: "The tests pass.", source: SOURCE });
+
+    await respondToOperatorRequest({ requestId, answer: "yes", via: "in-app" });
+
+    expect(edits).toEqual(["Ship it?\n\nThe tests pass.\n\n✅ yes"]);
+  });
+});
+
 describe("operator-channel: findLatestPendingForChannelTarget (plain-reply fallback)", () => {
   it("returns the pending request for a configured channel+target", async () => {
     configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });

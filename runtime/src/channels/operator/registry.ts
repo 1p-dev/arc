@@ -531,6 +531,14 @@ function normaliseEscapes(text: string): string {
     .replace(/\\t/g, "\t");
 }
 
+/**
+ * What a question says on a channel, before it is formatted for one: its
+ * words, then its context after a blank line when it has one.
+ */
+function operatorRequestChannelText(request: Pick<OperatorRequest, "question" | "context">): string {
+  return request.context?.trim() ? `${request.question}\n\n${request.context}` : request.question;
+}
+
 /** Strip the common markdown decorations while keeping the prose intact. */
 function stripMarkdown(text: string): string {
   return (
@@ -970,7 +978,7 @@ async function deliverToChannels(params: {
   const interactive = operatorOptionButtons(request.id, request.options, request.recommendation);
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
-  const text = request.question;
+  const text = operatorRequestChannelText(request);
 
   const config = readConfig();
   for (const channelId of channels) {
@@ -2248,7 +2256,7 @@ export function settleDeliveredMessages(request: OperatorRequest, outcome: "answ
       conversationId: delivery.conversationId,
       messageId: delivery.messageId,
     })),
-    textFor: (channel) => formatForChannel(request.question, channel),
+    textFor: (channel) => formatForChannel(operatorRequestChannelText(request), channel),
   });
 }
 
@@ -2261,7 +2269,7 @@ export function settledOperatorRequestMessage(request: OperatorRequest, channel:
   return operatorRequestSettledText({
     request,
     outcome: request.status === "answered" ? "answered" : "expired",
-    text: formatForChannel(request.question, channel),
+    text: formatForChannel(operatorRequestChannelText(request), channel),
   });
 }
 
