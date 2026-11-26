@@ -246,7 +246,8 @@ test.describe("on a desktop", () => {
     const settings = dialog.locator("[data-chat-wide-setting]");
     const beside: number[] = [];
     for (let index = 0; index < (await settings.count()); index += 1) {
-      const name = await box(settings.nth(index).locator("h4").first());
+      // The name and its help, the block a control sits beside (centred on it) or under.
+      const name = await box(settings.nth(index).locator("h4").first().locator("xpath=.."));
       const control = await box(settings.nth(index).locator("[data-chat-wide-control]"));
       if (control.y >= name.y + name.height) near(control.x, name.x, "a control under its name, on the name's left edge");
       else beside.push(control.x + control.width);
