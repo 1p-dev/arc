@@ -13,12 +13,16 @@
  * `element` needs a height: the chart fills it, as it fills any box. A node is plain data (`AppOrgNode`); `face` is an
  * image address (`data:` or the app's own file), where the web UI's node takes any element. The tokens are the app's
  * own `tokens.css` (the web UI's, copied), and the type is the app's: the bundle sets no colour and loads no font.
+ *
+ * The same global carries the readers of a question to the operator (`question-readers.ts`), `PlayerOneUI.questionText`
+ * and `PlayerOneUI.questionChoices`, so Live arc's question cards format and order as the web UI's do.
  */
 import { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { OrgChart } from "@/components/org-chart/OrgChart";
 import type { OrgChartNode } from "@/components/org-chart/types";
+import { appQuestionChoices, appQuestionText } from "./question-readers";
 import "./org-chart.css";
 
 export type AppOrgNode = {
@@ -157,5 +161,7 @@ function orgChart(element: HTMLElement, options: AppOrgChartOptions): AppOrgChar
   };
 }
 
-const target = window as unknown as { PlayerOneUI?: { orgChart?: typeof orgChart } };
-target.PlayerOneUI = Object.freeze({ ...target.PlayerOneUI, orgChart });
+const target = window as unknown as {
+  PlayerOneUI?: { orgChart?: typeof orgChart; questionText?: typeof appQuestionText; questionChoices?: typeof appQuestionChoices };
+};
+target.PlayerOneUI = Object.freeze({ ...target.PlayerOneUI, orgChart, questionText: appQuestionText, questionChoices: appQuestionChoices });

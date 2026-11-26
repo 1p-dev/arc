@@ -2,6 +2,8 @@
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { questionChoices, shownChoices } from "@/lib/question-choices";
+import { questionBlocks, questionInline, questionPlain } from "@/lib/question-text";
 import "./org-chart-entry";
 
 /**
@@ -118,5 +120,38 @@ describe("a node's face", () => {
     });
     expect(node().querySelector("img")).toBeNull();
     expect(node().textContent).toContain("A");
+  });
+});
+
+// A-1126-29: Live arc's question cards read the question with the web UI's own readers, from the bundle it already loads.
+describe("the question readers beside the chart", () => {
+  type Readers = {
+    orgChart: unknown;
+    questionText: { blocks: unknown; inline: unknown; plain: unknown };
+    questionChoices: { choices: unknown; shown: unknown };
+  };
+  const ui = () => (window as unknown as { PlayerOneUI: Readers }).PlayerOneUI;
+
+  it("are the web UI's own functions, not copies: PlayerOneUI.questionText and PlayerOneUI.questionChoices", () => {
+    expect(ui().questionText).toEqual({ blocks: questionBlocks, inline: questionInline, plain: questionPlain });
+    expect(ui().questionText.blocks).toBe(questionBlocks);
+    expect(ui().questionText.inline).toBe(questionInline);
+    expect(ui().questionText.plain).toBe(questionPlain);
+    expect(ui().questionChoices).toEqual({ choices: questionChoices, shown: shownChoices });
+    expect(ui().questionChoices.choices).toBe(questionChoices);
+    expect(ui().questionChoices.shown).toBe(shownChoices);
+  });
+
+  it("leave the chart where it was, and nothing on the global can be changed by an app", () => {
+    expect(typeof ui().orgChart).toBe("function");
+    expect([Object.isFrozen(ui()), Object.isFrozen(ui().questionText), Object.isFrozen(ui().questionChoices)]).toEqual([true, true, true]);
+  });
+
+  it("read a context with a list and a link through the global as the web UI reads it", () => {
+    const blocks = (ui().questionText.blocks as typeof questionBlocks)("**Ship** it:\n- today\n- https://example.com/plan");
+    expect(blocks).toEqual([
+      { t: "p", children: [{ t: "strong", children: [{ t: "text", text: "Ship" }] }, { t: "text", text: " it:" }] },
+      { t: "ul", items: [[{ t: "text", text: "today" }], [{ t: "link", href: "https://example.com/plan", children: [{ t: "text", text: "https://example.com/plan" }] }]] },
+    ]);
   });
 });
