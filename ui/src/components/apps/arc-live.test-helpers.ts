@@ -45,7 +45,6 @@ export const ARC_LIVE_GLOBALS = [
   "ArcLiveReads",
   "ArcLivePopover",
   "ArcLiveQuestion",
-  "ArcLiveQuestionRow",
   "ArcLiveNeeds",
   "ArcLiveLanes",
   "ArcLiveLists",

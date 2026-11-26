@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appQuestionChoices, appQuestionText } from "@/apps-ui/question-readers";
@@ -253,6 +253,15 @@ describe("the live arc app", () => {
     const named = [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);
     expect(named.length).toBeGreaterThan(5);
     for (const name of named) expect(() => arcLiveFile(name)).not.toThrow();
+  });
+
+  // An app holds at most `APP_MAX_FILES` files (`runtime/src/apps/app-files.ts`), and `apps.copy` refuses one with more,
+  // so a new file of Live arc's must leave room for itself (A-1126-29 took the 30th).
+  it("holds no more files than an app may, so it can still be copied into a project", () => {
+    const limits = readFileSync(path.join(process.cwd(), "../runtime/src/apps/app-files.ts"), "utf8");
+    const most = Number(/export const APP_MAX_FILES = (\d+);/.exec(limits)?.[1]);
+    expect(most).toBeGreaterThan(0);
+    expect(readdirSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live")).length).toBeLessThanOrEqual(most);
   });
 
   it("shows the arc it was opened with: a lane per division, the questions for the operator and what runs", async () => {

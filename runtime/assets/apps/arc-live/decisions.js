@@ -24,7 +24,7 @@
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
   var needs = window.ArcLiveNeeds;
-  var questionRow = window.ArcLiveQuestionRow;
+  var question = window.ArcLiveQuestion;
   var records = window.ArcLiveRecordsModel;
   var kit = window.ArcLiveRecordsRows;
   var h = dom.h;
@@ -256,7 +256,7 @@
               ctx.openChat(item.sessionKey, "Answer to “" + item.note + "”: " + text);
             },
             explain: function () {
-              return questionRow.explainRequest(ctx.gw(), item.id);
+              return question.explainRequest(ctx.gw(), item.id);
             },
             done: function () {
               dismiss(item.id);

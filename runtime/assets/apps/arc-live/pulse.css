@@ -138,7 +138,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .ni .ans-area { margin-top: 8px; }
 .ni .ans-area .opts { align-items: center; margin-top: 0; }
 .ni .ans-area .opt { display: inline-flex; gap: 4px; height: auto; min-height: 28px; padding: 4px 10px; border-radius: 8px; white-space: normal; text-align: left; line-height: 18px; font-size: 12px; color: hsl(var(--foreground)); }
-/* The asker's recommended answer (question-row.js): first, the primary button, with a tick. */
+/* The asker's recommended answer (question.js, actions): first, the primary button, with a tick. */
 .ni .ans-area .opt.btn-primary:not(:disabled) { color: hsl(var(--primary-foreground)); }
 /* "N more" and "Explain more": quiet beside the choices, the muted words on no ground until hovered. */
 .btn-ghost { color: hsl(var(--muted-foreground)); }
