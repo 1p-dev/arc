@@ -1537,13 +1537,20 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   }
 
   const answeredAt = new Date().toISOString();
-  db.prepare(
-    `UPDATE operator_requests
+  const written = db
+    .prepare(
+      `UPDATE operator_requests
      SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?
-     WHERE id = ?`,
-  ).run(
-    ...sqlParams(params.answer, answeredAt, params.via, params.from ? JSON.stringify(params.from) : null, existing.id),
-  );
+     WHERE id = ? AND status = 'pending'`,
+    )
+    .run(
+      ...sqlParams(params.answer, answeredAt, params.via, params.from ? JSON.stringify(params.from) : null, existing.id),
+    ).changes;
+  if (written === 0) {
+    // Another answer, a cancel or a timeout landed since the read above: the first one stands.
+    const current = getOperatorRequest(existing.id) ?? existing;
+    return { ok: false, sourceHandled: false, error: `already_${current.status}`, request: current };
+  }
   announceQuestionChange(existing);
   // Read in the same synchronous step as the write. An `operator_ask` still
   // waiting now is certain to read this answer (its next poll or its final

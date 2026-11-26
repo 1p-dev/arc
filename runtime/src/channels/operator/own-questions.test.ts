@@ -364,6 +364,30 @@ describe("a chat records an answer the operator gave in it", () => {
     });
   });
 
+  it("cannot overwrite an answer that lands between the check and the write: the first stands and is reported", async () => {
+    const requestId = await askQuiet();
+    const db = getOrchestrationDb();
+    const realPrepare = db.prepare.bind(db);
+    let raced = false;
+    const spy = vi.spyOn(db, "prepare").mockImplementation(((sql: string) => {
+      if (!raced && sql.includes("SET status = 'answered'")) {
+        raced = true;
+        realPrepare(
+          "UPDATE operator_requests SET status = 'answered', answer = 'No, hold', answeredVia = 'telegram' WHERE id = ?",
+        ).run(requestId);
+      }
+      return realPrepare(sql);
+    }) as never);
+
+    const result = await answerOwnQuestionHere({ requestId, sessionKey: CHAT, answer: "Yes" });
+    spy.mockRestore();
+
+    expect(raced).toBe(true);
+    expect(result).toEqual({ ok: false, error: "already_answered", answer: "No, hold", answeredVia: "telegram" });
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "No, hold", answeredVia: "telegram" });
+    expect(getOperatorRequest(requestId)?.answeredFrom).toBeUndefined();
+  });
+
   it("cannot settle a question that expired, or one taken off", async () => {
     const expired = await ask({ urgency: "quiet", expiresInMs: 120_000 });
     const taken = await askQuiet();
