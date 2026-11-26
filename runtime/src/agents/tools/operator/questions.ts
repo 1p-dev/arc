@@ -59,12 +59,12 @@ const QuestionsInput = {
     },
     question: {
       type: "string",
-      description: "The question, for ask and replace. For update, the new wording.",
+      description: "The question, in one line, for ask and replace. For update, the new wording.",
     },
     context: {
       type: "string",
       description:
-        "What the operator needs to answer: your recommendation, and what happens if nobody answers. It shows under the question on their Now page.",
+        "What the operator needs to answer, in one to three short lines: what it is about, and what happens if nobody answers. Your recommendation goes in recommendation, not here. A link goes on its own line; no internal ids. It shows under the question on their Now page. The communication skill has an example.",
     },
     options: {
       type: "array",

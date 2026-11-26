@@ -121,7 +121,7 @@ Returns:
 - `{ status: "answered", answer: "yes", answeredVia: "telegram" }` if the operator replied in time
 - `{ status: "pending", requestId }` if not. End your turn: when the operator answers, on any channel, in the app or much later, the answer is delivered to this chat as a system message with the question and the answer, and you carry on from there. Do not poll and do not ask again.
 
-Put your recommendation and what happens if nobody answers in `context`: it shows under the question in the bell, in the organisation pop-up and on the live arc's **Needs you** card, which list the questions asked this way and nothing else. A journal entry that says `waiting` is work status, never a question to the operator; ask with `operator_ask`.
+Put your recommendation in `recommendation` and what happens if nobody answers in `context`: it shows under the question in the bell, in the organisation pop-up and on the live arc's **Needs you** card, which list the questions asked this way and nothing else. A journal entry that says `waiting` is work status, never a question to the operator; ask with `operator_ask`.
 
 An ask with no `timeoutMs` expires after 24 hours. When it expires the chat is told nobody answered, so decide how to carry on without the answer.
 
@@ -199,6 +199,17 @@ operator_channel_config({
 ---
 
 ## Writing the message -- format for the widget, not for JSON
+
+**A good question card.** The question is one line. Your recommendation goes in `recommendation`, which the card shows as its own button, not in the context. The context is one to three short lines, each on its own line: what it is about, and what happens with no answer. A link goes on a line of its own. No internal ids, branch names or file paths.
+
+```
+question: Ship tonight's beta with the new Apps page?
+recommendation: Yes, ship it
+context:
+The Apps page now opens apps your agents make, not only Arc's own.
+With no answer by 22:00, it waits for tomorrow's release.
+https://example.com/changes/42
+```
 
 Every operator-facing string you pass (`question`, `context`, `operator_notify`'s
 `message`, and any option labels/descriptions on a prompt) is rendered **verbatim**
