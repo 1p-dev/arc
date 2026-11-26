@@ -354,7 +354,7 @@ describe("the live arc app", () => {
     const c = card();
     expect(c.querySelector("h3")?.textContent).toBe("Question plain?");
     expect(c.querySelector(".ctx")).toBeNull();
-    expect(c.querySelector(".opts")).toBeNull();
+    expect(c.querySelectorAll(".opts .opt")).toHaveLength(0);
     expect(c.querySelector(".chip.urgent")).toBeNull();
     // The box is always there, never behind a press (Frank, 25 Nov 2026 12:06).
     const box = c.querySelector(".ans-other") as HTMLElement;
@@ -1082,6 +1082,7 @@ describe("a question formatted, with its buttons in order", () => {
     ["no_chat", "no-chat"],
     ["something_new", "unavailable"],
   ])("says the UI's words when Explain more is refused (%s), and keeps the button to try again", async (error, reason) => {
+    withReaders();
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [FORMATTED], explainError: error }));
     await settle();
     const explain = explainOf(card());
