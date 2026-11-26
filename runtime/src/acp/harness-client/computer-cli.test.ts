@@ -94,7 +94,7 @@ describe.skipIf(process.platform === "win32")("the look for agy on the computer,
   it("finds it on the login shell's PATH when it is not in ~/.local/bin", async () => {
     executable(path.join(home, "tools/agy"));
     fs.writeFileSync(path.join(home, ".profile"), 'PATH="$HOME/tools:$PATH"\n');
-    fs.writeFileSync(path.join(home, ".bash_profile"), ". \"$HOME/.profile\"\n");
+    fs.writeFileSync(path.join(home, ".bash_profile"), '. "$HOME/.profile"\n');
     expect(await findComputerCli(ANTIGRAVITY_HARNESS, where())).toBe(path.join(home, "tools/agy"));
   });
 

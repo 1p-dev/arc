@@ -126,9 +126,7 @@ describe("Antigravity CLI started on the computer by the path Arc found", () => 
     await expect(runtime.open(handle)).rejects.toThrow(
       "Antigravity CLI is not installed for the account Sidekick runs as on sams-server (looked in ~/.local/bin and the login PATH); the antigravity-setup skill installs it.",
     );
-    expect(launches.filter((launch) => launch.command !== "node" && launch.command !== COMPUTER_CLI_SHELL)).toEqual(
-      [],
-    );
+    expect(launches.filter((launch) => launch.command !== "node" && launch.command !== COMPUTER_CLI_SHELL)).toEqual([]);
   });
 
   it("reads the quota by the same path", async () => {
