@@ -14,9 +14,14 @@
  * A session that started routed is known by its seat keys' record (`seat-keys/harness-session.ts`), so it stays routed
  * across restarts, halts and key renewals. An ACP agent that is no harness Arc defines has no route and nothing to
  * refuse.
+ *
+ * One waiver (Frank, 26 Nov 2026): a harness on the person's own sign-in (`own-sign-in-on-machine`, Antigravity CLI
+ * alone) is never routed and gets no endpoint key, and it starts only for a harness agent whose row names the paired
+ * computer it runs on, where that sign-in was made. Anywhere else it is refused, saying so. Every other harness keeps
+ * the rule above, a paired computer or not.
  */
 
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -94,6 +99,8 @@ type RouteHarnessSessionParams = {
   pinnedModel?: string;
   /** The routing profile a harness agent's row names; none for its harness's built-in one. */
   routingProfile?: string;
+  /** The paired computer a harness agent's row names, where its session runs; none for this installation. */
+  machine?: string;
 };
 
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
@@ -122,6 +129,9 @@ function named(harness: string): string {
  * while none can be made (its chat halted, the seat store busy at a renewal) is given no login at all.
  */
 export async function routeHarnessSession(params: RouteHarnessSessionParams): Promise<boolean> {
+  if (harnessRunsOnOwnSignIn(params.agent)) {
+    return await routeOwnSignInSession(params);
+  }
   let routed = false;
   let decision: RouteDecision | undefined;
   try {
@@ -139,6 +149,26 @@ export async function routeHarnessSession(params: RouteHarnessSessionParams): Pr
     );
   }
   return routed;
+}
+
+/**
+ * A session of a harness on the person's own sign-in: never routed, no endpoint key made, and started only on the
+ * paired computer its agent's row names. With no computer it would start here, on whatever sign-in sits in this
+ * installation's home, so it is refused.
+ */
+async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise<false> {
+  const { sessionKey, deps } = params;
+  recordHarnessSessionRoute(sessionKey, false);
+  // It never holds one; a key left from anything else ends here, so none reaches its process.
+  await deps.endKey(sessionKey, "released");
+  if (!params.machine?.trim()) {
+    log.info(`evt=harness-own-sign-in-unplaced session=${sessionKey} harness=${params.agent}`);
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      `${named(params.agent)} runs only on the paired computer where its own sign-in was made, and this session has no computer to run on, so it was not started. The operator sets its agent's computer on the agent's page; the ${harnessDefinitionOf(params.agent)?.setupSkill ?? "harness's setup"} skill says how to sign it in there.`,
+    );
+  }
+  return false;
 }
 
 async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Promise<RouteDecision> {

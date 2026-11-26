@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { installEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import { harnessRoutesThroughEndpoint } from "../../agents/harnesses/endpoint.js";
+import { harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
 import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
@@ -80,6 +81,7 @@ export async function prepareHarnessOpen(params: {
   if (computerSide) {
     refuseOnComputer(plan, deps, read);
   }
+  refuseOwnSignInHere(plan, computerSide);
   refuseWithoutKey(plan, read);
   // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`), here and on a
   // computer alike.
@@ -159,6 +161,20 @@ function refuseWithoutKey(plan: HarnessSessionPlan, read: HarnessSessionRead): v
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
       `${plan.definition.displayName} runs only through Arc's endpoint, and this session holds no key for it now, so no process was started for it. Its next message makes one.`,
+    );
+  }
+}
+
+/**
+ * A harness on the person's own sign-in runs only on its paired computer (Frank, 26 Nov 2026): on this installation it
+ * would start on whatever sign-in sits in the gateway's home, so it is refused before anything starts, whatever the
+ * control plane decided (`acp/control-plane/harness-endpoint.ts` refuses it there first).
+ */
+function refuseOwnSignInHere(plan: HarnessSessionPlan, computerSide: HarnessComputerSide | undefined): void {
+  if (!computerSide && harnessRunsOnOwnSignIn(plan.definition.id)) {
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      `${plan.definition.displayName} runs only on the paired computer where its own sign-in was made, never on this installation, so no process was started for it here.`,
     );
   }
 }

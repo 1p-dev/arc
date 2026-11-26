@@ -2662,8 +2662,9 @@ export class AcpSessionManager {
 
   /**
    * Whether the session calls its models through Arc's endpoint, with its endpoint key made when it has none
-   * (`harness-endpoint.ts`). False only for an ACP agent that is no harness Arc defines. Throws for a harness session
-   * that cannot go through Arc: no harness has a login of its own to fall back to, so the start or turn fails, saying why.
+   * (`harness-endpoint.ts`). False only for an ACP agent that is no harness Arc defines, and for a harness on the
+   * person's own sign-in on its paired computer (Antigravity CLI). Throws for a harness session that cannot go through
+   * Arc: no other harness has a login of its own to fall back to, so the start or turn fails, saying why.
    */
   private async routeHarnessEndpoint(params: {
     cfg: PlayerOneConfig;
@@ -2678,6 +2679,7 @@ export class AcpSessionManager {
       return await routeHarnessSession({
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
+        ...(agent?.machine ? { machine: agent.machine } : {}),
         deps: this.deps.harnessEndpoint,
       });
     } catch (error) {
