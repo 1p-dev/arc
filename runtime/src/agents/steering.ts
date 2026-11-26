@@ -21,6 +21,7 @@ import {
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   buildTeamChatGuidanceSystemEntry,
   buildTeamChatModelMarker,
@@ -38,7 +39,7 @@ import {
   steerEmbeddedPiMessages,
   withdrawEmbeddedPiSteer,
 } from "./pi-embedded-runner/runs.js";
-import { armSteerForNextRun } from "./steering-armed.js";
+import { armSteerForNextRun, cancelArmedSteer } from "./steering-armed.js";
 import {
   type MidTurnSteerLostReason,
   type MidTurnSteerWithdrawal,
@@ -159,8 +160,8 @@ export type SteerNextRunOptions = {
   sessionKey?: string;
   /** The steer was armed rather than pushed. Its delivery is still pending. */
   onArmed?: () => void;
-  /** No run collected it. The caller falls back to the turn it would have started. */
-  onExpired?: () => void;
+  /** No run collected it. The caller falls back to the turn it would have started. `lastRefusal` says why. */
+  onExpired?: (lastRefusal?: MidTurnSteerRejectReason) => void;
 };
 
 /**
@@ -218,6 +219,26 @@ type SteerPushParams = {
  * Returns true when the steer is the delivery: pushed now, or armed and owned
  * by this handler until it enters a run or expires.
  */
+/**
+ * How an armed steer is taken back by its sender (`withdrawMidTurnSteer`): its `onWithdrawn`, by steer id, for as long
+ * as it is armed. A steer that enters a run is withdrawn through the pending registry like any other; one that
+ * expires falls back to its caller's own turn.
+ */
+const ARMED_WITHDRAW_HOOKS_KEY = Symbol.for("player-one.armedMidTurnSteerWithdrawHooks");
+const armedWithdrawHooks = resolveGlobalSingleton(
+  ARMED_WITHDRAW_HOOKS_KEY,
+  () => new Map<string, () => void | Promise<void>>(),
+);
+
+/**
+ * Drop the armed steer `steerId` without falling back to a turn (its sender stopped it). True when it was armed and
+ * is gone; false when it is not armed (it entered a run, expired, or never was).
+ */
+export function cancelArmedMidTurnSteer(steerId: string): boolean {
+  armedWithdrawHooks.delete(steerId);
+  return cancelArmedSteer(steerId);
+}
+
 function pushOrArmSteer(params: SteerPushParams): boolean {
   const { sessionId, messages, steerOptions, steerId, nextRun } = params;
   let attempts = 0;
@@ -288,13 +309,28 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   if (!isSessionTurnLaneBusy(sessionId, nextRun.sessionKey)) {
     return false;
   }
+  const armedId = steerId ?? generateSecureUuid();
+  if (params.onWithdrawn) {
+    armedWithdrawHooks.set(armedId, params.onWithdrawn);
+  }
   armSteerForNextRun({
-    steerId: steerId ?? generateSecureUuid(),
+    steerId: armedId,
     sessionId,
-    push,
-    laneBusy: () => isSessionTurnLaneBusy(sessionId, nextRun.sessionKey),
+    push: () => {
+      const pushed = push();
+      if (pushed) {
+        armedWithdrawHooks.delete(armedId);
+      }
+      return pushed;
+    },
+    // A re-offer refused for authority (the turn that started is not one this steer may join) ends the wait at
+    // once, as the first offer's would have: waiting out that turn cannot make it this steer's.
+    laneBusy: () => lastReason !== "origin_mismatch" && isSessionTurnLaneBusy(sessionId, nextRun.sessionKey),
     lastRefusal: () => lastRefusal,
-    ...(nextRun.onExpired ? { onExpired: nextRun.onExpired } : {}),
+    onExpired: () => {
+      armedWithdrawHooks.delete(armedId);
+      nextRun.onExpired?.(lastRefusal);
+    },
     armedAt: Date.now(),
   });
   nextRun.onArmed?.();
@@ -457,7 +493,19 @@ export function steerIntoActiveRun(
  * every other answer leaves it to settle as it would have.
  */
 export function withdrawMidTurnSteer(steerId: string): MidTurnSteerWithdrawal {
-  return withdrawPendingMidTurnSteer(steerId, withdrawEmbeddedPiSteer);
+  const outcome = withdrawPendingMidTurnSteer(steerId, withdrawEmbeddedPiSteer);
+  if (outcome !== "unknown") {
+    return outcome;
+  }
+  // Armed for a turn that has not streamed yet: nothing of it is in any run, so it is withdrawn whole.
+  const onWithdrawn = armedWithdrawHooks.get(steerId);
+  if (!onWithdrawn || !cancelArmedMidTurnSteer(steerId)) {
+    return outcome;
+  }
+  void Promise.resolve()
+    .then(onWithdrawn)
+    .catch(() => undefined);
+  return "withdrawn";
 }
 
 /**
