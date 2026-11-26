@@ -56,11 +56,19 @@ function trees(root: string): string[] {
   return ["skills", "skill-data", ...roles];
 }
 
+/**
+ * Whether a skill name is one of arcs' skills. Arcs keep the `arc-` names (system-knowledge), except `arc-apps`,
+ * which is about apps connected to Arc the product: a universal skill search must find (Frank, 26 Nov 2026).
+ */
+function isArcsSkill(name: string): boolean {
+  return name.startsWith("arc-") && name !== "arc-apps";
+}
+
 /** Each shipped Arc skill, as the tree it ships in and its name. */
 function shippedArcSkills(): Array<{ tree: string; name: string }> {
   return trees(shipped).flatMap((tree) =>
     readdirSync(join(shipped, tree))
-      .filter((name) => name.startsWith("arc-") && existsSync(join(shipped, tree, name, "SKILL.md")))
+      .filter((name) => isArcsSkill(name) && existsSync(join(shipped, tree, name, "SKILL.md")))
       .map((name) => ({ tree, name })),
   );
 }
@@ -75,7 +83,7 @@ function place(dir: string, name: string, description: string): void {
 }
 
 function arcNames(rows: ReadonlyArray<{ name: string }>): string[] {
-  return rows.map((row) => row.name).filter((name) => name.startsWith("arc-"));
+  return rows.map((row) => row.name).filter(isArcsSkill);
 }
 
 async function load(name: string): Promise<string> {

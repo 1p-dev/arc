@@ -75,8 +75,11 @@ export const siteAssistDefinitionSchema = z
     /** Optional longer markdown for surfaces without a skill -- this is all
      *  the agent gets beyond the summary. */
     context: z.string().optional(),
-    /** Child skills the agent should load before answering (ui- prefix). */
-    skills: z.array(z.string().regex(/^ui-[a-z0-9-]+$/)).optional(),
+    /**
+     * Child skills the agent should load before answering: the `ui-*` page skills, and `arc-apps`, the Apps page's
+     * skill, named as people see Arc apps (Frank, 26 Nov 2026).
+     */
+    skills: z.array(z.string().regex(/^(ui-[a-z0-9-]+|arc-apps)$/)).optional(),
     panel: panelConfigSchema.optional(),
     prompts: z.array(assistPromptSchema).optional(),
     /** Opt out: hide the floating assist button entirely on this surface

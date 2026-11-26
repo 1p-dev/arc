@@ -203,6 +203,8 @@ How to offer:
 - The user wants a project that needs a dev server, npm packages or routing
 - The user asks to "set up a website project" or "start a new site"
 
+An app connected to Arc, working with the person's own Arc data and agents (a page on the menu, a panel, a dashboard tile, or installed as a PWA), is `arc-apps`, not this skill.
+
 For an HTML page, game or demo with its own CSS and JS and no dev server needed, open the HTML file in a `panels` `file` tab instead. The file tab's preview blocks inline `<script>` blocks and inline handlers such as `onclick="..."`, so a page whose code is inline shows but does nothing when clicked: put the code in a `.js` file beside the page, load it with `<script src="page.js"></script>`, and attach handlers there with `addEventListener`. Styles may stay inline. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
 **Hard boundary:**

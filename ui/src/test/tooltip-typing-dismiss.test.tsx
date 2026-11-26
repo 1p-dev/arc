@@ -95,6 +95,28 @@ describe("a key pressed puts tooltips away", () => {
     expect(shown("Choose which model answers in this chat.")).toBe(true);
   });
 
+  it("leaves Escape on an open tooltip to the tooltip's own layer, so a dialog under it stays", () => {
+    // Held open from outside, so what is drawn after Escape is this rule's doing alone: Radix asks to close, the
+    // owner keeps it, and the tooltip must not have been put away under it. Put away, its layer left the page before
+    // Radix's Escape listener ran, and a full page under it closed on the same press (org-chart-full-page.spec.ts).
+    render(
+      <TooltipProvider delayDuration={0}>
+        <Tooltip open>
+          <TooltipTrigger asChild>
+            <button type="button">Bramble</button>
+          </TooltipTrigger>
+          <TooltipContent>Bramble, Specialist</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>,
+    );
+    expect(shown("Bramble, Specialist")).toBe(true);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Bramble" }), { key: "Escape" });
+    expect(shown("Bramble, Specialist")).toBe(true);
+    // Any other key still puts it away.
+    fireEvent.keyDown(screen.getByRole("button", { name: "Bramble" }), { key: "a" });
+    expect(shown("Bramble, Specialist")).toBe(false);
+  });
+
   it("leaves alone a tooltip that was not open or hovered at the key", () => {
     render(<Plain />);
     hover(screen.getByRole("button", { name: "Voice" }));

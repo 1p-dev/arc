@@ -87,6 +87,9 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "arc-record": "arc-lead",
   "arc-recovery": "arc-lead",
   "arc-reorg": "arc-lead",
+  // Arc apps (Frank, 26 Nov 2026): the apps skill takes the name people see, `arc-apps`, so a load, a pin or a note
+  // naming `ui-apps` still finds it. It expires after two releases, as the others do.
+  "ui-apps": "arc-apps",
 };
 
 /**
