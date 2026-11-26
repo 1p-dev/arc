@@ -399,6 +399,37 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // Decisions from two record repos, the arc's and the company's (Frank, 26 Nov 2026 01:33: "can we group them please
+  // (tabs)"): All first, then each repo by name and count; the Company tab shows only the company's.
+  for (const width of [1440, 420]) {
+    const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+    const found = await page.evaluate(async () => {
+      const { gw } = window.__arcLive;
+      const read = gw.request;
+      const day = (i) => new Date(Date.UTC(2026, 10, 26) - Math.floor(i / 2) * 86400000).toISOString().slice(0, 10);
+      const rec = (i, repo, name, prefix) => ({ id: `D-${(0x20000000 + i).toString(16)}${prefix}`, kind: "decision", title: `${name} decision ${i + 1}`, status: "decided", owner: "Frank", division: name === "Company" ? "arc-000000000000" : "arc-000000000000", date: day(i), summary: "", file: `${i}.md`, url: `https://github.com/${repo}/blob/HEAD/${i}.md`, replaces: [], replacedBy: [], source: { repo, name } });
+      const items = [...Array.from({ length: 60 }, (_, i) => rec(i, "example-org/private-repo", "Arc", "a")), ...Array.from({ length: 12 }, (_, i) => rec(i, "example-org/private-repo", "Company", "c"))];
+      gw.request = (method, params) => (method === "arc.records.list" ? Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "decision" ? items : [], total: 72, totals: { "example-org/private-repo": 60, "example-org/private-repo": 12 }, truncated: false } }) : read(method, params));
+      document.getElementById("tab-decisions").click();
+      await new Promise((r) => setTimeout(r, 1500));
+      const tabs = () => [...document.querySelectorAll("#panel-decisions .rc-srcs [role='tab']")];
+      const titles = () => [...document.querySelectorAll('#panel-decisions .rc-sec[data-section="settled"] .rc .rc-title')].map((t) => t.textContent);
+      const all = { tabs: tabs().map((t) => t.textContent), rows: titles().length };
+      tabs().find((t) => /^Company/.test(t.textContent))?.click();
+      await new Promise((r) => setTimeout(r, 600));
+      const company = { rows: titles().length, allCompany: titles().every((t) => /^Company /.test(t)), selected: tabs().map((t) => t.getAttribute("aria-selected")) };
+      const row = document.querySelector("#panel-decisions .rc-srcs").getBoundingClientRect();
+      return { all, company, past: [...document.querySelectorAll("#panel-decisions .rc-srcs *")].filter((el) => el.getBoundingClientRect().right > Math.max(row.right, document.documentElement.clientWidth) + 0.5).length };
+    });
+    const ok = found.all.tabs.join("|") === "All 72|Arc 60|Company 12" && found.all.rows === 24 && found.company.rows === 12 && found.company.allCompany && found.company.selected.join(",") === "false,false,true";
+    console.log(JSON.stringify({ check: `decisions-tabs-${width}`, ...found, ok }));
+    if (!ok) errors.push(`decisions tabs at ${width}: ${JSON.stringify(found)}`);
+    await page.screenshot({ path: path.join(out, `arc-live-decisions-tabs-${width}-light.png`), fullPage: false });
+    await context.close();
+  }
+}
+
+{
   // A question as long as an agent can make it: it must wrap inside the card, never past it.
   const { context, page } = await open({ width: 420, height: 900, theme: "light", calm: false });
   await page.evaluate(() => {
