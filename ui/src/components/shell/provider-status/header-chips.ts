@@ -79,7 +79,8 @@ type HeaderProviderFamily =
   | "Kimi Code"
   | "Kimi API"
   | "Ollama"
-  | "Grok";
+  | "Grok"
+  | "Google";
 
 /** Provider ids (runtime provider strings) that back each header meter chip. */
 const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
@@ -89,6 +90,8 @@ const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   "Kimi API": ["moonshot"],
   // An xAI sign-in reports its usage; an xAI API key does not (see buildHeaderChips).
   Grok: ["xai"],
+  // An Antigravity CLI sign-in on a paired computer, one tile each (see buildHeaderChips).
+  Google: ["antigravity"],
 };
 
 /**
@@ -110,6 +113,20 @@ export function cooldownForChip(
   profileId?: string,
 ): ProviderAccountCooldown | null {
   return profileId ? (cooldowns[profileId] ?? null) : null;
+}
+
+/** A chip's pause: its account's cooldown, or, for a harness's own sign-in (Antigravity CLI), the resting state its
+ *  usage entry carries. The latter has no profileId, so nothing offers to clear it. */
+export function chipCooldown(
+  cooldowns: Record<string, ProviderAccountCooldown>,
+  chip: HeaderChip,
+): ProviderAccountCooldown | null {
+  const own = cooldownForChip(cooldowns, chip.profileId);
+  if (own) return own;
+  const resting = chip.provider?.signIn ? chip.provider.resting : undefined;
+  return resting
+    ? { profileId: "", provider: chip.provider.provider, label: chip.name ?? chip.family, until: resting.until, reason: resting.reason }
+    : null;
 }
 
 /** Compact, live-counting "time remaining" for the cooldown banner. Shows
@@ -139,6 +156,8 @@ export type HeaderChip = {
   account: ProviderAccount | null;
   /** The tile counts tokens from the local session index (`tokenUsage`) rather than reading a usage snapshot. */
   countsTokens?: true;
+  /** The tile's name when no account names it: a harness sign-in's computer. */
+  name?: string;
 };
 
 /**
@@ -327,6 +346,26 @@ export function buildHeaderChips(args: {
     return meters.length > 0 ? meters : tokenChip("Grok", "xai", grokTokens);
   };
 
+  // Antigravity CLI: one tile per sign-in, which is one per paired computer (agy keeps one Google sign-in there,
+  // shared by every Antigravity agent on it), named by the computer. The
+  // runtime sends an entry for each, read or not yet, so the entries are the authority; there is no account row.
+  const googleChips = (): HeaderChip[] =>
+    providers
+      .filter((provider) => provider.signIn && (CHIP_PROVIDER_IDS.Google ?? []).includes(provider.provider))
+      .map((snap): HeaderChip => {
+        const percents = snap.windows.length ? pickHeaderWindows(snap.windows) : [];
+        return {
+          key: `${snap.provider}:${snap.signIn.nodeId}`,
+          family: "Google",
+          provider: snap,
+          percents,
+          max: percents.length > 0 ? Math.max(...percents) : 0,
+          tokenUsage: null,
+          account: null,
+          name: snap.signIn.computerName,
+        };
+      });
+
   return [
     ...familyChips("Claude"),
     ...familyChips("ChatGPT"),
@@ -334,6 +373,7 @@ export function buildHeaderChips(args: {
     ...kimiChip("Kimi API"),
     ...tokenChip("Ollama", "ollama", ollamaTokens),
     ...grokChips(),
+    ...googleChips(),
   ];
 }
 
@@ -435,12 +475,12 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
     // when the family repeats).
     const label = accountDisplayName({
-      accountName: customName,
+      accountName: customName || chip.name,
       email: chip.account?.email,
       providerName: repeated ? `${chip.family} ${index}` : chip.family,
     });
     const identity =
-      chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel;
+      chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel ?? chip.name;
     return {
       value: `provider:${chip.key}`,
       label,

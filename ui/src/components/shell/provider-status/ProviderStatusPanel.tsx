@@ -26,7 +26,7 @@ import {
 } from "@/lib/provider-alert-mutes";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
-import { BACKGROUND_STATUS_TAB_VALUE, cooldownForChip } from "./header-chips";
+import { BACKGROUND_STATUS_TAB_VALUE, chipCooldown } from "./header-chips";
 import { tileStateWords, tileValueText } from "./tile-state";
 import { ProviderStatusGlyph, ProviderStatusTileFace } from "./StatusTileFace";
 import { AccountStatusDetail } from "./AccountStatusDetail";
@@ -282,7 +282,7 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
               <AccountStatusDetail
                 tab={tab}
                 state={tileStates[tab.chip.key] ?? { kind: "idle" }}
-                cooled={cooldownForChip(cooldowns, tab.chip.profileId)}
+                cooled={chipCooldown(cooldowns, tab.chip)}
                 healthIssue={
                   tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
                 }

@@ -33,7 +33,7 @@ import {
   STATUS_TAB_WIDTH_PX,
   buildHeaderChips,
   buildHeaderStatusTabs,
-  cooldownForChip,
+  chipCooldown,
   headerChipAlertStateKey,
   headerStatusFreshness,
   sortHeaderChipsByProviderOrder,
@@ -133,7 +133,7 @@ export function useProviderStatus() {
           chip.key,
           headerChipTileState(
             chip,
-            cooldownForChip(cooldowns, chip.profileId),
+            chipCooldown(cooldowns, chip),
             chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
           ),
         ]),
@@ -168,7 +168,7 @@ export function useProviderStatus() {
           chip.key,
           headerChipAlertStateKey(
             chip,
-            cooldownForChip(cooldowns, chip.profileId),
+            chipCooldown(cooldowns, chip),
             chip.profileId ? (healthIssues[chip.profileId] ?? null) : null,
           ),
         ]),
@@ -204,7 +204,7 @@ export function useProviderStatus() {
   // (B50, the 2026-07-13 ruling). Keyed on the alerts themselves, so a new or
   // changed alert remounts the animated pieces and plays them again.
   const providerAttentionKey = activeAlertKeys.join("|");
-  const anyCooldown = chips.some((chip) => cooldownForChip(cooldowns, chip.profileId));
+  const anyCooldown = chips.some((chip) => chipCooldown(cooldowns, chip));
   const detailsChip = detailsChipKey
     ? (chips.find((chip) => chip.key === detailsChipKey) ?? null)
     : null;

@@ -30,6 +30,13 @@ export function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }
       </span>
     );
   }
+  if (family === "Google") {
+    return (
+      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-white ring-1 ring-border/70">
+        <img src="/google-logo.png" alt="" aria-hidden className="h-3 w-3 object-contain" />
+      </span>
+    );
+  }
   if (family === "Kimi Code" || family === "Kimi API") {
     return (
       <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">

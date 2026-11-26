@@ -33,7 +33,7 @@ When a turn later fails because the sign-in expired or was revoked, sign it in a
 
 ## 3. Point its agent at that computer
 
-Create the agent with `agent_create`, giving it an id of its own such as `agy-<computer>` (for example `agy-pc`), since the harness name `antigravity` is reserved and cannot be an agent id: `agentId: "agy-<computer>"` and `harness: { name: "antigravity" }` (no model: its models come from its own sign-in). Then the operator sets its computer on the agent's page to the one where agy is signed in; until then its sessions are refused. The computer is the operator's to give. agy has no sandbox Arc can hold to a folder, so the agent needs the operator's yes to change anything on that computer.
+Create the agent with `agent_create`, giving it an id of its own such as `agy-<computer>` (for example `agy-pc`), since the harness name `antigravity` is reserved and cannot be an agent id: `agentId: "agy-<computer>"` and `harness: { name: "antigravity" }` (no model: its models come from its own sign-in). Then the operator sets its computer on the agent's page to the one where agy is signed in; until then its sessions are refused. The computer is the operator's to give. An Antigravity agent runs only when the operator has set it, on the agent's page, to change anything on that computer; until then its chats are refused with that reason, since agy has no sandbox Arc can hold to a folder.
 
 Its models and thinking levels are the ones its sign-in serves, listed by its session, not by Arc.
 

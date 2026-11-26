@@ -80,23 +80,26 @@ export function AccountAlertLine({
           "any moment"
         )}
         .{" "}
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await clearAccountCooldown(gw, profileId);
-              onStatusRefresh();
-              toast.success(`${name}: cooldown cleared`);
-            } catch (error) {
-              toast.error(`Couldn't clear ${name}'s cooldown: ${error instanceof Error ? error.message : String(error)}`);
-            }
-          }}
-          className={cn(QUIET_ACTION_CLASS, "-my-1 ml-0.5 h-7 align-middle")}
-        >
-          Clear cooldown
-          {/* 28px tall to keep the sentence's line, so the reach is 8px a side for a finger's 44. */}
-          <ShellTouchReach className="-inset-2" />
-        </button>
+        {/* A harness's own sign-in (no profileId) rests on its own limit: there is no cooldown of Arc's to clear. */}
+        {profileId ? (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await clearAccountCooldown(gw, profileId);
+                onStatusRefresh();
+                toast.success(`${name}: cooldown cleared`);
+              } catch (error) {
+                toast.error(`Couldn't clear ${name}'s cooldown: ${error instanceof Error ? error.message : String(error)}`);
+              }
+            }}
+            className={cn(QUIET_ACTION_CLASS, "-my-1 ml-0.5 h-7 align-middle")}
+          >
+            Clear cooldown
+            {/* 28px tall to keep the sentence's line, so the reach is 8px a side for a finger's 44. */}
+            <ShellTouchReach className="-inset-2" />
+          </button>
+        ) : null}
       </>,
     );
   }

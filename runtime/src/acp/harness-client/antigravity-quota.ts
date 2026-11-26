@@ -10,13 +10,21 @@
  * that fails, or an answer that is junk or too long, changes nothing and never reaches a turn.
  *
  * Resting: Arc's harness pool (`gateway/harness-pool`) rests Arc's own accounts, and Antigravity CLI has none, so its
- * resting state is a small store of its own, keyed by the harness agent and its computer (one sign-in per computer).
+ * resting state is a small store of its own, keyed by the computer: agy keeps one sign-in per computer, which every
+ * Antigravity agent there shares, so a rest holds for all of them.
  * When the bucket group that serves the session's model is at or near empty, or a turn failed on a Google limit, that
  * sign-in rests until the bucket resets: a new session refuses to start, and a turn of a running one is refused, saying
- * so. In memory: after a gateway restart the next session's read finds the limit again.
+ * so. The resting state and each sign-in's last read are kept in a small file in the state dir, so a gateway restart
+ * keeps both (`antigravity-quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  antigravityResting,
+  recordAgyQuota,
+  resetAntigravityRestingForTests,
+  setAntigravityResting,
+} from "./antigravity-quota-store.js";
 import { runComputerCommand } from "./computer-node-script.js";
 import type { AcpTransport } from "./transport.js";
 
@@ -229,41 +237,9 @@ export function agyQuotaSummary(quota: AgyQuota): string {
     .join(" | ");
 }
 
-// ---- Resting state, by harness agent and computer ----
+// ---- Resting state, by harness agent and computer: kept in the state dir (`antigravity-quota-store.ts`) ----
 
-const resting = new Map<string, AgyResting>();
-
-function restingKey(agentId: string, nodeId: string): string {
-  return `${agentId}\u0000${nodeId}`;
-}
-
-/** Where that agent's sign-in on that computer rests now; none when it can run. */
-export function antigravityResting(params: { agentId: string; nodeId: string; now: number }): AgyResting | undefined {
-  const key = restingKey(params.agentId, params.nodeId);
-  const found = resting.get(key);
-  if (found && found.until <= params.now) {
-    resting.delete(key);
-    return undefined;
-  }
-  return found;
-}
-
-export function setAntigravityResting(params: {
-  agentId: string;
-  nodeId: string;
-  resting: AgyResting | undefined;
-}): void {
-  const key = restingKey(params.agentId, params.nodeId);
-  if (params.resting) {
-    resting.set(key, params.resting);
-  } else {
-    resting.delete(key);
-  }
-}
-
-export function resetAntigravityRestingForTests(): void {
-  resting.clear();
-}
+export { antigravityResting, resetAntigravityRestingForTests, setAntigravityResting };
 
 /** The sentence a start or a turn is refused with while the sign-in rests; none while it can run. */
 export function antigravityRestingRefusal(params: {
@@ -372,6 +348,7 @@ export class AgyQuotaWatch {
         return;
       }
       this.latest = quota;
+      recordAgyQuota({ agentId: this.where.agentId, nodeId: this.where.nodeId, quota });
       this.decide(quota, now);
     } catch (error) {
       log.info(

@@ -5,6 +5,11 @@ import { usageHandlers } from "./usage.js";
 const mocks = vi.hoisted(() => ({
   loadProviderUsageSummaryCached: vi.fn(),
   reconcileProviderUsageCooldowns: vi.fn(),
+  antigravityUsageEntries: vi.fn(),
+}));
+
+vi.mock("../antigravity-usage.js", () => ({
+  antigravityUsageEntries: mocks.antigravityUsageEntries,
 }));
 
 vi.mock("../../infra/provider-usage.js", () => ({
@@ -43,6 +48,7 @@ beforeEach(() => {
   (globalThis as Record<string, unknown>).__usageStatusWarmedUp = true;
   mocks.loadProviderUsageSummaryCached.mockResolvedValue(SUMMARY);
   mocks.reconcileProviderUsageCooldowns.mockResolvedValue([]);
+  mocks.antigravityUsageEntries.mockReturnValue([]);
 });
 
 afterEach(() => {
@@ -69,5 +75,35 @@ describe("usage.status cooldown reconciliation", () => {
 
     expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("provider cooldown reconciliation failed"));
+  });
+});
+
+describe("usage.status and Antigravity CLI sign-ins", () => {
+  const SIGN_IN = {
+    provider: "antigravity",
+    displayName: "Google · pc",
+    windows: [{ label: "Gemini Models · Week", usedPercent: 55, resetAt: 1_700_200_000_000, accountWide: false }],
+    lastSuccessAt: 1_699_999_000_000,
+    signIn: { harness: "antigravity", nodeId: "node-pc", computerName: "pc", agentIds: ["agy-pc"] },
+  };
+
+  it("adds each sign-in's entry after the accounts, leaves every other entry as it was, and hides it from the reconciler", async () => {
+    mocks.antigravityUsageEntries.mockReturnValue([SIGN_IN]);
+
+    const { respond } = await invokeUsageStatus();
+
+    expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(SUMMARY);
+    expect(respond).toHaveBeenCalledWith(true, { ...SUMMARY, providers: [...SUMMARY.providers, SIGN_IN] }, undefined);
+  });
+
+  it("still answers the accounts when the sign-ins cannot be read", async () => {
+    mocks.antigravityUsageEntries.mockImplementation(() => {
+      throw new Error("db closed");
+    });
+
+    const { respond, warn } = await invokeUsageStatus();
+
+    expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("antigravity usage entries unavailable"));
   });
 });
