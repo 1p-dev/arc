@@ -12,8 +12,9 @@ const SETTINGS_ITEM_WAIT_MS = 10_000;
  */
 export function useRevealSettingsItem(container: RefObject<HTMLElement | null>, item: string | null, pageKey: string) {
   useEffect(() => {
-    const root = container.current;
-    if (!item || !root) return;
+    if (!item) return;
+    // The page's own box when it is drawn; the whole page until then, as a dialog's content can mount after this runs.
+    const root: ParentNode & Node = container.current ?? document.body;
     let markTimer: ReturnType<typeof setTimeout> | undefined;
     const find = () => root.querySelector<HTMLElement>(`[data-settings-item="${item}"]`);
     const reveal = (el: HTMLElement) => {
