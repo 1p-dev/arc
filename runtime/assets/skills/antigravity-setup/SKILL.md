@@ -22,6 +22,8 @@ Arc pins agy 1.5.18. On the computer, as the account Sidekick runs as:
 3. Download `url`, check its SHA-512 against `sha512` (`sha512sum` on Linux, `shasum -a 512` on macOS), unpack it and put the `agy` binary on that account's PATH (for example `~/.local/bin`).
 4. `agy --version` prints 1.5.18.
 
+Arc finds agy on the computer at `~/.local/bin/agy` (where Google's installer puts it) or on the login shell's PATH, and launches it by its full path, so it need not be on Sidekick's own PATH.
+
 ## 2. Sign it in
 
 1. Run `agy acp --login` on the computer. It prints a Google sign-in link.

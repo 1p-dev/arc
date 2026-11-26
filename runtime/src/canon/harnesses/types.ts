@@ -226,6 +226,14 @@ export type HarnessDefinition = {
     /** Where an image bakes the binary, checked before the runtime's PATH. */
     binaryPaths: readonly string[];
     /**
+     * For a harness set up by hand on a paired computer: where its maker's installer puts the binary there, under the
+     * home of the account Sidekick runs as (`.local/bin/agy`). Arc looks there first, then on that account's login
+     * shell's PATH, and launches it by the absolute path it found, since Sidekick's own PATH need not hold either
+     * (`acp/harness-client/computer-cli.ts`). Absent, the computer resolves the bare name itself, as for every other
+     * harness.
+     */
+    computerHomePaths?: readonly string[];
+    /**
      * The exact version `harness_setup` installs, for a harness whose sessions run its own CLI (`agents/harnesses/
      * cli-install.ts`): the one its ACP facts were seen with (`acp.verifiedWith`). A harness whose sessions need its CLI
      * and that names none is never installed by Arc, since an unpinned install takes whatever the registry serves.

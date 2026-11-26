@@ -281,14 +281,18 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (existing) {
       return existing;
     }
-    const { nodeId } = plan.computer;
+    const { nodeId, name } = plan.computer;
     const run = this.deps.agyQuota?.run ?? runAgyUsage;
     const watch = new AgyQuotaWatch(
       { sessionKey: plan.sessionKey, agentId: resolveAgentIdFromSessionKey(plan.sessionKey), nodeId },
       {
         run: async () => {
           const folder = session.workingFolder;
-          return await run({ transport: computerDeps.transport(nodeId), ...(folder ? { cwd: folder } : {}) });
+          return await run({
+            transport: computerDeps.transport(nodeId),
+            computer: { nodeId, name },
+            ...(folder ? { cwd: folder } : {}),
+          });
         },
         now: this.deps.agyQuota?.now ?? Date.now,
         model: () => sessionModels(session.sessionState).current,

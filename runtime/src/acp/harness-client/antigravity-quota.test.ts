@@ -12,6 +12,7 @@ import {
   resetAntigravityRestingForTests,
   runAgyUsage,
 } from "./antigravity-quota.js";
+import { COMPUTER_CLI_SHELL, resetComputerCliForTests } from "./computer-cli.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
 
 /**
@@ -268,6 +269,11 @@ describe("a session's reads", () => {
 });
 
 describe("the read on the computer", () => {
+  const SAMS = { nodeId: "node-1", name: "sams-server" };
+  afterEach(() => {
+    resetComputerCliForTests();
+  });
+
   function transport(stdout: string, code = 0): { transport: AcpTransport; launches: AcpLaunch[] } {
     const launches: AcpLaunch[] = [];
     return {
@@ -275,11 +281,13 @@ describe("the read on the computer", () => {
       transport: {
         open: async (launch) => {
           launches.push(launch);
+          // The look for agy on the computer (`computer-cli.ts`) finds it where Google's installer puts it.
+          const said = launch.command === COMPUTER_CLI_SHELL ? "/home/sam/.local/bin/agy" : stdout;
           return {
             stdin: new WritableStream<Uint8Array>(),
             stdout: new ReadableStream<Uint8Array>({
               start(controller) {
-                controller.enqueue(new TextEncoder().encode(stdout));
+                controller.enqueue(new TextEncoder().encode(said));
                 controller.close();
               },
             }),
@@ -291,12 +299,16 @@ describe("the read on the computer", () => {
     };
   }
 
-  it("runs exactly `agy -p /usage --output-format json`, no shell, nothing added to its environment", async () => {
+  it("runs exactly `agy -p /usage --output-format json` by agy's path found there, no shell, nothing added to its environment", async () => {
     const fake = transport(answer(1));
-    const result = await runAgyUsage({ transport: fake.transport, cwd: "/home/sam/.player-one/agents/agy" });
-    expect(fake.launches).toEqual([
+    const result = await runAgyUsage({
+      transport: fake.transport,
+      computer: SAMS,
+      cwd: "/home/sam/.player-one/agents/agy",
+    });
+    expect(fake.launches.slice(1)).toEqual([
       {
-        command: "agy",
+        command: "/home/sam/.local/bin/agy",
         args: ["-p", "/usage", "--output-format", "json"],
         env: {},
         cwd: "/home/sam/.player-one/agents/agy",
@@ -308,7 +320,9 @@ describe("the read on the computer", () => {
 
   it("refuses an answer longer than its bound", async () => {
     const fake = transport("x".repeat(AGY_QUOTA_MAX_BYTES + 1));
-    await expect(runAgyUsage({ transport: fake.transport })).rejects.toThrow(/more than it was asked for/u);
-    expect(fake.launches[0]?.cwd).toBe("/");
+    await expect(runAgyUsage({ transport: fake.transport, computer: SAMS })).rejects.toThrow(
+      /more than it was asked for/u,
+    );
+    expect(fake.launches[1]?.cwd).toBe("/");
   });
 });

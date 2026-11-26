@@ -18,6 +18,12 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { releaseRemoteHarnessKeyFiles } from "../../vault/harness-key-files-remote.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
+import {
+  findComputerCli,
+  forgetComputerCli,
+  harnessCliIsFoundOnComputer,
+  isComputerSpawnFailure,
+} from "./computer-cli.js";
 import type { HarnessConnection } from "./connection.js";
 import { REMOTE_HARNESSES_FOLDER, writeRemoteHarnessFolder } from "./remote-folder.js";
 import { ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
@@ -101,6 +107,31 @@ export class HarnessComputerSide {
   /** The folder that holds Arc's folders for harnesses on the computer, beside the agents' own (`remote-folder.ts`). */
   harnessesRoot(place: ComputerPlace): string {
     return path.posix.join(place.processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
+  }
+
+  /**
+   * The harness's CLI on the computer by absolute path, for a harness Arc finds there (`computer-cli.ts`); none for
+   * every other harness, which the computer resolves by name.
+   */
+  async cliPath(): Promise<string | undefined> {
+    const { definition } = this.plan;
+    if (!harnessCliIsFoundOnComputer(definition)) {
+      return undefined;
+    }
+    return await findComputerCli(definition, { transport: this.transportOf, computer: this.computer });
+  }
+
+  /**
+   * After a launch failed: when the computer could not start the CLI by the path found, that path is forgotten so the
+   * next launch looks again; answers whether it was.
+   */
+  forgetCliAfter(error: unknown): boolean {
+    const { definition } = this.plan;
+    if (!harnessCliIsFoundOnComputer(definition) || !isComputerSpawnFailure(error)) {
+      return false;
+    }
+    forgetComputerCli(this.computer.nodeId, definition.install.binary);
+    return true;
   }
 
   /**

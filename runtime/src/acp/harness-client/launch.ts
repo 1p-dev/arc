@@ -53,6 +53,8 @@ export function harnessAdapterLaunch(params: {
   sessionEnv?: Readonly<Record<string, string>>;
   sourceEnv?: Record<string, string | undefined>;
   onComputer?: boolean;
+  /** The harness's CLI on the computer by absolute path, for a harness Arc finds there (`computer-cli.ts`). */
+  computerCli?: string;
 }): AcpLaunch {
   const { command, args } = harnessAdapterCommand(params.definition);
   const env: Record<string, string> = {
@@ -108,14 +110,23 @@ function withoutHarnessOptOuts(
  * On this installation, a command that is the harness's own CLI starts the copy `harness_setup` checked, found the same
  * way (`findHarnessCli`): on the PATH, or where Arc installs it when no npm prefix is on the PATH (bare metal names
  * none, so an install into the state dir's tools is off the PATH there, and a bare name would fail ENOENT while the
- * check said ready; security review of lane R, L5). On a paired computer the name is that computer's to resolve.
+ * check said ready; security review of lane R, L5). On a paired computer the name is that computer's to resolve,
+ * except for a harness whose CLI Arc found there (`computer-cli.ts`), started by the absolute path found.
  */
 function localCliCommand(
-  params: { definition: HarnessDefinition; sourceEnv?: Record<string, string | undefined>; onComputer?: boolean },
+  params: {
+    definition: HarnessDefinition;
+    sourceEnv?: Record<string, string | undefined>;
+    onComputer?: boolean;
+    computerCli?: string;
+  },
   command: string,
 ): string {
-  if (params.onComputer || command !== params.definition.install.binary) {
+  if (command !== params.definition.install.binary) {
     return command;
+  }
+  if (params.onComputer) {
+    return params.computerCli ?? command;
   }
   return findHarnessCli(params.definition, params.sourceEnv ?? process.env) ?? command;
 }

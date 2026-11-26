@@ -97,6 +97,8 @@ export const ANTIGRAVITY_HARNESS = {
   install: {
     binary: "agy",
     binaryPaths: [],
+    // Google's installer puts it here, which Sidekick's PATH need not hold: Arc finds it and launches it by full path.
+    computerHomePaths: [".local/bin/agy"],
     version: "1.5.18",
     downloads: {
       manifest: MANIFEST,
