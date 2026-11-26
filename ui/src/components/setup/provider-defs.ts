@@ -57,6 +57,8 @@ export interface ProviderDef {
   connectDescription?: string;
   /** How a new account bills, for a card the catalogue has no row for (an assistant-setup card). */
   phrase?: BillingPhrase;
+  /** The billing phrase's meaning in the card's own words, where the shared one would read oddly (`BILLING_MEANINGS`). */
+  phraseMeaning?: string;
   /** What the provider has said about using its plan this way, shown beside the connect step (`ConnectAside`). */
   known?: ProviderKnownFacts;
   /**
@@ -178,6 +180,7 @@ export const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     color: "bg-blue-500/10 text-blue-600",
     auth: "assistant-setup",
     phrase: "in_your_plan",
+    phraseMeaning: "Your Google subscription covers it.",
     account: {
       billingNote: "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
     },

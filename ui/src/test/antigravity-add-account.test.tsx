@@ -127,6 +127,7 @@ describe("the Google Antigravity card opened", () => {
     const aside = dialog.querySelector("[data-connect-aside]") as HTMLElement;
     expect(within(aside).getByText("About Google Antigravity")).toBeInTheDocument();
     expect(aside.querySelector("[data-billing]")).toHaveAttribute("data-billing", "in_your_plan");
+    expect(aside.querySelector("[data-billing-meaning]")).toHaveTextContent(/^Your Google subscription covers it\.$/);
     // What Google says, line by line, with its staff answer linked; no older terms line.
     const known = [...aside.querySelectorAll("[data-connect-known] li")].map((li) => li.textContent?.trim());
     expect(known).toEqual([
@@ -154,9 +155,12 @@ describe("the Google Antigravity card opened", () => {
     });
   });
 
-  it("leaves a sign-in card's step as it was: a sign-in, no assistant button", async () => {
+  it("leaves a sign-in card's step as it was: a sign-in, no assistant button, the shared billing words", async () => {
     renderAddAccount({ step: "connect", providerId: "claude-code" });
-    await screen.findByRole("dialog", { name: "Connect Claude Subscription" });
+    const dialog = await screen.findByRole("dialog", { name: "Connect Claude Subscription" });
+    await waitFor(() => expect(dialog.querySelector("[data-billing-meaning]")).not.toBeNull());
+    expect(dialog.querySelector("[data-billing-meaning]")).toHaveTextContent(/^A subscription serves it inside the plan\.$/);
+    expect(dialog.querySelector("[data-connect-known]")).toBeNull();
     await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("onboard.oauth.start", expect.anything()));
     expect(screen.queryByRole("button", { name: "Set up with my assistant" })).toBeNull();
     expect(document.querySelector("[data-assistant-setup]")).toBeNull();

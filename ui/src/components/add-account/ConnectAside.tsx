@@ -26,6 +26,7 @@ export function ConnectAside({
   links,
   docsUrl,
   known,
+  phraseMeaning,
 }: {
   name: string;
   serves: readonly RoutingKind[];
@@ -36,6 +37,8 @@ export function ConnectAside({
   docsUrl?: string;
   /** What the provider has said about this way of connecting (Google Antigravity), as plain lines with their sources. */
   known?: ProviderKnownFacts;
+  /** The phrase's meaning in the card's own words (Google Antigravity); else the shared one. */
+  phraseMeaning?: string;
 }) {
   const headingId = useId();
   const pages = [
@@ -51,7 +54,7 @@ export function ConnectAside({
             <BillingChip phrase={phrase} />
           </span>
         ) : null}
-        {phrase ? <span className="block">{BILLING_MEANINGS[phrase]}</span> : null}
+        {phrase ? <span className="block" data-billing-meaning>{phraseMeaning ?? BILLING_MEANINGS[phrase]}</span> : null}
         {phrase === "pay_per_use" ? (
           <span className="block">Agents use a lot of tokens: a subscription usually costs far less for the same models.</span>
         ) : null}
