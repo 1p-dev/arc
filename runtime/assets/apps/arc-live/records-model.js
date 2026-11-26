@@ -339,6 +339,17 @@
     return out;
   }
 
+  /**
+   * Whether the chat that wrote a task's latest entry has ended: halted, killed, or gone from the tree. A chat between
+   * turns ("done") has not: a worker waiting on a long check is still at work. A tree read cut short (`partial`) may
+   * leave a live chat out, so a missing chat counts as ended only in a whole one.
+   */
+  function holderEnded(index, latest, partial) {
+    var session = index.sessions.get(latest.sessionKey);
+    if (!session) return !partial;
+    return !!session.halted || session.state === "killed";
+  }
+
   function taskRow(index, titles, record, latest, taskIds, partial) {
     var liveStatus = latest ? str(latest.currentStatus) || str(latest.status) : "";
     var section = LIVE_SECTION[liveStatus] || (record ? record.section || "open" : "open");
