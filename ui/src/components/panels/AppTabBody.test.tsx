@@ -24,9 +24,10 @@ const gw = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
-const frame = vi.hoisted(() => ({
-  port: { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void), close: () => {} },
-}));
+type FakePort = { postMessage: ReturnType<typeof vi.fn>; onmessage: null | ((event: { data: unknown }) => void); close: () => void };
+/** A new port each test: a host the last test left closing never holds this test's. */
+const newPort = (): FakePort => ({ postMessage: vi.fn(), onmessage: null, close: () => {} });
+const frame = vi.hoisted(() => ({ port: null as unknown as FakePort }));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
@@ -108,6 +109,15 @@ function openTab(tab: PanelTab = appTab(), panels = fakePanels()) {
 
 /** What the app sends over its port. */
 const fromApp = (data: unknown) => act(() => frame.port.onmessage?.({ data }));
+/**
+ * The app's frame shown and its port wired. The page wires the port in an effect once its host is ready, which may be a
+ * render after the frame shows; an app speaks only once it has its port, so a test does too. Sending before it was
+ * the flake (1 or 2 of 15 at random, run alone): the message was dropped unread, as in app-page-open.test.tsx.
+ */
+async function appReady() {
+  await screen.findByTestId("app-frame");
+  await waitFor(() => expect(frame.port.onmessage).not.toBeNull());
+}
 const frameSrc = async () => (await screen.findByTestId("app-frame")).getAttribute("data-src");
 /** The app menu in the app's bar, and its "In its own window" (`AppPlaceMenu`): where the band's pop-out went. */
 async function popOutFromMenu() {
@@ -124,8 +134,7 @@ let openWindow: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   // The person's hand is on the page (a click in the frame activates it); jsdom has no user activation of its own.
   Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
-  frame.port.onmessage = null;
-  frame.port.postMessage.mockReset();
+  frame.port = newPort();
   gw.places = ["page", "panel", "window"];
   gw.request.mockReset();
   gw.request.mockImplementation(async (method: string, params: { sessionKey?: string }) => {
@@ -145,7 +154,7 @@ afterEach(() => {
 describe("an app tab's body", () => {
   it("mints the app for the side panel in the chat's project, and tells it Arc's look", async () => {
     openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     expect(gw.request).toHaveBeenCalledWith("apps.get", { ref: { source: "arc", name: "arc-live" } });
     expect(gw.request.mock.calls.filter(([method]) => method === "apps.session.mint")).toEqual([
       ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
@@ -178,7 +187,7 @@ describe("an app tab's body", () => {
 
   it("saves the view the app says it shows to the tab, rebuilt, and drops one it would not keep", async () => {
     const { panels } = openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     fromApp({ t: "view", query: "chat=agent:main:main&tab=organization" });
     fromApp({ t: "view", query: "tab=%0A" });
     fromApp({ t: "view", query: "tab=organization", href: "/admin" });
@@ -187,7 +196,7 @@ describe("an app tab's body", () => {
 
   it("pops out from the app menu to the app's window at the view it shows, then closes the tab", async () => {
     const { panels } = openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     fromApp({ t: "view", query: "chat=agent:main:main&tab=organization" });
     await popOutFromMenu();
     expect(openWindow).toHaveBeenCalledTimes(1);
@@ -200,7 +209,7 @@ describe("an app tab's body", () => {
 
   it("pops out with the tab's own chat outside the view, so the window's project cannot be the app's to choose", async () => {
     openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     // The app says it shows a chat that has no row, then asks to pop out (the review's P1 scenario).
     fromApp({ t: "view", query: "chat=agent:x:nope" });
     fromApp({ t: "popout" });
@@ -215,7 +224,7 @@ describe("an app tab's body", () => {
 
   it("pops out when the app asks with { t: popout }, at the view it opened with", async () => {
     const { panels } = openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     fromApp({ t: "popout" });
     expect(openWindow.mock.calls.map((call) => call[0])).toEqual(["/apps/window/arc/arc-live/?chat=agent%3Amain%3Amain&Chat=agent%3Amain%3Amain"]);
     expect(panels.close.mock.calls).toEqual([["tab-app"]]);
@@ -223,7 +232,7 @@ describe("an app tab's body", () => {
 
   it("ignores a pop-out that carries anything more", async () => {
     const { panels } = openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     fromApp({ t: "popout", href: "https://evil.example.com/" });
     expect(openWindow).not.toHaveBeenCalled();
     expect(panels.close).not.toHaveBeenCalled();
@@ -232,7 +241,7 @@ describe("an app tab's body", () => {
   it("keeps the tab when the browser opened no window", async () => {
     openWindow.mockReturnValue(null);
     const { panels } = openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     await popOutFromMenu();
     fromApp({ t: "popout" });
     expect(openWindow).toHaveBeenCalledTimes(2);
@@ -242,7 +251,7 @@ describe("an app tab's body", () => {
 
   it("opens what the app asks for in the main pane, and the tab stays", async () => {
     const { panels } = openTab();
-    await screen.findByTestId("app-frame");
+    await appReady();
     fromApp({ t: "open", kind: "chat", ref: "agent:main:other" });
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/chat/agent/main/other"));
     await settle();
