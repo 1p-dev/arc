@@ -48,6 +48,7 @@ import {
   useSelectProjectForNavigation,
 } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
+import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { assignInitialSessionProject } from "@/monitors/projects";
 import { ShareRequestsInboxSection } from "@/components/sharing/ShareRequestsInboxSection";
@@ -1214,7 +1215,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           />
                           <div className="flex-1 min-w-0">
                             <p className="text-xs text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                              {req.question}
+                              <QuestionTitle text={req.question} />
                             </p>
                             <p className="text-[11px] text-muted-foreground">
                               {req.source.kind} · {timeAgo(req.createdAt)}
@@ -1260,7 +1261,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                              {req.question}
+                              <QuestionTitle text={req.question} />
                             </p>
                             <p className="text-[11px] text-muted-foreground">
                               {req.source.kind} · {timeAgo(req.createdAt)}
@@ -1302,7 +1303,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
                           <div className="min-w-0 flex-1">
                             <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
-                              {req.question}
+                              <QuestionTitle text={req.question} />
                             </p>
                             <p className="text-[11px] text-muted-foreground">
                               {req.source.kind} · {timeAgo(req.createdAt)}
@@ -1343,7 +1344,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
                           <div className="min-w-0 flex-1">
                             <p className="mb-0.5 whitespace-pre-wrap break-words text-xs font-semibold text-foreground">
-                              {req.question}
+                              <QuestionTitle text={req.question} />
                             </p>
                             <p className="text-[11px] text-muted-foreground">
                               {req.source.kind} · {timeAgo(req.createdAt)}
@@ -1386,7 +1387,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                           <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0 mt-1.5" />
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                              {req.question}
+                              <QuestionTitle text={req.question} />
                             </p>
                             <p className="text-[11px] text-muted-foreground">
                               {req.source.kind} · {timeAgo(req.createdAt)}
@@ -1428,16 +1429,15 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                         <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
-                            {req.question}
+                            <QuestionTitle text={req.question} />
                           </p>
                           {/* The asker's own words: its recommendation and what happens with no answer. Text only. */}
                           {req.context?.trim() ? (
-                            <p
-                              data-testid="operator-request-context"
-                              className="text-xs text-foreground/80 mb-0.5 whitespace-pre-wrap break-words"
-                            >
-                              {req.context}
-                            </p>
+                            <QuestionContext
+                              testId="operator-request-context"
+                              text={req.context}
+                              className="mb-0.5 text-xs text-foreground/80"
+                            />
                           ) : null}
                           <p className="text-[11px] text-muted-foreground">
                             {req.source.kind} · {timeAgo(req.createdAt)}

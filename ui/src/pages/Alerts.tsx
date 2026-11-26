@@ -10,6 +10,8 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
+import { QuestionContext, QuestionTitle } from "@/components/operator/QuestionText";
+import { questionPlain } from "@/lib/question-text";
 import { operatorAnswerSource } from "@/lib/operator-answer";
 import {
   Bell,
@@ -725,7 +727,7 @@ export default function Alerts() {
                       {history.slice(0, 50).map((r) => (
                         <tr key={r.id} className="border-t border-border hover:bg-muted/30 transition-colors">
                           <td className="px-4 py-3 text-muted-foreground whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString()}</td>
-                          <td className="px-4 py-3 text-foreground truncate max-w-[24rem] text-xs" title={r.question}>{r.question}</td>
+                          <td className="px-4 py-3 text-foreground truncate max-w-[24rem] text-xs" title={questionPlain(r.question)}>{questionPlain(r.question)}</td>
                           <td className="px-4 py-3">
                             <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               r.status === "answered" ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]" :
@@ -779,7 +781,12 @@ function PendingRow({
     <div className={cn(noticeClassName({}, false), "px-[14px] py-3")}>
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
-          <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">{request.question}</p>
+          <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">
+            <QuestionTitle text={request.question} />
+          </p>
+          {request.context?.trim() ? (
+            <QuestionContext testId="alert-request-context" text={request.context} className="mt-1 text-sm leading-relaxed text-foreground/80" />
+          ) : null}
           <p className="text-[11px] text-muted-foreground mt-1.5">
             from {request.source.kind} · {new Date(request.createdAt).toLocaleString()}
           </p>
