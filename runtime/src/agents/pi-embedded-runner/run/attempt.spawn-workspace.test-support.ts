@@ -464,10 +464,6 @@ vi.mock("./compaction-timeout.js", () => ({
   shouldFlagCompactionTimeout: () => false,
 }));
 
-vi.mock("./history-image-prune.js", () => ({
-  pruneProcessedHistoryImages: <T>(messages: T) => messages,
-}));
-
 let runEmbeddedAttemptPromise: Promise<typeof import("./attempt.js").runEmbeddedAttempt> | undefined;
 
 export async function loadRunEmbeddedAttempt() {

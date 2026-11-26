@@ -26,7 +26,6 @@ import { createRunToolPlan, type RunToolPlan } from "../run-tool-plan.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./attempt.js";
-import { pruneHistoryImagesForTurn, PRUNED_HISTORY_IMAGE_MARKER } from "./history-image-prune.js";
 
 /**
  * The cached prefix guard (A-1125-69).
@@ -35,7 +34,9 @@ import { pruneHistoryImagesForTurn, PRUNED_HISTORY_IMAGE_MARKER } from "./histor
  * bug "permanently so nothing else can trigger it". The breaks found that night
  * were each one kind of injected turn sending its history, tools or system
  * prompt a little differently from an ordinary turn, such as a system-entry
- * turn that skipped the history image prune (A-1125-68).
+ * turn that skipped the history image prune (A-1125-68; the prune itself is
+ * gone since A-1126, and the real-path replay, attempt.cache-prefix.harness.test.ts,
+ * covers answered images).
  * Anthropic's cache reads only a byte-identical prefix, and Claude's thinking
  * blocks are bound to the prefix they were made after (#888), so one such turn
  * re-writes the whole prompt and can strand the next ordinary turn's read.
@@ -66,9 +67,6 @@ const SYSTEM_PROMPT = "You are Mai, the operator's assistant. Answer briefly.";
 const TRAILING = '[Active surfaces: web chat]\n\n[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
 const CACHE_PARAMS = { cache_control: { type: "ephemeral", ttl: "1h" } };
 const API_KEY = "sk-ant-api03-cache-prefix-guard-test"; // secret-scan-ok: fake key, nothing is dispatched
-// A 1x1 PNG: the bytes do not matter, only whether an image block is sent.
-const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-
 const model = {
   id: ROW.id,
   name: ROW.id,
@@ -76,8 +74,8 @@ const model = {
   provider: "anthropic",
   baseUrl: "https://api.anthropic.com",
   reasoning: true,
-  // Images on, so a history image the prune missed reaches the payload as an
-  // image block rather than pi-ai's text placeholder.
+  // Images on, so a history image reaches the payload as an image block rather
+  // than pi-ai's text placeholder.
   input: ["text", "image"],
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   contextWindow: 200_000,
@@ -293,7 +291,7 @@ type Turn = {
   label: string;
   prompt: string | AgentMessage;
   script: AssistantMessage[];
-  /** The turn's input is a typed system entry, as `run/attempt.ts`'s `inputSystemEntry` (the image prune reads it). */
+  /** The turn's input is a typed system entry, as `run/attempt.ts`'s `inputSystemEntry`. */
   inputSystemEntry?: true;
   /** Written ahead of the prompt with `triggerTurn: false`, as the inbound request context is. */
   before?: CustomRecord[];
@@ -373,12 +371,10 @@ async function runOnce(params: {
 }
 
 /**
- * Everything `run/attempt.ts` puts between the session file and pi's state,
- * the answered-image prune included, which it runs for every kind of turn.
- * The transcript is read through JSON, as a run reads the session file, so the
- * prune works on this run's copy and never on the transcript itself.
+ * Everything `run/attempt.ts` puts between the session file and pi's state.
+ * The transcript is read through JSON, as a run reads the session file.
  */
-async function replay(transcript: SessionManager, policy: TranscriptPolicy, turn: Turn): Promise<AgentMessage[]> {
+async function replay(transcript: SessionManager, policy: TranscriptPolicy, _turn: Turn): Promise<AgentMessage[]> {
   const fromFile = JSON.parse(JSON.stringify(transcript.buildSessionContext().messages)) as AgentMessage[];
   const prior = await sanitizeSessionHistory({
     messages: fromFile,
@@ -393,12 +389,6 @@ async function replay(transcript: SessionManager, policy: TranscriptPolicy, turn
   const validated = policy.validateAnthropicTurns ? validateAnthropicTurns(validatedGemini) : validatedGemini;
   const limited = limitHistoryTurns(validated, 20);
   const history = policy.repairToolUseResultPairing ? sanitizeToolUseResultPairing(limited) : limited;
-  // The turn's own facts, as run/attempt.ts hands them over: a skip for system-entry turns coming back in the shared
-  // decision fails the image case below (review of #344, P3 2).
-  pruneHistoryImagesForTurn(history, {
-    resumeFailedTurn: false,
-    ...(turn.inputSystemEntry ? { inputSystemEntry: turn.prompt } : {}),
-  });
   return history;
 }
 
@@ -483,13 +473,6 @@ function expectEveryRequestAppendOnly(requests: CapturedRequest[]): void {
   for (let index = 1; index < requests.length; index += 1) {
     expectCachedPrefixKept(requests[index - 1], requests[index]);
   }
-}
-
-function contentBlocks(payload: Payload): Array<Record<string, unknown>> {
-  const messages = (Array.isArray(payload.messages) ? payload.messages : []) as PayloadMessage[];
-  return messages.flatMap((message) =>
-    Array.isArray(message.content) ? (message.content as Array<Record<string, unknown>>) : [],
-  );
 }
 
 const ordinary = (label: string, prompt: string): Turn => ({
@@ -613,46 +596,6 @@ describe("the cached prefix is append-only for every kind of injected turn (A-11
       });
       expectEveryRequestAppendOnly(requests);
       expect(JSON.stringify((requests.at(-1) as CapturedRequest).payload)).toContain("Also check the dates.");
-    });
-
-    it("an answered history image is sent the same by an ordinary turn and a system-entry turn", async () => {
-      const requests = await chat({
-        policy: policyOf(),
-        seed: (transcript) => {
-          transcript.appendMessage({
-            role: "user",
-            content: [
-              { type: "text", text: "What is in this picture?" },
-              { type: "image", data: PNG_1X1, mimeType: "image/png" },
-            ],
-            timestamp: 1,
-          } as never);
-          transcript.appendMessage(answerTurn("A single red pixel.") as never);
-        },
-        turns: [
-          ordinary("turn N", "Read notes.txt and summarise it."),
-          {
-            label: "turn N+1 (system notice)",
-            inputSystemEntry: true,
-            prompt: buildSystemEntryMessage({
-              type: "system-notice",
-              text: "The operator's answer arrived.",
-              now: 2_000,
-            }) as AgentMessage,
-            script: [answerTurn("Noted.")],
-          },
-          ordinary("turn N+2", "What next?"),
-        ],
-      });
-      expectEveryRequestAppendOnly(requests);
-      for (const { label, payload } of requests) {
-        const blocks = contentBlocks(payload);
-        expect(
-          blocks.some((block) => block.type === "image"),
-          `${label} sent the answered image`,
-        ).toBe(false);
-        expect(blocks.some((block) => block.text === PRUNED_HISTORY_IMAGE_MARKER)).toBe(true);
-      }
     });
 
     it("a tool load, first or repeat, never changes anything before the last cache breakpoint", async () => {
