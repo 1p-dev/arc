@@ -64,7 +64,13 @@ function Tooltip({
 
   React.useEffect(() => {
     if (dismissed || !(radixOpen || hovered)) return;
-    const putAway = () => setDismissed(true);
+    // Escape on an open tooltip is Radix's: it closes the tooltip, the topmost layer, and nothing under it. Put away
+    // here instead, the content left the page before Radix's own Escape listener ran (a real key flushes React between
+    // listeners), so a dialog under it took the same press and closed too (org-chart-full-page.spec.ts, 26 Nov 2026).
+    const putAway = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && radixOpen) return;
+      setDismissed(true);
+    };
     window.addEventListener("keydown", putAway, true);
     return () => window.removeEventListener("keydown", putAway, true);
   }, [dismissed, hovered, radixOpen]);
