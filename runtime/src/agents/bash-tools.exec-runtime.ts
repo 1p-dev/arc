@@ -269,15 +269,14 @@ export const execSchema = Type.Object({
   confirm: Type.Optional(
     Type.String({
       maxLength: 200,
-      description:
-        "The one-time token from a confirm-required result, to run that exact command, in the same workdir and this run, " +
-        "once you have checked its targets. Pass reason with it.",
+      // In a few words: the confirm-required result says what to check and what to send (Frank, 26 Nov 2026).
+      description: "Token from a confirm-required reply.",
     }),
   ),
   reason: Type.Optional(
     Type.String({
       maxLength: 500,
-      description: "With confirm: one sentence on why this command is needed. It is shown in the chat and logged.",
+      description: "Why, in one line.",
     }),
   ),
 });

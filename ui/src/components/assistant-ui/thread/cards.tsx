@@ -1859,6 +1859,21 @@ const ExecConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; t
   );
 };
 
+const AgentConfirmedNotice = ({ data, text }: { data?: Record<string, unknown>; text: string }) => {
+  const read = (key: string) => (typeof data?.[key] === "string" ? (data[key] as string) : "");
+  const summary = read("summary");
+  const reason = read("reason");
+  return (
+    <SystemNoticeStrip
+      severity="info"
+      title="Confirmed"
+      text={summary ? `The agent confirmed ${summary}` : text}
+      detail={reason ? `Reason: ${reason}` : undefined}
+      role="status"
+    />
+  );
+};
+
 /** Conversation-mode transition shared by live voice and webchat Speak back.
  *  A telephone call's markers (a started entry naming a line, provider and
  *  direction; an ended entry paired to it by call id in the loaded transcript)
@@ -2230,6 +2245,10 @@ export function SystemNoticeCard(
   }
   if (system.type === "exec-confirmed") {
     return <ExecConfirmedNotice data={system.data} text={text} />;
+  }
+  // An agent confirmed a call a tool would otherwise have refused as unusual (A-1126-37): what it reached, and why.
+  if (system.type === "agent-confirmed") {
+    return <AgentConfirmedNotice data={system.data} text={text} />;
   }
   if (system.type === "vault-approval") {
     return <VaultApprovalNoticeCard system={system} />;

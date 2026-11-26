@@ -26,7 +26,8 @@ const MAX_LIVE_TOKENS = 512;
  * session's (security review, 2026-10-20).
  */
 export const MAX_LIVE_TOKENS_PER_SESSION = 16;
-const TOKEN_PREFIX = "confirm-";
+/** Every token starts with this, so a tool can tell a token from another value in the same field. */
+export const CONFIRM_TOKEN_PREFIX = "confirm-";
 
 export type ConfirmBinding = {
   /** What is being confirmed: one kind's token never confirms another kind. */
@@ -94,7 +95,7 @@ function prune(now: number, sessionKey: string): void {
 
 export function issueConfirmToken(binding: ConfirmBinding, now: number): { token: string; expiresAtMs: number } {
   prune(now, binding.sessionKey);
-  const minted = `${TOKEN_PREFIX}${randomBytes(12).toString("base64url")}`;
+  const minted = `${CONFIRM_TOKEN_PREFIX}${randomBytes(12).toString("base64url")}`;
   const expiresAtMs = now + CONFIRM_TOKEN_TTL_MS;
   store().set(minted, {
     kind: binding.kind,

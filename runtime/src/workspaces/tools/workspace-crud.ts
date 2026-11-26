@@ -4,6 +4,8 @@
  * consumer and no seam entry changed.
  */
 
+import { CALL_CONFIRM_PROPERTIES } from "../../agents/tools/registry/tool-schemas.js";
+import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 import { jsonToolResult as ok, toolErrorResult as err } from "../../agents/tools/registry/tool-result.js";
 import { listProjectsForEntity } from "../../projects/store.js";
 import {
@@ -65,7 +67,7 @@ export function createWorkspaceListTool(context: WorkspaceCallerContext = {}) {
 // workspace_get — get a single workspace by ID
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceGetTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_get",
     label: "Get Workspace",
@@ -75,9 +77,11 @@ export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
       required: ["workspaceId"],
       properties: {
         workspaceId: { type: "string", description: "Workspace ID" },
+        ...CALL_CONFIRM_PROPERTIES,
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_get", params);
       const { workspaceId } = params as { workspaceId: string };
       try {
         const { workspace: ws, access } = await requireWorkspaceAccess(workspaceId, context, "use");
@@ -94,6 +98,10 @@ export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
           projects: workspaceProjects(ws.id, ws.kind, context),
         });
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_get_failed", (error as Error).message);
       }
     },
