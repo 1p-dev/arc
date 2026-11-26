@@ -2253,6 +2253,11 @@ export function SystemNoticeCard(
   if (system.type === "vault-approval") {
     return <VaultApprovalNoticeCard system={system} />;
   }
+  // A message of the operator's stopped the running turn to be answered (T-9d2b4e6a1f37): the browser's own line,
+  // in the queue row's words (`STOPPED_REPLY_NOTICE`).
+  if (system.type === "turn-interrupted") {
+    return <SystemNoticeStrip severity="info" title="Stopped" text={text} role="status" />;
+  }
   if (system.type === "permission-request") return <PermissionRequestNoticeCard system={system} />;
   // GitHub Copilot's sign-in started from this chat: GitHub's code and page, from the runtime's entry alone.
   if (system.type === "provider-sign-in") return <ProviderSignInCard system={system} />;
