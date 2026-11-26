@@ -184,6 +184,28 @@ describe("the redirect guard", () => {
     expect(platformLabel("macos")).toBe("macOS");
     expect(platformLabel("linux")).toBe("Linux");
     expect(platformLabel("browser")).toBe("Browser extension");
+    expect(platformLabel("ios")).toBe("iPhone");
+    expect(platformLabel("android")).toBe("Android");
+  });
+
+  it("accepts the phone app's own address from a phone, whole, and from nothing else", () => {
+    const APP = "dev.1p.sidekick:/connect";
+    const parse = (overrides: Record<string, string>) =>
+      parseDeviceConnectQuery(new URLSearchParams(connectQuery(overrides).split("?")[1]));
+    expect(parse({ platform: "ios", redirect_uri: APP }).request?.redirectUri).toBe(APP);
+    expect(parse({ platform: "android", redirect_uri: APP }).request?.platform).toBe("android");
+    for (const overrides of [
+      { platform: "macos", redirect_uri: APP },
+      { platform: "browser", redirect_uri: APP },
+      { platform: "ios", redirect_uri: "dev.1p.sidekick:/connect?code=stolen" },
+      { platform: "ios", redirect_uri: "dev.1p.sidekick://connect" },
+      { platform: "android", redirect_uri: "dev.1p.sidekick.evil:/connect" },
+    ]) {
+      const refused = parse(overrides);
+      expect(refused.request, JSON.stringify(overrides)).toBeUndefined();
+      expect(refused.reason, JSON.stringify(overrides)).toBeTruthy();
+    }
+    expect(buildDeviceRedirect(APP, { code: "c", state: "s" })).toBe("dev.1p.sidekick:/connect?code=c&state=s");
   });
 
   it("refuses a request that is missing or malformed", () => {
@@ -214,6 +236,20 @@ describe("the consent page", () => {
     expect(screen.getByText("Windows")).toBeInTheDocument();
     // Nothing is asked for until the user says so.
     expect(state.createDeviceCode).not.toHaveBeenCalled();
+  });
+
+  it("says a phone is signing the app in, and hands the code to the app's own address", async () => {
+    state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+    renderPage(connectQuery({ platform: "ios", device: "Ana's iPhone", redirect_uri: "dev.1p.sidekick:/connect" }));
+    expect(screen.getByRole("heading", { name: "Connect Sidekick on Ana's iPhone?" })).toBeInTheDocument();
+    expect(screen.getByText(/signs the Sidekick app on this phone in to this instance/i)).toBeInTheDocument();
+    expect(screen.queryByText(/reach this computer/i)).toBeNull();
+    expect(screen.getByText("iPhone")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(state.navigate).toHaveBeenCalledTimes(1));
+    const target = String(state.navigate.mock.calls[0]?.[0]);
+    expect(target.startsWith("dev.1p.sidekick:/connect?")).toBe(true);
+    expect(new URL(target).searchParams.get("code")).toBe("one-time-code");
   });
 
   it("asks for a code on Approve and hands it to the loopback listener with the state", async () => {

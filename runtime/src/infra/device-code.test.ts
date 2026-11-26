@@ -131,7 +131,7 @@ describe("device sign-in codes", () => {
 
   it("stores a browser extension's sign-in as its own platform", async () => {
     // The four things that may sign in: three computers and the extension.
-    expect(DEVICE_CODE_PLATFORMS).toEqual(["windows", "macos", "linux", "browser"]);
+    expect(DEVICE_CODE_PLATFORMS).toEqual(["windows", "macos", "linux", "browser", "ios", "android"]);
 
     const issued = await issue({
       platform: "browser",
@@ -252,6 +252,36 @@ describe("what a code's exchange may mint", () => {
     expect(browser(`${own}/connect-device?x=1`, own)).toEqual(NODE_ONLY);
     expect(browser(`${own}/elsewhere`, own)).toEqual(NODE_ONLY);
     expect(browser("not a url", own)).toEqual(NODE_ONLY);
+  });
+
+  it("grants the full sign-in to a phone app only at the app's own address, and to nothing else that names it", async () => {
+    const own = "https://instance.example";
+    const APP = "dev.1p.sidekick:/connect";
+    const grant = (platform: Parameters<typeof deviceCodeGrantFor>[0]["platform"], redirectUri: string) =>
+      deviceCodeGrantFor({ redirectUri, platform, ownOrigin: own });
+    expect(grant("ios", APP)).toEqual(COMPANION);
+    expect(grant("android", APP)).toEqual(COMPANION);
+    // A phone that comes back to this page shows its code to a person, as a computer does.
+    expect(grant("ios", `${own}/connect-device`)).toEqual(NODE_ONLY);
+    expect(grant("android", `${own}/connect-device`)).toEqual(NODE_ONLY);
+    // The app's address is a phone's alone, and is matched whole.
+    expect(grant("macos", APP)).toEqual(NODE_ONLY);
+    expect(grant("browser", APP)).toEqual(NODE_ONLY);
+    for (const lookalike of [
+      "dev.1p.sidekick:/connect?code=stolen",
+      "dev.1p.sidekick:/connect#x",
+      "dev.1p.sidekick://connect",
+      "dev.1p.sidekick:/other",
+      "dev.1p.sidekick.evil:/connect",
+      "DEV.1P.SIDEKICK:/connect",
+    ]) {
+      expect(grant("ios", lookalike), lookalike).toEqual(NODE_ONLY);
+    }
+
+    const issued = await issue({ platform: "ios", redirectUri: APP });
+    const redeemed = await redeemDeviceCode({ baseDir, now, code: issued.code, codeVerifier: VERIFIER });
+    expect(redeemed.ok && redeemed.record.platform).toBe("ios");
+    expect(redeemed.ok && redeemed.record.grant).toEqual(COMPANION);
   });
 
   it("gives a code issued before grants existed the grant it would be issued today, and keeps a stored one", async () => {

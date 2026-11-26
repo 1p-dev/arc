@@ -54,9 +54,20 @@ export function isWebchatClient(client?: GatewayClientInfoLike | null): boolean 
   return normalizeGatewayClientName(client?.id) === GATEWAY_CLIENT_NAMES.WEBCHAT_UI;
 }
 
-/** Browser chat clients that may attach UI delivery-correlation metadata. */
+/** The Sidekick phone apps, which are chat clients as the web UI is: a person reading and writing in a chat. */
+const PHONE_CHAT_CLIENTS: ReadonlySet<string> = new Set([
+  GATEWAY_CLIENT_NAMES.IOS_APP,
+  GATEWAY_CLIENT_NAMES.ANDROID_APP,
+]);
+
+/** Chat clients a person types in, the web UI and the phone apps, which may attach UI delivery-correlation metadata. */
 export function isChatUiClient(client?: GatewayClientInfoLike | null): boolean {
-  return isWebchatClient(client) || normalizeGatewayClientName(client?.id) === GATEWAY_CLIENT_NAMES.CONTROL_UI;
+  const name = normalizeGatewayClientName(client?.id);
+  return (
+    isWebchatClient(client) ||
+    name === GATEWAY_CLIENT_NAMES.CONTROL_UI ||
+    (name !== undefined && PHONE_CHAT_CLIENTS.has(name))
+  );
 }
 
 export function normalizeMessageChannel(raw?: string | null): string | undefined {

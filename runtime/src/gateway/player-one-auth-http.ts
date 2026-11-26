@@ -5,6 +5,8 @@ import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-us
 import {
   DEVICE_CODE_EXTENSION_REDIRECT_HOST,
   DEVICE_CODE_PLATFORMS,
+  isAppRedirect,
+  isPhonePlatform,
   DEVICE_CODE_REDIRECT_HOSTS,
   deriveCodeChallenge,
   isSelfReturnRedirect,
@@ -565,8 +567,24 @@ function isSelfReturnUri(value: unknown, ownOrigin: string | null): value is str
   return typeof value === "string" && isSelfReturnRedirect(value, ownOrigin);
 }
 
-function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null): value is string {
-  return isLoopbackRedirectUri(value) || isExtensionRedirectUri(value) || isSelfReturnUri(value, ownOrigin);
+/**
+ * The fourth shape: the Sidekick phone app's own address, taken only from a
+ * request that says it is a phone. A computer or an extension that names it is
+ * asking for a code to be sent somewhere it cannot be listening.
+ */
+function isPhoneAppRedirectUri(value: unknown, platform: unknown): value is string {
+  return (
+    typeof value === "string" && isAppRedirect(value) && isDeviceCodePlatform(platform) && isPhonePlatform(platform)
+  );
+}
+
+function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null, platform: unknown): value is string {
+  return (
+    isLoopbackRedirectUri(value) ||
+    isExtensionRedirectUri(value) ||
+    isSelfReturnUri(value, ownOrigin) ||
+    isPhoneAppRedirectUri(value, platform)
+  );
 }
 
 function parseDeviceCodeRequest(
@@ -584,7 +602,7 @@ function parseDeviceCodeRequest(
   if (!isBase64UrlOfLength(challenge, DEVICE_CODE_CHALLENGE_LENGTH, DEVICE_CODE_CHALLENGE_LENGTH)) {
     return null;
   }
-  if (!isDeviceCodeRedirectUri(redirectUri, ownOrigin)) {
+  if (!isDeviceCodeRedirectUri(redirectUri, ownOrigin, platform)) {
     return null;
   }
   if (typeof deviceNameValue !== "string") {
@@ -1113,7 +1131,15 @@ async function handleAuthRoute(params: {
     // platform signing people in, the probe runs discovery on first use and
     // says whether sign-in is possible right now, so a broken registration
     // reads "temporarily unavailable" rather than a button that goes nowhere.
-    const signIn = oidc ? { methods: ["platform"], platform: await oidc.probe() } : { methods: ["password"] };
+    //
+    // `deviceCode.platforms` is what may sign in from a signed-in browser
+    // (`/connect-device`). A companion reads it before it offers that path, so
+    // a phone app on an instance from before phones were taken offers a
+    // password alone and not a button the instance would refuse.
+    const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS] };
+    const signIn = oidc
+      ? { methods: ["platform"], platform: await oidc.probe(), deviceCode }
+      : { methods: ["password"], deviceCode };
     sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn });
     return;
   }

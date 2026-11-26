@@ -38,10 +38,32 @@ export const DEVICE_CODE_MAX_ATTEMPTS = 3;
  * What is signing in. The first three are computers running the desktop
  * companion; `browser` is the Chromium extension, which is not a computer of
  * its own and collects its code at an address the browser reserves for it
- * rather than on a loopback port it cannot open.
+ * rather than on a loopback port it cannot open. `ios` and `android` are the
+ * Sidekick phone apps, which collect theirs at the app's own address
+ * (`DEVICE_CODE_APP_REDIRECT`).
  */
-export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux", "browser"] as const;
+export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux", "browser", "ios", "android"] as const;
 export type DeviceCodePlatform = (typeof DEVICE_CODE_PLATFORMS)[number];
+
+/** The platforms that are a phone app, which is the only thing the app's address is for. */
+export const DEVICE_CODE_PHONE_PLATFORMS: readonly DeviceCodePlatform[] = ["ios", "android"];
+
+export function isPhonePlatform(platform: DeviceCodePlatform): boolean {
+  return DEVICE_CODE_PHONE_PLATFORMS.includes(platform);
+}
+
+/**
+ * Where a phone app collects its code: the app's own address, in the
+ * reverse-domain form RFC 8252 asks of a native app. The phone's sign-in sheet
+ * (ASWebAuthenticationSession, a Custom Tab) hands a navigation to it back to
+ * the app that opened the sheet. It is matched whole: one scheme, one path, no
+ * host, query or fragment, so nothing else can be dressed up as it.
+ */
+export const DEVICE_CODE_APP_REDIRECT = "dev.1p.sidekick:/connect";
+
+export function isAppRedirect(redirectUri: string): boolean {
+  return redirectUri === DEVICE_CODE_APP_REDIRECT;
+}
 
 /**
  * The only hosts a `/connect-device` approval may be redirected to on
@@ -148,6 +170,14 @@ function landsOnInstance(url: URL, ownOrigin: string | null): boolean {
  *   carrying a code by hand, and so is any address outside the three shapes.
  *   The `chromiumapp.org` address nothing has used since 2026-09-20 gets the
  *   node alone too.
+ * - The phone app's own address is the app's only when the platform says a
+ *   phone. The code goes to the app the phone opens for that address, and the
+ *   app redeems it with the verifier of the request it started; an approval
+ *   someone was talked into lands in an app that started nothing and is
+ *   dropped there. On Android another app can claim the same address, which
+ *   is the exposure every native app's sign-in has (RFC 8252, section 8.6):
+ *   that app still has to be on the person's own phone and be approved by
+ *   them on this page, as any program on a computer is at a loopback port.
  *
  * The extension's sign-in on its own page is due to change in a later release (`docs/technical/runtime/auth.md`, "Browser sign-in for a desktop
  * companion and Chromium extension").
@@ -165,7 +195,8 @@ export function deviceCodeGrantFor(params: {
   }
   const toACompanion = isLoopbackUrl(url) && !landsOnInstance(url, params.ownOrigin);
   const toTheExtension = params.platform === "browser" && isSelfReturnRedirect(params.redirectUri, params.ownOrigin);
-  return toACompanion || toTheExtension ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
+  const toThePhoneApp = isPhonePlatform(params.platform) && isAppRedirect(params.redirectUri);
+  return toACompanion || toTheExtension || toThePhoneApp ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
 }
 
 export type DeviceCodeRecord = {
