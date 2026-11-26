@@ -2,12 +2,11 @@
  * Antigravity CLI's Google quota, read from agy itself on the paired computer its session runs on (Frank, 26 Nov 2026:
  * usage is read from agy, never by Arc calling Google), and the resting state it puts that sign-in in.
  *
- * The read is one fixed command, `agy -p /usage --output-format json`, run through the computer's Sidekick stream as
- * the account Sidekick runs as (where agy's sign-in is), never through a shell and with nothing of a person's in it
- * (`computer-node-script.ts`). It costs no tokens. Its answer lists groups of models, each with buckets (a weekly limit,
- * a 5-hour one) that say what fraction is left and when they reset; a reset time of 1970 means the bucket is unused.
- * It is read when a session starts, after a turn fails, and at most every 15 minutes while the session runs. A read
- * that fails, or an answer that is junk or too long, changes nothing and never reaches a turn.
+ * Arc never runs agy's headless mode (`agy -p`) on its own (Google's staff answer of 2 Nov 2026 names "wrapping CLI
+ * headless mode (agy -p) inside third-party coding agents on consumer plans" as unsupported), so Arc makes no quota read
+ * of its own. What it holds is the last stored read of agy's `/usage` answer (groups of models, each with buckets, a
+ * weekly limit and a 5-hour one, that say what fraction is left and when they reset; a reset time of 1970 means the
+ * bucket is unused), shown with its age, and what the turns themselves report.
  *
  * Resting: Arc's harness pool (`gateway/harness-pool`) rests Arc's own accounts, and Antigravity CLI has none, so its
  * resting state is a small store of its own, keyed by the computer: agy keeps one sign-in per computer, which every
@@ -18,35 +17,25 @@
  * keeps both (`antigravity-quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
  */
 
-import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   antigravityResting,
-  recordAgyQuota,
+  readAgySignIn,
   resetAntigravityRestingForTests,
   setAntigravityResting,
 } from "./antigravity-quota-store.js";
-import { withComputerCli } from "./computer-cli.js";
-import { runComputerCommand } from "./computer-node-script.js";
-import type { AcpTransport } from "./transport.js";
 
 const log = createSubsystemLogger("acp/antigravity-quota");
 
 /**
- * The one command the read runs: fixed, never built from anything else. `agy` is launched by the absolute path Arc
- * found for it on the computer (`computer-cli.ts`), as its ACP adapter is.
+ * How long a turn's Google limit rests the sign-in when no stored read says when its bucket resets: the next turn after
+ * it tries again, and a limit then rests it again.
  */
-export const AGY_USAGE_COMMAND = { command: "agy", args: ["-p", "/usage", "--output-format", "json"] } as const;
-
-/** At most one read every 15 minutes while a session runs. */
-export const AGY_QUOTA_READ_EVERY_MS = 15 * 60_000;
-/** After a failed turn, a read at most once a minute, so a run of failures is not a run of reads. */
-export const AGY_QUOTA_AFTER_FAILURE_GAP_MS = 60_000;
+export const AGY_LIMIT_REST_FALLBACK_MS = 15 * 60_000;
 /** A bucket with this fraction left or less is at its limit. */
 export const AGY_QUOTA_NEAR_EMPTY = 0.005;
-/** How long the read may print: its answer is a few hundred bytes. */
+/** The longest stored `/usage` answer taken: it is a few hundred bytes. */
 export const AGY_QUOTA_MAX_BYTES = 64 * 1024;
-const READ_TIMEOUT_MS = 30_000;
 const MAX_GROUPS = 16;
 const MAX_BUCKETS = 16;
 const MAX_TEXT = 200;
@@ -282,128 +271,53 @@ export function isAgyLimitFailure(error: unknown): boolean {
   );
 }
 
-// ---- One session's reads ----
+// ---- One session's limits ----
 
 export type AgyQuotaWatchDeps = {
-  /** Runs the fixed command on the session's computer and answers what it printed; throws when it could not. */
-  run: () => Promise<{ code: number | null; answer: string }>;
   now: () => number;
   /** The session's model now, by the harness's own id, when it has said. */
   model: () => string | undefined;
 };
 
 /**
- * The quota reads of one session of Antigravity CLI: at its start, at most every 15 minutes while it runs, and after a
- * failed turn (at most once a minute). One read at a time; each sets or clears the resting state of its agent and
- * computer. Never throws, and never holds up a turn: a read runs beside it.
+ * One session's view of its sign-in's limits. It runs nothing on the computer: it reads the last stored `/usage` answer
+ * for the sign-in, and when a turn fails on a Google limit it rests the sign-in until the bucket that serves the
+ * session's model resets, as that read says, or for `AGY_LIMIT_REST_FALLBACK_MS` when no read says.
  */
 export class AgyQuotaWatch {
-  private lastReadAt: number | undefined;
-  private inFlight: Promise<void> | undefined;
-  private limitHit = false;
-  latest: AgyQuota | undefined;
-
   constructor(
     private readonly where: { sessionKey: string; agentId: string; nodeId: string },
     private readonly deps: AgyQuotaWatchDeps,
   ) {}
 
-  /** A read when none was made yet, or the last is 15 minutes old. Answers the read when one starts. */
-  readIfDue(): Promise<void> | undefined {
-    const now = this.deps.now();
-    if (this.lastReadAt !== undefined && now - this.lastReadAt < AGY_QUOTA_READ_EVERY_MS) {
-      return undefined;
-    }
-    return this.read();
+  /** The last stored read for this sign-in, of whatever age; none when there was never one. */
+  get latest(): AgyQuota | undefined {
+    return readAgySignIn({ agentId: this.where.agentId, nodeId: this.where.nodeId })?.quota;
   }
 
-  /** A turn failed: a read, unless one ran in the last minute; a Google limit is remembered for the next read. */
-  afterFailure(limitHit: boolean): Promise<void> | undefined {
-    this.limitHit ||= limitHit;
-    const now = this.deps.now();
-    if (this.lastReadAt !== undefined && now - this.lastReadAt < AGY_QUOTA_AFTER_FAILURE_GAP_MS) {
-      // Read too recently to read again; a limit still rests the sign-in from that read.
-      if (limitHit && this.latest && !this.inFlight) {
-        this.decide(this.latest, now);
-      }
-      return undefined;
+  /** A turn failed: a Google limit rests the sign-in; any other failure changes nothing. */
+  afterFailure(limitHit: boolean): void {
+    if (!limitHit) {
+      return;
     }
-    return this.read();
-  }
-
-  private read(): Promise<void> {
-    if (this.inFlight) {
-      return this.inFlight;
-    }
-    this.lastReadAt = this.deps.now();
-    this.inFlight = this.readOnce().finally(() => {
-      this.inFlight = undefined;
-    });
-    return this.inFlight;
-  }
-
-  private async readOnce(): Promise<void> {
-    const { sessionKey } = this.where;
-    try {
-      const { code, answer } = await this.deps.run();
-      const now = this.deps.now();
-      const quota = code === 0 ? parseAgyUsage(answer, now) : undefined;
-      if (!quota) {
-        log.info(`evt=agy-quota-unread session=${sessionKey} exit=${code ?? "none"} bytes=${answer.length}`);
-        return;
-      }
-      this.latest = quota;
-      recordAgyQuota({ agentId: this.where.agentId, nodeId: this.where.nodeId, quota });
-      this.decide(quota, now);
-    } catch (error) {
-      log.info(
-        `evt=agy-quota-unread session=${sessionKey} error=${JSON.stringify((error instanceof Error ? error.message : String(error)).slice(0, 200))}`,
-      );
-    }
-  }
-
-  private decide(quota: AgyQuota, now: number): void {
     const { sessionKey, agentId, nodeId } = this.where;
-    const limitHit = this.limitHit;
-    this.limitHit = false;
+    const now = this.deps.now();
     let model: string | undefined;
     try {
       model = this.deps.model();
     } catch {
       model = undefined;
     }
-    const rest = agyRestingFrom({ quota, ...(model ? { model } : {}), limitHit, now });
+    const latest = this.latest;
+    const rest = (latest
+      ? agyRestingFrom({ quota: latest, ...(model ? { model } : {}), limitHit: true, now })
+      : undefined) ?? {
+      until: now + AGY_LIMIT_REST_FALLBACK_MS,
+      reason: "limit",
+    };
     setAntigravityResting({ agentId, nodeId, resting: rest });
-    if (rest) {
-      log.info(
-        `evt=agy-quota-resting session=${sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
-      );
-    }
+    log.info(
+      `evt=agy-quota-resting session=${sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
+    );
   }
-}
-
-/**
- * The read itself, over the session's computer: the fixed command, by agy's path found there, in its folder there when
- * it has one.
- */
-export async function runAgyUsage(params: {
-  transport: AcpTransport;
-  computer: { nodeId: string; name: string };
-  cwd?: string;
-}): Promise<{ code: number | null; answer: string }> {
-  return await withComputerCli(
-    ANTIGRAVITY_HARNESS,
-    { transport: params.transport, computer: params.computer },
-    async (command) => {
-      const { code, answer } = await runComputerCommand({
-        transport: params.transport,
-        command,
-        args: AGY_USAGE_COMMAND.args,
-        ...(params.cwd ? { cwd: params.cwd } : {}),
-        maxAnswerBytes: AGY_QUOTA_MAX_BYTES,
-        timeoutMs: READ_TIMEOUT_MS,
-      });
-      return { code, answer };
-    },
-  );
 }

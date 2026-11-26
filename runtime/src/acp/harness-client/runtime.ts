@@ -48,7 +48,6 @@ import {
   antigravityResting,
   antigravityRestingRefusal,
   isAgyLimitFailure,
-  runAgyUsage,
 } from "./antigravity-quota.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
@@ -111,8 +110,8 @@ export type ArcHarnessRuntimeDeps = {
   ownTurns?: LiveSessionDeps["ownTurns"];
   /** Where a harness's own subagents are kept as sessions (`subagent-sessions.ts`, the gateway's `harness-subagent-session.ts`). */
   subagents?: LiveSessionDeps["subagents"];
-  /** How Antigravity CLI's quota is read on its computer, and the clock (`antigravity-quota.ts`); tests give their own. */
-  agyQuota?: { run?: typeof runAgyUsage; now?: () => number };
+  /** The clock for Antigravity CLI's resting state (`antigravity-quota.ts`); tests give their own. */
+  agyQuota?: { now?: () => number };
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -126,7 +125,7 @@ function bareModel(value: string): string {
 
 export class ArcHarnessRuntime implements AcpRuntime {
   private readonly sessions = new Map<string, HarnessLiveSession>();
-  /** The quota reads of each Antigravity CLI session on its computer (`antigravity-quota.ts`). */
+  /** Each Antigravity CLI session's view of its sign-in's limits (`antigravity-quota.ts`); it reads nothing itself. */
   private readonly quotaWatches = new Map<string, AgyQuotaWatch>();
   private readonly pool: HarnessConnectionPool;
   private readonly mcp: ArcMcpHolders;
@@ -248,7 +247,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     });
     this.sessions.set(sessionKey, session);
     this.quotaWatches.delete(sessionKey);
-    void this.agyQuotaWatch(session)?.readIfDue();
+    this.agyQuotaWatch(session);
     return this.handleOf(session);
   }
 
@@ -270,30 +269,20 @@ export class ArcHarnessRuntime implements AcpRuntime {
     });
   }
 
-  /** The session's quota reads: Antigravity CLI on a computer this installation reaches; none for any other. */
+  /** The session's view of its sign-in's limits: Antigravity CLI on a computer; none for any other harness. */
   private agyQuotaWatch(session: HarnessLiveSession): AgyQuotaWatch | undefined {
     const { plan } = session;
-    const computerDeps = this.deps.computer;
-    if (!plan.computer || !computerDeps || !harnessRunsOnOwnSignIn(plan.definition.id)) {
+    if (!plan.computer || !harnessRunsOnOwnSignIn(plan.definition.id)) {
       return undefined;
     }
     const existing = this.quotaWatches.get(plan.sessionKey);
     if (existing) {
       return existing;
     }
-    const { nodeId, name } = plan.computer;
-    const run = this.deps.agyQuota?.run ?? runAgyUsage;
+    const { nodeId } = plan.computer;
     const watch = new AgyQuotaWatch(
       { sessionKey: plan.sessionKey, agentId: resolveAgentIdFromSessionKey(plan.sessionKey), nodeId },
       {
-        run: async () => {
-          const folder = session.workingFolder;
-          return await run({
-            transport: computerDeps.transport(nodeId),
-            computer: { nodeId, name },
-            ...(folder ? { cwd: folder } : {}),
-          });
-        },
         now: this.deps.agyQuota?.now ?? Date.now,
         model: () => sessionModels(session.sessionState).current,
       },
@@ -324,7 +313,6 @@ export class ArcHarnessRuntime implements AcpRuntime {
       return;
     }
     const quotaWatch = this.agyQuotaWatch(session);
-    void quotaWatch?.readIfDue();
     await session.ensureCurrent();
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
@@ -359,9 +347,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         prompt,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
-        ...(quotaWatch
-          ? { onFailure: (error: unknown) => void quotaWatch.afterFailure(isAgyLimitFailure(error)) }
-          : {}),
+        ...(quotaWatch ? { onFailure: (error: unknown) => quotaWatch.afterFailure(isAgyLimitFailure(error)) } : {}),
       })) {
         if (attempt === 0 && event.type === "error" && session.takeGone()) {
           gone = true;
