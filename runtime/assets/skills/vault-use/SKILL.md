@@ -44,7 +44,7 @@ Reading another process's environment, memory or maps on the gateway host is its
 
 The protected child keeps interactive terminal behaviour, signals and exit status. It runs as the gateway's own user, with the same HOME, CLI logins and config as ordinary exec and the same reach, and a sandboxed agent cannot run one. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
 
-That isolated identity and elevation are exclusive, so a vault-backed command runs unelevated whatever the agent's own default is, and `exec` refuses one that passes `elevated: true`.
+A vault-backed command and elevation are exclusive, so a vault-backed command runs unelevated whatever the agent's own default is, and `exec` refuses one that passes `elevated: true`.
 
 Analysable top-level chains and pipelines are supported when every `vault:{...}` reference remains inside its own `player-one-vault` command segment. Heredocs, redirects, malformed shell, strict inline evaluation and obfuscation still fail immediately; simplify the shape or put the complete flow inside one quoted `player-one-vault sh -c '...'` command. That refusal names the construct and prints the split to run instead -- the unmediated part first, then the `player-one-vault` segment alone -- except for a reference inside a heredoc body, which has no split: write that file with `workspace_edit_file` and keep the reference in the mediated command.
 
