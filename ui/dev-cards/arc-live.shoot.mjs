@@ -755,6 +755,141 @@ for (const tab of ["now", "activity", "chats", "tasks", "decisions"]) {
   await context.close();
 }
 
+// Nothing a refresh does takes a box from the person typing in it (Frank, 26 Nov 2026 09:31: "make sure nothing (even a
+// live arc page refreshing) can take the input away from text boxes i'm writing in"; 09:32: no "unsaved draft"
+// warning, just never interrupt). In every box and choice on every page: type, select part of it, let a read land that
+// changes the arc (a new question, a new task's entry, a new running chat), then type again. The box must still have
+// focus, its caret where the person left it, and its words, so the second keystroke replaces the selection
+// ("hello world" with "llo w" selected, then "X": "heXorld"). Now's two boxes are also typed in across a resize that
+// moves Now's parts between one column and two. On the dev-card sample, which has a question for every answer box.
+if (!process.env.SAMPLE) {
+  const BOXES = [
+    ["now", "write", ".a-message .ans-input"],
+    ["now", "answer", ".a-needs .ni .ans-input"],
+    ["decisions", "answer", "#panel-decisions .rc-wait .ni .ans-input"],
+    ["tasks", "search", "#panel-tasks .rc-search"],
+    ["chats", "search", '#panel-chats input[type="search"]'],
+    ["activity", "search", "#panel-activity .act-search"],
+    ["organization", "search", "#panel-organization .org-search"],
+  ];
+  const CHOICES = [
+    ["tasks", "division", "#panel-tasks select"],
+    ["chats", "division", "#panel-chats .ch-select"],
+    ["activity", "filter", "#panel-activity .act-sel"],
+  ];
+  /** A read that changes the arc on every page: a new question, a new task's entry and a new running chat. */
+  const refresh = () => {
+    const { data, gw } = window.__arcLive;
+    const n = (window.__probeN = (window.__probeN || 0) + 1);
+    const now = Date.now();
+    if (data.needs.items.length) data.needs.items.unshift({ ...data.needs.items[0], id: `req-probe-${n}`, question: `Probe question ${n}?`, since: now });
+    if (data.entries.length) data.entries.unshift({ ...data.entries[0], id: 90000 + n, at: now, kind: "status", status: "active", note: `Probe work ${n}`, taskId: `probe-${n}`, runtime: false });
+    const worker = data.tree.sessions.find((s) => s.role === "worker") || data.tree.sessions[data.tree.sessions.length - 1];
+    data.tree.sessions.push({ ...worker, key: `agent:main:probe-${n}`, title: `Probe chat ${n}`, label: null, state: "running", lastActiveAt: new Date(now).toISOString(), leads: [] });
+    gw.emit("arc.changed", { what: "session", sessionKey: worker.key, reason: "question" });
+    gw.emit("arc.changed", { what: "journal", rootKey: "agent:main:main", sessionKey: worker.key, divisionIds: [], entry: {}, ts: now });
+  };
+  const state = () => {
+    const el = window.__probeEl;
+    return { focused: document.activeElement === el, connected: el.isConnected, value: el.value, sel: el.selectionStart === undefined ? null : [el.selectionStart, el.selectionEnd] };
+  };
+  for (const width of [1440, 420]) {
+    const { context, page } = await open({ width, height: 900, theme: "light", calm: false });
+    const results = [];
+    /** Types in the box, selects "llo w", lets `between` happen, types "X": what the box holds at each step. */
+    const typeAcross = async (tab, sel, between) => {
+      await page.click(`#tab-${tab}`);
+      await sleep(400);
+      const box = page.locator(sel).first();
+      if (!(await box.count())) return { missing: true };
+      await box.click();
+      await page.keyboard.type("hello world");
+      await page.evaluate((s) => {
+        window.__probeEl = document.querySelector(s);
+        window.__probeEl.setSelectionRange(2, 7);
+      }, sel);
+      await between();
+      const after = await page.evaluate(state);
+      await page.keyboard.type("X");
+      const typed = await page.evaluate(state);
+      const ok = after.focused && after.connected && after.value === "hello world" && JSON.stringify(after.sel) === "[2,7]" && typed.value === "heXorld";
+      // Leave the box empty and unfocused for the next, so a held list takes what it held.
+      await page.evaluate(() => {
+        const el = window.__probeEl;
+        el.value = "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.blur();
+      });
+      await sleep(600);
+      return { after, typed: typed.value, ok };
+    };
+    for (const [tab, name, sel] of BOXES) {
+      const fact = await typeAcross(tab, sel, async () => {
+        await page.evaluate(refresh);
+        await sleep(1500);
+      });
+      results.push({ box: `${tab}/${name}`, during: "read", ...fact, ok: !!fact.ok });
+    }
+    if (width === 1440) {
+      for (const [, name, sel] of BOXES.filter(([tab]) => tab === "now")) {
+        const fact = await typeAcross("now", sel, async () => {
+          await page.setViewportSize({ width: 820, height: 900 });
+          await sleep(500);
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await sleep(500);
+        });
+        results.push({ box: `now/${name}`, during: "resize", ...fact, ok: !!fact.ok });
+      }
+    }
+    for (const [tab, name, sel] of CHOICES) {
+      await page.click(`#tab-${tab}`);
+      await sleep(400);
+      const choice = page.locator(sel).first();
+      if (!(await choice.count())) {
+        results.push({ box: `${tab}/${name}`, missing: true, ok: false });
+        continue;
+      }
+      await choice.focus();
+      const before = await page.evaluate((s) => {
+        window.__probeEl = document.querySelector(s);
+        return window.__probeEl.value;
+      }, sel);
+      await page.evaluate(refresh);
+      await sleep(1500);
+      const after = await page.evaluate(() => ({ focused: document.activeElement === window.__probeEl, connected: window.__probeEl.isConnected, value: window.__probeEl.value }));
+      results.push({ box: `${tab}/${name}`, during: "read", before, ...after, ok: after.focused && after.connected && after.value === before });
+      await page.evaluate(() => window.__probeEl.blur());
+    }
+    // A row that moves keeps the focus in it: a keyed list in the page's own code, its rows each with a box and a
+    // button, reordered while one is focused (the box with its caret, then the button).
+    for (const kind of ["box", "button"]) {
+      const fact = await page.evaluate(async (what) => {
+        const dom = window.ArcLiveDom;
+        const list = document.createElement("ul");
+        document.querySelector("main").appendChild(list);
+        const draw = dom.keyedList(list, {
+          key: (item) => item,
+          make: (item) => dom.h("li", null, dom.h("input", { type: "text", value: `row ${item}` }), dom.h("button", { type: "button" }, item)),
+        });
+        draw(["a", "b", "c"]);
+        const target = list.children[2].querySelector(what === "box" ? "input" : "button");
+        target.focus();
+        if (what === "box") target.setSelectionRange(1, 3);
+        draw(["c", "a", "b"]);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const out = { focused: document.activeElement === target, moved: list.children[0].contains(target), sel: what === "box" ? [target.selectionStart, target.selectionEnd] : null };
+        list.remove();
+        return out;
+      }, kind);
+      results.push({ box: `list/${kind}`, during: "reorder", ...fact, ok: fact.focused && fact.moved && (kind !== "box" || JSON.stringify(fact.sel) === "[1,3]") });
+    }
+    const failed = results.filter((r) => !r.ok);
+    console.log(JSON.stringify({ check: `typing-holds-${width}`, held: results.filter((r) => r.ok).map((r) => `${r.box}@${r.during}`), failed, ok: failed.length === 0 }));
+    if (failed.length) errors.push(`typing at ${width}: ${JSON.stringify(failed)}`);
+    await context.close();
+  }
+}
+
 await browser.close();
 console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
 console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");

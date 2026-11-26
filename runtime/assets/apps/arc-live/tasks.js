@@ -76,6 +76,10 @@
     var reader = window.ArcLiveRecordsRead.reader(ctx, "task", isShown, draw);
     search.addEventListener("input", paint);
     division.addEventListener("change", paint);
+    division.addEventListener("blur", function () {
+      // paint() puts the divisions in, and shows the rows again should the chosen one have gone.
+      if (divisionsLater) paint();
+    });
     fold.addEventListener("click", function () {
       setDone(fold.getAttribute("aria-expanded") !== "true", true);
     });
@@ -114,6 +118,8 @@
 
     /** The division choice, from every row's division; rebuilt only when that set changes, keeping what was chosen. */
     var divisionsSeen = "";
+    /** Whether the divisions changed while the choice had focus, to be put in once it loses it. */
+    var divisionsLater = false;
     function drawDivisions() {
       var names = [];
       applied.forEach(function (row) {
@@ -125,6 +131,12 @@
       });
       var seen = names.join("\u0000");
       if (seen === divisionsSeen) return;
+      // Never rebuilt under the person choosing: it waits for them to leave it (Frank, 26 Nov 2026 09:31).
+      if (document.activeElement === division) {
+        divisionsLater = true;
+        return;
+      }
+      divisionsLater = false;
       divisionsSeen = seen;
       var chosen = division.value;
       division.textContent = "";
