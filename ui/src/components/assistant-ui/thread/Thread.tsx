@@ -28,6 +28,7 @@ import { workingAnimationActive } from "./working-animation-active";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
+import { CacheNoticeLine } from "@/components/chat/CacheNoticeLine";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
@@ -1803,6 +1804,8 @@ const Thread = ({
         <PrependAnchorKeeper viewportRef={viewportRef} topRoomRef={topRoomRef} active={prependHoldActive} makeRoom={makePrependRoom} onHeld={onPrependHeld} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />
+        {/* The chat's cache: a countdown, then gone quiet or tidied up (A-1126-39). The page's own, never in the transcript. */}
+        {!readOnly && runtimeSessionKey ? <CacheNoticeLine sessionKey={runtimeSessionKey} /> : null}
         {/* A share member's arrivals waiting for the person's choice (private-repo/1p/plans/shared-documents/ D27): here on a desktop, inside the observed content so the end stays pinned; in the composer on a phone. */}
         {!readOnly ? <WakeCardSlot sessionKey={runtimeSessionKey} placement="transcript" /> : null}
         {/* The free-floating compaction banner lived here until 2026-09-16.

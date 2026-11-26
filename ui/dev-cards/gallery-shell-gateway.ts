@@ -9,6 +9,7 @@
  * `gallery-shell-phone.tsx` (the phone drawer's sidebar, `?drawer=1`).
  * Nothing here ships; it sits outside the app's entry graph.
  */
+import COMPACTION_ANSWERS from "../src/test/fixtures/sessions-compaction-get.answers.json";
 import type { GatewayClient } from "../src/gateway/client";
 import type { ConnectionStatus, ResponseFrame } from "../src/gateway/types";
 import { DEFAULT_PROJECT_ID } from "../src/monitors/projects";
@@ -322,6 +323,29 @@ function galleryQuestions(count: number) {
   return questions.slice(0, Math.max(0, Math.min(count, questions.length)));
 }
 
+/**
+ * The chat's compaction read for the end-of-chat cache line (A-1126-39), from the page's `cache=` parameter: `countdown`
+ * (5m left of an hour's cache), `seconds` (1m30s left), `quiet` (gone cold) or `tidied` (the idle timer compacted the
+ * chat after its last request). A real answer the runtime gave (`src/test/fixtures/sessions-compaction-get.answers.json`)
+ * with its idle block set to match. With no `cache=` the read answers as before, with nothing the page can read.
+ */
+function galleryCompactionRead(): unknown {
+  const cache = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("cache");
+  const elapsedMin = { countdown: 54, seconds: 57.5, quiet: 70, tidied: 70 }[cache ?? ""];
+  if (elapsedMin === undefined) return {};
+  const now = Date.now();
+  const answer = structuredClone(COMPACTION_ANSWERS.plain) as Record<string, unknown>;
+  answer.idle = {
+    ...(answer.idle as Record<string, unknown>),
+    applies: true,
+    reason: undefined,
+    cacheLifetime: 3_600_000,
+    lastRequest: { startedAt: now - elapsedMin * 60_000, provider: "anthropic", model: "claude-sonnet-5-5" },
+    ...(cache === "tidied" ? { lastCheck: { at: now - 15 * 60_000, outcome: "compacted" } } : {}),
+  };
+  return answer;
+}
+
 function answer(
   method: string,
   params: Record<string, unknown>,
@@ -331,6 +355,8 @@ function answer(
   bell: GalleryBell,
 ): unknown {
   switch (method) {
+    case "sessions.compaction.get":
+      return galleryCompactionRead();
     case "operator.explainRequest":
       // Not an answer: the question stays. The next read would carry explainRequestedAt; the card says it at once.
       return { ok: true, explained: true };
