@@ -19,7 +19,7 @@ import { createJournalStore } from "./store.js";
  * on every row written before the column existed.
  */
 
-const FIELDS = { kind: "status", scale: "task", urgency: "routine", status: "active", note: "working" };
+const FIELDS = { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "working" };
 
 const heard: ArcChangedPayload[] = [];
 let off: (() => void) | null = null;

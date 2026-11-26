@@ -258,7 +258,7 @@ describe("writing the event", () => {
     await appendJournalEntry(
       {
         sessionKey: ARC.worker1.sessionKey,
-        raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "Writing part 2" },
+        raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "Writing part 2" },
         idemKey: null,
       },
       deps,

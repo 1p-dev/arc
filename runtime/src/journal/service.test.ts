@@ -8,7 +8,7 @@ function arc(): JournalServiceDeps {
 
 async function write(deps: JournalServiceDeps, sessionKey: string, raw: Record<string, unknown>) {
   const result = await appendJournalEntry(
-    { sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", ...raw }, idemKey: null },
+    { sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", ...raw }, idemKey: null },
     deps,
   );
   if (!result.ok) {
@@ -59,7 +59,7 @@ describe("the journal service", () => {
     const result = await appendJournalEntry(
       {
         sessionKey: "agent:main:subagent:ghost",
-        raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" },
+        raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
         idemKey: null,
       },
       arc(),

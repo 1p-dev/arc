@@ -83,7 +83,7 @@ describe("the journal prune in the background", () => {
       const result = await appendJournalEntry(
         {
           sessionKey: ARC.worker1.sessionKey,
-          raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `step ${index}` },
+          raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: `step ${index}` },
           idemKey: null,
         },
         deps,

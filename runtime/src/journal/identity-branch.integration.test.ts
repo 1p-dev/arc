@@ -107,7 +107,7 @@ describe("the journal's writer identity and reader branch, both real", () => {
         const written = await appendJournalEntry(
           {
             sessionKey: key,
-            raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note },
+            raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note },
             idemKey: null,
           },
           deps,

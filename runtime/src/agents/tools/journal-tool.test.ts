@@ -38,7 +38,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "Building the store",
       }),
     ).toEqual({
@@ -62,7 +62,7 @@ describe("the journal tool", () => {
           kind: "status",
           scale: "task",
           urgency: "routine",
-          status: "active",
+          taskId: "t-fixture", status: "active",
           note: "Building the store",
         },
       ],
@@ -90,7 +90,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      status: "active",
+      taskId: "t-fixture", status: "active",
       note: "Building the store",
     });
     const byDivision = await run(ARC.main.sessionKey, { action: "read", division: "team-build" });
@@ -114,7 +114,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         [forged]: ARC.main.sessionKey,
       };
@@ -130,7 +130,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         who: "main",
       }),
@@ -148,7 +148,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         division: "team-other",
         role: "manager",
@@ -180,8 +180,8 @@ describe("the journal tool", () => {
     ["status", { action: "write", ...FIELDS, note: "x" }],
     ["note", { action: "write", ...FIELDS, status: "active" }],
     ["kind", { action: "write", scale: "task", urgency: "routine", status: "active", note: "x" }],
-    ["scale", { action: "write", kind: "status", urgency: "routine", status: "active", note: "x" }],
-    ["urgency", { action: "write", kind: "status", scale: "task", status: "active", note: "x" }],
+    ["scale", { action: "write", kind: "status", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" }],
+    ["urgency", { action: "write", kind: "status", scale: "task", taskId: "t-fixture", status: "active", note: "x" }],
   ])("a write without %s is refused with an error naming it", async (field, params) => {
     const { tool } = setup();
     const call = tool(ARC.worker1.sessionKey).execute("call-1", params);
@@ -203,7 +203,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x".repeat(JOURNAL_LIMITS.noteInputChars + 1),
       },
     ],
@@ -214,7 +214,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         files: Array.from({ length: 500 }, (_, i) => `f${i}.ts`),
       },
@@ -226,7 +226,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         files: ["a/".repeat(400)],
       },
@@ -246,7 +246,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         files: ["ok.ts", "evil\u001b[2J.ts"],
       }),
@@ -260,7 +260,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      status: "active",
+      taskId: "t-fixture", status: "active",
       note: "once",
     };
     await tool(ARC.worker1.sessionKey).execute("same-call", params);
@@ -278,7 +278,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      status: "blocked",
+      taskId: "t-fixture", status: "blocked",
       note: "elsewhere",
     });
     expect((await run(ARC.main.sessionKey, { action: "read", who: "stranger" })).entries).toEqual([]);
@@ -296,7 +296,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x".repeat(JOURNAL_LIMITS.noteChars),
       });
     }
@@ -327,7 +327,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "step",
       urgency: "routine",
-      status: "active",
+      taskId: "t-fixture", status: "active",
       note: "renaming",
     });
     await run(ARC.worker2.sessionKey, {
@@ -335,7 +335,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "goal",
       urgency: "notable",
-      status: "active",
+      taskId: "t-fixture", status: "active",
       note: "on track",
     });
     const notes = async (params: Record<string, unknown>) =>
@@ -359,7 +359,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      status: "active",
+      taskId: "t-fixture", status: "active",
       note: "x",
     });
     expect(await run(ARC.main.sessionKey, { action: "read", scope: "all" })).toMatchObject({
@@ -384,7 +384,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         minScale: "goal",
       },
@@ -396,7 +396,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         minUrgency: "major",
       },
@@ -408,7 +408,7 @@ describe("the journal tool", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        status: "active",
+        taskId: "t-fixture", status: "active",
         note: "x",
         arc: "agent:main:main",
       },
@@ -431,7 +431,7 @@ describe("the journal tool", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      status: "active",
+      taskId: "t-fixture", status: "active",
       note: "x",
       ...overrides,
     };

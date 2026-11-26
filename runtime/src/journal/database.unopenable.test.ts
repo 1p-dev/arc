@@ -45,7 +45,7 @@ describe("a journal.db that cannot be opened", () => {
     const deps = arcServiceDeps(createJournalStore());
     const tool = createJournalTool({ sessionKey: ARC.worker1.sessionKey }, () => deps);
     for (const params of [
-      { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" },
+      { action: "write", kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
       { action: "read" },
     ]) {
       const result = await tool.execute("call-1", params);

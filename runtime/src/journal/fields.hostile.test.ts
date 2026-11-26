@@ -13,7 +13,7 @@ const NOW = Date.parse("2026-11-10T12:00:00Z");
 const MARKER = "value-a-refusal-must-not-echo";
 
 const write = (overrides: Record<string, unknown>) =>
-  parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", status: "active", note: "ok", ...overrides });
+  parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "ok", ...overrides });
 const read = (raw: Record<string, unknown>) => parseJournalRead(raw, { nowMs: NOW, defaultScope: "branch" });
 
 describe("a journal write", () => {

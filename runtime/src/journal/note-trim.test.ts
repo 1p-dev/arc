@@ -15,7 +15,7 @@ const TOKEN = ["sk", "journal", "PLANTED0for0the0trim0test"].join("-");
 /** A token the mask knows only whole (20 or more characters after `ghp_`), so a piece cut first would be kept raw. */
 const GITHUB_TOKEN = ["ghp", "Q1w2E3r4T5y6U7i8O9p0A1s2D3f4G5h6J7k8"].join("_");
 const parse = (kind: string, note: string) =>
-  parseJournalWrite({ kind, scale: "task", urgency: "notable", status: "active", note });
+  parseJournalWrite({ kind, scale: "task", urgency: "notable", status: "active", taskId: "t-fixture", note });
 
 describe("a journal note past its limit", () => {
   it("is written cut to the limit, ending with an ellipsis, and the tool answers with a warning", async () => {

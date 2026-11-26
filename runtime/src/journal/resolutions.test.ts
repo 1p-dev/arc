@@ -13,7 +13,7 @@ import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./ser
  * existing filters.
  */
 
-const WRITE = { kind: "status", scale: "task", urgency: "routine", status: "active", note: "working" } as const;
+const WRITE = { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "working" } as const;
 
 describe("writing the new fields", () => {
   it.each(["kind", "scale", "urgency"] as const)("refuses a write that leaves out %s, naming it", (field) => {

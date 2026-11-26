@@ -24,7 +24,7 @@ function setup() {
   return { run };
 }
 
-const WRITE = { action: "write", kind: "status", scale: "task", urgency: "routine", note: "working" };
+const WRITE = { action: "write", kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", note: "working" };
 
 describe("the journal tool's headline", () => {
   it("writes a headline and reads it back on the entry", async () => {
