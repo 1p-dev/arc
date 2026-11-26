@@ -5,7 +5,12 @@ import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
-import { steerIntoActiveRun } from "../../agents/steering.js";
+import {
+  cancelArmedMidTurnSteer,
+  isSessionTurnLaneBusy,
+  type MidTurnSteerRejectReason,
+  steerIntoActiveRun,
+} from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
 import { followChatSessionReset } from "../../chat-catalog/store.js";
 import {
@@ -280,9 +285,23 @@ export async function runReplyAgent(params: {
   // in flight: the run may be acting with the owner's authority. Nor does an
   // Arc app's (`SenderIsApp`): it acts as the person, never inside their turn,
   // so it waits as a follow-up turn of its own, on its own non-owner context.
+  //
+  // A webchat message (`chat.send`, the hooks below) that lands while a turn is
+  // starting -- dispatched or registered, not yet streaming -- or compacting is
+  // armed for that turn and joins it as soon as it streams
+  // (`steering-armed.ts`), rather than queuing as a run of its own behind it.
+  // On mai at 23:01:43 on 26 Nov 2026 Frank's message landed 1.4 s after a
+  // teammate's turn registered and before its model call: it waited out that
+  // turn as its own run, and each later message of his was refused
+  // `operator_waiting` to stay behind it (T-0133da574a66).
+  const webchatSteerHooks = shouldSteer && !shouldFollowup ? opts?.midTurnSteer : undefined;
+  const joinsStartingTurn =
+    !isStreaming &&
+    webchatSteerHooks !== undefined &&
+    isSessionTurnLaneBusy(followupRun.run.sessionId, webchatSteerHooks.sessionKey ?? sessionKey);
   const steerEligible =
     shouldSteer &&
-    isStreaming &&
+    (isStreaming || joinsStartingTurn) &&
     !opts?.images?.length &&
     sessionCtx.SenderIdentityUnverified !== true &&
     sessionCtx.SenderIsApp !== true;
@@ -328,6 +347,24 @@ export async function runReplyAgent(params: {
         : undefined;
     // The origin its door gives the message, which the steer check reads: a contact's never joins an inside turn.
     const steerProvenance = stampSteerProvenance(followupRun.run);
+    // The message as a turn of its own after all: the run ended before its seam, or no run took it while armed. It
+    // keeps chat.send's dispatch (run id, abort signal, callbacks) and kicks the drain, since the ending run will not.
+    const requeueAsOwnTurn = async () => {
+      const deferred = steerHooks ? createDeferredDispatchFollowup({ followupRun, opts: opts! }) : undefined;
+      const enqueued = enqueueFollowupRun(
+        queueKey,
+        deferred?.followupRun ?? followupRun,
+        resolvedQueue,
+        "message-id",
+        queuedRunFollowupTurn,
+        true,
+      );
+      return { enqueued, deferred };
+    };
+    // A refusal is the client's to hear only when the message does not join this turn after all: one armed for the
+    // turn that is starting is on its way in, and "it will be sent next" would be wrong.
+    let firstRefusal: MidTurnSteerRejectReason | undefined;
+    let armed = false;
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
       // The steered copy is hidden, so fold the system-provided request context
@@ -351,7 +388,30 @@ export async function runReplyAgent(params: {
             origin: steerOrigin,
             inputProvenance: steerProvenance,
             sessionKey: steerHooks?.sessionKey,
-            onRejected: steerHooks?.onRejected,
+            onRejected: (reason) => {
+              firstRefusal ??= reason;
+            },
+            ...(steerHooks
+              ? {
+                  nextRun: {
+                    sessionKey: steerHooks.sessionKey ?? sessionKey,
+                    onArmed: () => {
+                      armed = true;
+                    },
+                    // No run took it before the lane went quiet (or the backstop): its own turn, as before.
+                    onExpired: (lastRefusal) => {
+                      armed = false;
+                      void settleSteer(async () => {
+                        steerHooks.onRejected?.(lastRefusal ?? firstRefusal ?? "no_active_run");
+                        const { enqueued, deferred } = await requeueAsOwnTurn();
+                        if (enqueued && deferred) {
+                          await deferred.completion;
+                        }
+                      });
+                    },
+                  },
+                }
+              : {}),
             onDrained: steerHooks ? () => settleSteer(async () => await steerHooks.onDrained?.()) : undefined,
             ...(onWithdrawn ? { onWithdrawn } : {}),
             // A steer the run never drained settles differently by reason:
@@ -368,17 +428,7 @@ export async function runReplyAgent(params: {
                 // client queue on Stop. External channels have no such owner, so
                 // an aborted channel steer must be requeued instead of dropped.
                 if (reason === "ended" || !steerHooks) {
-                  const deferred = steerHooks
-                    ? createDeferredDispatchFollowup({ followupRun, opts: opts! })
-                    : undefined;
-                  const enqueued = enqueueFollowupRun(
-                    queueKey,
-                    deferred?.followupRun ?? followupRun,
-                    resolvedQueue,
-                    "message-id",
-                    queuedRunFollowupTurn,
-                    true,
-                  );
+                  const { enqueued, deferred } = await requeueAsOwnTurn();
                   await steerHooks?.onLost?.(reason);
                   if (enqueued && deferred) {
                     await deferred.completion;
@@ -397,6 +447,26 @@ export async function runReplyAgent(params: {
             inputProvenance: steerProvenance,
           },
     );
+    if (!steered && firstRefusal) {
+      steerHooks?.onRejected?.(firstRefusal);
+    }
+    if (steered && pureSteer && armed && steerHooks && steerRunId) {
+      // Held for the starting turn. Remove takes it back (`withdrawMidTurnSteer` reaches an armed steer), and Stop
+      // pauses it in the client's queue exactly as it does a steer the run had not read.
+      const signal = opts?.abortSignal;
+      const onAbort = () => {
+        if (armed && cancelArmedMidTurnSteer(steerRunId)) {
+          armed = false;
+          void settleSteer(async () => await steerHooks.onLost?.("aborted"));
+        }
+      };
+      if (signal?.aborted) {
+        onAbort();
+      } else {
+        signal?.addEventListener("abort", onAbort, { once: true });
+        void steerSettlement?.finally(() => signal?.removeEventListener("abort", onAbort)).catch(() => undefined);
+      }
+    }
     if (steered && pureSteer) {
       steerHooks?.onAccepted?.();
       await touchActiveSessionEntry();

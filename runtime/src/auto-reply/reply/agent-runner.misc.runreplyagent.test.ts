@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
+import { __testingArmedSteers } from "../../agents/steering-armed.js";
 import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../agents/steering-pending.js";
 import { withdrawMidTurnSteer } from "../../agents/steering.js";
 import type { SessionEntry } from "../../config/sessions.js";
@@ -272,9 +273,10 @@ describe("runReplyAgent deferred webchat steering", () => {
     };
   }
 
-  function createDeferredRun(sessionCtxOverrides: Partial<TemplateContext> = {}) {
+  function createDeferredRun(sessionCtxOverrides: Partial<TemplateContext> = {}, runState = { isStreaming: true }) {
     const typing = createMockTypingController();
     const onAccepted = vi.fn();
+    const onRejected = vi.fn();
     const onDrained = vi.fn();
     const onLost = vi.fn();
     const onAgentRunStart = vi.fn();
@@ -333,6 +335,7 @@ describe("runReplyAgent deferred webchat steering", () => {
       onAgentRunStart,
       onDrained,
       onLost,
+      onRejected,
       run: () =>
         runReplyAgent({
           commandBody: "new direction",
@@ -342,7 +345,7 @@ describe("runReplyAgent deferred webchat steering", () => {
           shouldSteer: true,
           shouldFollowup: false,
           isActive: true,
-          isStreaming: true,
+          isStreaming: runState.isStreaming,
           opts: {
             runId: "client-run-deferred",
             abortSignal: abortController.signal,
@@ -351,6 +354,7 @@ describe("runReplyAgent deferred webchat steering", () => {
               origin: { provider: "webchat" },
               sessionKey: "agent:main:main",
               onAccepted,
+              onRejected,
               onDrained,
               onLost,
             },
@@ -520,6 +524,139 @@ describe("runReplyAgent deferred webchat steering", () => {
       clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     }
   }, 15_000);
+
+  // T-0133da574a66: on mai at 23:01:43 on 26 Nov 2026 Frank's message landed 1.4 s after a teammate's turn
+  // registered and before its model call. It queued as a run of its own behind that turn, and every later message of
+  // his was refused operator_waiting to stay behind it. A webchat message now joins the turn that is starting.
+  describe("a turn that is starting (registered, not streaming yet)", () => {
+    function createStartingHandle() {
+      let streaming = false;
+      const handle = {
+        ...createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" }),
+        isStreaming: vi.fn(() => streaming),
+        unsteer: vi.fn(() => "withdrawn" as const),
+      };
+      return { handle, startStreaming: () => (streaming = true) };
+    }
+
+    afterEach(() => {
+      __testingArmedSteers.reset();
+    });
+
+    it("joins the turn once it streams: no run of its own, no refusal shown", async () => {
+      const { handle, startStreaming } = createStartingHandle();
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: false });
+      try {
+        const resultPromise = deferred.run();
+        await vi.waitFor(() => expect(deferred.onAccepted).toHaveBeenCalledTimes(1));
+        expect(__testingArmedSteers.size()).toBe(1);
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+
+        startStreaming();
+        __testingArmedSteers.sweep();
+        expect(handle.steerCustom).toHaveBeenCalledTimes(1);
+        expect(__testingArmedSteers.size()).toBe(0);
+        expect(__testingPendingSteers.size()).toBe(1);
+
+        flushPendingMidTurnSteersForSession(sessionId, () => true, false);
+        await resultPromise;
+        expect(deferred.onDrained).toHaveBeenCalledTimes(1);
+        expect(deferred.onRejected).not.toHaveBeenCalled();
+        expect(enqueueFollowupRun).not.toHaveBeenCalled();
+        expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it("takes a turn of its own, as before, when the turn ends without streaming", async () => {
+      runQueuedFollowupImmediately();
+      const { handle } = createStartingHandle();
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: false });
+      const resultPromise = deferred.run();
+      await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      __testingArmedSteers.sweep();
+      await resultPromise;
+
+      expect(handle.steerCustom).not.toHaveBeenCalled();
+      expect(deferred.onRejected).toHaveBeenCalledTimes(1);
+      expect(deferred.onRejected).toHaveBeenCalledWith("no_active_run");
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      expect(deferred.onAgentRunStart).toHaveBeenCalledWith("client-run-deferred");
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("is taken back whole by Remove while it waits for the turn", async () => {
+      const { handle } = createStartingHandle();
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: false });
+      try {
+        const resultPromise = deferred.run();
+        await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+
+        expect(withdrawMidTurnSteer("client-run-deferred")).toBe("withdrawn");
+        const error = await resultPromise.then(
+          () => undefined,
+          (rejection: unknown) => rejection,
+        );
+        expect(isQueuedFollowupCancelledError(error)).toBe(true);
+        expect(__testingArmedSteers.size()).toBe(0);
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+        expect(enqueueFollowupRun).not.toHaveBeenCalled();
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it("is paused in the client's queue by Stop while it waits, never joining or queuing", async () => {
+      const { handle, startStreaming } = createStartingHandle();
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: false });
+      try {
+        const resultPromise = deferred.run();
+        await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+
+        deferred.abortController.abort();
+        await resultPromise;
+        startStreaming();
+        __testingArmedSteers.sweep();
+
+        expect(deferred.onLost).toHaveBeenCalledWith("aborted");
+        expect(__testingArmedSteers.size()).toBe(0);
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+        expect(enqueueFollowupRun).not.toHaveBeenCalled();
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it("still never joins a turn that may not take it: refused when it streams, it takes a turn of its own at once", async () => {
+      runQueuedFollowupImmediately();
+      const { handle, startStreaming } = createStartingHandle();
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:other");
+      const deferred = createDeferredRun({}, { isStreaming: false });
+      try {
+        const resultPromise = deferred.run();
+        await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+
+        startStreaming();
+        __testingArmedSteers.sweep();
+        await resultPromise;
+
+        expect(__testingArmedSteers.size()).toBe(0);
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+        expect(deferred.onRejected).toHaveBeenCalledWith("origin_mismatch");
+        expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+        expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:other");
+      }
+    });
+  });
 });
 
 describe("runReplyAgent authProfileId fallback scoping", () => {
