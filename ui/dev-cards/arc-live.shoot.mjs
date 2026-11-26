@@ -71,7 +71,8 @@ const errors = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The app at this size and theme over the sample; `query` adds to its address (`tab=organization&single=1`). */
-async function open({ width, height, theme, calm, query = "" }) {
+/** `init` (`{ fn, arg }`) runs in the page after the fake SDK is made and before the app starts: a check that answers some reads itself. */
+async function open({ width, height, theme, calm, query = "", init = null }) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1, timezoneId });
   const page = await context.newPage();
   if (clock) await page.clock.setFixedTime(clock);
@@ -120,6 +121,7 @@ async function open({ width, height, theme, calm, query = "" }) {
     window.__arcLive = { data, gw, sent };
     window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
   }, { calm, many });
+  if (init) await page.addInitScript(init.fn, init.arg);
   await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}${query ? `&${query}` : ""}`, { waitUntil: "load" });
   // Drawn once the arc is read, on Now's page whether or not it is the one shown.
   await page.waitForSelector(".lane", { state: "attached", timeout: 20_000 });
@@ -712,6 +714,43 @@ for (const width of [1440, 420]) {
   const by = moved.length ? seen.map((s) => [s.tab.replace(/^tab-/, ""), ...s.content, s.row, s.tabs.map((t) => t.join("/")).join(" ")]) : [];
   console.log(JSON.stringify({ check: `tabs-${width}`, gutter: seen[0].gutter, scrolling: seen.filter((s) => s.scrolls).map((s) => s.tab), still: seen.filter((s) => !s.scrolls).map((s) => s.tab), moved, ok, by }));
   if (!ok) errors.push(`switching tabs at ${width}: ${JSON.stringify(seen)}`);
+  await context.close();
+}
+
+{
+  // Filed tasks left at "active" by an office that closed (the Arc lead, 26 Nov 2026: Live arc counted 96 of them as
+  // running). A filed status puts a task in Open, never Running: only the journal's latest entry does (Frank, 26 Nov
+  // 09:37: "Active = open but idle"). Six files at active or in progress, one of them with a journal entry at work.
+  const titles = ["Org view, the map", "Voice routing resolver", "Trim the config schema", "Locks for agents", "Fast voice tools", "Write the launch notes"];
+  const init = (titles) => {
+    const { gw } = window.__arcLive;
+    const read = gw.request;
+    const root = "agent:main:main";
+    const filed = titles.map((title, i) => ({ id: `T-${(0x7a000000 + i).toString(16)}aa`, kind: "task", title, status: i % 2 ? "in progress" : "active", owner: null, division: "", date: `2026-11-2${i}`, summary: "", file: `tasks/${i}.md`, url: "", replaces: [], replacedBy: [] }));
+    const worked = { id: 90001, at: Date.now() - 3 * 60000, who: "Arc lead", sessionKey: root, rootKey: root, arc: root, kind: "status", scale: "task", urgency: "routine", status: "active", taskId: filed[5].id, note: "Writing the launch notes.", divisions: [], runtime: false };
+    gw.request = (method, params) => {
+      if (method === "arc.records.list") return Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "task" ? filed : [], truncated: false } });
+      if (method === "journal.query" && params.taskId === filed[5].id) return Promise.resolve({ ok: true, payload: { ok: true, entries: [worked], nextCursor: null } });
+      if (method === "journal.query" && !params.taskId) return Promise.resolve(read(method, params)).then((answer) => (answer && answer.ok && answer.payload && Array.isArray(answer.payload.entries) ? { ...answer, payload: { ...answer.payload, entries: [worked, ...answer.payload.entries] } } : answer));
+      return read(method, params);
+    };
+  };
+  const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false, init: { fn: init, arg: titles } });
+  const found = await page.evaluate(async (titles) => {
+    document.getElementById("tab-tasks").click();
+    const has = (t) => [...document.querySelectorAll("#panel-tasks .rc-title")].some((el) => el.textContent === t);
+    const t0 = performance.now();
+    while (!has(titles[0]) && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 800));
+    const sectionOf = (t) => [...document.querySelectorAll("#panel-tasks .rc-sec")].find((sec) => [...sec.querySelectorAll(".rc-title")].some((el) => el.textContent === t))?.dataset.section ?? null;
+    const count = document.querySelector("#tab-tasks .count");
+    return { sections: Object.fromEntries(titles.map((t) => [t, sectionOf(t)])), tabNumber: count && !count.hidden ? count.textContent : null, tabTitle: count?.title || null, tabName: document.getElementById("tab-tasks").getAttribute("aria-label") };
+  }, titles);
+  // EXPECT_TASKS=0 records the facts of an older copy (APP_DIR) without failing the run.
+  const onlyJournalRuns = Object.entries(found.sections).every(([t, sec]) => (t === "Write the launch notes" ? sec === "running" : sec === "open"));
+  console.log(JSON.stringify({ check: "tasks-filed-active", ...found, ok: onlyJournalRuns }));
+  if (!onlyJournalRuns && process.env.EXPECT_TASKS !== "0") errors.push(`filed tasks at active: ${JSON.stringify(found)}`);
+  await page.screenshot({ path: path.join(out, "arc-live-tasks-filed-light.png"), fullPage: false });
   await context.close();
 }
 
