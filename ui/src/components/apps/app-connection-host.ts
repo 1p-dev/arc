@@ -36,6 +36,11 @@ export type AppConnectionHost = {
    * the gateway first so the next request and the next event are the new project's.
    */
   setContext: (context: AppContext) => void;
+  /**
+   * The page's own connection is back: a new session waiting for its next try is minted now, not up to a minute later
+   * (after a roll the person would otherwise wait with "Reconnecting…" up). Nothing waiting, nothing done.
+   */
+  retryNow: () => void;
   dispose: () => void;
 };
 
@@ -165,29 +170,30 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
     if (!quick) setReconnecting(true);
     const delayMs = quick ? REMINT_QUICK_MS[tries] : REMINT_SLOW_MS;
     tries += 1;
-    remintTimer = setTimeout(() => {
-      remintTimer = null;
-      if (closed || !options.remint) return;
-      reminting = true;
-      options.remint().then(
-        (next) => {
-          reminting = false;
-          if (closed) return;
-          ({ credential } = next);
-          const old = socket;
-          // The new connection first, so what the old one says as it closes is no longer the frame's.
-          socket = openWith(credential);
-          old.close();
-          renewIn(renewDelayMs(next.expiresAt, now()), next.expiresAt);
-        },
-        (error: unknown) => {
-          reminting = false;
-          if (closed) return;
-          if (refusesApp(error)) return end(error instanceof Error ? error.message : "The app could not be opened again.");
-          remintSoon();
-        },
-      );
-    }, delayMs);
+    remintTimer = setTimeout(remintNow, delayMs);
+  }
+  function remintNow() {
+    remintTimer = null;
+    if (closed || !options.remint) return;
+    reminting = true;
+    options.remint().then(
+      (next) => {
+        reminting = false;
+        if (closed) return;
+        ({ credential } = next);
+        const old = socket;
+        // The new connection first, so what the old one says as it closes is no longer the frame's.
+        socket = openWith(credential);
+        old.close();
+        renewIn(renewDelayMs(next.expiresAt, now()), next.expiresAt);
+      },
+      (error: unknown) => {
+        reminting = false;
+        if (closed) return;
+        if (refusesApp(error)) return end(error instanceof Error ? error.message : "The app could not be opened again.");
+        remintSoon();
+      },
+    );
   }
 
   const renewIn = (delayMs: number, expiresAt: number) => {
@@ -238,6 +244,11 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
     },
     setTheme: (mode) => setContext({ ...context, theme: mode }),
     setContext,
+    retryNow() {
+      if (closed || reminting || !remintTimer) return;
+      clearTimeout(remintTimer);
+      remintNow();
+    },
     dispose() {
       if (!closed) close();
     },

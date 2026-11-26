@@ -141,6 +141,11 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
   useEffect(() => {
     host?.setContext(context);
   }, [host, context]);
+  // The page's own connection is back (a roll's restart is over): an app waiting to reconnect tries now, not at its
+  // next once-a-minute try (the Arc lead, 26 Nov 2026, after #385's live check: up to a minute with the bar up).
+  useEffect(() => {
+    if (status === "connected") host?.retryNow();
+  }, [host, status]);
 
   const reopen = useCallback(() => setAttempt((n) => n + 1), []);
   return { state, reopen, reconnecting };

@@ -482,6 +482,35 @@ describe("an app's session that the gateway forgot (a restart): minted again und
     expect([h.sockets.last().credential, h.onReconnecting.mock.calls, h.onEnded.mock.calls.length, h.port.closed]).toEqual([SECOND.credential, [[true], [false]], 0, false]);
   });
 
+  // The Arc lead, 26 Nov 2026, after #385's live check: back online, the app waited 29 s more for its next try.
+  it("tries at once when the page's own connection is back, not at its next once-a-minute try", async () => {
+    let failures = 3;
+    const h = setupRemint(async () => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new GatewayRequestError("Not connected", "not_connected");
+      }
+      return SECOND;
+    });
+    h.sockets.last().options.onStatus("disconnected", { final: true, reason: "Connection lost" });
+    for (const ms of [0, 5_000, 15_000, 10_000]) {
+      vi.advanceTimersByTime(ms);
+      await settle();
+    }
+    // The quick tries are spent and the next is a minute away; the page's own connection comes back meanwhile.
+    expect([h.mint.mock.calls.length, h.onReconnecting.mock.calls]).toEqual([3, [[true]]]);
+    h.host.retryNow();
+    await settle();
+    expect([h.mint.mock.calls.length, h.sockets.last().credential]).toEqual([4, SECOND.credential]);
+    h.sockets.last().options.onStatus("connected", { final: false });
+    expect(h.onReconnecting.mock.calls).toEqual([[true], [false]]);
+    // The try that was waiting is gone, and with nothing waiting, nothing more is minted.
+    h.host.retryNow();
+    vi.advanceTimersByTime(2 * MINUTE);
+    await settle();
+    expect([h.mint.mock.calls.length, h.onEnded.mock.calls.length]).toEqual([4, 0]);
+  });
+
   it("ends the app only when the runtime refuses the new session", async () => {
     const h = setupRemint(async () => {
       throw new AppSessionError("There is no app with that name.", "not_found");
