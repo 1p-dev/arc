@@ -14,6 +14,8 @@ import type { ArcLiveDeps } from "../deps.js";
 import { divisionRowOf } from "../tree.js";
 import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
+import { RECORD_SEARCH_MAX_CHARS } from "./search.js";
+import { TASK_SECTIONS, type TaskSection } from "./task-sections.js";
 import { type DivisionRank, divisionRanksFor } from "./own-divisions.js";
 
 export const ARC_RECORDS_LIST_METHOD = "arc.records.list";
@@ -35,7 +37,13 @@ const PARAMS: ReadonlySet<string> = new Set([
   "repo",
   "order",
   "open",
+  "section",
+  "ids",
+  "text",
 ]);
+/** The most record ids one read names (a page's tasks the journal names, and the ids each could be). */
+export const ARC_RECORDS_MAX_IDS = 500;
+const RECORD_ID_PARAM = /^[TD]-[0-9A-Za-z][0-9A-Za-z_-]{0,250}$/;
 /** One records repo, `owner/name`, as an arc's map names it (`arc-repos.ts`). */
 const REPO_PARAM = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
 const KINDS = new Set(["task", "decision"]);
@@ -85,7 +93,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     if (!params.ok) {
       return invalidRequest(respond, params.message);
     }
-    const { sessionKey: rawKey, kind, division, status, limit, offset, repo, order, open } = params.value;
+    const { sessionKey: rawKey, kind, division, status, limit, offset, repo, order, open, section, ids, text } = params.value;
     const sessionKey = readSessionKeyParam(rawKey, `${ARC_RECORDS_LIST_METHOD} needs sessionKey: a chat in the arc.`);
     if (!sessionKey.ok) {
       return invalidRequest(respond, sessionKey.message);
@@ -134,6 +142,37 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
         `${ARC_RECORDS_LIST_METHOD} open must be true or false, and only with kind decision.`,
       );
     }
+    // Tasks only: those in these sections by their filed status (A-1126-23).
+    if (
+      section !== undefined &&
+      (kind !== "task" ||
+        !Array.isArray(section) ||
+        section.length === 0 ||
+        !section.every((one) => typeof one === "string" && (TASK_SECTIONS as readonly string[]).includes(one)))
+    ) {
+      return invalidRequest(
+        respond,
+        `${ARC_RECORDS_LIST_METHOD} section must be a list of ${TASK_SECTIONS.join(", ")}, and only with kind task.`,
+      );
+    }
+    // The records a page names by id: whole ids, a bounded list.
+    if (
+      ids !== undefined &&
+      (!Array.isArray(ids) ||
+        ids.length > ARC_RECORDS_MAX_IDS ||
+        !ids.every((one) => typeof one === "string" && RECORD_ID_PARAM.test(one)))
+    ) {
+      return invalidRequest(
+        respond,
+        `${ARC_RECORDS_LIST_METHOD} ids must be a list of at most ${ARC_RECORDS_MAX_IDS} record ids.`,
+      );
+    }
+    if (text !== undefined && !(typeof text === "string" && text.length <= RECORD_SEARCH_MAX_CHARS)) {
+      return invalidRequest(
+        respond,
+        `${ARC_RECORDS_LIST_METHOD} text must be words of at most ${RECORD_SEARCH_MAX_CHARS} characters.`,
+      );
+    }
     try {
       const live = deps();
       // One point read whether the chat is known or not: a range read for a known chat and a point read for an
@@ -164,6 +203,9 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           ...(rankOf ? { rankOf } : {}),
           ...(order === "newest" ? { newest: true } : {}),
           ...(typeof open === "boolean" ? { open } : {}),
+          ...(Array.isArray(section) ? { sections: section as TaskSection[] } : {}),
+          ...(Array.isArray(ids) ? { ids: ids as string[] } : {}),
+          ...(typeof text === "string" && text.trim() ? { text: text.trim().toLowerCase() } : {}),
         },
         sources,
       );
