@@ -21,13 +21,13 @@ import {
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   buildTeamChatGuidanceSystemEntry,
   buildTeamChatModelMarker,
   type TeamChatRecord,
 } from "../sessions/team-chat.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { UiResponseStamp } from "../ui-cards/stamp.js";
 import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {
