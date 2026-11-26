@@ -79,6 +79,26 @@ describe("the roster's harness view", () => {
   });
 });
 
+describe("the roster's harness block on its own sign-in", () => {
+  // T-8a41d2c6e07b: Antigravity CLI's built-in profile is in no list Arc gives (`readRoutingProfiles` skips a harness
+  // with no endpoint), so its page drew "antigravity (no longer there)" unless the block says it takes no profile.
+  it("says an agent on its own sign-in takes no routing profile, fitting the agents.list schema, and no other does", async () => {
+    const { Value } = await import("@sinclair/typebox/value");
+    const { AgentsListResultSchema } = await import("../../gateway/protocol/schema/agents-models-skills.js");
+    const agy = rosterHarnessOf({ ...defaultAgentHarnessRow("agy-pc", "antigravity"), machine: "host.example.com" });
+
+    expect(agy).toMatchObject({ id: "antigravity", ownSignIn: true });
+    const listed = { defaultId: "main", mainKey: "main", scope: "per-sender", agents: [{ id: "agy-pc", harness: agy }] };
+    expect(
+      Value.Check(AgentsListResultSchema, listed),
+      JSON.stringify([...Value.Errors(AgentsListResultSchema, listed)]),
+    ).toBe(true);
+    for (const harness of ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const) {
+      expect(rosterHarnessOf(defaultAgentHarnessRow("robin", harness))).not.toHaveProperty("ownSignIn");
+    }
+  });
+});
+
 describe("the roster's harness block", () => {
   it("carries the harness's name and mark from its definition, so no page keeps a table of harnesses", () => {
     const claude = rosterHarnessOf(defaultAgentHarnessRow("robin", "claude"));

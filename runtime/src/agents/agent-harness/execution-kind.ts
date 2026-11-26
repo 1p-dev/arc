@@ -16,7 +16,7 @@ import {
   DEFAULT_AGENT_EXECUTION_KIND,
   resolveAgentExecutionKind,
 } from "../../canon/agent-execution-kind.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
@@ -123,5 +123,7 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     effort: row.effort,
     routingProfile: row.routingProfile,
     builtInRoutingProfile: definition?.routingProfile ?? row.harness,
+    // Its models come from its own sign-in, never through Arc's endpoint, so the page offers it no routing profile.
+    ...(harnessRunsOnOwnSignIn(row.harness) ? { ownSignIn: true as const } : {}),
   };
 }

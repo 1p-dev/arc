@@ -46,6 +46,11 @@ export type AgentHarness = {
   routingProfile?: string | null;
   /** Its harness's built-in routing profile (`claude-code`), which `routingProfile: null` reads as. */
   builtInRoutingProfile?: string;
+  /**
+   * Its harness runs on the person's own sign-in on its computer (Antigravity CLI): Arc routes none of its models, so it
+   * has no routing profile. Absent for every other harness, and from an older runtime.
+   */
+  ownSignIn?: true;
 };
 
 /**
@@ -88,6 +93,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     ...(typeof row.builtInRoutingProfile === "string" && row.builtInRoutingProfile
       ? { builtInRoutingProfile: row.builtInRoutingProfile }
       : {}),
+    ...(row.ownSignIn === true ? { ownSignIn: true as const } : {}),
   };
 }
 

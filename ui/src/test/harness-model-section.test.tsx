@@ -391,4 +391,32 @@ describe("the default effort, beside the default model", () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("low, medium, high, xhigh, max")));
     expect(effortSelect()).toHaveValue("low");
   });
+
+  // T-8a41d2c6e07b: Antigravity CLI runs on its own Google sign-in, so the runtime lists no profile for it, and the page
+  // said its built-in one was "antigravity (no longer there)".
+  it("offers an agent on its own sign-in no routing profile, and never says its harness's own is gone", async () => {
+    renderSection({
+      harness: {
+        id: "antigravity",
+        displayName: "Antigravity CLI",
+        machine: "host.example.com (2)",
+        builtInRoutingProfile: "antigravity",
+        ownSignIn: true,
+      },
+      choices: { harnesses: ["antigravity"], readOnly: { antigravity: false } },
+    });
+
+    expect(
+      await screen.findByText(/None: Antigravity CLI runs on the sign-in made on host.example.com \(2\), so Arc routes none of its models\./u),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Routing profile" })).toBeNull();
+    expect(screen.queryByText(/no longer there/u)).toBeNull();
+  });
+
+  it("still says a profile the list no longer has is gone, for a harness that runs through Arc", async () => {
+    renderSection({ harness: { routingProfile: "removed-list" } });
+
+    const profile = await screen.findByRole("combobox", { name: "Routing profile" });
+    expect(within(profile).getByRole("option", { name: "removed-list (no longer there)" })).toBeInTheDocument();
+  });
 });

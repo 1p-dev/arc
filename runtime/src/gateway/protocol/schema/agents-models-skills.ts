@@ -203,6 +203,8 @@ export const AgentSummarySchema = Type.Object(
           /** Its routing profile, or null for its harness's built-in one (`builtInRoutingProfile`). */
           routingProfile: Type.Union([NonEmptyString, Type.Null()]),
           builtInRoutingProfile: NonEmptyString,
+          /** A harness on the person's own sign-in on its computer, which takes no routing profile; absent for any other. */
+          ownSignIn: Type.Optional(Type.Literal(true)),
         },
         { additionalProperties: false },
       ),

@@ -42,8 +42,9 @@ const draftOf = (harness: AgentHarness): ModelDraft => ({
 /**
  * Settings > Model on a harness agent's page: its routing profile, the default
  * model (empty is Automatic) and the models its chats may use. Its sessions
- * always run through Arc's endpoint, on the accounts of its harness's own list
- * (Admin › Harnesses). The models are the ones Arc offers it
+ * run through Arc's endpoint, on the accounts of its harness's own list
+ * (Admin › Harnesses), except on a harness with its own sign-in (`ownSignIn`, Antigravity CLI), which runs on the
+ * sign-in made on its computer and so has no routing profile. The models are the ones Arc offers it
  * (`agent.harness.get`'s `choices.models`, from the function the chat's own
  * model picker reads), so the pickers here and the one in a chat list the same
  * models. A change is held
@@ -121,14 +122,25 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
       />
 
       <div className="max-w-3xl space-y-5">
-        <HarnessProfileRow
-          harness={harness}
-          value={draft.routingProfile}
-          choices={choices}
-          disabled={saving}
-          onChange={(routingProfile) => setDraft((current) => ({ ...current, routingProfile }))}
-          modelLabel={label}
-        />
+        {harness.ownSignIn ? (
+          // Its models come from its own sign-in, never through Arc, so no profile is listed for it to show or choose.
+          <div className={ROW} data-harness-routing-profile="own-sign-in">
+            <span className="text-sm font-medium text-foreground">Routing profile</span>
+            <p className="text-sm text-muted-foreground">
+              None: {harness.displayName} runs on the sign-in made on {harness.machine ?? "its computer"}, so Arc routes
+              none of its models.
+            </p>
+          </div>
+        ) : (
+          <HarnessProfileRow
+            harness={harness}
+            value={draft.routingProfile}
+            choices={choices}
+            disabled={saving}
+            onChange={(routingProfile) => setDraft((current) => ({ ...current, routingProfile }))}
+            modelLabel={label}
+          />
+        )}
 
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Default model</span>
