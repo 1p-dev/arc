@@ -373,11 +373,49 @@ interface StoredPendingSessionSettingsChange {
 
 type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsChange;
 
+/** The one text for a message that stopped the running turn (T-0133da574a66): on its queue row, and in the thread. */
+export const STOPPED_REPLY_NOTICE = "Stopped the current reply to answer this.";
+
+const NO_INTERRUPTED_SENDS: ReadonlySet<string> = new Set();
+
+/** The thread notice's entry type (`cards.tsx`): drawn by the browser, never written to the transcript. */
+export const TURN_INTERRUPTED_NOTICE_TYPE = "turn-interrupted";
+
+/**
+ * The thread with a notice before each message that stopped the running turn (T-9d2b4e6a1f37). A message sent as a
+ * new turn (the `agent` door) has no queue row to carry the notice, so it stands where the stopped turn ends: just
+ * above the message, by its client id. Pure; the messages are not copied when there is nothing to mark.
+ */
+export function withInterruptNotices(
+  messages: RawChatMessage[],
+  interruptedClientIds: ReadonlySet<string>,
+): RawChatMessage[] {
+  if (interruptedClientIds.size === 0) return messages;
+  const marked = new Set<string>();
+  const out: RawChatMessage[] = [];
+  for (const message of messages) {
+    const clientId = message.role === "user" ? message.clientId : undefined;
+    if (clientId && interruptedClientIds.has(clientId) && !marked.has(clientId)) {
+      marked.add(clientId);
+      out.push({
+        role: "system",
+        content: STOPPED_REPLY_NOTICE,
+        // A stable key of its own (`toThreadMessage` ids), never the message's client id.
+        messageId: `${TURN_INTERRUPTED_NOTICE_TYPE}:${clientId}`,
+        ...(message.timestamp !== undefined ? { timestamp: message.timestamp } : {}),
+        system: { type: TURN_INTERRUPTED_NOTICE_TYPE, severity: "info" },
+      });
+    }
+    out.push(message);
+  }
+  return marked.size > 0 ? out : messages;
+}
+
 function describeSteerRejection(reason: string | undefined): string {
   switch (reason) {
     // It could not join the running turn, so it stopped that turn and goes in now (T-0133da574a66).
     case "interrupted":
-      return "Stopped the current reply to answer this.";
+      return STOPPED_REPLY_NOTICE;
     case "origin_mismatch":
       return "Couldn’t add this message to the current reply. It will be sent next.";
     case "compacting":
@@ -2943,6 +2981,10 @@ export function useChatSync(
   options?: UseChatSyncOptions,
 ): UseChatSyncResult {
   const gateway = useGateway();
+  // The client ids of this chat's messages that stopped the running turn (`withInterruptNotices`), for this tab only.
+  const [interruptedSends, setInterruptedSends] = useState<{ sessionKey: string | null; ids: ReadonlySet<string> }>(
+    () => ({ sessionKey: null, ids: NO_INTERRUPTED_SENDS }),
+  );
   const pollInterval = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL;
   const transformRef = useRef(options?.transformAssistantText);
   transformRef.current = options?.transformAssistantText;
@@ -6309,6 +6351,16 @@ export function useChatSync(
       // misleading "Delivering into the current run" label with the real cause.
       if (evt.state === "queued") {
         if (evt.sessionKey !== sessionKey || !evt.runId) return;
+        // It stopped the running turn: the thread says so where that turn ends, whether or not a queue row carries
+        // it too (a message sent as a new turn has none, T-9d2b4e6a1f37).
+        if (evt.reason === "interrupted") {
+          const stoppedBy = evt.runId;
+          setInterruptedSends((prev) =>
+            prev.sessionKey === sessionKey && prev.ids.has(stoppedBy)
+              ? prev
+              : { sessionKey, ids: new Set([...(prev.sessionKey === sessionKey ? prev.ids : []), stoppedBy]) },
+          );
+        }
         if (!pendingSendsRef.current.some(matchesAttempt)) return;
         const deliveryIssue = describeSteerRejection(evt.reason);
         chatDebug.log(
@@ -8343,7 +8395,11 @@ export function useChatSync(
     }
   }, [gateway, requestTranscriptSync]);
 
-  const messages = mergedMessages;
+  const interruptedIds = interruptedSends.sessionKey === sessionKey ? interruptedSends.ids : NO_INTERRUPTED_SENDS;
+  const messages = useMemo(
+    () => withInterruptNotices(mergedMessages, interruptedIds),
+    [mergedMessages, interruptedIds],
+  );
   const visibleTimelineFingerprintRef = useRef("");
 
   // useEffect runs after React commits this hook's output. This is the closest
