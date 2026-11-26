@@ -189,4 +189,47 @@ describe("a harness chat's effort, as the runtime answers", () => {
     expect(harnessEffortOn(chat, ref(flagship), "max")).toBe("high");
     expect(harnessEffortOn(chat, ref(mini), null)).toBeNull();
   });
+
+  // Frank, 27 Nov 2026, on an Antigravity CLI chat: "effort isnt shown here", and a pick of Neon "doesnt start at a
+  // default model effort". A harness on its own sign-in names the level each model starts on.
+  describe("on a harness that names each model's starting level", () => {
+    const neon = "antigravity/gemini-4-neon";
+    const carbon = "antigravity/gemini-4-carbon";
+    const opus = "antigravity/claude-opus-5-5";
+    const agy = (over: Partial<HarnessChatModels> = {}) =>
+      models({
+        harness: "antigravity",
+        source: "harness",
+        models: [neon, carbon, opus],
+        agentDefault: neon,
+        running: undefined,
+        efforts: { [neon]: ["low", "medium", "high", "xhigh"], [carbon]: ["low", "medium", "high"], [opus]: ["low", "medium", "high"] },
+        effortLevels: ["low", "medium", "high", "xhigh"],
+        defaultEfforts: { [neon]: "high", [carbon]: "medium", [opus]: "high" },
+        ...over,
+      });
+
+    it("reads the starting levels only beside the levels", () => {
+      const raw = { ...agy(), defaultEfforts: { [neon]: "high", [carbon]: 3 } };
+      expect(readHarnessChatModels(raw)?.defaultEfforts).toEqual({ [neon]: "high" });
+      const { efforts: _e, effortLevels: _l, ...noLevels } = agy();
+      expect(readHarnessChatModels(noLevels)?.defaultEfforts).toBeUndefined();
+    });
+
+    it("starts each model on its own level, recommended, where the chat and the agent name none", () => {
+      const chat = agy();
+      expect(harnessEffortOn(chat, neon, null)).toBe("high");
+      expect(harnessEffortOn(chat, carbon, null)).toBe("medium");
+      expect(harnessEffortOn(chat, null, null)).toBe("high");
+      expect(harnessEffortSpec(chat, carbon)?.default).toBe("medium");
+      expect(harnessEffortSpec(chat, opus)?.levels).toEqual(["low", "medium", "high"]);
+    });
+
+    it("keeps the chat's own level, then the agent's default, ahead of it", () => {
+      expect(harnessEffortOn(agy(), neon, "xhigh")).toBe("xhigh");
+      expect(harnessEffortOn(agy({ agentDefaultEffort: "low" }), carbon, null)).toBe("low");
+      // A level the model does not take falls to its own start: Opus under agy stops at high.
+      expect(harnessEffortOn(agy(), opus, "xhigh")).toBe("high");
+    });
+  });
 });

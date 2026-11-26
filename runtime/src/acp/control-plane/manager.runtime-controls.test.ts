@@ -362,3 +362,52 @@ describe("applyManagerRuntimeControls with a stored effort its model no longer t
     expect(await sentEffort(undefined)).toBe("ultra");
   });
 });
+
+// Frank, 27 Nov 2026: picking an Antigravity model starts it at that model's default effort. A harness on its own
+// sign-in runs each model at the level its chats' picker shows: the catalogue row's default where the model takes it,
+// else agy's own high; a model that takes no level is sent none.
+describe("applyManagerRuntimeControls for a harness on its own sign-in", () => {
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
+  });
+
+  async function thoughtLevelFor(runtimeOptions: SessionAcpMeta["runtimeOptions"]): Promise<unknown> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "own-harness-effort-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    flushRouterCaches();
+    const { runtime, setConfigOption } = createControlRuntime();
+    const sessionKey = "agent:agy-pc:acp:s1";
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey,
+      runtime,
+      handle: { ...handle, sessionKey },
+      meta: codexMeta({ agent: "antigravity", ...(runtimeOptions ? { runtimeOptions } : {}) }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    const call = (setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>)
+      .map((args) => args[0])
+      .find((entry) => entry.key === "thought_level");
+    return call?.value;
+  }
+
+  it("runs each model at its catalogue row's default", async () => {
+    expect(await thoughtLevelFor({ model: "antigravity/gemini-4-neon" })).toBe("high");
+    expect(await thoughtLevelFor({ model: "antigravity/gemini-4-carbon" })).toBe("medium");
+  });
+
+  it("runs a session with no model of its own at agy's high, and keeps a level the chat set", async () => {
+    expect(await thoughtLevelFor(undefined)).toBe("high");
+    expect(
+      await thoughtLevelFor({ model: "antigravity/gemini-4-carbon", backendExtras: { thought_level: "low" } }),
+    ).toBe("low");
+  });
+
+  it("sends no level for a model that takes none", async () => {
+    expect(await thoughtLevelFor({ model: "antigravity/gemini-pro-orchestrator" })).toBeUndefined();
+  });
+});

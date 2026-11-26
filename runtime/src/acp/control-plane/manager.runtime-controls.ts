@@ -6,8 +6,12 @@ import {
   resolveHarnessRoute,
 } from "../../agents/harness-model.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
-import { HARNESS_EFFORT_CATEGORY, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { harnessModelIdFor } from "../../catalog/curated-models.js";
+import {
+  HARNESS_EFFORT_CATEGORY,
+  harnessDefinitionOf,
+  harnessOwnModelDefaultEffort,
+} from "../../canon/harnesses/index.js";
+import { curatedEffortDefaultOf, harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -258,7 +262,16 @@ export async function applyManagerRuntimeControls(params: {
   }
   const definition = harnessDefinitionOf(params.meta.agent);
   const harnessAcp = definition?.acp;
-  const effortDefault = definition?.effort.via === "acp-option" ? definition.effort.default : undefined;
+  // A harness on its own sign-in starts each model on that model's default (its catalogue row's, else the
+  // harness's), the level its chats' picker shows (`own-chat-models.ts`). `options.model` is already its own value.
+  const ownModel = definition?.models.own ? (options.model ?? params.meta.currentModel) : undefined;
+  const ownValue = ownModel ? harnessModelIdFor(params.meta.agent, ownModel) : undefined;
+  const effortDefault =
+    definition?.effort.via !== "acp-option"
+      ? undefined
+      : ownValue
+        ? harnessOwnModelDefaultEffort(definition, ownValue, curatedEffortDefaultOf)
+        : definition.effort.default;
   if (effortDefault) {
     const extras = options.backendExtras ?? {};
     const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(

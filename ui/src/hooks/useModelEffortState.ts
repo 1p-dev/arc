@@ -411,7 +411,10 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       pendingApply: ctx.pendingApply,
       fallback: null,
       routeLevelFor: () => null,
-      levelOn: (ref) => harnessEffortOn(harness, ref, harnessOwnEffort),
+      // Another model starts on the agent's default, else its own starting level, where the runtime names those
+      // (a harness on its own sign-in): a switch with no level puts the chat there (runtime `write.ts`).
+      levelOn: (ref) =>
+        harnessEffortOn(harness, ref, ref === effectiveModel || !harness?.defaultEfforts ? harnessOwnEffort : null),
       pickModel,
       pickEffort: (next) => {
         if (harness) rememberPickedHarnessEffort({ models: harness, level: next });

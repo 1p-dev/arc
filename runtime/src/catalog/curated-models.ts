@@ -1909,6 +1909,12 @@ export function curatedEffortSpec(provider: string, id: string): EffortSpec | un
   return row ? effectiveEffortSpec(row) : undefined;
 }
 
+/** The curated default effort of a `provider/model` ref, or undefined for a ref the catalogue has no row for. */
+export function curatedEffortDefaultOf(ref: string): string | undefined {
+  const slash = ref.indexOf("/");
+  return slash > 0 ? curatedEffortSpec(ref.slice(0, slash), ref.slice(slash + 1))?.default : undefined;
+}
+
 /**
  * Whether the catalogue carries this model at all (dated snapshot ids resolve
  * to their row). Membership only: it says nothing about the model's levels,
