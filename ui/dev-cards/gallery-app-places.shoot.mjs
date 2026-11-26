@@ -35,6 +35,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const SDK = read("../../runtime/assets/apps/sdk.js");
+/** Arc's own components for apps (`runtime/src/apps/app-ui-assets.ts`), served under `__ui/` beside the SDK. */
+const UI_ASSETS = path.resolve(here, "../../runtime/assets/apps");
 // The app's own Inter when it ships one; the font hosts are otherwise answered empty (the runner has no network).
 const interFile = path.join(appDir, "inter-latin.woff2");
 const INTER = existsSync(interFile) ? readFileSync(interFile) : Buffer.alloc(0);
@@ -143,7 +145,9 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
   context.on("page", (page) => {
     page.on("pageerror", (error) => errors.push(`${label}: pageerror: ${String(error).slice(0, 300)}`));
     page.on("console", (message) => {
-      if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${label}: console: ${message.text().slice(0, 300)}`);
+      // A resource that failed to load says which one: the browser's own line names only the status.
+      const where = /^Failed to load resource/.test(message.text()) ? ` (${message.location()?.url ?? "?"})` : "";
+      if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${label}: console: ${message.text().slice(0, 300)}${where}`);
     });
   });
 
@@ -175,6 +179,12 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
     } else if (rest === "__sdk.js") {
       body = SDK;
       type = TYPES[".js"];
+    } else if (/(^|\/)__ui\/org-chart\.(js|css)$/.test(rest)) {
+      // Arc's org chart for apps, in any folder of the app, as the runtime serves it (Live arc loads both). Without it
+      // every case logged a refused stylesheet and script, so the gallery's exit code said nothing.
+      const name = path.basename(rest);
+      body = readFileSync(path.join(UI_ASSETS, name));
+      type = TYPES[path.extname(name)];
     } else {
       const file = path.join(appDir, path.basename(rest));
       if (path.basename(rest) === rest && existsSync(file)) {
