@@ -176,8 +176,9 @@
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
     // The method's most (1000): it answers the asking arc's own division first, all of it, and only then the others
     // newest first, so a short read missed tonight's decisions of every other division (Frank, 26 Nov 2026 01:05: "the
-    // decisions all seem to be out of date"). The page sorts what it read newest first and draws 24 at a time.
-    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw);
+    // decisions all seem to be out of date"). The page sorts what it read newest first and draws 24 at a time. Each record
+    // repo that read cut short is read again alone, so the Company tab never loses its decisions to Arc's.
+    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, null, true);
     // The journal's last days, for the decisions it records while the records feed is not live.
     var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 

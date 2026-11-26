@@ -69,15 +69,19 @@ const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, messa
 
 /**
  * `needs` are the questions; `needsRead` replaces the answer to `arc.needs`; `records` the answer to
- * `arc.records.list`; `answerError` is the runtime's reason for refusing an answer.
+ * `arc.records.list`, or a function of its params that gives it; `answerError` is the runtime's reason for refusing an
+ * answer.
  */
-function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: unknown; answerError?: string; journal?: unknown[] } = {}) {
+function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: unknown | ((params: Record<string, unknown>) => unknown); answerError?: string; journal?: unknown[] } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const ok = (payload: unknown) => ({ ok: true, payload });
   const needs = [...(opts.needs ?? [QUESTION])];
   const decisions = [...DECISIONS];
   const request = vi.fn(async (method: string, params: Record<string, unknown>): Promise<unknown> => {
-    if (method === "arc.records.list") return opts.records ?? ok({ ok: true, items: params.kind === "decision" ? decisions : [], truncated: false });
+    if (method === "arc.records.list") {
+      if (typeof opts.records === "function") return opts.records(params);
+      return opts.records ?? ok({ ok: true, items: params.kind === "decision" ? decisions : [], truncated: false });
+    }
     if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries: opts.journal ?? JOURNAL, nextCursor: null });
     if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
     if (method === "arc.tree") return ok(params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE);
@@ -377,6 +381,62 @@ describe("the filed decisions", () => {
     await settle();
     await openTab("decisions");
     expect([...titlesIn("settled")].sort()).toEqual(["The beta ships tonight", "The company's beta note"]);
+  });
+
+  // The Arc lead, 26 Nov 2026 01:51: each repo its own read, so Company never loses decisions to Arc ones.
+  it("reads each record repo the first read cut short again alone, so each tab holds all its decisions", async () => {
+    const arc = { repo: "example-org/private-repo", name: "Arc" };
+    const company = { repo: "example-org/private-repo", name: "Company" };
+    const arcAll = Array.from({ length: 60 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: arc }));
+    const companyAll = Array.from({ length: 12 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-20", { source: company }));
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const totals = { [arc.repo]: 60, [company.repo]: 12 };
+    // The first read is cut at 32: Arc's newer decisions take most of it, and Company gets 2 of its 12.
+    const gw = start(
+      fakeGateway({
+        records: (params) =>
+          params.repo === company.repo
+            ? ok({ ok: true, items: companyAll, total: 12, totals: { [company.repo]: 12 }, truncated: false })
+            : params.repo === arc.repo
+              ? ok({ ok: true, items: arcAll, total: 60, totals: { [arc.repo]: 60 }, truncated: false })
+              : ok({ ok: true, items: [...arcAll.slice(0, 30), ...companyAll.slice(0, 2)], total: 72, totals, truncated: true }),
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    const reads = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => params);
+    expect(reads).toEqual([
+      { sessionKey: LEAD, kind: "decision", limit: 1000 },
+      { sessionKey: LEAD, kind: "decision", limit: 1000, repo: arc.repo },
+      { sessionKey: LEAD, kind: "decision", limit: 1000, repo: company.repo },
+    ]);
+    const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 72", "Arc 60", "Company 12"]);
+    const count = () => (panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent;
+    expect(count()).toBe("72");
+    tabs()[2].click();
+    expect(titlesIn("settled")).toHaveLength(12);
+  });
+
+  it("keeps what the first read gave of a repo whose own read fails, and says more is filed", async () => {
+    const arc = { repo: "example-org/private-repo", name: "Arc" };
+    const company = { repo: "example-org/private-repo", name: "Company" };
+    const items = [
+      ...Array.from({ length: 4 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: arc })),
+      ...Array.from({ length: 2 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-20", { source: company })),
+    ];
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    start(
+      fakeGateway({
+        records: (params) =>
+          params.repo ? { ok: false, error: { code: "INVALID_REQUEST", message: "invalid arc.records.list params" } } : ok({ ok: true, items, total: 16, totals: { [arc.repo]: 4, [company.repo]: 12 }, truncated: true }),
+      }),
+    );
+    await settle();
+    await openTab("decisions");
+    const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 6", "Arc 4", "Company 2+"]);
+    expect((panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent).toBe("6+");
   });
 
   it("shows no tabs with one record repo, and says in one line which repo could not be read", async () => {
