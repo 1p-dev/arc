@@ -37,3 +37,25 @@ export function scrollOf(viewport: Locator): Promise<{ rangeX: number; rangeY: n
     top: el.scrollTop,
   }));
 }
+
+/**
+ * The zoomed picture's edges inside its box, in px from the box's own top left (the scaled layer, `PanViewport`). Since
+ * 25 Nov 2026 a zoomed picture has half the box of drag room round it (`usePanZoom`), so the scroll offsets and range
+ * measure the room too: "the chart starts at its top" is `top` 0, and "the whole chart is in the box" is its edges
+ * inside, never `scrollTop` 0 or a zero scroll range.
+ */
+export function pictureBox(viewport: Locator): Promise<{ left: number; top: number; right: number; bottom: number; width: number; height: number }> {
+  return viewport.evaluate((el) => {
+    const layer = el.querySelector(":scope > div > div");
+    const frame = el.getBoundingClientRect();
+    const box = layer?.getBoundingClientRect() ?? frame;
+    return {
+      left: box.left - frame.left - el.clientLeft,
+      top: box.top - frame.top - el.clientTop,
+      right: box.right - frame.left - el.clientLeft,
+      bottom: box.bottom - frame.top - el.clientTop,
+      width: el.clientWidth,
+      height: el.clientHeight,
+    };
+  });
+}
