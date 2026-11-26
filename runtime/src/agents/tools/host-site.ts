@@ -1469,7 +1469,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                       // turned it off or removed it. The four-surface diagnosis
                       // depends on surfaces disagreeing out loud; a bare publicUrl
                       // hid the one surface that was actually broken (#487).
-                      ...describePublicUrl(mount.app?.urlBinding, liveBindings),
+                      ...describePublicUrl(mount.app?.urlBinding, liveBindings, mount.app?.port),
                     }
                   : {}),
               });

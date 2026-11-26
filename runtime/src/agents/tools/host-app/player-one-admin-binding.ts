@@ -152,10 +152,15 @@ export async function releasePublicAllocation(
     return { released: [], errors: [] };
   }
   let onPort: string[] | undefined;
+  const errors: string[] = [];
   try {
     onPort = (await client.getBindings()).filter((b) => b.port === binding.port).map((b) => b.domain);
-  } catch {
-    // Unknown: stop anyway, and name the one address the record holds.
+  } catch (error) {
+    // Unknown: stop anyway, name the one address the record holds, and say the
+    // list may be short, since the stop removes every address on the port.
+    errors.push(
+      `could not read the addresses on port ${binding.port} (${message(error)}); any other address there, a person's own domain included, also went`,
+    );
   }
   if (onPort?.length === 0) {
     // Nothing is on the port (a person removed it): there is no site to stop.
@@ -166,36 +171,64 @@ export async function releasePublicAllocation(
   } catch (error) {
     return { released: [], errors: [`stop site on port ${binding.port}: ${message(error)}`] };
   }
-  return { released: onPort ?? [binding.domain], errors: [] };
+  return { released: onPort ?? [binding.domain], errors };
 }
 
-/** What `hosting list` says about an app's public address. `live` is the platform's view, when it answered. */
+const TURNED_OFF = "Turned off in the dashboard. It stays off until a person turns it on there.";
+
+function removedView(domain: string): Record<string, unknown> {
+  return {
+    publicUrl: null,
+    publicUrlProblem: `The address ${domain} was removed in the dashboard. The agent does not make it again; a person can give the app an address there.`,
+  };
+}
+
+/**
+ * What `hosting list` says about an app's public address. When the platform
+ * answered (`live`), the site as it is now: its current name and on or off
+ * state, read by id, so a rename or a person's change since the last gateway
+ * start shows at once. Otherwise the record of the last gateway start, saying so.
+ */
 export function describePublicUrl(
   binding: AppUrlBinding | undefined,
   live: BindingResponse[] | undefined,
+  appPort?: number,
 ): Record<string, unknown> {
   if (!binding) {
     return { publicUrl: null };
   }
-  if (binding.personChange?.kind === "removed") {
-    return {
-      publicUrl: null,
-      publicUrlProblem: `The address ${binding.domain} was removed in the dashboard. The agent does not make it again; a person can give the app an address there.`,
-    };
+  if (!live) {
+    return { ...describeRecord(binding), publicUrlAsOf: "the last gateway start; the platform did not answer now" };
   }
-  const own = live?.find((b) => b.id === binding.bindingId);
-  const others = live
-    ?.filter((b) => b.port === binding.port && b.id !== binding.bindingId)
-    .map((b) => `https://${b.domain}/`);
+  const own = findOwnBinding(live, binding);
+  if (!own) {
+    return removedView(binding.domain);
+  }
+  const others = live.filter((b) => b.port === own.port && b.id !== own.id).map((b) => `https://${b.domain}/`);
+  const problem = !own.isActive
+    ? turnedOffBySomeoneElse(own)
+      ? TURNED_OFF
+      : "Off: this address routes nothing. The next gateway restart turns it on."
+    : appPort !== undefined && own.port !== appPort
+      ? `This address points at port ${own.port}, not the app's port ${appPort}${binding.notRouting ? ` (${binding.notRouting.reason})` : ""}. The next gateway restart moves it.`
+      : undefined;
+  return {
+    publicUrl: `https://${own.domain}/`,
+    ...(own.status ? { publicUrlStatus: own.status } : {}),
+    ...(others.length > 0 ? { otherPublicUrls: others } : {}),
+    ...(problem ? { publicUrlRouting: false as const, publicUrlProblem: problem } : {}),
+  };
+}
+
+/** The record of the last gateway start, for when the platform did not answer. */
+function describeRecord(binding: AppUrlBinding): Record<string, unknown> {
+  if (binding.personChange?.kind === "removed") {
+    return removedView(binding.domain);
+  }
   return {
     publicUrl: `https://${binding.domain}/`,
-    ...(own?.status ? { publicUrlStatus: own.status } : {}),
-    ...(others && others.length > 0 ? { otherPublicUrls: others } : {}),
     ...(binding.personChange?.kind === "off"
-      ? {
-          publicUrlRouting: false as const,
-          publicUrlProblem: "Turned off in the dashboard. It stays off until a person turns it on there.",
-        }
+      ? { publicUrlRouting: false as const, publicUrlProblem: TURNED_OFF }
       : binding.notRouting
         ? {
             publicUrlRouting: false as const,
