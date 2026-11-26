@@ -17,7 +17,7 @@ import {
 } from "./legacy.shared.js";
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
-import { RETIRED_ACPX_NOTE, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
+import { isRetiredAcpxLoadPath, RETIRED_ACPX_NOTE, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
 import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
 import {
   RETIRED_MEMORY_INDEX_NOTE,
@@ -594,7 +594,8 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
   },
   {
     id: "remove-acpx-plugin-config",
-    describe: "Remove the deleted acpx plugin's entry and its name in plugins.allow and plugins.deny",
+    describe:
+      "Remove the deleted acpx plugin's entry, its name in plugins.allow and plugins.deny, and its extension's load path",
     // Harness agents round, 21 Nov 2026: Arc's own ACP client (backend `arc`) replaced the acpx plugin, which was
     // deleted. Its entry held only its own settings, which nothing reads now; nothing is moved.
     apply: (raw, changes) => {
@@ -613,6 +614,15 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
           plugins[list] = names.filter((name) => name !== RETIRED_ACPX_PLUGIN_ID);
           changes.push(`Removed ${RETIRED_ACPX_PLUGIN_ID} from plugins.${list}: ${RETIRED_ACPX_NOTE}.`);
         }
+      }
+      // Its extension's folder, gone from the image. Left in, the migrated config still failed validation ("plugin
+      // path not found"), so the boot wrote none of this and every later write was refused (A-1126-25).
+      const load = getRecord(plugins.load);
+      if (load && Array.isArray(load.paths) && load.paths.some(isRetiredAcpxLoadPath)) {
+        for (const entry of load.paths.filter(isRetiredAcpxLoadPath)) {
+          changes.push(`Removed ${String(entry)} from plugins.load.paths: ${RETIRED_ACPX_NOTE}.`);
+        }
+        load.paths = load.paths.filter((entry) => !isRetiredAcpxLoadPath(entry));
       }
     },
   },
