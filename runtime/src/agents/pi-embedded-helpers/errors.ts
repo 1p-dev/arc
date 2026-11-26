@@ -351,6 +351,14 @@ export function isContextOverflowError(errorMessage?: string): boolean {
     // Anthropic API and OpenAI-compatible providers (e.g. ZhipuAI/GLM) return this stop reason
     // when the context window is exceeded. pi-ai surfaces it as "Unhandled stop reason: model_context_window_exceeded".
     lower.includes("context_window_exceeded") ||
+    // Too many images for one request. Answered images stay in the history until compaction (A-1126), so a long
+    // chat can pass Anthropic's image limits: over 20 images in a request holds every one to a stricter size
+    // ("... exceed max allowed size for many-image requests: 2000 pixels", a 400), and a request has a maximum image
+    // count. Either way the history carries too much, which is what compaction is for: classed as an overflow, the
+    // run compacts and retries rather than failing every turn after. The count error's text is matched only on
+    // "too many images"; no live sample of it was at hand.
+    lower.includes("for many-image requests") ||
+    lower.includes("too many images") ||
     // Chinese proxy error messages for context overflow
     errorMessage.includes("上下文过长") ||
     errorMessage.includes("上下文超出") ||
