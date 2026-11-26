@@ -478,6 +478,12 @@ export type SessionEntry = {
    */
   lastTurn?: StoredSessionLastTurn;
   /**
+   * When the operator last wrote in this chat themselves (epoch ms), stored with the last turn whenever that turn is
+   * the operator's own (`isOperatorsOwnLastTurn`). It keeps a person's chat theirs for idle's default when an agent's
+   * message or a scheduled run is the last turn (agents/compaction-settings.ts, A-1127-03).
+   */
+  operatorTurnAt?: number;
+  /**
    * The latest turn's origin and scheduled jobs, written as each turn starts, whether or not it ends with a measured
    * reply (run/session-last-turn-store.ts, `persistSessionTurnStart`). A system entry after a gateway restart
    * continues it (`sessions/session-origin.ts`, `lastTurnStartOfSessionRow`).

@@ -11,6 +11,7 @@ import {
 import { ownScheduledJobsOfRun } from "../../../sessions/input-provenance.js";
 import { isMessageOrigin } from "../../../sessions/message-origin.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
+import { isOperatorsOwnLastTurn } from "../../compaction-idle-owner.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { log } from "../logger.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
@@ -281,9 +282,14 @@ export async function persistSessionLastTurn(
         if (!existing || existing.sessionId !== turn.sessionId) {
           return undefined;
         }
+        const lastTurn = toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: existing.skillsSnapshot });
+        // The operator's own turn marks the chat as theirs, for idle's default once an agent's message or a
+        // scheduled run is the last turn (compaction-settings.ts, A-1127-03).
+        const operatorsOwn = isOperatorsOwnLastTurn({ sessionId: existing.sessionId, chatType: existing.chatType, lastTurn });
         return {
           ...existing,
-          lastTurn: toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: existing.skillsSnapshot }),
+          lastTurn,
+          ...(operatorsOwn ? { operatorTurnAt: Date.now() } : {}),
           ...movedAccountFields(existing, params.accountMovedFrom, params.authProfileId, {
             at: Date.now(),
             cause: "limit",

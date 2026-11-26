@@ -226,6 +226,31 @@ describe("the stored record", () => {
     expect(unmeasured.mutateSessionStoreEntry).not.toHaveBeenCalled();
   });
 
+  // A-1127-03: the operator's own turn marks the chat as theirs, so idle's default stays on when an agent's message or
+  // a scheduled run is the last turn (compaction-settings.ts).
+  it("marks the chat with the operator's own turn, and keeps the mark through an agent's turn", async () => {
+    const operator = {
+      trigger: "user" as const,
+      senderIsOwner: true,
+      messageChannel: "webchat",
+      inputProvenance: { kind: "external_user" as const, sourceChannel: "webchat" },
+    };
+    const target = store(row());
+    const before = Date.now();
+    await persistSessionLastTurn({ run: run(operator), sessionIdUsed: "s-1", reply }, target);
+    const markedAt = target.row()?.operatorTurnAt;
+    expect(markedAt).toBeGreaterThanOrEqual(before);
+
+    const agent = { ...operator, senderIsOwner: false, inputProvenance: { kind: "inter_session" as const } };
+    await persistSessionLastTurn({ run: run(agent), sessionIdUsed: "s-1", reply }, target);
+    expect(target.row()?.operatorTurnAt).toBe(markedAt);
+    expect(target.row()?.lastTurn?.turn).toMatchObject({ inputProvenance: { kind: "inter_session" } });
+
+    const untouched = store(row());
+    await persistSessionLastTurn({ run: run(agent), sessionIdUsed: "s-1", reply }, untouched);
+    expect(untouched.row()).not.toHaveProperty("operatorTurnAt");
+  });
+
   it("never throws: a store that fails leaves the turn done", async () => {
     const failing = { mutateSessionStoreEntry: vi.fn(async () => Promise.reject(new Error("locked"))) };
     await expect(persistSessionLastTurn({ run: run(), sessionIdUsed: "s-1", reply }, failing)).resolves.toBeUndefined();

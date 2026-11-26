@@ -52,7 +52,7 @@ describe("describeCompactionSettings: the settings, their defaults and the value
     expect(read.effective).toEqual({
       trigger: { percent: 95 },
       summary: { tokens: 10_000 },
-      idle: { enabled: true, percent: 60 },
+      idle: { enabled: true, percent: 30 },
       source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
     });
     expect(read.defaults).toEqual(read.effective);
@@ -114,14 +114,14 @@ describe("describeCompactionSettings: what the settings come to on the session's
     expect(read.onModel?.basePromptTokens).toBe(50_000);
     expect(read.onModel?.basePromptMeasured).toBe(true);
     expect(read.onModel?.trigger.requestedTokens).toBe(125_000);
-    // Idle's 60% counts from the same base.
-    expect(read.onModel?.idleThresholdTokens).toBe(140_000);
+    // Idle's 30% counts from the same base.
+    expect(read.onModel?.idleThresholdTokens).toBe(95_000);
   });
 
-  it("gives idle's threshold at 60% of the room above the base, its default", () => {
-    expect(describeCompactionSettings(inputs()).onModel?.idleThresholdTokens).toBe(128_000);
+  it("gives idle's threshold at 30% of the room above the base, its default", () => {
+    expect(describeCompactionSettings(inputs()).onModel?.idleThresholdTokens).toBe(74_000);
     const small = inputs({ model: { provider: "p", model: "m", contextWindowTokens: 32_000 } });
-    expect(describeCompactionSettings(small).onModel?.idleThresholdTokens).toBe(27_200);
+    expect(describeCompactionSettings(small).onModel?.idleThresholdTokens).toBe(23_600);
   });
 
   it('compacts at the window when the trigger is "full", with nothing asked for', () => {

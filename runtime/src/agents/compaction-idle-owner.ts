@@ -12,10 +12,30 @@ import { pickStoredLastTurnFields } from "./pi-embedded-runner/run/session-last-
 // (pi-embedded-runner/run/session-last-turn-store.ts) and which is the turn
 // idle would repeat.
 
-export type IdleOwnerEntry = Partial<Pick<SessionEntry, "sessionId" | "lastTurn" | "chatType">>;
+export type IdleOwnerEntry = Partial<Pick<SessionEntry, "sessionId" | "lastTurn" | "chatType" | "operatorTurnAt">>;
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/**
+ * Pure. Whether the session's last turn came from a person or from outside the
+ * runtime's own agents: a person on any surface, an app, another instance. Not
+ * an agent's message into the chat (`inter_session`) and not a turn the
+ * runtime ran itself (a scheduled run, a heartbeat, a hook's), which leave the
+ * chat whose it was. With no stored last turn for its transcript, no.
+ */
+export function isLastTurnFromOutside(entry: IdleOwnerEntry | undefined): boolean {
+  const stored = entry?.lastTurn;
+  if (!stored || stored.sessionId !== entry?.sessionId || !stored.turn || typeof stored.turn !== "object") {
+    return false;
+  }
+  const turn = pickStoredLastTurnFields(stored.turn);
+  if (turn.trigger !== "user") {
+    return false;
+  }
+  const kind = (turn.inputProvenance as { kind?: unknown } | undefined)?.kind;
+  return kind !== "inter_session";
 }
 
 /**

@@ -11,7 +11,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
-import { type IdleOwnerEntry, isOperatorsOwnLastTurn } from "./compaction-idle-owner.js";
+import { type IdleOwnerEntry, isLastTurnFromOutside, isOperatorsOwnLastTurn } from "./compaction-idle-owner.js";
 
 // The one resolver of a session's compaction settings
 // (private-repo/1p/plans/session-compaction-strategies/sections/02-settings.md).
@@ -67,7 +67,21 @@ export function isCompactionIdleOnByDefault(
   if (isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey) || leadKeyOf(entry) !== null) {
     return false;
   }
-  return deriveChatKind(sessionKey, entry?.spawnDepth) === "chat" && isOperatorsOwnLastTurn(entry);
+  if (deriveChatKind(sessionKey, entry?.spawnDepth) !== "chat") {
+    return false;
+  }
+  if (isOperatorsOwnLastTurn(entry)) {
+    return true;
+  }
+  // A person's chat stays theirs when an agent writes into it or a scheduled run is the last turn (A-1127-03, Frank
+  // 27 Nov 00:38: idle summarising is the default mode for chats): the operator's own earlier turn decides. A person
+  // or an app from outside writing last (a contact, the HTTP API, another instance) still makes it someone else's.
+  return (
+    typeof entry?.operatorTurnAt === "number" &&
+    !isLastTurnFromOutside(entry) &&
+    entry.chatType !== "group" &&
+    entry.chatType !== "channel"
+  );
 }
 
 function pick<T>(
