@@ -18,6 +18,13 @@
  * `✓`. Showing it first moves no button's value: the index in a value is the
  * choice's place among the answers (`operatorChoiceAnswers`), not on screen.
  *
+ * After the choices, a question asked from a chat carries one more button,
+ * "Explain more", added here so no asker can leave it off (Frank, 26 Nov
+ * 2026). Its value is `opx:<requestId>`, a prefix of its own, so a press on it
+ * is never read as a choice: it answers nothing, and asks the chat that asked
+ * to explain the question (`explainOperatorRequest`). A channel without
+ * buttons gets no such line, because a reply there is an answer.
+ *
  * Pure functions: the registry and the inbound hook share them.
  */
 
@@ -25,6 +32,16 @@ import type { InteractiveReply } from "../../interactive/payload.js";
 
 /** The button value prefix. Short: Telegram caps a button's data at 64 bytes. */
 export const OPERATOR_CHOICE_PREFIX = "opr";
+
+/** The "Explain more" button's value prefix: its own, never a choice's, and as short. */
+export const OPERATOR_EXPLAIN_PREFIX = "opx";
+
+/**
+ * The only words the runtime itself puts on a question, which otherwise
+ * carries symbols alone (the reply mark, the recommended choice's mark): Frank
+ * asked for the button by this name (26 Nov 2026).
+ */
+const OPERATOR_EXPLAIN_LABEL = "Explain more";
 
 const MAX_OPTIONS = 10;
 const MAX_OPTION_LENGTH = 60;
@@ -133,22 +150,25 @@ export function numberedOperatorOptions(options: readonly string[] | undefined, 
     .join("\n");
 }
 
+/**
+ * A question's buttons: its choices, the recommended one first, then "Explain
+ * more" last when `explain` says a press can reach a chat
+ * (`operatorRequestExplainable`), with or without choices.
+ */
 export function operatorOptionButtons(
   requestId: string,
   options: readonly string[] | undefined,
   recommendation?: string,
+  opts: { explain?: boolean } = {},
 ): InteractiveReply {
-  return {
-    blocks: [
-      {
-        type: "buttons",
-        buttons: orderedOperatorChoices(options, recommendation).map((choice) => ({
-          label: buttonLabel(choice.label),
-          value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${choice.index}`,
-        })),
-      },
-    ],
-  };
+  const buttons = orderedOperatorChoices(options, recommendation).map((choice) => ({
+    label: buttonLabel(choice.label),
+    value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${choice.index}`,
+  }));
+  if (opts.explain) {
+    buttons.push({ label: OPERATOR_EXPLAIN_LABEL, value: `${OPERATOR_EXPLAIN_PREFIX}:${requestId}` });
+  }
+  return { blocks: [{ type: "buttons", buttons }] };
 }
 
 function buttonLabel(label: string): string {
@@ -162,6 +182,12 @@ export function parseOperatorChoiceValue(text: string | undefined): { requestId:
     return null;
   }
   return { requestId: match[1], index: Number(match[2]) };
+}
+
+/** A pressed "Explain more" button's value, or null for anything else: a request id short enough for 64 bytes. */
+export function parseOperatorExplainValue(text: string | undefined): { requestId: string } | null {
+  const match = /^opx:([A-Za-z0-9_-]{1,60})$/.exec((text ?? "").trim());
+  return match ? { requestId: match[1] } : null;
 }
 
 /**

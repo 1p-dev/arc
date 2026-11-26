@@ -386,6 +386,8 @@ describe("a question's choices go out as buttons where the channel has them, as 
           buttons: [
             { label: "Ship it", value: `opr:${requestId}:0` },
             { label: "Hold", value: `opr:${requestId}:1` },
+            // Frank, 26 Nov 2026: the platform adds "Explain more" last, where there are buttons.
+            { label: "Explain more", value: `opx:${requestId}` },
           ],
         },
       ],
@@ -393,6 +395,7 @@ describe("a question's choices go out as buttons where the channel has them, as 
     expect(telegram.text).not.toContain("1. Ship it");
     expect(fake.interactive).toBeUndefined();
     expect(fake.text).toContain("Ship the release?\n\n1. Ship it\n2. Hold");
+    expect(fake.text).not.toContain("Explain more");
   });
 
   it("keeps the choices on the request, and none on a notice", async () => {

@@ -525,8 +525,9 @@ function generateRequestId(): string {
 
 /**
  * Put on a question, on its own line, where the channel's own Reply reaches
- * the chat that asked. Left off where the question has buttons, which say
- * the same thing, and on a notice, which waits for nothing.
+ * the chat that asked. Left off where the question's choices are buttons,
+ * which say the same thing, and on a notice, which waits for nothing. An
+ * "Explain more" button alone keeps it: the answer is still written.
  */
 export const OPERATOR_REPLY_MARK = "↩\uFE0E";
 
@@ -997,7 +998,9 @@ async function deliverToChannels(params: {
   // The recommended choice first, then the other options in their order.
   const hasChoices = operatorChoiceAnswers(request.options, request.recommendation).length > 0;
   const numbered = numberedOperatorOptions(request.options, request.recommendation);
-  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation);
+  // "Explain more" last, on every question a chat can explain, choices or none.
+  const explain = expectReply && operatorRequestExplainable(request);
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
   const text = operatorRequestChannelText(request);
@@ -1036,11 +1039,14 @@ async function deliverToChannels(params: {
           ? `${channelId}[#${i}]`
           : channelId;
       // Choices go out as buttons where this channel and account render
-      // them, and as a numbered list in the text everywhere else.
-      const buttons = hasChoices && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
-      const body = hasChoices && !buttons ? `${text}\n\n${numbered}` : text;
+      // them, and as a numbered list in the text everywhere else. Where there
+      // are buttons, "Explain more" joins them; elsewhere a reply is an answer.
+      const drawsButtons =
+        (hasChoices || explain) && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
+      const choiceButtons = hasChoices && drawsButtons;
+      const body = hasChoices && !choiceButtons ? `${text}\n\n${numbered}` : text;
       const marked =
-        expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
+        expectReply && !choiceButtons && operatorChannelFormatting(channelId).nativeReply
           ? `${body}\n\n${OPERATOR_REPLY_MARK}`
           : body;
       const channelText = formatForChannel(marked, channelId);
@@ -1049,7 +1055,7 @@ async function deliverToChannels(params: {
           channel: channelId,
           target,
           text: channelText,
-          ...(buttons ? { interactive } : {}),
+          ...(drawsButtons ? { interactive } : {}),
           request,
         });
         if (result.ok) {

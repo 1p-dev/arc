@@ -47,11 +47,14 @@ import { inAppAdapter } from "./adapters/in-app.js";
 import { createTelegramAdapter } from "./adapters/telegram.js";
 import {
   OPERATOR_CHOICE_PREFIX,
+  OPERATOR_EXPLAIN_PREFIX,
   operatorChoiceAnswers,
   parseOperatorChoiceValue,
+  parseOperatorExplainValue,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import {
+  explainOperatorRequest as opExplainRequest,
   getOperatorChannelAdapter as opGetAdapter,
   getOperatorRequest as opGetRequest,
   isConfiguredOperatorChannelTarget as opIsConfiguredTarget,
@@ -167,6 +170,33 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
     },
   });
 
+  // The same for a question's "Explain more" (`opx`): a press answers nothing,
+  // and asks the chat that asked to explain the question its value names.
+  registerCoreInteractiveHandler(api.id, {
+    channel: "telegram",
+    namespace: OPERATOR_EXPLAIN_PREFIX,
+    handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
+      await pressOperatorExplain(api, telegramPress(ctx));
+      return { handled: true };
+    },
+  });
+  registerCoreInteractiveHandler(api.id, {
+    channel: "slack",
+    namespace: OPERATOR_EXPLAIN_PREFIX,
+    handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
+      await pressOperatorExplain(api, slackPress(api, ctx));
+      return { handled: true };
+    },
+  });
+  registerCoreInteractiveHandler(api.id, {
+    channel: "discord",
+    namespace: OPERATOR_EXPLAIN_PREFIX,
+    handler: async (ctx: PluginInteractiveDiscordHandlerContext) => {
+      await pressOperatorExplain(api, discordPress(api, ctx));
+      return { handled: true };
+    },
+  });
+
   // The same for an exec approval's Once, Always and No put into the
   // operator's chat (infra/exec-approval-chat.ts), which checks the presser
   // is the operator: a press on one no longer waiting gets its `⌛`.
@@ -277,6 +307,22 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             api,
             channel,
             choice,
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
+            accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+            senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+          });
+          return { handled: true };
+        }
+        // A pressed "Explain more", the same way: it answers nothing, asks the
+        // chat that asked to explain the question, and is claimed.
+        const explain = senderUnverified
+          ? null
+          : parseOperatorExplainValue(typeof event.content === "string" ? event.content : undefined);
+        if (explain) {
+          await explainFromButton({
+            api,
+            channel,
+            requestId: explain.requestId,
             conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
@@ -721,6 +767,33 @@ async function pressOperatorChoice(api: PlayerOnePluginApi, press: ChoicePress):
   }
 }
 
+/**
+ * A pressed "Explain more": asks the chat that asked to explain the question
+ * its value names, and answers nothing. A press on one that has closed is told
+ * so, as a choice's press is.
+ */
+async function pressOperatorExplain(api: PlayerOnePluginApi, press: ChoicePress): Promise<void> {
+  const explain = parseOperatorExplainValue(press.data);
+  if (!explain) {
+    return;
+  }
+  const outcome = await explainFromButton({
+    api,
+    channel: press.channel,
+    requestId: explain.requestId,
+    conversationId: press.conversationId,
+    accountId: press.accountId,
+    senderId: press.senderId,
+  });
+  if (outcome.kind !== "closed") {
+    return;
+  }
+  await press.notice?.(operatorRequestClosedMark(outcome.request, press.noticeAnswerLimit));
+  if (outcome.request && outcome.request.status !== "pending") {
+    await press.settle?.(settledOperatorRequestMessage(outcome.request, press.channel));
+  }
+}
+
 /** A pressed Once, Always or No: answers exactly the approval it names, for the operator. */
 async function pressExecApprovalChoice(press: ChoicePress): Promise<void> {
   await answerExecApprovalChoice({
@@ -797,4 +870,53 @@ async function answerOperatorChoice(params: {
   }
   api.logger.info(`[operator-channel] answered request=${request.id} from a ${channel} choice button`);
   return { kind: "answered", request: outcome.request ?? request };
+}
+
+type OperatorExplainPress =
+  /** The chat that asked was asked to explain, now or within the last minute. */
+  | { kind: "explained" }
+  /** Not the operator's conversation, or not a question a chat can explain. */
+  | { kind: "ignored" }
+  /** The question it names was answered already, has closed, or is gone. */
+  | { kind: "closed"; request: OperatorRequest | null };
+
+/**
+ * Ask for an explanation from a pressed "Explain more" button
+ * (`explainOperatorRequest`): only from the operator's own configured
+ * conversation, as a choice, and never an answer. A press within a minute of
+ * the last is taken and writes nothing.
+ */
+async function explainFromButton(params: {
+  api: PlayerOnePluginApi;
+  channel: string;
+  requestId: string;
+  conversationId: string;
+  accountId: string | undefined;
+  senderId: string | undefined;
+}): Promise<OperatorExplainPress> {
+  const { api, channel, requestId, conversationId, accountId } = params;
+  if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
+    api.logger.warn(
+      `[operator-channel] ignored an explain press for request=${requestId} from an unconfigured ${channel} conversation`,
+    );
+    return { kind: "ignored" };
+  }
+  const result = await opExplainRequest({
+    requestId,
+    via: channel,
+    from: { conversationId, ...(params.senderId ? { senderId: params.senderId } : {}) },
+  });
+  if (result.ok) {
+    api.logger.info(
+      `[operator-channel] explain press for request=${requestId} on ${channel}: ${result.explained ? "asked the chat" : "within the minute, nothing written"}`,
+    );
+    return { kind: "explained" };
+  }
+  if (result.error === "not_found" || result.error.startsWith("already_")) {
+    api.logger.info(
+      `[operator-channel] a ${channel} explain press for request=${requestId} (${result.error}) did nothing`,
+    );
+    return { kind: "closed", request: result.request ?? null };
+  }
+  return { kind: "ignored" };
 }
