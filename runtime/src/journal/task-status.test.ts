@@ -169,7 +169,9 @@ describe("a task's current status", () => {
     expect(read(deps, { minScale: "milestone", status: "active" })).toEqual([]);
     expect(read(deps, {})).toEqual([["Leaflet done", "completed", null]]);
     // With history, the milestone row says the same.
-    expect(read(deps, { minScale: "milestone", history: true })).toEqual([["Leaflet under way", "active", "completed"]]);
+    expect(read(deps, { minScale: "milestone", history: true })).toEqual([
+      ["Leaflet under way", "active", "completed"],
+    ]);
 
     // A stop or a failure ends it too; a reopening after the end, at task scale, opens it again.
     await at("milestone", "active", "Poster under way", "T-10");
