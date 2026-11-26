@@ -77,6 +77,8 @@ export type HarnessChatModels = {
    * runs the model at then (`manager.runtime-controls.ts`).
    */
   defaultEfforts?: Record<string, string>;
+  /** One plain line its picker shows for a model, where its harness says one (`harnessOwnModelNote`). */
+  notes?: Record<string, string>;
   /** The harness's own name for each model of `models`, for one the catalogue has no row for: a harness on its own sign-in. */
   names?: Record<string, string>;
   /**

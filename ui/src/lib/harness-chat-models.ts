@@ -46,6 +46,8 @@ export interface HarnessChatModels {
    * (Antigravity CLI), each model's catalogue default, else its harness's own. Its session runs the model at it too.
    */
   defaultEfforts?: Record<string, string>;
+  /** One plain line the picker shows for a model in place of its tagline, where the harness says one. */
+  notes?: Record<string, string>;
   /** The harness's own name for a model, shown where the catalogue has no row for it. */
   names?: Record<string, string>;
   /** The catalogue row a model is shown as (name, grades, badges), where its harness matches it to one: display only. */
@@ -79,6 +81,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   const names = readNames(raw.names);
   const catalogue = readNames(raw.catalogue);
   const defaultEfforts = readNames(raw.defaultEfforts);
+  const notes = readNames(raw.notes);
   const billing = billingPhraseFromWire(raw.billing);
   const source = ["agent", "arc", "harness", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
@@ -99,6 +102,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
     ...(efforts && defaultEfforts ? { defaultEfforts } : {}),
     ...(names ? { names } : {}),
     ...(catalogue ? { catalogue } : {}),
+    ...(notes ? { notes } : {}),
     ...(billing ? { billing } : {}),
   };
 }

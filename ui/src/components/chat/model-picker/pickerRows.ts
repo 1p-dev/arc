@@ -71,21 +71,24 @@ export function harnessPickerRows(
   catalogue: readonly ModelChoice[],
   names?: Readonly<Record<string, string>>,
   shownAs?: Readonly<Record<string, string>>,
+  notes?: Readonly<Record<string, string>>,
 ): ModelChoice[] {
   const find = (ref: string) => {
     const slash = ref.indexOf("/");
     return slash > 0 ? catalogue.find((m) => m.provider === ref.slice(0, slash) && m.id === ref.slice(slash + 1)) : undefined;
   };
+  // A harness's line for a model (one its maker may stop serving) stands in for the row's tagline.
+  const noted = (ref: string, row: ModelChoice): ModelChoice => (notes?.[ref] ? { ...row, tagline: notes[ref] } : row);
   return refs.flatMap((ref) => {
     const slash = ref.indexOf("/");
     if (slash <= 0) return [];
     const provider = ref.slice(0, slash);
     const id = ref.slice(slash + 1);
     const row = find(ref);
-    if (row) return [row];
+    if (row) return [noted(ref, row)];
     const shown = shownAs?.[ref] ? find(shownAs[ref]) : undefined;
-    if (shown) return [{ ...shown, provider, id }];
-    return [{ provider, id, name: names?.[ref] ?? displayModelName({ provider, id }) }];
+    if (shown) return [noted(ref, { ...shown, provider, id })];
+    return [noted(ref, { provider, id, name: names?.[ref] ?? displayModelName({ provider, id }) })];
   });
 }
 

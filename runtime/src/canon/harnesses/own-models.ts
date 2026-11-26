@@ -52,6 +52,15 @@ export function harnessOwnDefaultModel(definition: OwnFacts, offered: readonly s
 }
 
 /**
+ * The line its chats' picker shows for a model the harness's maker may stop serving to Arc (`models.own.outside`), or
+ * undefined for any other model.
+ */
+export function harnessOwnModelNote(definition: OwnFacts, value: string): string | undefined {
+  const outside = definition.models.own?.outside;
+  return outside && !outside.keep.some((prefix) => value.startsWith(prefix)) ? outside.note : undefined;
+}
+
+/**
  * The effort a model of the harness starts on when nothing names one, in the harness's words: the default of the
  * catalogue row the model is shown as (`catalogueDefault`, read by the caller), where the model takes that level; else
  * the harness's own default (`effort.default`), where the model takes it. A model the definition does not know runs at

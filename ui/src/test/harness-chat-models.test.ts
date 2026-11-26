@@ -108,6 +108,22 @@ describe("a harness chat's picker rows", () => {
     expect(ref(rows[0])).toBe("someharness/mini");
   });
 
+  // The lead, 27 Nov 2026: agy's Claude models are marked, not hidden, with one plain line in place of the tagline.
+  it("show a harness's line for a model in place of its tagline, and leave the others as they are", () => {
+    const note = "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.";
+    const rows = harnessPickerRows(
+      ["someharness/mini", "someharness/flagship", "someharness/new"],
+      [flagship, mini],
+      {},
+      { "someharness/mini": ref(mini), "someharness/flagship": ref(flagship) },
+      { "someharness/mini": note, "someharness/new": note },
+    );
+    expect(rows.map((row) => row.tagline)).toEqual([note, flagship.tagline, note]);
+    expect(readHarnessChatModels({ ...models(), notes: { [ref(mini)]: note, [ref(flagship)]: 4 } })?.notes).toEqual({
+      [ref(mini)]: note,
+    });
+  });
+
   it("tick the model the session runs, and pin or star none", () => {
     const facts = (m: ModelChoice) =>
       modelRowFacts(m, {

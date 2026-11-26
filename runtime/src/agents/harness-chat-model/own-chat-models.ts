@@ -16,6 +16,7 @@ import {
   harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
   harnessOwnModelDefaultEffort,
+  harnessOwnModelNote,
   harnessOwnModelOf,
   harnessOwnModelRef,
   harnessOwnModelValue,
@@ -70,6 +71,7 @@ export function ownHarnessChatModels(params: {
   const names: Record<string, string> = {};
   const levelsByRef: Record<string, string[]> = {};
   const defaultByRef: Record<string, string> = {};
+  const notes: Record<string, string> = {};
   const catalogueDefault = params.catalogueDefaultEffort ?? (() => undefined);
   const runningValue = reported?.current;
   const offered: string[] = [];
@@ -81,6 +83,10 @@ export function ownHarnessChatModels(params: {
     offered.push(ref);
     const own = harnessOwnModelOf(definition, value);
     names[ref] = listedNames?.[value] ?? own?.name ?? value;
+    const note = harnessOwnModelNote(definition, value);
+    if (note) {
+      notes[ref] = note;
+    }
     // The session lists the levels of the model it runs now; any other takes the levels the definition knows for it.
     const reportedLevels = value === runningValue ? reported?.efforts?.available : undefined;
     const knownLevels = own ? [...own.levels] : undefined;
@@ -118,6 +124,7 @@ export function ownHarnessChatModels(params: {
     ...(effort ? { effort } : {}),
     ...(row?.effort ? { agentDefaultEffort: row.effort } : {}),
     defaultEfforts: Object.fromEntries(models.flatMap((ref) => (defaultByRef[ref] ? [[ref, defaultByRef[ref]]] : []))),
+    notes: Object.fromEntries(models.flatMap((ref) => (notes[ref] ? [[ref, notes[ref]]] : []))),
     names: Object.fromEntries(models.map((ref) => [ref, names[ref] ?? ref])),
     catalogue: Object.fromEntries(
       models.flatMap((ref) => {

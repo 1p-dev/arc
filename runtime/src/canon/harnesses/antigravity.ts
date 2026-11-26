@@ -179,7 +179,19 @@ export const ANTIGRAVITY_HARNESS = {
   login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
-  models: { control: { kind: "bare" }, own: { known: OWN_MODELS, defaults: DEFAULT_MODELS } },
+  models: {
+    control: { kind: "bare" },
+    own: {
+      known: OWN_MODELS,
+      defaults: DEFAULT_MODELS,
+      // Google scopes ACP clients other than its own to the Gemini models of the person's plan (its staff answer of
+      // 2 Nov 2026), yet agy 1.5.18 still serves Claude and GPT-OSS to Arc: offered, and marked (the lead, 27 Nov 2026).
+      outside: {
+        keep: ["gemini-"],
+        note: "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.",
+      },
+    },
+  },
   // Its thinking level: Arc's effort names are agy's own (`low`, `medium`, `high`, `xhigh`), so no level is renamed.
   // High, the platform's resting effort for coding agents (as Codex's), unless the chat, the agent or its route names one.
   effort: {

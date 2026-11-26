@@ -409,9 +409,15 @@ export type HarnessDefinition = {
      * session lists, else those a session of the same agent last listed, else these; one a session lists that is not
      * here shows by its own name, and one here that no session lists is not offered. `defaults` are the
      * models a new session runs when nothing names one, in order: the first that its session's own list offers
-     * (`harnessOwnDefaultModel`). None offered, it runs the harness's own choice.
+     * (`harnessOwnDefaultModel`). None offered, it runs the harness's own choice. `outside` marks the models its maker
+     * may stop serving to a client such as Arc: every model whose value does not start with one of `keep`, the one
+     * plain line `note` in its chats' picker (`harnessOwnModelNote`). The model is still offered.
      */
-    own?: { known: readonly HarnessOwnModel[]; defaults?: readonly string[] };
+    own?: {
+      known: readonly HarnessOwnModel[];
+      defaults?: readonly string[];
+      outside?: { keep: readonly string[]; note: string };
+    };
   };
   /** How it takes a reasoning effort. */
   effort: HarnessEffort;

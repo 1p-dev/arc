@@ -170,6 +170,7 @@ export function ModelPickerPanel({
             connected.allModels ?? connected.models,
             harness.names,
             harness.catalogue,
+            harness.notes,
           )
         : connected.models,
     [connected.allModels, connected.models, harness, state.effectiveModel],

@@ -25,6 +25,7 @@ export {
   harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
   harnessOwnModelDefaultEffort,
+  harnessOwnModelNote,
   harnessOwnModelOf,
   harnessOwnModelRef,
   harnessOwnModelValue,
