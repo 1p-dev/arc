@@ -1,9 +1,10 @@
 /*
  * The live arc's Decisions tab (the org view's part 10). At the top, every question an agent asked the operator
  * (`arc.needs`, the operator inbox), answered here exactly as on Now's Needs you: the same component
- * (`ArcLiveNeeds.answerBox` and `titleLink`), so the same choices as buttons, the same box with Send for words of the
- * person's own, the same words when an answer cannot go, the same urgent question typed in its chat for the person to
- * send, and an answered question leaving with the list's own exit. Below, the arc's filed decisions
+ * (`ArcLiveNeeds.titleLink` and `body`), so the same formatted question and context, the same buttons (the recommended
+ * answer first, "N more", "Explain more"), the same box with Send for words of the person's own, the same words when an
+ * answer cannot go, the same urgent question typed in its chat for the person to send, and an answered question
+ * leaving with the list's own exit. Below, the arc's filed decisions
  * (`arc.records.list`, kind decision): the settled ones newest first, then those not decided yet. A decision's title
  * opens the chat that holds it, when the journal names one; the rest of its row opens it in place to why, who decided,
  * when, and what it replaces or was replaced by.
@@ -23,6 +24,7 @@
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
   var needs = window.ArcLiveNeeds;
+  var questionRow = window.ArcLiveQuestionRow;
   var records = window.ArcLiveRecordsModel;
   var kit = window.ArcLiveRecordsRows;
   var h = dom.h;
@@ -63,6 +65,7 @@
       make: makeQuestion,
       update: function (row, item) {
         row._since = item.since;
+        needs.resync(row, item);
       },
     });
     var held = dom.held(list, paintQuestions, idOf);
@@ -242,21 +245,18 @@
           "div",
           null,
           title,
-          item.context ? h("p", { class: "ctx" }, item.context) : null,
-          h(
-            "div",
-            { class: "meta" },
-            h("span", { class: "who" }, dom.face(dom.agentOfKey(item.sessionKey), item.who, 18), item.who),
-            item.division ? h("span", { class: "dv" }, "· " + item.division) : null,
-            h("time", { class: "tnum age" }),
-            item.urgent ? h("span", { class: "chip urgent" }, "Urgent") : null,
-          ),
-          needs.answerBox(item, {
+          needs.body(item, {
+            openLink: function (href) {
+              ctx.open("link", href);
+            },
             send: function (text) {
               return needs.answerRequest(ctx.gw(), item.id, text);
             },
             draft: function (text) {
               ctx.openChat(item.sessionKey, "Answer to “" + item.note + "”: " + text);
+            },
+            explain: function () {
+              return questionRow.explainRequest(ctx.gw(), item.id);
             },
             done: function () {
               dismiss(item.id);

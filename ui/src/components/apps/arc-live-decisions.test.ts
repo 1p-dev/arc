@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appQuestionChoices, appQuestionText } from "@/apps-ui/question-readers";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
@@ -124,6 +125,7 @@ function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: u
     if (method === "arc.needs") return opts.needsRead ?? ok({ ok: true, rootKey: LEAD, truncated: false, items: needs });
     // The runtime answers a refused answer with ok false and the reason in the payload (`respondToOperatorRequest`).
     if (method === "operator.respondToRequest") return opts.answerError ? { ok: false, payload: { ok: false, error: opts.answerError } } : ok({ ok: true });
+    if (method === "operator.explainRequest") return ok({ ok: true, explained: true });
     return { ok: false, error: { code: "INVALID_REQUEST", message: `unknown method: ${method}` } };
   });
   return {
@@ -242,6 +244,27 @@ describe("what waits on the operator, on Decisions", () => {
     expect(sent(gw)).toEqual([]);
   });
 
+  // Frank, 26 Nov 2026: "no formatting, links dont work", the recommendation as a button, and "Explain more".
+  it("draws a question's formatting, its recommended answer first and Explain more as Now does, and opens its links", async () => {
+    (window as unknown as { PlayerOneUI: unknown }).PlayerOneUI = { questionText: appQuestionText, questionChoices: appQuestionChoices };
+    const formatted = { ...ROUTINE, question: "Use **the wordmark**?", context: "I recommend it:\n- it reads small\n- https://example.com/logos", recommendation: "Wordmark", options: ["Monogram", "Wordmark"] };
+    const gw = start(fakeGateway({ needs: [formatted] }));
+    await settle();
+    await openTab("decisions");
+    const q = question();
+    expect(q.querySelector("h3 strong")?.textContent).toBe("the wordmark");
+    expect([...q.querySelectorAll(".ctx li")].map((li) => li.textContent)).toEqual(["it reads small", "https://example.com/logos"]);
+    (q.querySelector(".ctx a") as HTMLAnchorElement).click();
+    expect(gw.open.mock.calls).toEqual([["link", "https://example.com/logos"]]);
+    expect([...q.querySelectorAll(".ans-area .opts button")].map((b) => b.textContent)).toEqual(["Wordmark", "Monogram", "Explain more"]);
+    expect(q.querySelector(".ans-area .opts .opt")?.getAttribute("aria-label")).toBe("Recommended: Wordmark");
+    (q.querySelector(".q-explain") as HTMLButtonElement).click();
+    await settle();
+    expect(sent(gw)).toEqual([["operator.explainRequest", { requestId: "req-logo" }]]);
+    expect(q.querySelector(".q-note")?.textContent).toBe("Asked to explain");
+    expect(questionTitles()).toEqual(["Use the wordmark?"]);
+  });
+
   it("answers a choice with one press through operator.respondToRequest, and the answered question leaves smoothly", async () => {
     const gw = start(fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
     await settle();
@@ -249,7 +272,8 @@ describe("what waits on the operator, on Decisions", () => {
     const q = question();
     (q.querySelector(".ans-area .opts .opt") as HTMLButtonElement).click();
     expect(statusOf(q)).toBe("Sending…");
-    expect(controls(q).map((control) => control.disabled)).toEqual([true, true, true, true]);
+    // The choices, Explain more, the box and its Send.
+    expect(controls(q).map((control) => control.disabled)).toEqual([true, true, true, true, true]);
     await settle();
     expect(sent(gw)).toEqual([["operator.respondToRequest", { requestId: "req-logo", answer: "Wordmark" }]]);
     expect(statusOf(q)).toBe("Answered: Wordmark");
