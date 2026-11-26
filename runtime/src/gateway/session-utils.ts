@@ -8,6 +8,7 @@ import { agentNameFrom } from "../agents/agent-name.js";
 import { isBootstrapAgentRegistration, listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
+import { recordedHarnessModelRef } from "../agents/harness-chat-model/recorded-model.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   inferUniqueProviderFromConfiguredModels,
@@ -746,7 +747,7 @@ export function resolveSessionThinkingState(params: {
 
 export function resolveSessionModelIdentityRef(
   cfg: PlayerOneConfig,
-  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
+  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride" | "acp">,
   agentId?: string,
   fallbackModelRef?: string,
 ): { provider?: string; model?: string } {
@@ -771,6 +772,13 @@ export function resolveSessionModelIdentityRef(
       return { model: runtimeModel };
     }
     return { model: runtimeModel };
+  }
+  // A harness chat keeps its model on its ACP meta, which a start writes without the pin; without this read it showed
+  // its agent's route default, a model it never ran (T-6c1d8e2f9a47).
+  const harnessRef = recordedHarnessModelRef(entry?.acp);
+  if (harnessRef) {
+    const slash = harnessRef.indexOf("/");
+    return { provider: harnessRef.slice(0, slash), model: harnessRef.slice(slash + 1) };
   }
   const fallbackRef = fallbackModelRef?.trim();
   if (fallbackRef) {
