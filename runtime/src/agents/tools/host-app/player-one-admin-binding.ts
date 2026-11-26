@@ -58,7 +58,7 @@ export function turnedOffBySomeoneElse(binding: BindingResponse): boolean {
   if (binding.isActive) {
     return false;
   }
-  const newest = [...(binding.changes ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const newest = (binding.changes ?? []).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   return newest !== undefined && !newest.isActive && newest.by.kind !== "installation";
 }
 
