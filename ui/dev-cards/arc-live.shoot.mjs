@@ -80,7 +80,9 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
   if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
-    if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}`);
+    // The address a failed load asked for, which the message itself does not name.
+    const where = message.location()?.url ? ` (${message.location().url})` : "";
+    if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}${where}`);
   });
   await page.route(`${ORIGIN}/**`, async (route) => {
     const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
