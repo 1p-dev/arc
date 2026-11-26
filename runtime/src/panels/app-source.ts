@@ -1,7 +1,8 @@
 /**
- * An app tab's source: one of Arc's own apps, shown live beside the chat in its sandboxed frame (the org view's part
- * 1, T-e88024a710e7). Layer 1 opens Arc's own apps only; a project's app opens once the person has approved it, which
- * is layer 3, so a tab names an Arc app by its name alone (`appName`).
+ * An app tab's source: an app of this installation, shown live beside the chat in its sandboxed frame (the org view's
+ * part 1, T-e88024a710e7): one of Arc's own by its name alone (`appName`), or a project's by its name and project
+ * (`projectId`), which opens as Arc's own do, with no approval step (A-1126-04; Frank's ruling, arc-arc
+ * D-1125-app-reach-in-org-view).
  *
  * The tab only names the app. The page that draws it opens the app itself, on its own connection
  * (`apps.session.mint`), so a tab authorises nothing: the runtime checks again when the page mints, as it does for a
@@ -9,6 +10,7 @@
  */
 
 import { APP_NAME_PATTERN } from "../apps/manifest.js";
+import { readProjectId } from "../apps/placements.js";
 import { getApp } from "../apps/registry.js";
 import type { AppEntry, AppRef } from "../apps/types.js";
 import type { PanelRefusal } from "./state.js";
@@ -35,11 +37,23 @@ const APP_QUERY =
 export function parseAppTabSource(raw: Record<string, unknown>): { ok: true; source: PanelAppSource } | PanelRefusal {
   const appName = raw.appName;
   if (typeof appName !== "string" || !APP_NAME_PATTERN.test(appName)) {
-    return refuse("invalid_source", "An app tab needs appName, the name of one of Arc's own apps (apps list).");
+    return refuse(
+      "invalid_source",
+      "An app tab needs appName, the name of an app (apps list), and projectId for a project's app.",
+    );
+  }
+  // A project's app names its project; an id in any other shape than the store's is refused, never taken as Arc's.
+  let project: { projectId?: string } = {};
+  if (raw.projectId !== undefined) {
+    const projectId = readProjectId(raw.projectId);
+    if (!projectId) {
+      return refuse("invalid_source", "An app tab's projectId is the id of the project whose app it is.");
+    }
+    project = { projectId };
   }
   const query = raw.query;
   if (query === undefined || query === "") {
-    return { ok: true, source: { appName } };
+    return { ok: true, source: { appName, ...project } };
   }
   if (typeof query !== "string" || query.length > 512 || !APP_QUERY.test(query)) {
     return refuse(
@@ -47,7 +61,7 @@ export function parseAppTabSource(raw: Record<string, unknown>): { ok: true; sou
       "An app tab's query is name=value pairs joined by &, such as tab=decisions&single=1.",
     );
   }
-  return { ok: true, source: { appName, query } };
+  return { ok: true, source: { appName, ...project, query } };
 }
 
 /** The app is there, reads, and is made for a side panel. */
@@ -55,7 +69,10 @@ export async function resolveAppTabSource(
   source: PanelAppSource,
   deps: AppTabDeps = {},
 ): Promise<{ ok: true; source: PanelAppSource } | PanelRefusal> {
-  const entry = await (deps.getApp ?? getApp)({ source: "arc", name: source.appName });
+  const ref: AppRef = source.projectId
+    ? { source: "project", projectId: source.projectId, name: source.appName }
+    : { source: "arc", name: source.appName };
+  const entry = await (deps.getApp ?? getApp)(ref);
   if (!entry) {
     return refuse("app_not_found", `There is no app ${source.appName}.`);
   }
@@ -65,11 +82,20 @@ export async function resolveAppTabSource(
   if (!entry.manifest.places.includes(APP_PANEL_PLACE)) {
     return refuse("app_not_for_panel", `The app ${source.appName} is not made to open in a side panel.`);
   }
-  return { ok: true, source: { appName: source.appName, ...(source.query ? { query: source.query } : {}) } };
+  return {
+    ok: true,
+    source: {
+      appName: source.appName,
+      ...(source.projectId ? { projectId: source.projectId } : {}),
+      ...(source.query ? { query: source.query } : {}),
+    },
+  };
 }
 
 /** An Arc app page's address: `/apps/arc/<name>`, on this site or as an absolute address of it. */
 const ARC_APP_PAGE = /^\/apps\/arc\/([a-z][a-z0-9-]{0,39})\/?$/;
+/** A project app's page: `/apps/project/<projectId>/<name>` (the project id is checked as the store's shape after). */
+const PROJECT_APP_PAGE = /^\/apps\/project\/([^/]{1,128})\/([a-z][a-z0-9-]{0,39})\/?$/;
 
 /**
  * The app tab a URL tab of an Arc app's own page stands for, or null for any other address. The page is the Control
@@ -95,10 +121,20 @@ export function appTabForUrl(raw: unknown): PanelAppSource | null {
   } catch {
     return null;
   }
-  const name = ARC_APP_PAGE.exec(path)?.[1];
-  if (!name) {
+  let app: { appName: string; projectId?: string } | null = null;
+  const arc = ARC_APP_PAGE.exec(path);
+  if (arc) {
+    app = { appName: arc[1] };
+  } else {
+    const project = PROJECT_APP_PAGE.exec(path);
+    const projectId = project ? readProjectId(project[1]) : null;
+    if (project && projectId) {
+      app = { appName: project[2], projectId };
+    }
+  }
+  if (!app) {
     return null;
   }
   // The page's query is the app's view (`?tab=organization&single=1`): kept when it reads as one, dropped otherwise.
-  return query && query.length <= 512 && APP_QUERY.test(query) ? { appName: name, query } : { appName: name };
+  return query && query.length <= 512 && APP_QUERY.test(query) ? { ...app, query } : app;
 }

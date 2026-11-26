@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { isAppName } from "@/lib/app-routes";
+import { appAddress, isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
 import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
 import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
-import { getArcApp, type ArcAppView } from "./apps-registry-api";
+import { getApp, type ArcAppView } from "./apps-registry-api";
 import { useAppContext } from "./useAppContext";
 
 export type AppSessionState =
@@ -27,6 +27,11 @@ export type AppSessionOptions = {
   place: AppShownPlace;
   /** The project the app is opened in: the one it reaches, and the one whose chats it may open. */
   projectId: string;
+  /**
+   * A project's app (A-1126-04): the project whose app it is. Its places pass it as `projectId` too, since a project's
+   * app is held to its own project (`permissions/project-fence.ts`). Absent for one of Arc's own apps.
+   */
+  appProjectId?: string | null;
   /** The chat the host opens the app beside or for (a tab's chat, a window's host chat, a page's `?chat=`), if any. */
   chat?: string | null;
   /** Opens what the app asked for, once the page's own connection has allowed it. */
@@ -38,7 +43,7 @@ export type AppSessionOptions = {
 };
 
 /**
- * Opens one of Arc's own apps for a place: reads the app (`apps.get`), mints its session on the page's own connection
+ * Opens an app of this installation for a place, one of Arc's own or a project's (A-1126-04): reads the app (`apps.get`), mints its session on the page's own connection
  * (`apps.session.mint`, in `projectId`) and starts its connection host. Opening is the operator's: it runs only because
  * they opened the page, the tab or the window, never for an app or an agent.
  *
@@ -51,9 +56,11 @@ export type AppSessionOptions = {
  */
 export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void } {
   const { name, place, projectId } = options;
+  const appProjectId = options.appProjectId ?? null;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const context = useAppContext({ projectId, chat: options.chat ?? null });
+  // A project's own app stays in its own project when the person switches (A-1126-04); Arc's own follow the switch.
+  const context = useAppContext({ projectId, chat: options.chat ?? null, pinned: appProjectId !== null });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
@@ -76,9 +83,11 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
     setState({ status: "loading" });
     void (async () => {
       try {
-        const app = await getArcApp(uiRequest, name);
+        const address = appAddress(name, appProjectId);
+        const app = await getApp(uiRequest, address);
         if (!app.places.includes(place)) throw new Error(PLACE_REFUSED[place]);
-        const session = await mintAppSession(uiRequest, { source: "arc", name, projectId });
+        // A project's app is minted by its own ref, which names its project; one of Arc's own in the page's project.
+        const session = await mintAppSession(uiRequest, address.source === "project" ? address : { source: "arc", name, projectId });
         if (cancelled) return;
         const open = createAppOpener({
           check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
@@ -113,7 +122,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
       cancelled = true;
       host?.dispose();
     };
-  }, [attempt, everConnected, gateway, name, place, projectId]);
+  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId]);
 
   const host = state.status === "ready" ? state.host : null;
   useEffect(() => {

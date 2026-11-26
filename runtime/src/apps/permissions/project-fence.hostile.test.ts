@@ -247,3 +247,53 @@ describe("events an app hears", () => {
     expect(appHearsPayload(mark(PROJECT_A), { sessionKey: A_KEY }, failing)).toBe(false);
   });
 });
+
+describe("a project's own app (A-1126-04)", () => {
+  // It opens with no approval step, as Arc's own do, and its credential is minted in its own project only
+  // (`app-session-rpc.ts`). Its calls default to that project, whatever project the host or the connection last held.
+  const own: AppConnectionMark = {
+    source: "project",
+    projectId: PROJECT_A,
+    name: "standup",
+    scopeProjectId: PROJECT_A,
+    currentProjectId: PROJECT_B,
+    credential: `appcred_${"b".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+  };
+  const projectApp = { internal: { app: own } };
+  const held: AppProjectLookup = { ...lookup, isProject: (id) => id === PROJECT_A || id === PROJECT_B };
+
+  it("is held to its own project, not the one the connection last held", () => {
+    expect(appProjectScope("session_team.tree", { rootKey: A_KEY }, projectApp, held)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+    });
+    expect(appProjectScope("session_team.tree", { rootKey: B_KEY }, projectApp, held).ok).toBe(false);
+    expect(appProjectScope("journal.query", {}, projectApp, held)).toMatchObject({ ok: true, project: PROJECT_A });
+  });
+
+  it("is refused a project the host stamps on its call that is not its own", () => {
+    const answer = appProjectScope("journal.query", {}, projectApp, held, { project: PROJECT_B });
+    expect(answer.ok).toBe(false);
+    if (!answer.ok) {
+      expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
+    expect(appProjectScope("journal.query", {}, projectApp, held, { project: PROJECT_A })).toMatchObject({
+      ok: true,
+      project: PROJECT_A,
+    });
+  });
+
+  it("may name another project the store holds, as Arc's own apps may (D-1125-app-reach), and no project it does not", () => {
+    expect(appProjectScope("journal.query", { project: PROJECT_B }, projectApp, held)).toEqual({
+      ok: true,
+      project: PROJECT_B,
+    });
+    const unheld = appProjectScope(
+      "journal.query",
+      { project: "cccccccc-0000-4000-8000-00000000000c" },
+      projectApp,
+      held,
+    );
+    expect(unheld.ok).toBe(false);
+  });
+});

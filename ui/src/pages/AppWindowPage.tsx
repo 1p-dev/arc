@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openFromAppWindow } from "@/components/apps/app-open-actions";
-import { useAppProject } from "@/components/apps/useAppProject";
-import { arcAppManifestHref, arcAppWindowHref, splitAppWindowSearch } from "@/lib/app-routes";
+import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
+import { appAddress, appWindowHref, arcAppManifestHref, isAppProjectId, splitAppWindowSearch } from "@/lib/app-routes";
 
 /**
  * One of Arc's own apps in a window of its own, with no shell: `/apps/window/arc/<name>/?<view>`, where a panel tab's
@@ -16,10 +16,15 @@ import { arcAppManifestHref, arcAppWindowHref, splitAppWindowSearch } from "@/li
  * `chat=` is the app's word and decides nothing here; a chat that cannot be read opens no app.
  */
 export default function AppWindowPage() {
-  const { name = "" } = useParams<{ name: string }>();
+  const { name = "", projectId } = useParams<{ name: string; projectId?: string }>();
   const { pathname, search } = useLocation();
   const { hostChat, view } = splitAppWindowSearch(search);
-  const project = useAppProject(hostChat);
+  // `/apps/window/project/<projectId>/<name>/`: a project's app (A-1126-04), held to its own project, whatever project
+  // the host's chat is in; one of Arc's own opens in the host chat's project.
+  const appProjectId = projectId === undefined ? undefined : isAppProjectId(projectId) ? projectId : null;
+  const hostProject = useAppProject(appProjectId === undefined ? hostChat : null);
+  const project = appProjectId === undefined ? hostProject : appOwnProject(appProjectId);
+  const address = appAddress(name, appProjectId);
 
   useEffect(() => {
     document.documentElement.dataset.appWindow = name;
@@ -36,7 +41,8 @@ export default function AppWindowPage() {
     if (!pathname.endsWith("/")) navigate(`${pathname}/${search}`, { replace: true });
   }, [navigate, pathname, search]);
   useEffect(() => {
-    const href = arcAppManifestHref(name);
+    // Installing is for Arc's own apps (`/__apps__/arc/`, runtime apps/app-install.ts); a project's app keeps Arc's.
+    const href = appProjectId === undefined ? arcAppManifestHref(name) : null;
     const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (!href || !link) return;
     const before = link.getAttribute("href");
@@ -45,23 +51,24 @@ export default function AppWindowPage() {
       if (before === null) link.removeAttribute("href");
       else link.setAttribute("href", before);
     };
-  }, [name]);
+  }, [name, appProjectId]);
 
   return (
     <div className="h-dvh w-full bg-background" data-app-window={name}>
       <AppInProject project={project}>
-        {(projectId) => (
+        {(projectIdOpen) => (
           <AppView
-            key={`${name}${search}`}
+            key={`${projectId ?? ""}/${name}${search}`}
             name={name}
             place="window"
-            projectId={projectId}
+            projectId={projectIdOpen}
+            appProjectId={appProjectId ?? null}
             chat={hostChat}
             initialQuery={view}
             onOpen={(ask) => openFromAppWindow(ask)}
             // The address follows the view without a navigation, which would open the app again.
             onView={(query) => {
-              const href = arcAppWindowHref(name, query, hostChat);
+              const href = appWindowHref(address, query, hostChat);
               if (href) window.history.replaceState(window.history.state, "", href);
             }}
           />

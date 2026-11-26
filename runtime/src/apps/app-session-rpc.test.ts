@@ -4,6 +4,7 @@ import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { appConnectionMark } from "../gateway/server/ws-connection/app-credential-connect.js";
 import { APP_CREDENTIAL_TTL_MS, createAppCredentialStore } from "./app-credential.js";
 import {
+  APP_INVALID_PROJECT_CODE,
   APPS_SESSION_CONTEXT_METHOD,
   APPS_SESSION_METHODS,
   APPS_SESSION_MINT_METHOD,
@@ -146,11 +147,46 @@ describe("apps.session.mint and apps.session.renew", () => {
     expect(fields.textMayCommand).toBe(false);
   });
 
-  it("opens only Arc's own apps until a project's app can be approved once, and asks the registry nothing", async () => {
-    const { call, sessions, getApp } = setup();
-    // A well-formed project id: readProjectId takes the UUID shape only, so "p1" or "proj-a" never reach the rule.
+  // A-1126-04: a project's app is this installation's own and opens as Arc's do, with no approval step (Frank's ruling,
+  // arc-arc D-1125-app-reach-in-org-view), held to its own project.
+  it("opens a project's app with no approval step, its credential held to its own project", async () => {
+    const { sessions, getApp } = setup();
+    // A well-formed project id: readProjectId takes the UUID shape only.
     const ref = { source: "project", projectId: PROJECT_A, name: "arc-live" };
-    expect((await call(APPS_SESSION_MINT_METHOD, ref)).payload).toMatchObject({ ok: false, code: "not_approved" });
+    const handlers = createAppSessionHandlers({
+      sessions: () => sessions,
+      getApp,
+      projectExists: (id) => id === PROJECT_A,
+    });
+    let result: { ok: boolean; payload?: unknown } | undefined;
+    await handlers[APPS_SESSION_MINT_METHOD]?.({
+      params: ref,
+      client: connection(),
+      respond: (ok: boolean, payload?: unknown) => {
+        result = { ok, payload };
+      },
+    } as never);
+    expect(result?.payload).toMatchObject({ ok: true });
+    expect(getApp).toHaveBeenCalledWith({ source: "project", projectId: PROJECT_A, name: "arc-live" });
+    const minted = result?.payload as { credential?: string } | undefined;
+    const record = sessions.get(minted?.credential ?? "");
+    expect(record?.ref).toEqual({ source: "project", projectId: PROJECT_A, name: "arc-live" });
+    expect(record?.scopeProjectId).toBe(PROJECT_A);
+  });
+
+  it("refuses a project's app whose project this runtime does not hold, without minting", async () => {
+    const { sessions, getApp } = setup();
+    const handlers = createAppSessionHandlers({ sessions: () => sessions, getApp, projectExists: () => false });
+    let result: { ok: boolean; error?: { details?: unknown } } | undefined;
+    await handlers[APPS_SESSION_MINT_METHOD]?.({
+      params: { source: "project", projectId: PROJECT_A, name: "arc-live" },
+      client: connection(),
+      respond: (ok: boolean, _payload?: unknown, error?: { details?: unknown }) => {
+        result = { ok, error };
+      },
+    } as never);
+    expect(result?.ok).toBe(false);
+    expect(result?.error?.details).toMatchObject({ code: APP_INVALID_PROJECT_CODE });
     expect(getApp).not.toHaveBeenCalled();
     expect(sessions.size()).toBe(0);
   });

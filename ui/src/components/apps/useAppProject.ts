@@ -48,3 +48,13 @@ export function useAppProject(chatKey: string | null): AppProject {
   if (!chatKey) return settled === null ? READING : { status: "ready", projectId: settled };
   return chatProject?.key === chatKey ? chatProject.project : READING;
 }
+
+/**
+ * A project's app's project (A-1126-04): the one in its address, whatever project the person has selected or the chat
+ * it opens beside is in. A project's app is held to its own project (`permissions/project-fence.ts`), so it opens in
+ * that one. `projectId` is undefined for one of Arc's own apps, and null when the address named no project id the store
+ * could hold.
+ */
+export function appOwnProject(projectId: string | null): AppProject {
+  return projectId === null ? { status: "refused", message: "There is no app with that name." } : { status: "ready", projectId };
+}

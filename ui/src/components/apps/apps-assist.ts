@@ -12,16 +12,14 @@ export const APPS_PAGE_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "The assistant lists apps with the `apps` tool and puts one on the menu or takes it off with `place` and `unplace`, " +
-      "on the operator's own turns only. Opening an app is the operator's: the assistant gives the link and does not open it. " +
-      "A project's app cannot open yet, whatever the assistant does.",
+      "on the operator's own turns only. Opening an app is the operator's: the assistant gives the link and does not open it.",
   },
   summary:
     "The Apps page: every Arc app, one row each, Arc's own first and then the apps of the project on screen (or of every " +
     "project in All projects). A row shows the app's title, one line on what it is and where it comes from, Arc or a " +
-    "project's name. Arc's own apps that open as a page have an Open link and an On the menu switch: on puts the app " +
-    "in the main menu, off takes it out, and the switch applies at once. A project's app says it needs approval before " +
-    "it can open, and approving is not available yet, so it has no Open and no switch. An app that does not read says " +
-    "what is wrong. The page updates by itself when an app is added, fixed or placed.",
+    "project's name. An app that opens as a page, Arc's own or a project's, has an Open link and an On the menu switch: " +
+    "on puts the app in the main menu, off takes it out, and the switch applies at once. A project's app opens as Arc's " +
+    "own do, with no approval step, and stays with its own project. An app that does not read says what is wrong. The page updates by itself when an app is added, fixed or placed.",
   skills: ["ui-apps"],
   panel: { title: "Apps", placeholder: "Ask about your apps…" },
   prompts: [
