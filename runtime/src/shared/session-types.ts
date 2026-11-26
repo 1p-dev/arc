@@ -77,6 +77,11 @@ export type GatewayAgentHarness = {
   routingProfile: string | null;
   /** Its harness's built-in routing profile, which `routingProfile: null` reads as. */
   builtInRoutingProfile: string;
+  /**
+   * True for a harness on the person's own sign-in on its computer (Antigravity CLI): Arc routes none of its models, so
+   * it has no routing profile to show or choose (`readRoutingProfiles` lists none for it). Absent for every other.
+   */
+  ownSignIn?: true;
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

@@ -68,6 +68,12 @@ describe("the roster's harness block", () => {
     expect(older).not.toHaveProperty("account");
   });
 
+  it("carries a harness on its own sign-in, which takes no routing profile, and no such mark for any other", () => {
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, id: "antigravity", ownSignIn: true })?.ownSignIn).toBe(true);
+    expect(readAgentHarness(CLAUDE_HARNESS)).not.toHaveProperty("ownSignIn");
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, ownSignIn: "yes" })).not.toHaveProperty("ownSignIn");
+  });
+
   it("carries what it may change in the runtime's words, and is no harness without one the page knows", () => {
     for (const mayChange of ["nothing", "folder", "anything"] as const) {
       expect(readAgentHarness({ ...CLAUDE_HARNESS, mayChange })?.mayChange).toBe(mayChange);
