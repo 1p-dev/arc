@@ -271,13 +271,14 @@ test("an answer the runtime refuses says why in the card's words, and the card s
   await shoot(page, "03c-answer-refused");
 });
 
-test("a card built to break holds: markup stays text, twelve choices and long labels wrap inside it", async ({ page }) => {
+test("a card built to break holds: HTML stays text, twelve choices and long labels wrap inside it", async ({ page }) => {
   const problems = watchConsole(page);
   await page.goto(`${GALLERY}?stress=1`);
   await expect(page.getByTestId("org-popup")).toBeVisible();
   const card = page.getByTestId("org-need").filter({ hasText: "Option 1" });
   await expect(card).toBeVisible();
-  expect(await card.locator("b, i, strong, img, a").count()).toBe(0);
+  // HTML in the asker's words makes no element; their Markdown is read (A-1126-29), so a bold word may be <strong>.
+  expect(await card.locator("b, i, img, a, script, [onerror]").count()).toBe(0);
   await expect(card.getByTestId("org-need-context")).toContainText("<i>I recommend waiting.</i>");
   await expect(card.getByRole("group", { name: "Choices" }).getByRole("button")).toHaveCount(12);
   const spill = await card.evaluate((element) => {
