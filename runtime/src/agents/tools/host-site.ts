@@ -1144,8 +1144,8 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
       if (!("error" in r)) {
         launched++;
       }
-      // Re-point the stable public URL to the current port on boot, so the
-      // operator's link keeps working across the restart. Best-effort.
+      // Find the app's binding by id and move it to the current port on boot,
+      // keeping what a person changed in the dashboard. Best-effort.
       if (playerOneAdmin && m.app?.urlBinding && m.app.port) {
         try {
           const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
