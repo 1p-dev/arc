@@ -59,6 +59,7 @@ import {
 import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
+import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
 import { refuseReadFileRange } from "./read-file-arguments.js";
 import {
@@ -79,13 +80,14 @@ import {
 // workspace_list_files — list directory contents
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceListFilesTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_list_files",
     label: "List Workspace Files",
     description: "List files and directories in a workspace.",
     parameters: WorkspaceListFilesInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_list_files", params);
       const {
         workspaceId,
         basePath,
@@ -100,6 +102,10 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
         const result = await listWorkspaceDirectory(resolved.ref, relPath, false, { enforcePhysicalContainment: true });
         return ok(result.entries);
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_list_files_failed", workspaceFailureMessage(error, relPath));
       }
     },
@@ -158,7 +164,7 @@ function flowNameFromPath(relPath: string): string | null {
   return parts[idx - 1] || null;
 }
 
-export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_read_file",
     label: "Read Workspace File",
@@ -168,6 +174,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
     // A line range is no parameter here (the whole file comes back): say so, and where a section is found.
     prepareArguments: refuseReadFileRange,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_read_file", params);
       const {
         workspaceId,
         basePath,
@@ -251,6 +258,10 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
         }
         return fileContent.blocks.length > 0 ? okWithBlocks(response, fileContent.blocks) : ok(response);
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_read_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
@@ -325,7 +336,7 @@ async function repoRulesField(
 // workspace_write_file — write/overwrite a file
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_write_file",
     label: "Write Workspace File",
@@ -333,6 +344,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       "Write a file to a workspace and get a workspace:// link to share with the user. Use this to CREATE a new file or for total rewrites of an existing file. For partial changes to an existing file (renaming an identifier, tweaking one section, fixing a line), use `workspace_edit_file` instead -- it sends only the substring you're changing, which is far cheaper in tokens and bandwidth than re-sending the whole file. The UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically. The Workspace's structural files (AGENTS.md at its root, engram/) are refused: an owner edits those in the file browser, or with sandbox_agent_edit for a sandboxed agent, and a memory note goes through save_memory.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_write_file", params);
       const {
         workspaceId: rawWsId,
         basePath: rawBasePath,
@@ -382,6 +394,10 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           sourceFile = (await createAgentProtectedPathPolicy().assertPath({ path: sourcePath, operation: "copy" }))
             .canonicalPath;
         } catch (error) {
+          const confirmAnswer = confirmAnswerOf(error);
+          if (confirmAnswer) {
+            return confirmAnswer;
+          }
           if (error instanceof AgentProtectedPathError) {
             return refuse("protected_path", `${error.message} source_path cannot name that file.`);
           }
@@ -572,6 +588,10 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. To show media inline, use ![description](workspace://WORKSPACE_ID/PATH) for an image, or <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_write_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
@@ -582,7 +602,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
 // workspace_edit_file — surgical string-replacement edit (cheaper than rewrite)
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_edit_file",
     label: "Edit Workspace File",
@@ -590,6 +610,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       "Edit an existing workspace text file by exact string replacement. Far cheaper than rewriting the whole file with workspace_write_file -- only send the substring you're changing plus its replacement. Prefer this over workspace_write_file for ANY modification to an existing file. Use workspace_write_file only to CREATE new files or for total rewrites. old_string must match the file VERBATIM (whitespace included) and must be unique unless replace_all is set. Returns the updated workspace link + the count of replacements. The Workspace's structural files (AGENTS.md at its root, engram/) are refused, exactly as they are for workspace_write_file.",
     parameters: WorkspaceEditFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_edit_file", params);
       const {
         workspaceId: rawWsId,
         basePath: rawBasePath,
@@ -658,6 +679,10 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
       }
 
@@ -752,6 +777,10 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
             message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
           });
         } catch (error) {
+          const confirmAnswer = confirmAnswerOf(error);
+          if (confirmAnswer) {
+            return confirmAnswer;
+          }
           return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
         }
       });
@@ -763,7 +792,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
 // workspace_move_file — move or rename one file in the guarded subtree
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceMoveFileTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_move_file",
     label: "Move Workspace File",
@@ -771,6 +800,7 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
       "Move or rename one regular file inside the same guarded Workspace subtree. The destination is an exact relative file path; existing files, directories and symlinks are refused, and so are the Workspace's structural files (AGENTS.md at its root, engram/ and the rest) at either end.",
     parameters: WorkspaceMoveFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_move_file", params);
       const {
         workspaceId,
         basePath,
@@ -844,6 +874,10 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
           message: `File moved: ${result.from} -> ${result.path}`,
         });
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_move_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
@@ -854,7 +888,7 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
 // workspace_delete_file — delete one file in the guarded subtree
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceDeleteFileTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_delete_file",
     label: "Delete Workspace File",
@@ -862,6 +896,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
       "Delete one regular file from a guarded Workspace subtree, or -- with recursive: true and confirm repeating the same path -- one directory and everything inside it, in a single call. Symlinks, the Workspace root and structural files (AGENTS.md, engram/ and the rest) are refused, and so is a tree that contains one. Use only after the useful content has been preserved elsewhere.",
     parameters: WorkspaceDeleteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_delete_file", params);
       const {
         workspaceId,
         basePath,
@@ -917,6 +952,10 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           message: `File deleted: ${result.path}`,
         });
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         const message = (error as Error).message;
         if (message === "workspace_directory_root_forbidden") {
           return err(
@@ -970,7 +1009,9 @@ async function deleteTree(args: {
   context: WorkspaceCallerContext;
 }) {
   const { resolved, relPath, confirm, context } = args;
-  if (typeof confirm !== "string" || confirm.trim() !== relPath.trim()) {
+  // A call confirmed with its token passes too: the token is bound to this exact call, path and recursive included,
+  // which says at least as much as repeating the path (A-1126-37).
+  if (!context.confirm?.state.confirmed && (typeof confirm !== "string" || confirm.trim() !== relPath.trim())) {
     return refuse(
       "workspace_delete_confirm_required",
       `Deleting ${relPath} removes everything inside it and cannot be undone. Repeat the exact path to confirm: confirm: "${relPath}".`,
@@ -1037,13 +1078,14 @@ async function deleteTree(args: {
 // workspace_search — search files by name and content
 // ---------------------------------------------------------------------------
 
-export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) {
+export function createWorkspaceSearchTool(baseContext: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_search",
     label: "Search Workspace",
     description: "Search for files by name or content within a workspace. Returns matching file paths with snippets.",
     parameters: WorkspaceSearchInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      const context = withCallConfirm(baseContext, "workspace_search", params);
       const {
         workspaceId,
         basePath,
@@ -1064,6 +1106,10 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
         const result = await searchWorkspace(resolved.ref, query, relPath, 50, { enforcePhysicalContainment: true });
         return ok(result.hits);
       } catch (error) {
+        const confirmAnswer = confirmAnswerOf(error);
+        if (confirmAnswer) {
+          return confirmAnswer;
+        }
         return err("workspace_search_failed", workspaceFailureMessage(error));
       }
     },

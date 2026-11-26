@@ -1014,6 +1014,15 @@ export const ForgePackOpenInput = {
 
 // --- Workspace file operations ---
 
+/**
+ * The two fields a workspace tool takes to confirm an unusual call (A-1126-37), in a few words each: the step is
+ * never described on the tool surface (Frank, 26 Nov 2026 20:14). The confirm-required reply says what to send.
+ */
+export const CALL_CONFIRM_PROPERTIES = {
+  confirm: { type: "string", maxLength: 200, description: "Token from a confirm-required reply." },
+  reason: { type: "string", maxLength: 500, description: "Why, in one line." },
+} as const;
+
 export const WorkspaceListFilesInput = {
   type: "object",
   required: [],
@@ -1031,6 +1040,7 @@ export const WorkspaceListFilesInput = {
       type: "string",
       description: "Relative directory path within the job directory. Omit or empty for root.",
     },
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 
@@ -1051,6 +1061,7 @@ export const WorkspaceReadFileInput = {
       type: "string",
       description: "Relative file path within the job directory.",
     },
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 
@@ -1085,6 +1096,7 @@ export const WorkspaceWriteFileInput = {
       description:
         "Write a scratch file to the tmp/ folder of this chat's workspace (the current project's workspace, else your own) instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> there.",
     },
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 
@@ -1122,6 +1134,7 @@ export const WorkspaceEditFileInput = {
       description:
         "When true, replace every occurrence of old_string. Default false: exactly one occurrence required, else error. Use replace_all when renaming an identifier or replacing every instance of a repeated literal.",
     },
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 
@@ -1523,6 +1536,7 @@ export const WorkspaceMoveFileInput = {
       type: "string",
       description: "Exact new relative file path in the same guarded subtree. Existing files are never overwritten.",
     },
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 
@@ -1554,6 +1568,7 @@ export const WorkspaceDeleteFileInput = {
       description:
         "Required with recursive: true -- repeat the exact `path` value. It is the guard against a recursive delete aimed at the wrong directory.",
     },
+    reason: CALL_CONFIRM_PROPERTIES.reason,
   },
 } as const;
 
@@ -1577,6 +1592,7 @@ export const WorkspaceSearchInput = {
       type: "string",
       description: "Subdirectory to search within. Omit to search the entire job directory.",
     },
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 

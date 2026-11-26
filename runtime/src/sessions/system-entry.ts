@@ -244,6 +244,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // 2026-10-20). PASSIVE: it joins the running turn or is recorded with no
   // turn, and the chat shows it, with the agent's reason.
   "exec-confirmed",
+  // An agent confirmed a call a tool would otherwise have refused as unusual (agents/confirm/record.ts, A-1126-37:
+  // a workspace in another project first). PASSIVE: it joins the running turn or is recorded with no turn, and the
+  // chat shows it, with the agent's reason.
+  "agent-confirmed",
   // A Vault access request was raised or decided. The requested entry is
   // passive; the decision is delivered back into the requesting chat so the
   // agent can retry the operation the missing grant blocked, which is why it
@@ -652,6 +656,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "a2a-chat-joined": "keep", // who from another installation joined
   "audio-transcript-ready": "keep", // where a recording's transcript was saved
   "exec-confirmed": "keep", // what a confirmed delete removed, and why
+  "agent-confirmed": "keep", // what an agent confirmed reaching, and why
   "system-events": "keep", // what happened around the chat; reached memory before, as the sender's words
   "prepared-agent-task": "keep", // a worker's task
   "prepared-agent-result": "keep", // a worker's result

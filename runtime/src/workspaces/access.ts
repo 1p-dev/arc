@@ -24,6 +24,7 @@ import {
   type ResolvedEntityLink,
 } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId, projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { confirmWorkspaceInAnotherProject, type WorkspaceCallConfirm } from "./cross-project-confirm.js";
 import { workspaceGet, workspaceList } from "./manager.js";
 export type WorkspaceAccessRequirement = "use" | "manage";
 
@@ -42,6 +43,13 @@ export type WorkspaceCallerContext = {
   /** Must be explicitly false before direct agent membership can grant access. */
   sandboxed?: boolean;
   projectId?: string;
+  /** The run the tool serves: a confirm token is bound to it (A-1126-37). */
+  runId?: string;
+  /**
+   * The tool call, when the tool lets a workspace in another project be reached by confirming (A-1126-37). With
+   * none, that workspace is refused as before.
+   */
+  confirm?: WorkspaceCallConfirm;
 };
 
 export function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
@@ -51,6 +59,7 @@ export function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
     sessionId: typeof ctx?.sessionId === "string" ? ctx.sessionId : undefined,
     sandboxed: typeof ctx?.sandboxed === "boolean" ? ctx.sandboxed : undefined,
     projectId: typeof ctx?.projectId === "string" ? ctx.projectId : undefined,
+    runId: typeof ctx?.runId === "string" ? ctx.runId : undefined,
   };
 }
 
@@ -184,6 +193,17 @@ function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, Re
           inherited: null,
         },
       ]),
+  );
+}
+
+/**
+ * Whether this caller may confirm its way into a workspace in another project: an ordinary, unsandboxed agent of this
+ * installation. A sandboxed, jailed or remote agent never may (the one real boundary inside an instance).
+ */
+function confirmableCaller(context: WorkspaceCallerContext): boolean {
+  const agentId = clean(context.agentId);
+  return (
+    context.sandboxed === false && Boolean(agentId) && resolveAgentLocalResourcePrincipal(agentId as string) === "local"
   );
 }
 
@@ -358,7 +378,26 @@ export async function requireWorkspaceAccess(
         })();
   const access = resolveWorkspaceCallerAccess({ workspace, context, connection });
   if (!access.use) {
-    throw new Error(describeInaccessibleWorkspace(workspace, context));
+    const refusal = describeInaccessibleWorkspace(workspace, context);
+    const sessionKey = clean(context.sessionKey);
+    // A trusted agent's own tool call to a workspace in another project is confirmed, not refused (A-1126-37). The
+    // other refusals composed above (another agent's private workspace, Memory Spaces) stand whatever is sent.
+    if (
+      !refusal.startsWith("workspace_in_another_project:") ||
+      !sessionKey ||
+      !context.confirm ||
+      !confirmableCaller(context)
+    ) {
+      throw new Error(refusal);
+    }
+    confirmWorkspaceInAnotherProject({
+      workspace,
+      callerProjectId: resolveWorkspaceCallerProjectId(context),
+      sessionKey,
+      runId: clean(context.runId),
+      confirm: context.confirm,
+    });
+    return { workspace, access: { ...access, use: true, manage: true } };
   }
   if (requirement === "manage" && !access.manage) {
     throw new Error("workspace_manage_access_required");
