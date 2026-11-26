@@ -56,6 +56,7 @@ describe("arc.records.list, from the RPC to the items", () => {
     expect(answer.payload).toEqual({
       ok: true,
       total: 2,
+      totals: { "example-org/private-repo": 2 },
       truncated: false,
       items: [
         {
@@ -70,6 +71,7 @@ describe("arc.records.list, from the RPC to the items", () => {
           file: `${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
           url: `https://github.com/example-org/private-repo/blob/main/${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
           partOf: "T-6a4f7e1c4a04",
+          source: { repo: "example-org/private-repo", name: "arc-arc" },
         },
         expect.objectContaining({ id: "T-0123456789ab", status: "done", date: "2026-10-01" }),
       ],

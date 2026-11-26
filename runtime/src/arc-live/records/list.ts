@@ -27,13 +27,20 @@ import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
 import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
 import { __testing as cacheTesting } from "./cache.js";
+import { type ArcRecordRepo, readArcRecordRepos } from "./arc-repos.js";
 import { byDateThenId } from "./order.js";
 import type { DivisionRank } from "./own-divisions.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
 import type { RecordsSources } from "./sources.js";
 import { readWorkspace } from "./workspace.js";
 
-export type RecordItem = ParsedRecord & { url: string };
+/** Which records repo an item came from, and the name a page shows for it (`arc-repos.ts`). */
+export type RecordSource = { repo: string; name: string };
+
+export type RecordItem = ParsedRecord & { url: string; source: RecordSource };
+
+/** A records repo the arc names that was not read, and why. */
+export type MissingRepo = { repo: string; name: string; code: "not_found" | "protected_path" | "search_incomplete" };
 
 export type RecordsQuery = {
   /** The project the chat is in, read once by the caller (it has already checked the caller may read it). */
@@ -52,8 +59,12 @@ export type RecordsAnswer =
   | {
       ok: true;
       items: RecordItem[];
-      /** How many records matched, all pages together (at most the walk's caps). */
+      /** How many records matched, all pages together and every repo (at most the walk's caps). */
       total: number;
+      /** How many matched in each repo, by `owner/repo`. */
+      totals: Record<string, number>;
+      /** The repos the arc names that could not be read; absent when none. The rest are still answered. */
+      missing?: MissingRepo[];
       /** More matched than this page holds after it, or the walk left a record file out. */
       truncated: boolean;
     }
@@ -69,6 +80,13 @@ const NO_REPO = {
   code: "no_record_repo" as const,
   message:
     "No checkout of this project's record repository was found in its own workspaces: connect the repository's memory space and clone it into one of the project's workspaces.",
+};
+
+/** Every repo the arc names was refused for a protected path: answered as one refused repo is (`workspace.ts`). */
+const PROTECTED_ANSWER = {
+  ok: false as const,
+  code: "protected_path" as const,
+  message: "The record repository's checkout is in or holds a protected gateway path, so it is not read.",
 };
 
 const SEARCH_INCOMPLETE = {
@@ -104,8 +122,27 @@ function maskValue(value: unknown, patterns: readonly string[]): unknown {
   return Array.isArray(value) ? value.map((entry) => maskValue(entry, patterns)) : value;
 }
 
+/** The records of one read checkout that the query asks for. */
+function matchingOf(records: readonly ParsedRecord[], query: RecordsQuery, divisions: readonly string[] | null) {
+  return records.filter(
+    (record) =>
+      record.kind === query.kind &&
+      (divisions === null || divisions.includes(record.division)) &&
+      (query.division === undefined || record.division === query.division) &&
+      (query.status === undefined || record.status === query.status.toLowerCase()),
+  );
+}
+
+const repoKey = (repo: { owner: string; repo: string }) => `${repo.owner}/${repo.repo}`;
+
 export async function listRecords(query: RecordsQuery, sources: RecordsSources): Promise<RecordsAnswer> {
   const { projectId } = query;
+  const workspaces = (await sources.workspacesOf(projectId)).map((workspace) => path.resolve(workspace));
+  // The repos the arc names (A-1125-60), each read on its own; with none named, the project's memory's, as before.
+  const listed = await readArcRecordRepos(workspaces);
+  if (listed && listed.length > 0) {
+    return await listNamedRepos(query, sources, workspaces, listed);
+  }
   const repos = sources.repositoriesOf(projectId);
   if (repos.length === 0) {
     return NO_REPO;
@@ -113,8 +150,8 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
   const values = (await sources.secrets()).map((secret) => secret.value);
   const patterns = orderScrubValues(values);
   let incomplete = false;
-  for (const workspace of await sources.workspacesOf(projectId)) {
-    const located = await readWorkspace(path.resolve(workspace), repos, sources, values);
+  for (const workspace of workspaces) {
+    const located = await readWorkspace(workspace, repos, sources, values);
     if (!located) {
       continue;
     }
@@ -125,28 +162,100 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
       incomplete = true;
       continue;
     }
-    const matching = located.parsed.records
-      .filter(
-        (record) =>
-          record.kind === query.kind &&
-          (query.division === undefined || record.division === query.division) &&
-          (query.status === undefined || record.status === query.status.toLowerCase()),
-      )
-      .toSorted((left, right) => {
-        const rank = query.rankOf ? query.rankOf(left.division) - query.rankOf(right.division) : 0;
-        return rank !== 0 ? rank : byDateThenId(left, right);
-      });
+    const matching = matchingOf(located.parsed.records, query, null).toSorted((left, right) => {
+      const rank = query.rankOf ? query.rankOf(left.division) - query.rankOf(right.division) : 0;
+      return rank !== 0 ? rank : byDateThenId(left, right);
+    });
     const end = query.offset + query.limit;
+    const source = { repo: repoKey(located.repo), name: located.repo.repo };
     // Masked again on the way out: the url and file are built after parsing.
     const items = matching
       .slice(query.offset, end)
-      .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file) }, patterns));
+      .map((record) => maskItem({ ...record, url: recordUrl(located.repo, record.file), source }, patterns));
     return {
       ok: true,
       items,
       total: matching.length,
+      totals: { [source.repo]: matching.length },
       truncated: located.parsed.truncated || matching.length > end,
     };
   }
   return incomplete ? SEARCH_INCOMPLETE : NO_REPO;
+}
+
+/**
+ * Every repo the arc names, merged newest first (the page groups them in tabs by `source`). Each is found in the
+ * project's own workspaces by its origin, as one repo is; one that is not there, or is refused, is named in `missing`
+ * and the rest are still answered. The asking arc's own divisions are not put first across repos: every repo's newest
+ * come first, and the page reads them whole and sorts.
+ */
+async function listNamedRepos(
+  query: RecordsQuery,
+  sources: RecordsSources,
+  workspaces: readonly string[],
+  listed: readonly ArcRecordRepo[],
+): Promise<RecordsAnswer> {
+  const values = (await sources.secrets()).map((secret) => secret.value);
+  const patterns = orderScrubValues(values);
+  const known = sources.repositoriesOf(query.projectId);
+  const all: Array<{ record: ParsedRecord; repo: RepositoryFacts; source: RecordSource }> = [];
+  const totals: Record<string, number> = {};
+  const missing: MissingRepo[] = [];
+  let truncated = false;
+  for (const named of listed) {
+    // The branch the project's memory knows for it, for the page's links; else the checkout's default.
+    const facts: RepositoryFacts = known.find(
+      (repo) => repoKey(repo).toLowerCase() === repoKey(named).toLowerCase(),
+    ) ?? { owner: named.owner, repo: named.repo, branch: null };
+    const source = { repo: repoKey(named), name: named.name };
+    let incomplete = false;
+    let refused = false;
+    let read: Extract<Awaited<ReturnType<typeof readWorkspace>>, { parsed: unknown }> | null = null;
+    for (const workspace of workspaces) {
+      const located = await readWorkspace(workspace, [facts], sources, values);
+      if (!located) {
+        continue;
+      }
+      if ("refused" in located) {
+        refused = true;
+        break;
+      }
+      if ("incomplete" in located) {
+        incomplete = true;
+        continue;
+      }
+      read = located;
+      break;
+    }
+    if (!read) {
+      missing.push({ ...source, code: refused ? "protected_path" : incomplete ? "search_incomplete" : "not_found" });
+      continue;
+    }
+    const matching = matchingOf(read.parsed.records, query, named.divisions);
+    totals[source.repo] = matching.length;
+    truncated ||= read.parsed.truncated;
+    for (const record of matching) {
+      all.push({ record, repo: read.repo, source });
+    }
+  }
+  if (all.length === 0 && Object.keys(totals).length === 0) {
+    // Not one named repo could be read: the reason the first was not, as one repo answers it.
+    const first = missing[0]?.code;
+    return first === "protected_path" ? PROTECTED_ANSWER : first === "search_incomplete" ? SEARCH_INCOMPLETE : NO_REPO;
+  }
+  const ordered = all.toSorted(
+    (left, right) => byDateThenId(left.record, right.record) || left.source.repo.localeCompare(right.source.repo),
+  );
+  const end = query.offset + query.limit;
+  const items = ordered
+    .slice(query.offset, end)
+    .map(({ record, repo, source }) => maskItem({ ...record, url: recordUrl(repo, record.file), source }, patterns));
+  return {
+    ok: true,
+    items,
+    total: ordered.length,
+    totals,
+    truncated: truncated || ordered.length > end,
+    ...(missing.length > 0 ? { missing } : {}),
+  };
 }
