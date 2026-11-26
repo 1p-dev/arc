@@ -23,8 +23,11 @@
    * `page`, when given, is how many records the first read asks for, and `more()` asks for that many more: the
    * method answers the newest first and has no cursor, so a longer list is a read with a higher limit (Decisions: the
    * arc-arc repo files thousands of decisions, and reading and drawing 1000 at once hung the page, 25 Nov 2026).
+   *
+   * `eachRepo`, when true, reads again alone (`repo`) each record repo the first read cut short, so that one repo's
+   * newer records never crowd out another's (Decisions' tabs, one per repo: Frank and the Arc lead, 26 Nov 2026).
    */
-  function reader(ctx, kind, isShown, onRead, page) {
+  function reader(ctx, kind, isShown, onRead, page, eachRepo) {
     var root = null;
     var state = { phase: "none" };
     var busy = false;
@@ -40,12 +43,75 @@
       limit = page || LIMIT;
     }
 
-    function ask(gw, chat) {
+    function ask(gw, chat, repo) {
       try {
-        return Promise.resolve(gw.request("arc.records.list", { sessionKey: chat, kind: kind, limit: limit }));
+        var params = { sessionKey: chat, kind: kind, limit: repo ? LIMIT : limit };
+        if (repo) params.repo = repo;
+        return Promise.resolve(gw.request("arc.records.list", params));
       } catch (error) {
         return Promise.reject(error);
       }
+    }
+
+    /**
+     * The first read's answer with each record repo it cut short (fewer than its `totals` count, up to the most a read
+     * gives) read again alone, its records in place of the first read's. A repo whose read fails keeps what the first
+     * gave. With no `totals` (one repo, or a gateway before #370) there is nothing to read again.
+     */
+    function withEachRepo(gw, chat, first) {
+      if (!eachRepo || first.phase !== "ok") return first;
+      var got = {};
+      var sources = {};
+      first.items.forEach(function (r) {
+        if (!r.source) return;
+        got[r.source.repo] = (got[r.source.repo] || 0) + 1;
+        sources[r.source.repo] = r.source;
+      });
+      var short = Object.keys(first.totals || {}).filter(function (repo) {
+        return (got[repo] || 0) < Math.min(first.totals[repo], LIMIT);
+      });
+      if (!short.length) return first;
+      return Promise.all(
+        short.map(function (repo) {
+          return ask(gw, chat, repo).then(
+            function (res) {
+              return records.answerOf(res, kind);
+            },
+            function () {
+              return null;
+            },
+          );
+        }),
+      ).then(function (answers) {
+        var items = first.items;
+        answers.forEach(function (answer, i) {
+          var repo = short[i];
+          if (!answer || answer.phase !== "ok") return;
+          var source = sources[repo] || { repo: repo, name: repo.split("/").pop() };
+          items = items
+            .filter(function (r) {
+              return !r.source || r.source.repo !== repo;
+            })
+            .concat(
+              answer.items
+                .map(function (r) {
+                  return r.source ? r : Object.assign({}, r, { source: source });
+                })
+                .filter(function (r) {
+                  return r.source.repo === repo;
+                }),
+            );
+        });
+        // More is filed than was read while any repo holds more than the page now has of it.
+        var have = {};
+        items.forEach(function (r) {
+          if (r.source) have[r.source.repo] = (have[r.source.repo] || 0) + 1;
+        });
+        var truncated = Object.keys(first.totals).some(function (repo) {
+          return (have[repo] || 0) < first.totals[repo];
+        });
+        return Object.assign({}, first, { items: items, truncated: truncated });
+      });
     }
 
     /** Reads unless a read is in flight; without `force`, only once a minute has passed since the last. */
@@ -70,6 +136,15 @@
             return { phase: "unavailable", code: "" };
           },
         )
+        .then(function (first) {
+          return Promise.resolve()
+            .then(function () {
+              return withEachRepo(gw, chat, first);
+            })
+            .then(null, function () {
+              return first;
+            });
+        })
         .then(function (next) {
           busy = false;
           // Begun for an arc that another took the place of: not this arc's records.

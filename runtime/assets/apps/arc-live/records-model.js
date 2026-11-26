@@ -50,6 +50,18 @@
   }
 
   /** One filed record as the pages use it, every field text, or null when it is not a record of `kind`. */
+  /**
+   * Where a record is filed, as the method says it once it reads several record repos (Frank, 26 Nov 2026 01:33: the
+   * company's decisions beside the arc's, in tabs): `{ repo: "example-org/private-repo", name: "Company" }`, the name from the
+   * arc's own list of record repos, else the repo's own name. Null from a gateway that reads one repo and says nothing.
+   */
+  function sourceOf(source) {
+    var repo = source && typeof source === "object" ? str(source.repo) : "";
+    if (!repo) return null;
+    var name = model.shownName(str(source.name)) || repo.split("/").pop();
+    return { repo: repo, name: name };
+  }
+
   function recordOf(item, kind) {
     var id = item && str(item.id);
     if (!id || !RECORD_ID.test(id) || id.charAt(0) !== LETTER[kind]) return null;
@@ -72,6 +84,7 @@
       blockedBy: str(item.blockedBy),
       replaces: idsOf(item.replaces),
       replacedBy: idsOf(item.replacedBy),
+      source: sourceOf(item.source),
     };
   }
 
@@ -89,8 +102,11 @@
     var items = [];
     payload.items.forEach(function (item) {
       var record = recordOf(item, kind);
-      if (!record || seen.has(record.id)) return;
-      seen.add(record.id);
+      // Once each answer: an id repeats only across record repos (a whole-name id such as D-1126-x in both), so a record
+      // is its repo and its id.
+      var once = (record && record.source ? record.source.repo : "") + "\u0000" + (record ? record.id : "");
+      if (!record || seen.has(once)) return;
+      seen.add(once);
       items.push(record);
     });
     // The method says `truncated` for more than it answers, and for a record file it left out (its size, a second name).
@@ -101,7 +117,21 @@
     var answered = payload.items.length;
     var total = typeof payload.total === "number" && payload.total >= 0 ? payload.total : null;
     var leftOut = truncated && (total === null || answered >= total);
-    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut };
+    // How many each record repo holds, and the repos that could not be read (`not_found`, `protected_path`,
+    // `search_incomplete`), when the method reads several.
+    var totals = {};
+    if (payload.totals && typeof payload.totals === "object") {
+      Object.keys(payload.totals).forEach(function (repo) {
+        if (typeof payload.totals[repo] === "number" && payload.totals[repo] >= 0) totals[repo] = payload.totals[repo];
+      });
+    }
+    var missing = (Array.isArray(payload.missing) ? payload.missing : [])
+      .map(function (m) {
+        var source = sourceOf(m);
+        return source ? { repo: source.repo, name: source.name, code: str(m && m.code) } : null;
+      })
+      .filter(Boolean);
+    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut, totals: totals, missing: missing };
   }
 
   /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
@@ -164,10 +194,19 @@
   }
 
   /**
-   * Each record's title, by id: its own made readable, else its summary's first sentence, else "Untitled task". A title
-   * that still carries an id after that is no title (`model.shownName`). Records named in a title go by their own.
+   * A filed record's identity: its repo and its id. An id repeats only across record repos (a whole-name id such as
+   * D-1126-x filed in two), so a row keyed or titled by its id alone took the other repo's.
    */
-  function titlesOf(records, names, kind) {
+  function recordKey(record) {
+    return (record.source ? record.source.repo + ":" : "") + record.id;
+  }
+
+  /**
+   * Each record's title, by `recordKey`: its own made readable, else its summary's first sentence, else "Untitled
+   * task". A title that still carries an id after that is no title (`model.shownName`). Records named in a title go by
+   * their own.
+   */
+  function recordTitlesOf(records, names, kind) {
     var plain = new Map();
     records.forEach(function (r) {
       plain.set(r.id, model.shownName(r.title));
@@ -176,7 +215,20 @@
     records.forEach(function (r) {
       var own = model.shownName(readable(r.title, plain, names));
       var said = r.summary ? model.shownName(model.titleOf({ note: readable(r.summary, plain, names) })) : "";
-      titles.set(r.id, own || said || UNTITLED[kind]);
+      titles.set(recordKey(r), own || said || UNTITLED[kind]);
+    });
+    return titles;
+  }
+
+  /**
+   * Each record's title by its id alone, for an id a text names (which says no repo): of two records with one id, the
+   * later read stands for it. `own` is `recordTitlesOf`'s, when the caller has it.
+   */
+  function titlesOf(records, names, kind, own) {
+    var byRecord = own || recordTitlesOf(records, names, kind);
+    var titles = new Map();
+    records.forEach(function (r) {
+      titles.set(r.id, byRecord.get(recordKey(r)));
     });
     return titles;
   }
@@ -473,7 +525,8 @@
   function decisionRows(tree, entries, records, feedLive) {
     var index = model.indexTree(tree);
     var filed = records || [];
-    var titles = titlesOf(filed, index.names, "decision");
+    var own = recordTitlesOf(filed, index.names, "decision");
+    var titles = titlesOf(filed, index.names, "decision", own);
     return filed.map(function (record) {
       var status = record.status || "decided";
       var first = firstWord(status);
@@ -481,9 +534,9 @@
       var replaced = !open && (!!(REPLACED_DECISION[status] || REPLACED_DECISION[first]) || record.replacedBy.length > 0);
       var owner = record.owner ? ownerOf(record.owner, index, titles) : null;
       return {
-        key: "rec:" + record.id,
+        key: "rec:" + recordKey(record),
         id: record.id,
-        title: titles.get(record.id),
+        title: own.get(recordKey(record)),
         status: status,
         group: open ? "open" : "settled",
         tone: open ? "warn" : replaced ? "off" : "done",
@@ -497,6 +550,8 @@
         summary: readable(record.summary, titles, index.names),
         replaces: record.replaces,
         replacedBy: record.replacedBy,
+        // Where it is filed, for the page's tabs when it reads several record repos.
+        source: record.source,
       };
     // With the records feed live, the files are the arc's decisions and the journal is its log (Frank, 25 Nov 2026
     // 15:31): a journal decision showed beside its filed one under other words ("Agents ask before using Frank's

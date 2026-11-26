@@ -98,7 +98,73 @@
     var settledTotal = 0;
     var settledPart = h("section", { class: "rc-sec", "data-section": "settled", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-settled" }, "Settled"), settledCount), settledList, settledFold);
     var openPart = h("section", { class: "rc-sec", "data-section": "open", hidden: true }, h("div", { class: "rc-sh" }, h("h2", { id: "dc-h-open" }, "Not decided yet"), openCount), openList);
-    var box = h("div", { class: "rc-lists" }, settledPart, openPart);
+    /*
+     * Where they are filed, as tabs, once the records come from more than one record repo (Frank, 26 Nov 2026 01:33,
+     * the company's decisions beside the arc's: "can we group them please (tabs)"): All first, then each repo by how
+     * many it holds, its name the click. A tab shows its own decisions as All does, newest first, 24 and "N more".
+     */
+    var sourceTab = "";
+    var tabsKey = "";
+    var srcTabs = h("div", { class: "tabs rc-srcs", role: "tablist", "aria-label": "Decisions by where they are filed", hidden: true });
+    function chooseSource(repo) {
+      if (sourceTab === repo) return;
+      sourceTab = repo;
+      settledShown = SETTLED_STEP;
+      paint();
+    }
+    function drawTabs(tabs) {
+      var key = tabs
+        .map(function (t) {
+          return t.repo + "\u0000" + t.name + "\u0000" + t.count + (t.more ? "+" : "");
+        })
+        .join("\u0001");
+      srcTabs.hidden = tabs.length < 3;
+      if (key !== tabsKey) {
+        tabsKey = key;
+        srcTabs.textContent = "";
+        tabs.forEach(function (t) {
+          var tab = h("button", { type: "button", role: "tab", class: "tab", "data-repo": t.repo }, h("span", { class: "tab-name", "data-name": t.name }, t.name), " ", h("span", { class: "count quiet tnum" }, t.count + (t.more ? "+" : "")));
+          tab.addEventListener("click", function () {
+            chooseSource(t.repo);
+          });
+          tab.addEventListener("keydown", function (event) {
+            var all = Array.prototype.slice.call(srcTabs.querySelectorAll('[role="tab"]'));
+            var at = all.indexOf(tab);
+            var next = event.key === "ArrowRight" ? all[(at + 1) % all.length] : event.key === "ArrowLeft" ? all[(at - 1 + all.length) % all.length] : event.key === "Home" ? all[0] : event.key === "End" ? all[all.length - 1] : null;
+            if (!next) return;
+            event.preventDefault();
+            next.focus();
+            next.click();
+          });
+          srcTabs.appendChild(tab);
+        });
+      }
+      Array.prototype.forEach.call(srcTabs.querySelectorAll('[role="tab"]'), function (tab) {
+        var on = tab.getAttribute("data-repo") === sourceTab;
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+        tab.tabIndex = on ? 0 : -1;
+      });
+    }
+    /** The tabs for the rows read: All, then each record repo by how many it holds; none with one repo or none. */
+    function tabsOf(rows) {
+      var by = new Map();
+      rows.forEach(function (row) {
+        if (!row.source) return;
+        var t = by.get(row.source.repo) || { repo: row.source.repo, name: row.source.name, count: 0, more: false };
+        t.count += 1;
+        by.set(row.source.repo, t);
+      });
+      var totals = reader.state().phase === "ok" ? reader.state().totals || {} : {};
+      var list = Array.from(by.values()).sort(function (a, b) {
+        return b.count - a.count || a.name.localeCompare(b.name);
+      });
+      list.forEach(function (t) {
+        t.more = typeof totals[t.repo] === "number" && totals[t.repo] > t.count;
+      });
+      if (list.length < 2) return [];
+      return [{ repo: "", name: "All", count: rows.length, more: filedTruncated() }].concat(list);
+    }
+    var box = h("div", { class: "rc-lists" }, srcTabs, settledPart, openPart);
     var hold = dom.held(
       box,
       function (rows) {
@@ -110,8 +176,9 @@
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
     // The method's most (1000): it answers the asking arc's own division first, all of it, and only then the others
     // newest first, so a short read missed tonight's decisions of every other division (Frank, 26 Nov 2026 01:05: "the
-    // decisions all seem to be out of date"). The page sorts what it read newest first and draws 24 at a time.
-    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw);
+    // decisions all seem to be out of date"). The page sorts what it read newest first and draws 24 at a time. Each record
+    // repo that read cut short is read again alone, so the Company tab never loses its decisions to Arc's.
+    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, null, true);
     // The journal's last days, for the decisions it records while the records feed is not live.
     var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 
@@ -218,9 +285,17 @@
     /** Where the arc's decisions are filed, said while the page can only show the journal's. */
     var FILED_WHERE = "Decisions are filed in the arc's record repo, in its decisions folder.";
 
+    /** Why a record repo's decisions are missing, by the method's code. */
+    var MISSING_WHY = { not_found: "its repo was not found", protected_path: "its repo is in a protected folder", search_incomplete: "the search for its repo stopped short" };
+
     function drawNote() {
       var words = records.noteOf(reader.state(), "decision");
       if (words === records.FEED_LATER) words += " " + FILED_WHERE;
+      // A record repo that could not be read, while the others were: one plain line each.
+      var missing = reader.state().phase === "ok" ? reader.state().missing || [] : [];
+      missing.forEach(function (m) {
+        words += (words ? " " : "") + "The " + m.name + " decisions are not shown: " + (MISSING_WHY[m.code] || "they could not be read") + ".";
+      });
       if (note.textContent !== words) note.textContent = words;
       note.hidden = !words;
     }
@@ -248,15 +323,24 @@
         byKey.set(row.key, row);
         byId.set(row.id, row);
       });
-      var settled = applied.filter(function (row) {
+      var tabs = tabsOf(applied);
+      if (!tabs.some(function (t) { return t.repo === sourceTab; })) sourceTab = "";
+      drawTabs(tabs);
+      // The rows of the tab chosen; a decision from the journal is filed nowhere, so it shows under All alone.
+      var inTab = sourceTab
+        ? applied.filter(function (row) {
+            return row.source && row.source.repo === sourceTab;
+          })
+        : applied;
+      var settled = inTab.filter(function (row) {
         return row.group === "settled";
       });
-      var open = applied.filter(function (row) {
+      var open = inTab.filter(function (row) {
         return row.group === "open";
       });
       settled.sort(records.newestFirst);
       open.sort(records.newestFirst);
-      settledCount.textContent = settled.length + (filedTruncated() ? "+" : "");
+      settledCount.textContent = settled.length + (!sourceTab && filedTruncated() ? "+" : "");
       openCount.textContent = String(open.length);
       settledPart.hidden = !settled.length;
       openPart.hidden = !open.length;
