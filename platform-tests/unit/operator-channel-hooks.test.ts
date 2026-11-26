@@ -1765,6 +1765,58 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     );
   });
 
+  // Frank, 26 Nov 2026: the asker's recommendation shows first and pressing it answers with it.
+  it("draws the recommended choice first, and a press on it answers with the recommendation's text", async () => {
+    uninstall();
+    uninstall = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async () => {},
+      chatTitle: () => undefined,
+      channelHasButtons: () => true,
+    });
+    // One among the options, named in another case; one of the asker's own.
+    for (const [recommendation, answer] of [
+      ["hold", "Hold"],
+      ["Wait until Monday", "Wait until Monday"],
+    ]) {
+      mocks.sendRuntimeChannelMessage.mockClear();
+      const { requestId } = await askOperator({
+        question: "Ship the release?",
+        options: ["Ship it", "Hold"],
+        recommendation,
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+      const sent = mocks.sendRuntimeChannelMessage.mock.calls.at(-1)?.[1] as {
+        interactive: { blocks: Array<{ buttons: Array<{ label: string; value: string }> }> };
+      };
+      const [first] = sent.interactive.blocks[0].buttons;
+      expect(first.label).toBe(`✓ ${answer}`);
+
+      const { result } = await telegramPress(first.value);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer, answeredVia: "telegram" });
+    }
+  });
+
+  it("lists the recommended choice first where there are no buttons, and a reply of 1 picks it", async () => {
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship it", "Hold"],
+      recommendation: "Hold",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      channels: ["fakechan"],
+    });
+    expect((mocks.sendRuntimeChannelMessage.mock.calls.at(-1)?.[1] as { text: string }).text).toContain(
+      "1. ✓ Hold\n2. Ship it",
+    );
+
+    await reply("fakechan", { content: "1", sessionKey: conversationOf("fakechan") });
+
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Hold" });
+  });
+
   // Each channel's own reply construct, as its inbound mapping reports it in
   // `ReplyToId` (pinned in each extension: Telegram's reply_to_message, Slack's
   // thread_ts in threading.ts, WhatsApp's quoted stanza id, Discord's message

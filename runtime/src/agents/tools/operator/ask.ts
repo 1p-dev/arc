@@ -14,6 +14,7 @@
  * registrar.
  */
 
+import { recommendationTooLong } from "../../../channels/operator/choices.js";
 import {
   askOperator,
   endOperatorInlineWait,
@@ -21,6 +22,7 @@ import {
   type OperatorRequest,
   type Urgency,
 } from "../../../channels/operator/registry.js";
+import { RECOMMENDATION_DESCRIPTION, RECOMMENDATION_TOO_LONG } from "./questions.js";
 
 const OperatorAskInput = {
   type: "object",
@@ -40,6 +42,10 @@ const OperatorAskInput = {
       items: { type: "string" },
       description:
         "Optional choices, two to ten short ones. The operator gets them as buttons where the channel has buttons and as a numbered list elsewhere; the answer is the chosen option's text, or the operator's own words if they write something else.",
+    },
+    recommendation: {
+      type: "string",
+      description: RECOMMENDATION_DESCRIPTION,
     },
     urgency: {
       type: "string",
@@ -69,14 +75,20 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
         question: string;
         context?: string;
         options?: string[];
+        recommendation?: unknown;
         urgency?: Urgency;
         timeoutMs?: number;
       };
+      const recommendation = typeof input.recommendation === "string" ? input.recommendation : undefined;
+      if (recommendationTooLong(recommendation)) {
+        return ok({ ok: false, error: "recommendation_too_long", message: RECOMMENDATION_TOO_LONG });
+      }
 
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
         question: input.question,
         context: input.context,
         ...(Array.isArray(input.options) ? { options: input.options } : {}),
+        ...(recommendation?.trim() ? { recommendation } : {}),
         source: { kind: "agent", agentId: agentId ?? "unknown", sessionKey },
         urgency: input.urgency ?? "normal",
         timeoutMs: input.timeoutMs,

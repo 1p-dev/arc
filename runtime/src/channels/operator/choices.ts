@@ -13,6 +13,11 @@
  * Anything else the operator writes is their answer as written. A press on
  * some other button (an agent's own) is never an answer to any question.
  *
+ * A question may carry the asker's recommendation: one of the options, or a
+ * short line of its own that becomes a choice too. It is shown first, marked
+ * `✓`. Showing it first moves no button's value: the index in a value is the
+ * choice's place among the answers (`operatorChoiceAnswers`), not on screen.
+ *
  * Pure functions: the registry and the inbound hook share them.
  */
 
@@ -23,6 +28,15 @@ export const OPERATOR_CHOICE_PREFIX = "opr";
 
 const MAX_OPTIONS = 10;
 const MAX_OPTION_LENGTH = 60;
+
+/** The longest recommendation an asker may give: a short line, as it is drawn as a button. */
+export const MAX_RECOMMENDATION_LENGTH = 80;
+
+/** Put before the recommended choice: a symbol, so it reads the same in every language. */
+const RECOMMENDED_CHOICE_MARK = "✓ ";
+
+/** Discord refuses a button whose label is longer. */
+const MAX_BUTTON_LABEL = 80;
 
 /** Trimmed, de-duplicated, at most ten, each short enough to be a button. Undefined for fewer than two. */
 export function normaliseOperatorOptions(options: readonly unknown[] | undefined): string[] | undefined {
@@ -49,22 +63,96 @@ export function normaliseOperatorOptions(options: readonly unknown[] | undefined
   return out.length >= 2 ? out : undefined;
 }
 
-export function numberedOperatorOptions(options: readonly string[]): string {
-  return options.map((option, index) => `${index + 1}. ${option}`).join("\n");
+/** Is this recommendation longer than an asker may give? Measured trimmed. */
+export function recommendationTooLong(recommendation: string | undefined): boolean {
+  return (recommendation?.trim().length ?? 0) > MAX_RECOMMENDATION_LENGTH;
 }
 
-export function operatorOptionButtons(requestId: string, options: readonly string[]): InteractiveReply {
+/**
+ * A recommendation as it is filed: trimmed, nothing when empty, and the
+ * option's own text when it names one of the options in any case.
+ */
+export function normaliseOperatorRecommendation(
+  recommendation: string | undefined,
+  options: readonly string[] | undefined,
+): string | undefined {
+  const trimmed = recommendation?.trim();
+  return trimmed ? (findChoice(options, trimmed) ?? trimmed) : undefined;
+}
+
+/**
+ * Every answer a choice button can give, in a fixed order: the options, then a
+ * recommendation that is not one of them. A button's value names a place in
+ * this list, so putting the recommended choice first changes no button's answer.
+ */
+export function operatorChoiceAnswers(options: readonly string[] | undefined, recommendation?: string): string[] {
+  const answers = [...(options ?? [])];
+  if (recommendation && !findChoice(answers, recommendation)) {
+    answers.push(recommendation);
+  }
+  return answers;
+}
+
+/** One choice as a channel shows it. */
+type OperatorChoice = {
+  /** What the button or the numbered line says; the recommended choice is marked. */
+  label: string;
+  /** What choosing it answers. */
+  answer: string;
+  /** Its place in `operatorChoiceAnswers`, which its button's value names. */
+  index: number;
+};
+
+/**
+ * A question's choices in the order a channel shows them: the recommended one
+ * first and marked, then the others in their order. Empty when the question has
+ * neither options nor a recommendation.
+ */
+function orderedOperatorChoices(options: readonly string[] | undefined, recommendation?: string): OperatorChoice[] {
+  const answers = operatorChoiceAnswers(options, recommendation);
+  const choices = answers.map((answer, index) => ({ label: answer, answer, index }));
+  const recommended = recommendation ? findChoice(answers, recommendation) : undefined;
+  const first = choices.find((choice) => choice.answer === recommended);
+  if (!first) {
+    return choices;
+  }
+  return [
+    { ...first, label: `${RECOMMENDED_CHOICE_MARK}${first.answer}` },
+    ...choices.filter((choice) => choice !== first),
+  ];
+}
+
+/** A question's choices as a channel shows them, in that order: the recommended one first and marked. */
+export function operatorChoiceLabels(options: readonly string[] | undefined, recommendation?: string): string[] {
+  return orderedOperatorChoices(options, recommendation).map((choice) => choice.label);
+}
+
+export function numberedOperatorOptions(options: readonly string[] | undefined, recommendation?: string): string {
+  return orderedOperatorChoices(options, recommendation)
+    .map((choice, place) => `${place + 1}. ${choice.label}`)
+    .join("\n");
+}
+
+export function operatorOptionButtons(
+  requestId: string,
+  options: readonly string[] | undefined,
+  recommendation?: string,
+): InteractiveReply {
   return {
     blocks: [
       {
         type: "buttons",
-        buttons: options.map((option, index) => ({
-          label: option,
-          value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${index}`,
+        buttons: orderedOperatorChoices(options, recommendation).map((choice) => ({
+          label: buttonLabel(choice.label),
+          value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${choice.index}`,
         })),
       },
     ],
   };
+}
+
+function buttonLabel(label: string): string {
+  return label.length > MAX_BUTTON_LABEL ? `${label.slice(0, MAX_BUTTON_LABEL - 1)}…` : label;
 }
 
 /** A pressed choice button's value, or null for anything else. */
@@ -77,20 +165,32 @@ export function parseOperatorChoiceValue(text: string | undefined): { requestId:
 }
 
 /**
- * What a written reply means for a question with choices: a number picks that
- * choice, a choice's exact text (any case) picks it, anything else stands.
+ * What a written reply means for a question with choices: a number picks the
+ * choice shown at that place (the recommended one is first), a choice's exact
+ * text (any case) picks it, anything else stands.
  */
-export function resolveOperatorChoiceAnswer(options: readonly string[] | undefined, text: string): string {
+export function resolveOperatorChoiceAnswer(
+  options: readonly string[] | undefined,
+  text: string,
+  recommendation?: string,
+): string {
   const trimmed = text.trim();
-  if (!options || options.length === 0) {
+  const choices = orderedOperatorChoices(options, recommendation);
+  if (choices.length === 0) {
     return trimmed;
   }
   const numbered = /^(\d{1,2})[.)]?$/.exec(trimmed);
   if (numbered) {
-    const index = Number(numbered[1]) - 1;
-    if (index >= 0 && index < options.length) {
-      return options[index];
+    const place = Number(numbered[1]) - 1;
+    if (place >= 0 && place < choices.length) {
+      return choices[place].answer;
     }
   }
-  return options.find((option) => option.toLowerCase() === trimmed.toLowerCase()) ?? trimmed;
+  return findChoice(operatorChoiceAnswers(options, recommendation), trimmed) ?? trimmed;
+}
+
+/** The choice whose text this is, in any case. */
+function findChoice(choices: readonly string[] | undefined, text: string): string | undefined {
+  const key = text.toLowerCase();
+  return choices?.find((choice) => choice.toLowerCase() === key);
 }

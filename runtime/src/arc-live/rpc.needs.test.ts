@@ -109,6 +109,7 @@ describe("arc.needs", () => {
             question: "Ship the login form?",
             context: "I recommend Ship: the tests pass. With no answer I hold the release.",
             options: ["Ship", "Hold"],
+            recommendation: "Ship",
             urgency: "critical",
             source: { kind: "agent", agentId: "main", sessionKey: KEYS.mgr },
             createdAt: "2026-11-24T10:01:00.000Z",

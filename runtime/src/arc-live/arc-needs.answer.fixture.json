@@ -12,6 +12,7 @@
       "question": "Ship the login form?",
       "context": "I recommend Ship: the tests pass. With no answer I hold the release.",
       "options": ["Ship", "Hold"],
+      "recommendation": "Ship",
       "urgency": "critical",
       "since": 1795514460000,
       "deadline": 1795600860000

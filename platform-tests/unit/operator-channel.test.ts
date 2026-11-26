@@ -34,6 +34,7 @@ import {
   recordOperatorRequestDelivery,
   releaseOperatorRequestAction,
   setOpenChatAgentExistsReaderForTests,
+  updateOperatorQuestionText,
   type OperatorConfig,
 } from "../../runtime/src/channels/operator/registry.js";
 import { createConversationReplyAdapter } from "../../runtime/src/channels/operator/adapters/conversation.js";
@@ -249,6 +250,89 @@ describe("operator-channel: a question's reply mark on external channels", () =>
     await askOperator({ question: "approve?", source: { kind: "agent", agentId: "main" } });
 
     expect(sentText).toBeNull();
+  });
+});
+
+// Frank, 26 Nov 2026: channels get the full card, and a written `\n` is a line break wherever the question is read.
+describe("operator-channel: what a question says on a channel, and as filed", () => {
+  const SOURCE = { kind: "agent", agentId: "main" } as const;
+
+  /** Signal declares neither markdown, a native reply nor buttons: the text arrives as composed. */
+  function sentToSignal(): string[] {
+    configureOperator({ signal: { to: "+15551212" } }, { default: ["signal"] });
+    const sent: string[] = [];
+    setOperatorOutboundSender(async ({ text }) => {
+      sent.push(text);
+      return { ok: true, messageId: `m-${sent.length}`, conversationId: "+15551212" };
+    });
+    return sent;
+  }
+
+  it("sends the question, a blank line, then its context", async () => {
+    const sent = sentToSignal();
+    await askOperator({ question: "Ship it?", context: "The tests pass. With no answer I hold.", source: SOURCE });
+    expect(sent).toEqual(["Ship it?\n\nThe tests pass. With no answer I hold."]);
+  });
+
+  it("sends the question alone when it has no context", async () => {
+    const sent = sentToSignal();
+    await askOperator({ question: "Ship it?", source: SOURCE });
+    await askOperator({ question: "Ship it now?", context: "   ", source: SOURCE });
+    expect(sent).toEqual(["Ship it?", "Ship it now?"]);
+  });
+
+  it("puts the choices after the context, the recommended one first", async () => {
+    const sent = sentToSignal();
+    await askOperator({
+      question: "Ship it?",
+      context: "The tests pass.",
+      options: ["Ship", "Hold"],
+      recommendation: "hold",
+      source: SOURCE,
+    });
+    expect(sent).toEqual(["Ship it?\n\nThe tests pass.\n\n1. ✓ Hold\n2. Ship"]);
+  });
+
+  it("files a written \\n as a real line break in the question, its context and its recommendation", async () => {
+    const sent = sentToSignal();
+    const { requestId } = await askOperator({
+      question: "Ship it?\\nIt is green.",
+      context: "Line one\\nLine two",
+      recommendation: "Ship\\nnow",
+      source: SOURCE,
+    });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      question: "Ship it?\nIt is green.",
+      context: "Line one\nLine two",
+      recommendation: "Ship\nnow",
+    });
+    expect(listOperatorRequests({ status: "pending" })[0]).toMatchObject({ question: "Ship it?\nIt is green." });
+    expect(sent[0]).toBe("Ship it?\nIt is green.\n\nLine one\nLine two\n\n1. ✓ Ship\nnow");
+
+    // And when its text is changed.
+    updateOperatorQuestionText({ requestId, question: "Ship 4.0.39?\\nIt is green.", context: "Still\\ngreen" });
+    expect(getOperatorRequest(requestId)).toMatchObject({ question: "Ship 4.0.39?\nIt is green.", context: "Still\ngreen" });
+  });
+
+  it("keeps the context when a delivered copy is settled", async () => {
+    uninstallBridge();
+    const edits: string[] = [];
+    uninstallBridge = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async () => {},
+      chatTitle: () => undefined,
+      channelFormatting: (channel) => DECLARED[channel],
+      editMessage: async ({ text }) => {
+        edits.push(text);
+        return true;
+      },
+    });
+    sentToSignal();
+    const { requestId } = await askOperator({ question: "Ship it?", context: "The tests pass.", source: SOURCE });
+
+    await respondToOperatorRequest({ requestId, answer: "yes", via: "in-app" });
+
+    expect(edits).toEqual(["Ship it?\n\nThe tests pass.\n\n✅ yes"]);
   });
 });
 

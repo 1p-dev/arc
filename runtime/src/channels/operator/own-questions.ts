@@ -1,4 +1,4 @@
-import { normaliseOperatorOptions, resolveOperatorChoiceAnswer } from "./choices.js";
+import { normaliseOperatorOptions, recommendationTooLong, resolveOperatorChoiceAnswer } from "./choices.js";
 import { asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   cancelOperatorRequest,
@@ -143,7 +143,7 @@ export async function answerOwnQuestionHere(params: {
   if (text.length > MAX_ANSWER_CHARS) {
     return { ok: false, error: "answer_too_long" };
   }
-  const answer = resolveOperatorChoiceAnswer(request.options, text);
+  const answer = resolveOperatorChoiceAnswer(request.options, text, request.recommendation);
   const result = await respondToOperatorRequest({
     requestId: request.id,
     answer,
@@ -167,6 +167,8 @@ export function updateOwnQuestion(params: {
   question?: string;
   context?: string;
   options?: string[];
+  /** An empty one takes the recommendation away. */
+  recommendation?: string;
 }): OwnQuestionResult {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
@@ -183,12 +185,16 @@ export function updateOwnQuestion(params: {
   if (params.question !== undefined && !question) {
     return { ok: false, error: "missing_question" };
   }
+  if (recommendationTooLong(params.recommendation)) {
+    return { ok: false, error: "recommendation_too_long" };
+  }
   const options = params.options === undefined ? undefined : (normaliseOperatorOptions(params.options) ?? []);
   const result = updateOperatorQuestionText({
     requestId: request.id,
     ...(question ? { question } : {}),
     ...(params.context !== undefined ? { context: params.context.trim() || null } : {}),
     ...(options !== undefined ? { options } : {}),
+    ...(params.recommendation !== undefined ? { recommendation: params.recommendation.trim() || null } : {}),
   });
   return result.ok ? { ok: true } : { ok: false, error: result.error ?? "not_updated" };
 }

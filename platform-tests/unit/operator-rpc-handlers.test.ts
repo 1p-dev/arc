@@ -413,6 +413,24 @@ describe("operator.listRequests (A7)", () => {
     expect(requests[0]).toMatchObject({ question: "a?", projectId: "proj-1" });
   });
 
+  it("answers a question's recommendation when it has one, and no such key when it has none", async () => {
+    await askOperator({ question: "a?", source: { kind: "agent", agentId: "a" } });
+    await askOperator({
+      question: "b?",
+      options: ["Ship", "Hold"],
+      recommendation: "ship",
+      source: { kind: "agent", agentId: "a" },
+    });
+
+    const { payload } = await call("operator.listRequests", {});
+
+    const byQuestion = new Map(
+      (payload as { requests: Array<Record<string, unknown>> }).requests.map((request) => [request.question, request]),
+    );
+    expect(byQuestion.get("b?")).toMatchObject({ options: ["Ship", "Hold"], recommendation: "Ship" });
+    expect(byQuestion.get("a?")).not.toHaveProperty("recommendation");
+  });
+
   it("prefers an open_chat action's own projectId over the source lookup", async () => {
     mocks.projectIdForOperatorRequest.mockReturnValue("from-source");
     await askOperator({

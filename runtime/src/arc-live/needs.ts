@@ -33,6 +33,8 @@ export type ArcNeedItem = {
   context: string | null;
   /** The choices it offers; empty when the answer is free text. */
   options: string[];
+  /** The asker's recommended answer, when it gave one: one of `options`, or a choice of its own. */
+  recommendation?: string;
   urgency: Urgency;
   /** When it was asked (ms). */
   since: number;
@@ -77,6 +79,7 @@ export function buildNeedItems(params: {
       question: request.question,
       context: request.context?.trim() ? request.context : null,
       options: Array.isArray(request.options) ? [...request.options] : [],
+      ...(request.recommendation ? { recommendation: request.recommendation } : {}),
       urgency: request.urgency,
       since: toMs(request.createdAt) ?? 0,
       deadline: toMs(request.deadline),

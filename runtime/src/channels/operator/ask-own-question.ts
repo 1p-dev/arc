@@ -1,4 +1,4 @@
-import { normaliseOperatorOptions } from "./choices.js";
+import { normaliseOperatorOptions, recommendationTooLong } from "./choices.js";
 import {
   closedFailure,
   getOwnQuestion,
@@ -30,6 +30,8 @@ export type AskOwnQuestionParams = {
   question: string;
   context?: string;
   options?: string[];
+  /** The asker's recommended answer: one of the options, or a short line of its own. */
+  recommendation?: string;
   /** Default normal. */
   urgency?: QuestionUrgency;
   /** How long it stays open; the default is a day. */
@@ -71,6 +73,9 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   if (params.expiresInMs !== undefined && !(params.expiresInMs > 0 && params.expiresInMs <= MAX_EXPIRY_MS)) {
     return { ok: false, error: "bad_expiry" };
   }
+  if (recommendationTooLong(params.recommendation)) {
+    return { ok: false, error: "recommendation_too_long" };
+  }
   const open = listOwnQuestions(sessionKey).filter((request) => request.id !== params.replacing);
   if (open.length >= MAX_OPEN_QUESTIONS_PER_CHAT) {
     return { ok: false, error: "too_many_open_questions" };
@@ -80,6 +85,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     question,
     ...(params.context?.trim() ? { context: params.context.trim() } : {}),
     ...(options ? { options } : {}),
+    ...(params.recommendation?.trim() ? { recommendation: params.recommendation } : {}),
     source: { kind: "agent", agentId: params.agentId, sessionKey },
     urgency: urgency === "urgent" ? "critical" : "normal",
     ...(urgency === "quiet" ? { quiet: { remindAfterMs: params.remindAfterMs } } : {}),

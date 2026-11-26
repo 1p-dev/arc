@@ -340,6 +340,28 @@ describe("orchestration schema: upgrading an older store", () => {
       },
     ]);
   });
+
+  it("gives the operator's questions a recommendation column, empty on the questions already asked", () => {
+    const older: DatabaseSync = new Sqlite(dbFile);
+    older.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL, context TEXT, source TEXT NOT NULL,
+        urgency TEXT NOT NULL DEFAULT 'normal', channels TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending', answer TEXT, answeredAt TEXT, answeredVia TEXT, answeredFrom TEXT,
+        createdAt TEXT NOT NULL, deadline TEXT, timedOutAt TEXT, cancelledAt TEXT, cancelReason TEXT,
+        options TEXT, remindAt TEXT, escalatedAt TEXT
+      );
+      INSERT INTO operator_requests (id, token, question, source, createdAt)
+        VALUES ('r-1', 'k-1', 'Ship it?', '{}', '2026-11-25T10:00:00.000Z');
+    `);
+    older.close();
+
+    const db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toContain("recommendation");
+    expect(db.prepare("SELECT question, recommendation FROM operator_requests").all()).toEqual([
+      { question: "Ship it?", recommendation: null },
+    ]);
+  });
 });
 
 describe("orchestration schema: repairs at every open", () => {

@@ -33,7 +33,9 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 import {
   normaliseOperatorOptions,
+  normaliseOperatorRecommendation,
   numberedOperatorOptions,
+  operatorChoiceAnswers,
   operatorOptionButtons,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
@@ -137,6 +139,11 @@ export type OperatorRequest = {
   action?: OperatorRequestAction;
   /** The choices a question offers; the answer is one of them, or free text. */
   options?: string[];
+  /**
+   * The asker's recommended answer: one of `options` (its exact text) or a
+   * short line of its own. Shown first and marked; choosing it answers with it.
+   */
+  recommendation?: string;
   /**
    * Whether anything waits for an answer: false for a notice or a bell. Absent
    * on rows from before the store recorded it.
@@ -524,6 +531,23 @@ function normaliseEscapes(text: string): string {
     .replace(/\\t/g, "\t");
 }
 
+/**
+ * A question's words as they are filed (its text, context and
+ * recommendation): an escaped `\n` or `\t` becomes the character, so every
+ * reader of the row gets real line breaks, not only a channel.
+ */
+function filedText<T extends string | null | undefined>(text: T): T {
+  return (typeof text === "string" ? normaliseEscapes(text) : text) as T;
+}
+
+/**
+ * What a question says on a channel, before it is formatted for one: its
+ * words, then its context after a blank line when it has one.
+ */
+function operatorRequestChannelText(request: Pick<OperatorRequest, "question" | "context">): string {
+  return request.context?.trim() ? `${request.question}\n\n${request.context}` : request.question;
+}
+
 /** Strip the common markdown decorations while keeping the prose intact. */
 function stripMarkdown(text: string): string {
   return (
@@ -622,6 +646,7 @@ type Row = {
   readAt?: string | null;
   remindAt?: string | null;
   escalatedAt?: string | null;
+  recommendation?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -636,6 +661,7 @@ function rowToRequest(row: Row): OperatorRequest {
     status: row.status as OperatorRequestStatus,
     action: row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined,
     ...(row.options ? { options: JSON.parse(row.options) as string[] } : {}),
+    ...(row.recommendation ? { recommendation: row.recommendation } : {}),
     ...(row.expectsReply === 0 || row.expectsReply === 1 ? { expectReply: row.expectsReply === 1 } : {}),
     ...(row.noticeUnread === 1 ? { unread: true } : {}),
     ...(row.readAt ? { readAt: row.readAt } : {}),
@@ -782,6 +808,12 @@ export type AskOperatorParams = {
    */
   options?: string[];
   /**
+   * The asker's recommended answer: one of `options` or a short line of its
+   * own (the caller refuses one too long). Filed as the option's own text when
+   * it names one; shown first and marked. See `choices.ts`.
+   */
+  recommendation?: string;
+  /**
    * The caller waits for the answer itself (`operator_ask`'s poll). While it
    * waits, an answer is not also delivered to the asking chat; the caller
    * must end the wait with `endOperatorInlineWait` and read the row once more.
@@ -830,17 +862,23 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const token = generateToken();
 
   const options = expectReply ? normaliseOperatorOptions(params.options) : undefined;
+  const question = filedText(params.question);
+  const context = filedText(params.context);
+  const recommendation = expectReply
+    ? normaliseOperatorRecommendation(filedText(params.recommendation), options)
+    : undefined;
   const request: OperatorRequest = {
     id,
     token,
-    question: params.question,
-    context: params.context,
+    question,
+    context,
     source: params.source,
     urgency,
     channels,
     status: "pending",
     action: params.action,
     ...(options ? { options } : {}),
+    ...(recommendation ? { recommendation } : {}),
     createdAt,
     deadline: deadline ?? undefined,
     ...(remindAt ? { remindAt } : {}),
@@ -856,15 +894,15 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
         id,
         token,
-        params.question,
-        params.context ?? null,
+        question,
+        context ?? null,
         JSON.stringify(params.source),
         urgency,
         JSON.stringify(channels),
@@ -875,6 +913,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         expectReply ? 1 : 0,
         options ? JSON.stringify(options) : null,
         remindAt,
+        recommendation ?? null,
       ),
     );
 
@@ -946,10 +985,13 @@ async function deliverToChannels(params: {
   now: Date;
 }): Promise<ChannelFanOut> {
   const { request, channels, expectReply, deadline, timeoutMs, now } = params;
-  const options = request.options;
+  // The recommended choice first, then the other options in their order.
+  const hasChoices = operatorChoiceAnswers(request.options, request.recommendation).length > 0;
+  const numbered = numberedOperatorOptions(request.options, request.recommendation);
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation);
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
-  const text = request.question;
+  const text = operatorRequestChannelText(request);
 
   const config = readConfig();
   for (const channelId of channels) {
@@ -986,8 +1028,8 @@ async function deliverToChannels(params: {
           : channelId;
       // Choices go out as buttons where this channel and account render
       // them, and as a numbered list in the text everywhere else.
-      const buttons = Boolean(options && operatorChannelHasButtons(channelId, target.account ?? target.accountId));
-      const body = options && !buttons ? `${text}\n\n${numberedOperatorOptions(options)}` : text;
+      const buttons = hasChoices && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
+      const body = hasChoices && !buttons ? `${text}\n\n${numbered}` : text;
       const marked =
         expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
           ? `${body}\n\n${OPERATOR_REPLY_MARK}`
@@ -998,7 +1040,7 @@ async function deliverToChannels(params: {
           channel: channelId,
           target,
           text: channelText,
-          ...(options && buttons ? { interactive: operatorOptionButtons(request.id, options) } : {}),
+          ...(buttons ? { interactive } : {}),
           request,
         });
         if (result.ok) {
@@ -1632,14 +1674,17 @@ export async function cancelOperatorRequest(params: {
 
 /**
  * Change what a still-pending question says (its text, its context, its
- * choices), in the same row, so its timers and its place on Now stay. The pages
- * that show it read again. Refused for anything no longer pending.
+ * choices, its recommendation), in the same row, so its timers and its place
+ * on Now stay. The pages that show it read again. Refused for anything no
+ * longer pending.
  */
 export function updateOperatorQuestionText(params: {
   requestId: string;
   question?: string;
   context?: string | null;
   options?: string[] | null;
+  /** Matched against the options it is filed with: the new ones when they change too. */
+  recommendation?: string | null;
 }): { ok: boolean; error?: string } {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -1655,15 +1700,20 @@ export function updateOperatorQuestionText(params: {
   const values: unknown[] = [];
   if (params.question !== undefined) {
     sets.push("question = ?");
-    values.push(params.question);
+    values.push(filedText(params.question));
   }
   if (params.context !== undefined) {
     sets.push("context = ?");
-    values.push(params.context);
+    values.push(filedText(params.context));
   }
   if (params.options !== undefined) {
     sets.push("options = ?");
     values.push(params.options && params.options.length > 0 ? JSON.stringify(params.options) : null);
+  }
+  if (params.recommendation !== undefined) {
+    const options = params.options === undefined ? rowToRequest(row).options : (params.options ?? undefined);
+    sets.push("recommendation = ?");
+    values.push(normaliseOperatorRecommendation(filedText(params.recommendation ?? undefined), options) ?? null);
   }
   if (sets.length === 0) {
     return { ok: true };
@@ -1970,7 +2020,7 @@ export async function answerOperatorRequestFromConversation(params: {
   const request = getOperatorRequest(params.requestId);
   return await respondToOperatorRequest({
     requestId: params.requestId,
-    answer: resolveOperatorChoiceAnswer(request?.options, params.answer),
+    answer: resolveOperatorChoiceAnswer(request?.options, params.answer, request?.recommendation),
     via: delivery.channel,
     from: { conversationId: delivery.conversationId, sessionKey },
   });
@@ -2219,7 +2269,7 @@ export function settleDeliveredMessages(request: OperatorRequest, outcome: "answ
       conversationId: delivery.conversationId,
       messageId: delivery.messageId,
     })),
-    textFor: (channel) => formatForChannel(request.question, channel),
+    textFor: (channel) => formatForChannel(operatorRequestChannelText(request), channel),
   });
 }
 
@@ -2232,7 +2282,7 @@ export function settledOperatorRequestMessage(request: OperatorRequest, channel:
   return operatorRequestSettledText({
     request,
     outcome: request.status === "answered" ? "answered" : "expired",
-    text: formatForChannel(request.question, channel),
+    text: formatForChannel(operatorRequestChannelText(request), channel),
   });
 }
 

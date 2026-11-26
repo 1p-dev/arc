@@ -18,6 +18,7 @@ import {
   replaceOwnQuestion,
   type QuestionUrgency,
 } from "../../../channels/operator/ask-own-question.js";
+import { MAX_RECOMMENDATION_LENGTH } from "../../../channels/operator/choices.js";
 import {
   answerOwnQuestionHere,
   listOwnQuestions,
@@ -36,6 +37,12 @@ const ACTIONS = ["ask", "list", "update", "replace", "withdraw", "answered_here"
 type Action = (typeof ACTIONS)[number];
 
 const MINUTE_MS = 60_000;
+
+/** The `recommendation` parameter, here and on `operator_ask`, its alias. */
+export const RECOMMENDATION_DESCRIPTION = `Your recommended answer: one of the options, or a short line of your own, at most ${MAX_RECOMMENDATION_LENGTH} characters. It shows first and highlighted, and pressing it answers with it.`;
+
+/** What an asker is told when its recommendation is too long, here and on `operator_ask`. */
+export const RECOMMENDATION_TOO_LONG = `recommendation is at most ${MAX_RECOMMENDATION_LENGTH} characters. Give one of the options, or a shorter line of your own.`;
 
 const QuestionsInput = {
   type: "object",
@@ -64,6 +71,10 @@ const QuestionsInput = {
       items: { type: "string" },
       description:
         "Two to ten short choices. The operator gets buttons where the channel has them and a numbered list elsewhere.",
+    },
+    recommendation: {
+      type: "string",
+      description: RECOMMENDATION_DESCRIPTION,
     },
     urgency: {
       type: "string",
@@ -99,6 +110,7 @@ type Input = {
   question?: unknown;
   context?: unknown;
   options?: unknown;
+  recommendation?: unknown;
   urgency?: unknown;
   expiresInMinutes?: unknown;
   remindAfterMinutes?: unknown;
@@ -119,6 +131,7 @@ const MESSAGES: Record<string, string> = {
   missing_question: "Give the question's text.",
   missing_answer: "Give what the operator said as the answer.",
   answer_too_long: "That answer is too long. Give a short version of what the operator said.",
+  recommendation_too_long: RECOMMENDATION_TOO_LONG,
   bad_urgency: "urgency is quiet, normal or urgent.",
   bad_expiry: "expiresInMinutes must be more than 0 and at most 43200 (30 days).",
   no_chat: "questions works only from a chat, so the answer has somewhere to go.",
@@ -172,6 +185,7 @@ async function run(action: Action, input: Input, agentId: string, sessionKey: st
         ...(input.question !== undefined ? { question: text(input.question) } : {}),
         ...(input.context !== undefined ? { context: text(input.context) } : {}),
         ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
+        ...(typeof input.recommendation === "string" ? { recommendation: input.recommendation } : {}),
       });
       return result.ok ? ok({ requestId }) : failure(result);
     }
@@ -208,6 +222,7 @@ function askFields(input: Input) {
     question: text(input.question),
     ...(typeof input.context === "string" ? { context: input.context } : {}),
     ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
+    ...(typeof input.recommendation === "string" ? { recommendation: input.recommendation } : {}),
     ...(typeof input.urgency === "string" ? { urgency: input.urgency as QuestionUrgency } : {}),
     ...optional("expiresInMs", minutes(input.expiresInMinutes)),
     ...optional("remindAfterMs", minutes(input.remindAfterMinutes)),
