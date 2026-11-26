@@ -144,7 +144,14 @@ describe("a harness subagent's session", () => {
       },
       deps,
     );
-    sink?.event({ type: "tool_call", text: "ls", title: "ls", status: "completed", kind: "execute", toolCallId: "c:1" });
+    sink?.event({
+      type: "tool_call",
+      text: "ls",
+      title: "ls",
+      status: "completed",
+      kind: "execute",
+      toolCallId: "c:1",
+    });
     sink?.status("done");
     await settle();
     await settle();

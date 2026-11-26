@@ -19,8 +19,8 @@ import type {
   HarnessSubagentStatus,
 } from "../acp/harness-client/subagent-sessions.js";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
-import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
+import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import { harnessSecretValues } from "../agents/tool-result-mask/harness-secrets.js";
 import { scrubHarnessText } from "../agents/tool-result-mask/harness-text.js";
 import { createAcpTurnTranscript } from "../commands/acp-turn-transcript.js";

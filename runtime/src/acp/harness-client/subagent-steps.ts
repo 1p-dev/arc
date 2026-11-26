@@ -157,7 +157,10 @@ export class HarnessSubagentSteps {
       ...update,
       ...(called.title ? { title: called.title } : {}),
       ...(called.brief ? { rawInput: { prompt: called.brief } } : {}),
-      content: [...(Array.isArray(update.content) ? update.content : []), { type: "session", sessionId: childSessionId }],
+      content: [
+        ...(Array.isArray(update.content) ? update.content : []),
+        { type: "session", sessionId: childSessionId },
+      ],
       _meta: { ...(isFields(update._meta) ? update._meta : {}), [ARC_SUBAGENT_STEP_META]: true },
     };
   }

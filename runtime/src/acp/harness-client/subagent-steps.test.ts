@@ -15,9 +15,12 @@ import { harnessSubagentStepChild, readHarnessSubagentCall } from "./subagent-st
  * session's, trimmed, with its paths made neutral.
  */
 
+/** Read as any definition is, by the shared client. */
+const AGY: HarnessDefinition = ANTIGRAVITY_HARNESS;
 const CHILD = "f4117c2a-2c2d-4233-80cf-e613febb4b8b";
 const SECOND = "0b5e9d41-7c2a-4f3e-9d1b-2a6c8e4f7a10";
-const BRIEF = 'Create a standalone, dependency-free Node.js ESM "Hello, World!" application under `/home/sam/hello-world/`.';
+const BRIEF =
+  'Create a standalone, dependency-free Node.js ESM "Hello, World!" application under `/home/sam/hello-world/`.';
 
 const invoke = (toolCallId: string, role: string, rawInput: "text" | "object" = "text") => {
   const input = { Prompt: BRIEF, Role: role, TypeName: "self", Workspace: "inherit" };
@@ -64,17 +67,21 @@ describe("Antigravity CLI's subagent call and its child's steps", () => {
 
   it("reads the call's name, brief and model from its input, as JSON text or an object", () => {
     for (const shape of ["text", "object"] as const) {
-      expect(readHarnessSubagentCall(invoke("call_10946267357323078343", "JavaScript App Developer", shape), facts)).toEqual(
-        {
-          toolCallId: "call_10946267357323078343",
-          title: "JavaScript App Developer",
-          brief: BRIEF,
-          inheritsModel: true,
-        },
-      );
+      expect(
+        readHarnessSubagentCall(invoke("call_10946267357323078343", "JavaScript App Developer", shape), facts),
+      ).toEqual({
+        toolCallId: "call_10946267357323078343",
+        title: "JavaScript App Developer",
+        brief: BRIEF,
+        inheritsModel: true,
+      });
     }
     const custom = { ...invoke("call_1", "Reviewer", "object"), rawInput: { Prompt: BRIEF, TypeName: "reviewer" } };
-    expect(readHarnessSubagentCall(custom, facts)).toEqual({ toolCallId: "call_1", brief: BRIEF, inheritsModel: false });
+    expect(readHarnessSubagentCall(custom, facts)).toEqual({
+      toolCallId: "call_1",
+      brief: BRIEF,
+      inheritsModel: false,
+    });
   });
 
   it("is no call for another step, its completion, or a child's own call of the same tool", () => {
@@ -86,7 +93,9 @@ describe("Antigravity CLI's subagent call and its child's steps", () => {
   it("names a child by its steps' prefix, and none for the parent's own steps", () => {
     expect(harnessSubagentStepChild(childCall(CHILD, "call_15963107648417643353", "ls -la"))).toBe(CHILD);
     expect(harnessSubagentStepChild(childDone(CHILD.toUpperCase(), "call_1", "{}"))).toBe(CHILD);
-    expect(harnessSubagentStepChild(parentCall("call_4640529463691412571", "File hello-world/index.js"))).toBeUndefined();
+    expect(
+      harnessSubagentStepChild(parentCall("call_4640529463691412571", "File hello-world/index.js")),
+    ).toBeUndefined();
     expect(harnessSubagentStepChild(parentCall("not-a-uuid:call_1", "x"))).toBeUndefined();
     expect(
       harnessSubagentStepChild({ sessionUpdate: "agent_message_chunk", toolCallId: `${CHILD}:call_1` }),
@@ -275,7 +284,7 @@ describe("Antigravity CLI's subagents as helper sessions", () => {
     }
     subagents.turnEnded("done");
     expect(recorded).toEqual([]);
-    expect(turn).toEqual(updates.map((update) => harnessUpdateEvent(update, ANTIGRAVITY_HARNESS.acp)));
+    expect(turn).toEqual(updates.map((update) => harnessUpdateEvent(update, AGY.acp)));
   });
 });
 
