@@ -397,7 +397,17 @@ if (process.env.APP_PLACES_ONLY === "restart") {
       const mints = calls.filter((c) => c.method === "apps.session.mint").map((c) => c.params);
       check(gets.length >= 1 && gets.every((ref) => JSON.stringify(ref) === JSON.stringify(OWN)), `apps.get read ${JSON.stringify(gets)}`);
       check(mints.length === 1 && JSON.stringify(mints[0]) === JSON.stringify(OWN), `minted ${JSON.stringify(mints)}`);
-      check(!calls.some((c) => c.method === "session_index.get"), "the project was read from a chat");
+      const projectReads = calls.filter((c) => c.method === "session_index.get").map((c) => c.params.sessionKey);
+      if (place === "panel") {
+        // Beside a chat, the tab reads that chat's project, to hand the app the chat only when it is in the app's own
+        // project (#378: the runtime refuses a project's app a chat of another). That one read, of the tab's own chat,
+        // and the app is not handed the chat: the gallery's chat is in the Default Project, not the app's.
+        check(projectReads.every((key) => key === ROOT), `the panel read the project of ${JSON.stringify(projectReads)}`);
+        const handed = await frame.evaluate(() => window.PlayerOne.context()?.sessionKey ?? null);
+        check(handed !== ROOT, `the app was handed ${handed}, a chat of another project`);
+      } else {
+        check(projectReads.length === 0, `the project was read from a chat: ${JSON.stringify(projectReads)}`);
+      }
       const opened = await frame.evaluate(() => window.PlayerOne.context()?.projectId);
       check(opened === P, `the app's context opened in ${opened}`);
       check(state.appRequests.length > 0 && state.appRequests.every((r) => r.project === P), `a request at open was stamped ${JSON.stringify(state.appRequests.find((r) => r.project !== P))}`);
