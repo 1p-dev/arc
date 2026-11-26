@@ -88,6 +88,7 @@ describe("the compaction answer", () => {
         minimumCacheLifetimeMs: 1_800_000,
         hasLastRequest: false,
         lastRequestStartedAt: null,
+        lastRequestPromptTokens: null,
         nextCheckAt: null,
         lastCheck: null,
       },
@@ -254,6 +255,11 @@ describe("the compaction answer", () => {
       // A-1126-39: the end-of-chat cache line counts from when it started.
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest } }))?.idle.lastRequestStartedAt).toBe(1_700_000_000_000);
       expect(readCompactionAnswer(answer({ idle: IDLE }))?.idle.lastRequestStartedAt).toBeNull();
+      // And shows its countdown only for a large chat, by the count the idle timer weighs.
+      expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest } }))?.idle.lastRequestPromptTokens).toBe(60_000);
+      expect(readCompactionAnswer(answer({ idle: IDLE }))?.idle.lastRequestPromptTokens).toBeNull();
+      const unmeasured = { ...lastRequest, promptTokens: undefined };
+      expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest: unmeasured } }))?.idle.lastRequestPromptTokens).toBeNull();
       expect(readCompactionAnswer(answer({ idle: IDLE }))?.idle.hasLastRequest).toBe(false);
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest: {} } }))?.idle.hasLastRequest).toBe(false);
     });

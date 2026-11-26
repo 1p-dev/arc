@@ -55,6 +55,7 @@ const IDLE_ON: IdleInfo = {
   minimumCacheLifetimeMs: 1_800_000,
   hasLastRequest: true,
   lastRequestStartedAt: 1_795_000_000_000,
+  lastRequestPromptTokens: 60_000,
   nextCheckAt: null,
   lastCheck: null,
 };

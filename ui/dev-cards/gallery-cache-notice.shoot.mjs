@@ -3,7 +3,9 @@
  * stand-in gateway, `gallery-shell-gateway.ts`, whose `cache=` parameter sets the chat's compaction read): the
  * countdown, the last two minutes in seconds, gone quiet with New chat, and tidied up. Each state is checked and shot;
  * typing hides the line and an emptied box brings it back; "Change this" opens Chat settings at the idle setting,
- * marked. Run vite from `ui/` first, then:
+ * marked. A chat under 200k tokens at the countdown's moment shows no line (Frank, 26 Nov 2026 23:39). The line's mark
+ * is in the avatar column on a desktop and an accent edge on a phone (23:48), and its arrival is sampled frame by frame
+ * (its room's height, its opacity and its rise) and shot mid-move and at rest. Run vite from `ui/` first, then:
  *
  *   node dev-cards/gallery-cache-notice.shoot.mjs http://127.0.0.1:3441 <out-dir>
  */
@@ -21,7 +23,8 @@ mkdirSync(out, { recursive: true });
 const QUIET = "This chat has gone quiet, so your next message will take a little longer and cost more. A new chat is cheaper.";
 const CASES = [
   { cache: "countdown", kind: "countdown", text: "This chat goes quiet in 5m" },
-  { cache: "seconds", kind: "countdown", text: "This chat goes quiet in 1m30s" },
+  // Read once the arrival has played, so a second or two may have gone.
+  { cache: "seconds", kind: "countdown", text: /This chat goes quiet in 1m(30|29|28)s/ },
   { cache: "quiet", kind: "quiet", text: QUIET, newChat: true },
   { cache: "tidied", kind: "tidied", text: "This chat was tidied up while you were away, so your next message is quick and cheap." },
 ];
@@ -41,20 +44,60 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
     const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.name === "phone" ? 2 : 1 });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(`${viewport.name}/${c.cache}: ${error.message}`));
+    // Samples the line's arrival each frame for 400 ms from the moment it is drawn.
+    await page.addInitScript(() => {
+      const samples = [];
+      window.__cacheArrival = samples;
+      const watch = () => {
+        const p = document.querySelector("[data-cache-notice]");
+        if (!p) return requestAnimationFrame(watch);
+        const room = p.closest("[data-cache-notice-room]");
+        const t0 = performance.now();
+        const step = () => {
+          const t = Math.round(performance.now() - t0);
+          const style = getComputedStyle(p);
+          samples.push([t, room ? Math.round(room.getBoundingClientRect().height) : -1, Number(Number(style.opacity).toFixed(2)), style.transform]);
+          if (t < 400) requestAnimationFrame(step);
+        };
+        step();
+      };
+      requestAnimationFrame(watch);
+    });
     try {
       await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=${c.cache}`, { waitUntil: "load", timeout: 60_000 });
       const line = page.locator("[data-cache-notice]");
       await line.waitFor({ timeout: 20_000 });
+      if (c.cache === "countdown") await page.screenshot({ path: path.join(out, `cache-notice-arriving-${viewport.name}.png`) });
+      await page.waitForTimeout(450);
+      const arrival = await page.evaluate(() => window.__cacheArrival);
+      console.log(`ARRIVAL ${viewport.name}/${c.cache} ${JSON.stringify(arrival.filter((_, i, all) => i % 3 === 0 || i === all.length - 1))}`);
+      // The room only grows, to the line's height at rest: no jump at the end.
+      const heights = arrival.map(([, h]) => h);
+      const rest = await line.evaluate((el) => Math.round(el.closest("[data-cache-notice-room]").getBoundingClientRect().height));
+      check(heights.every((h, i) => i === 0 || h >= heights[i - 1]) && Math.max(...heights) <= rest + 1, `${viewport.name}/${c.cache}: the room jumped ${JSON.stringify(heights)} rest ${rest}`);
       const facts = await line.evaluate((el) => ({
         kind: el.getAttribute("data-cache-notice"),
         text: el.textContent,
         links: [...el.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]),
+        mark: (() => {
+          const icon = el.querySelector('[data-cache-notice-icon="gutter"]');
+          const shown = icon && getComputedStyle(icon).display !== "none";
+          return {
+            icon: shown ? Math.round(icon.getBoundingClientRect().left) : null,
+            edge: getComputedStyle(el).borderLeftWidth,
+            textLeft: Math.round(el.getBoundingClientRect().left),
+          };
+        })(),
       }));
       console.log(`CASE ${viewport.name}/${c.cache} ${JSON.stringify(facts)}`);
       check(facts.kind === c.kind, `${viewport.name}/${c.cache}: kind ${facts.kind}`);
-      check(facts.text?.includes(c.text), `${viewport.name}/${c.cache}: text ${facts.text}`);
+      check(c.text instanceof RegExp ? c.text.test(facts.text ?? "") : facts.text?.includes(c.text), `${viewport.name}/${c.cache}: text ${facts.text}`);
       check(facts.links.some(([name, href]) => name === "Change this" && href?.includes("settings=compaction/settings/idle")), `${viewport.name}/${c.cache}: no Change this link`);
       check(!!c.newChat === facts.links.some(([name]) => name === "New chat"), `${viewport.name}/${c.cache}: New chat link`);
+      // A desktop: the mark in the avatar column (32 px wide, 12 px before the words, as an avatar), no edge. A phone:
+      // no column, the accent edge.
+      if (viewport.name === "desktop") check(facts.mark.icon === facts.mark.textLeft - 44 && facts.mark.edge === "0px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
+      else check(facts.mark.icon === null && facts.mark.edge === "2px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
       await line.scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(out, `cache-notice-${c.cache}-${viewport.name}.png`) });
       // Typing hides it; an emptied box brings it back.
@@ -82,6 +125,24 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
     } finally {
       await context.close();
     }
+  }
+  // The countdown's moment on a chat of 120k tokens: no line, since only a chat of 200k or more is warned.
+  const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.name === "phone" ? 2 : 1 });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(`${viewport.name}/small: ${error.message}`));
+  try {
+    await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=small`, { waitUntil: "load", timeout: 60_000 });
+    await page.getByRole("textbox").last().waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(3000);
+    const shown = await page.locator("[data-cache-notice]").count();
+    console.log(`CASE ${viewport.name}/small ${JSON.stringify({ shown })}`);
+    check(shown === 0, `${viewport.name}/small: a line on a chat under 200k tokens`);
+    await page.screenshot({ path: path.join(out, `cache-notice-small-${viewport.name}.png`) });
+  } catch (error) {
+    failed = true;
+    console.log(`FAIL ${viewport.name}/small: ${String(error.message).split("\n")[0]}`);
+  } finally {
+    await context.close();
   }
 }
 

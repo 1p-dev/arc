@@ -124,6 +124,11 @@ export type IdleInfo = {
    * The end-of-chat cache notice reads it (`lib/cache-notice.ts`, A-1126-39).
    */
   lastRequestStartedAt: number | null;
+  /**
+   * How large the provider counted that request, in prompt tokens (the count the idle timer weighs); null when not known.
+   * The cache notice shows its countdown only for a large chat (`CACHE_NOTICE_MIN_PROMPT_TOKENS`).
+   */
+  lastRequestPromptTokens: number | null;
   /** When the idle timer will next check the chat, in epoch milliseconds; absent when none is armed. */
   nextCheckAt: number | null;
   /** The last idle check and what became of it; its reason is the runtime's log text and is not read. */

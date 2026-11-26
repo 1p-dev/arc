@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   idle: {
     cacheLifetime: { kind: "ms", ms: 3_600_000 } as { kind: "ms"; ms: number } | { kind: "unknown" } | { kind: "none" },
     lastRequestStartedAt: 0 as number | null,
+    lastRequestPromptTokens: 250_000 as number | null,
     lastCheck: null as { at: number; outcome: "compacted" | "skipped" } | null,
   },
   reports: [] as Array<{ startedBy?: string; createdAt?: string }>,
@@ -36,18 +37,24 @@ vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
   }),
 }));
 
+import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
 import { CacheNoticeLine, QUIET_WORDS, TIDIED_WORDS } from "./CacheNoticeLine";
 
 const MIN = 60_000;
 const START = 1_795_000_000_000;
 
-/** Renders the line and waits for its reads: a line when one is expected, else every read settled. */
-async function show(sessionKey = "agent:main:abc", expectLine = true) {
-  const view = render(
-    <MemoryRouter>
+/** The line as the thread holds it; the same tree on a rerender, so the line is not mounted again. */
+const tree = (sessionKey = "agent:main:abc", squeezed = false) => (
+  <MemoryRouter>
+    <CompactLayoutContext.Provider value={squeezed}>
       <CacheNoticeLine sessionKey={sessionKey} />
-    </MemoryRouter>,
-  );
+    </CompactLayoutContext.Provider>
+  </MemoryRouter>
+);
+
+/** Renders the line and waits for its reads: a line when one is expected, else every read settled. */
+async function show(sessionKey = "agent:main:abc", expectLine = true, squeezed = false) {
+  const view = render(tree(sessionKey, squeezed));
   if (expectLine) await waitFor(() => expect(line()).not.toBeNull());
   else
     await act(async () => {
@@ -62,7 +69,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   state.running = false;
   state.text = "";
-  state.idle = { cacheLifetime: { kind: "ms", ms: 60 * MIN }, lastRequestStartedAt: START, lastCheck: null };
+  state.idle = { cacheLifetime: { kind: "ms", ms: 60 * MIN }, lastRequestStartedAt: START, lastRequestPromptTokens: 250_000, lastCheck: null };
   state.reports = [];
 });
 afterEach(() => {
@@ -92,6 +99,22 @@ describe("the end-of-chat cache line", () => {
     expect(line()).toBeNull();
   });
 
+  // Frank, 26 Nov 2026 23:39: "only show the cache warnings when the chat is more than 200k tokens".
+  it("says nothing about the cache for a chat under 200k tokens, but still says it was tidied", async () => {
+    state.idle.lastRequestPromptTokens = 199_999;
+    vi.setSystemTime(START + 54 * MIN);
+    await show("agent:main:abc", false);
+    expect(line()).toBeNull();
+    cleanup();
+    vi.setSystemTime(START + 70 * MIN);
+    await show("agent:main:abc", false);
+    expect(line()).toBeNull();
+    cleanup();
+    state.idle.lastCheck = { at: START + 54 * MIN, outcome: "compacted" };
+    await show();
+    expect(line()?.getAttribute("data-cache-notice")).toBe("tidied");
+  });
+
   it("at zero says the chat has gone quiet, in Frank's words, with a New chat link for the chat's agent", async () => {
     vi.setSystemTime(START + 59 * MIN);
     await show("agent:arc-coder:abc");
@@ -112,24 +135,50 @@ describe("the end-of-chat cache line", () => {
     expect(line()?.getAttribute("data-cache-notice")).toBe("tidied");
   });
 
+  // Frank, 26 Nov 2026 23:47-23:48: a mark that says this is not the chat's text, "in the avatar column", and "on
+  // mobile ... something else".
+  it("marks the line in the avatar column where the thread has one, and with an accent edge where it has none", async () => {
+    vi.setSystemTime(START + 54 * MIN);
+    await show();
+    const gutter = line()?.querySelector('[data-cache-notice-icon="gutter"]');
+    expect(gutter?.className).toContain("-left-11");
+    expect(gutter?.className).toContain("md:flex");
+    expect(gutter?.querySelector("svg")).not.toBeNull();
+    // Below the column's breakpoint the same line wears the edge, which the column's width takes off.
+    expect(line()?.className).toContain("border-l-2");
+    expect(line()?.className).toContain("md:border-l-0");
+    cleanup();
+    await show("agent:main:abc", true, true);
+    expect(line()?.querySelector('[data-cache-notice-icon="gutter"]')).toBeNull();
+    expect(line()?.className).toContain("border-l-2");
+    expect(line()?.className).not.toContain("md:border-l-0");
+  });
+
+  it("arrives with a fade and a rise, and keeps its room while the person types, its links out of reach", async () => {
+    vi.setSystemTime(START + 59 * MIN);
+    const view = await show();
+    expect(line()?.className).toContain("animate-in");
+    expect(line()?.className).toContain("slide-in-from-bottom-2");
+    state.text = "hello";
+    view.rerender(tree());
+    expect(line()).toBeNull();
+    const faded = document.querySelector("[data-cache-notice-hidden]");
+    expect(faded?.getAttribute("data-cache-notice-hidden")).toBe("quiet");
+    expect(faded?.className).toContain("opacity-0");
+    expect(faded?.getAttribute("aria-hidden")).toBe("true");
+    expect([...(faded?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("tabindex"))).toEqual(["-1", "-1"]);
+  });
+
   it("goes while the person types and while a reply runs, and comes back when the box is empty", async () => {
     vi.setSystemTime(START + 59 * MIN);
     state.text = "hello";
     const view = await show("agent:main:abc", false);
     expect(line()).toBeNull();
     state.text = "";
-    view.rerender(
-      <MemoryRouter>
-        <CacheNoticeLine sessionKey="agent:main:abc" />
-      </MemoryRouter>,
-    );
+    view.rerender(tree());
     expect(line()?.getAttribute("data-cache-notice")).toBe("quiet");
     state.running = true;
-    view.rerender(
-      <MemoryRouter>
-        <CacheNoticeLine sessionKey="agent:main:abc" />
-      </MemoryRouter>,
-    );
+    view.rerender(tree());
     expect(line()).toBeNull();
   });
 

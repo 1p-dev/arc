@@ -9,13 +9,20 @@
  *   before the real end, "to account for some variance".
  * - **Quiet:** at zero with no compaction, the chat has gone cold: the next message takes longer and costs more.
  * - **Tidied:** the idle timer compacted the chat after its last request ("compacted by the idle timer"), so the next
- *   message is quick and cheap again. It wins over the other two.
+ *   message is quick and cheap again. It wins over the other two, and shows whatever the chat's size.
+ * - **Only a large chat** gets the countdown and the quiet line: one whose last request the provider counted at
+ *   {@link CACHE_NOTICE_MIN_PROMPT_TOKENS} or more (Frank, 26 Nov 2026 23:39: "only show the cache warnings when the
+ *   chat is more than 200k tokens"). A smaller chat costs little to send again cold, so it says nothing. The count is
+ *   the one the idle timer weighs, the last request's prompt tokens (`compaction-idle-timer.ts`); not known, no line.
  *
  * Plain values, so the rule is tested apart from the clock and the page.
  */
 
 /** The cache's end is taken this long before the provider's own, to allow for variance (Frank: "the buffer 1 min"). */
 export const CACHE_NOTICE_BUFFER_MS = 60_000;
+
+/** The countdown and the quiet line show only for a chat whose last request was at least this large (prompt tokens). */
+export const CACHE_NOTICE_MIN_PROMPT_TOKENS = 200_000;
 
 const MINUTE = 60_000;
 
@@ -40,18 +47,24 @@ export function cacheNoticeAt(input: {
   lifetime: CacheLifetimeInput;
   /** When the chat's last request started (epoch ms); null before the first. */
   lastRequestStartedAt: number | null;
+  /** How large the provider counted that request (prompt tokens); null when not known. */
+  lastRequestPromptTokens: number | null;
   /** When the idle timer last compacted the chat (epoch ms); null when it has not, as far as is known. */
   idleCompactedAt: number | null;
 }): CacheNotice {
   const { now, lifetime, lastRequestStartedAt, idleCompactedAt } = input;
   if (lastRequestStartedAt === null) return null;
   if (idleCompactedAt !== null && idleCompactedAt >= lastRequestStartedAt) return { kind: "tidied" };
-  if (lifetime.kind !== "ms") return null;
+  if (!largeEnough(input.lastRequestPromptTokens) || lifetime.kind !== "ms") return null;
   const window = cacheWarningWindowMs(lifetime.ms);
   if (window === null) return null;
   const remainingMs = lastRequestStartedAt + lifetime.ms - CACHE_NOTICE_BUFFER_MS - now;
   if (remainingMs <= 0) return { kind: "quiet" };
   return remainingMs <= window ? { kind: "countdown", remainingMs } : null;
+}
+
+function largeEnough(promptTokens: number | null): boolean {
+  return promptTokens !== null && promptTokens >= CACHE_NOTICE_MIN_PROMPT_TOKENS;
 }
 
 /**
@@ -70,7 +83,7 @@ export function simpleTime(ms: number): string {
 /** When the countdown or the line next changes, so a page wakes then rather than ticking all the time. */
 export function nextCacheNoticeChangeMs(input: Parameters<typeof cacheNoticeAt>[0]): number | null {
   const { now, lifetime, lastRequestStartedAt } = input;
-  if (lastRequestStartedAt === null || lifetime.kind !== "ms") return null;
+  if (lastRequestStartedAt === null || !largeEnough(input.lastRequestPromptTokens) || lifetime.kind !== "ms") return null;
   const window = cacheWarningWindowMs(lifetime.ms);
   if (window === null) return null;
   const remainingMs = lastRequestStartedAt + lifetime.ms - CACHE_NOTICE_BUFFER_MS - now;
