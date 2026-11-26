@@ -298,6 +298,8 @@
   var SECTIONS = ["running", "waiting", "blocked", "open", "done"];
   /** Where a journal status puts a task: a failure wants a hand, as a block does; a stop is an end, as a finish is. */
   var LIVE_SECTION = { active: "running", waiting: "waiting", blocked: "blocked", failed: "blocked", completed: "done", stopped: "done" };
+  /** A task left at work by a chat that has ended, in words. */
+  var ENDED_WORDS = "its chat ended";
   /** A journal status in words, as Now's lists say it. */
   var STATUS_WORDS = { active: "working", waiting: "waiting", blocked: "blocked", failed: "failed", completed: "finished", stopped: "stopped" };
   /**
@@ -354,9 +356,23 @@
     return FILED_SECTION[status] || FILED_SECTION[firstWord(status)] || "open";
   }
 
-  function taskRow(index, titles, record, latest, taskIds) {
+  /**
+   * Whether the chat that wrote a task's latest entry has ended: halted, killed, or gone from the tree. A chat between
+   * turns ("done") has not: a worker waiting on a long check is still at work. A tree read cut short (`partial`) may
+   * leave a live chat out, so a missing chat counts as ended only in a whole one.
+   */
+  function holderEnded(index, latest, partial) {
+    var session = index.sessions.get(latest.sessionKey);
+    if (!session) return !partial;
+    return !!session.halted || session.state === "killed";
+  }
+
+  function taskRow(index, titles, record, latest, taskIds, partial) {
     var liveStatus = latest ? str(latest.currentStatus) || str(latest.status) : "";
     var section = LIVE_SECTION[liveStatus] || (record ? filedSection(record.status) : "open");
+    // A task is running only while the chat at work on it is alive: one whose chat ended is open, nobody at it.
+    var ended = section === "running" && holderEnded(index, latest, partial);
+    if (ended) section = "open";
     var holder = latest ? { name: model.nameOf(index.sessions.get(latest.sessionKey), latest, index.names), sessionKey: latest.sessionKey, agentId: "" } : null;
     var owner = record && record.owner ? ownerOf(record.owner, index, titles) : null;
     var title = record
@@ -373,7 +389,7 @@
       ),
       title: title,
       section: section,
-      status: liveStatus ? STATUS_WORDS[liveStatus] || liveStatus : (record && record.status) || "open",
+      status: ended ? ENDED_WORDS : liveStatus ? STATUS_WORDS[liveStatus] || liveStatus : (record && record.status) || "open",
       filed: record ? record.status : "",
       tone: TONE[section],
       chat: (holder && holder.sessionKey) || (owner && owner.sessionKey) || null,
@@ -400,6 +416,7 @@
    */
   function taskRows(tree, entries, records) {
     var index = model.indexTree(tree);
+    var partial = !!(tree && tree.truncated);
     var filed = records || [];
     var titles = titlesOf(filed, index.names, "task");
     var live = journalTasks(entries);
@@ -413,10 +430,10 @@
         claimed.add(taskId);
         if (!latest || e.at > latest.at) latest = e;
       });
-      return taskRow(index, titles, record, latest, ids);
+      return taskRow(index, titles, record, latest, ids, partial);
     });
     live.forEach(function (e, taskId) {
-      if (!claimed.has(taskId)) rows.push(taskRow(index, titles, null, e, [taskId]));
+      if (!claimed.has(taskId)) rows.push(taskRow(index, titles, null, e, [taskId], partial));
     });
     return rows;
   }

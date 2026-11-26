@@ -242,6 +242,19 @@ describe("the tasks", () => {
     expect(byTitle(rows, "Finished since").section).toBe("done");
   });
 
+  it("puts a task in Running only while the chat at work on it is alive: halted, killed or gone, it is Open", () => {
+    const GONE = "agent:designer:worker-gone";
+    const tree = (worker: Record<string, unknown>, truncated = false) => ({ ...TREE, truncated, sessions: [TREE.sessions[0], session(WORKER, { parentKey: LEAD, label: "designer", divisionId: BRAND, ...worker })] });
+    const journal = [entry(1, 2, WORKER, "active", "Drawing.", { taskId: "draw" }), entry(2, 3, GONE, "active", "Sketching.", { taskId: "sketch" }), entry(3, 4, LEAD, "waiting", "Which one?", { taskId: "ask" })];
+    const sections = (t: unknown) => Object.fromEntries(records.taskRows(t, journal, []).map((row) => [row.taskName || row.taskIds[0], [row.section, row.status]]));
+    // Between turns ("done") a chat is still at work on its task; a chat missing from a whole tree has ended.
+    expect(sections(tree({ state: "done" }))).toEqual({ draw: ["running", "working"], sketch: ["open", "its chat ended"], ask: ["waiting", "waiting"] });
+    expect(sections(tree({ state: "running", halted: true })).draw).toEqual(["open", "its chat ended"]);
+    expect(sections(tree({ state: "killed" })).draw).toEqual(["open", "its chat ended"]);
+    // A tree read cut short may have left the chat out: it is not taken for ended.
+    expect(sections(tree({ state: "running" }, true)).sketch).toEqual(["running", "working"]);
+  });
+
   it("orders a section by the one that moved last, then the one raised last", () => {
     const rows = rowsOf(
       [item("T-aaaa111111", "Raised first", "open", { date: "2026-11-01" }), item("T-aaaa222222", "Raised last", "open", { date: "2026-11-20" }), item("T-aaaa333333", "Moved", "open", { date: "2026-10-01" })],

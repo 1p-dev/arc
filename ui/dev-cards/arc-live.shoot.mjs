@@ -720,7 +720,8 @@ for (const width of [1440, 420]) {
 {
   // Filed tasks left at "active" by an office that closed (the Arc lead, 26 Nov 2026: Live arc counted 96 of them as
   // running). A filed status puts a task in Open, never Running: only the journal's latest entry does (Frank, 26 Nov
-  // 09:37: "Active = open but idle"). Six files at active or in progress, one of them with a journal entry at work.
+  // 09:37: "Active = open but idle"). Six files at active or in progress, one of them with a journal entry at work, and
+  // one at work by the journal in a chat that has left the tree, which is open too (A-1126-18, step 1).
   const titles = ["Org view, the map", "Voice routing resolver", "Trim the config schema", "Locks for agents", "Fast voice tools", "Write the launch notes"];
   const init = (titles) => {
     const { gw } = window.__arcLive;
@@ -728,10 +729,13 @@ for (const width of [1440, 420]) {
     const root = "agent:main:main";
     const filed = titles.map((title, i) => ({ id: `T-${(0x7a000000 + i).toString(16)}aa`, kind: "task", title, status: i % 2 ? "in progress" : "active", owner: null, division: "", date: `2026-11-2${i}`, summary: "", file: `tasks/${i}.md`, url: "", replaces: [], replacedBy: [] }));
     const worked = { id: 90001, at: Date.now() - 3 * 60000, who: "Arc lead", sessionKey: root, rootKey: root, arc: root, kind: "status", scale: "task", urgency: "routine", status: "active", taskId: filed[5].id, note: "Writing the launch notes.", divisions: [], runtime: false };
+    // At work by the journal, but its chat is no longer in the tree: open, nobody at it.
+    const left = { ...worked, id: 90002, at: Date.now() - 5 * 60000, who: "Voice worker", sessionKey: "agent:voice:ended-1", taskId: filed[4].id, note: "Wiring the voice tools." };
     gw.request = (method, params) => {
       if (method === "arc.records.list") return Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "task" ? filed : [], truncated: false } });
       if (method === "journal.query" && params.taskId === filed[5].id) return Promise.resolve({ ok: true, payload: { ok: true, entries: [worked], nextCursor: null } });
-      if (method === "journal.query" && !params.taskId) return Promise.resolve(read(method, params)).then((answer) => (answer && answer.ok && answer.payload && Array.isArray(answer.payload.entries) ? { ...answer, payload: { ...answer.payload, entries: [worked, ...answer.payload.entries] } } : answer));
+      if (method === "journal.query" && params.taskId === filed[4].id) return Promise.resolve({ ok: true, payload: { ok: true, entries: [left], nextCursor: null } });
+      if (method === "journal.query" && !params.taskId) return Promise.resolve(read(method, params)).then((answer) => (answer && answer.ok && answer.payload && Array.isArray(answer.payload.entries) ? { ...answer, payload: { ...answer.payload, entries: [worked, left, ...answer.payload.entries] } } : answer));
       return read(method, params);
     };
   };
