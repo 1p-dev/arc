@@ -16,7 +16,7 @@ const SESSION = { credential: "appcred_" + "e".repeat(32), instanceId: ID, src: 
 const P = "aaaaaaaa-0000-4000-8000-00000000000a";
 const HOST = "agent:main:host";
 
-const gw = vi.hoisted(() => ({ request: vi.fn(), on: vi.fn(() => () => {}), socketUrl: "wss://arc.example.com/ws" }));
+const gw = vi.hoisted(() => ({ status: "connected", request: vi.fn(), on: vi.fn(() => () => {}), socketUrl: "wss://arc.example.com/ws" }));
 const project = vi.hoisted(() => ({ value: { ready: true, scopeProjectId: "proj-selected", lastProjectId: "proj-selected" } }));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
