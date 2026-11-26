@@ -37,16 +37,19 @@ vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
   }),
 }));
 
+import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
 import { CacheNoticeLine, QUIET_WORDS, TIDIED_WORDS } from "./CacheNoticeLine";
 
 const MIN = 60_000;
 const START = 1_795_000_000_000;
 
 /** Renders the line and waits for its reads: a line when one is expected, else every read settled. */
-async function show(sessionKey = "agent:main:abc", expectLine = true) {
+async function show(sessionKey = "agent:main:abc", expectLine = true, squeezed = false) {
   const view = render(
     <MemoryRouter>
-      <CacheNoticeLine sessionKey={sessionKey} />
+      <CompactLayoutContext.Provider value={squeezed}>
+        <CacheNoticeLine sessionKey={sessionKey} />
+      </CompactLayoutContext.Provider>
     </MemoryRouter>,
   );
   if (expectLine) await waitFor(() => expect(line()).not.toBeNull());
@@ -127,6 +130,44 @@ describe("the end-of-chat cache line", () => {
     state.reports = [{ startedBy: "idle", createdAt: new Date(START + 54 * MIN).toISOString() }];
     await show();
     expect(line()?.getAttribute("data-cache-notice")).toBe("tidied");
+  });
+
+  // Frank, 26 Nov 2026 23:47-23:48: a mark that says this is not the chat's text, "in the avatar column", and "on
+  // mobile ... something else".
+  it("marks the line in the avatar column where the thread has one, and with an accent edge where it has none", async () => {
+    vi.setSystemTime(START + 54 * MIN);
+    await show();
+    const gutter = line()?.querySelector('[data-cache-notice-icon="gutter"]');
+    expect(gutter?.className).toContain("-left-11");
+    expect(gutter?.className).toContain("md:flex");
+    expect(gutter?.querySelector("svg")).not.toBeNull();
+    // Below the column's breakpoint the same line wears the edge, which the column's width takes off.
+    expect(line()?.className).toContain("border-l-2");
+    expect(line()?.className).toContain("md:border-l-0");
+    cleanup();
+    await show("agent:main:abc", true, true);
+    expect(line()?.querySelector('[data-cache-notice-icon="gutter"]')).toBeNull();
+    expect(line()?.className).toContain("border-l-2");
+    expect(line()?.className).not.toContain("md:border-l-0");
+  });
+
+  it("arrives with a fade and a rise, and keeps its room while the person types, its links out of reach", async () => {
+    vi.setSystemTime(START + 59 * MIN);
+    const view = await show();
+    expect(line()?.className).toContain("animate-in");
+    expect(line()?.className).toContain("slide-in-from-bottom-2");
+    state.text = "hello";
+    view.rerender(
+      <MemoryRouter>
+        <CacheNoticeLine sessionKey="agent:main:abc" />
+      </MemoryRouter>,
+    );
+    expect(line()).toBeNull();
+    const faded = document.querySelector("[data-cache-notice-hidden]");
+    expect(faded?.getAttribute("data-cache-notice-hidden")).toBe("quiet");
+    expect(faded?.className).toContain("opacity-0");
+    expect(faded?.getAttribute("aria-hidden")).toBe("true");
+    expect([...(faded?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("tabindex"))).toEqual(["-1", "-1"]);
   });
 
   it("goes while the person types and while a reply runs, and comes back when the box is empty", async () => {

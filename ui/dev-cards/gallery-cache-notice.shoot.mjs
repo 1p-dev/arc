@@ -3,7 +3,9 @@
  * stand-in gateway, `gallery-shell-gateway.ts`, whose `cache=` parameter sets the chat's compaction read): the
  * countdown, the last two minutes in seconds, gone quiet with New chat, and tidied up. Each state is checked and shot;
  * typing hides the line and an emptied box brings it back; "Change this" opens Chat settings at the idle setting,
- * marked. A chat under 200k tokens at the countdown's moment shows no line (Frank, 26 Nov 2026 23:39). Run vite from `ui/` first, then:
+ * marked. A chat under 200k tokens at the countdown's moment shows no line (Frank, 26 Nov 2026 23:39). The line's mark
+ * is in the avatar column on a desktop and an accent edge on a phone (23:48), and its arrival is sampled frame by frame
+ * (its room's height, its opacity and its rise) and shot mid-move and at rest. Run vite from `ui/` first, then:
  *
  *   node dev-cards/gallery-cache-notice.shoot.mjs http://127.0.0.1:3441 <out-dir>
  */
@@ -41,20 +43,57 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
     const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.name === "phone" ? 2 : 1 });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(`${viewport.name}/${c.cache}: ${error.message}`));
+    // Samples the line's arrival each frame for 400 ms from the moment it is drawn.
+    await page.addInitScript(() => {
+      const samples = [];
+      window.__cacheArrival = samples;
+      const watch = () => {
+        const p = document.querySelector("[data-cache-notice]");
+        if (!p) return requestAnimationFrame(watch);
+        const room = p.closest("[data-cache-notice-room]");
+        const t0 = performance.now();
+        const step = () => {
+          const t = Math.round(performance.now() - t0);
+          const style = getComputedStyle(p);
+          samples.push([t, room ? Math.round(room.getBoundingClientRect().height) : -1, Number(Number(style.opacity).toFixed(2)), style.transform]);
+          if (t < 400) requestAnimationFrame(step);
+        };
+        step();
+      };
+      requestAnimationFrame(watch);
+    });
     try {
       await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=${c.cache}`, { waitUntil: "load", timeout: 60_000 });
       const line = page.locator("[data-cache-notice]");
       await line.waitFor({ timeout: 20_000 });
+      if (c.cache === "countdown") await page.screenshot({ path: path.join(out, `cache-notice-arriving-${viewport.name}.png`) });
+      await page.waitForTimeout(450);
+      const arrival = await page.evaluate(() => window.__cacheArrival.filter((_, i, all) => i % 3 === 0 || i === all.length - 1));
+      console.log(`ARRIVAL ${viewport.name}/${c.cache} ${JSON.stringify(arrival)}`);
       const facts = await line.evaluate((el) => ({
         kind: el.getAttribute("data-cache-notice"),
         text: el.textContent,
         links: [...el.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]),
+        mark: (() => {
+          const icon = el.querySelector('[data-cache-notice-icon="gutter"]');
+          const shown = icon && getComputedStyle(icon).display !== "none";
+          const avatar = [...document.querySelectorAll("img, [data-avatar]")].find((a) => a.getBoundingClientRect().width === 32);
+          return {
+            icon: shown ? Math.round(icon.getBoundingClientRect().left) : null,
+            avatar: avatar ? Math.round(avatar.getBoundingClientRect().left) : null,
+            edge: getComputedStyle(el).borderLeftWidth,
+            textLeft: Math.round(el.getBoundingClientRect().left),
+          };
+        })(),
       }));
       console.log(`CASE ${viewport.name}/${c.cache} ${JSON.stringify(facts)}`);
       check(facts.kind === c.kind, `${viewport.name}/${c.cache}: kind ${facts.kind}`);
       check(facts.text?.includes(c.text), `${viewport.name}/${c.cache}: text ${facts.text}`);
       check(facts.links.some(([name, href]) => name === "Change this" && href?.includes("settings=compaction/settings/idle")), `${viewport.name}/${c.cache}: no Change this link`);
       check(!!c.newChat === facts.links.some(([name]) => name === "New chat"), `${viewport.name}/${c.cache}: New chat link`);
+      // A desktop: the mark in the avatar column, no edge. A phone: no column, the accent edge.
+      if (viewport.name === "desktop") check(facts.mark.icon !== null && facts.mark.edge === "0px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
+      else check(facts.mark.icon === null && facts.mark.edge === "2px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
       await line.scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(out, `cache-notice-${c.cache}-${viewport.name}.png`) });
       // Typing hides it; an emptied box brings it back.
