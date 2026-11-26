@@ -10,7 +10,7 @@
  * it is in the list, a key that bills on the operator's yes.
  */
 
-import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
@@ -105,12 +105,39 @@ function accountStep(
   };
 }
 
+/**
+ * A harness on the person's own sign-in has no account of Arc's: it is ready to try once its agent runs on a paired
+ * computer, where that sign-in is made by hand. Whether it is signed in there shows at its first turn.
+ */
+function ownSignInCheck(harness: HarnessDefinition, row: AgentHarnessRow | undefined): HarnessSetupCheck {
+  if (row?.machine) {
+    return {
+      id: "account",
+      ok: true,
+      says: `${row.agentId} runs ${harness.displayName} on ${row.machine}, on the Google sign-in made there by hand; Arc holds no account for it.`,
+    };
+  }
+  return {
+    id: "account",
+    ok: false,
+    says: `${harness.displayName} runs only on the paired computer where its own sign-in was made${row ? `, and ${row.agentId} runs on this installation` : ""}.`,
+    fix: {
+      by: "operator",
+      step: `The operator sets the agent's computer to the paired computer where ${harness.install.binary} is installed and signed in (the ${harness.setupSkill} skill says how).`,
+    },
+  };
+}
+
 export function accountCheck(
   harness: HarnessDefinition,
   row: AgentHarnessRow | undefined,
   arc: ArcAccountFacts | { unreadable: string } | undefined,
 ): HarnessSetupCheck {
-  // Every harness runs only through the endpoint (`canon/harnesses/harnesses.test.ts` pins that each has a route).
+  // On the person's own sign-in (Antigravity CLI): no account of Arc's, only the paired computer it was made on.
+  if (harnessRunsOnOwnSignIn(harness.id)) {
+    return ownSignInCheck(harness, row);
+  }
+  // Every other harness runs only through the endpoint (`canon/harnesses/harnesses.test.ts` pins that each has a route).
   if (!harness.endpoint) {
     return {
       id: "account",

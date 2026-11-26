@@ -6,21 +6,25 @@
  *
  * Only a harness whose ACP command runs its own binary needs it for a session (`kimi acp`, `gemini --acp`,
  * `copilot --acp`); one whose adapter comes through npx brings its own copy (Claude Code, Codex, OpenCode), so its CLI
- * is for the person's headless use alone and is not installed here.
+ * is for the person's headless use alone and is not installed here. A harness on the person's own sign-in (Antigravity
+ * CLI) never runs here, only on its paired computer, where it is installed by hand: nothing is installed for it.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { playerOneStatePath } from "../../canon/paths.js";
 import { type HarnessNpmRun, harnessNpmInstallArgs } from "./cli-install-npm.js";
 
 /** A cold `npm install -g` of one CLI on a tenant took about a minute; three leaves room for a slow registry. */
 const INSTALL_TIMEOUT_MS = 180_000;
 
-/** True when the harness's ACP command starts its own binary, so a session cannot start until the CLI is installed. */
+/**
+ * True when the harness's ACP command starts its own binary on this installation, so a session cannot start here until
+ * the CLI is installed. Never for a harness on the person's own sign-in, whose sessions run only on its paired computer.
+ */
 export function harnessSessionsRunCli(harness: HarnessDefinition): boolean {
-  return harness.acp.command.trim().split(/\s+/u)[0] === harness.install.binary;
+  return !harnessRunsOnOwnSignIn(harness.id) && harness.acp.command.trim().split(/\s+/u)[0] === harness.install.binary;
 }
 
 /** The persistent prefix global npm installs land in: the image's `NPM_CONFIG_PREFIX`, else the state dir's tools. */
@@ -105,7 +109,8 @@ export function createHarnessCliInstaller(deps: HarnessCliDeps): HarnessCliInsta
         return { needed: false, path: deps.find(harness) };
       }
       const version = harness.install.version;
-      const spec = version ? `${harness.install.npmPackage}@${version}` : undefined;
+      const npmPackage = harness.install.npmPackage;
+      const spec = version && npmPackage ? `${npmPackage}@${version}` : undefined;
       // An install already running is joined before the binary is looked for: npm writes it before it has finished,
       // so a second call must not report a CLI it found half-written (re-review of lane R, 3).
       const already = spec ? running.get(spec) : undefined;

@@ -100,7 +100,10 @@ export function readRoutingProfiles(
   opts: { table?: ModelRoutingConfig; cfg?: PlayerOneConfig } = {},
 ): RoutingProfile[] {
   const table = opts.table ?? readRoutingTable();
-  const builtIn = HARNESS_IDS.map((harness) => builtInProfile(harness, table, opts.cfg));
+  // A harness on its own sign-in (Antigravity CLI) takes no models from Arc, so it has no profile to list.
+  const builtIn = HARNESS_IDS.filter((harness) => HARNESSES[harness].endpoint).map((harness) =>
+    builtInProfile(harness, table, opts.cfg),
+  );
   const custom = Object.entries(table.lists ?? {})
     .filter(([id]) => isRoutingProfileId(id) && harnessOfBuiltInProfile(id) === undefined)
     .map(

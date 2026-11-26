@@ -124,7 +124,7 @@ A harness's setup **persists per instance**: the CLI (in the tools directory sho
 | Run a harness agent on the operator's own computer, PC, Mac or Linux server paired through Sidekick | `machines-sidekick` |
 | Add a server, or run work on one over ssh | `machines-ssh` |
 | Start a harness agent (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI), or make one | `acp-router` |
-| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `copilot-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
+| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `copilot-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` / `antigravity-setup` |
 | Connect the operator's own OpenCode Desktop app to Arc (models, MCP), not a harness Arc starts | `opencode-desktop-connect` |
 | Want the Claude Code working method on Arc | `claudeish` |
 | Want the Codex working method on Arc | `codexish` |

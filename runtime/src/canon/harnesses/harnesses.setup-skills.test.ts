@@ -10,7 +10,9 @@ import { HARNESS_IDS, HARNESSES } from "./index.js";
 
 const skills = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "assets", "skills");
 
-describe.each(HARNESS_IDS.map((id) => [id, HARNESSES[id]] as const))("%s's setup skill", (_id, harness) => {
+const NPM_HARNESSES = HARNESS_IDS.filter((id) => HARNESSES[id].install.npmPackage);
+
+describe.each(NPM_HARNESSES.map((id) => [id, HARNESSES[id]] as const))("%s's setup skill", (_id, harness) => {
   const text = fs.readFileSync(path.join(skills, harness.setupSkill, "SKILL.md"), "utf8");
   const { npmPackage, binary } = harness.install;
 
@@ -27,6 +29,25 @@ describe.each(HARNESS_IDS.map((id) => [id, HARNESSES[id]] as const))("%s's setup
     expect(installs.filter((name) => name !== npmPackage)).toEqual([]);
   });
 });
+
+// A harness with no npm package is set up by hand on its own computer (Antigravity CLI, Frank, 26 Nov 2026): its skill
+// installs nothing from npm, pins its maker's version and checks it.
+describe.each(HARNESS_IDS.filter((id) => !HARNESSES[id].install.npmPackage).map((id) => [id, HARNESSES[id]] as const))(
+  "%s's hand-made setup skill",
+  (_id, harness) => {
+    const text = fs.readFileSync(path.join(skills, harness.setupSkill, "SKILL.md"), "utf8");
+    const { binary, version, downloads } = harness.install;
+
+    it("installs nothing from npm, and pins and checks the canon's version from its maker's manifest", () => {
+      expect(text).not.toMatch(/npm (?:i|install) -g/u);
+      expect(text).toContain(`${binary} --version`);
+      expect(version).toBeTruthy();
+      expect(text).toContain(`${version}`);
+      expect(text).toContain(downloads?.manifest ?? "no manifest");
+      expect(text).toContain(`${binary} acp --login`);
+    });
+  },
+);
 
 // Setting a harness up for someone ends with it working, not with a list of pages (Frank, 22 Nov 2026): one journey,
 // in acp-router, driven by harness_setup's answer, and each setup skill points at it rather than quizzing the person

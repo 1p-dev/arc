@@ -27,6 +27,8 @@ import type { HarnessSessionStart } from "./manager.hand-over-meta.js";
 export type HarnessAgentRouting = {
   /** Its routing profile; absent for its harness's built-in one. */
   routingProfile?: string;
+  /** The paired computer its sessions run on; absent for this installation. */
+  machine?: string;
 };
 
 export type AcpSessionResolution =

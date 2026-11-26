@@ -10,7 +10,7 @@
  * (`gateway/harness-pool/plan-account.ts`), so what it says is what a start would do.
  */
 
-import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import type { HarnessRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import type { HarnessCliState } from "./cli-install.js";
@@ -61,6 +61,14 @@ export type HarnessReadinessFacts = {
 export type HarnessReadiness = { ready: boolean; checks: HarnessSetupCheck[]; nextStep?: HarnessSetupFix };
 
 function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetupCheck {
+  if (harnessRunsOnOwnSignIn(harness.id)) {
+    // Never installed here: it runs on its paired computer, set up there by hand.
+    return {
+      id: "cli",
+      ok: true,
+      says: `${harness.displayName} runs only on the paired computer where its own sign-in was made, so nothing is installed here. ${harness.install.binary} is installed there by hand, as the ${harness.setupSkill} skill says.`,
+    };
+  }
   if (!cli.needed) {
     return {
       id: "cli",
@@ -108,6 +116,13 @@ function cliCheck(harness: HarnessDefinition, cli: HarnessCliState): HarnessSetu
 function agentCheck(harness: HarnessDefinition, agent: HarnessReadinessFacts["agent"]): HarnessSetupCheck {
   if ("row" in agent) {
     const { row } = agent;
+    if (harnessRunsOnOwnSignIn(harness.id)) {
+      return {
+        id: "agent",
+        ok: true,
+        says: `${row.agentId} runs ${harness.displayName} on its own sign-in, model ${row.model ?? "its own default"}.`,
+      };
+    }
     return {
       id: "agent",
       ok: true,

@@ -5,6 +5,7 @@
  * it (the UI's) are pinned by `harnesses.ui-parity.test.ts`, the setup skills' install lines by
  * `harnesses.setup-skills.test.ts`.
  */
+import { ANTIGRAVITY_HARNESS } from "./antigravity.js";
 import { CLAUDE_HARNESS } from "./claude.js";
 import { CODEX_HARNESS } from "./codex.js";
 import { COPILOT_HARNESS } from "./copilot.js";
@@ -13,6 +14,7 @@ import { KIMI_HARNESS } from "./kimi.js";
 import { OPENCODE_HARNESS } from "./opencode.js";
 import { HARNESS_IDS, type HarnessDefinition, type HarnessId } from "./types.js";
 
+export { ANTIGRAVITY_HARNESS } from "./antigravity.js";
 export { CLAUDE_HARNESS } from "./claude.js";
 export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION, CODEX_HARNESS } from "./codex.js";
 export { COPILOT_HARNESS } from "./copilot.js";
@@ -47,6 +49,7 @@ const DEFINITIONS = {
   opencode: OPENCODE_HARNESS,
   gemini: GEMINI_HARNESS,
   copilot: COPILOT_HARNESS,
+  antigravity: ANTIGRAVITY_HARNESS,
 } as const satisfies Record<HarnessId, HarnessDefinition>;
 
 export const HARNESSES: Readonly<Record<HarnessId, HarnessDefinition>> = DEFINITIONS;
@@ -111,12 +114,22 @@ export function harnessDefinitionOf(value: string | undefined): HarnessDefinitio
 }
 
 /**
+ * True for a harness that runs on the person's own sign-in on one paired computer (`own-sign-in-on-machine`, Antigravity
+ * CLI): never through Arc's endpoint, and only on that computer. However the name is cased; false for any other.
+ */
+export function harnessRunsOnOwnSignIn(value: string | undefined): boolean {
+  return harnessDefinitionOf(value)?.login.kind === "own-sign-in-on-machine";
+}
+
+/**
  * Whether a Vault binding may authenticate the harness a routing name names: any harness but one whose login is Arc's
- * canonical OAuth account projected into it, and any agent command Arc does not define. A stale binding left for a
- * canonical harness is refused, so the projected login is the only one it reads.
+ * canonical OAuth account projected into it, or one whose sign-in stays on its own computer and never in the Vault,
+ * and any agent command Arc does not define. A stale binding left for either is refused, so the login it reads is
+ * only its own.
  */
 export function harnessAllowsVaultBinding(value: string | undefined): boolean {
-  return harnessDefinitionOf(value)?.login.kind !== "canonical-oauth";
+  const kind = harnessDefinitionOf(value)?.login.kind;
+  return kind !== "canonical-oauth" && kind !== "own-sign-in-on-machine";
 }
 
 /** The harness whose login is Arc's canonical OAuth account of `provider` (`anthropic` is Claude Code's), if any. */

@@ -16,6 +16,7 @@ const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
   copilot: { displayName: "GitHub Copilot CLI", avatarUrl: "/harness-logos/copilot.svg" },
+  antigravity: { displayName: "Antigravity CLI" },
 };
 
 /** The agent a harness chat's key names: the harness itself, or a harness agent (`lib/harness-agents.ts`). */
