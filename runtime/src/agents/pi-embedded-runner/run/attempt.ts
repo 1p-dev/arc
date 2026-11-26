@@ -3768,7 +3768,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       const queueHandle = createEmbeddedRunQueueHandle({
         session: activeSession,
         isCompacting: () => subscription.isCompacting(),
-        abort: abortRun,
+        // An outside stop with its reason (`abortEmbeddedPiRunFor`): never a timeout.
+        abort: (reason?: unknown) => abortRun(false, reason),
         origin: params.origin ?? {
           provider: params.messageChannel ?? params.messageProvider,
           accountId: params.agentAccountId,

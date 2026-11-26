@@ -375,9 +375,6 @@ type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsCh
 
 function describeSteerRejection(reason: string | undefined): string {
   switch (reason) {
-    // It could not join the running turn, so it stopped that turn and goes in now (T-0133da574a66).
-    case "interrupted":
-      return "Stopped the current reply to answer this.";
     case "origin_mismatch":
       return "Couldn’t add this message to the current reply. It will be sent next.";
     case "compacting":
@@ -6310,6 +6307,19 @@ export function useChatSync(
       if (evt.state === "queued") {
         if (evt.sessionKey !== sessionKey || !evt.runId) return;
         if (!pendingSendsRef.current.some(matchesAttempt)) return;
+        // It stopped the running turn and goes in as its own, at once (T-0133da574a66). Nothing to explain: the row
+        // stays an ordinary delivering one, no longer aimed at the turn it stopped (Frank, 27 Nov 00:19: "cant it
+        // just work like it does elsewhere?").
+        if (evt.reason === "interrupted") {
+          syncPendingSends(
+            pendingSendsRef.current.map((pending) =>
+              matchesAttempt(pending)
+                ? { ...pending, steerTargetRunId: undefined, steerTargetGeneration: undefined, deliveryIssue: undefined }
+                : pending,
+            ),
+          );
+          return;
+        }
         const deliveryIssue = describeSteerRejection(evt.reason);
         chatDebug.log(
           "ui",
