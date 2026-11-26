@@ -3,10 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { readAppViewQuery } from "@/components/apps/app-view";
-import { useAppProject } from "@/components/apps/useAppProject";
+import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
 import { appPanelQuery, type AppPanelView } from "@/lib/app-panel-view";
-import { APP_WINDOW_FEATURES, arcAppWindowHref } from "@/lib/app-routes";
+import { APP_WINDOW_FEATURES, appAddress, appWindowHref, isAppProjectId } from "@/lib/app-routes";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 
@@ -25,7 +25,10 @@ import type { PanelTab } from "./types";
 export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels: PanelsApi; sessionKey?: string }) {
   const name = tab.source.appName ?? "";
   const navigate = useNavigate();
-  const project = useAppProject(sessionKey ?? null);
+  // A project's app (A-1126-04) opens in its own project, whatever project this chat is in; Arc's own in the chat's.
+  const appProjectId = tab.source.projectId === undefined ? undefined : isAppProjectId(tab.source.projectId) ? tab.source.projectId : null;
+  const chatProject = useAppProject(appProjectId === undefined ? (sessionKey ?? null) : null);
+  const project = appProjectId === undefined ? chatProject : appOwnProject(appProjectId);
   const [initialQuery] = useState(() => {
     const saved = typeof tab.view?.query === "string" ? readAppViewQuery(tab.view.query) : null;
     if (saved !== null) return saved;
@@ -45,12 +48,12 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
   );
   const popOut = useCallback(() => {
     // The chat goes in outside the view: the window's project is read from it, and the app's view cannot choose it.
-    const href = arcAppWindowHref(name, view.current, sessionKey);
+    const href = appWindowHref(appAddress(name, appProjectId), view.current, sessionKey);
     if (!href) return;
     // Not `noopener`: the window hands what the app asks to open back to this one (`app-open-actions.ts`).
     const opened = window.open(href, "_blank", APP_WINDOW_FEATURES);
     if (opened) panels.close(tab.id);
-  }, [name, panels, sessionKey, tab.id]);
+  }, [appProjectId, name, panels, sessionKey, tab.id]);
 
   // The preview pane's own view of the app (A-1126-02): the whole app, or one of its tabs alone, as this tab was opened.
   // A choice in the app menu shows the open pane that way at once: the tab for that view opens (or comes forward, if it
@@ -77,6 +80,7 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
             name={name}
             place="panel"
             projectId={projectId}
+            appProjectId={appProjectId ?? null}
             chat={sessionKey ?? null}
             initialQuery={initialQuery}
             onOpen={(ask) => openInThisWindow(ask, navigate)}

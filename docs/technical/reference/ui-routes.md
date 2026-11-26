@@ -36,7 +36,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 |---|---|---|---|
 | `/` | New chat | `concreteProject` | A fresh chat with the main assistant. |
 | `/agents` | Manage > Agents | none | The agent gallery, with a tab per tag. |
-| `/apps` | Manage > Apps | none | Every Arc app, one row each: Arc's own and those of the project on screen (every project's in All projects), with where each comes from, Open for Arc's own apps, an On the menu switch, and a note on a project's app that it needs approval before it can open. |
+| `/apps` | Manage > Apps | none | Every Arc app, one row each: Arc's own and those of the project on screen (every project's in All projects), with where each comes from, Open and an On the menu switch for each app that opens as a page, Arc's own or a project's. |
 | `/automations` | Dashboard > Active | none | Jobs, flows and scheduled tasks in one feed. |
 | `/cron` | Dashboard > Scheduled | none | Scheduled jobs and timers grouped by state, with each job's recent runs and the latest runs across jobs. |
 | `/dashboard` | Dashboard | none | Landing page: active work, recent agents and quick actions. |
@@ -165,6 +165,7 @@ The Admin menu, its compact rail with each section's quick menu, the Admin Overv
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site, and below it `HARNESS-AGENTS.md`, the practices every harness agent is handed. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
 | `/apps/arc/:name` | Open on a row of Manage > Apps, and its own row in the main menu, after Manage, once the operator places the app as a Page (the switch on that row). | One of Arc's own apps in a sandboxed frame under its title (`ui/src/pages/AppPage.tsx`). The page's query goes on to the app: `?chat=<sessionKey>` tells the live arc (`arc-live`) which arc to show. |
+| `/apps/project/:projectId/:name` | Open on a project's app's row of Manage > Apps, and its row in the main menu once placed as a Page (A-1126-04). | A project's app, as `/apps/arc/:name` shows one of Arc's own, held to its own project whatever project is selected. A project id in any other shape than the store's opens nothing. |
 | `/automations/:view` | A feed tab on the Active page. | One feed of the Active page: `overview`, `active`, `completed` or `failed`. |
 | `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat with that agent, even when the selected project does not hold it; three or more segments starting with `agent` are a saved session. |
 | `/connect-device` | The Sidekick companion opens it in the default browser during sign-in, and the Sidekick browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Sidekick's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Sidekick is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |

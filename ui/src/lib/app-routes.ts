@@ -1,8 +1,9 @@
 /**
- * Where an Arc app is shown by address. Layer 1 has Arc's own apps only, each a page inside the app shell at
- * `/apps/arc/<name>`, and a window of its own with no shell at `/apps/window/arc/<name>` (the pop-out); a project's
- * apps follow at `/apps/project/<projectId>/<name>`. The address carries the app's name and the view it shows (its
- * query) only: the instance the runtime mints for it is never shown or shared.
+ * Where an app of this installation is shown by address: one of Arc's own as a page inside the app shell at
+ * `/apps/arc/<name>` and as a window of its own with no shell at `/apps/window/arc/<name>/` (the pop-out); a project's
+ * app at `/apps/project/<projectId>/<name>` and `/apps/window/project/<projectId>/<name>/` (A-1126-04). The address
+ * carries the app, its project for a project's app, and the view it shows (its query) only: the instance the runtime
+ * mints for it is never shown or shared.
  */
 
 export const APP_PAGE_PREFIX = "/apps";
@@ -14,9 +15,37 @@ export function isAppName(value: unknown): value is string {
   return typeof value === "string" && APP_NAME.test(value);
 }
 
+/** A project id as the runtime's project store takes it (a UUID; `assertProjectId`); the runtime checks it again. */
+const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function isAppProjectId(value: unknown): value is string {
+  return typeof value === "string" && PROJECT_ID.test(value);
+}
+
+/** An app of this installation, by address: one of Arc's own, or a project's (A-1126-04). */
+export type AppAddress = { source: "arc"; name: string } | { source: "project"; projectId: string; name: string };
+
+/** The address of an app: a project's when a project is named, Arc's own otherwise. */
+export function appAddress(name: string, projectId?: string | null): AppAddress {
+  return projectId ? { source: "project", projectId, name } : { source: "arc", name };
+}
+
+/** The address's path part after `/apps` or `/apps/window`, or null when the name or the project is not well formed. */
+function addressPath(address: AppAddress): string | null {
+  if (!isAppName(address.name)) return null;
+  if (address.source === "arc") return `arc/${address.name}`;
+  return isAppProjectId(address.projectId) ? `project/${address.projectId}/${address.name}` : null;
+}
+
+/** An app's page, or null when the address is not well formed. */
+export function appPageHref(address: AppAddress): string | null {
+  const at = addressPath(address);
+  return at ? `${APP_PAGE_PREFIX}/${at}` : null;
+}
+
 /** The page for one of Arc's own apps, or null when the name is not an app's. */
 export function arcAppPageHref(name: string): string | null {
-  return isAppName(name) ? `${APP_PAGE_PREFIX}/arc/${name}` : null;
+  return appPageHref({ source: "arc", name });
 }
 
 /**
@@ -31,14 +60,20 @@ export const APP_WINDOW_HOST_CHAT = "Chat";
  * `hostChat` is the chat the host opened it for, put outside the view under `APP_WINDOW_HOST_CHAT`.
  */
 export function arcAppWindowHref(name: string, query = "", hostChat?: string | null): string | null {
-  if (!isAppName(name)) return null;
+  return appWindowHref({ source: "arc", name }, query, hostChat);
+}
+
+/** An app's own window, Arc's or a project's, as `arcAppWindowHref` builds one of Arc's. */
+export function appWindowHref(address: AppAddress, query = "", hostChat?: string | null): string | null {
+  const at = addressPath(address);
+  if (!at) return null;
   const params = new URLSearchParams(query);
   params.delete(APP_WINDOW_HOST_CHAT);
   if (hostChat) params.set(APP_WINDOW_HOST_CHAT, hostChat);
   const search = params.toString();
   // The trailing slash puts the window inside its app's install scope (`/apps/window/arc/<name>/`, runtime
   // apps/app-install.ts), and keeps `arc-live`'s scope off `arc-live-two`'s window.
-  return `${APP_PAGE_PREFIX}/window/arc/${name}/${search ? `?${search}` : ""}`;
+  return `${APP_PAGE_PREFIX}/window/${at}/${search ? `?${search}` : ""}`;
 }
 
 /**

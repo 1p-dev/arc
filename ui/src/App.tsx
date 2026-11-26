@@ -217,6 +217,7 @@ export const appRoutes = (
       {/* The list of apps (Manage > Apps), and one of Arc's own apps placed as a page (components/apps/). */}
       <Route path="/apps" element={<Apps />} />
       <Route path="/apps/arc/:name" element={<AppPage />} />
+      <Route path="/apps/project/:projectId/:name" element={<AppPage />} />
       <Route path="/workspaces" element={<WorkspaceSelector />} />
       {/* Type filters are routes. Listed explicitly, not as a
           pattern: react-router v6 has no regex params, and these
@@ -369,6 +370,7 @@ export const appRoutes = (
     <Route path="/read/:token" element={<ReadonlyCopyOpen />} />
     {/* One of Arc's own apps in a window of its own (a panel tab's pop-out): outside <Layout>, the app alone. */}
     <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
+    <Route path="/apps/window/project/:projectId/:name" element={<AppWindowPage />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>

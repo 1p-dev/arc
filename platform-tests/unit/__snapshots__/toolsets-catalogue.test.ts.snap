@@ -64,6 +64,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "job_request_input",
       "job_provide_input",
       "operator_ask",
+      "questions",
       "operator_notify",
       "operator_open_chat",
     ],
@@ -241,6 +242,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     "label": "Operator channel",
     "tools": [
       "operator_ask",
+      "questions",
       "operator_answer",
       "operator_notify",
       "operator_open_chat",

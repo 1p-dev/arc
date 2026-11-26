@@ -3,21 +3,19 @@ import { Link } from "react-router-dom";
 import { AppWindow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { arcAppPageHref } from "@/lib/app-routes";
+import { appAddress, appPageHref } from "@/lib/app-routes";
 import { AppPanelViewChoice } from "./AppPanelViewChoice";
 import type { AppListRow as Row } from "./apps-list-api";
 
 /** How many of an app's problems a row lists before it says how many more there are. */
 const PROBLEMS_SHOWN = 3;
 
-const PROJECT_APP_NOTE = "Needs your approval before it can open. Approving apps is not available yet.";
 const NOT_A_PAGE_NOTE = "This app is not made to open as a page.";
 
 /**
  * One app on the Apps page: its title and one line on what it is, where it comes from, and what the person can do
- * with it. Arc's own apps that open as a page have Open and a switch that puts them on the menu. A project's app has
- * neither yet (it opens once approved, a later release), so it says that rather than offer a dead link. An app that
- * does not read says what is wrong in its manifest's words and who can fix it.
+ * with it. An app that opens as a page, Arc's own or a project's (A-1126-04: no approval step), has Open and a switch
+ * that puts it on the menu. An app that does not read says what is wrong in its manifest's words and who can fix it.
  */
 export function AppListRow({
   row,
@@ -36,7 +34,10 @@ export function AppListRow({
 }) {
   const titleId = useId();
   const title = row.title || "The apps folder";
-  const href = row.ok && row.ref.source === "arc" && row.places.includes("page") ? arcAppPageHref(row.ref.name) : null;
+  // Arc's own and a project's alike (A-1126-04): this installation's apps open with no approval step.
+  const href = row.ok && row.places.includes("page")
+    ? appPageHref(appAddress(row.ref.name, row.ref.source === "project" ? row.ref.projectId : null))
+    : null;
 
   return (
     <li data-app={row.key} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-6">
@@ -58,9 +59,7 @@ export function AppListRow({
       </div>
       {row.ok ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:w-64 sm:shrink-0 sm:justify-end">
-          {row.ref.source === "project" ? (
-            <p className="text-xs text-muted-foreground sm:text-right">{PROJECT_APP_NOTE}</p>
-          ) : href ? (
+          {href ? (
             <>
               <Button asChild variant="outline" size="sm" className="h-11 px-3 text-xs sm:h-8">
                 <Link to={href} aria-label={`Open ${title}`}>
@@ -71,7 +70,7 @@ export function AppListRow({
                 <Switch checked={onMenu} disabled={menuLocked} onCheckedChange={onMenuChange} aria-describedby={titleId} />
                 On the menu
               </label>
-              {row.ref.name === "arc-live" && row.places.includes("panel") ? <AppPanelViewChoice appName={row.ref.name} /> : null}
+              {row.ref.source === "arc" && row.ref.name === "arc-live" && row.places.includes("panel") ? <AppPanelViewChoice appName={row.ref.name} /> : null}
             </>
           ) : (
             <p className="text-xs text-muted-foreground sm:text-right">{NOT_A_PAGE_NOTE}</p>

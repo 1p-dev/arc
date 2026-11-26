@@ -1,4 +1,4 @@
-import { isAppName } from "@/lib/app-routes";
+import { appAddress, isAppName, isAppProjectId, type AppAddress } from "@/lib/app-routes";
 import { AppSessionError, type UiRequest } from "./app-session";
 
 /**
@@ -15,7 +15,13 @@ export type ArcAppView = { name: string; title: string; description: string; pla
 
 /** One of Arc's own apps, read for its page; thrown with the sentence to show when it cannot open. */
 export async function getArcApp(uiRequest: UiRequest, name: string): Promise<ArcAppView> {
-  const res = await uiRequest(APPS_GET, { ref: { source: "arc", name } });
+  return getApp(uiRequest, appAddress(name));
+}
+
+/** An app of this installation, Arc's own or a project's (A-1126-04), read for where it opens; thrown as `getArcApp`. */
+export async function getApp(uiRequest: UiRequest, address: AppAddress): Promise<ArcAppView> {
+  const name = address.name;
+  const res = await uiRequest(APPS_GET, { ref: address });
   const payload = (res.payload ?? {}) as { ok?: unknown; message?: unknown; app?: Record<string, unknown> };
   if (!res.ok || payload.ok === false || !payload.app) {
     const message = typeof payload.message === "string" ? payload.message : (res.error?.message ?? "There is no such app.");
@@ -31,20 +37,22 @@ export async function getArcApp(uiRequest: UiRequest, name: string): Promise<Arc
   };
 }
 
-export type PlacedAppPage = { name: string; title: string };
+export type PlacedAppPage = { name: string; title: string; projectId?: string };
 
 /**
- * The apps the operator placed as Pages that this page can open: Arc's own, present and reading. A project's app
- * opens in a later layer, and one that has gone or fails to read has no page to open, so neither gets a menu row.
+ * The apps the operator placed as Pages that this page can open: this installation's own, Arc's and a project's
+ * (A-1126-04), present and reading. One that has gone or fails to read has no page to open, so it gets no menu row.
  */
 export function readPlacedAppPages(payload: unknown): PlacedAppPage[] {
   const pages = (payload as { placements?: { page?: unknown } } | null)?.placements?.page;
   if (!Array.isArray(pages)) return [];
   const out: PlacedAppPage[] = [];
   for (const row of pages as Array<Record<string, unknown>>) {
-    const ref = row?.ref as { source?: unknown; name?: unknown } | undefined;
-    if (ref?.source !== "arc" || !isAppName(ref.name) || row.missing === true || Array.isArray(row.problems)) continue;
-    out.push({ name: ref.name, title: typeof row.title === "string" && row.title ? row.title : ref.name });
+    const ref = row?.ref as { source?: unknown; name?: unknown; projectId?: unknown } | undefined;
+    if (!ref || !isAppName(ref.name) || row.missing === true || Array.isArray(row.problems)) continue;
+    const project = ref.source === "project" && isAppProjectId(ref.projectId) ? { projectId: ref.projectId } : null;
+    if (ref.source !== "arc" && !project) continue;
+    out.push({ name: ref.name, title: typeof row.title === "string" && row.title ? row.title : ref.name, ...project });
   }
   return out;
 }

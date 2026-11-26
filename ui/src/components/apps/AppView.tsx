@@ -155,6 +155,7 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
       fullScreen={fullScreen}
       look={inCorner ? "corner" : "bar"}
       pane={pane}
+      appProjectId={options.appProjectId ?? null}
     />
   );
   return (

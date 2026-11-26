@@ -1,4 +1,4 @@
-import { APP_WINDOW_FEATURES, arcAppPageHref, arcAppWindowHref } from "@/lib/app-routes";
+import { APP_WINDOW_FEATURES, appPageHref, appWindowHref, type AppAddress } from "@/lib/app-routes";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import type { AppShownPlace } from "./useAppSession";
 
@@ -28,9 +28,9 @@ export function currentPlace(place: AppShownPlace): AppPlaceMove {
   return place === "panel" ? "panel" : place === "window" ? "window" : "page";
 }
 
-/** The app's page at a view, or null when the name is not an app's. */
-export function appPageAt(name: string, view: string): string | null {
-  const page = arcAppPageHref(name);
+/** The app's page at a view, or null when the address is not an app's. */
+export function appPageAt(address: AppAddress, view: string): string | null {
+  const page = appPageHref(address);
   return page ? `${page}${view ? `?${view}` : ""}` : null;
 }
 
@@ -44,8 +44,8 @@ export function sameOriginOpener(win: Window): Window | null {
 }
 
 /** Opens the app in a window of its own, at `view`, on `chat`. False when the browser refused the window. */
-export function openAppWindow(name: string, view: string, chat: string | null | undefined, win: Window = window): boolean {
-  const href = arcAppWindowHref(name, view, chat);
+export function openAppWindow(address: AppAddress, view: string, chat: string | null | undefined, win: Window = window): boolean {
+  const href = appWindowHref(address, view, chat);
   // Not `noopener`: the window hands what the app asks to open back to this one (`app-open-actions.ts`).
   return href ? win.open(href, "_blank", APP_WINDOW_FEATURES) !== null : false;
 }

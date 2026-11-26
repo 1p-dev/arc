@@ -89,6 +89,10 @@ export const MAIN_EXTRA_TOOLS = [
   // chat that asked. Refused in state for a question not delivered into the
   // calling chat, and the channel conversations are main's.
   "operator_answer",
+  // Asks and manages the operator's questions from this chat (ask, list,
+  // update, replace, withdraw, answered_here, remind). It goes wherever
+  // operator_ask does, and acts in state only on questions this chat asked.
+  "questions",
   // Trusted internal agents may invite the operator into a guided chat.
   "operator_open_chat",
   "voice",
@@ -174,6 +178,7 @@ export const COORDINATOR_TOOLS = [
   ...TOOLS_ANY_ACTIVE,
   "operator_notify",
   "operator_ask",
+  "questions",
   "operator_open_chat",
   "skills_load",
   ...TOOLS_ORCHESTRATION,
