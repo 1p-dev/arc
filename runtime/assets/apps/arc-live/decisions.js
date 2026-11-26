@@ -292,7 +292,9 @@
 
     /**
      * An answered question leaves at once, with the list's exit, before the next read confirms it has gone; a read held
-     * meanwhile forgets it too. Focus, if it was on it, goes to the next question's title, else the heading.
+     * meanwhile forgets it too. Focus, if it was on it, goes to the next question's title, else the heading. This runs
+     * after the answer's reply, so whether focus was on it asks whether this frame still has the person's focus
+     * (`dom.hasFocusIn`), before the row leaves: focus is never taken back from Arc's page.
      */
     function dismiss(id) {
       var at = questions.findIndex(function (item) {
@@ -300,7 +302,7 @@
       });
       var title = document.getElementById(TITLE_PREFIX + id);
       var row = title && title.closest("li");
-      var hadFocus = !!(row && row.contains(document.activeElement));
+      var hadFocus = dom.hasFocusIn(row);
       questions = questions.filter(function (item) {
         return item.id !== id;
       });

@@ -862,6 +862,85 @@ describe("answering on Now", () => {
   });
 });
 
+// A-1126-29: Arc hides an app frame that takes the keyboard with no press of the person's in it, and a frame keeps its
+// own focused element while the person types in Arc's page. So nothing the app does later than a press (a read, a
+// timer, a gateway's reply) may move focus while the frame does not have it: the app asks `document.hasFocus()` first.
+describe("a frame that does not have the person's focus", () => {
+  type Dom = { focusHere: (el: Element, options?: FocusOptions) => void; hasFocusIn: (box: Element | null) => boolean; keepFocus: (move: () => unknown) => unknown };
+  const dom = () => (window as unknown as { ArcLiveDom: Dom }).ArcLiveDom;
+
+  /** A field and a button in a box on the page, the field focused, as the person left them. */
+  function leftFocused() {
+    runArcLiveScripts(["dom.js"]);
+    const box = document.createElement("div");
+    const field = document.createElement("input");
+    const button = document.createElement("button");
+    box.append(field, button);
+    document.body.append(box);
+    field.focus();
+    return { box, field, button };
+  }
+
+  it("takes no focus from focusHere, and finds none in a box that holds the frame's focused element", () => {
+    const { box, field, button } = leftFocused();
+    expect(dom().hasFocusIn(box)).toBe(true);
+    const focus = vi.spyOn(button, "focus");
+    // The person goes on to type in Arc's page: this frame keeps its focused element, but not the focus.
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      expect(document.activeElement).toBe(field);
+      expect(dom().hasFocusIn(box)).toBe(false);
+      dom().focusHere(button, { preventScroll: true });
+      expect(focus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(field);
+    } finally {
+      away.mockRestore();
+    }
+    // Back in the frame, the same call puts focus there.
+    dom().focusHere(button, { preventScroll: true });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("gives no focus back from keepFocus when a move takes it: a resize or a read after the person left", () => {
+    const { box, field } = leftFocused();
+    const stage = document.createElement("div");
+    document.body.append(stage);
+    // In the frame, a move that takes the field out and puts it back hands its focus back.
+    dom().keepFocus(() => stage.append(box));
+    expect(document.activeElement).toBe(field);
+    const focus = vi.spyOn(field, "focus");
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      dom().keepFocus(() => document.body.append(box));
+      expect(focus).not.toHaveBeenCalled();
+    } finally {
+      away.mockRestore();
+    }
+  });
+
+  it("moves no focus when an answer's reply lands after the person has gone on to Arc's page", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
+    await settle();
+    const choice = card(0).querySelector(".ans-area .opts .opt") as HTMLButtonElement;
+    choice.focus();
+    choice.click();
+    expect(document.activeElement).toBe(card(0).querySelector("p.how"));
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      await settle();
+      vi.advanceTimersByTime(700);
+      // The answered card has gone, and the next question's title did not take the focus.
+      expect(titles()).toEqual(["Question plain?"]);
+      expect(focus).not.toHaveBeenCalled();
+    } finally {
+      focus.mockRestore();
+      away.mockRestore();
+    }
+  });
+});
+
 // Frank, 25 Nov 2026 14:00: "send doesnt seem to work". An app's frame is sandboxed without allow-forms and its CSP
 // closes form-action (page, side panel and window alike), so a browser blocks every form submit before any handler runs.
 describe("sending, in a frame that allows no forms", () => {

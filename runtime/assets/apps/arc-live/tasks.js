@@ -409,8 +409,8 @@
       if (fold.getAttribute("aria-expanded") !== "true") fold.textContent = "Show " + parts.done.count.textContent + " done";
       // The tab's number follows what this page now holds.
       if (ctx.recount) ctx.recount();
-      // A linked task the named read has now brought opens.
-      if (pendingReveal && byKey.has(pendingReveal)) window.setTimeout(reveal.bind(null, pendingReveal), 0);
+      // A linked task the named read has now brought opens, later than the press that asked for it.
+      if (pendingReveal && byKey.has(pendingReveal)) window.setTimeout(reveal.bind(null, pendingReveal, true), 0);
       var phase = open.state().phase;
       var words = "";
       if (!applied.length && phase === "ok") words = "No task is filed yet, and the journal names none.";
@@ -567,8 +567,11 @@
       );
     }
 
-    /** Shows a listed task the person asked for from a link: the filters let it through, Done opens, its row opens. */
-    function reveal(key) {
+    /**
+     * Shows a listed task the person asked for from a link: the filters let it through, Done opens, its row opens.
+     * `later` is a task a read brought after the press, which takes focus only as `bringIn` allows.
+     */
+    function reveal(key, later) {
       var row = byKey.get(key);
       if (!row) {
         // A task no read holds yet: the named read brings it, and it opens then.
@@ -591,7 +594,7 @@
       if (!node || !node.isConnected) return;
       node._open(true, true);
       wantHistory(row, true);
-      kit.bringIn(node);
+      kit.bringIn(node, later);
     }
 
     function update(read, at) {

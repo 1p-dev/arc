@@ -253,14 +253,36 @@
   }
 
   /**
+   * Puts focus on `el` only while this frame has the person's focus (`document.hasFocus()`). Arc frames each app and
+   * hides one that takes the keyboard with no press of the person's in it, and a frame keeps its own focused element
+   * after the person has gone on to type in Arc's page. So a focus call that can run later than their press or key (a
+   * read, a timer, a gateway's reply) goes through here and never takes the keyboard back. A press or key in the app
+   * may still call `focus` itself, in its own handler.
+   */
+  function focusHere(el, options) {
+    if (el && typeof el.focus === "function" && document.hasFocus()) el.focus(options);
+  }
+
+  /**
+   * Whether the person's focus is on something inside `box`: this frame has it (`document.hasFocus()`) and its focused
+   * element is in `box`. `box.contains(document.activeElement)` alone is not enough, since a frame keeps its focused
+   * element while the person types in Arc's page.
+   */
+  function hasFocusIn(box) {
+    return !!box && document.hasFocus() && box.contains(document.activeElement);
+  }
+
+  /**
    * Runs `move`, which moves nodes about the page, and hands focus back to the element that had it, with its caret,
    * selection and scroll, if the move took it (Frank, 26 Nov 2026 09:31: nothing may take a text box from the person
    * writing in it). A browser drops focus from an element whose node is taken out and put back, though its text stays,
-   * so the next keystroke went nowhere. An element the move removed for good is not followed: its row has gone.
+   * so the next keystroke went nowhere. An element the move removed for good is not followed: its row has gone. Focus
+   * is given back only while this frame has the person's focus, as with `focusHere`, read before the move: a resize or
+   * a read can move nodes after they have gone on to Arc's page, and focus given back then would take the keyboard.
    */
   function keepFocus(move) {
     var el = document.activeElement;
-    if (!el || el === document.body || el === document.documentElement) return move();
+    if (!el || el === document.body || el === document.documentElement || !document.hasFocus()) return move();
     var selection = selectionOf(el);
     var scroll = [el.scrollTop, el.scrollLeft];
     var result = move();
@@ -462,6 +484,8 @@
 
   window.ArcLiveDom = Object.freeze({
     reduce: reduce,
+    focusHere: focusHere,
+    hasFocusIn: hasFocusIn,
     keepFocus: keepFocus,
     h: h,
     icon: icon,
