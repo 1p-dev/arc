@@ -207,7 +207,7 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
   });
 
   // The app's own window: the gallery, at the window's real address, so the pop-out opens a real window at its route.
-  await context.route(/\/apps\/window\/arc\//, async (route) => {
+  await context.route(/\/apps\/window\/(arc|project)\//, async (route) => {
     if (route.request().resourceType() !== "document") return route.fallback();
     const response = await route.fetch({ url: `${base}/dev-cards/gallery-app-places.html` });
     return route.fulfill({ response });
@@ -318,6 +318,57 @@ async function expectRefused(page, frame, before) {
 }
 
 // ---- the cases -----------------------------------------------------------------------------------------------------
+
+// (p) A project's own app (A-1126-04): it opens with no approval step, by its own ref, as a page, beside a chat and in
+// its own window, and stays in its own project when the person switches: its context keeps the project, every call it
+// makes is stamped with it (the runtime refuses a project's app a stamp of another), and it is not opened again.
+{
+  const P = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const GARDEN = "project-garden";
+  const OWN = { source: "project", projectId: P, name: "arc-live" };
+  for (const place of ["page", "panel", "window"]) {
+    const { context, state } = await openContext(`project-${place}`);
+    const page = await context.newPage();
+    await kase(`project app, ${place}: opens by its own ref and stays in its own project after a project switch`, async () => {
+      await goto(page, `${base}/dev-cards/gallery-app-places.html?place=${place}&project=${P}&theme=light`);
+      const { frame } = await appFrame(page, place);
+      const calls = await callsSince(page, 0);
+      const gets = calls.filter((c) => c.method === "apps.get").map((c) => c.params.ref);
+      const mints = calls.filter((c) => c.method === "apps.session.mint").map((c) => c.params);
+      check(gets.length >= 1 && gets.every((ref) => JSON.stringify(ref) === JSON.stringify(OWN)), `apps.get read ${JSON.stringify(gets)}`);
+      check(mints.length === 1 && JSON.stringify(mints[0]) === JSON.stringify(OWN), `minted ${JSON.stringify(mints)}`);
+      check(!calls.some((c) => c.method === "session_index.get"), "the project was read from a chat");
+      const opened = await frame.evaluate(() => window.PlayerOne.context()?.projectId);
+      check(opened === P, `the app's context opened in ${opened}`);
+      check(state.appRequests.length > 0 && state.appRequests.every((r) => r.project === P), `a request at open was stamped ${JSON.stringify(state.appRequests.find((r) => r.project !== P))}`);
+      const from = state.appRequests.length;
+      const callsFrom = calls.length;
+      await page.evaluate((id) => window.__appPlaces.switchProject(id), GARDEN);
+      await sleep(1500);
+      // A request after the switch, as the app makes on its own: it must still carry the app's own project.
+      await frame.evaluate(() => window.PlayerOne.connect().then((gw) => gw.request("arc.tree", {})));
+      await sleep(300);
+      const after = state.appRequests.slice(from);
+      const still = await frame.evaluate(() => window.PlayerOne.context()?.projectId);
+      check(still === P, `after the switch the app's context is ${still}`);
+      check(after.length >= 1 && after.every((r) => r.project === P), `a request after the switch was stamped ${JSON.stringify(after.find((r) => r.project !== P))}`);
+      const later = (await callsSince(page, callsFrom)).filter((c) => c.method === "apps.session.mint");
+      check(later.length === 0, `the app was minted again: ${JSON.stringify(later.map((c) => c.params))}`);
+      await shot(page, `project-app-${place}`);
+      return `minted ${P.slice(0, 8)}, ${state.appRequests.length} requests all stamped ${P.slice(0, 8)}, ${after.length} after the switch`;
+    });
+    await context.close();
+  }
+}
+
+if (process.env.APP_PLACES_ONLY === "project") {
+  await browser.close();
+  const failedOnly = results.filter((ok) => !ok).length;
+  console.log(`console and page errors: ${errors.length}`);
+  for (const error of errors) console.log(` - ${error}`);
+  console.log(`${results.length - failedOnly} of ${results.length} cases passed; shots in ${out}`);
+  process.exit(failedOnly || errors.length ? 1 : 0);
+}
 
 // (a) The side panel tab beside a chat, light and dark.
 for (const theme of ["light", "dark"]) {

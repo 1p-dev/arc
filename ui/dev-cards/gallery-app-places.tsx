@@ -8,7 +8,7 @@
  * drives it. Nothing here ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-app-places.html`.
  *
- * Query parameters: `place=panel|window` (default panel), `theme=light|dark|system` (system, as App.tsx allows), `chat=<sessionKey>` (the window's
+ * Query parameters: `place=panel|window|page` (default panel), `project=<projectId>` (a project's own app, A-1126-04), `theme=light|dark|system` (system, as App.tsx allows), `chat=<sessionKey>` (the window's
  * chat, default the arc's root). The shooter opens the window at its real address, which it serves this page for.
  *
  * `window.__appPlaces` is for the shooter: where the main pane went (each allowed open), the drafts handed to a chat,
@@ -38,7 +38,7 @@ import { ProjectProvider, useProject } from "../src/contexts/ProjectContext";
 import type { GatewayClient } from "../src/gateway/client";
 import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
-import { arcAppWindowHref } from "../src/lib/app-routes";
+import { appAddress, appPageHref, appWindowHref, isAppProjectId } from "../src/lib/app-routes";
 import { CHAT_DRAFT_OFFERED_EVENT, type ChatDraftOffered } from "../src/lib/chat-draft-handoff";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { readComposerDraft } from "../src/lib/composer-drafts";
@@ -57,12 +57,19 @@ const THEME_KEY = "gallery-app-places-theme";
 const PANEL_WIDTH = 560;
 
 const params = new URLSearchParams(window.location.search);
+/**
+ * `project=<projectId>`: the app is that project's own `arc-live` (A-1126-04), not Arc's, in every place: its tab names
+ * the project, its page and its window are the project app's routes. It must stay in that project when the person
+ * switches.
+ */
+const projectParam = params.get("project");
+const APP_PROJECT = isAppProjectId(projectParam) ? projectParam : null;
 const themeParam = params.get("theme");
 if (themeParam === "light" || themeParam === "dark" || themeParam === "system") window.localStorage.setItem(THEME_KEY, themeParam);
 // `?place=window` straight from the gallery's own address: the window's route, as a pop-out opens it.
 if (params.get("place") === "window") {
   const chat = params.get("chat") || ROOT_CHAT;
-  window.history.replaceState(null, "", arcAppWindowHref(APP_NAME, new URLSearchParams({ chat }).toString(), chat));
+  window.history.replaceState(null, "", appWindowHref(appAddress(APP_NAME, APP_PROJECT), new URLSearchParams({ chat }).toString(), chat));
 }
 const isWindow = window.location.pathname.startsWith("/apps/window/");
 /** `?place=page`: the app as a page, the real `AppPage` at `/apps/arc/<name>`, as its menu row opens it. */
@@ -231,7 +238,14 @@ function MainPane() {
   );
 }
 
-const APP_TAB: PanelTab = { id: "app-1", kind: "app", title: "Live arc", source: { appName: APP_NAME }, openedBy: "agent", openedAt: 0 };
+const APP_TAB: PanelTab = {
+  id: "app-1",
+  kind: "app",
+  title: "Live arc",
+  source: { appName: APP_NAME, ...(APP_PROJECT ? { projectId: APP_PROJECT } : {}) },
+  openedBy: "agent",
+  openedAt: 0,
+};
 
 /** The chat with its side panel: one app tab, kept by this page as the runtime would keep it. */
 function PanelPlace() {
@@ -298,6 +312,7 @@ function Gallery() {
   const routes = isWindow ? (
     <Routes>
       <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
+      <Route path="/apps/window/project/:projectId/:name" element={<AppWindowPage />} />
     </Routes>
   ) : isPage ? (
     // The page registers its help with the side chat, which the gallery stands in for.
@@ -306,6 +321,7 @@ function Gallery() {
       <div className="relative h-screen">
         <Routes>
           <Route path="/apps/arc/:name" element={<AppPage />} />
+          <Route path="/apps/project/:projectId/:name" element={<AppPage />} />
         </Routes>
         {/* A stand-in for the status corner at the page's top right (ShellCorner, PhoneCorner): the real slot the page
             draws its control into, before a stand-in bell, where the shell puts them. */}
@@ -343,7 +359,7 @@ function Gallery() {
             ) : (
               <MemoryRouter
                 future={{ v7_relativeSplatPath: true }}
-                initialEntries={[isPage ? `/apps/arc/arc-live?chat=${encodeURIComponent(ROOT_CHAT)}` : chatPathForSessionKey(ROOT_CHAT)]}
+                initialEntries={[isPage ? `${appPageHref(appAddress(APP_NAME, APP_PROJECT))}?chat=${encodeURIComponent(ROOT_CHAT)}` : chatPathForSessionKey(ROOT_CHAT)]}
               >
                 {inside}
               </MemoryRouter>

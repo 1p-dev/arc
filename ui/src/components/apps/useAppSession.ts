@@ -59,7 +59,8 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
   const appProjectId = options.appProjectId ?? null;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const context = useAppContext({ projectId, chat: options.chat ?? null });
+  // A project's own app stays in its own project when the person switches (A-1126-04); Arc's own follow the switch.
+  const context = useAppContext({ projectId, chat: options.chat ?? null, pinned: appProjectId !== null });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);

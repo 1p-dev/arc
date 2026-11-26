@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { useEffect } from "react";
+import { render, renderHook, screen } from "@testing-library/react";
+import { useEffect, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseFrame } from "@/gateway/types";
@@ -49,6 +49,7 @@ vi.mock("@/components/apps/AppFrame", () => ({
 }));
 
 import AppPage from "@/pages/AppPage";
+import { useAppContext } from "@/components/apps/useAppContext";
 import AppWindowPage from "@/pages/AppWindowPage";
 import { AppTabBody } from "@/components/panels/AppTabBody";
 import type { PanelsApi } from "@/components/panels/usePanels";
@@ -143,5 +144,20 @@ describe("a project's own app", () => {
     render(routed("/apps/arc/standup?chat="));
     await screen.findByTestId("app-frame");
     expect(calls("apps.session.mint")).toEqual([{ source: "arc", name: "standup", projectId: "proj-selected" }]);
+  });
+});
+
+describe("the context a project's own app is told", () => {
+  // The host stamps the context's project on every call the app makes (`app-connection-host.ts`), and the runtime
+  // refuses a project's app a stamp of another project: a pinned app that followed the picker would be refused all.
+  it("keeps its own project when the person switches, where one of Arc's own follows the switch", () => {
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter>{children}</MemoryRouter>;
+    const own = renderHook(() => useAppContext({ projectId: P, chat: null, pinned: true }), { wrapper });
+    const arcs = renderHook(() => useAppContext({ projectId: "proj-selected", chat: null }), { wrapper });
+    expect([own.result.current.projectId, arcs.result.current.projectId]).toEqual([P, "proj-selected"]);
+    project.value = { ready: true, scopeProjectId: "proj-other", lastProjectId: "proj-other" };
+    own.rerender();
+    arcs.rerender();
+    expect([own.result.current.projectId, arcs.result.current.projectId]).toEqual([P, "proj-other"]);
   });
 });
