@@ -7,7 +7,7 @@
  *     - Company: `example-org/private-repo` `arc-000000000000`
  *
  * One line per repo: a name to show, the repo in backticks, and optionally the folders (divisions) read from it, each
- * in backticks. The list ends at the first line that is not a `- ` line. Anything else in the file is not read.
+ * in backticks; the repo's own top `decisions/` is read with them. The list ends at the first line that is not a `- ` line. Anything else in the file is not read.
  *
  * The file is one an agent can write, so it is read as the records are (`walk.ts`): through held folders, a regular
  * file of one name only, capped; and parsed by plain string handling, each part checked against a fixed shape. It
@@ -37,7 +37,7 @@ export type ArcRecordRepo = {
   name: string;
   owner: string;
   repo: string;
-  /** The folders read from it; null for every division folder, as without a list. */
+  /** The division folders read from it, and its top `decisions/` with them; null for every division folder. */
   divisions: string[] | null;
 };
 

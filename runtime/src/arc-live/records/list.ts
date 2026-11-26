@@ -27,7 +27,7 @@ import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
 import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
 import { type ArcRecordRepo, readArcRecordRepos } from "./arc-repos.js";
-import { __testing as cacheTesting } from "./cache.js";
+import { __testing as cacheTesting, makeRoomForRepos } from "./cache.js";
 import { byDateThenId } from "./order.js";
 import type { DivisionRank } from "./own-divisions.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
@@ -129,7 +129,8 @@ function matchingOf(records: readonly ParsedRecord[], query: RecordsQuery, divis
   return records.filter(
     (record) =>
       record.kind === query.kind &&
-      (divisions === null || divisions.includes(record.division)) &&
+      // A line's folders, and the repo's own top `decisions/` (division "") as well (5d06abdb's look at #370).
+      (divisions === null || record.division === "" || divisions.includes(record.division)) &&
       (query.division === undefined || record.division === query.division) &&
       (query.status === undefined || record.status === query.status.toLowerCase()),
   );
@@ -208,6 +209,8 @@ async function listNamedRepos(
 ): Promise<RecordsAnswer> {
   const values = (await sources.secrets()).map((secret) => secret.value);
   const patterns = orderScrubValues(values);
+  // One kept parse per repo named, so reading them in turn does not push each other out of the cache.
+  makeRoomForRepos(listed.length);
   const known = sources.repositoriesOf(query.projectId);
   const all: Array<{ record: ParsedRecord; repo: RepositoryFacts; source: RecordSource }> = [];
   const totals: Record<string, number> = {};

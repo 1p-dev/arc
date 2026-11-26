@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ARC_FILE_MAX_BYTES, ARC_RECORD_REPOS_MAX, parseArcRecordRepos } from "./arc-repos.js";
 import { __testing as listTesting, listRecords, type RecordsAnswer } from "./list.js";
+import { __testing as cacheTesting } from "./cache.js";
 import { fakeSources, makeCheckout, PROJECT, scpOrigin, tempDir, write } from "./records.test-helpers.js";
 
 /**
@@ -40,6 +41,8 @@ function companyCheckout() {
       [`${COMPANY}/decisions/D-aaaaaaaaaaaa-company-older.md`]: decision("The company's older", "2026-10-01"),
       // A folder the list does not name for this repo: not read.
       ["arc-000000000000/decisions/D-bbbbbbbbbbbb-not-listed.md"]: decision("Not listed", "2026-11-26"),
+      // The repo's own top decisions/: read with the line's folders.
+      ["decisions/D-cccccccccccc-company-wide.md"]: decision("Company-wide", "2026-11-25"),
     },
   });
 }
@@ -74,12 +77,13 @@ describe("arc.records.list over every records repo the arc names", () => {
     const answer = okOf(await ask());
     expect(answer.items.map((item) => [item.id, item.source])).toEqual([
       ["D-1126-company-newest", { repo: "example-org/private-repo", name: "Company" }],
+      ["D-cccccccccccc", { repo: "example-org/private-repo", name: "Company" }],
       ["D-004d51d6b7c2", { repo: "example-org/private-repo", name: "Arc" }],
       ["D-aaaaaaaaaaaa", { repo: "example-org/private-repo", name: "Company" }],
     ]);
     expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/1p-arc\/blob\//);
     expect(answer.items[1]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/arc-arc\/blob\//);
-    expect(answer).toMatchObject({ total: 3, totals: { "example-org/private-repo": 1, "example-org/private-repo": 2 }, truncated: false });
+    expect(answer).toMatchObject({ total: 4, totals: { "example-org/private-repo": 1, "example-org/private-repo": 3 }, truncated: false });
     expect(answer).not.toHaveProperty("missing");
   });
 
@@ -87,21 +91,43 @@ describe("arc.records.list over every records repo the arc names", () => {
     arcMd(ARC_MD);
     const company = okOf(await ask({ repo: "example-org/private-repo", limit: 1 }));
     expect(company.items.map((item) => item.id)).toEqual(["D-1126-company-newest"]);
-    expect(company).toMatchObject({ total: 2, totals: { "example-org/private-repo": 2 }, truncated: true });
+    expect(company).toMatchObject({ total: 3, totals: { "example-org/private-repo": 3 }, truncated: true });
     // A repo the map does not name is no repo of this arc's: nothing, never another repo's records.
     expect(okOf(await ask({ repo: "example-org/private-arc" }))).toMatchObject({ items: [], total: 0 });
   });
 
-  it("reads only the folders a line names for its repo", async () => {
+  it("reads only the folders a line names for its repo, and its top decisions/ with them", async () => {
     arcMd(ARC_MD);
-    expect(okOf(await ask()).items.map((item) => item.id)).not.toContain("D-bbbbbbbbbbbb");
+    const ids = okOf(await ask()).items.map((item) => item.id);
+    expect(ids).not.toContain("D-bbbbbbbbbbbb");
+    expect(ids).toContain("D-cccccccccccc");
+  });
+
+  // 5d06abdb's look at #370: with four parses kept and five or more repos read in turn, every call parsed every one again.
+  it("keeps one parse per repo the map names, so a second call parses none again", async () => {
+    const lines = ["<!-- records-repos -->"];
+    for (let i = 0; i < 6; i += 1) {
+      makeCheckout(path.join(workspace, "arc", "arc-repos", `extra-${i}`), {
+        url: scpOrigin(`1p-dev/extra-${i}.git`),
+        files: { [`div-${i}/decisions/D-${String(i).repeat(12)}-x.md`]: decision(`Extra ${i}`, "2026-11-20") },
+      });
+      lines.push(`- Extra ${i}: \`1p-dev/extra-${i}\``);
+    }
+    arcMd(lines.join("\n"));
+    cacheTesting.clear();
+    expect(okOf(await ask()).total).toBe(6);
+    expect(cacheTesting.parsedSize()).toBe(6);
+    await ask({ kind: "task" });
+    await ask();
+    // Still the same six lists: none was pushed out and parsed again.
+    expect(cacheTesting.parsedSize()).toBe(6);
   });
 
   it("pages across the repos together", async () => {
     arcMd(ARC_MD);
     const second = okOf(await ask({ limit: 1, offset: 1 }));
-    expect(second.items.map((item) => item.id)).toEqual(["D-004d51d6b7c2"]);
-    expect(second).toMatchObject({ total: 3, truncated: true });
+    expect(second.items.map((item) => item.id)).toEqual(["D-cccccccccccc"]);
+    expect(second).toMatchObject({ total: 4, truncated: true });
   });
 
   it("answers the others and names a repo it cannot find, never failing for it", async () => {
@@ -110,7 +136,7 @@ describe("arc.records.list over every records repo the arc names", () => {
     );
     const answer = okOf(await ask());
     expect(answer.missing).toEqual([{ repo: "example-org/private-arc", name: "Gone", code: "not_found" }]);
-    expect(answer.total).toBe(3);
+    expect(answer.total).toBe(4);
   });
 
   it("names a repo whose checkout is in a protected path as missing, and answers the rest", async () => {

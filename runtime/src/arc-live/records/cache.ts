@@ -4,7 +4,7 @@
  * overlap do the work once:
  *
  * - the parsed list of a checkout, by its path, HEAD sha and the set of stored
- *   secrets it was masked for; four at most, and `PARSED_RECORDS_MAX` records
+ *   secrets it was masked for; four at most, or one per repo the arc names and headroom, and `PARSED_RECORDS_MAX` records
  *   between them, since one list can hold 20,000. A checkout whose HEAD cannot
  *   be read, or that was changing while it was parsed, is kept for a short
  *   time instead, so it is not reparsed on every call;
@@ -21,7 +21,20 @@ import type { ParsedRecord } from "./parse.js";
 
 export type Parsed = { records: ParsedRecord[]; truncated: boolean };
 
-const PARSED_ENTRIES = 4;
+/** The fewest parsed lists kept: one repo's checkout, with room for a pull's new HEAD beside its old one. */
+const PARSED_ENTRIES_MIN = 4;
+/** Room past the repos an arc names, for HEADs moving while the old lists are still kept. */
+const PARSED_ENTRIES_HEADROOM = 4;
+let parsedEntries = PARSED_ENTRIES_MIN;
+
+/**
+ * Makes room for one parsed list per repo an arc names, and headroom (5d06abdb's look at #370): with four kept and
+ * five or more repos read in turn, every call missed and parsed every checkout again. Grows only, so two arcs naming
+ * different numbers of repos never shrink each other's room.
+ */
+export function makeRoomForRepos(repos: number): void {
+  parsedEntries = Math.max(parsedEntries, PARSED_ENTRIES_MIN, Math.min(repos, 100) + PARSED_ENTRIES_HEADROOM);
+}
 /** The most records the kept lists hold between them (about 1.5 KB each); the oldest lists go first, the newest always stays. */
 export const PARSED_RECORDS_MAX = 30_000;
 const LOCATION_ENTRIES = 16;
@@ -60,7 +73,7 @@ export function keptParsed(key: string, now: number): Parsed | undefined {
 
 /** Keeps a parsed list until `until` (`Infinity` for a list keyed by HEAD, which changes when the list can). */
 export function keepParsed(key: string, parsed: Parsed, until: number): void {
-  keep(parsedLists, key, { parsed, until }, PARSED_ENTRIES);
+  keep(parsedLists, key, { parsed, until }, parsedEntries);
   while (parsedLists.size > 1 && recordsKept() > PARSED_RECORDS_MAX) {
     parsedLists.delete(parsedLists.keys().next().value as string);
   }
