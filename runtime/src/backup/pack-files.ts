@@ -143,6 +143,8 @@ const SECRET_FILE_PATHS = [
   "devices/auth-users.json",
   "devices/companion-keys.json",
   "devices/device-codes.json",
+  // The phone apps' notification tokens, each bound to a pairing that does not travel either.
+  "devices/push-registrations.json",
   "nodes/pending.json",
   "nodes/paired.json",
   "nodes/revoked.json",

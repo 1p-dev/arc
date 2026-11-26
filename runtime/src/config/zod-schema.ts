@@ -927,6 +927,19 @@ export const PlayerOneSchema = z
               })
               .strict()
               .optional(),
+            fcm: z
+              .object({
+                relay: z
+                  .object({
+                    baseUrl: z.string().optional(),
+                    timeoutMs: z.number().int().positive().optional(),
+                  })
+                  .strict()
+                  .optional(),
+              })
+              .strict()
+              .optional(),
+            allowPreviews: z.boolean().optional(),
           })
           .strict()
           .optional(),

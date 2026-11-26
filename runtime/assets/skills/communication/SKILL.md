@@ -272,6 +272,7 @@ Supported channels on the current Arc build (others exist in the codebase but th
 | Channel | Channel-plugin setup | Target to save in operator config |
 |---------|---------------------|-----------------------------------|
 | `in-app` | No setup -- always available | Nothing to configure; mirrored automatically on every send |
+| `push` | The Sidekick phone apps (iOS, Android). The person turns notifications on in the app; there is nothing to set up here | Nothing to configure; a phone registers itself |
 | `telegram` | Configure a Telegram bot in the runtime config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
 | `slack` | **Read `slack-connect` first** for the guided workspace app, manifest and token setup | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
 | `whatsapp` | **Read the `whatsapp-connect` skill first** -- it walks through QR setup and security policy | `{ jid: "<number>@c.us", label?: "…", account?: "…" }` |
@@ -294,6 +295,8 @@ Three tiers -- labelled **Urgent / Normal / Quiet** in the UI, `critical` / `nor
 - `fyi` -- quiet. Often just the in-app bell.
 
 In-app is always silently appended to every tier's list by the outbound layer. You do not need to include it manually; it is there whether you list it or not. This guarantees an audit trail + a local fallback when an external channel is down.
+
+`push`, the Sidekick phone apps' notification, joins on its own when a phone is registered, so the person hears on their phone with the app closed: everything `critical`, a `normal` question that waits for an answer, and nothing `fyi`. A quiet question reaches the phone at its reminder. List `push` in a tier only to send that tier's notices to the phone too. The notification says who asks and "Needs your answer", never the question's text unless both the person and the instance turned previews on (`gateway.push.allowPreviews`), because it passes through Apple and Google; so a missed-alert check on a phone starts with whether the app has notifications on and whether a request listed `push` among its channels.
 
 ```
 operator_channel_config({

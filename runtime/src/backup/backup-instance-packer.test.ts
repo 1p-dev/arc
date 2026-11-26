@@ -1067,6 +1067,7 @@ describe("the token scan", () => {
       "devices/platform-sessions.json",
       "devices/auth-users.json",
       "devices/companion-keys.json",
+      "devices/push-registrations.json",
       "nodes/pending.json",
       "clawhub/config.json",
       "credentials/whatsapp/default/session-1.json",

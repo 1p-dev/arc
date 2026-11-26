@@ -209,6 +209,27 @@ export async function lookupCompanionKey(
   });
 }
 
+/**
+ * The person who signed a device in, by the renewal key it holds, or null.
+ *
+ * A companion that signed in through `/connect-device` has no browser session
+ * to name its user by: its key record is the one place that says who approved
+ * it. Read-only, and nothing is stamped: asking who a device belongs to is not
+ * a use of the key.
+ */
+export async function companionKeyUserIdForDevice(deviceId: string, baseDir?: string): Promise<string | null> {
+  const normalized = normalizeDeviceId(deviceId);
+  if (!normalized) {
+    return null;
+  }
+  return await withLock(async () => {
+    const records = Object.values(await loadState(baseDir)).filter((record) => record.deviceId === normalized);
+    // One live key per device; should an older file hold two, the newest sign-in is the person there now.
+    const newest = records.toSorted((a, b) => b.createdAtMs - a.createdAtMs)[0];
+    return newest?.userId ?? null;
+  });
+}
+
 /** Drop one key. True when it existed; a key nobody holds is not an error. */
 export async function revokeCompanionKey(key: string, baseDir?: string): Promise<boolean> {
   const normalized = normalizeKey(key);

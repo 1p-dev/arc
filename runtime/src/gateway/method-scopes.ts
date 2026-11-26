@@ -432,6 +432,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "queue.pause",
     "browser.request",
     "push.test",
+    // A Sidekick phone app registering, dropping and testing its own
+    // notification token. Each acts on the calling connection's own paired
+    // device and no other, and writes a registration, so WRITE like
+    // `surface.presence`, the other thing a chat client says about itself.
+    "push.register",
+    "push.unregister",
+    "push.selfTest",
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",

@@ -1,0 +1,143 @@
+import { resolveOwnAgentName } from "../agents/agent-name.js";
+import { PRODUCT_NAME } from "../canon/product-name.js";
+import { createPushAdapter } from "../channels/operator/adapters/push.js";
+import { registerOperatorChannelAdapter } from "../channels/operator/registry.js";
+import { operatorRequestSourceChat } from "../channels/operator/request-entries.js";
+import { sessionIndexCount, sessionIndexGet } from "../chat-catalog/session-index.js";
+import { loadConfig } from "../config/config.js";
+import { listPushRegistrations, peekPushRegistrationCount, prunePushToken } from "../infra/push-registrations.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createPushOutbox } from "../push/outbox.js";
+import { setProcessPushService } from "../push/process.js";
+import { createPushProviders } from "../push/providers.js";
+import type { ChatViewer } from "../push/reply-decision.js";
+import { createPushService, type PushChatFacts, type PushService } from "../push/service.js";
+import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { deriveChatKind } from "../sessions/session-kind.js";
+import { hasDynamicSurface } from "../sessions/surface-presence.js";
+import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
+import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
+import type { ConnectParams } from "./protocol/index.js";
+import { resolvePublicOrigin } from "./public-url.js";
+
+/**
+ * The gateway's half of the phone notifications: the facts only the gateway
+ * holds, handed to `push/service.ts` as its deps.
+ *
+ * Who is looking at a chat is read from the live connection table and the
+ * message subscriptions (`sessions.messages.open` and `.subscribe`): a
+ * connection of a chat client that subscribed to a chat has it on screen. The
+ * surface-presence registry is not asked, on purpose: it outlives a closed tab
+ * by five minutes, and a reply that lands in that time is exactly the one the
+ * phone should announce.
+ */
+
+const log = createSubsystemLogger("push");
+
+/** A live connection as the gateway's table holds it, reduced to what this module reads. */
+export type PushGatewayConnection = { connId: string; connect: Pick<ConnectParams, "client" | "device" | "role"> };
+
+export type GatewayPushParams = {
+  /** Every live connection. */
+  connections: () => Iterable<PushGatewayConnection>;
+  /** The connections subscribed to a chat's messages. */
+  messageSubscribersOf: (sessionKey: string) => ReadonlySet<string>;
+};
+
+/** The chat clients that have this chat open, with the person signed in on each where a browser session says. */
+export function listChatViewers(params: GatewayPushParams, sessionKey: string): ChatViewer[] {
+  const subscribed = params.messageSubscribersOf(sessionKey);
+  if (subscribed.size === 0) {
+    return [];
+  }
+  const auth = peekProcessPlayerOneAuthService();
+  const viewers: ChatViewer[] = [];
+  for (const connection of params.connections()) {
+    // A person reading: the web UI or a phone app. The runtime's own connection and a CLI are not.
+    if (!subscribed.has(connection.connId) || !isChatUiClient(connection.connect.client)) {
+      continue;
+    }
+    const deviceId = connection.connect.device?.id?.trim() || null;
+    viewers.push({ deviceId, userId: (deviceId && auth?.getUserByDeviceId(deviceId)?.id) || null });
+  }
+  return viewers;
+}
+
+/**
+ * What kind of chat a reply finished in, from the catalogue row and, where the
+ * row is missing or the catalogue cannot be read, from the session key alone.
+ */
+export function readPushChatFacts(sessionKey: string): PushChatFacts {
+  let row: ReturnType<typeof sessionIndexGet> = null;
+  try {
+    row = sessionIndexGet(sessionKey);
+  } catch {
+    // The catalogue is a cache; without it the key alone still says what kind of chat this is.
+  }
+  const agentId = row?.agentId || resolveAgentIdFromSessionKey(sessionKey);
+  const channel = extractGatewayChannelFromSessionKey(sessionKey);
+  return {
+    chatKind: row?.chatKind ?? deriveChatKind(sessionKey),
+    agentName: resolveOwnAgentName(loadConfig(), agentId) ?? PRODUCT_NAME,
+    onChannel: channel !== undefined && channel !== INTERNAL_MESSAGE_CHANNEL,
+    startedElsewhere: (row?.participantCount ?? 0) > 0,
+    voiceCallLive: hasDynamicSurface(sessionKey, "voice"),
+  };
+}
+
+/** How many of the person's own chats hold an unread reply, as the sidebar counts them. */
+function unreadChatCount(): number | undefined {
+  try {
+    return sessionIndexCount({ unread: true, isArchived: false, kinds: ["chat"] });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Start the phone notifications for this gateway: build the service, put it
+ * where the `push.*` handlers find it, and give the operator channel its phone
+ * adapter. Starting again replaces both, so an in-process restart is safe.
+ */
+export function startGatewayPush(params: GatewayPushParams): PushService {
+  const service = createPushService({
+    listRegistrations: async () => await listPushRegistrations(),
+    pruneToken: async ({ token, kind }) => await prunePushToken({ token, kind }),
+    providers: createPushProviders({ loadGatewayConfig: () => loadConfig().gateway }),
+    outbox: createPushOutbox({ log }),
+    chatFacts: readPushChatFacts,
+    chatViewers: (sessionKey) => listChatViewers(params, sessionKey),
+    unreadChatCount,
+    instanceOrigin: () => resolvePublicOrigin(),
+    allowPreviews: () => loadConfig().gateway?.push?.allowPreviews === true,
+    now: Date.now,
+    log,
+  });
+  setProcessPushService(service);
+  registerOperatorChannelAdapter(
+    createPushAdapter({
+      hasPhone: () => (peekPushRegistrationCount() ?? 0) > 0,
+      notify: async ({ request, expectReply }) => {
+        const agentId = request.source.kind === "agent" ? request.source.agentId : undefined;
+        return await service.operatorRequest({
+          requestId: request.id,
+          kind: expectReply ? "request" : "notice",
+          title: (agentId && resolveOwnAgentName(loadConfig(), agentId)) || PRODUCT_NAME,
+          chatId: operatorRequestSourceChat(request.source),
+          // The question alone: a request's context can run to paragraphs and is not a first line.
+          previewSource: request.question,
+        });
+      },
+    }),
+  );
+  // One line per start saying what can be sent and why not; it also reads the
+  // registrations once, so the operator channel knows whether a phone is there.
+  void Promise.all([service.logProviders(), service.hasRegistrations()]).catch((err: unknown) => {
+    log.warn("phone notification start check failed", {
+      evt: "push-start-failed",
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+  return service;
+}

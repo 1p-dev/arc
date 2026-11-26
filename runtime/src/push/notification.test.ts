@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildApnsPushMessage,
+  buildFcmPushMessage,
+  previewLine,
+  PUSH_PREVIEW_MAX_CHARS,
+  pushCollapseId,
+  type PushInstanceFacts,
+  type PushNotification,
+} from "./notification.js";
+
+const NOW_MS = 1_700_000_000_000;
+const CHAT = "agent:main:webchat:6f0c2d5e";
+
+const closed: PushInstanceFacts = { instanceOrigin: "https://arc.example.com", allowPreviews: false, nowMs: NOW_MS };
+const open: PushInstanceFacts = { ...closed, allowPreviews: true };
+
+const reply: PushNotification = {
+  kind: "reply",
+  title: "Ready",
+  chatId: CHAT,
+  previewSource: "The **build** is green.\n\nI also tidied the changelog.",
+  badge: 3,
+};
+
+const request: PushNotification = {
+  kind: "request",
+  title: "Ready",
+  chatId: CHAT,
+  requestId: "op_123",
+  previewSource: "Shall I send the invoice to Sam?",
+};
+
+const wantsPreview = { preview: true, token: "fcm-token" };
+const noPreview = { preview: false, token: "fcm-token" };
+
+describe("the APNs payload", () => {
+  it("carries no message text by default: who it is from and a fixed line", () => {
+    expect(buildApnsPushMessage(reply, noPreview, closed)).toEqual({
+      family: "apns",
+      payload: {
+        aps: {
+          alert: { title: "Ready", body: "New message" },
+          sound: "default",
+          "thread-id": CHAT,
+          badge: 3,
+        },
+        instance: "https://arc.example.com",
+        chatId: CHAT,
+        kind: "reply",
+      },
+      collapseId: pushCollapseId(reply),
+      expiresAtSec: 1_700_086_400,
+    });
+  });
+
+  it("carries the reply's first line only when the phone asked and the instance allows it", () => {
+    const body = (registration: { preview: boolean }, facts: PushInstanceFacts) =>
+      (buildApnsPushMessage(reply, registration, facts).payload.aps as { alert: { body: string } }).alert.body;
+    expect(body(wantsPreview, open)).toBe("The build is green.");
+    expect(body(wantsPreview, closed)).toBe("New message");
+    expect(body(noPreview, open)).toBe("New message");
+    expect(body(noPreview, closed)).toBe("New message");
+  });
+
+  it("names the request a tap opens, and says it needs an answer", () => {
+    const { payload } = buildApnsPushMessage(request, noPreview, closed);
+    expect(payload).toMatchObject({
+      aps: { alert: { title: "Ready", body: "Needs your answer" }, "thread-id": CHAT },
+      chatId: CHAT,
+      requestId: "op_123",
+      kind: "request",
+    });
+    expect(payload.aps).not.toHaveProperty("badge");
+  });
+
+  it("a request from no chat groups with the other requests and names no chat", () => {
+    const { payload } = buildApnsPushMessage({ kind: "notice", title: "Arc", requestId: "op_9" }, noPreview, closed);
+    expect(payload).toEqual({
+      aps: { alert: { title: "Arc", body: "New notice" }, sound: "default", "thread-id": "requests" },
+      instance: "https://arc.example.com",
+      requestId: "op_9",
+      kind: "notice",
+    });
+  });
+
+  it("leaves the instance out when none is configured, and never sends an empty one", () => {
+    const { payload } = buildApnsPushMessage(reply, noPreview, { ...closed, instanceOrigin: undefined });
+    expect(payload).not.toHaveProperty("instance");
+  });
+});
+
+describe("the FCM message", () => {
+  it("is an HTTP v1 message with a notification and string data, on the replies channel", () => {
+    const collapseId = pushCollapseId(reply);
+    expect(buildFcmPushMessage(reply, noPreview, closed)).toEqual({
+      family: "fcm",
+      message: {
+        token: "fcm-token",
+        notification: { title: "Ready", body: "New message" },
+        data: { instance: "https://arc.example.com", chatId: CHAT, kind: "reply" },
+        android: {
+          collapse_key: collapseId,
+          priority: "HIGH",
+          ttl: "86400s",
+          notification: { channel_id: "messages", tag: collapseId },
+        },
+      },
+    });
+  });
+
+  it("puts a request and a notice on the requests channel", () => {
+    const channel = (notification: PushNotification) =>
+      (buildFcmPushMessage(notification, noPreview, closed).message.android as { notification: { channel_id: string } })
+        .notification.channel_id;
+    expect(channel(request)).toBe("requests");
+    expect(channel({ kind: "notice", title: "Arc", requestId: "op_9" })).toBe("requests");
+    expect(channel({ kind: "test", title: "Arc" })).toBe("messages");
+  });
+
+  it("every data value is a string, as FCM requires", () => {
+    const { data } = buildFcmPushMessage(request, wantsPreview, open).message as { data: Record<string, unknown> };
+    expect(data).toEqual({ instance: "https://arc.example.com", chatId: CHAT, requestId: "op_123", kind: "request" });
+    expect(Object.values(data).every((value) => typeof value === "string")).toBe(true);
+  });
+
+  it("carries the first line under the same two conditions as APNs", () => {
+    const body = (registration: { preview: boolean; token: string }, facts: PushInstanceFacts) =>
+      (buildFcmPushMessage(request, registration, facts).message.notification as { body: string }).body;
+    expect(body(wantsPreview, open)).toBe("Shall I send the invoice to Sam?");
+    expect(body(wantsPreview, closed)).toBe("Needs your answer");
+    expect(body(noPreview, open)).toBe("Needs your answer");
+  });
+});
+
+describe("the preview line", () => {
+  it.each([
+    ["plain text", "Done.", "Done."],
+    ["only the first line", "First line.\nSecond line.", "First line."],
+    ["leading blank lines are skipped", "\n\n  \nHello there", "Hello there"],
+    ["markdown is taken off", "## **Summary** of `main`", "Summary of main"],
+    ["a quote loses its mark", "> As you said", "As you said"],
+    ["a code block is never the line", "```json\n{}\n```\nThat is the config.", "That is the config."],
+    ["a block fenced with tildes neither", "~~~\nrm -rf build\n~~~\nCleaned.", "Cleaned."],
+    ["a block left open hides what follows it", "Here it is:\n```\nconst a = 1;", "Here it is:"],
+    ["runs of spaces collapse", "a   b\t\tc", "a b c"],
+    ["nothing to show", "   \n\n", ""],
+    ["only a fence", "```", ""],
+  ])("%s", (_name, text, expected) => {
+    expect(previewLine(text)).toBe(expected);
+  });
+
+  it("is cut to the preview length with a mark that says it was cut", () => {
+    const line = previewLine("word ".repeat(100));
+    expect(Array.from(line)).toHaveLength(PUSH_PREVIEW_MAX_CHARS);
+    expect(line.endsWith("…")).toBe(true);
+    expect(previewLine("x".repeat(PUSH_PREVIEW_MAX_CHARS))).toBe("x".repeat(PUSH_PREVIEW_MAX_CHARS));
+  });
+
+  it("never cuts a character in half", () => {
+    const line = previewLine("🎮".repeat(200));
+    expect(Array.from(line)).toHaveLength(PUSH_PREVIEW_MAX_CHARS);
+    expect(line).toBe(`${"🎮".repeat(PUSH_PREVIEW_MAX_CHARS - 1)}…`);
+  });
+
+  it("a preview with nothing readable in it falls back to the fixed line", () => {
+    const empty: PushNotification = { ...reply, previewSource: "```\n```" };
+    expect(buildApnsPushMessage(empty, wantsPreview, open).payload.aps).toMatchObject({
+      alert: { body: "New message" },
+    });
+  });
+});
+
+describe("the collapse id", () => {
+  it("is one per chat for replies, so a later reply replaces an earlier one", () => {
+    const later: PushNotification = { ...reply, previewSource: "Another reply", badge: 9 };
+    expect(pushCollapseId(later)).toBe(pushCollapseId(reply));
+    expect(pushCollapseId({ ...reply, chatId: "agent:main:webchat:other" })).not.toBe(pushCollapseId(reply));
+  });
+
+  it("is one per request, and a request never replaces its chat's reply", () => {
+    expect(pushCollapseId({ ...request, requestId: "op_124" })).not.toBe(pushCollapseId(request));
+    expect(pushCollapseId(request)).not.toBe(pushCollapseId(reply));
+  });
+
+  it("fits the 64 bytes apns-collapse-id allows, however long the session key", () => {
+    const id = pushCollapseId({ ...reply, chatId: `agent:main:${"k".repeat(500)}` });
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+  });
+});

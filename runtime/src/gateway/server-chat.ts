@@ -638,6 +638,14 @@ export type AgentEventHandlerOptions = {
     malformedToolCall: MalformedToolCallLifecycleData;
     runContext: AgentRunContext | undefined;
   }) => boolean;
+  /**
+   * A reply finished with text a person can read: the `final` chat event went
+   * out with a message. The phone notifications listen here (`push/service.ts`).
+   * It is called after the broadcast and must return at once: nothing on this
+   * path waits for whoever listens, and a listener that throws is logged and
+   * costs the reply nothing.
+   */
+  onChatReplyFinal?: (reply: { sessionKey: string; runId: string; text: string; aborted: boolean }) => void;
 };
 
 export function createAgentEventHandler({
@@ -653,6 +661,7 @@ export function createAgentEventHandler({
   agentTextCoalescer = createAgentTextCoalescer(),
   onTeamChatTerminalFailure,
   onMalformedToolCallFailure,
+  onChatReplyFinal,
 }: AgentEventHandlerOptions) {
   const lifecycleSnapshots = new Map<string, ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>>();
   // One coalescer per gateway (agentTextCoalescer above). Its state is per run
@@ -949,6 +958,17 @@ export function createAgentEventHandler({
         void import("../voice/realtime-update.js")
           .then(({ handOnRunReplyToCall }) => handOnRunReplyToCall({ sessionKey, runId: clientRunId, text }))
           .catch(() => undefined);
+        if (onChatReplyFinal) {
+          try {
+            // A run a shutdown cut takes this branch too, and says so on its terminal frame.
+            onChatReplyFinal({ sessionKey, runId: clientRunId, text, aborted: terminalData?.aborted === true });
+          } catch (err) {
+            // The reply is already delivered; a listener's fault is not this path's, but it is said.
+            chatLifecycleLog.warn(
+              `reply-final listener threw: runId=${clientRunId} sessionKey=${sessionKey} error=${formatForLog(err)}`,
+            );
+          }
+        }
       }
       return;
     }

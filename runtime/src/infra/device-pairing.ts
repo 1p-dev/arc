@@ -29,6 +29,7 @@ import {
 } from "./pairing-files.js";
 import { rejectPendingPairingRequest } from "./pairing-pending.js";
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
+import { removePushRegistrationsForDevices } from "./push-registrations.js";
 
 export type DevicePairingPendingRequest = {
   requestId: string;
@@ -1147,6 +1148,7 @@ export async function approveDevicePairing(
     const named = plainNamed ?? withUniqueName(device, existing?.displayName, Object.values(state.pairedByDeviceId));
     state.pairedByDeviceId[named.deviceId] = named;
     await persistState(state, baseDir);
+    await removePushRegistrationsForDevices(replaced, baseDir);
     return { status: "approved", requestId, device: named, replaced };
   });
 }
@@ -1202,6 +1204,10 @@ export async function removePairedDevice(
       state.revokedDeviceIds.add(normalized);
     }
     await persistState(state, baseDir);
+    // Here, in the store, so every path that takes a device away (the Devices
+    // page, a companion signing itself out, a reinstall's retired row) takes
+    // the phone's notification tokens with it and none has to remember to.
+    await removePushRegistrationsForDevices([normalized], baseDir);
     return { deviceId: normalized };
   });
 }
@@ -1451,6 +1457,7 @@ export async function forgetStaleDevices(params: {
     }
     if (forgotten.length > 0) {
       await persistState(state, params.baseDir);
+      await removePushRegistrationsForDevices(forgotten, params.baseDir);
     }
     return { forgotten };
   });
@@ -1707,6 +1714,8 @@ export async function revokeDeviceToken(params: {
     // [patch:g1] Denylist the revoked device so it cannot silently re-pair.
     state.revokedDeviceIds.add(normalizeDeviceId(params.deviceId));
     await persistState(state, params.baseDir);
+    // A revoke of either role denylists the whole device, so it is told nothing more.
+    await removePushRegistrationsForDevices([device.deviceId], params.baseDir);
     return entry;
   });
 }

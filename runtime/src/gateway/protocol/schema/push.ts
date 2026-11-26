@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { PUSH_APP_IDS, PUSH_KINDS } from "../../../infra/push-apps.js";
 import { NonEmptyString } from "./primitives.js";
 
 const ApnsEnvironmentSchema = Type.String({ enum: ["sandbox", "production"] });
@@ -23,6 +24,60 @@ export const PushTestResultSchema = Type.Object(
     topic: Type.String(),
     environment: ApnsEnvironmentSchema,
     transport: Type.String({ enum: ["direct", "relay"] }),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * `push.register`: a Sidekick phone app hands this instance its notification
+ * token. The contract is read by apps that are not deployed with the runtime,
+ * so it changes only by adding optional fields.
+ */
+export const PushRegisterParamsSchema = Type.Object(
+  {
+    token: Type.String({ minLength: 1, maxLength: 4096 }), // secret-scan-ok: a schema field, no value
+    kind: Type.String({ enum: [...PUSH_KINDS] }),
+    appId: Type.String({ enum: [...PUSH_APP_IDS] }),
+    deviceName: Type.Optional(Type.String({ maxLength: 256 })),
+    locale: Type.Optional(Type.String({ maxLength: 64 })),
+    preview: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+export const PushRegisterResultSchema = Type.Object(
+  { registered: Type.Literal(true) },
+  { additionalProperties: false },
+);
+
+export const PushUnregisterParamsSchema = Type.Object(
+  { token: Type.String({ minLength: 1, maxLength: 4096 }) }, // secret-scan-ok: a schema field, no value
+  { additionalProperties: false },
+);
+
+export const PushUnregisterResultSchema = Type.Object(
+  { unregistered: Type.Boolean() },
+  { additionalProperties: false },
+);
+
+/** `push.selfTest` takes nothing: the phone it tests is the calling connection's own. */
+export const PushSelfTestParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const PushSelfTestResultSchema = Type.Object(
+  {
+    results: Type.Array(
+      Type.Object(
+        {
+          kind: Type.String({ enum: [...PUSH_KINDS] }),
+          appId: Type.String({ enum: [...PUSH_APP_IDS] }),
+          ok: Type.Boolean(),
+          transport: Type.Optional(Type.String({ enum: ["direct", "relay"] })),
+          status: Type.Optional(Type.Integer()),
+          reason: Type.Optional(Type.String()),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

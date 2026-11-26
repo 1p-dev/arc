@@ -542,10 +542,15 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.nodes.denyCommands` | string[] |  | Node command names to block even if present in node claims or default allowlist (exact command-name matching only, e.g. | restart |
 | `gateway.port` | integer |  | TCP port used by the runtime listener for API, control UI, and channel-facing ingress paths. | restart |
 | `gateway.push` | object |  | Push-delivery settings used by the runtime when it needs to wake or notify paired devices. | restart |
+| `gateway.push.allowPreviews` | boolean |  | Lets a phone notification carry the first line of a reply or a request, for phones that asked for previews. | restart |
 | `gateway.push.apns` | object |  | APNs delivery settings for iOS devices paired to this gateway. | restart |
 | `gateway.push.apns.relay` | object |  | External relay settings for relay-backed APNs sends. | restart |
 | `gateway.push.apns.relay.baseUrl` | string |  | Base HTTPS URL for the external APNs relay service used by official/TestFlight iOS builds. | restart |
 | `gateway.push.apns.relay.timeoutMs` | integer | `10000` | Timeout in milliseconds for relay send requests from the runtime to the APNs relay. | restart |
+| `gateway.push.fcm` | object |  | Firebase Cloud Messaging settings for the Sidekick Android app's notifications. | restart |
+| `gateway.push.fcm.relay` | object |  | External relay settings for relay-backed FCM sends. | restart |
+| `gateway.push.fcm.relay.baseUrl` | string |  | Base HTTPS URL for the external FCM relay service. | restart |
+| `gateway.push.fcm.relay.timeoutMs` | integer | `10000` | Timeout in milliseconds for relay send requests from the runtime to the FCM relay. | restart |
 | `gateway.reload` | object |  | Live config-reload policy for how edits are applied and when full restarts are triggered. | next read |
 | `gateway.reload.debounceMs` | integer |  | Debounce window (ms) before applying config changes. | next read |
 | `gateway.reload.deferralTimeoutMs` | integer |  | Maximum time (ms) to wait for in-flight operations to complete before forcing a SIGUSR1 restart. | next read |

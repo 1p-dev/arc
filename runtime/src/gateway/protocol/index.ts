@@ -269,9 +269,15 @@ import {
   type PollParams,
   PollParamsSchema,
   PROTOCOL_VERSION,
+  type PushRegisterParams,
+  PushRegisterParamsSchema,
+  type PushSelfTestParams,
+  PushSelfTestParamsSchema,
   type PushTestParams,
   PushTestParamsSchema,
   PushTestResultSchema,
+  type PushUnregisterParams,
+  PushUnregisterParamsSchema,
   type PresenceEntry,
   PresenceEntrySchema,
   ProtocolSchemas,
@@ -439,6 +445,9 @@ export const validateNodeEventParams = compileLazily<NodeEventParams>(NodeEventP
 export const validateNodePendingDrainParams = compileLazily<NodePendingDrainParams>(NodePendingDrainParamsSchema);
 export const validateNodePendingEnqueueParams = compileLazily<NodePendingEnqueueParams>(NodePendingEnqueueParamsSchema);
 export const validatePushTestParams = compileLazily<PushTestParams>(PushTestParamsSchema);
+export const validatePushRegisterParams = compileLazily<PushRegisterParams>(PushRegisterParamsSchema);
+export const validatePushUnregisterParams = compileLazily<PushUnregisterParams>(PushUnregisterParamsSchema);
+export const validatePushSelfTestParams = compileLazily<PushSelfTestParams>(PushSelfTestParamsSchema);
 export const validateSecretsResolveParams = compileLazily<SecretsResolveParams>(SecretsResolveParamsSchema);
 export const validateSecretsResolveResult = compileLazily<SecretsResolveResult>(SecretsResolveResultSchema);
 export const validateSessionsActiveParams = compileLazily<SessionsActiveParams>(SessionsActiveParamsSchema);

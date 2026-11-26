@@ -40,6 +40,7 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
+import { OPERATOR_PUSH_CHANNEL, operatorPushApplies } from "./push-routing.js";
 import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
@@ -632,7 +633,7 @@ export function formatForChannel(text: string, channelId: string): string {
 // Channel resolution
 // ---------------------------------------------------------------------------
 
-function resolveChannelList(urgency: Urgency, override?: string[]): string[] {
+function resolveChannelList(urgency: Urgency, override?: string[], expectReply = true): string[] {
   if (override && override.length > 0) {
     return withInAppMirror(override);
   }
@@ -640,7 +641,19 @@ function resolveChannelList(urgency: Urgency, override?: string[]): string[] {
   const urgencyList = routing[urgency];
   const defaultList = routing.default;
   const list = (urgencyList && urgencyList.length > 0 ? urgencyList : defaultList) ?? [];
-  return withInAppMirror(list);
+  return withInAppMirror(withPhonePush(list, { urgency, expectReply }));
+}
+
+/**
+ * The phone apps join the list when a phone is registered and the urgency
+ * calls for one (`push-routing.ts`). A list that already names `push` is the
+ * operator's own routing and is left as it is.
+ */
+function withPhonePush(list: string[], request: { urgency: Urgency; expectReply: boolean }): string[] {
+  if (list.includes(OPERATOR_PUSH_CHANNEL) || !operatorPushApplies(request)) {
+    return list;
+  }
+  return state.channelAdapters.get(OPERATOR_PUSH_CHANNEL)?.enabled() ? [...list, OPERATOR_PUSH_CHANNEL] : list;
 }
 
 /** In-app is always included (audit + fallback). */
@@ -891,7 +904,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   // A question raised by a chat of a pretend project stays in that project: no channel, whatever its urgency, and no
   // reminder to push it later (`pretend-origin.ts`).
   const pretend = raisedInPretendProject(params.source);
-  const channels = quiet || pretend ? ["in-app"] : resolveChannelList(urgency, params.channels);
+  const channels = quiet || pretend ? ["in-app"] : resolveChannelList(urgency, params.channels, expectReply);
   const now = new Date();
   const createdAt = now.toISOString();
   // An agent's question gets a deadline even when it names none, so the
@@ -1047,6 +1060,22 @@ async function deliverToChannels(params: {
   for (const channelId of channels) {
     if (channelId === "in-app") {
       notified.push(channelId);
+      continue;
+    }
+    // A channel that makes its own send (the phones): no configured target,
+    // no reply plumbing, and nothing here waits on the delivery itself.
+    const selfDelivering = state.channelAdapters.get(channelId);
+    if (selfDelivering?.deliver) {
+      try {
+        const result = await selfDelivering.deliver({ request, expectReply });
+        if (result.ok) {
+          notified.push(channelId);
+        } else {
+          failed.push({ channel: channelId, error: result.error ?? "send_failed" });
+        }
+      } catch (err) {
+        failed.push({ channel: channelId, error: err instanceof Error ? err.message : String(err) });
+      }
       continue;
     }
     const targets = config.channels[channelId];
