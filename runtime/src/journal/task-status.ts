@@ -24,8 +24,23 @@ import { JOURNAL_SCALES, JOURNAL_URGENCIES, type JournalReadFilters, type Journa
  * as of its `until`. So a summary from milestones up still shows a task's
  * latest milestone when steps of the same task came after it, and a read of
  * the past shows where each task stood then.
+ *
+ * But an end ends the task at every resolution: a later entry at task scale or
+ * above that completed, stopped or failed it is the task's current status in
+ * a read that leaves that entry out, while the row shown stays the read's own
+ * (A-1126-18, 26 Nov 2026: a task with a milestone "active" and then a
+ * task-scale "completed" still read as active in a milestone summary, and a
+ * read by status "active" at that scale still listed it). A step's end is
+ * progress, not the task's: "Part 1 drafted" completes a step of a milestone
+ * that goes on.
  */
 
+/** The statuses that end a task. */
+const ENDS: ReadonlySet<string> = new Set(["completed", "stopped", "failed"]);
+/** The scales whose end is the task's own: a step's end is progress within it. */
+const ENDING_SCALES = JOURNAL_SCALES.slice(JOURNAL_SCALES.indexOf("task"));
+
+/** A task's latest entry at a read's resolution (`id`), and the task's status now (`status`): that entry's, or a later end's. */
 export type JournalTaskLatest = { id: number; status: JournalStatus };
 
 /**
@@ -61,13 +76,32 @@ export function createTaskLatestReader(
     `SELECT id, status FROM journal_entries INDEXED BY idx_journal_entries_task
       WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT 1`,
   );
+  // A read that leaves some of a task's entries out asks too for the task's latest end among them.
+  const narrowed = filters.kind !== null || filters.minScale !== null || filters.minUrgency !== null;
+  const untilParams = filters.untilMs !== null ? [filters.untilMs] : [];
+  const lastEnd = narrowed
+    ? db.prepare(
+        `SELECT id, status FROM journal_entries INDEXED BY idx_journal_entries_task
+          WHERE task_id = ? AND project IS ?${filters.untilMs !== null ? " AND at <= ?" : ""}
+            AND scale IN (${ENDING_SCALES.map(() => "?").join(", ")})
+          ORDER BY id DESC LIMIT 1`,
+      )
+    : null;
   const known = new Map<string, JournalTaskLatest | null>();
   return (taskId, project) => {
     const key = JSON.stringify([taskId, project]);
     if (!known.has(key)) {
       const row = latest.get(taskId, project, ...params) as { id: number; status: string } | undefined;
-      // The table's CHECK holds the status to the six.
-      known.set(key, row ? { id: row.id, status: row.status as JournalStatus } : null);
+      if (!row) {
+        known.set(key, null);
+      } else {
+        const end = lastEnd?.get(taskId, project, ...untilParams, ...ENDING_SCALES) as
+          | { id: number; status: string }
+          | undefined;
+        // The table's CHECK holds the status to the six. A later end the read left out is the task's status now.
+        const status = end && end.id > row.id && ENDS.has(end.status) ? end.status : row.status;
+        known.set(key, { id: row.id, status: status as JournalStatus });
+      }
     }
     return known.get(key) ?? null;
   };

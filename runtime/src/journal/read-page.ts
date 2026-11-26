@@ -144,6 +144,13 @@ export function readJournalPage(db: DatabaseSync, params: JournalReadParams): Jo
     if (!params.filters.history && row.task_id !== null && latestFor(row)?.id !== row.id) {
       continue;
     }
+    // A read by status keeps a task that stands there now: one a later end left out of this read has ended.
+    if (!params.filters.history && params.filters.status !== null && row.task_id !== null) {
+      const now = latestFor(row);
+      if (now && now.status !== params.filters.status) {
+        continue;
+      }
+    }
     seen.add(row.id);
     if (matches.length === limit) {
       more = true;
@@ -160,7 +167,9 @@ export function readJournalPage(db: DatabaseSync, params: JournalReadParams): Jo
   let bytes = 0;
   for (const row of matches) {
     const latest = latestFor(row);
-    const entry = view(row, files.get(row.id) ?? [], latest && latest.id !== row.id ? latest.status : null);
+    // Superseded, or ended by a later entry this read leaves out: the entry shows where its task stands now.
+    const current = latest && (latest.id !== row.id || latest.status !== row.status) ? latest.status : null;
+    const entry = view(row, files.get(row.id) ?? [], current);
     bytes += JSON.stringify(entry).length;
     if (entries.length > 0 && bytes > params.maxBytes) {
       more = true;
