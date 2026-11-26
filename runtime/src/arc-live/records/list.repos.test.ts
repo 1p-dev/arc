@@ -184,7 +184,10 @@ describe("the marked list in an arc's map", () => {
 
   it("keeps a shown name printable and short, and reads at most its cap of repos", () => {
     const [one] = parseArcRecordRepos(`<!-- records-repos -->\n- Co\u0007mp‮any ${"x".repeat(100)}: \`example-org/private-repo\``) ?? [];
-    const printable = [...(one?.name ?? "")].every((ch) => (ch.codePointAt(0) ?? 0) >= 0x20 && ch !== "\u202e");
+    let printable = true;
+    for (const ch of one?.name ?? "") {
+      printable &&= (ch.codePointAt(0) ?? 0) >= 0x20 && ch !== "\u202e";
+    }
     expect(printable).toBe(true);
     expect(one?.name.length).toBeLessThanOrEqual(60);
     const many = Array.from({ length: 30 }, (_, i) => `- R${i}: \`1p-dev/repo-${i}\``).join("\n");
