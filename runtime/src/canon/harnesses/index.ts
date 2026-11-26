@@ -130,6 +130,20 @@ export function harnessRunsOnOwnSignIn(value: string | undefined): boolean {
 }
 
 /**
+ * The provider of the account a harness on its own sign-in keeps on each computer (`google-antigravity` for
+ * Antigravity CLI), however the name is cased; undefined for any other harness.
+ */
+export function ownSignInProviderOf(value: string | undefined): string | undefined {
+  const login = harnessDefinitionOf(value)?.login;
+  return login?.kind === "own-sign-in-on-machine" ? login.provider : undefined;
+}
+
+/** The harness whose own sign-in on a computer `provider`'s accounts are (`antigravity` for `google-antigravity`). */
+export function ownSignInHarnessOfProvider(provider: string): HarnessId | undefined {
+  return HARNESS_IDS.find((id) => ownSignInProviderOf(id) === provider);
+}
+
+/**
  * Whether a Vault binding may authenticate the harness a routing name names: any harness but one whose login is Arc's
  * canonical OAuth account projected into it, or one whose sign-in stays on its own computer and never in the Vault,
  * and any agent command Arc does not define. A stale binding left for either is refused, so the login it reads is

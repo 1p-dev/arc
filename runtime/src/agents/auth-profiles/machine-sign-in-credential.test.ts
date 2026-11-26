@@ -1,0 +1,107 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  machineSignInProfileId,
+  nodeIdOfMachineSignInProfile,
+} from "../../canon/machine-sign-in.js";
+import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
+import type { MachineSignInCredential } from "./types.js";
+
+/**
+ * A sign-in held on a computer (credential type `machine`, plan A-1126-42) is an account the store keeps, not drops as
+ * an invalid type: one per computer, at the id its computer gives, holding only its own fields.
+ */
+
+const NODE = "node-7f3a";
+const ID = machineSignInProfileId(NODE);
+const MACHINE: MachineSignInCredential = {
+  type: "machine",
+  provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+  nodeId: NODE,
+  email: "sam@example.com",
+  status: "signed-in",
+  statusAt: 1_764_190_000_000,
+  metadata: { plan: "Pro or Ultra", computerName: "Studio", emailTold: "1" },
+};
+
+let agentDir: string;
+let authPath: string;
+let previousSingleStore: string | undefined;
+
+function writeDisk(profiles: Record<string, unknown>): void {
+  fs.writeFileSync(authPath, JSON.stringify({ version: 1, profiles }), "utf8");
+}
+
+function load() {
+  return loadAuthProfileStoreForAgent(agentDir, { mode: "canonical-no-external-sync" });
+}
+
+beforeEach(() => {
+  previousSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+  agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "machine-sign-in-"));
+  authPath = path.join(agentDir, "auth-profiles.json");
+});
+
+afterEach(() => {
+  if (previousSingleStore === undefined) {
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  } else {
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = previousSingleStore;
+  }
+  fs.rmSync(agentDir, { recursive: true, force: true });
+});
+
+describe("a sign-in held on a computer in the account store", () => {
+  it("names its account by its computer, and reads the computer back", () => {
+    expect(ID).toBe("google-antigravity:node-7f3a");
+    expect(nodeIdOfMachineSignInProfile(ID)).toBe(NODE);
+    expect(nodeIdOfMachineSignInProfile("google:default")).toBeUndefined();
+    expect(nodeIdOfMachineSignInProfile("google-antigravity:")).toBeUndefined();
+  });
+
+  it("round-trips through a save and a load unchanged", () => {
+    writeDisk({ [ID]: MACHINE });
+    const store = load();
+    expect(store.profiles[ID]).toEqual(MACHINE);
+    saveAuthProfileStore(store, agentDir);
+    expect(load().profiles[ID]).toEqual(MACHINE);
+  });
+
+  it("keeps only its own fields, so nothing written beside them is saved again", () => {
+    writeDisk({
+      [ID]: {
+        ...MACHINE,
+        access: "stray-value-not-a-real-credential", // secret-scan-ok: a fake value, asserted dropped
+      },
+    });
+    const store = load();
+    expect(store.profiles[ID]).toEqual(MACHINE);
+    saveAuthProfileStore(store, agentDir);
+    expect(fs.readFileSync(authPath, "utf8")).not.toContain("stray-value");
+  });
+
+  it("drops one at an id its computer does not give, or with a provider that routes, or with no status", () => {
+    writeDisk({
+      "google-antigravity:other-node": MACHINE,
+      "google:default": { ...MACHINE, provider: "google" },
+      [machineSignInProfileId("node-2")]: { ...MACHINE, nodeId: "node-2", status: "unknown" },
+    });
+    expect(load().profiles).toEqual({});
+  });
+
+  it("still loads a store an older build wrote, and its other accounts beside one", () => {
+    const apiKey = {
+      type: "api_key",
+      provider: "openai",
+      keyRef: { source: "vault", provider: "player-one", id: "item-a" },
+    };
+    writeDisk({ "openai:default": apiKey });
+    expect(load().profiles).toEqual({ "openai:default": apiKey });
+    writeDisk({ "openai:default": apiKey, [ID]: MACHINE });
+    expect(load().profiles).toEqual({ "openai:default": apiKey, [ID]: MACHINE });
+  });
+});

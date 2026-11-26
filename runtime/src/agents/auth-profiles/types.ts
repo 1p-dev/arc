@@ -1,4 +1,5 @@
 import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
+import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 
@@ -48,7 +49,29 @@ export type ResolvedOAuthCredential /* secret-scan-ok */ = OAuthCredential & {
   refresh: string;
 };
 
-export type AuthProfileCredential = ApiKeyCredential | TokenCredential | OAuthCredential;
+/**
+ * A sign-in held on a computer (canon `machine-sign-in.ts`): Google Antigravity's own sign-in, kept by agy on one paired
+ * computer. It holds NO secret and is never a credential: nothing resolves, refreshes, syncs, scans, routes or bills
+ * it. Its id is `google-antigravity:<nodeId>`; the last read on that computer sets `status` and `statusAt`.
+ */
+export type MachineSignInCredential = {
+  type: "machine";
+  provider: MachineSignInProvider;
+  /** The Sidekick node that holds the sign-in. */
+  nodeId: string;
+  /** The account's address, as the person told it (`metadata.emailTold`); nothing checks it. */
+  email?: string;
+  status: MachineSignInStatus;
+  /** When `status` was last set (ms since epoch). */
+  statusAt: number;
+  /** Non-secret facts: the plan worked out from the limits, the computer's name at the last read. */
+  metadata?: Record<string, string>;
+};
+
+export type AuthProfileCredential = ApiKeyCredential | TokenCredential | OAuthCredential | MachineSignInCredential; // secret-scan-ok: a type
+
+/** A credential that holds (or points at) a secret: every type but a sign-in held on a computer. */
+export type SecretBearingCredential = Exclude<AuthProfileCredential, MachineSignInCredential>; // secret-scan-ok: a type
 
 // Canon fact 2: owned by canon/reason-policy.ts (FailoverReason minus the
 // pre-flight context_too_small verdict); re-exported here for consumers.

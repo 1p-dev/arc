@@ -1,3 +1,5 @@
+import type { MachineSignInProvider } from "../machine-sign-in.js";
+
 /**
  * Canon fact: what a coding harness is, as data. One definition per harness (`claude.ts`, `codex.ts`, ...), read
  * through `index.ts`; every other place that needs a fact about a harness reads it from there (the harness agents
@@ -341,6 +343,12 @@ export type HarnessDefinition = {
     stateFolder?: string;
     /** For a canonical-OAuth harness: the file in its home that Arc projects the account into. */
     credentialFile?: string;
+    /**
+     * For a harness on its own sign-in (`own-sign-in-on-machine`): the provider of the account Arc keeps for that
+     * sign-in, one per computer (`google-antigravity:<nodeId>`, canon `machine-sign-in.ts`). It holds no secret and
+     * never routes. Kept here, not in `provider` below, since that one feeds endpoint routing.
+     */
+    provider?: MachineSignInProvider;
   };
   /**
    * The provider of its family (`anthropic`, `openai-codex`), whose plan accounts join its list by themselves. None for

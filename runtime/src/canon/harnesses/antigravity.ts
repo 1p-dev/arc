@@ -1,3 +1,4 @@
+import { GOOGLE_ANTIGRAVITY_PROVIDER } from "../machine-sign-in.js";
 import type { HarnessDefinition, HarnessOwnModel } from "./types.js";
 
 /** Google's release manifest for the Antigravity CLI, one per platform (`<platform>` is e.g. `linux_amd64`). */
@@ -156,7 +157,8 @@ export const ANTIGRAVITY_HARNESS = {
     verifiedWith: "Antigravity CLI 1.5.18 (initialize and session/new only)",
   },
   home: ".gemini/antigravity-cli",
-  login: { kind: "own-sign-in-on-machine" },
+  // Its account is the sign-in on the agent's computer, `google-antigravity:<nodeId>`, which holds no secret.
+  login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
   models: { control: { kind: "bare" }, own: { known: OWN_MODELS, defaults: DEFAULT_MODELS } },
