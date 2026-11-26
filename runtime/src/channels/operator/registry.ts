@@ -532,6 +532,15 @@ function normaliseEscapes(text: string): string {
 }
 
 /**
+ * A question's words as they are filed (its text, context and
+ * recommendation): an escaped `\n` or `\t` becomes the character, so every
+ * reader of the row gets real line breaks, not only a channel.
+ */
+function filedText<T extends string | null | undefined>(text: T): T {
+  return (typeof text === "string" ? normaliseEscapes(text) : text) as T;
+}
+
+/**
  * What a question says on a channel, before it is formatted for one: its
  * words, then its context after a blank line when it has one.
  */
@@ -853,12 +862,16 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const token = generateToken();
 
   const options = expectReply ? normaliseOperatorOptions(params.options) : undefined;
-  const recommendation = expectReply ? normaliseOperatorRecommendation(params.recommendation, options) : undefined;
+  const question = filedText(params.question);
+  const context = filedText(params.context);
+  const recommendation = expectReply
+    ? normaliseOperatorRecommendation(filedText(params.recommendation), options)
+    : undefined;
   const request: OperatorRequest = {
     id,
     token,
-    question: params.question,
-    context: params.context,
+    question,
+    context,
     source: params.source,
     urgency,
     channels,
@@ -888,8 +901,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       ...sqlParams(
         id,
         token,
-        params.question,
-        params.context ?? null,
+        question,
+        context ?? null,
         JSON.stringify(params.source),
         urgency,
         JSON.stringify(channels),
@@ -1687,11 +1700,11 @@ export function updateOperatorQuestionText(params: {
   const values: unknown[] = [];
   if (params.question !== undefined) {
     sets.push("question = ?");
-    values.push(params.question);
+    values.push(filedText(params.question));
   }
   if (params.context !== undefined) {
     sets.push("context = ?");
-    values.push(params.context);
+    values.push(filedText(params.context));
   }
   if (params.options !== undefined) {
     sets.push("options = ?");
@@ -1700,7 +1713,7 @@ export function updateOperatorQuestionText(params: {
   if (params.recommendation !== undefined) {
     const options = params.options === undefined ? rowToRequest(row).options : (params.options ?? undefined);
     sets.push("recommendation = ?");
-    values.push(normaliseOperatorRecommendation(params.recommendation ?? undefined, options) ?? null);
+    values.push(normaliseOperatorRecommendation(filedText(params.recommendation ?? undefined), options) ?? null);
   }
   if (sets.length === 0) {
     return { ok: true };

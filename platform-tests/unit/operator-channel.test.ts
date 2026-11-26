@@ -34,6 +34,7 @@ import {
   recordOperatorRequestDelivery,
   releaseOperatorRequestAction,
   setOpenChatAgentExistsReaderForTests,
+  updateOperatorQuestionText,
   type OperatorConfig,
 } from "../../runtime/src/channels/operator/registry.js";
 import { createConversationReplyAdapter } from "../../runtime/src/channels/operator/adapters/conversation.js";
@@ -290,6 +291,27 @@ describe("operator-channel: what a question says on a channel, and as filed", ()
       source: SOURCE,
     });
     expect(sent).toEqual(["Ship it?\n\nThe tests pass.\n\n1. ✓ Hold\n2. Ship"]);
+  });
+
+  it("files a written \\n as a real line break in the question, its context and its recommendation", async () => {
+    const sent = sentToSignal();
+    const { requestId } = await askOperator({
+      question: "Ship it?\\nIt is green.",
+      context: "Line one\\nLine two",
+      recommendation: "Ship\\nnow",
+      source: SOURCE,
+    });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      question: "Ship it?\nIt is green.",
+      context: "Line one\nLine two",
+      recommendation: "Ship\nnow",
+    });
+    expect(listOperatorRequests({ status: "pending" })[0]).toMatchObject({ question: "Ship it?\nIt is green." });
+    expect(sent[0]).toBe("Ship it?\nIt is green.\n\nLine one\nLine two\n\n1. ✓ Ship\nnow");
+
+    // And when its text is changed.
+    updateOperatorQuestionText({ requestId, question: "Ship 4.0.39?\\nIt is green.", context: "Still\\ngreen" });
+    expect(getOperatorRequest(requestId)).toMatchObject({ question: "Ship 4.0.39?\nIt is green.", context: "Still\ngreen" });
   });
 
   it("keeps the context when a delivered copy is settled", async () => {
