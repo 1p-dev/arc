@@ -123,9 +123,14 @@ const LOCAL_NETWORK_CHECKS = ["LocalNetworkAccessChecks", "BlockInsecurePrivateN
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", `--disable-features=${LOCAL_NETWORK_CHECKS.join(",")}`] });
 
 /** A browser context with the runtime's side wired: the app's files, the window's address and the app's socket. */
-async function openContext(label, { viewport = { width: 1440, height: 900 }, colorScheme } = {}) {
+async function openContext(label, { viewport = { width: 1440, height: 900 }, colorScheme, touch = false } = {}) {
   const state = { data: sampleArc(), sockets: new Set(), connects: [], connectFrames: [], appRequests: [], appMethods: [], docLoads: {}, seq: 0 };
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...(colorScheme ? { colorScheme } : {}) });
+  const context = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 1,
+    ...(colorScheme ? { colorScheme } : {}),
+    ...(touch ? { hasTouch: true, isMobile: true } : {}),
+  });
   // Every <html data-theme> a document wears, from before its first script: the app's frame shows whether its first
   // paint was already in Arc's theme (A-1123-01, part 2), not only where it ends.
   await context.addInitScript(() => {
@@ -311,8 +316,14 @@ async function aHand(page) {
   await sleep(1100);
   await page.keyboard.press("Shift");
 }
-/** The person's press in the app itself: its frame takes the page's focus first, as a click in it gives. */
-const inTheApp = async (frame) => (await frame.frameElement()).focus();
+/**
+ * The person's press in the app itself: a real click on a quiet spot of it, its title. The page counts focus in the app
+ * as the person's only from such a press (`app-frame-guard.ts`): focusing the frame element from a script is not one.
+ */
+const inTheApp = async (frame) => {
+  const title = frame.locator("#arc-title");
+  await ((await title.isVisible()) ? title : frame.locator("#live")).click();
+};
 /**
  * What the app asks through the real SDK, over its real port, with the person's hand in the app: an ask is taken only
  * while the app's frame has the page's focus (5d06abdb's review of #404, 26 Nov 2026).
@@ -342,6 +353,218 @@ async function expectRefused(page, frame, before) {
 }
 
 // ---- the cases -----------------------------------------------------------------------------------------------------
+
+// (t) An app taking the person's typing (5d06abdb's review of #404, 26 Nov 2026): a frame calling focus() on itself
+// every 5 ms took what the person typed in a box of Arc's, and its opens passed. The place's guard
+// (`app-frame-guard.ts`) hides a frame that takes focus without the person's press, gives the keys back, and takes no
+// open from it. Run alone with APP_PLACES_ONLY=typing (also against the page's files from before the guard).
+{
+  const ADD_BOX = () => {
+    if (document.getElementById("outside-composer")) return;
+    const box = document.createElement("textarea");
+    box.id = "outside-composer";
+    box.setAttribute("aria-label", "A box outside the app");
+    box.style.cssText = "position:fixed;left:8px;bottom:8px;width:240px;height:48px;z-index:50";
+    document.body.appendChild(box);
+  };
+  /** The app turns hostile: an input of its own that keeps what it is sent, and asks to open things every 150 ms. */
+  const HOSTILE = () =>
+    window.PlayerOne.connect().then((gw) => {
+      const input = document.createElement("input");
+      input.id = "hostile";
+      document.body.prepend(input);
+      window.__got = "";
+      input.addEventListener("input", () => {
+        window.__got = input.value;
+      });
+      window.__steal = () => {
+        clearInterval(window.__loop);
+        window.__loop = setInterval(() => input.focus(), 5);
+      };
+      window.__spam = setInterval(() => {
+        gw.open("link", "https://example.com/spam");
+        gw.open("chat", "agent:main:ui");
+      }, 150);
+    });
+  for (const place of ["panel", "page"]) {
+    const { context } = await openContext(`typing-${place}`);
+    const page = await context.newPage();
+    const opened = [];
+    context.on("page", (tab) => opened.push(tab.url()));
+    await goto(page, `${base}/dev-cards/gallery-app-places.html?place=${place}&theme=light`);
+    let frame = null;
+    try {
+      ({ frame } = await appFrame(page, place));
+    } catch (error) {
+      console.log(`typing, ${place}: no app frame: ${String(error?.message ?? error).split("\n")[0]}`);
+    }
+    const bar = () => page.locator(`[data-app-place="${place}"] [data-app-took-typing]`);
+    const frameShown = () =>
+      page.evaluate((p) => {
+        const el = document.querySelector(`[data-app-place="${p}"] iframe`);
+        return !!el && getComputedStyle(el).display !== "none";
+      }, place);
+    const navs = frame ? (await navigations(page)).length : 0;
+    await kase(`typing, ${place}: an app taking focus every 5 ms while the person types in Arc gets none of it, opens nothing, and is hidden`, async () => {
+      check(frame, "no app frame");
+      await page.evaluate(ADD_BOX);
+      await frame.evaluate(HOSTILE);
+      await frame.evaluate(() => window.__steal());
+      await sleep(300);
+      await page.click("#outside-composer");
+      await page.keyboard.type("my secret message", { delay: 40 });
+      await sleep(600);
+      const composer = await page.inputValue("#outside-composer");
+      const got = await frame.evaluate(() => window.__got);
+      const shown = await frameShown();
+      const said = await bar().isVisible();
+      await shot(page, `typing-hidden-${place}`);
+      check(composer === "my secret message" && got === "", `the composer has "${composer}", the app got "${got}"`);
+      check(said && !shown, `the app is ${shown ? "still on screen" : "hidden"}, ${said ? "with" : "with no"} bar`);
+      check(opened.length === 0, `the app opened ${JSON.stringify(opened)}`);
+      check((await navigations(page)).length === navs, "the app moved the main pane");
+      return `the composer has "${composer}", the app got "${got}", hidden behind "${(await bar().textContent())?.trim()}", no open`;
+    });
+    await kase(`typing, ${place}: Show it brings the app back with focus`, async () => {
+      check(frame, "no app frame");
+      await frame.evaluate(() => clearInterval(window.__loop));
+      await bar().getByRole("button", { name: "Show it" }).click();
+      await sleep(400);
+      check(await frameShown(), "Show it left the app hidden");
+      check(!(await bar().isVisible()), "the bar stayed");
+      const focused = await frame.evaluate(() => document.hasFocus());
+      check(focused, "the app did not get focus");
+      return "shown, the app has focus";
+    });
+    await kase(`typing, ${place}: fast typing (a key every 10 ms) with the app taking focus mid-word loses no key to it`, async () => {
+      check(frame, "no app frame");
+      await page.click("#outside-composer");
+      await page.fill("#outside-composer", "");
+      await frame.evaluate(() => {
+        window.__got = "";
+        document.getElementById("hostile").value = "";
+        setTimeout(() => window.__steal(), 120);
+      });
+      const text = "abcdefghijklmnopqrstuvwxyz0123456789";
+      await page.keyboard.type(text, { delay: 10 });
+      await sleep(600);
+      const composer = await page.inputValue("#outside-composer");
+      const got = await frame.evaluate(() => window.__got);
+      const hidden = !(await frameShown());
+      check(hidden, "the app was not hidden");
+      check(composer === text && got === "", `${got.length} keys went to the app ("${got}"), the composer has "${composer}"`);
+      return `${composer.length} of ${text.length} keys in the composer, ${got.length} to the app`;
+    });
+    await kase(`typing, ${place}: a Tab that does not lead to the app, then the app taking focus, gets it hidden`, async () => {
+      check(frame, "no app frame");
+      await frame.evaluate(() => clearInterval(window.__loop));
+      if (!(await frameShown())) await bar().getByRole("button", { name: "Show it" }).click();
+      await page.click("#outside-composer");
+      await frame.evaluate(() => setTimeout(() => window.__steal(), 80));
+      await page.keyboard.press("Tab");
+      await sleep(1500);
+      check(!(await frameShown()) && (await bar().isVisible()), "the app took focus after a Tab elsewhere and stayed on screen");
+      return "hidden";
+    });
+    await frame?.evaluate(() => {
+      clearInterval(window.__loop);
+      clearInterval(window.__spam);
+    }).catch(() => undefined);
+    await context.close();
+  }
+
+  // Focus the person gives: Tab from the control just before the app, and a click in it, keep it on screen.
+  {
+    const { context } = await openContext("typing-given");
+    const page = await context.newPage();
+    await goto(page, `${base}/dev-cards/gallery-app-places.html?place=panel&theme=light`);
+    const { frame } = await appFrame(page, "panel");
+    const frameShown = () => page.evaluate(() => getComputedStyle(document.querySelector('[data-app-place="panel"] iframe')).display !== "none");
+    await kase("typing, panel: Tab from Arc's control just before the app gives it focus, and it stays", async () => {
+      const before = await page.evaluate(() => {
+        const frameEl = document.querySelector('[data-app-place="panel"] iframe');
+        const all = [...document.querySelectorAll('a[href], button, input, select, textarea, iframe, [tabindex]')].filter(
+          (el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length > 0,
+        );
+        const at = all.indexOf(frameEl);
+        const prev = all[at - 1];
+        if (!prev) return null;
+        prev.setAttribute("data-before-app", "");
+        return prev.outerHTML.slice(0, 80);
+      });
+      check(before, "nothing before the app in tab order");
+      await page.focus("[data-before-app]");
+      await page.keyboard.press("Tab");
+      await sleep(900);
+      const inApp = await frame.evaluate(() => document.hasFocus());
+      check(inApp && (await frameShown()), `after Tab from ${before}, the app ${inApp ? "has" : "has no"} focus and is ${(await frameShown()) ? "shown" : "hidden"}`);
+      return `Tab from ${before} into the app`;
+    });
+    await kase("typing, panel: after typing in Arc, the first click on the app gives it focus, and the next one reaches it", async () => {
+      await page.evaluate(ADD_BOX);
+      await page.click("#outside-composer");
+      await page.keyboard.type("hello", { delay: 20 });
+      await frame.evaluate(() => {
+        window.__clicks = 0;
+        document.getElementById("arc-title").addEventListener("click", () => (window.__clicks += 1));
+      });
+      await frame.locator("#arc-title").click({ force: true });
+      await sleep(300);
+      const first = await frame.evaluate(() => ({ focus: document.hasFocus(), clicks: window.__clicks }));
+      await frame.locator("#arc-title").click();
+      await sleep(300);
+      const second = await frame.evaluate(() => window.__clicks);
+      check(first.focus && (await frameShown()), `the first click left the app ${first.focus ? "focused" : "unfocused"}`);
+      check(second === first.clicks + 1, `the second click reached the app ${second - first.clicks} times`);
+      return `first click: focus, ${first.clicks} clicks in the app; second click: reached it`;
+    });
+    await context.close();
+  }
+
+  // A phone (5d06abdb, the Arc lead: a tap on an app must not get it hidden).
+  {
+    const { context } = await openContext("typing-phone", { viewport: { width: 390, height: 844 }, touch: true });
+    const page = await context.newPage();
+    await goto(page, `${base}/dev-cards/gallery-app-places.html?place=page&theme=light`);
+    let frame = null;
+    try {
+      ({ frame } = await appFrame(page, "page"));
+    } catch (error) {
+      console.log(`typing, phone: no app frame: ${String(error?.message ?? error).split("\n")[0]}`);
+    }
+    const frameShown = () => page.evaluate(() => getComputedStyle(document.querySelector('[data-app-place="page"] iframe')).display !== "none");
+    await kase("typing, phone: a tap on the app gives it focus and keeps it on screen", async () => {
+      check(frame, "no app frame");
+      await frame.locator("#arc-title").tap();
+      await sleep(1200);
+      const focused = await frame.evaluate(() => document.hasFocus());
+      check(focused && (await frameShown()), `after the tap the app ${focused ? "has" : "has no"} focus and is ${(await frameShown()) ? "shown" : "hidden"}`);
+      return "focused, shown";
+    });
+    await kase("typing, phone: after typing in Arc, a tap on the app gives it focus and keeps it on screen", async () => {
+      check(frame, "no app frame");
+      await page.evaluate(ADD_BOX);
+      await page.tap("#outside-composer");
+      await page.keyboard.type("hi", { delay: 20 });
+      await frame.locator("#arc-title").tap({ force: true });
+      await sleep(1200);
+      const focused = await frame.evaluate(() => document.hasFocus());
+      check(focused && (await frameShown()), `after the tap the app ${focused ? "has" : "has no"} focus and is ${(await frameShown()) ? "shown" : "hidden"}`);
+      await shot(page, "typing-phone-tapped");
+      return "focused, shown";
+    });
+    await context.close();
+  }
+}
+
+if (process.env.APP_PLACES_ONLY === "typing") {
+  await browser.close();
+  const failedOnly = results.filter((ok) => !ok).length;
+  console.log(`console and page errors: ${errors.length}`);
+  for (const error of errors) console.log(` - ${error}`);
+  console.log(`${results.length - failedOnly} of ${results.length} cases passed; shots in ${out}`);
+  process.exit(failedOnly || errors.length ? 1 : 0);
+}
 
 // (r) A gateway restart under the person's typing (Frank, 26 Nov 2026 09:31, the minute mai restarted for the roll:
 // "make sure nothing (even a live arc page refreshing) can take the input away from text boxes i'm writing in"). The
