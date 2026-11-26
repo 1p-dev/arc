@@ -401,12 +401,15 @@ describe("what waits, and for whom", () => {
     expect(screen.getByTestId("org-popup-summary").textContent).toBe("2 running · 1 needs you · 2 failed");
   });
 
-  it("a question whose text is markup shows as text", async () => {
+  // A-1126-29 (Frank, 26 Nov 2026: "no formatting, links dont work"): the card reads the small, safe part of Markdown
+  // (question-text.ts), and HTML is still only ever text.
+  it("a question whose text holds HTML shows it as text; its Markdown is read, and a link the allow-list refuses stays words", async () => {
     const markup = '<img src=x onerror="alert(1)"> **Merge** [x](javascript:alert(1))';
     mount({ sessions: SESSIONS, waiting: [], needs: [need({ question: markup, context: `<b>${markup}</b>` })] });
     const card = await screen.findByTestId("org-need");
-    expect(card.querySelector("img, strong, b, a, script")).toBeNull();
-    expect(screen.getByTestId("org-need-context").textContent).toBe(`<b>${markup}</b>`);
+    expect(card.querySelector("img, b, a, script, [onerror]")).toBeNull();
+    expect(card.querySelector("strong")?.textContent).toBe("Merge");
+    expect(screen.getByTestId("org-need-context").textContent).toBe('<b><img src=x onerror="alert(1)"> Merge x</b>');
     expect(card.textContent).toContain("<img src=x onerror=");
   });
 });
