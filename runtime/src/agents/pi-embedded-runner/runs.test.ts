@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importFreshModule } from "../../../test/helpers/import-fresh.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import {
   __testing,
   abortEmbeddedPiRun,
@@ -16,7 +17,6 @@ import {
   updateActiveEmbeddedRunSnapshot,
   waitForActiveEmbeddedRuns,
 } from "./runs.js";
-import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
 
