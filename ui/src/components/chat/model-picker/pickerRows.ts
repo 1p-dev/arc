@@ -61,16 +61,21 @@ export function buildPickerFamilies(params: {
 /**
  * A harness chat's rows, in its list's order: each ref's catalogue row, or a
  * plain row of its provider and id for a model the catalogue has no row for
- * (a harness can name one), so the picker can still show and mark it.
+ * (a harness can name one), so the picker can still show and mark it, by the
+ * harness's own name for it where it gives one (`names`).
  */
-export function harnessPickerRows(refs: readonly string[], catalogue: readonly ModelChoice[]): ModelChoice[] {
+export function harnessPickerRows(
+  refs: readonly string[],
+  catalogue: readonly ModelChoice[],
+  names?: Readonly<Record<string, string>>,
+): ModelChoice[] {
   return refs.flatMap((ref) => {
     const slash = ref.indexOf("/");
     if (slash <= 0) return [];
     const provider = ref.slice(0, slash);
     const id = ref.slice(slash + 1);
     const row = catalogue.find((m) => m.provider === provider && m.id === id);
-    return [row ?? { provider, id, name: displayModelName({ provider, id }) }];
+    return [row ?? { provider, id, name: names?.[ref] ?? displayModelName({ provider, id }) }];
   });
 }
 
