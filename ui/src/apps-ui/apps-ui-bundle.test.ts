@@ -20,9 +20,11 @@ const read = (file: string) => readFileSync(path.join(assets, file));
 /**
  * The most the script and the stylesheet may weigh gzipped together, in bytes. The 60 KB the plan named was a guess that
  * React alone (45.5 KB gzipped) already takes three quarters of; Preact would save about 40 KB and is not done (23 Nov
- * 2026, asked of the arc UI manager). Raise it only knowing why.
+ * 2026, asked of the arc UI manager). Raise it only knowing why: 92 KB became 94 KB on 26 Nov 2026 (A-1126-29), when the
+ * bundle took the question readers Live arc draws its question cards with (`question-readers.ts`: the Markdown reader,
+ * the button order and the link allow-list), 1.7 KB, for 92,601 bytes in all.
  */
-const BUDGET_GZIP_BYTES = 92_000;
+const BUDGET_GZIP_BYTES = 94_000;
 
 /** The bundle's own source files that Tailwind need not scan, since none carries a class name (a hook, a number, a helper). */
 const CLASS_FREE: string[] = [
