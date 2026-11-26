@@ -11,6 +11,7 @@ import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
 import { describeCooldownReason } from "@/lib/cooldown-copy";
+import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
@@ -2099,6 +2100,10 @@ export function useJobsApi() {
         return res.ok;
       },
 
+      /** "Explain more": the chat that asked is asked to explain. Not an answer. */
+      explainOperatorRequest: (requestId: string): Promise<ExplainResult> =>
+        explainRequest(requestId, (method, params) => gw.request(method, params)),
+
       cancelOperatorRequest: async (params: { requestId: string; reason?: string }) => {
         const res = await gw.request("operator.cancelRequest", {
           reason: "dismissed_by_operator",
@@ -2207,6 +2212,12 @@ export type OperatorRequest = {
   action?: OperatorRequestAction;
   /** A question's choices: answering with one resolves it on every channel it went to. */
   options?: string[];
+  /** The asker's recommended answer: one option's exact text, or a short line of its own. Shown first. */
+  recommendation?: string;
+  /** When the operator last pressed "Explain more" (ISO), since the asker last changed the question. */
+  explainRequestedAt?: string;
+  /** True when "Explain more" can reach someone: a question asked from a chat. */
+  explainable?: boolean;
   /** False for a notice, which waits for no answer. Absent on old rows. */
   expectReply?: boolean;
   /** A notice the bell still shows (#880). */
@@ -2289,6 +2300,15 @@ export function useOperatorRequests(
     [api, refresh],
   );
 
+  const explain = useCallback(
+    async (requestId: string) => {
+      const result = await api.explainOperatorRequest(requestId);
+      if (result.ok) refresh();
+      return result;
+    },
+    [api, refresh],
+  );
+
   const cancel = useCallback(
     async (requestId: string, reason = "dismissed_by_operator") => {
       const ok = await api.cancelOperatorRequest({ requestId, reason });
@@ -2333,6 +2353,7 @@ export function useOperatorRequests(
     loading,
     refresh,
     respond,
+    explain,
     cancel,
     markNoticesRead,
     claimAction,
