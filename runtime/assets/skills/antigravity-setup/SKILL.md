@@ -13,6 +13,13 @@ disable-model-invocation: true
 
 Antigravity CLI is the one harness that runs on the person's own sign-in: their Google account, signed in on **one paired computer** (Linux or macOS; Windows is not yet supported), and kept there by agy itself. Its sessions run only on that computer, over Sidekick, and never go through Arc's endpoint; on this installation it is refused. Arc never copies the sign-in, never puts it in the Vault and never signs in by itself: every step below is done by hand, on that computer, through `sidekick-use`.
 
+## What Google supports
+
+Google's staff answer of 2 Nov 2026 (https://discuss.ai.google.dev/t/conflicting-guidance-on-using-t3-code-with-personal-google-ai-subscriptions/197131/3) says that running Google's official, unmodified antigravity-acp binary inside an ACP client, signed in through its native `oauth-personal` sign-in, for single-user interactive development, is supported and permitted under Google's terms. Arc works that way: it starts agy's own ACP mode (`agy acp`) on the person's computer and sends it the person's instructions; the sign-in stays with agy.
+
+- Arc never reads or copies agy's sign-in, never runs agy's headless mode (`agy -p`) and signs in one account per computer, by hand.
+- In ACP clients other than Google's first-party integrations, Google scopes the models to the Gemini models in the person's plan.
+
 ## 1. Install agy, pinned
 
 Arc pins agy 1.5.18. On the computer, as the account Sidekick runs as:
