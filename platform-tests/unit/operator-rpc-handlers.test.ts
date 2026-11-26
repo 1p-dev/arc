@@ -333,7 +333,7 @@ describe("operator.explainRequest", () => {
   it("asks the chat that asked to explain, as an explain turn, and leaves the question open", async () => {
     const requestId = await question();
 
-    expect(await call("operator.explainRequest", { id: requestId })).toEqual({
+    expect(await call("operator.explainRequest", { requestId })).toEqual({
       ok: true,
       payload: { ok: true, explained: true },
     });
@@ -363,10 +363,10 @@ describe("operator.explainRequest", () => {
 
   it("writes nothing for a second press within a minute, and answers explained: false", async () => {
     const requestId = await question();
-    await call("operator.explainRequest", { id: requestId });
+    await call("operator.explainRequest", { requestId });
 
     vi.setSystemTime(T0 + OPERATOR_EXPLAIN_INTERVAL_MS - 1);
-    expect(await call("operator.explainRequest", { id: requestId })).toEqual({
+    expect(await call("operator.explainRequest", { requestId })).toEqual({
       ok: true,
       payload: { ok: true, explained: false },
     });
@@ -380,10 +380,10 @@ describe("operator.explainRequest", () => {
 
   it("writes again a minute after the last press, as a turn of its own", async () => {
     const requestId = await question();
-    await call("operator.explainRequest", { id: requestId });
+    await call("operator.explainRequest", { requestId });
 
     vi.setSystemTime(T0 + OPERATOR_EXPLAIN_INTERVAL_MS);
-    expect(await call("operator.explainRequest", { id: requestId })).toEqual({
+    expect(await call("operator.explainRequest", { requestId })).toEqual({
       ok: true,
       payload: { ok: true, explained: true },
     });
@@ -413,7 +413,7 @@ describe("operator.explainRequest", () => {
       [noChat, "no_chat"],
       ["op_absent", "not_found"],
     ]) {
-      expect(await call("operator.explainRequest", { id }), id).toEqual({ ok: false, payload: { ok: false, error } });
+      expect(await call("operator.explainRequest", { requestId: id }), id).toEqual({ ok: false, payload: { ok: false, error } });
     }
     expect(explains()).toEqual([]);
     for (const id of [notice, bell, answered, expired, noChat]) {
@@ -427,9 +427,9 @@ describe("operator.explainRequest", () => {
 
     expect(await call("operator.explainRequest", {})).toEqual({
       ok: false,
-      payload: { error: "missing_param", message: "id is required" },
+      payload: { error: "missing_param", message: "requestId is required" },
     });
-    expect(await call("operator.explainRequest", { id: requestId, answer: "Ship" })).toMatchObject({
+    expect(await call("operator.explainRequest", { requestId, answer: "Ship" })).toMatchObject({
       ok: false,
       payload: { error: "invalid_params" },
     });
@@ -440,7 +440,7 @@ describe("operator.explainRequest", () => {
   it("is answered by operator.getRequest and operator.listRequests once pressed, and absent before", async () => {
     const pressed = await question();
     const untouched = await question({ question: "Hold the release?" });
-    await call("operator.explainRequest", { id: pressed });
+    await call("operator.explainRequest", { requestId: pressed });
 
     const { payload } = await call("operator.listRequests", { status: "pending" });
     const byId = new Map(

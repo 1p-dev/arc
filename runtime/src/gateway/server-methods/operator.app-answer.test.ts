@@ -78,7 +78,7 @@ describe("an operator request an app answers or cancels", () => {
 
   // Frank, 26 Nov 2026: "Explain more" is a press on the same card; the chat is told which app it came from.
   it("records an Explain more press as from the app, by its key and minted title, and takes no via", async () => {
-    const respond = await call("operator.explainRequest", { id: "r-3" });
+    const respond = await call("operator.explainRequest", { requestId: "r-3" });
     expect(registry.explain).toHaveBeenCalledWith({
       requestId: "r-3",
       via: "arc-app",
@@ -87,7 +87,7 @@ describe("an operator request an app answers or cancels", () => {
     expect(respond).toHaveBeenCalledWith(true, { ok: true, explained: true });
 
     registry.explain.mockClear();
-    const spoofed = await call("operator.explainRequest", { id: "r-3", via: "telegram" });
+    const spoofed = await call("operator.explainRequest", { requestId: "r-3", via: "telegram" });
     expect(spoofed).toHaveBeenCalledWith(false, expect.objectContaining({ error: "invalid_params" }));
     expect(registry.explain).not.toHaveBeenCalled();
   });

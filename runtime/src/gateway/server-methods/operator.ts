@@ -61,7 +61,7 @@ import { resolveCallerIdentity } from "../api-key-caller.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
-const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["id"]);
+const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["requestId"]);
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
 function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
@@ -191,9 +191,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
     if (!params.ok) {
       return respond(false, { error: "invalid_params", message: params.message });
     }
-    const id = typeof params.value.id === "string" ? params.value.id.trim() : "";
+    const id = typeof params.value.requestId === "string" ? params.value.requestId.trim() : "";
     if (!id) {
-      return respond(false, { error: "missing_param", message: "id is required" });
+      return respond(false, { error: "missing_param", message: "requestId is required" });
     }
     try {
       const result = await explainOperatorRequest({ requestId: id, ...resolveAnswerer(client, {}) });
