@@ -24,7 +24,8 @@ vi.mock("./manager.js", async (importOriginal) => ({
 vi.mock("../projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionProjectId: () => "p-here",
-  getProject: (id: string) => ({ "p-here": { id: "p-here", name: "Default Project" }, "p-home": { id: "p-home", name: "Home" } })[id] ?? null,
+  getProject: (id: string) =>
+    ({ "p-here": { id: "p-here", name: "Default Project" }, "p-home": { id: "p-home", name: "Home" } })[id] ?? null,
   getGlobalLink: () => null,
   getProjectLink: () => null,
   listProjectsForEntity: (_type: string, id: string) => fixture.owners[id] ?? [],
@@ -45,7 +46,12 @@ vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) =
 }));
 
 vi.mock("../agents/confirm/record.runtime.js", () => ({
-  deliverPassiveSystemEntry: async (entry: { sessionKey: string; text: string; data: Record<string, unknown>; type: string }) => {
+  deliverPassiveSystemEntry: async (entry: {
+    sessionKey: string;
+    text: string;
+    data: Record<string, unknown>;
+    type: string;
+  }) => {
     fixture.delivered.push(entry);
   },
 }));
@@ -60,12 +66,21 @@ const TRUSTED = { agentId: "coder", sessionKey: SESSION, sandboxed: false, runId
 const WRITE = { workspaceId: "ws-home", path: "notes/today.md", content: "hello" };
 
 /** One tool call's context, as the tool builds it from its params. */
-const call = (params: Record<string, unknown>, base: Record<string, unknown> = TRUSTED, tool = "workspace_write_file") =>
-  withCallConfirm(base, tool, params);
+const call = (
+  params: Record<string, unknown>,
+  base: Record<string, unknown> = TRUSTED,
+  tool = "workspace_write_file",
+) => withCallConfirm(base, tool, params);
 
 /** The token a first call is answered with. */
-async function tokenFor(params: Record<string, unknown>, base: Record<string, unknown> = TRUSTED, tool = "workspace_write_file") {
-  const error = await requireWorkspaceAccess(params.workspaceId as string, call(params, base, tool), "manage").catch((caught) => caught);
+async function tokenFor(
+  params: Record<string, unknown>,
+  base: Record<string, unknown> = TRUSTED,
+  tool = "workspace_write_file",
+) {
+  const error = await requireWorkspaceAccess(params.workspaceId as string, call(params, base, tool), "manage").catch(
+    (caught) => caught,
+  );
   expect(error).toBeInstanceOf(WorkspaceConfirmRequiredError);
   return (error as InstanceType<typeof WorkspaceConfirmRequiredError>).token;
 }
@@ -95,13 +110,19 @@ describe("a workspace in another project, reached by a trusted agent's tool call
     expect(answer?.details).toMatchObject({ status: "error", error: "confirm_required" });
     const message = String(answer?.details.message);
     expect(message).toContain("'Home Workspace' belongs to project Home; this chat is in project Default Project");
-    expect(message).toContain(`send the same workspace_write_file call again with confirm: "${(error as { token: string }).token}" and reason:`);
+    expect(message).toContain(
+      `send the same workspace_write_file call again with confirm: "${(error as { token: string }).token}" and reason:`,
+    );
     expect(message).not.toContain("hello");
   });
 
   it("goes ahead when the same call comes back with the token and a reason, and records it in the log and the chat", async () => {
     const token = await tokenFor(WRITE);
-    const granted = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "filing\nthe notes‮ where Frank keeps them" }), "manage");
+    const granted = await requireWorkspaceAccess(
+      "ws-home",
+      call({ ...WRITE, confirm: token, reason: "filing\nthe notes‮ where Frank keeps them" }),
+      "manage",
+    );
     expect(granted.access).toMatchObject({ use: true, manage: true });
     await vi.waitFor(() => expect(fixture.delivered).toHaveLength(1));
     const [entry] = fixture.delivered;
@@ -109,20 +130,31 @@ describe("a workspace in another project, reached by a trusted agent's tool call
     expect(entry.text).toContain("Reason: filing the notes where Frank keeps them");
     expect(entry.text).not.toContain("hello");
     expect(JSON.stringify(entry.data)).not.toContain("hello");
-    expect(entry.data).toMatchObject({ kind: "workspace:cross-project", tool: "workspace_write_file", workspaceId: "ws-home", projects: ["Home"] });
+    expect(entry.data).toMatchObject({
+      kind: "workspace:cross-project",
+      tool: "workspace_write_file",
+      workspaceId: "ws-home",
+      projects: ["Home"],
+    });
   });
 
   it("covers every check of the one call it confirmed (a path read twice, both sides of a move)", async () => {
     const token = await tokenFor(WRITE);
     const confirmed = call({ ...WRITE, confirm: token, reason: "both sides" });
     await requireWorkspaceAccess("ws-home", confirmed, "manage");
-    await expect(requireWorkspaceAccess("ws-elsewhere", confirmed, "manage")).resolves.toMatchObject({ workspace: { id: "ws-elsewhere" } });
+    await expect(requireWorkspaceAccess("ws-elsewhere", confirmed, "manage")).resolves.toMatchObject({
+      workspace: { id: "ws-elsewhere" },
+    });
   });
 
   it("is spent once: the same token again asks again", async () => {
     const token = await tokenFor(WRITE);
     await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "first" }), "manage");
-    const again = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "second" }), "manage").catch((caught) => caught);
+    const again = await requireWorkspaceAccess(
+      "ws-home",
+      call({ ...WRITE, confirm: token, reason: "second" }),
+      "manage",
+    ).catch((caught) => caught);
     expect(again).toBeInstanceOf(WorkspaceConfirmRequiredError);
     expect(again.refused).toEqual({ refusal: "unknown-or-used" });
     expect(again.message).toContain("already used");
@@ -135,39 +167,68 @@ describe("a workspace in another project, reached by a trusted agent's tool call
     ["another tool", WRITE, "workspace_delete_file"],
   ])("confirms nothing for %s", async (_what, other, tool) => {
     const token = await tokenFor(WRITE);
-    const error = await requireWorkspaceAccess(other.workspaceId, call({ ...other, confirm: token, reason: "trying it on another call" }, TRUSTED, tool), "manage").catch((caught) => caught);
+    const error = await requireWorkspaceAccess(
+      other.workspaceId,
+      call({ ...other, confirm: token, reason: "trying it on another call" }, TRUSTED, tool),
+      "manage",
+    ).catch((caught) => caught);
     expect(error).toBeInstanceOf(WorkspaceConfirmRequiredError);
     expect(error.refused?.refusal).toMatch(/other-part|facts-changed/);
   });
 
   it("confirms nothing from another session or another run", async () => {
     const token = await tokenFor(WRITE);
-    const otherSession = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "x" }, { ...TRUSTED, sessionKey: "agent:other:main" }), "manage").catch((caught) => caught);
+    const otherSession = await requireWorkspaceAccess(
+      "ws-home",
+      call({ ...WRITE, confirm: token, reason: "x" }, { ...TRUSTED, sessionKey: "agent:other:main" }),
+      "manage",
+    ).catch((caught) => caught);
     expect(otherSession.refused).toEqual({ refusal: "other-run" });
     const token2 = await tokenFor(WRITE);
-    const otherRun = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token2, reason: "x" }, { ...TRUSTED, runId: "run-2" }), "manage").catch((caught) => caught);
+    const otherRun = await requireWorkspaceAccess(
+      "ws-home",
+      call({ ...WRITE, confirm: token2, reason: "x" }, { ...TRUSTED, runId: "run-2" }),
+      "manage",
+    ).catch((caught) => caught);
     expect(otherRun.refused).toEqual({ refusal: "other-run" });
   });
 
   it("asks again when the workspace's projects changed since the token", async () => {
     const token = await tokenFor(WRITE);
-    fixture.owners["ws-home"] = [{ id: "p-home", name: "Home" }, { id: "p-third", name: "Third" }];
-    const error = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "x" }), "manage").catch((caught) => caught);
+    fixture.owners["ws-home"] = [
+      { id: "p-home", name: "Home" },
+      { id: "p-third", name: "Third" },
+    ];
+    const error = await requireWorkspaceAccess(
+      "ws-home",
+      call({ ...WRITE, confirm: token, reason: "x" }),
+      "manage",
+    ).catch((caught) => caught);
     expect(error.refused).toEqual({ refusal: "facts-changed" });
   });
 
   it("asks for a reason without spending the token", async () => {
     const token = await tokenFor(WRITE);
     for (const reason of [undefined, "", " \n\t‮ "]) {
-      const error = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason }), "manage").catch((caught) => caught);
+      const error = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason }), "manage").catch(
+        (caught) => caught,
+      );
       expect(confirmAnswerOf(error)?.details).toMatchObject({ error: "confirm_reason_required" });
     }
-    await expect(requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "now with a reason" }), "manage")).resolves.toBeDefined();
+    await expect(
+      requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "now with a reason" }), "manage"),
+    ).resolves.toBeDefined();
   });
 
   it("takes only a confirm token as one: a path repeated in delete's own confirm is no token", async () => {
     const params = { workspaceId: "ws-home", path: "old", recursive: true, confirm: "old" };
-    const error = await requireWorkspaceFileAccess("ws-home", undefined, "old", call(params, TRUSTED, "workspace_delete_file"), "manage").catch((caught) => caught);
+    const error = await requireWorkspaceFileAccess(
+      "ws-home",
+      undefined,
+      "old",
+      call(params, TRUSTED, "workspace_delete_file"),
+      "manage",
+    ).catch((caught) => caught);
     expect(error).toBeInstanceOf(WorkspaceConfirmRequiredError);
     expect(error.refused).toBeUndefined();
   });
@@ -175,7 +236,10 @@ describe("a workspace in another project, reached by a trusted agent's tool call
 
 describe("what a confirm never opens", () => {
   it("a sandboxed agent, or one with no sandbox flag at all, is refused outright and given no token", async () => {
-    for (const base of [{ ...TRUSTED, sandboxed: true }, { agentId: "coder", sessionKey: SESSION }]) {
+    for (const base of [
+      { ...TRUSTED, sandboxed: true },
+      { agentId: "coder", sessionKey: SESSION },
+    ]) {
       const error = await requireWorkspaceAccess("ws-home", call(WRITE, base), "manage").catch((caught) => caught);
       expect(error).not.toBeInstanceOf(WorkspaceConfirmRequiredError);
       expect(error.message).toMatch(/^workspace_in_another_project: /);
@@ -192,14 +256,24 @@ describe("what a confirm never opens", () => {
 
   it("a sandboxed agent holding a token minted for a trusted one still gets nothing", async () => {
     const token = await tokenFor(WRITE);
-    const error = await requireWorkspaceAccess("ws-home", call({ ...WRITE, confirm: token, reason: "borrowed" }, { ...TRUSTED, sandboxed: true }), "manage").catch((caught) => caught);
+    const error = await requireWorkspaceAccess(
+      "ws-home",
+      call({ ...WRITE, confirm: token, reason: "borrowed" }, { ...TRUSTED, sandboxed: true }),
+      "manage",
+    ).catch((caught) => caught);
     expect(error.message).toMatch(/^workspace_in_another_project: /);
   });
 
   it("another agent's private workspace and a workspace holding Memory Spaces keep their own refusals", async () => {
-    const wanda = await requireWorkspaceAccess("ws-wanda", call({ ...WRITE, workspaceId: "ws-wanda" }), "manage").catch((caught) => caught);
+    const wanda = await requireWorkspaceAccess("ws-wanda", call({ ...WRITE, workspaceId: "ws-wanda" }), "manage").catch(
+      (caught) => caught,
+    );
     expect(wanda.message).toMatch(/^workspace_owned_by_another_agent: /);
-    const memory = await requireWorkspaceAccess("ws-memory", call({ ...WRITE, workspaceId: "ws-memory" }), "manage").catch((caught) => caught);
+    const memory = await requireWorkspaceAccess(
+      "ws-memory",
+      call({ ...WRITE, workspaceId: "ws-memory" }),
+      "manage",
+    ).catch((caught) => caught);
     expect(memory.message).toMatch(/^workspace_holds_memory_spaces: /);
   });
 

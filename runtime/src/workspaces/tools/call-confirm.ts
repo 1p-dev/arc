@@ -1,5 +1,5 @@
-import { toolRefusalResult } from "../../agents/tools/registry/tool-result.js";
 import { CONFIRM_TOKEN_PREFIX } from "../../agents/confirm/tokens.js";
+import { toolRefusalResult } from "../../agents/tools/registry/tool-result.js";
 import type { WorkspaceCallerContext } from "../access.js";
 import {
   callTextOf,
@@ -13,7 +13,6 @@ import {
  * described on the tool surface, the agent will find out when it's needed"). The `confirm_required` answer carries
  * everything: what is unusual, the token, and the exact way to send the call again.
  */
-
 
 /** The caller's context for one call of `tool`, carrying that call for its confirm. */
 export function withCallConfirm(
@@ -30,9 +29,14 @@ export function withCallConfirm(
       tool,
       call: callTextOf(params),
       state: { confirmed: false },
-      ...(presentedToken ? { presented: { token: presentedToken, reason: typeof params.reason === "string" ? params.reason : undefined } } : {}), // secret-scan-ok: a one-time confirm token, not a secret
+      ...(presentedToken ? { presented: presentedOf(presentedToken, params.reason) } : {}),
     },
   };
+}
+
+/** What the agent sent to confirm: the token, and its reason as given (cleaned where it is read). */
+function presentedOf(sent: string, reason: unknown): { token: string; reason: string | undefined } {
+  return { token: sent, reason: typeof reason === "string" ? reason : undefined }; // secret-scan-ok: a one-time confirm token, not a secret
 }
 
 /** The tool's answer when the access check asked the agent to confirm, or null for any other failure. */

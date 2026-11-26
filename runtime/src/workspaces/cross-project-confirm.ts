@@ -56,7 +56,11 @@ function factsOf(workspace: Workspace, callerProjectId: string | null): CrossPro
 }
 
 function fingerprintOf(facts: CrossProjectFacts): string {
-  return JSON.stringify([facts.workspaceId, facts.projects.map((project) => project.id), facts.callerProject?.id ?? null]);
+  return JSON.stringify([
+    facts.workspaceId,
+    facts.projects.map((project) => project.id),
+    facts.callerProject?.id ?? null,
+  ]);
 }
 
 function whereIs(facts: CrossProjectFacts): string {

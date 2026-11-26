@@ -38,7 +38,12 @@ export type ConfirmedCall = {
 };
 
 export type RecordConfirmedCallDeps = {
-  deliver?: (entry: { sessionKey: string; text: string; data: Record<string, unknown>; idempotencyKey: string }) => Promise<unknown>;
+  deliver?: (entry: {
+    sessionKey: string;
+    text: string;
+    data: Record<string, unknown>;
+    idempotencyKey: string;
+  }) => Promise<unknown>;
 };
 
 async function deliverEntry(entry: {

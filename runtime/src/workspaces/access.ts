@@ -202,7 +202,9 @@ function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, Re
  */
 function confirmableCaller(context: WorkspaceCallerContext): boolean {
   const agentId = clean(context.agentId);
-  return context.sandboxed === false && Boolean(agentId) && resolveAgentLocalResourcePrincipal(agentId as string) === "local";
+  return (
+    context.sandboxed === false && Boolean(agentId) && resolveAgentLocalResourcePrincipal(agentId as string) === "local"
+  );
 }
 
 function isCanonicalOwner(workspace: Workspace, context: WorkspaceCallerContext): boolean {
@@ -380,7 +382,12 @@ export async function requireWorkspaceAccess(
     const sessionKey = clean(context.sessionKey);
     // A trusted agent's own tool call to a workspace in another project is confirmed, not refused (A-1126-37). The
     // other refusals composed above (another agent's private workspace, Memory Spaces) stand whatever is sent.
-    if (!refusal.startsWith("workspace_in_another_project:") || !sessionKey || !context.confirm || !confirmableCaller(context)) {
+    if (
+      !refusal.startsWith("workspace_in_another_project:") ||
+      !sessionKey ||
+      !context.confirm ||
+      !confirmableCaller(context)
+    ) {
       throw new Error(refusal);
     }
     confirmWorkspaceInAnotherProject({

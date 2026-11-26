@@ -4,9 +4,8 @@
  * consumer and no seam entry changed.
  */
 
-import { CALL_CONFIRM_PROPERTIES } from "../../agents/tools/registry/tool-schemas.js";
-import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 import { jsonToolResult as ok, toolErrorResult as err } from "../../agents/tools/registry/tool-result.js";
+import { CALL_CONFIRM_PROPERTIES } from "../../agents/tools/registry/tool-schemas.js";
 import { listProjectsForEntity } from "../../projects/store.js";
 import {
   listAccessibleWorkspaces,
@@ -15,6 +14,7 @@ import {
   type WorkspaceCallerContext,
 } from "../access.js";
 import { workspaceDelete, workspaceUpdate } from "../manager.js";
+import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 
 // ---------------------------------------------------------------------------
 // workspace_list — list all workspaces

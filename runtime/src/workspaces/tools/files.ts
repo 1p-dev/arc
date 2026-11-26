@@ -4,7 +4,6 @@
  * consumer and no seam entry changed.
  */
 
-import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
@@ -60,6 +59,7 @@ import {
 import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
+import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
 import { refuseReadFileRange } from "./read-file-arguments.js";
 import {
@@ -394,10 +394,10 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
           sourceFile = (await createAgentProtectedPathPolicy().assertPath({ path: sourcePath, operation: "copy" }))
             .canonicalPath;
         } catch (error) {
-        const confirmAnswer = confirmAnswerOf(error);
-        if (confirmAnswer) {
-          return confirmAnswer;
-        }
+          const confirmAnswer = confirmAnswerOf(error);
+          if (confirmAnswer) {
+            return confirmAnswer;
+          }
           if (error instanceof AgentProtectedPathError) {
             return refuse("protected_path", `${error.message} source_path cannot name that file.`);
           }
@@ -777,10 +777,10 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
             message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
           });
         } catch (error) {
-        const confirmAnswer = confirmAnswerOf(error);
-        if (confirmAnswer) {
-          return confirmAnswer;
-        }
+          const confirmAnswer = confirmAnswerOf(error);
+          if (confirmAnswer) {
+            return confirmAnswer;
+          }
           return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
         }
       });
