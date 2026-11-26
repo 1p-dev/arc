@@ -22,7 +22,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("next-themes", () => ({ useTheme: () => ({ theme: state.theme, setTheme: state.setTheme }) }));
-vi.mock("@/contexts/OperatorIdentityContext", () => ({ useOperatorIdentity: () => state.identity }));
+// The Gravatar switch as the real context gives it before the card is read: off (03ccf695e8, off by default).
+vi.mock("@/contexts/OperatorIdentityContext", () => ({
+  useOperatorIdentity: () => state.identity,
+  useOperatorGravatar: () => ({ on: false, setOn: async () => false }),
+}));
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 

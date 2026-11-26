@@ -179,7 +179,8 @@ describe("landing skeleton hands the hero over without a jump", () => {
     /"(relative h-full min-h-0 min-w-0 overflow-hidden)"/,
     "wide chat pane",
   );
-  const wideViewport = classesFrom(threadSource, /cn\("(p-0)"/, "centred thread viewport");
+  // The centred branch of the viewport's padding: a bare string since the stream's bar took no room (4e08941591).
+  const wideViewport = classesFrom(threadSource, /centered\s*\?\s*"(p-0)"/, "centred thread viewport");
   // The greeting's own stack, and the h1 inside it.
   const heroStack = classesFrom(
     indexSource,
