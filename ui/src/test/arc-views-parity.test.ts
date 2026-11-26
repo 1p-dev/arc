@@ -16,7 +16,7 @@ import { session, waiting } from "./org-popup-fixtures";
 const [FIXTURE_TEXT] = Object.values(
   import.meta.glob<string>("../../../runtime/src/arc-live/arc-needs.answer.fixture.json", { query: "?raw", import: "default", eager: true }),
 );
-const NEEDS_ANSWER = JSON.parse(FIXTURE_TEXT) as { rootKey: string; items: Array<{ id: string }> };
+const NEEDS_ANSWER = JSON.parse(FIXTURE_TEXT) as { rootKey: string; items: Array<{ id: string; explainRequestedAt?: number }> };
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const MIN = 60_000;
@@ -62,7 +62,18 @@ function gateway(over: Answers = {}) {
   return { request: async (method: string) => (method in answers ? answers[method] : { ok: false, error: { message: "no" } }) as never };
 }
 
-type Card = { id: string; note: string; context: string; options: string[]; who: string; division: string; since: number; urgent: boolean };
+type Card = {
+  id: string;
+  note: string;
+  context: string;
+  options: string[];
+  recommendation: string | null;
+  explainRequestedAt: number | null;
+  who: string;
+  division: string;
+  since: number;
+  urgent: boolean;
+};
 type AppModel = {
   nameOf: (session?: unknown, entry?: unknown) => string;
   needsOf: (tree: unknown, items: unknown[]) => Card[];
@@ -95,16 +106,38 @@ async function bothViews(gw = gateway()) {
     read,
     model,
     popup: snapshot
-      ? needsOf(snapshot).map((n) => ({ id: n.id, who: n.who, division: n.division, question: n.note || n.headline, context: n.context, options: n.options, since: n.since, urgent: n.urgency === "critical" }))
+      ? needsOf(snapshot).map((n) => ({
+          id: n.id,
+          who: n.who,
+          division: n.division,
+          question: n.note || n.headline,
+          context: n.context,
+          options: n.options,
+          recommendation: n.recommendation,
+          explainRequestedAt: n.explainRequestedAt,
+          since: n.since,
+          urgent: n.urgency === "critical",
+        }))
       : null,
     live: read.needs
-      ? model.needsOf(read.tree, read.needs.items).map((c) => ({ id: c.id, who: c.who, division: c.division, question: c.note, context: c.context || null, options: c.options, since: c.since, urgent: c.urgent }))
+      ? model.needsOf(read.tree, read.needs.items).map((c) => ({
+          id: c.id,
+          who: c.who,
+          division: c.division,
+          question: c.note,
+          context: c.context || null,
+          options: c.options,
+          recommendation: c.recommendation,
+          explainRequestedAt: c.explainRequestedAt,
+          since: c.since,
+          urgent: c.urgent,
+        }))
       : null,
   };
 }
 
 describe("the two Needs you views over one gateway", () => {
-  it("list the same questions, oldest first, with the same asker, words, context, choices and urgency", async () => {
+  it("list the same questions, oldest first, with the same asker, words, context, choices, recommendation and urgency", async () => {
     const { popup, live } = await bothViews();
     expect(popup?.map((q) => q.id)).toEqual(["req-ship", "req-db"]);
     expect(live).toEqual(popup);
@@ -115,9 +148,28 @@ describe("the two Needs you views over one gateway", () => {
       question: "Ship the login form?",
       context: "I recommend Ship: the tests pass. With no answer I hold the release.",
       options: ["Ship", "Hold"],
+      recommendation: "Ship",
+      // When "Explain more" was last pressed, as the runtime's answer gives it (#407), else null in both.
+      explainRequestedAt: NEEDS_ANSWER.items[0].explainRequestedAt ?? null,
       since: 1795514460000,
       urgent: true,
     });
+    // A question with no recommendation, never pressed: null in both, never a stand-in.
+    expect([popup?.[1].recommendation, popup?.[1].explainRequestedAt]).toEqual([null, null]);
+  });
+
+  // A-1126-29: both views draw the recommended answer first and say "Asked to explain", from the same fields.
+  it("carry a recommendation and when Explain more was pressed the same way, and drop a blank one", async () => {
+    const items = [
+      { ...NEEDS_ANSWER.items[0], id: "req-pressed", recommendation: "Hold", explainRequestedAt: 1795514600000 },
+      { ...NEEDS_ANSWER.items[0], id: "req-blank", recommendation: "   ", explainRequestedAt: "yesterday" },
+    ];
+    const { popup, live } = await bothViews(gateway({ "arc.needs": ok({ ...NEEDS_ANSWER, items }) }));
+    expect(live).toEqual(popup);
+    expect(popup?.map((q) => [q.id, q.recommendation, q.explainRequestedAt])).toEqual([
+      ["req-pressed", "Hold", 1795514600000],
+      ["req-blank", null, null],
+    ]);
   });
 
   it("show no journal entry as a question, however it was written, and still count it as work waiting", async () => {

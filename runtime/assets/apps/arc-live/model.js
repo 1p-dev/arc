@@ -288,6 +288,9 @@
   /**
    * The questions agents asked the operator, oldest first, one card each. `arc.needs` owns what counts as a question
    * (the operator inbox, never a journal wait), so nothing here decides that: it names who asked and in which division.
+   * A card carries the asker's recommended answer (`recommendation`, null when it gave none), drawn first among the
+   * choices, and when the operator last pressed "Explain more" (`explainRequestedAt`, ms, null when not since the asker
+   * last changed the question), as the org pop-up's `needOf` does.
    */
   function needsOf(tree, needItems, now) {
     var index = indexTree(tree);
@@ -310,6 +313,8 @@
           }),
           who: who,
           division: divisionName(index, lane, who),
+          recommendation: typeof item.recommendation === "string" && item.recommendation.trim() !== "" ? item.recommendation : null,
+          explainRequestedAt: typeof item.explainRequestedAt === "number" && isFinite(item.explainRequestedAt) ? item.explainRequestedAt : null,
           since: item.since,
           deadline: typeof item.deadline === "number" ? item.deadline : null,
           urgent: item.urgency === "critical",
