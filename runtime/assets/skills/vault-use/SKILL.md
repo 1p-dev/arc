@@ -42,7 +42,7 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 
 Reading another process's environment, memory or maps on the gateway host is its own Vault-granted capability rather than a way round a missing item grant: `/proc/<pid>/environ`, `/proc/<pid>/mem` and the debuggers and tracers are refused unless an operator has granted this agent process inspection, and the refusal raises that request itself and says whether it could. The decision does not resume the chat. `/proc/self` is your own process and is never gated.
 
-The protected child keeps interactive terminal behaviour, signals and exit status. It runs under the agent's private, durable runtime HOME rather than the runtime's shared HOME, so caches and setup performed by a vault-backed command persist, but unrelated CLI logins or config from the ordinary exec identity are not inherited. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
+The protected child keeps interactive terminal behaviour, signals and exit status. It runs as the gateway's own user, with the same HOME, CLI logins and config as ordinary exec and the same reach, and a sandboxed agent cannot run one. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
 
 That isolated identity and elevation are exclusive, so a vault-backed command runs unelevated whatever the agent's own default is, and `exec` refuses one that passes `elevated: true`.
 
