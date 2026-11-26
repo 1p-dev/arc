@@ -3,9 +3,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
-import { harnessModelIdFor } from "../../catalog/curated-models.js";
+import { curatedProviderBilling, harnessModelIdFor, isCuratedModel } from "../../catalog/curated-models.js";
 import { ANTIGRAVITY_HARNESS, HARNESSES, HARNESS_IDS } from "./index.js";
-import { harnessOwnModelCatalogue, harnessOwnModelRef, harnessOwnModelValue } from "./own-models.js";
+import {
+  harnessOwnDefaultModel,
+  harnessOwnModelCatalogue,
+  harnessOwnModelOf,
+  harnessOwnModelRef,
+  harnessOwnModelValue,
+} from "./own-models.js";
 
 /**
  * A-1126-40 (Frank, 26 Nov 2026: "show the models in our picker - depend on our model catalogue and then match / map
@@ -103,5 +109,54 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
   it("is the only harness with a list of its own, so no other harness's names change", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].models.own)).toEqual(["antigravity"]);
     expect(harnessOwnModelValue(HARNESSES.claude, "antigravity/gemini-4-neon")).toBeUndefined();
+  });
+});
+
+/**
+ * A-1127 (Frank, 27 Nov 2026: "neon as default recommend"): a new agy session runs Gemini 4 Neon where the sign-in
+ * offers it, else Gemini 4 Hydrogen, read from the session's own list. The defaults are the definition's, so this test
+ * names no model of its own.
+ */
+describe("the model a new Antigravity CLI session runs", () => {
+  const defaults = definition.models.own.defaults;
+  const offeredOn = (live: Answer) => option(live, "model").options.map((entry) => entry.value);
+
+  it("is the first default on the Ultra list, and the next on the Pro list, which lacks the first", () => {
+    const [first, next] = defaults;
+    expect(offeredOn(answers.ultra)).toContain(first);
+    expect(offeredOn(answers.pro)).not.toContain(first);
+    expect(harnessOwnDefaultModel(definition, offeredOn(answers.ultra))).toBe(first);
+    expect(harnessOwnDefaultModel(definition, offeredOn(answers.pro))).toBe(next);
+  });
+
+  it("is none for a list that offers no default, or no list", () => {
+    expect(harnessOwnDefaultModel(definition, ["gemini-3.8-flash", "gpt-oss-120b-medium"])).toBeUndefined();
+    expect(harnessOwnDefaultModel(definition, [])).toBeUndefined();
+    expect(harnessOwnDefaultModel(HARNESSES.claude, offeredOn(answers.ultra))).toBeUndefined();
+  });
+
+  it("runs at the platform's resting effort for coding agents, one agy takes", () => {
+    // High, as Codex's: the level the platform rests autonomous coding work at.
+    expect(definition.effort.default).toBe("high");
+    expect(definition.effort.levels).toContain(definition.effort.default);
+  });
+
+  // Each default shows as its catalogue row, whose Google API account bills per use; the chat still stores only
+  // agy's own ref, which no provider of Arc's serves, so the row never makes the model a per-use one.
+  it("shows each default as a per-use Google API row, for display only", () => {
+    for (const value of defaults) {
+      const row = harnessOwnModelOf(definition, value)?.catalogue;
+      expect(row, value).toBeDefined();
+      expect(currentRefs.has(row!), row).toBe(true);
+      const [provider, id] = row!.split("/");
+      expect(curatedProviderBilling(provider)).toMatchObject({ perToken: true, plan: false });
+      const ref = harnessOwnModelRef(definition, value);
+      expect(ref).toBe(`antigravity/${value}`);
+      expect(harnessOwnModelCatalogue(definition, ref)).toBe(row);
+      expect(isCuratedModel("antigravity", value)).toBe(false);
+      // The row's own ref names no model of agy's, and agy's names no row.
+      expect(harnessOwnModelValue(definition, row!)).toBeUndefined();
+      expect(isCuratedModel(provider, id)).toBe(true);
+    }
   });
 });

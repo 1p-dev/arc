@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 223,
-  "news": "## GitHub Copilot\\n\\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
+  "revision": 224,
+  "news": "## New models\\n\\nNewest first:\\n\\n- **Gemini 4 Neon**, on Google: frontier Gemini 4 reasoning with fast end-to-end task completion, between Gemini 4 Hydrogen and Gemini 4 Carbon.\\n- **Gemini 4 Hydrogen**, on Google: Google's everyday Gemini 4 model for coding and agentic work, and its recommended upgrade from Gemini 3.8 Flash.",
   "newsHistory": [
+    {
+      "revision": 223,
+      "text": "## GitHub Copilot\\n\\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is."
+    },
     {
       "revision": 221,
       "text": "## Kimi Code\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code."
@@ -55,8 +59,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "2bfc80f6aea24a95c8db175d3c11c3209482e58bbf656c4b8366e49b26b93fdc",
-      "url": "google.2bfc80f6aea24a95.json"
+      "sha256": "ea8b88fe75523bd40d0b7177c682a99ea4c3dc82aaacb34456aa42a7e2becd16",
+      "url": "google.ea8b88fe75523bd4.json"
     },
     {
       "id": "cloud-ollama",
@@ -636,6 +640,14 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       },
       "evidence": "independent",
       "reference": "google/gemini-4-carbon"
+    },
+    "gemini-4-hydrogen": {
+      "name": "Gemini 4 Hydrogen",
+      "reference": "google/gemini-4-hydrogen"
+    },
+    "gemini-4-neon": {
+      "name": "Gemini 4 Neon",
+      "reference": "google/gemini-4-neon"
     },
     "gemma-4-31b": {
       "name": "Gemma 4 31B",
@@ -3452,6 +3464,100 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Efficient Gemini 4 frontier reasoning, faster than Carbon",
       "description": "Gemini 4 Argon (GA 13 Oct 2026): Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high, function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. Standard $4/$20 per 1M in/out, $0.20 cached input (introductory $2/$10 and $0.10 through 30 Nov 2026).",
       "docs": "https://aistudio.google.com/docs/models/gemini-4-argon"
+    },
+    {
+      "id": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "family": "gemini-4-neon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.15,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 10,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Google documents thinking levels low, medium, high (default) and xhigh; xhigh is not offered here yet. There is no minimal or off level."
+      },
+      "releasedAt": "2026-11-18",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Frontier Gemini 4 reasoning with fast end-to-end task completion",
+      "description": "Gemini 4 Neon (GA 18 Nov 2026): Google's frontier-level Gemini 4 model for complex software engineering, knowledge work and science, adapted from Gemini 4 Carbon, with leaner token use and faster end-to-end task completion. It sits between Gemini 4 Hydrogen and Gemini 4 Carbon. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high (default high; Google's xhigh is not offered here yet), function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. Paid tier only: $3/$15 per 1M in/out, $0.15 cached input.",
+      "docs": "https://aistudio.google.com/docs/models/gemini-4-neon"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "family": "gemini-4-hydrogen",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 1.5,
+        "output": 7.5,
+        "cacheRead": 0.075,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 7,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Google documents thinking levels low, medium, high (default) and xhigh; xhigh is not offered here yet. There is no minimal or off level."
+      },
+      "releasedAt": "2026-11-12",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's everyday Gemini 4 model for fast coding and agentic work",
+      "description": "Gemini 4 Hydrogen (GA 12 Nov 2026): Google's default general-purpose Gemini 4 model, for everyday coding, tool-using agents, multimodal document work and parallel subagents, adapted from Gemini 4 Carbon, and Google's recommended upgrade from Gemini 3.8 Flash. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high (default high; Google's xhigh is not offered here yet), function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. $1.50/$7.50 per 1M in/out, $0.075 cached input; also on the free tier.",
+      "docs": "https://aistudio.google.com/docs/models/gemini-4-hydrogen"
     },
     {
       "id": "gemini-3.1-pro-preview",

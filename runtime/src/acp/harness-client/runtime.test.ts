@@ -3,6 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  forgetOwnOfferedModelsForTest,
+  lastOwnOfferedModels,
+} from "../../agents/harness-chat-model/own-offered-models.js";
 import { harnessEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import {
   CLAUDE_HARNESS,
@@ -1221,5 +1225,48 @@ describe("steering a message into a running turn", () => {
 
     stop.abort();
     expect((await running).at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
+  });
+});
+
+/**
+ * A-1127: a harness on its own sign-in (Antigravity CLI) whose definition names default models runs a new session on the
+ * first its session's own list offers, and its agent keeps that list for its chats' pickers. The fake adapter lists
+ * `default` and `sonnet` and starts on `default`.
+ */
+describe("a new session of a harness with default models of its own", () => {
+  function withDefaults(defaults: readonly string[]): HarnessDefinition {
+    const fake = withFakeCommand(CLAUDE_HARNESS);
+    return { ...fake, models: { ...fake.models, own: { known: [], defaults } } };
+  }
+
+  afterEach(() => forgetOwnOfferedModelsForTest());
+
+  it("is set to the first default its list offers, and its agent keeps the list", async () => {
+    runtime = makeRuntime({ claude: withDefaults(["gemini-5-krypton", "sonnet"]) });
+    const handle = await ensureOpen({ sessionKey: "agent:sam:acp:own", agent: "claude", mode: "persistent", cwd: dir });
+    expect(logged("session/set_config_option").map((entry) => entry.params)).toEqual([
+      expect.objectContaining({ configId: "model", value: "sonnet" }),
+    ]);
+    expect(await runtime.getStatus({ handle })).toMatchObject({ currentModel: "sonnet" });
+    expect(lastOwnOfferedModels("sam")).toEqual({
+      available: ["default", "sonnet"],
+      names: { default: "Default", sonnet: "Sonnet" },
+    });
+  });
+
+  it("sends nothing when its list offers no default, or it already runs the first", async () => {
+    runtime = makeRuntime({ claude: withDefaults(["gemini-5-krypton"]) });
+    await ensureOpen({ sessionKey: "agent:sam:acp:none", agent: "claude", mode: "persistent", cwd: dir });
+    await runtime.stop();
+    runtime = makeRuntime({ claude: withDefaults(["default", "sonnet"]) });
+    await ensureOpen({ sessionKey: "agent:sam:acp:same", agent: "claude", mode: "persistent", cwd: dir });
+    expect(logged("session/set_config_option")).toEqual([]);
+  });
+
+  it("is never set for a harness with no list of its own, and keeps no list for it", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:sam:acp:arc", agent: "claude", mode: "persistent", cwd: dir });
+    expect(logged("session/set_config_option")).toEqual([]);
+    expect(lastOwnOfferedModels("sam")).toBeUndefined();
   });
 });

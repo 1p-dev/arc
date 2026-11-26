@@ -392,9 +392,12 @@ export type HarnessDefinition = {
     /**
      * For a harness on its own sign-in (`own-sign-in-on-machine`), which no endpoint or account list of Arc's serves: the
      * models its own sign-in is known to offer, read by `own-models.ts`. Its chats pick among the models its open
-     * session lists, else these; one its session lists that is not here shows by its own name.
+     * session lists, else those a session of the same agent last listed, else these; one a session lists that is not
+     * here shows by its own name, and one here that no session lists is not offered. `defaults` are the
+     * models a new session runs when nothing names one, in order: the first that its session's own list offers
+     * (`harnessOwnDefaultModel`). None offered, it runs the harness's own choice.
      */
-    own?: { known: readonly HarnessOwnModel[] };
+    own?: { known: readonly HarnessOwnModel[]; defaults?: readonly string[] };
   };
   /** How it takes a reasoning effort. */
   effort: HarnessEffort;

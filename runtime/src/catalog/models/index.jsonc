@@ -22,12 +22,16 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 223,
-  "news": "## GitHub Copilot\n\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
+  "revision": 224,
+  "news": "## New models\n\nNewest first:\n\n- **Gemini 4 Neon**, on Google: frontier Gemini 4 reasoning with fast end-to-end task completion, between Gemini 4 Hydrogen and Gemini 4 Carbon.\n- **Gemini 4 Hydrogen**, on Google: Google's everyday Gemini 4 model for coding and agentic work, and its recommended upgrade from Gemini 3.8 Flash.",
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
   // publish gate refuses one that drops or edits a published item, unless that publish passes --replace-news.
   "newsHistory": [
+    {
+      "revision": 223,
+      "text": "## GitHub Copilot\n\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
+    },
     {
       "revision": 221,
       "text": "## Kimi Code\n\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
@@ -462,6 +466,22 @@
       "grades": { "overall": 10, "reasoning": 10 },
       "evidence": "independent",
       "reference": "google/gemini-4-carbon",
+    },
+    // No family grades yet. Google's own pages give no figure in the conditions the runbook takes: the model card
+    // (https://deepmind.google/models/model-cards/gemini-4-hydrogen/, read 2026-11-27) reports Terminal-Bench 4.1 and
+    // OSWorld-2.1 (offline subset), each another version, HLE-Diamond, which is not HLE on the full set, and no GPQA
+    // Diamond, ARC-AGI-2, FrontierMath or SWE-bench Verified. Epoch AI's data was not read for it. Add its grades from
+    // import-epoch.mjs once Epoch has the model.
+    "gemini-4-hydrogen": {
+      "name": "Gemini 4 Hydrogen",
+      "reference": "google/gemini-4-hydrogen",
+    },
+    // No family grades yet, for the same reason as Hydrogen: its model card
+    // (https://deepmind.google/models/model-cards/gemini-4-neon/, read 2026-11-27) reports Terminal-Bench 4.1 and
+    // HLE-Diamond, and none of the benchmarks the runbook takes. Epoch AI's data was not read for it.
+    "gemini-4-neon": {
+      "name": "Gemini 4 Neon",
+      "reference": "google/gemini-4-neon",
     },
     "gemma-4-31b": {
       "name": "Gemma 4 31B",

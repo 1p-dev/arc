@@ -1,8 +1,10 @@
 /**
  * The models a chat with a harness on its own sign-in may use (`models.own`, Antigravity CLI; Frank, 26 Nov 2026: "show
  * the models in our picker - depend on our model catalogue and then match / map to antigravity"). No endpoint or
- * account list of Arc's serves it, so its list is its own: the models its open session lists, else the ones its
- * definition knows, each read through its definition's matching (`canon/harnesses/own-models.ts`), so a model the
+ * account list of Arc's serves it, so its list is its own: the models its open session lists, else the ones a session
+ * of the same agent last listed (`own-offered-models.ts`), else, before any session has listed them, the ones its
+ * definition knows. The definition supplies names and catalogue rows, never the list itself, once a session has listed
+ * one. Each is read through its definition's matching (`canon/harnesses/own-models.ts`), so a model the
  * catalogue has a row for shows as that row (for display only: its ref stays the harness's own, `antigravity/<value>`,
  * so nothing routes it to the row's provider) and any other by the harness's own name. The agent's own `harness.models`
  * still narrows it. Every model bills to the person's own plan, never per use. Pure.
@@ -11,6 +13,7 @@
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import {
   type HarnessDefinition,
+  harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
   harnessOwnModelOf,
   harnessOwnModelRef,
@@ -21,6 +24,7 @@ import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { sessionEffortOf } from "./chat-efforts.js";
 import type { HarnessChatModels } from "./chat-models.js";
 import { isHarnessModelRef } from "./model-ref.js";
+import type { OwnOfferedModels } from "./own-offered-models.js";
 
 /**
  * A model as the harness or Arc names it (its option's value, or a ref of its own already read), as its ref; undefined
@@ -45,11 +49,21 @@ export function ownHarnessChatModels(params: {
   row: AgentHarnessRow | undefined;
   entry?: SessionEntry;
   reported?: ReportedSessionModels;
+  /** What a session of the same agent last listed, for a chat with no open session (`own-offered-models.ts`). */
+  lastOffered?: OwnOfferedModels;
 }): HarnessChatModels {
   const { definition, row, entry, reported } = params;
   const known = definition.models.own?.known ?? [];
-  // The open session's list is what its sign-in offers now; before one is open, what the definition knows.
-  const values = reported && reported.available.length > 0 ? reported.available : known.map((model) => model.value);
+  // The open session's list is what its sign-in offers now; with none open, what the agent's last session listed;
+  // before any session has listed one, what the definition knows.
+  const listed =
+    reported && reported.available.length > 0
+      ? reported
+      : params.lastOffered && params.lastOffered.available.length > 0
+        ? params.lastOffered
+        : undefined;
+  const values = listed ? listed.available : known.map((model) => model.value);
+  const listedNames = listed?.names;
   const names: Record<string, string> = {};
   const levelsByRef: Record<string, string[]> = {};
   const runningValue = reported?.current;
@@ -61,7 +75,7 @@ export function ownHarnessChatModels(params: {
     }
     offered.push(ref);
     const own = harnessOwnModelOf(definition, value);
-    names[ref] = reported?.names?.[value] ?? own?.name ?? value;
+    names[ref] = listedNames?.[value] ?? own?.name ?? value;
     // The session lists the levels of the model it runs now; any other takes the levels the definition knows for it.
     const reportedLevels = value === runningValue ? reported?.efforts?.available : undefined;
     const knownLevels = own ? [...own.levels] : undefined;
@@ -75,7 +89,10 @@ export function ownHarnessChatModels(params: {
   const pinned = ownModelRefOf(definition, entry?.acp?.runtimeOptions?.model);
   const running =
     ownModelRefOf(definition, runningValue) ?? ownModelRefOf(definition, entry?.acp?.currentModel) ?? pinned;
-  const agentDefault = ownModelRefOf(definition, row?.model ?? undefined);
+  // The agent's own default, else the one a new session is set to: the first of the definition's defaults on the list.
+  const agentDefault =
+    ownModelRefOf(definition, row?.model ?? undefined) ??
+    ownModelRefOf(definition, harnessOwnDefaultModel(definition, values));
   const efforts = Object.fromEntries(models.map((ref) => [ref, levelsByRef[ref] ?? []]));
   const current = pinned ?? running ?? agentDefault;
   const effort = sessionEffortOf(entry?.acp) ?? reported?.efforts?.current;

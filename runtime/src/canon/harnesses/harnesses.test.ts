@@ -86,12 +86,14 @@ describe("one definition per harness", () => {
         levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
         throughEndpoint: false,
       },
-      // agy 1.5.18's `session/new` (26 Nov 2026): the option is `thought_level`, low to xhigh, in Arc's own names.
+      // agy 1.5.18's `session/new` (26 Nov 2026): the option is `thought_level`, low to xhigh, in Arc's own names; high,
+      // as Codex's, unless the chat, the agent or its route names one (A-1127).
       antigravity: {
         via: "acp-option",
         id: "thought_level",
         levels: ["low", "medium", "high", "xhigh"],
         throughEndpoint: false,
+        default: "high",
       },
     });
     // A default is one of the levels it takes, or there is none.

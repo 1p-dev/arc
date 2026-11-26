@@ -14,9 +14,10 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * our names, grades and badges where we have them, agy's own name where we do not). The match is for display only:
  * every model's ref is `antigravity/<value>`, which no provider of Arc's serves, so nothing reads it as a model to
  * route to Google or Anthropic on an API key:
- * - `gemini-4-carbon`, `gemini-4-argon` and `gemini-3.8-flash` are the catalogue's Google rows of those models.
+ * - `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen` and `gemini-3.8-flash` are the
+ *   catalogue's Google rows of those models.
  * - `claude-opus-5-5` and `claude-sonnet-5-5` are the catalogue's Anthropic rows of those models.
- * - `gemini-4-neon`, `gemini-4-hydrogen` and the three Orchestrators have no row.
+ * - The three Orchestrators have no row.
  * - `claude-sonnet-4-6` and `claude-opus-4-6-thinking`: the catalogue keeps no current row for either, only old ids it
  *   moves to the 5.5 models, so neither is read as those.
  * - `gpt-oss-120b-medium`: the catalogue's only gpt-oss-120b row is Synthetic's, a provider agy does not run on.
@@ -24,7 +25,12 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * here (`own-models.ts`).
  */
 const OWN_MODELS = [
-  { value: "gemini-4-neon", name: "Gemini 4 Neon", levels: ["low", "medium", "high", "xhigh"] },
+  {
+    value: "gemini-4-neon",
+    name: "Gemini 4 Neon",
+    catalogue: "google/gemini-4-neon",
+    levels: ["low", "medium", "high", "xhigh"],
+  },
   {
     value: "gemini-4-carbon",
     name: "Gemini 4 Carbon",
@@ -37,7 +43,12 @@ const OWN_MODELS = [
     catalogue: "google/gemini-4-argon",
     levels: ["low", "medium", "high"],
   },
-  { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", levels: ["low", "medium", "high", "xhigh"] },
+  {
+    value: "gemini-4-hydrogen",
+    name: "Gemini 4 Hydrogen",
+    catalogue: "google/gemini-4-hydrogen",
+    levels: ["low", "medium", "high", "xhigh"],
+  },
   { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", levels: [] },
   { value: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", levels: [] },
   { value: "gemini-pro-orchestrator-argon", name: "Orchestrator (Argon)", levels: [] },
@@ -63,6 +74,14 @@ const OWN_MODELS = [
   { value: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 (Thinking)", levels: [] },
   { value: "gpt-oss-120b-medium", name: "GPT-OSS 120B (Medium)", levels: [] },
 ] as const satisfies readonly HarnessOwnModel[];
+
+/**
+ * The model a new session runs when nothing names one (Frank, 27 Nov 2026: "neon as default recommend"): the first of
+ * these that the session's own model list offers. Gemini 4 Neon where the sign-in offers it (Google AI Ultra on 26 Nov
+ * 2026), else Gemini 4 Hydrogen (Google AI Pro, which lists no Neon). A sign-in that offers neither keeps agy's own
+ * choice.
+ */
+const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
 
 /**
  * Antigravity CLI (`agy`), Google's agent for the terminal. Since 18 June 2026 free individual use and Google AI Pro
@@ -140,13 +159,15 @@ export const ANTIGRAVITY_HARNESS = {
   login: { kind: "own-sign-in-on-machine" },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
-  models: { control: { kind: "bare" }, own: { known: OWN_MODELS } },
+  models: { control: { kind: "bare" }, own: { known: OWN_MODELS, defaults: DEFAULT_MODELS } },
   // Its thinking level: Arc's effort names are agy's own (`low`, `medium`, `high`, `xhigh`), so no level is renamed.
+  // High, the platform's resting effort for coding agents (as Codex's), unless the chat, the agent or its route names one.
   effort: {
     via: "acp-option",
     id: "thought_level",
     levels: ["low", "medium", "high", "xhigh"],
     throughEndpoint: false,
+    default: "high",
   },
   settings: {},
   systemPrompt: { via: "first-prompt" },
