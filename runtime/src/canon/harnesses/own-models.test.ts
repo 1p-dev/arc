@@ -149,15 +149,14 @@ describe("the model a new Antigravity CLI session runs", () => {
       expect(row, value).toBeDefined();
       expect(currentRefs.has(row!), row).toBe(true);
       const [provider, id] = row!.split("/");
-      expect(curatedProviderBilling(provider!)).toMatchObject({ perToken: true, plan: false });
+      expect(curatedProviderBilling(provider)).toMatchObject({ perToken: true, plan: false });
       const ref = harnessOwnModelRef(definition, value);
       expect(ref).toBe(`antigravity/${value}`);
       expect(harnessOwnModelCatalogue(definition, ref)).toBe(row);
       expect(isCuratedModel("antigravity", value)).toBe(false);
       // The row's own ref names no model of agy's, and agy's names no row.
       expect(harnessOwnModelValue(definition, row!)).toBeUndefined();
-      expect(isCuratedModel(provider!, id!)).toBe(true);
+      expect(isCuratedModel(provider, id)).toBe(true);
     }
   });
 });
-

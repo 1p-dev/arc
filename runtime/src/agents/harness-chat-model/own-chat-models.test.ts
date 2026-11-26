@@ -25,7 +25,8 @@ const KEY = "agent:sam:acp:7a2e";
 const known = ANTIGRAVITY_HARNESS.models.own.known;
 const refOf = (value: string) => harnessOwnModelRef(ANTIGRAVITY_HARNESS, value);
 const [first, second] = known;
-const matched = known.find((model) => "catalogue" in model)!;
+// A matched model other than the first, so a two-model list holds two.
+const matched = known.find((model) => "catalogue" in model && model.value !== first.value)!;
 const bare = known.find((model) => model.levels.length === 0)!;
 
 function row(overrides: Partial<AgentHarnessRow> = {}): AgentHarnessRow {
@@ -196,9 +197,9 @@ describe("a pick in an Antigravity CLI chat", () => {
 type Option = { id: string; category?: string; options: { value: string; name: string }[] };
 const here = path.dirname(fileURLToPath(import.meta.url));
 function listedOn(file: string): OwnOfferedModels {
-  const answer = JSON.parse(
-    fs.readFileSync(path.join(here, "../../../test/fixtures/antigravity", file), "utf8"),
-  ) as { configOptions: Option[] };
+  const answer = JSON.parse(fs.readFileSync(path.join(here, "../../../test/fixtures/antigravity", file), "utf8")) as {
+    configOptions: Option[];
+  };
   const options = answer.configOptions.find((entry) => entry.category === "model")!.options;
   return {
     available: options.map((entry) => entry.value),
@@ -231,7 +232,7 @@ describe("an Antigravity CLI chat with no open session", () => {
   it("prefers the open session's own list to the last one", async () => {
     const models = await harnessChatModels(
       { cfg, sessionKey: KEY, entry: entry() },
-      deps({ reported: async () => session(pro.available), lastOffered: () => ultra }),
+      deps({ reported: async () => session([...pro.available]), lastOffered: () => ultra }),
     );
     expect(models?.models).toEqual(pro.available.map(refOf));
   });
@@ -275,7 +276,7 @@ describe("the Google API rows of agy's models", () => {
     const next = entry();
     const models = (await harnessChatModels(
       { cfg, sessionKey: KEY, entry: next },
-      deps({ reported: async () => session(ultra.available, ultra.names) }),
+      deps({ reported: async () => session([...ultra.available], { ...ultra.names }) }),
     ))!;
     expect(models.billing).toBe("in_your_plan");
     const rows = ANTIGRAVITY_HARNESS.models.own.defaults.map((value) => [refOf(value), `google/${value}`] as const);
@@ -291,4 +292,3 @@ describe("the Google API rows of agy's models", () => {
     }
   });
 });
-

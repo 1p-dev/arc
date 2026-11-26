@@ -1270,4 +1270,3 @@ describe("a new session of a harness with default models of its own", () => {
     expect(lastOwnOfferedModels("sam")).toBeUndefined();
   });
 });
-

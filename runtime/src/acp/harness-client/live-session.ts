@@ -26,8 +26,8 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
 import { rememberOwnOfferedModels } from "../../agents/harness-chat-model/own-offered-models.js";
+import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
@@ -721,9 +721,6 @@ export class HarnessLiveSession {
         );
       });
     }
-    if (params.fresh) {
-      await this.applyDefaultModel();
-    }
     if (this.applied.legacyModel) {
       await this.request("session/set_model", { modelId: this.applied.legacyModel });
     }
@@ -731,11 +728,14 @@ export class HarnessLiveSession {
       const answer = await this.request("session/set_config_option", { configId, value });
       this.recordOption(configId, value, answer);
     }
+    if (params.fresh) {
+      await this.applyDefaultModel();
+    }
   }
 
   /**
    * A new session of a harness whose definition names default models (`models.own.defaults`, Antigravity CLI) is set to
-   * the first of them that its own model list offers, unless a model was set on it before, which the options below set
+   * the first of them that its own model list offers, unless a model was set on it before, which the options above set
    * again. A model the chat names is set after this, at its turn, and wins. Best effort: a refusal leaves the harness on
    * its own choice, and the turn runs.
    */

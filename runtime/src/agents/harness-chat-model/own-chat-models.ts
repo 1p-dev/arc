@@ -91,7 +91,8 @@ export function ownHarnessChatModels(params: {
     ownModelRefOf(definition, runningValue) ?? ownModelRefOf(definition, entry?.acp?.currentModel) ?? pinned;
   // The agent's own default, else the one a new session is set to: the first of the definition's defaults on the list.
   const agentDefault =
-    ownModelRefOf(definition, row?.model ?? undefined) ?? ownModelRefOf(definition, harnessOwnDefaultModel(definition, values));
+    ownModelRefOf(definition, row?.model ?? undefined) ??
+    ownModelRefOf(definition, harnessOwnDefaultModel(definition, values));
   const efforts = Object.fromEntries(models.map((ref) => [ref, levelsByRef[ref] ?? []]));
   const current = pinned ?? running ?? agentDefault;
   const effort = sessionEffortOf(entry?.acp) ?? reported?.efforts?.current;
