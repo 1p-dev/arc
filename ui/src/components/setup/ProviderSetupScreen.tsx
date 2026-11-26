@@ -821,6 +821,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       notes={phase === "custom-provider" ? undefined : selectedAccount}
       links={phase === "custom-provider" ? undefined : selectedLinks}
       docsUrl={phase === "custom-provider" ? undefined : selected?.docsUrl}
+      known={phase === "custom-provider" ? undefined : selected?.known}
     />
   ) : null;
 

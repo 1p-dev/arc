@@ -24,6 +24,8 @@ const SHOTS = [
   ["card-phone", 390, 844, "card", false],
   ["connect-phone", 390, 844, "connect", false],
   ["row-phone", 390, 844, "row", true],
+  ["about", 1280, 900, "connect", false],
+  ["about-phone", 390, 844, "connect", false],
 ];
 let failures = 0;
 for (const [name, width, height, view, usedFor] of SHOTS) {
@@ -47,7 +49,12 @@ for (const [name, width, height, view, usedFor] of SHOTS) {
     await page.waitForTimeout(500);
     const file = path.join(out, `${name}.png`);
     const dialog = view === "card" || view === "connect";
-    await page.screenshot({ path: file, fullPage: !dialog });
+    if (name.startsWith("about")) {
+      // The opened card's About panel alone (Playwright scrolls the dialog to it).
+      await page.locator("[data-connect-aside]").screenshot({ path: file });
+    } else {
+      await page.screenshot({ path: file, fullPage: !dialog });
+    }
     const facts = await page.evaluate(() => ({ h: document.documentElement.scrollHeight, overflow: document.documentElement.scrollWidth - innerWidth, text: document.body.innerText.length }));
     console.log(JSON.stringify({ shot: name, ...facts, errors }));
     if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(file).toString("base64")}`);

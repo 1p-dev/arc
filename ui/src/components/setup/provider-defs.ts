@@ -57,6 +57,8 @@ export interface ProviderDef {
   connectDescription?: string;
   /** How a new account bills, for a card the catalogue has no row for (an assistant-setup card). */
   phrase?: BillingPhrase;
+  /** What the provider has said about using its plan this way, shown beside the connect step (`ConnectAside`). */
+  known?: ProviderKnownFacts;
   /**
    * Connect through the CENTRALISED providers store (providers.connect) instead
    * of an env var: the key goes to auth-profiles and the connection to the
@@ -90,6 +92,12 @@ export interface ProviderDef {
   /** Regional endpoints to choose between, and the one chosen first. */
   endpoints?: ConnectEndpoint[];
   defaultBaseUrl?: string;
+}
+
+/** What a provider has said publicly about a way of connecting: a heading and plain lines, each with its source. */
+export interface ProviderKnownFacts {
+  title: string;
+  lines: Array<{ text: string; source?: { label: string; url: string } }>;
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
@@ -172,8 +180,22 @@ export const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     phrase: "in_your_plan",
     account: {
       billingNote: "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
-      termsNote:
-        "Google's consumer terms apply. Arc sends instructions to Google's own Antigravity app on your computer, on your own sign-in, which stays in that app.",
+    },
+    // What Google has said, in plain words (Frank, 27 Nov 2026: "we explain to users what is known").
+    known: {
+      title: "What Google says",
+      lines: [
+        {
+          text: "Using Google's official Antigravity app with your own sign-in, for your own interactive work, is permitted.",
+          source: {
+            label: "Google's answer",
+            url: "https://discuss.ai.google.dev/t/conflicting-guidance-on-using-t3-code-with-personal-google-ai-subscriptions/197131/3",
+          },
+        },
+        { text: "In apps like Arc, your plan gives you its Gemini models. Claude models stay in Google's own apps." },
+        { text: "No switching between accounts and no reusing a sign-in elsewhere. Arc does neither." },
+        { text: "Any enforcement by Google applies to Antigravity and Gemini CLI access, not your whole Google account." },
+      ],
     },
     links: { pricing: "https://one.google.com/about/plans", docs: "https://antigravity.google/docs" },
   },

@@ -127,7 +127,20 @@ describe("the Google Antigravity card opened", () => {
     const aside = dialog.querySelector("[data-connect-aside]") as HTMLElement;
     expect(within(aside).getByText("About Google Antigravity")).toBeInTheDocument();
     expect(aside.querySelector("[data-billing]")).toHaveAttribute("data-billing", "in_your_plan");
-    expect(aside).toHaveTextContent("Arc sends instructions to Google's own Antigravity app on your computer, on your own sign-in");
+    // What Google says, line by line, with its staff answer linked; no older terms line.
+    const known = [...aside.querySelectorAll("[data-connect-known] li")].map((li) => li.textContent?.trim());
+    expect(known).toEqual([
+      "Using Google's official Antigravity app with your own sign-in, for your own interactive work, is permitted. Google's answer",
+      "In apps like Arc, your plan gives you its Gemini models. Claude models stay in Google's own apps.",
+      "No switching between accounts and no reusing a sign-in elsewhere. Arc does neither.",
+      "Any enforcement by Google applies to Antigravity and Gemini CLI access, not your whole Google account.",
+    ]);
+    expect(within(aside).getByText("What Google says")).toBeInTheDocument();
+    expect(within(aside).getByRole("link", { name: /Google's answer/ })).toHaveAttribute(
+      "href",
+      "https://discuss.ai.google.dev/t/conflicting-guidance-on-using-t3-code-with-personal-google-ai-subscriptions/197131/3",
+    );
+    expect(within(aside).queryByText("Its terms")).toBeNull();
     expect(within(aside).getByRole("link", { name: /Pricing/ })).toHaveAttribute("href", "https://one.google.com/about/plans");
   });
 
