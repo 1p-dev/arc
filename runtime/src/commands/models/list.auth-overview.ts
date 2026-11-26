@@ -81,6 +81,10 @@ export function resolveProviderAuthOverview(params: {
         profileId,
       );
     }
+    // A sign-in held on a computer is not an OAuth sign-in of Arc's: it holds nothing, so it shows its status alone.
+    if (profile.type === "machine") {
+      return `${profileId}=sign-in on a computer (${profile.status})`;
+    }
     const display = resolveAuthProfileDisplayLabel({ cfg, store, profileId });
     const suffix =
       display === profileId

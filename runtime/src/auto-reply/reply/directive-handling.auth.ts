@@ -105,6 +105,9 @@ export const resolveAuthLabel = async (
           source: "",
         };
       }
+      if (profile.type === "machine") {
+        return { label: `${profileId} sign-in on a computer (${profile.status})${more}`, source: "" };
+      }
       const display = resolveAuthProfileDisplayLabel({ cfg, store, profileId });
       const label = display === profileId ? profileId : display;
       const exp = formatExpirationLabel(profile.expires, now, formatUntil);
@@ -160,6 +163,9 @@ export const resolveAuthLabel = async (
         }
         const suffix = formatFlagsSuffix(flags);
         return `${profileId}=token:${tokenLabel}${suffix}`;
+      }
+      if (profile.type === "machine") {
+        return `${profileId}=machine:${profile.status}${formatFlagsSuffix(flags)}`;
       }
       const display = resolveAuthProfileDisplayLabel({
         cfg,

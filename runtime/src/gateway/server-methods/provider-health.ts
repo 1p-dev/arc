@@ -169,7 +169,8 @@ export function buildProviderHealthSnapshot(
     }
     const profileId = fault.entity.profileId;
     const credential = store.profiles[profileId]; // secret-scan-ok -- shape only
-    if (!credential) {
+    // A sign-in held on a computer is never reconnected here: its status and its rest show on its Accounts row.
+    if (!credential || credential.type === "machine") {
       // A fault on an unknown row still shows in `faults`; there is no
       // account row to attach an issue to.
       continue;
@@ -196,7 +197,7 @@ export function buildProviderHealthSnapshot(
   }
   for (const [profileId, stats] of Object.entries(store.usageStats ?? {})) {
     const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only; no credential value is returned
-    if (!credential || !stats) {
+    if (!credential || credential.type === "machine" || !stats) {
       continue;
     }
     const active = resolveActiveState({ store, profileId, stats, now });

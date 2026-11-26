@@ -49,8 +49,10 @@ export type {
   AuthProfileFailureReason,
   AuthProfileIdRepairResult,
   AuthProfileStore,
+  MachineSignInCredential,
   OAuthCredential,
   ResolvedOAuthCredential,
+  SecretBearingCredential,
   ProfileUsageStats,
   TokenCredential,
 } from "./auth-profiles/types.js";

@@ -1,3 +1,4 @@
+import { storedSecretRefOf } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
@@ -299,12 +300,7 @@ export function applyVaultProfilesToAuthStore(params: {
       const existingId = existingProfileForSource(params.store, provider, candidate);
       if (existingId) {
         const existing = params.store.profiles[existingId];
-        const existingRef =
-          existing?.type === "api_key"
-            ? existing.keyRef
-            : existing?.type === "token"
-              ? existing.tokenRef
-              : existing?.oauthRef;
+        const existingRef = existing ? storedSecretRefOf(existing) : undefined;
         if (
           existingRef?.source === "vault" &&
           existingRef.provider === "player-one" &&

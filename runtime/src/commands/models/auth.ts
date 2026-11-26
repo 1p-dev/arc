@@ -6,7 +6,7 @@ import {
   loadAuthProfileStoreForRuntime,
   upsertAuthProfileVaultBacked,
 } from "../../agents/auth-profiles.js";
-import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
+import type { SecretBearingCredential } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
 import { formatCliCommand } from "../../cli/command-format.js";
@@ -194,7 +194,7 @@ async function persistProviderAuthResult(params: {
 }) {
   const storedProfiles: Array<{
     profileId: string;
-    credential: AuthProfileCredential;
+    credential: SecretBearingCredential; // secret-scan-ok: a type
   }> = [];
   for (const profile of params.result.profiles) {
     storedProfiles.push(
@@ -499,11 +499,11 @@ export function resolveRequestedLoginProviderOrThrow(
   return resolveRequestedProviderOrThrow(providers, rawProvider);
 }
 
-function credentialMode(credential: AuthProfileCredential): "api_key" | "oauth" | "token" {
-  if (credential.type === "api_key") {
+function credentialMode(stored: SecretBearingCredential): "api_key" | "oauth" | "token" {
+  if (stored.type === "api_key") {
     return "api_key";
   }
-  if (credential.type === "token") {
+  if (stored.type === "token") {
     return "token";
   }
   return "oauth";

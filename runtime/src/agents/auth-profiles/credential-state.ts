@@ -101,6 +101,11 @@ export function evaluateStoredCredentialEligibility(params: { credential: AuthPr
     return { eligible: true, reasonCode: "ok" };
   }
 
+  // A sign-in held on a computer holds no secret: it is never a credential to resolve or dispatch on.
+  if (credential.type === "machine") {
+    return { eligible: false, reasonCode: "missing_credential" };
+  }
+
   if (
     normalizeSecretInputString(credential.access) === undefined &&
     normalizeSecretInputString(credential.refresh) === undefined &&

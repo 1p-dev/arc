@@ -942,7 +942,8 @@ export async function resolveApiKeyForProfile(
 ): Promise<{ apiKey: string; provider: string; email?: string } | null> {
   const { cfg, store, profileId } = params;
   const cred = store.profiles[profileId];
-  if (!cred) {
+  // A sign-in held on a computer holds no secret: it never resolves to a key.
+  if (!cred || cred.type === "machine") {
     return null;
   }
   if (

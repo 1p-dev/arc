@@ -43,6 +43,10 @@ export function resolveModelAuthLabel(params: {
     if (profile.type === "token") {
       return `token${label ? ` (${label})` : ""}`;
     }
+    // A sign-in held on a computer authenticates nothing of Arc's: it is not an API key.
+    if (profile.type === "machine") {
+      return `sign-in on a computer${label ? ` (${label})` : ""}`;
+    }
     return `api-key${label ? ` (${label})` : ""}`;
   }
 

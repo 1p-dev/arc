@@ -1,0 +1,120 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Every branch on a stored credential's type was audited for the `machine` type (a sign-in held on a computer, plan
+ * A-1126-42), which holds no secret: each one gives it its own case or fails closed, and none reads it as an OAuth
+ * sign-in, a token or a key. Several used to fall through to the OAuth branch by default (`secretRefOf` in store.ts,
+ * `credentialMode` in commands/models/auth.ts, the `models list` overview), so a new branch, or a new file with one,
+ * must be checked the same way before this census is updated.
+ *
+ * The census counts the branches per file (`.type === "oauth" | "api_key" | "token"`, either sense, and `case` labels
+ * of those types), with what each file does with a `machine` entry. Some match a `.type` that is not a credential's
+ * (an event's, a plan's); they are listed so a credential branch added beside them is still counted.
+ * `machine-sign-in.fail-closed.test.ts` drives the shared helpers with one.
+ */
+
+const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const BRANCH = /\.type (?:===|!==) "(?:oauth|api_key|token)"|case "(?:oauth|api_key|token)":/g;
+
+const CENSUS: Record<string, { branches: number; machine: string }> = {
+  "extensions/anthropic/index.ts": { branches: 1, machine: "lists OAuth ids only" },
+  "extensions/cloudflare-ai-gateway/index.ts": { branches: 3, machine: "API keys only" },
+  "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
+  "extensions/google/gemini-cli-provider.ts": { branches: 1, machine: "OAuth only" },
+  "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
+  "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },
+  "src/agents/auth-profiles/account-identity.ts": { branches: 2, machine: "OAuth only" },
+  "src/agents/auth-profiles/auth-health.ts": { branches: 1, machine: "OAuth only" },
+  "src/agents/auth-profiles/auth-refresh.ts": { branches: 1, machine: "refreshes OAuth only" },
+  "src/agents/auth-profiles/credential-state.ts": { branches: 4, machine: "never eligible; no environment reference" },
+  "src/agents/auth-profiles/external-cli-sync.ts": { branches: 2, machine: "syncs OAuth only" },
+  "src/agents/auth-profiles/machine-sign-in-credential.ts": { branches: 3, machine: "its own case: no secret ref" },
+  "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },
+  "src/agents/auth-profiles/oauth-refresh-rescue.ts": { branches: 1, machine: "OAuth only" },
+  "src/agents/auth-profiles/oauth.ts": { branches: 9, machine: "resolveApiKeyForProfile returns null first" },
+  "src/agents/auth-profiles/onboard-status.ts": { branches: 5, machine: "its own row, before the key preview" },
+  "src/agents/auth-profiles/order.ts": { branches: 2, machine: "ineligible, so in no order" },
+  "src/agents/auth-profiles/profiles.ts": { branches: 12, machine: "stored as is; nothing to vault" },
+  "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
+  "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
+  "src/agents/auth-profiles/store.ts": { branches: 9, machine: "parsed apart; no inline secret; saved as is" },
+  "src/agents/claude-cli-provision.ts": { branches: 2, machine: "OAuth only" },
+  "src/agents/cooldown/usage-provider.ts": { branches: 2, machine: "no key resolved, so no meter read" },
+  "src/agents/harnesses/setup-options.ts": { branches: 1, machine: "a catalogue plan, not a credential" },
+  "src/agents/model-auth-label.ts": { branches: 2, machine: "its own label" },
+  "src/agents/model-auth.ts": { branches: 1, machine: "not an API key; resolves to nothing" },
+  "src/agents/model-billing.ts": { branches: 4, machine: "its provider serves no kind" },
+  "src/agents/models-config.providers.ts": { branches: 3, machine: "skipped as a provider's auth" },
+  "src/agents/pi-auth-credentials.ts": { branches: 7, machine: "converts to nothing" },
+  "src/agents/pi-embedded-runner/run/attempt.ts": { branches: 1, machine: "API key only" },
+  "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
+  "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
+  "src/agents/providers/provider-access.ts": { branches: 2, machine: "not an API key: refused" },
+  "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
+  "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
+  "src/auto-reply/reply/directive-handling.auth.ts": { branches: 6, machine: "its own label, before the OAuth one" },
+  "src/backup/pack-instance.ts": { branches: 1, machine: "OAuth only" },
+  "src/commands/auth-choice.apply.api-key-providers.ts": { branches: 1, machine: "API key only" },
+  "src/commands/daemon-install-helpers.ts": { branches: 2, machine: "key and token refs only" },
+  "src/commands/models/auth.ts": { branches: 2, machine: "never stored from a plugin (refused)" },
+  "src/commands/models/list.auth-overview.ts": { branches: 5, machine: "its own line, not OAuth" },
+  "src/commands/models/list.probe.ts": { branches: 2, machine: "no secret ref" },
+  "src/commands/models/list.status-command.ts": { branches: 2, machine: "absent from health" },
+  "src/commands/onboard-non-interactive/api-keys.ts": { branches: 1, machine: "API key only" },
+  "src/gateway/harness-pool/credential-identity.ts": { branches: 4, machine: "its computer is its identity" },
+  "src/gateway/protocol-proxy-account-walk.ts": { branches: 1, machine: "not a key; ineligible anyway" },
+  "src/gateway/routable-keys-notice.ts": { branches: 1, machine: "API key only" },
+  "src/gateway/server-methods/provider-health.ts": { branches: 1, machine: "skipped: its row shows its status" },
+  "src/infra/provider-usage.auth.ts": { branches: 8, machine: "keys, tokens and OAuth only" },
+  "src/migrations/2026-11-14-account-places-per-kind.ts": { branches: 1, machine: "not a key; serves no kind" },
+  "src/migrations/filesystem-migrations.ts": { branches: 1, machine: "OAuth only" },
+  "src/plugins/provider-auth-helpers.ts": { branches: 1, machine: "refused before anything is stored" },
+  "src/secrets/apply.ts": { branches: 1, machine: "legacy API key only" },
+  "src/secrets/audit.ts": { branches: 1, machine: "legacy API key only" },
+  "src/secrets/auth-profiles-scan.ts": { branches: 3, machine: "never visited" },
+  "src/secrets/runtime-auth-collectors.ts": { branches: 2, machine: "keys and tokens only" },
+  "src/vault/managed-infrastructure-credentials.ts": { branches: 2, machine: "API key only" },
+  "src/vault/migration/auth-profiles.ts": { branches: 2, machine: "no secret ref (storedSecretRefOf)" },
+  "src/vault/migration/provider-credentials.ts": { branches: 5, machine: "skipped: nothing to move" },
+};
+
+function* sourceFiles(dir: string): Generator<string> {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!["node_modules", "test", "test-helpers", "dist"].includes(entry.name)) {
+        yield* sourceFiles(full);
+      }
+      continue;
+    }
+    if (
+      entry.name.endsWith(".ts") &&
+      !/\.test\.ts$|\.test-[^/]*\.ts$|\.d\.ts$|test-harness|test-helpers/.test(entry.name)
+    ) {
+      yield full;
+    }
+  }
+}
+
+function branchCensus(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const dir of ["src", "extensions"]) {
+    for (const file of sourceFiles(path.join(runtimeRoot, dir))) {
+      const found = fs.readFileSync(file, "utf8").match(BRANCH)?.length ?? 0;
+      if (found > 0) {
+        counts[path.relative(runtimeRoot, file).split(path.sep).join("/")] = found;
+      }
+    }
+  }
+  return counts;
+}
+
+describe("every branch on a stored credential's type was audited for a sign-in held on a computer", () => {
+  it("matches the audited census: review a new or changed branch for `machine` before updating it", () => {
+    const expected = Object.fromEntries(Object.entries(CENSUS).map(([file, entry]) => [file, entry.branches]));
+    expect(branchCensus()).toEqual(expected);
+  });
+});

@@ -1,3 +1,4 @@
+import { storedSecretRefOf } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 
 /**
@@ -15,12 +16,7 @@ export function isVaultCutoverCredential(credential: AuthProfileCredential /* se
   if (!credential) {
     return false;
   }
-  const ref =
-    credential.type === "api_key"
-      ? credential.keyRef
-      : credential.type === "token"
-        ? credential.tokenRef
-        : credential.oauthRef;
+  const ref = storedSecretRefOf(credential);
   return (
     credential.metadata?.vaultCutover === VAULT_CUTOVER_MARKER &&
     ref?.source === "vault" &&

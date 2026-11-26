@@ -7,7 +7,7 @@ import {
   upsertAuthProfileVaultBacked,
   upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
-import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import type { AuthProfileCredential, SecretBearingCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -29,11 +29,20 @@ export type WriteOAuthCredentialsOptions = {
 };
 
 /** Persist one provider-auth result and return the collision-safe profile id. */
+type StoredProviderProfile = { profileId: string; credential: SecretBearingCredential }; // secret-scan-ok: a type
+
 export async function storeProviderAuthProfile(params: {
   preferredProfileId: string;
   credential: AuthProfileCredential; // secret-scan-ok
   agentDir?: string;
-}): Promise<{ profileId: string; credential: AuthProfileCredential }> {
+}): Promise<StoredProviderProfile> {
+  // A provider's sign-in never makes a sign-in held on a computer (canon `machine-sign-in.ts`): only the read on that
+  // computer writes one, so a plugin that returns one is refused before anything is stored.
+  if (params.credential.type === "machine") {
+    throw new Error(
+      `Provider sign-in returned a sign-in held on a computer for ${params.preferredProfileId}; refused.`,
+    );
+  }
   if (params.credential.type === "oauth") {
     const stored = await upsertOAuthAccountProfileVaultBacked({
       preferredProfileId: params.preferredProfileId,
@@ -47,6 +56,9 @@ export async function storeProviderAuthProfile(params: {
     credential: params.credential,
     agentDir: params.agentDir,
   });
+  if (credential.type === "machine") {
+    throw new Error(`Auth profile ${params.preferredProfileId} was stored as a sign-in held on a computer; refused.`);
+  }
   return { profileId: params.preferredProfileId, credential };
 }
 

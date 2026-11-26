@@ -1,4 +1,5 @@
 import { isMachineSignInProvider, isMachineSignInStatus, machineSignInProfileId } from "../../canon/machine-sign-in.js";
+import type { SecretRef } from "../../config/types.secrets.js";
 import type { AuthProfileCredential, MachineSignInCredential } from "./types.js";
 
 /** True for a sign-in held on a computer (canon `machine-sign-in.ts`): an account that holds no secret. */
@@ -49,4 +50,21 @@ export function parseMachineSignInCredential(
 /** True when `profileId` is the id a sign-in held on a computer must have: `<provider>:<nodeId>`. */
 export function machineSignInIdMatches(profileId: string, account: MachineSignInCredential): boolean {
   return profileId === machineSignInProfileId(account.nodeId, account.provider);
+}
+
+/**
+ * The reference a stored entry's secret is held by, if any: the key's, the token's or the sign-in's. A sign-in held on
+ * a computer holds none, so it has none, and nothing that reads this can take it for one of the others.
+ */
+export function storedSecretRefOf(entry: AuthProfileCredential): SecretRef | undefined {
+  switch (entry.type) {
+    case "api_key":
+      return entry.keyRef;
+    case "token":
+      return entry.tokenRef;
+    case "oauth":
+      return entry.oauthRef;
+    case "machine":
+      return undefined;
+  }
 }

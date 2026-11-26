@@ -20,7 +20,11 @@ import {
 import { environmentReferenceOf } from "./credential-state.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
-import { machineSignInIdMatches, parseMachineSignInCredential } from "./machine-sign-in-credential.js";
+import {
+  machineSignInIdMatches,
+  parseMachineSignInCredential,
+  storedSecretRefOf,
+} from "./machine-sign-in-credential.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
@@ -1158,7 +1162,7 @@ function isSameCredential(a: AuthProfileCredential, b: AuthProfileCredential): b
   if (a.type !== b.type || a.provider !== b.provider) {
     return false;
   }
-  const [refA, refB] = [coerceSecretRef(secretRefOf(a)), coerceSecretRef(secretRefOf(b))];
+  const [refA, refB] = [coerceSecretRef(storedSecretRefOf(a)), coerceSecretRef(storedSecretRefOf(b))];
   if (refA || refB) {
     return Boolean(
       refA && refB && refA.source === refB.source && refA.provider === refB.provider && refA.id === refB.id,
@@ -1166,20 +1170,6 @@ function isSameCredential(a: AuthProfileCredential, b: AuthProfileCredential): b
   }
   const inline = inlineSecretOf(a);
   return typeof inline === "string" && inline.length > 0 && inline === inlineSecretOf(b);
-}
-
-/** The reference a credential's secret is held by, if any. */
-function secretRefOf(entry: AuthProfileCredential): unknown {
-  switch (entry.type) {
-    case "api_key":
-      return entry.keyRef;
-    case "token":
-      return entry.tokenRef;
-    case "oauth":
-      return entry.oauthRef;
-    case "machine":
-      return undefined;
-  }
 }
 
 /** A credential's own value where it holds one inline (a refresh token for a sign-in). */
