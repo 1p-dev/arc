@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   PlayerOneAdminApiError,
   PlayerOneAdminClient,
@@ -107,6 +106,9 @@ describe("PlayerOneAdminClient operations", () => {
           isActive: false,
         });
       }
+      if (call.path === "/api/sidecar/sites/3000/move") {
+        return jsonResponse({ port: 3001, bindings: [] });
+      }
       if (call.path === "/api/sidecar/upgrade" && call.method === "GET") {
         return jsonResponse({
           upgradeAvailable: true,
@@ -138,6 +140,7 @@ describe("PlayerOneAdminClient operations", () => {
     await client.verifyDomain("app.example");
     await client.deleteDomain("app.example");
     await client.createBinding(3000, "app.example");
+    await client.moveSite(3000, 3001);
     await client.updateBinding(bindingId, false);
     await client.deleteBinding(bindingId);
     const upgradeStatus = await client.getUpgradeStatus();
@@ -165,6 +168,7 @@ describe("PlayerOneAdminClient operations", () => {
         path: "/api/sidecar/bindings",
         body: { port: 3000, domain: "app.example" },
       },
+      { method: "POST", path: "/api/sidecar/sites/3000/move", body: { port: 3001 } },
       {
         method: "PUT",
         path: `/api/sidecar/bindings/${bindingId}`,

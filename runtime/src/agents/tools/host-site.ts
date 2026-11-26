@@ -61,7 +61,12 @@ import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { namesSecretBearingFile } from "../../workspaces/protected-names.js";
-import { ensureStableBinding, releasePublicAllocation } from "./host-app/player-one-admin-binding.js";
+import {
+  describePublicUrl,
+  ensureStableBinding,
+  liveBindingsFor,
+  releasePublicAllocation,
+} from "./host-app/player-one-admin-binding.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
 import {
   appLogs,
@@ -1139,8 +1144,8 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
       if (!("error" in r)) {
         launched++;
       }
-      // Re-point the stable public URL to the current port on boot, so the
-      // operator's link keeps working across the restart. Best-effort.
+      // Find the app's binding by id and move it to the current port on boot,
+      // keeping what a person changed in the dashboard. Best-effort.
       if (playerOneAdmin && m.app?.urlBinding && m.app.port) {
         try {
           const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, playerOneAdmin);
@@ -1152,6 +1157,10 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
           if (binding.notRouting) {
             g().__hostSiteApi?.logger?.error?.(
               `[hosting] public URL for ${m.id} is not routing: ${binding.notRouting.reason}`,
+            );
+          } else if (binding.personChange) {
+            g().__hostSiteApi?.logger?.info?.(
+              `[hosting] public URL for ${m.id} was ${binding.personChange.kind === "off" ? "turned off" : "removed"} in the dashboard; left as it is`,
             );
           }
         } catch (err) {
@@ -1419,6 +1428,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "list": {
             const map = await loadMounts();
+            const liveBindings = await liveBindingsFor(map.values());
             const now = Date.now();
             const items: unknown[] = [];
             let pruned = false;
@@ -1455,17 +1465,11 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                           ? "restarting"
                           : (mount.appState?.status ?? "stopped"),
                       pid: rt?.pid ?? null,
-                      publicUrl: mount.app?.urlBinding ? `https://${mount.app.urlBinding.domain}/` : null,
-                      // Say when the URL above resolves but routes nowhere. The
-                      // four-surface diagnosis depends on surfaces disagreeing
-                      // out loud; a bare publicUrl here hid the one surface that
-                      // was actually broken (#487).
-                      ...(mount.app?.urlBinding?.notRouting
-                        ? {
-                            publicUrlRouting: false as const,
-                            publicUrlProblem: `Not currently routing: ${mount.app.urlBinding.notRouting.reason}. The last re-bind failed, so this address reaches the platform instead of the app. "hosting restart" re-runs the bind.`,
-                          }
-                        : {}),
+                      // Say when the URL resolves but routes nowhere, or a person
+                      // turned it off or removed it. The four-surface diagnosis
+                      // depends on surfaces disagreeing out loud; a bare publicUrl
+                      // hid the one surface that was actually broken (#487).
+                      ...describePublicUrl(mount.app?.urlBinding, liveBindings, mount.app?.port),
                     }
                   : {}),
               });
@@ -1731,6 +1735,8 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             // Kill the managed process and drop its Player One Admin URL binding before
             // removing the entry (both best-effort).
             const releaseErrors: string[] = [];
+            // Every address the stop removed, a person's own domain included (ADR-056 rule 12).
+            const publicAddressesRemoved: string[] = [];
             if (existing?.kind === "app") {
               await stopApp(id, supervisorDeps());
               if (existing.app?.urlBinding) {
@@ -1741,6 +1747,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                   // failure here leaks the tenant's site quota (#188).
                   const released = await releasePublicAllocation(existing.app.urlBinding, playerOneAdmin);
                   releaseErrors.push(...released.errors);
+                  publicAddressesRemoved.push(...released.released);
                 } else {
                   releaseErrors.push(
                     "Player One Admin is not configured here, so the public allocation was not released.",
@@ -1754,6 +1761,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             }
             return ok({
               removed: had,
+              ...(publicAddressesRemoved.length > 0 ? { publicAddressesRemoved } : {}),
               ...(releaseErrors.length > 0 ? { publicAllocationWarnings: releaseErrors } : {}),
             });
           }

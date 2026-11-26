@@ -1,30 +1,68 @@
 /**
- * Stable public URLs for permanently hosted apps, managed directly through
- * Player One Admin. The persisted domain is independent of the volatile local port,
- * so an operator's link can survive a runtime or pod restart.
+ * Stable public URLs for permanently hosted apps, through the platform's sidecar API.
  *
- * A first allocation asks Player One Admin to mint a domain. On later boots, the
- * existing domain is pointed at the current port instead of minting a new URL.
- * If Player One Admin rejects reusing an allocated subdomain, a fresh allocated URL
- * is used as a fallback. Custom domains never fall back to a different name.
+ * A site is a binding (1p-platform ADR-056): a domain to a port of this instance.
+ * The first allocation asks the platform to mint an address. After that the agent
+ * finds its binding by id, because a person may rename the address in the
+ * dashboard, and records the address it has now. A new port moves the site
+ * (`POST /sites/{port}/move`: ids, a person's own domains and the history kept);
+ * nothing is ever deleted and made again.
  *
- * Re-pointing needs a delete and a create, because a binding's port cannot be
- * updated in place. That makes the destructive half unavoidable, so the rules
- * are: never leave the domain unbound without trying to put back what was
- * there, never discard the domain itself (it is the operator's link and the
- * next boot should reclaim it), and never report success for a binding that is
- * not actually routing (#487).
+ * What a person did to a site stands (Frank, 2026-11-26): a site they turned off
+ * stays off at restart, and one they removed is not made again. The result says
+ * so in `personChange`, and a failure the agent hit says so in `notRouting`, so
+ * no surface reports a URL that routes nothing (#487).
  */
 
-import type { BindingResponse, PlayerOneAdminClient } from "../../../platform/player-one-admin/client.js";
+import {
+  createPlayerOneAdminClientFromEnv,
+  type BindingResponse,
+  type PlayerOneAdminClient,
+} from "../../../platform/player-one-admin/client.js";
 import type { AppUrlBinding } from "./types.js";
+
+/** How long `hosting list` waits for the platform before it answers from the record alone. */
+const LIVE_BINDINGS_WAIT_MS = 3000;
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 async function findBindingId(client: PlayerOneAdminClient, domain: string): Promise<string | undefined> {
   const bindings = await client.getBindings();
   return bindings.find((binding) => binding.domain === domain)?.id;
 }
 
-/** Ensure that a managed app has a stable public URL for its current port. */
+/**
+ * The agent's own binding: by its id; for a record from before ids were kept,
+ * by its name. When neither is there, an address on the app's port (one a
+ * person added) is the app's address now.
+ */
+export function findOwnBinding(bindings: BindingResponse[], existing: AppUrlBinding): BindingResponse | undefined {
+  if (existing.bindingId) {
+    const byId = bindings.find((binding) => binding.id === existing.bindingId);
+    if (byId) {
+      return byId;
+    }
+  } else {
+    const byName = bindings.find((binding) => binding.domain === existing.domain);
+    if (byName) {
+      return byName;
+    }
+  }
+  return bindings.find((binding) => binding.port === existing.port);
+}
+
+/** Whether the binding's newest state change turned it off, by a person or an admin. */
+export function turnedOffBySomeoneElse(binding: BindingResponse): boolean {
+  if (binding.isActive) {
+    return false;
+  }
+  const newest = (binding.changes ?? []).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  return newest !== undefined && !newest.isActive && newest.by.kind !== "installation";
+}
+
+/** Ensure that a managed app keeps its public URL on its current port. */
 export async function ensureStableBinding(
   existing: AppUrlBinding | undefined,
   port: number,
@@ -39,61 +77,53 @@ export async function ensureStableBinding(
     return { port, domain: site.domain, bindingId, kind: "allocated" };
   }
 
-  const bindings = await client.getBindings();
-  const match = bindings.find((binding) => binding.domain === existing.domain);
-  if (match && match.port === port && match.isActive) {
-    return { ...existing, bindingId: match.id, notRouting: undefined };
-  }
-  if (match) {
-    await client.deleteBinding(match.id).catch(() => undefined);
+  const own = findOwnBinding(await client.getBindings(), existing);
+  if (!own) {
+    // Removed outside the agent. The record keeps the last name, so the agent
+    // can say which address went; nothing is made in its place.
+    const since = existing.personChange?.kind === "removed" ? existing.personChange.since : Date.now();
+    return {
+      port: existing.port,
+      domain: existing.domain,
+      kind: existing.kind,
+      personChange: { kind: "removed", since },
+    };
   }
 
-  try {
-    const created: BindingResponse = await client.createBinding(port, existing.domain);
-    if (!created?.domain) {
-      throw new Error("Player One Admin create-binding returned no domain");
-    }
-    return {
-      port,
-      domain: created.domain,
-      bindingId: created.id,
-      kind: existing.kind,
-      // A binding that exists but is inactive routes nothing. The reuse check
-      // above already demands isActive; demanding it here too closes the gap
-      // where a created-inactive binding was recorded as a success.
-      ...(await settleActive(client, created)),
-    };
-  } catch (error) {
-    if (existing.kind === "custom") {
-      // A custom domain never becomes a different name, so there is nothing to
-      // fall back to -- but the delete already happened. Put it back if we can,
-      // and tell the caller the URL is not routing either way.
-      return await restoreOrMarkUnrouted(client, existing, match, error);
-    }
-    const site = await client.createSite(port).catch(() => null);
-    if (!site?.domain) {
-      // Both the re-bind and the fresh allocation failed. The old binding is
-      // already gone; restoring it is the only way the operator's link works
-      // again without waiting for the next boot. Keep the domain regardless --
-      // discarding it turns a recoverable failure into a permanently changed URL.
-      return await restoreOrMarkUnrouted(client, existing, match, error);
-    }
-    const bindingId = await findBindingId(client, site.domain).catch(() => undefined);
-    return { port, domain: site.domain, bindingId, kind: "allocated" };
+  const found: AppUrlBinding = { port: own.port, domain: own.domain, bindingId: own.id, kind: existing.kind };
+  if (turnedOffBySomeoneElse(own)) {
+    const since = existing.personChange?.kind === "off" ? existing.personChange.since : Date.now();
+    return { ...found, personChange: { kind: "off", since } };
   }
+
+  let current = own;
+  if (own.port !== port) {
+    try {
+      const moved = await client.moveSite(own.port, port);
+      current = moved.bindings.find((binding) => binding.id === own.id) ?? { ...own, port };
+    } catch (error) {
+      return {
+        ...found,
+        notRouting: { since: Date.now(), reason: `the site could not move to port ${port}: ${message(error)}` },
+      };
+    }
+  }
+
+  const placed: AppUrlBinding = { ...found, port: current.port, domain: current.domain };
+  return current.isActive ? placed : { ...placed, ...(await settleActive(client, current.id)) };
 }
 
-/** A created binding that is not active routes nothing; activate it if we can,
- * and record the failure rather than reporting a working URL. */
+/**
+ * A binding that is off routes nothing. One the agent's own side left off (not
+ * a person) is turned on; if that fails, the record says so rather than
+ * reporting a working URL.
+ */
 async function settleActive(
   client: PlayerOneAdminClient,
-  created: BindingResponse,
+  bindingId: string,
 ): Promise<Pick<AppUrlBinding, "notRouting">> {
-  if (created.isActive) {
-    return { notRouting: undefined };
-  }
   try {
-    const updated = await client.updateBinding(created.id, true);
+    const updated = await client.updateBinding(bindingId, true);
     if (updated?.isActive) {
       return { notRouting: undefined };
     }
@@ -105,78 +135,128 @@ async function settleActive(
   };
 }
 
-/** Try to put back the binding the re-point destroyed. Either way the domain is
- * kept, and the result says plainly whether anything routes it. */
-async function restoreOrMarkUnrouted(
-  client: PlayerOneAdminClient,
-  existing: AppUrlBinding,
-  removed: BindingResponse | undefined,
-  error: unknown,
-): Promise<AppUrlBinding> {
-  const reason = error instanceof Error ? error.message : String(error);
-  if (removed) {
-    try {
-      const restored = await client.createBinding(removed.port, existing.domain);
-      if (restored?.domain) {
-        return {
-          ...existing,
-          port: removed.port,
-          bindingId: restored.id,
-          ...(await settleActive(client, restored)),
-        };
-      }
-    } catch {
-      // The restore failed too; say so below rather than claiming a URL.
-    }
-  }
-  return { ...existing, notRouting: { since: Date.now(), reason } };
-}
-
 /**
- * Release a managed app's public allocation on permanent teardown.
+ * Release a managed app's public addresses on permanent teardown.
  *
- * The plan quota counts SITES (Player One Admin `SiteLimits.MaxSites`), and a site's
- * lifecycle is create/stop -- there is no delete-site. The system binding that
- * `createSite` mints alongside it is deliberately NOT deletable: Player One Admin
- * answers `DELETE /bindings/{id}` with 400 "Cannot delete system binding. Stop
- * the site instead."
- *
- * So stopping the site is the release, and it is keyed on the PORT -- no
- * bindingId needed. The previous implementation only called deleteBinding, and
- * bailed out entirely when `bindingId` was missing (which `ensureStableBinding`
- * can legitimately persist), so teardown never freed anything: every hosted app
- * leaked a site until the tenant hit "Sites limit exceeded for your plan"
- * (#188 -- observed live with two fully orphaned allocations).
- *
- * Failures are reported, not swallowed: a silent catch is what let this leak
- * run invisibly. Returns the problems so the caller can surface them.
+ * Stopping the site is the release (the plan counts sites, #188), keyed on the
+ * port, so it works without a bindingId. Since ADR-056 rule 12 the stop removes
+ * every address on the port, a person's own domain included (its claim stays
+ * the organization's, free to bind elsewhere), so the addresses are listed
+ * first and the caller names them. Failures are reported, not swallowed.
  */
 export async function releasePublicAllocation(
   binding: AppUrlBinding | undefined,
   client: PlayerOneAdminClient,
-): Promise<{ errors: string[] }> {
+): Promise<{ released: string[]; errors: string[] }> {
   if (!binding) {
-    return { errors: [] };
+    return { released: [], errors: [] };
   }
+  let onPort: string[] | undefined;
   const errors: string[] = [];
-
-  // Custom (operator-owned) domains are ordinary bindings and DO delete. Do
-  // this first so a failure here still lets the site stop below.
-  if (binding.kind === "custom" && binding.bindingId) {
-    try {
-      await client.deleteBinding(binding.bindingId);
-    } catch (error) {
-      errors.push(`delete binding ${binding.domain}: ${(error as Error).message}`);
-    }
+  try {
+    onPort = (await client.getBindings()).filter((b) => b.port === binding.port).map((b) => b.domain);
+  } catch (error) {
+    // Unknown: stop anyway, name the one address the record holds, and say the
+    // list may be short, since the stop removes every address on the port.
+    errors.push(
+      `could not read the addresses on port ${binding.port} (${message(error)}); any other address there, a person's own domain included, also went`,
+    );
   }
-
-  // The actual quota release. Keyed on port, so it works even when the local
-  // record never captured a bindingId.
+  if (onPort?.length === 0) {
+    // Nothing is on the port (a person removed it): there is no site to stop.
+    return { released: [], errors: [] };
+  }
   try {
     await client.stopSite(binding.port);
   } catch (error) {
-    errors.push(`stop site on port ${binding.port}: ${(error as Error).message}`);
+    return { released: [], errors: [`stop site on port ${binding.port}: ${message(error)}`] };
   }
+  return { released: onPort ?? [binding.domain], errors };
+}
 
-  return { errors };
+const TURNED_OFF = "Turned off in the dashboard. It stays off until a person turns it on there.";
+
+function removedView(domain: string): Record<string, unknown> {
+  return {
+    publicUrl: null,
+    publicUrlProblem: `The address ${domain} was removed in the dashboard. The agent does not make it again; a person can give the app an address there.`,
+  };
+}
+
+/**
+ * What `hosting list` says about an app's public address. When the platform
+ * answered (`live`), the site as it is now: its current name and on or off
+ * state, read by id, so a rename or a person's change since the last gateway
+ * start shows at once. Otherwise the record of the last gateway start, saying so.
+ */
+export function describePublicUrl(
+  binding: AppUrlBinding | undefined,
+  live: BindingResponse[] | undefined,
+  appPort?: number,
+): Record<string, unknown> {
+  if (!binding) {
+    return { publicUrl: null };
+  }
+  if (!live) {
+    return { ...describeRecord(binding), publicUrlAsOf: "the last gateway start; the platform did not answer now" };
+  }
+  const own = findOwnBinding(live, binding);
+  if (!own) {
+    return removedView(binding.domain);
+  }
+  const others = live.filter((b) => b.port === own.port && b.id !== own.id).map((b) => `https://${b.domain}/`);
+  const problem = !own.isActive
+    ? turnedOffBySomeoneElse(own)
+      ? TURNED_OFF
+      : "Off: this address routes nothing. The next gateway restart turns it on."
+    : appPort !== undefined && own.port !== appPort
+      ? `This address points at port ${own.port}, not the app's port ${appPort}${binding.notRouting ? ` (${binding.notRouting.reason})` : ""}. The next gateway restart moves it.`
+      : undefined;
+  return {
+    publicUrl: `https://${own.domain}/`,
+    ...(own.status ? { publicUrlStatus: own.status } : {}),
+    ...(others.length > 0 ? { otherPublicUrls: others } : {}),
+    ...(problem ? { publicUrlRouting: false as const, publicUrlProblem: problem } : {}),
+  };
+}
+
+/** The record of the last gateway start, for when the platform did not answer. */
+function describeRecord(binding: AppUrlBinding): Record<string, unknown> {
+  if (binding.personChange?.kind === "removed") {
+    return removedView(binding.domain);
+  }
+  return {
+    publicUrl: `https://${binding.domain}/`,
+    ...(binding.personChange?.kind === "off"
+      ? { publicUrlRouting: false as const, publicUrlProblem: TURNED_OFF }
+      : binding.notRouting
+        ? {
+            publicUrlRouting: false as const,
+            publicUrlProblem: `Not currently routing: ${binding.notRouting.reason}. This address reaches the platform instead of the app; the next gateway restart tries again.`,
+          }
+        : {}),
+  };
+}
+
+/**
+ * The platform's bindings for `hosting list`, when any app has a public address
+ * and the platform answers in time; otherwise undefined, and the list answers
+ * from the record alone.
+ */
+export async function liveBindingsFor(
+  mounts: Iterable<{ app?: { urlBinding?: AppUrlBinding } }>,
+  client: PlayerOneAdminClient | undefined = createPlayerOneAdminClientFromEnv(),
+): Promise<BindingResponse[] | undefined> {
+  if (!client || ![...mounts].some((mount) => mount.app?.urlBinding)) {
+    return undefined;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), LIVE_BINDINGS_WAIT_MS);
+  });
+  try {
+    return await Promise.race([client.getBindings().catch(() => undefined), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

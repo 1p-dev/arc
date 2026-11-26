@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-
-import { PlayerOneAdminClient } from "../../runtime/src/platform/player-one-admin/client.js";
 import {
+  describePublicUrl,
   ensureStableBinding,
   releasePublicAllocation,
 } from "../../runtime/src/agents/tools/host-app/player-one-admin-binding.js";
+import { PlayerOneAdminClient } from "../../runtime/src/platform/player-one-admin/client.js";
 
 const config = { baseUrl: "https://admin.example", instanceToken: "instance-token" };
 
@@ -29,9 +29,7 @@ function makeFetch(handlers: Record<string, (body?: Record<string, unknown>) => 
     const url = String(input);
     const method = init?.method ?? "GET";
     const path = url.startsWith(config.baseUrl) ? url.slice(config.baseUrl.length) : url;
-    const body = typeof init?.body === "string"
-      ? (JSON.parse(init.body) as Record<string, unknown>)
-      : undefined;
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
     const headers = new Headers(init?.headers);
     calls.push({
       method,
@@ -53,321 +51,316 @@ function makeFetch(handlers: Record<string, (body?: Record<string, unknown>) => 
   };
 }
 
+const allocated = (over: Record<string, unknown> = {}) => ({
+  port: 5173,
+  domain: "abc.t.example.com",
+  bindingId: "g1",
+  kind: "allocated" as const,
+  ...over,
+});
+
+const changedBy = (kind: "installation" | "person" | "admin", isActive: boolean, at = "2026-11-26T10:00:00Z") => ({
+  isActive,
+  by: { kind },
+  at,
+});
+
+const mutations = (calls: Call[]) => calls.filter((call) => call.method !== "GET").map((c) => `${c.method} ${c.path}`);
+
 describe("Player One Admin stable binding", () => {
   it("mints a new domain on first allocation", async () => {
     const fixture = makeFetch({
-      "POST /api/sidecar/sites": () =>
-        response({ domain: "abc.t.example.com", port: 5173 }),
+      "POST /api/sidecar/sites": () => response({ domain: "abc.t.example.com", port: 5173 }),
       "GET /api/sidecar/bindings": () =>
-        response([
-          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true },
-        ]),
+        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true }]),
     });
 
-    await expect(ensureStableBinding(undefined, 5173, fixture.client)).resolves.toEqual({
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "g1",
-      kind: "allocated",
-    });
+    await expect(ensureStableBinding(undefined, 5173, fixture.client)).resolves.toEqual(allocated());
     expect(fixture.calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
   });
 
   it("leaves a correct existing binding untouched", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
-        response([
-          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true },
-        ]),
+        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true }]),
     });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "g1",
-      kind: "allocated" as const,
-    };
 
-    const binding = await ensureStableBinding(existing, 5173, fixture.client);
-
-    expect(binding.domain).toBe("abc.t.example.com");
-    expect(fixture.calls.some((call) => call.method === "POST")).toBe(false);
-    expect(fixture.calls.some((call) => call.method === "DELETE")).toBe(false);
+    await expect(ensureStableBinding(allocated(), 5173, fixture.client)).resolves.toEqual(allocated());
+    expect(mutations(fixture.calls)).toEqual([]);
   });
 
-  it("points the persisted domain at a changed port", async () => {
+  // ADR-056 rule 6: a rename keeps the binding's id. Finding it by the old name
+  // made a second site under that name at every restart.
+  it("finds a site renamed in the dashboard by its id and keeps the new name", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "g1", port: 5173, domain: "shop.t.example.com", isActive: true }]),
+    });
+
+    const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
+
+    expect(binding).toEqual(allocated({ domain: "shop.t.example.com" }));
+    expect(mutations(fixture.calls)).toEqual([]);
+  });
+
+  it("finds an old record with no id by its name", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "g7", port: 5173, domain: "abc.t.example.com", isActive: true }]),
+    });
+
+    const binding = await ensureStableBinding(allocated({ bindingId: undefined }), 5173, fixture.client);
+
+    expect(binding).toEqual(allocated({ bindingId: "g7" }));
+    expect(mutations(fixture.calls)).toEqual([]);
+  });
+
+  it("moves the site to a changed port instead of deleting and making it again", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
           { id: "g1", port: 9999, domain: "abc.t.example.com", isActive: true },
+          { id: "p1", port: 9999, domain: "shop.example.org", isActive: true },
         ]),
-      "DELETE /api/sidecar/bindings/*": () => response(undefined),
-      "POST /api/sidecar/bindings": (body) =>
-        response({ id: "g2", port: body!.port, domain: body!.domain, isActive: true }),
-    });
-    const existing = {
-      port: 9999,
-      domain: "abc.t.example.com",
-      bindingId: "g1",
-      kind: "allocated" as const,
-    };
-
-    await expect(ensureStableBinding(existing, 5173, fixture.client)).resolves.toEqual({
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "g2",
-      kind: "allocated",
-    });
-    expect(fixture.calls).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          method: "DELETE",
-          path: "/api/sidecar/bindings/g1",
+      "POST /api/sidecar/sites/9999/move": (body) =>
+        response({
+          port: body!.port,
+          bindings: [
+            { id: "g1", port: body!.port, domain: "abc.t.example.com", isActive: true },
+            { id: "p1", port: body!.port, domain: "shop.example.org", isActive: true },
+          ],
         }),
-      ]),
+    });
+
+    const binding = await ensureStableBinding(allocated({ port: 9999 }), 5173, fixture.client);
+
+    expect(binding).toEqual(allocated());
+    expect(mutations(fixture.calls)).toEqual(["POST /api/sidecar/sites/9999/move"]);
+    expect(fixture.calls.find((call) => call.method === "POST")?.body).toEqual({ port: 5173 });
+  });
+
+  it("keeps the binding and says it is not routing when the move fails", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "g1", port: 9999, domain: "abc.t.example.com", isActive: true }]),
+      "POST /api/sidecar/sites/9999/move": () => response({ error: "port taken" }, false, 409),
+    });
+
+    const binding = await ensureStableBinding(allocated({ port: 9999 }), 5173, fixture.client);
+
+    expect(binding).toMatchObject({ domain: "abc.t.example.com", bindingId: "g1", port: 9999 });
+    expect(binding.notRouting?.reason).toContain("could not move to port 5173");
+    expect(mutations(fixture.calls)).toEqual(["POST /api/sidecar/sites/9999/move"]);
+  });
+
+  // Frank, 2026-11-26: a site a person turned off stays off at restart, and the agent says so.
+  it("leaves a site a person turned off off, and says so", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          {
+            id: "g1",
+            port: 5173,
+            domain: "abc.t.example.com",
+            isActive: false,
+            status: "off",
+            changes: [
+              changedBy("person", false, "2026-11-26T10:00:00Z"),
+              changedBy("installation", true, "2026-11-25T08:00:00Z"),
+            ],
+          },
+        ]),
+    });
+
+    const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
+
+    expect(binding).toMatchObject({ domain: "abc.t.example.com", bindingId: "g1", personChange: { kind: "off" } });
+    expect(mutations(fixture.calls)).toEqual([]);
+  });
+
+  it("leaves a site an admin turned off off", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, changes: [changedBy("admin", false)] },
+        ]),
+    });
+
+    const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
+
+    expect(binding.personChange?.kind).toBe("off");
+    expect(mutations(fixture.calls)).toEqual([]);
+  });
+
+  it("keeps the first time it saw a site off across restarts", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false, changes: [changedBy("person", false)] },
+        ]),
+    });
+
+    const binding = await ensureStableBinding(
+      allocated({ personChange: { kind: "off", since: 42 } }),
+      5173,
+      fixture.client,
     );
+
+    expect(binding.personChange).toEqual({ kind: "off", since: 42 });
   });
 
-  it("recreates a missing binding against the persisted domain", async () => {
-    const fixture = makeFetch({
-      "GET /api/sidecar/bindings": () => response([]),
-      "POST /api/sidecar/bindings": (body) =>
-        response({ id: "g3", port: body!.port, domain: body!.domain, isActive: true }),
-    });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "old",
-      kind: "allocated" as const,
-    };
-
-    const binding = await ensureStableBinding(existing, 5173, fixture.client);
-
-    expect(binding).toMatchObject({ bindingId: "g3", domain: "abc.t.example.com" });
-  });
-
-  it("falls back to a fresh URL when Player One Admin rejects an allocated domain", async () => {
-    const fixture = makeFetch({
-      "GET /api/sidecar/bindings": () => response([]),
-      "POST /api/sidecar/bindings": () => response({ error: "cannot reuse domain" }, false, 400),
-      "POST /api/sidecar/sites": () =>
-        response({ domain: "new.t.example.com", port: 5173 }),
-    });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "old",
-      kind: "allocated" as const,
-    };
-
-    const binding = await ensureStableBinding(existing, 5173, fixture.client);
-
-    expect(binding).toMatchObject({ domain: "new.t.example.com", kind: "allocated" });
-  });
-
-  it("keeps a custom domain instead of falling back, and says it is not routing", async () => {
-    const fixture = makeFetch({
-      "GET /api/sidecar/bindings": () => response([]),
-      "POST /api/sidecar/bindings": () => response({ error: "nope" }, false, 400),
-    });
-    const existing = {
-      port: 5173,
-      domain: "app.acme.com",
-      kind: "custom" as const,
-    };
-
-    const binding = await ensureStableBinding(existing, 5173, fixture.client);
-
-    // #487: it used to throw here, and the caller logged a warning and carried
-    // on -- so the registry kept advertising a domain Player One Admin no longer
-    // routed and every surface reported healthy. The domain is still never
-    // renamed; what changed is that the failure is now stated instead of
-    // thrown away.
-    expect(binding.domain).toBe("app.acme.com");
-    expect(binding.kind).toBe("custom");
-    expect(binding.notRouting?.reason).toContain("Failed to create binding");
-    expect(typeof binding.notRouting?.since).toBe("number");
-  });
-
-  /**
-   * #487, the four cases below. A managed app served the provisioning page
-   * while every check said healthy: the re-point deletes before it creates, and
-   * when both the re-bind and the fallback failed the old binding was already
-   * gone. Nothing routed the domain and the registry still advertised it.
-   */
-  it("restores the old binding when re-bind and fallback both fail", async () => {
-    let creates = 0;
+  it("is routed again once a person turns the site back on", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true, changes: [changedBy("person", true)] },
         ]),
-      "POST /api/sidecar/bindings": () => {
-        creates += 1;
-        // The re-point is refused; putting the original back succeeds.
-        return creates === 1
-          ? response({ error: "cannot reuse domain" }, false, 400)
-          : response({ id: "restored", port: 5173, domain: "abc.t.example.com", isActive: true });
-      },
-      "POST /api/sidecar/sites": () => response({ error: "unavailable" }, false, 500),
-      "DELETE /api/sidecar/bindings/old": () => response(undefined),
     });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "old",
-      kind: "allocated" as const,
-    };
 
-    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+    const binding = await ensureStableBinding(
+      allocated({ personChange: { kind: "off", since: 42 } }),
+      5173,
+      fixture.client,
+    );
 
-    // The operator's link works again, under the same name, on the old port.
-    expect(binding.domain).toBe("abc.t.example.com");
-    expect(binding.port).toBe(5173);
-    expect(binding.notRouting).toBeUndefined();
+    expect(binding).toEqual(allocated());
   });
 
-  it("keeps the domain and reports not-routing when even the restore fails", async () => {
+  it("turns on a binding that is off with no person's change, in place", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
-        response([
-          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
-        ]),
-      "POST /api/sidecar/bindings": () => response({ error: "cannot reuse domain" }, false, 400),
-      "POST /api/sidecar/sites": () => response({ error: "unavailable" }, false, 500),
-      "DELETE /api/sidecar/bindings/old": () => response(undefined),
+        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false }]),
+      "PUT /api/sidecar/bindings/g1": () =>
+        response({ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true }),
     });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "old",
-      kind: "allocated" as const,
-    };
 
-    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+    const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
 
-    // The domain survives -- it is the operator's link and the next boot should
-    // reclaim it -- but nothing claims it is working.
-    expect(binding.domain).toBe("abc.t.example.com");
-    expect(binding.notRouting?.reason).toContain("cannot reuse domain");
+    expect(binding).toEqual(allocated());
+    expect(mutations(fixture.calls)).toEqual(["PUT /api/sidecar/bindings/g1"]);
   });
 
-  it("activates a binding that came back inactive", async () => {
+  it("reports not-routing when a binding cannot be turned on", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
-        response([
-          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
-        ]),
-      "POST /api/sidecar/bindings": () =>
-        response({ id: "fresh", port: 5273, domain: "abc.t.example.com", isActive: false }),
-      "PUT /api/sidecar/bindings/fresh": () =>
-        response({ id: "fresh", port: 5273, domain: "abc.t.example.com", isActive: true }),
-      "DELETE /api/sidecar/bindings/old": () => response(undefined),
+        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: false }]),
+      "PUT /api/sidecar/bindings/g1": () => response({ error: "no" }, false, 500),
     });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "old",
-      kind: "allocated" as const,
-    };
 
-    const binding = await ensureStableBinding(existing, 5273, fixture.client);
+    const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
 
-    // The reuse pre-check has always demanded isActive; the create path did not,
-    // so a binding created inactive was recorded as a success while the URL
-    // served nothing.
-    expect(binding.notRouting).toBeUndefined();
-    // PUT, not PATCH: asserting the wire method is only possible because this
-    // harness drives a real PlayerOneAdminClient. A stubbed client would accept any
-    // method the code chose to send.
-    expect(fixture.calls.some((call) => call.method === "PUT")).toBe(true);
-  });
-
-  it("reports not-routing when an inactive binding cannot be activated", async () => {
-    const fixture = makeFetch({
-      "GET /api/sidecar/bindings": () =>
-        response([
-          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
-        ]),
-      "POST /api/sidecar/bindings": () =>
-        response({ id: "fresh", port: 5273, domain: "abc.t.example.com", isActive: false }),
-      "PUT /api/sidecar/bindings/fresh": () => response({ error: "no" }, false, 500),
-      "DELETE /api/sidecar/bindings/old": () => response(undefined),
-    });
-    const existing = {
-      port: 5173,
-      domain: "abc.t.example.com",
-      bindingId: "old",
-      kind: "allocated" as const,
-    };
-
-    const binding = await ensureStableBinding(existing, 5273, fixture.client);
-
-    // Registered, addressable, routing nothing -- the state the registry used
-    // to report as a working publicUrl.
     expect(binding.notRouting?.reason).toContain("not active");
   });
 
-  // #188: the plan counts SITES and a site is released by STOPPING it. Player One
-  // Admin refuses to delete the system binding that createSite mints ("Cannot
-  // delete system binding. Stop the site instead."), so a teardown that only
-  // called deleteBinding never freed anything -- and bailed out completely when
-  // bindingId was missing, which ensureStableBinding can legitimately persist.
-  it("stops the site to release the allocation, even with no bindingId", async () => {
+  // Frank, 2026-11-26: a site a person removed is not made again; the app is left without a public address.
+  it("does not make a removed site again, and says so", async () => {
     const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () => response([]),
+    });
+
+    const binding = await ensureStableBinding(allocated(), 5173, fixture.client);
+
+    expect(binding).toMatchObject({ domain: "abc.t.example.com", personChange: { kind: "removed" } });
+    expect(binding.bindingId).toBeUndefined();
+    expect(mutations(fixture.calls)).toEqual([]);
+  });
+
+  it("takes an address a person gave the app's port after removing its own", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "p9", port: 5173, domain: "shop.example.org", isActive: true, createdBy: { kind: "person" } }]),
+    });
+
+    const binding = await ensureStableBinding(
+      allocated({ bindingId: undefined, personChange: { kind: "removed", since: 42 } }),
+      5173,
+      fixture.client,
+    );
+
+    expect(binding).toEqual(allocated({ bindingId: "p9", domain: "shop.example.org" }));
+    expect(mutations(fixture.calls)).toEqual([]);
+  });
+
+  it("never makes a binding after the first allocation", async () => {
+    for (const bindings of [[], [{ id: "x", port: 1, domain: "other.t.example.com", isActive: true }]]) {
+      const fixture = makeFetch({
+        "GET /api/sidecar/bindings": () => response(bindings),
+      });
+      await ensureStableBinding(allocated(), 5173, fixture.client);
+      expect(mutations(fixture.calls)).toEqual([]);
+    }
+  });
+
+  // #188: the plan counts SITES and a site is released by STOPPING it, keyed on the port.
+  // ADR-056 rule 12: the stop removes every address on the port, a person's own domain
+  // included; Frank, 2026-11-26: the tool says which went.
+  it("stops the site and names every address the stop removes", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true },
+          { id: "p1", port: 5173, domain: "shop.example.org", isActive: true },
+          { id: "z1", port: 8000, domain: "other.t.example.com", isActive: true },
+        ]),
       "POST /api/sidecar/sites/5173/stop": () => response(undefined),
+    });
+
+    const result = await releasePublicAllocation(allocated(), fixture.client);
+
+    expect(result).toEqual({ released: ["abc.t.example.com", "shop.example.org"], errors: [] });
+    expect(mutations(fixture.calls)).toEqual(["POST /api/sidecar/sites/5173/stop"]);
+  });
+
+  it("stops the site when the bindings cannot be read, and says other addresses may have gone unnamed", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () => response({ error: "down" }, false, 503),
+      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
+    });
+
+    const result = await releasePublicAllocation(allocated({ bindingId: undefined }), fixture.client);
+
+    // Review P3 2: the stop removes every address on the port, so say the list is incomplete.
+    expect(result.released).toEqual(["abc.t.example.com"]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain("could not read");
+  });
+
+  it("never deletes a binding on teardown, a custom one included", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "g1", port: 5173, domain: "apps.customer.com", isActive: true }]),
+      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
+    });
+
+    await releasePublicAllocation(allocated({ domain: "apps.customer.com", kind: "custom" }), fixture.client);
+
+    expect(mutations(fixture.calls)).toEqual(["POST /api/sidecar/sites/5173/stop"]);
+  });
+
+  it("has nothing to stop when no address is on the port", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () => response([]),
     });
 
     const result = await releasePublicAllocation(
-      { port: 5173, domain: "abc.t.example.com", kind: "allocated" },
+      allocated({ personChange: { kind: "removed", since: 1 } }),
       fixture.client,
     );
 
-    expect(result.errors).toEqual([]);
-    expect(fixture.calls).toEqual([
-      expect.objectContaining({ method: "POST", path: "/api/sidecar/sites/5173/stop" }),
-    ]);
-  });
-
-  it("never tries to delete a system (allocated) binding", async () => {
-    const fixture = makeFetch({
-      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
-    });
-
-    await releasePublicAllocation(
-      { port: 5173, domain: "abc.t.example.com", bindingId: "g1", kind: "allocated" },
-      fixture.client,
-    );
-
-    expect(fixture.calls.some((c) => c.method === "DELETE")).toBe(false);
-  });
-
-  it("deletes a custom binding and still stops the site", async () => {
-    const fixture = makeFetch({
-      "DELETE /api/sidecar/bindings/*": () => response(undefined),
-      "POST /api/sidecar/sites/5173/stop": () => response(undefined),
-    });
-
-    await releasePublicAllocation(
-      { port: 5173, domain: "apps.customer.com", bindingId: "g1", kind: "custom" },
-      fixture.client,
-    );
-
-    expect(fixture.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      "DELETE /api/sidecar/bindings/g1",
-      "POST /api/sidecar/sites/5173/stop",
-    ]);
+    expect(result).toEqual({ released: [], errors: [] });
+    expect(mutations(fixture.calls)).toEqual([]);
   });
 
   it("reports a failed release instead of swallowing it", async () => {
     const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true }]),
       "POST /api/sidecar/sites/5173/stop": () => response({ error: "boom" }, false, 500),
     });
 
-    const result = await releasePublicAllocation(
-      { port: 5173, domain: "abc.t.example.com", kind: "allocated" },
-      fixture.client,
-    );
+    const result = await releasePublicAllocation(allocated(), fixture.client);
 
+    expect(result.released).toEqual([]);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain("5173");
   });
@@ -375,7 +368,132 @@ describe("Player One Admin stable binding", () => {
   it("no-ops without a binding", async () => {
     const fixture = makeFetch({});
     const result = await releasePublicAllocation(undefined, fixture.client);
-    expect(result.errors).toEqual([]);
+    expect(result).toEqual({ released: [], errors: [] });
     expect(fixture.calls).toEqual([]);
+  });
+});
+
+describe("hosting list's public address", () => {
+  it("gives no URL for a removed site, and says why", () => {
+    const shown = describePublicUrl(
+      allocated({ bindingId: undefined, personChange: { kind: "removed", since: 1 } }),
+      undefined,
+    );
+    expect(shown.publicUrl).toBeNull();
+    expect(String(shown.publicUrlProblem)).toContain("removed in the dashboard");
+  });
+
+  it("says a site a person turned off routes nothing", () => {
+    const shown = describePublicUrl(allocated({ personChange: { kind: "off", since: 1 } }), undefined);
+    expect(shown).toMatchObject({ publicUrl: "https://abc.t.example.com/", publicUrlRouting: false });
+    expect(String(shown.publicUrlProblem)).toContain("Turned off in the dashboard");
+  });
+
+  it("shows the platform's status and the app's other addresses", () => {
+    const shown = describePublicUrl(allocated(), [
+      { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true, status: "live" },
+      { id: "p1", port: 5173, domain: "shop.example.org", isActive: false, status: "waiting-for-dns" },
+      { id: "z1", port: 8000, domain: "other.t.example.com", isActive: true, status: "live" },
+    ]);
+    expect(shown).toEqual({
+      publicUrl: "https://abc.t.example.com/",
+      publicUrlStatus: "live",
+      otherPublicUrls: ["https://shop.example.org/"],
+    });
+  });
+
+  it("answers from the record of the last gateway start when the platform did not, and says so", () => {
+    const shown = describePublicUrl(allocated(), undefined, 5173);
+    expect(shown.publicUrl).toBe("https://abc.t.example.com/");
+    expect(String(shown.publicUrlAsOf)).toContain("last gateway start");
+  });
+
+  // Review P2 (5d06abdb, 26 Nov): list read the boot record, so a rename after boot
+  // showed the dead old address as live.
+  it("shows the address a site has now after a rename since the last boot", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [{ id: "g1", port: 5173, domain: "new.t.example.com", isActive: true, status: "live" }],
+      5173,
+    );
+    expect(shown).toEqual({ publicUrl: "https://new.t.example.com/", publicUrlStatus: "live" });
+  });
+
+  it("shows a site a person turned back on since the last boot as on", () => {
+    const shown = describePublicUrl(
+      allocated({ personChange: { kind: "off", since: 1 } }),
+      [
+        {
+          id: "g1",
+          port: 5173,
+          domain: "abc.t.example.com",
+          isActive: true,
+          status: "live",
+          changes: [changedBy("person", true)],
+        },
+      ],
+      5173,
+    );
+    expect(shown).toEqual({ publicUrl: "https://abc.t.example.com/", publicUrlStatus: "live" });
+  });
+
+  it("shows a site a person turned off since the last boot as off", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [
+        {
+          id: "g1",
+          port: 5173,
+          domain: "abc.t.example.com",
+          isActive: false,
+          status: "off",
+          changes: [changedBy("person", false)],
+        },
+      ],
+      5173,
+    );
+    expect(shown).toMatchObject({
+      publicUrl: "https://abc.t.example.com/",
+      publicUrlStatus: "off",
+      publicUrlRouting: false,
+    });
+    expect(String(shown.publicUrlProblem)).toContain("Turned off in the dashboard");
+  });
+
+  it("shows a site removed since the last boot as removed", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [{ id: "z1", port: 8000, domain: "other.t.example.com", isActive: true }],
+      5173,
+    );
+    expect(shown.publicUrl).toBeNull();
+    expect(String(shown.publicUrlProblem)).toContain("removed in the dashboard");
+  });
+
+  it("says a site still on another port than the app routes nothing", () => {
+    const shown = describePublicUrl(
+      allocated({ port: 9999, notRouting: { since: 1, reason: "the site could not move to port 5173: port taken" } }),
+      [{ id: "g1", port: 9999, domain: "abc.t.example.com", isActive: true, status: "live" }],
+      5173,
+    );
+    expect(shown).toMatchObject({ publicUrl: "https://abc.t.example.com/", publicUrlRouting: false });
+    expect(String(shown.publicUrlProblem)).toContain("port 9999");
+  });
+
+  // Review P3 1: a record with no id listed its own address as another one.
+  it("never lists an old record's own address among the app's other addresses", () => {
+    const shown = describePublicUrl(
+      allocated({ bindingId: undefined }),
+      [
+        { id: "g7", port: 5173, domain: "abc.t.example.com", isActive: true, status: "live" },
+        { id: "p1", port: 5173, domain: "shop.example.org", isActive: true, status: "live" },
+      ],
+      5173,
+    );
+    expect(shown).toEqual({
+      publicUrl: "https://abc.t.example.com/",
+      publicUrlStatus: "live",
+      otherPublicUrls: ["https://shop.example.org/"],
+    });
   });
 });
