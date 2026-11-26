@@ -113,6 +113,31 @@ function Where() {
   return <output data-testid="where">{`${pathname}${search}`}</output>;
 }
 
+describe("the app menu's rows (A-1126-02)", () => {
+  it("has no pane choice on a page or in a window, where there is no pane to change", async () => {
+    for (const place of ["page", "window"] as const) {
+      menu(place);
+      await screen.findByRole("menuitem", { name: "Full screen" });
+      expect([place, screen.queryByRole("menuitem", { name: "In the preview pane" })]).toEqual([place, null]);
+      cleanup();
+    }
+  });
+
+  it("shows the hand on every row that does something, the default on one that cannot, and lines every label up", async () => {
+    menu("page");
+    const fullScreen = await screen.findByRole("menuitem", { name: "Full screen" });
+    const page = screen.getByRole("menuitemradio", { name: "As a page" });
+    const beside = screen.getByRole("menuitemradio", { name: "Beside the chat" });
+    expect(fullScreen.className).toContain("cursor-pointer");
+    expect(page.className).toContain("cursor-pointer");
+    // No chat to sit beside: disabled, so it takes no pointer and shows the menu's own cursor.
+    expect(beside).toHaveAttribute("data-disabled");
+    expect(beside.className).toContain("data-[disabled]:pointer-events-none");
+    // One left column: every row starts its label at the radio items' indent.
+    for (const row of [fullScreen, page, beside]) expect(row.className).toContain("pl-8");
+  });
+});
+
 describe("the app's window", () => {
   it("names the app's manifest while it is open, and Arc's again once it closes", () => {
     const link = document.createElement("link");

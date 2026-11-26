@@ -693,6 +693,85 @@ if (process.env.APP_INSTALL_DIR) {
   await context.close();
 }
 
+// (h) The app menu's rows (A-1126-02; Frank, 26 Nov 2026, 00:09): the hand on every row that does something, every label
+// at one left edge, "In the preview pane" only in the pane, its submenu level with its row and beside the menu, and a
+// choice there turning the open pane at once.
+{
+  const { context } = await openContext("menu-rows");
+  const page = await context.newPage();
+  const rows = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((row) => {
+        const label = [...row.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()) ?? row.lastChild;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return {
+          name: row.textContent.trim(),
+          cursor: getComputedStyle(row).cursor,
+          disabled: row.hasAttribute("data-disabled"),
+          labelLeft: Math.round(range.getBoundingClientRect().left),
+        };
+      }),
+    );
+  await kase("menu rows: in the pane, every row shows the hand and starts its label at one edge, with the pane choice", async () => {
+    await goto(page, PANEL_URL("light"));
+    await appFrame(page, "panel");
+    await page.click(APP_MENU);
+    await page.waitForSelector("[data-app-pane-view]");
+    const list = await rows();
+    for (const row of list) check(row.disabled ? row.cursor !== "pointer" : row.cursor === "pointer", `${row.name}: cursor ${row.cursor}`);
+    const lefts = new Set(list.map((row) => row.labelLeft));
+    check(lefts.size === 1, `labels start at ${[...lefts].join(", ")}: ${JSON.stringify(list)}`);
+    await page.hover("[data-app-pane-view]");
+    const sub = await page.waitForSelector('[role="menu"] >> text=Now alone');
+    await sleep(300);
+    const geometry = await page.evaluate(() => {
+      const trigger = document.querySelector("[data-app-pane-view]").getBoundingClientRect();
+      const menus = [...document.querySelectorAll('[role="menu"]')].map((m) => m.getBoundingClientRect());
+      const first = [...document.querySelectorAll('[role="menu"]')].at(-1).querySelector('[role="menuitemradio"]').getBoundingClientRect();
+      return { triggerTop: Math.round(trigger.top), firstTop: Math.round(first.top), main: menus[0], sub: menus.at(-1) };
+    });
+    check(Math.abs(geometry.firstTop - geometry.triggerTop) <= 2, `the submenu's first row is at ${geometry.firstTop}, its row at ${geometry.triggerTop}`);
+    const overlaps = geometry.sub.left < geometry.main.right - 1 && geometry.sub.right > geometry.main.left + 1;
+    check(!overlaps, `the submenu covers the menu: ${JSON.stringify(geometry)}`);
+    await shot(page, "menu-pane-submenu");
+    void sub;
+    return `${list.length} rows, labels at ${[...lefts][0]}px, submenu level with its row`;
+  });
+  await kase("menu rows: choosing a tab alone turns the open pane to it at once, and back to the whole app", async () => {
+    await page.click('[role="menuitemradio"] >> text=Now alone');
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="tab"], button, span')].some((el) => el.textContent.trim() === "Live arc: Now"), null, { timeout: 10000 });
+    const { frame } = await appFrame(page, "panel");
+    const src = await page.evaluate(() => document.querySelector('[data-app-place="panel"] iframe')?.getAttribute("src"));
+    check(src.includes("single=1") && src.includes("tab=now"), `the pane's frame is at ${src}`);
+    check((await page.evaluate(() => [...document.querySelectorAll("[data-app-place=panel]")].length)) === 1, "two app tabs are shown");
+    await shot(page, "pane-switched-now");
+    void frame;
+    await page.click(APP_MENU);
+    await page.hover("[data-app-pane-view]");
+    await page.click('[role="menuitemradio"] >> text=Whole app');
+    await page.waitForFunction(() => !document.querySelector('[data-app-place="panel"] iframe')?.getAttribute("src")?.includes("single=1"), null, { timeout: 10000 });
+    await appFrame(page, "panel");
+    await shot(page, "pane-switched-whole");
+    return "whole -> Now alone -> whole, one tab at a time";
+  });
+  await kase("menu rows: on a page and in a window there is no pane choice", async () => {
+    for (const [url, place, name] of [[PAGE_URL, "page", "menu-rows-page"], [WINDOW_URL, "window", "menu-rows-window"]]) {
+      await goto(page, url);
+      await appFrame(page, place);
+      await page.click(APP_MENU);
+      await page.waitForSelector("[data-app-full-screen]");
+      check((await page.locator("[data-app-pane-view]").count()) === 0, `${place} offers the pane choice`);
+      const list = await rows();
+      check(new Set(list.map((row) => row.labelLeft)).size === 1, `${place}: labels not at one edge: ${JSON.stringify(list)}`);
+      await shot(page, name);
+      await page.keyboard.press("Escape");
+    }
+    return "no pane choice on the page or in the window";
+  });
+  await context.close();
+}
+
 // (f) The app wears Arc's theme where it is open, never the device's (Frank, 25 Nov 2026, 18:56-18:57: on his phone
 // Arc is light and the system dark, and Live arc was dark). Each Arc setting against the opposite system setting, in
 // the side panel, on a page and in a window, at a phone's size and a desktop's; then a change while it is open.

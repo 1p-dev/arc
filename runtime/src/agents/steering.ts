@@ -399,6 +399,9 @@ export function steerIntoActiveRun(
     // The run that would take it decides at push, from its own held turn (`steerEmbeddedPiMessages`), on every
     // attempt the armed queue makes too.
     ...(steerInputIsOutside(source, opts?.inputProvenance) ? { outsideMessage: true } : {}),
+    // And one whose stamp is positively inside never joins an outside turn: it takes a turn of its own, which holds
+    // its inside origin (A-1126-08). A runtime note is no one's word, and joins either.
+    ...(source !== "runtime" && !steerInputIsOutside(source, opts?.inputProvenance) ? { insideMessage: true } : {}),
   };
   const steerId = source !== "runtime" ? (opts?.steerId ?? generateSecureUuid()) : undefined;
   const guidance = buildTeamChatGuidanceSystemEntry({

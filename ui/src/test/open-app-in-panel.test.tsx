@@ -41,7 +41,7 @@ describe("opening an app in the side panel", () => {
     });
     stop();
     expect(opened).toBe(true);
-    expect(panelsApi.open).toHaveBeenCalledWith({ kind: "app", title: "Live arc", source: { appName: "arc-live" } });
+    expect(panelsApi.open).toHaveBeenCalledWith({ kind: "app", title: "Live arc", source: { appName: "arc-live" }, fresh: true });
     expect(revealed).toHaveBeenCalledTimes(1);
   });
 
@@ -80,7 +80,22 @@ describe("opening an app in the side panel", () => {
       kind: "app",
       title: "Live arc: Decisions",
       source: { appName: "arc-live", query: "tab=decisions&single=1" },
+      // A tab of its own: the runtime keeps one tab per app unless an open asks for a fresh one (panels/state.ts).
+      fresh: true,
+    });
+  });
+
+  it("opens a view chosen in the app menu as given, without reading the store it is being saved to", async () => {
+    choice.view = { panel: "whole" };
+    const { result } = renderHook(() => useOpenAppInPanel(KEY));
+    await act(async () => {
+      await result.current("arc-live", "Live arc", { panel: "tab", tab: "now" });
+    });
+    expect(panelsApi.open).toHaveBeenCalledWith({
+      kind: "app",
+      title: "Live arc: Now",
+      source: { appName: "arc-live", query: "tab=now&single=1" },
+      fresh: true,
     });
   });
 });
-

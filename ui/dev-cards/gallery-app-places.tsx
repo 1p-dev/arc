@@ -16,7 +16,7 @@
  * own project picker, which the app's context follows).
  */
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -78,6 +78,8 @@ type GalleryHook = {
   switchProject: ((projectId: string) => void) | null;
   pathFor: (kind: AppOpenKind, ref: string) => string;
   draftOf: (sessionKey: string) => string | null;
+  /** The pane's own `panels.open`, as the runtime would add the tab: set by the side panel stand-in. */
+  openPaneTab: ((tab: { title: string; source: PanelTab["source"]; fresh: boolean }) => string) | null;
 };
 const hook: GalleryHook = {
   navigations: [],
@@ -88,6 +90,7 @@ const hook: GalleryHook = {
   switchProject: null,
   pathFor: (kind, ref) => appOpenPath({ kind, ref }),
   draftOf: (sessionKey) => readComposerDraft(sessionKey),
+  openPaneTab: null,
 };
 (window as unknown as { __appPlaces: GalleryHook }).__appPlaces = hook;
 window.addEventListener(CHAT_DRAFT_OFFERED_EVENT, (event) => hook.drafts.push((event as CustomEvent<ChatDraftOffered>).detail));
@@ -138,6 +141,12 @@ async function appAnswer(method: string, p: Record<string, unknown>): Promise<Re
       const id = hex32();
       // The runtime's instance ids are `app_<32 hex>` and the frame address names the folder.
       return res(method, { ok: true, credential: `appcred_${hex32()}`, instanceId: `app_${id}`, src: `/__files__/app_${id}/`, expiresAt: Date.now() + 15 * 60_000 }); // A random stand-in per open, not a secret: secret-scan-ok
+    }
+    // The real usePanels (useOpenAppInPanel) opens a tab through the gateway: the side panel stand-in adds it.
+    case "panels.open": {
+      if (!hook.openPaneTab) return null;
+      const tabId = hook.openPaneTab({ title: String(p.title ?? ""), source: p.source as PanelTab["source"], fresh: p.fresh === true });
+      return res(method, { ok: true, tabId });
     }
     case "apps.session.renew":
       return res(method, { ok: true, expiresAt: Date.now() + 15 * 60_000 });
@@ -228,6 +237,27 @@ const APP_TAB: PanelTab = { id: "app-1", kind: "app", title: "Live arc", source:
 function PanelPlace() {
   const [tabs, setTabs] = useState<PanelTab[]>([APP_TAB]);
   const [activeTabId, setActive] = useState<string | null>(APP_TAB.id);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  useEffect(() => {
+    hook.openPaneTab = ({ title, source, fresh }) => {
+      // As the runtime keeps one tab per app (`panels/state.ts`, `panelSourceKey`): an open of an app already open
+      // takes that tab, its title and view kept, unless the open asks for a fresh one.
+      const same = fresh ? undefined : tabsRef.current.find((t) => t.kind === "app" && t.source.appName === source.appName);
+      if (same) {
+        setTabs((current) => current.map((t) => (t.id === same.id ? { ...t, source } : t)));
+        setActive(same.id);
+        return same.id;
+      }
+      const id = `app-${Date.now()}`;
+      setTabs((current) => [...current, { id, kind: "app", title, source, openedBy: "agent", openedAt: Date.now() }]);
+      setActive(id);
+      return id;
+    };
+    return () => {
+      hook.openPaneTab = null;
+    };
+  }, []);
   const panels = useMemo<PanelsApi>(
     () => ({
       state: { tabs, activeTabId, rev: 1 },
