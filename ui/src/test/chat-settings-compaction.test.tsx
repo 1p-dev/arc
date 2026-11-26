@@ -54,6 +54,7 @@ const IDLE_ON: IdleInfo = {
   route: { provider: "anthropic", model: "claude-sonnet-5-5" },
   minimumCacheLifetimeMs: 1_800_000,
   hasLastRequest: true,
+  lastRequestStartedAt: 1_795_000_000_000,
   nextCheckAt: null,
   lastCheck: null,
 };

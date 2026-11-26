@@ -320,6 +320,15 @@ export function useChatComposer() {
   return useContext(ChatComposerContext);
 }
 
+/**
+ * The chat's session key for a gallery that mounts the real Thread without the runtime provider (ui/dev-cards), so a
+ * part of the thread that reads it (the end-of-chat cache line) can be shown there. Nothing in the app uses it.
+ */
+export function GallerySessionKeyProvider({ sessionKey, children }: { sessionKey: string; children: ReactNode }) {
+  const outer = useContext(ChatComposerContext);
+  return <ChatComposerContext.Provider value={{ ...outer, sessionKey }}>{children}</ChatComposerContext.Provider>;
+}
+
 // ---------------------------------------------------------------------------
 // Transform callback types (re-exported for consumers)
 // ---------------------------------------------------------------------------

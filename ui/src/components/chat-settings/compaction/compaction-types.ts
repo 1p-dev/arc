@@ -119,6 +119,11 @@ export type IdleInfo = {
    * from the session's last turn, and a chat with none yet reads off until its first message.
    */
   hasLastRequest: boolean;
+  /**
+   * When the chat's last request started, in epoch milliseconds, which its cache counts from; null before the first.
+   * The end-of-chat cache notice reads it (`lib/cache-notice.ts`, A-1126-39).
+   */
+  lastRequestStartedAt: number | null;
   /** When the idle timer will next check the chat, in epoch milliseconds; absent when none is armed. */
   nextCheckAt: number | null;
   /** The last idle check and what became of it; its reason is the runtime's log text and is not read. */
