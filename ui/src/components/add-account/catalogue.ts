@@ -14,8 +14,11 @@ import type { ConnectableProvider } from "@/lib/providerConnectCards";
  * key's. The groups it sits in follow from what it serves (`provider-groups.ts`).
  */
 
-/** How a card connects: a subscription's sign-in, an API key, or an endpoint's address. */
-export type ConnectMethod = "sign-in" | "key" | "endpoint";
+/**
+ * How a card connects: a subscription's sign-in, an API key, an endpoint's address, or a chat with the assistant, who
+ * sets the provider's own app up on one of the person's computers (Google Antigravity).
+ */
+export type ConnectMethod = "sign-in" | "key" | "endpoint" | "assistant";
 
 /** The custom endpoint's card id, which the connect step opens on its address form. */
 export const CUSTOM_CHOICE_ID = "custom";
@@ -37,6 +40,8 @@ export interface ProviderChoice {
   memory?: MemoryProviderChoice;
   /** How it connects, where the method's own words would mislead: Fold takes a personal access token. */
   connectLabel?: string;
+  /** The connect step's line under the name, where it is shorter than `description`. */
+  connectDescription?: string;
 }
 
 /** One stored account, as `onboard.status` lists it: enough to say which card it came from. */
@@ -48,9 +53,11 @@ export interface ConnectedAccount {
 export function providerChoices(rows: readonly ConnectableProvider[]): ProviderChoice[] {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
   const cards = [...ALL_PROVIDER_DEFS, ...genericProviderDefs(rows)].map((def): ProviderChoice => {
-    const method: ConnectMethod = def.auth === "api-key" ? "key" : "sign-in";
-    const preview = byId.get(catalogueIdOf(def))?.newAccount?.[method === "sign-in" ? "signIn" : "key"];
+    const method: ConnectMethod = def.auth === "api-key" ? "key" : def.auth === "assistant-setup" ? "assistant" : "sign-in";
+    const preview = byId.get(catalogueIdOf(def))?.newAccount?.[method === "key" ? "key" : "signIn"];
     const serves = preview?.serves ?? [];
+    // A card the catalogue has no row for says how it bills itself (Google Antigravity: in the plan).
+    const phrase = preview?.phrase ?? def.phrase;
     return {
       id: def.id,
       name: def.name,
@@ -60,7 +67,8 @@ export function providerChoices(rows: readonly ConnectableProvider[]): ProviderC
       // A card that leads with a sign-in says so, though its key is the fallback (GitHub Copilot).
       ...(def.deviceSignIn ? { connectLabel: CONNECT_METHOD_LABELS["sign-in"] } : {}),
       serves,
-      ...(preview?.phrase ? { phrase: preview.phrase } : {}),
+      ...(phrase ? { phrase } : {}),
+      ...(def.connectDescription ? { connectDescription: def.connectDescription } : {}),
       groups: groupsServing(serves),
     };
   });
@@ -120,4 +128,5 @@ export const CONNECT_METHOD_LABELS: Readonly<Record<ConnectMethod, string>> = {
   "sign-in": "Sign in",
   key: "API key",
   endpoint: "Address and key",
+  assistant: "Set up in a chat",
 };

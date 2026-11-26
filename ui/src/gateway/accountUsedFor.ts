@@ -64,6 +64,11 @@ export interface UsedForAnswer {
   /** The last step of adding the account is still open: its uses that can bill are held off. */
   stepOpen: boolean;
   rows: UsedForRow[];
+  /**
+   * An account that serves one harness and no kind of Arc's (a sign-in held on a computer, `type: "machine"`): the
+   * harness (`antigravity`). Its `rows` are empty; the page draws one fixed row for the harness.
+   */
+  onlyHarness?: string;
 }
 
 type Answer = { ok: boolean; payload?: unknown; error?: { message?: string } };
@@ -128,7 +133,8 @@ export function parseUsedFor(payload: unknown): UsedForAnswer | undefined {
   if (typeof answer.profileId !== "string" || !Array.isArray(answer.rows)) return undefined;
   const rows = parseUsedForRows(answer.rows);
   if (rows.length !== answer.rows.length) return undefined;
-  return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows };
+  const onlyHarness = typeof answer.onlyHarness === "string" && answer.onlyHarness ? answer.onlyHarness : undefined;
+  return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows, ...(onlyHarness ? { onlyHarness } : {}) };
 }
 
 function failure(answer: Answer, fallback: string): Error {

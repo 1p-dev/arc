@@ -21,7 +21,7 @@ export type ProviderConnectionKind = "subscription" | "api_key" | "custom_endpoi
 
 /** The setup screen's auth methods, as the kind of account the customer is connecting. */
 export function connectionKindForAuthMethod(
-  auth: "api-key" | "paste-token" | "browser-oauth" | "cli-only",
+  auth: "api-key" | "paste-token" | "browser-oauth" | "assistant-setup",
 ): ProviderConnectionKind {
   return auth === "api-key" ? "api_key" : "subscription";
 }

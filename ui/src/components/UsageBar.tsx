@@ -53,13 +53,23 @@ export function UsageBar({
   label,
   percent,
   resetAt,
+  reads = "used",
 }: {
   label: string;
+  /** How much of the window is used, whichever way the bar reads. */
   percent: number;
   /** Absolute instant the window rolls over, from the provider payload. */
   resetAt?: number;
+  /**
+   * What the figure and the fill say: what is used (the default), or what is left (Frank, 26 Nov 2026, for an
+   * account held on a computer). The colour stays by what is used, so a window nearly spent is red either way.
+   */
+  reads?: "used" | "left";
 }) {
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const used = Math.max(0, Math.min(100, Math.round(percent)));
+  const clamped = reads === "left" ? 100 - used : used;
+  const figure = reads === "left" ? `${clamped}% left` : `${clamped}%`;
+  const said = `${clamped}% ${reads}`;
   const now = useMinuteNow();
   const reset = resetAt != null && resetAt > 0 ? formatResetTime(resetAt, now) : undefined;
   // "How long" on the face, "when" on hover -- the second is the question you
@@ -82,7 +92,7 @@ export function UsageBar({
         <span className="text-[13px] font-medium text-foreground" title={resetTitle}>
           {label}
         </span>
-        <span className="text-[13px] tabular-nums text-muted-foreground">{clamped}%</span>
+        <span className="text-[13px] tabular-nums text-muted-foreground">{figure}</span>
       </div>
       {/* A bare div whose width encodes the number is invisible to a screen
           reader -- it reads as nothing at all, so the figure would exist only
@@ -93,13 +103,13 @@ export function UsageBar({
         className="h-2 w-full rounded-full bg-muted overflow-hidden dark:bg-input"
         title={resetTitle}
         role="meter"
-        aria-label={reset ? `${label}: ${clamped}% used. ${reset}` : `${label}: ${clamped}% used`}
+        aria-label={reset ? `${label}: ${said}. ${reset}` : `${label}: ${said}`}
         aria-valuenow={clamped}
         aria-valuemin={0}
         aria-valuemax={100}
       >
         <div
-          className={`h-full rounded-full transition-[width] ${usageBarColor(clamped)}`}
+          className={`h-full rounded-full transition-[width] ${usageBarColor(used)}`}
           style={{ width: `${clamped}%` }}
         />
       </div>

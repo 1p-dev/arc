@@ -116,9 +116,11 @@ describe("the chooser", () => {
     expect(groupTab("all")).toHaveAttribute("aria-selected", "true");
     const recommended = document.querySelector("[data-choice-section='recommended']") as HTMLElement;
     expect(within(recommended).getByRole("heading", { name: "Recommended" })).toBeInTheDocument();
+    // Google Antigravity is a plan set up in a chat: it serves no kind of Arc's, but sits with the subscriptions.
     expect([...recommended.querySelectorAll("[data-provider-card]")].map((el) => el.getAttribute("data-provider-card"))).toEqual([
       "codex",
       "claude-code",
+      "google-antigravity",
     ]);
     expect(cardOf("codex")).toHaveTextContent("Sign in");
     expect(cardOf("codex").querySelector("[data-billing]")).toHaveAttribute("data-billing", "in_your_plan");

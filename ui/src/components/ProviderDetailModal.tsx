@@ -100,6 +100,7 @@ export function ProviderDetailModal({
   onPlan,
   accountKind,
   uses,
+  onlyHarness,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -134,6 +135,8 @@ export function ProviderDetailModal({
   accountKind?: AccountKind;
   /** The account's Used for answer (`providers.usedFor`): how each use bills, drawn as the billing chips. */
   uses?: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">>;
+  /** The one harness the account serves, when its Used for answer names one (a sign-in held on a computer). */
+  onlyHarness?: string;
 }) {
   const [editingName, setEditingName] = useState(false);
   const resolvedCustomName = customName ?? account?.customName;
@@ -243,7 +246,7 @@ export function ProviderDetailModal({
                   onPlan={planAnswer}
                   facts={facts.billing}
                 />
-                <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} />
+                <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
               </div>
             ) : null}
             {factsColumn}
