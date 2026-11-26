@@ -83,6 +83,15 @@ describe("arc.records.list over every records repo the arc names", () => {
     expect(answer).not.toHaveProperty("missing");
   });
 
+  it("answers one repo alone when asked, with its own total, so a page can read past the newest of all", async () => {
+    arcMd(ARC_MD);
+    const company = okOf(await ask({ repo: "example-org/private-repo", limit: 1 }));
+    expect(company.items.map((item) => item.id)).toEqual(["D-1126-company-newest"]);
+    expect(company).toMatchObject({ total: 2, totals: { "example-org/private-repo": 2 }, truncated: true });
+    // A repo the map does not name is no repo of this arc's: nothing, never another repo's records.
+    expect(okOf(await ask({ repo: "example-org/private-arc" }))).toMatchObject({ items: [], total: 0 });
+  });
+
   it("reads only the folders a line names for its repo", async () => {
     arcMd(ARC_MD);
     expect(okOf(await ask()).items.map((item) => item.id)).not.toContain("D-bbbbbbbbbbbb");

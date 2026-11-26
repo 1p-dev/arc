@@ -51,6 +51,8 @@ export type RecordsQuery = {
   limit: number;
   /** How many of the ordered matches to skip: the page's start. */
   offset: number;
+  /** One repo only, `owner/name`: its records, total and truncation alone. */
+  repo?: string;
   /** The rank of each division for the asking chat, its own first (`own-divisions.ts`); every division alike when absent. */
   rankOf?: DivisionRank;
 };
@@ -141,7 +143,13 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
   // The repos the arc names (A-1125-60), each read on its own; with none named, the project's memory's, as before.
   const listed = await readArcRecordRepos(workspaces);
   if (listed && listed.length > 0) {
-    return await listNamedRepos(query, sources, workspaces, listed);
+    const asked = query.repo?.toLowerCase();
+    const named = asked === undefined ? listed : listed.filter((entry) => repoKey(entry).toLowerCase() === asked);
+    // A repo the map does not name is no repo this arc reads: an empty answer, not another repo's.
+    if (named.length === 0) {
+      return { ok: true, items: [], total: 0, totals: {}, truncated: false };
+    }
+    return await listNamedRepos(query, sources, workspaces, named);
   }
   const repos = sources.repositoriesOf(projectId);
   if (repos.length === 0) {
@@ -168,6 +176,9 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
     });
     const end = query.offset + query.limit;
     const source = { repo: repoKey(located.repo), name: located.repo.repo };
+    if (query.repo !== undefined && query.repo.toLowerCase() !== source.repo.toLowerCase()) {
+      return { ok: true, items: [], total: 0, totals: {}, truncated: false };
+    }
     // Masked again on the way out: the url and file are built after parsing.
     const items = matching
       .slice(query.offset, end)

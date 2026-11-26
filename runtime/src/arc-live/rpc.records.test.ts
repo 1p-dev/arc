@@ -397,4 +397,24 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
     const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", offset });
     expect(answer.ok).toBe(false);
   });
+
+  // A-1125-60: one repo's records alone, by `owner/name`; nothing that could step out of either.
+  it.each([
+    ["a repo with no owner", "arc-arc"],
+    ["a repo of dots", "1p-dev/.."],
+    ["a path", "example-org/private-repo/decisions"],
+    ["a repo that is not text", 7],
+  ])("refuses %s as the repo", async (_what, repo) => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", repo });
+    expect(answer.ok).toBe(false);
+  });
+
+  it("answers the one repo asked for, and nothing for another", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const own = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", repo: "example-org/private-repo" });
+    expect(own.payload).toMatchObject({ ok: true, totals: { "example-org/private-repo": 2 } });
+    const other = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", repo: "example-org/private-repo" });
+    expect(other.payload).toMatchObject({ ok: true, items: [], total: 0 });
+  });
 });

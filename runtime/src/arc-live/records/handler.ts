@@ -25,7 +25,9 @@ export const ARC_RECORDS_MAX_OFFSET = 100_000;
 /** Rows of the team tree read for the asking arc's divisions, as `arc.tree` reads at most. */
 const TREE_ROWS = 1_000;
 
-const PARAMS: ReadonlySet<string> = new Set(["sessionKey", "kind", "division", "status", "limit", "offset"]);
+const PARAMS: ReadonlySet<string> = new Set(["sessionKey", "kind", "division", "status", "limit", "offset", "repo"]);
+/** One records repo, `owner/name`, as an arc's map names it (`arc-repos.ts`). */
+const REPO_PARAM = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
 const KINDS = new Set(["task", "decision"]);
 
 type Handler = GatewayRequestHandlers[string];
@@ -73,7 +75,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     if (!params.ok) {
       return invalidRequest(respond, params.message);
     }
-    const { sessionKey: rawKey, kind, division, status, limit, offset } = params.value;
+    const { sessionKey: rawKey, kind, division, status, limit, offset, repo } = params.value;
     const sessionKey = readSessionKeyParam(rawKey, `${ARC_RECORDS_LIST_METHOD} needs sessionKey: a chat in the arc.`);
     if (!sessionKey.ok) {
       return invalidRequest(respond, sessionKey.message);
@@ -97,6 +99,10 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
         respond,
         `${ARC_RECORDS_LIST_METHOD} limit must be a whole number from 1 to ${ARC_RECORDS_MAX_LIMIT}.`,
       );
+    }
+    // One repo's records only, so a page can read a repo past the newest `limit` of all of them (A-1125-60).
+    if (repo !== undefined && !(typeof repo === "string" && REPO_PARAM.test(repo) && !/\/\.+$/.test(repo))) {
+      return invalidRequest(respond, `${ARC_RECORDS_LIST_METHOD} repo must be one records repo, owner/name.`);
     }
     if (
       offset !== undefined &&
@@ -132,6 +138,7 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
           status: statusParam.value,
           limit: limit ?? ARC_RECORDS_DEFAULT_LIMIT,
           offset: offset ?? 0,
+          ...(typeof repo === "string" ? { repo } : {}),
           ...(rankOf ? { rankOf } : {}),
         },
         sources,
