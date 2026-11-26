@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { harnessPickerRows, modelRowFacts } from "@/components/chat/model-picker/pickerRows";
 import {
+  harnessAccountKind,
   harnessEffortOn,
   harnessEffortSpec,
   harnessFallbackModel,
@@ -44,6 +45,26 @@ describe("a harness chat's models, as the runtime answers", () => {
     ).toEqual(models({ models: [ref(flagship)], source: "arc", running: ref(mini), agentDefault: ref(flagship) }));
   });
 
+  // A-1126-40: a harness on its own sign-in names its models and bills them all to its own plan.
+  it("reads a harness's own names and its plan billing, and shows every model as in the plan", () => {
+    const read = readHarnessChatModels({
+      ...models({ harness: "antigravity", source: "harness" }),
+      names: { [ref(mini)]: "Mini", bad: 7 },
+      catalogue: { "antigravity/mini": ref(mini) },
+      billing: "in_your_plan",
+    });
+    expect(read).toMatchObject({
+      source: "harness",
+      names: { [ref(mini)]: "Mini" },
+      catalogue: { "antigravity/mini": ref(mini) },
+      billing: "in_your_plan",
+    });
+    expect(harnessAccountKind(read)).toBe("subscription");
+    expect(readHarnessChatModels({ ...models(), billing: "on the house" })?.billing).toBeUndefined();
+    // Any other harness chat shows each model's own provider's kind.
+    expect(harnessAccountKind(models())).toBeUndefined();
+  });
+
   it("reads nothing from a shape this build cannot read", () => {
     expect(readHarnessChatModels(null)).toBeNull();
     expect(readHarnessChatModels({ agentId: "robin", models: [] })).toBeNull();
@@ -69,6 +90,22 @@ describe("a harness chat's picker rows", () => {
     expect(rows[0]).toBe(mini);
     expect(rows[1]).toMatchObject({ provider: "someharness", id: "own-model" });
     expect(rows).toHaveLength(2);
+  });
+
+  // A-1126-40 (Frank, 26 Nov 2026): a model of a harness on its own sign-in that the catalogue has no row for shows by
+  // the harness's own name; one it has a row for shows as that row, whatever the harness calls it.
+  it("show a model the catalogue has no row for by the harness's own name", () => {
+    const names = { [ref(mini)]: "Its own name for mini", "someharness/new-model": "New Model (Preview)" };
+    const rows = harnessPickerRows([ref(mini), "someharness/new-model"], [flagship, mini], names);
+    expect(rows[0]).toBe(mini);
+    expect(rows[1]).toMatchObject({ provider: "someharness", id: "new-model", name: "New Model (Preview)" });
+  });
+
+  // A-1126-40: a match is display only, so the row keeps the harness's own ref, which is what a pick writes.
+  it("show a model matched to a catalogue row as that row, under the harness's own ref", () => {
+    const rows = harnessPickerRows(["someharness/mini"], [flagship, mini], {}, { "someharness/mini": ref(mini) });
+    expect(rows[0]).toMatchObject({ ...mini, provider: "someharness", id: "mini" });
+    expect(ref(rows[0])).toBe("someharness/mini");
   });
 
   it("tick the model the session runs, and pin or star none", () => {

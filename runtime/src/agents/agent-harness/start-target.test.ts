@@ -124,7 +124,9 @@ describe("a harness agent whose harness Arc no longer runs", () => {
     expect(resolved).toMatchObject({ kind: "refused", unavailable: true });
     const error = resolved.kind === "refused" ? resolved.error : "";
     expect(error).toContain('"pi", which Arc no longer runs as a coding harness');
-    expect(error).toContain("Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI or GitHub Copilot CLI");
+    expect(error).toContain(
+      "Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI or Antigravity CLI",
+    );
     expect(fs.existsSync(playerOneWorkspaceDir("pip"))).toBe(false);
   });
 });

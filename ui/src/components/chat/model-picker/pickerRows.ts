@@ -61,16 +61,31 @@ export function buildPickerFamilies(params: {
 /**
  * A harness chat's rows, in its list's order: each ref's catalogue row, or a
  * plain row of its provider and id for a model the catalogue has no row for
- * (a harness can name one), so the picker can still show and mark it.
+ * (a harness can name one), so the picker can still show and mark it, by the
+ * harness's own name for it where it gives one (`names`). A harness on its own
+ * sign-in may match its own ref to a catalogue row (`shownAs`): the row's name,
+ * grades and badges show, under the harness's own ref, which the pick writes.
  */
-export function harnessPickerRows(refs: readonly string[], catalogue: readonly ModelChoice[]): ModelChoice[] {
+export function harnessPickerRows(
+  refs: readonly string[],
+  catalogue: readonly ModelChoice[],
+  names?: Readonly<Record<string, string>>,
+  shownAs?: Readonly<Record<string, string>>,
+): ModelChoice[] {
+  const find = (ref: string) => {
+    const slash = ref.indexOf("/");
+    return slash > 0 ? catalogue.find((m) => m.provider === ref.slice(0, slash) && m.id === ref.slice(slash + 1)) : undefined;
+  };
   return refs.flatMap((ref) => {
     const slash = ref.indexOf("/");
     if (slash <= 0) return [];
     const provider = ref.slice(0, slash);
     const id = ref.slice(slash + 1);
-    const row = catalogue.find((m) => m.provider === provider && m.id === id);
-    return [row ?? { provider, id, name: displayModelName({ provider, id }) }];
+    const row = find(ref);
+    if (row) return [row];
+    const shown = shownAs?.[ref] ? find(shownAs[ref]) : undefined;
+    if (shown) return [{ ...shown, provider, id }];
+    return [{ provider, id, name: names?.[ref] ?? displayModelName({ provider, id }) }];
   });
 }
 

@@ -391,6 +391,7 @@ export class AcpSessionManager {
       return {
         available: status.availableModels ?? [],
         ...(status.currentModel ? { current: status.currentModel } : {}),
+        ...(status.modelNames ? { names: status.modelNames } : {}),
         ...(status.availableEfforts
           ? {
               efforts: {

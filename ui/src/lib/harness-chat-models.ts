@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
+import type { AccountKind } from "@/lib/accountKind";
+import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import type { ModelEffortSpec } from "@/monitors/hooks";
 
 /**
@@ -23,7 +25,8 @@ export interface HarnessChatModels {
   agentId: string;
   harness: string;
   models: string[];
-  source: "agent" | "arc" | "none" | "unreadable";
+  /** `harness`: a harness on its own sign-in (Antigravity CLI), whose models are its own session's. */
+  source: "agent" | "arc" | "harness" | "none" | "unreadable";
   /** What the session runs now. */
   running?: string;
   /** What the chat runs with no model of its own. */
@@ -38,10 +41,22 @@ export interface HarnessChatModels {
   effort?: string;
   /** What a chat with no effort of its own starts on, where its model takes it. */
   agentDefaultEffort?: string;
+  /** The harness's own name for a model, shown where the catalogue has no row for it. */
+  names?: Record<string, string>;
+  /** The catalogue row a model is shown as (name, grades, badges), where its harness matches it to one: display only. */
+  catalogue?: Record<string, string>;
+  /** How every model bills, where the harness says it for all: its own sign-in's plan. */
+  billing?: BillingPhrase;
 }
 
 function levelList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((level): level is string => typeof level === "string" && !!level) : [];
+}
+
+function readNames(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const names = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]);
+  return names.length > 0 ? Object.fromEntries(names) : undefined;
 }
 
 function readEfforts(value: unknown): Record<string, string[]> | undefined {
@@ -56,7 +71,10 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   if (typeof raw.agentId !== "string" || typeof raw.harness !== "string" || !Array.isArray(raw.models)) return null;
   const refs = raw.models.filter((ref): ref is string => typeof ref === "string" && ref.includes("/"));
   const efforts = readEfforts(raw.efforts);
-  const source = ["agent", "arc", "none", "unreadable"].includes(String(raw.source))
+  const names = readNames(raw.names);
+  const catalogue = readNames(raw.catalogue);
+  const billing = billingPhraseFromWire(raw.billing);
+  const source = ["agent", "arc", "harness", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
     : "none";
   return {
@@ -72,6 +90,9 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
     ...(efforts && typeof raw.agentDefaultEffort === "string" && raw.agentDefaultEffort
       ? { agentDefaultEffort: raw.agentDefaultEffort }
       : {}),
+    ...(names ? { names } : {}),
+    ...(catalogue ? { catalogue } : {}),
+    ...(billing ? { billing } : {}),
   };
 }
 
@@ -95,6 +116,15 @@ export function harnessEffortOn(models: HarnessChatModels | null | undefined, re
   if (own && levels.includes(own)) return own;
   const fallback = models?.agentDefaultEffort;
   return fallback && levels.includes(fallback) ? fallback : null;
+}
+
+/**
+ * The account kind every model of a harness chat shows, where its harness bills them all one way: a harness on its own
+ * sign-in bills its own plan ("In your plan"), whatever accounts Arc holds for a model's maker. Undefined: each model
+ * shows its own provider's.
+ */
+export function harnessAccountKind(models: HarnessChatModels | null | undefined): AccountKind | undefined {
+  return models?.billing === "in_your_plan" ? "subscription" : undefined;
 }
 
 /** What the chat runs while it has no model of its own: what its session runs, else the agent's default. */

@@ -86,8 +86,13 @@ describe("one definition per harness", () => {
         levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
         throughEndpoint: false,
       },
-      // Its thinking level's values are the ones its session lists for the model it runs, never written here.
-      antigravity: { via: "acp-option", id: "thinking_level", levels: [], throughEndpoint: false },
+      // agy 1.5.18's `session/new` (26 Nov 2026): the option is `thought_level`, low to xhigh, in Arc's own names.
+      antigravity: {
+        via: "acp-option",
+        id: "thought_level",
+        levels: ["low", "medium", "high", "xhigh"],
+        throughEndpoint: false,
+      },
     });
     // A default is one of the levels it takes, or there is none.
     for (const id of HARNESS_IDS) {

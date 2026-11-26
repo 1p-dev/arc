@@ -8,6 +8,8 @@
  *   for the session's life, so its providers are too), else those it would be served from its agent's default model,
  *   or its agent's routing profile (`gateway/harness-pool/served-models.ts`). Every harness runs through Arc's
  *   endpoint: its own login is gone (Frank, 22 Nov 2026).
+ * A harness on its own sign-in (Antigravity CLI, the one waiver of that rule) is the exception: its models are its own
+ * session's, read through its definition's matching to the catalogue (`own-chat-models.ts`).
  *
  * Every model is a catalogue ref (`provider/model`), the spelling the picker, `sessions.patch` and the reply footer
  * share; `model-ref.ts` reads a harness's own names into it. The efforts each model takes are `chat-efforts.ts`'s, and
@@ -15,6 +17,7 @@
  */
 
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
+import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -29,14 +32,16 @@ import {
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
 import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
 import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
+import { ownHarnessChatModels, ownModelRefOf } from "./own-chat-models.js";
 
 const log = createSubsystemLogger("harness-chat-model");
 
 /**
- * Where the list came from. `none`: nothing names one (an endpoint that serves nothing for the session's profile). `unreadable`: a read failed (the agent's row, the
+ * Where the list came from. `harness`: a harness on its own sign-in, whose models are its own session's
+ * (`own-chat-models.ts`). `none`: nothing names one (an endpoint that serves nothing for the session's profile). `unreadable`: a read failed (the agent's row, the
  * endpoint's list), so the list is not known now. With either, no change is taken (`harnessChatModelRefusal`).
  */
-export type HarnessChatModelsSource = "agent" | "arc" | "none" | "unreadable";
+export type HarnessChatModelsSource = "agent" | "arc" | "harness" | "none" | "unreadable";
 
 export type HarnessChatModels = {
   agentId: string;
@@ -65,6 +70,15 @@ export type HarnessChatModels = {
   effort?: string;
   /** What a chat with no effort of its own starts on, where its model takes it: the agent's default effort. */
   agentDefaultEffort?: string;
+  /** The harness's own name for each model of `models`, for one the catalogue has no row for: a harness on its own sign-in. */
+  names?: Record<string, string>;
+  /**
+   * The catalogue row each model of `models` is shown as, where its harness matches it to one: display only (name,
+   * grades, badges), never a model to route to.
+   */
+  catalogue?: Record<string, string>;
+  /** How every model of `models` bills, where the harness says it for all of them: its own sign-in's plan. */
+  billing?: BillingPhrase;
 };
 
 export type HarnessChatModelsDeps = {
@@ -133,6 +147,11 @@ async function readSessionModels(
 }> {
   const { cfg, sessionKey, definition } = params;
   const harness = definition.id;
+  if (definition.models.own) {
+    // A harness on its own sign-in has no endpoint and no account list: its names read through its own list.
+    const reported = await attempt("reported", harness, () => deps.reported(sessionKey), undefined);
+    return { refOf: (name) => ownModelRefOf(definition, name), providers: [], ...(reported ? { reported } : {}) };
+  }
   const providers = unique([
     ...(await attempt("providers", harness, () => deps.poolProviders(harness, cfg), [])),
     ...(definition.provider ? [definition.provider] : []),
@@ -178,6 +197,15 @@ export async function harnessChatModels(
     return { agentId, harness, models: [], source: "unreadable" };
   }
   const { refOf, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
+  if (definition.models.own) {
+    return ownHarnessChatModels({
+      agentId,
+      definition,
+      row,
+      ...(entry ? { entry } : {}),
+      ...(reported ? { reported } : {}),
+    });
+  }
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);
   const running = refOf(reported?.current) ?? refOf(entry?.acp?.currentModel) ?? pinned;
 

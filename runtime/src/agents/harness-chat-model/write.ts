@@ -8,7 +8,7 @@
  * transcript draws the change's divider then (`commands/acp-turn-snapshots.ts`).
  */
 
-import { HARNESS_EFFORT_CATEGORY } from "../../canon/harnesses/index.js";
+import { HARNESS_EFFORT_CATEGORY, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import type { ModelInitiatedBy, SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import type { AgentNotRoutablePinRefusal } from "../model-pin-approval.js";
@@ -110,7 +110,15 @@ export function chooseHarnessChatSettings(params: {
   // An agent's choice meets the operator's rules on models kept out of automatic use (`pin-gate.ts`): the model it
   // names, or for a start (`gateEffective`) the model the session will run whether it names one or not, so a default
   // never carries a model past them (security review of lane I, M-1). Spent only now, as the choice is written.
-  const gated = typeof ref === "string" ? ref : params.gateEffective ? models.agentDefault : undefined;
+  // A harness on its own sign-in runs on the person's own plan, never on an account of Arc's, so those rules, which keep
+  // Arc's accounts from spending, have nothing to keep it from.
+  const gated = harnessRunsOnOwnSignIn(models.harness)
+    ? undefined
+    : typeof ref === "string"
+      ? ref
+      : params.gateEffective
+        ? models.agentDefault
+        : undefined;
   if (gated && params.initiatedBy === "agent") {
     const pinRefusal = gateHarnessPin(gated, params.gate);
     if (pinRefusal) {

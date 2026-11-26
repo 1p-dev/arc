@@ -19,7 +19,12 @@ import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
-import { harnessEffortSpec, harnessPickerRefs, type HarnessChatModels } from "@/lib/harness-chat-models";
+import {
+  harnessAccountKind,
+  harnessEffortSpec,
+  harnessPickerRefs,
+  type HarnessChatModels,
+} from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
@@ -160,16 +165,23 @@ export function ModelPickerPanel({
   const models = useMemo(
     () =>
       harness
-        ? harnessPickerRows(harnessPickerRefs(harness, state.effectiveModel), connected.allModels ?? connected.models)
+        ? harnessPickerRows(
+            harnessPickerRefs(harness, state.effectiveModel),
+            connected.allModels ?? connected.models,
+            harness.names,
+            harness.catalogue,
+          )
         : connected.models,
     [connected.allModels, connected.models, harness, state.effectiveModel],
   );
   const revision = useModelCatalogRevision();
   const providerOrder = useOperatorProviderOrder(revision);
   const providerRows = useMemo(() => collapseProviderRows(providers), [providers]);
+  // A harness on its own sign-in bills every model to its own plan, whatever accounts Arc holds for the model's maker.
+  const harnessKind = harnessAccountKind(harness);
   const accountKindOf = useMemo(
-    () => (provider: string) => accountKindFor(providerRow(providerRows, provider)),
-    [providerRows],
+    () => (provider: string) => harnessKind ?? accountKindFor(providerRow(providerRows, provider)),
+    [harnessKind, providerRows],
   );
   const families = useMemo(
     () =>
