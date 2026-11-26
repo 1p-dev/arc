@@ -269,6 +269,10 @@ function galleryNotice() {
 
 /** The questions of `bell.questions`: pending, expecting a reply, as `operator.ask` leaves them. */
 function galleryQuestions(count: number) {
+  // A real request's payload, read from a gateway and given at run time (`BELL_PAYLOAD_FILE` in the bell's shooter), so
+  // a shot shows exactly the card an agent filed. Never committed: it is a real arc's data.
+  const given = (globalThis as { __galleryBellQuestions?: unknown }).__galleryBellQuestions;
+  if (count > 0 && Array.isArray(given)) return given;
   const asked = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
   const questions = [
     {
