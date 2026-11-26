@@ -28,12 +28,8 @@ import {
   withdrawOwnQuestion,
   WITHDRAW_REASONS,
   type OwnQuestionFailure,
-  type WithdrawReason,
 } from "../../../channels/operator/own-questions.js";
-import {
-  QUIET_ASK_DEFAULT_REMIND_MS,
-  QUIET_ASK_MIN_REMIND_MS,
-} from "../../../channels/operator/question.js";
+import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../channels/operator/question.js";
 import type { OperatorRequest } from "../../../channels/operator/registry.js";
 
 const ACTIONS = ["ask", "list", "update", "replace", "withdraw", "answered_here", "remind"] as const;
@@ -193,7 +189,7 @@ async function run(action: Action, input: Input, agentId: string, sessionKey: st
     }
     case "withdraw": {
       const reason = WITHDRAW_REASONS.find((candidate) => candidate === input.reason) ?? "out_of_date";
-      const result = await withdrawOwnQuestion({ requestId, sessionKey, reason: reason as WithdrawReason });
+      const result = await withdrawOwnQuestion({ requestId, sessionKey, reason });
       return result.ok ? ok({ requestId, status: "withdrawn" }) : failure(result);
     }
     case "answered_here": {

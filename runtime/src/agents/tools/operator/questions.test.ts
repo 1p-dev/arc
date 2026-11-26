@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearOperatorChannelAdapters,
   getOperatorRequest,
@@ -23,6 +23,9 @@ const OTHER_CHAT = "agent:main:aa:chat-2";
 let sends: string[];
 
 beforeEach(() => {
+  // A frozen clock, so a reminder's time can be compared with the time it was asked.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse("2026-11-26T10:00:00.000Z"));
   setOrchestrationDbPathForTests(":memory:");
   clearOperatorChannelAdapters();
   sends = [];
@@ -34,6 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   setOperatorConfigReader(null);
@@ -41,11 +45,28 @@ afterEach(() => {
   clearOperatorChannelAdapters();
 });
 
+/** What the tool answers with, for the fields these tests read. */
+type Reply = {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  hint?: string;
+  requestId: string;
+  status?: string;
+  urgency?: string;
+  answer?: string;
+  answeredVia?: string;
+  remindAt: string;
+  replaced?: string;
+  reachedChannels?: string[];
+  questions: Array<{ requestId: string; question: string; urgency: string; sentToChannels: boolean }>;
+};
+
 async function call(tool: ReturnType<typeof createQuestionsTool>, params: Record<string, unknown>) {
   const result = (await tool.execute("id", params)) as { content: Array<{ type: string; text: string }> };
   expect(result.content).toHaveLength(1);
   expect(result.content[0].type).toBe("text");
-  return JSON.parse(result.content[0].text) as Record<string, any>;
+  return JSON.parse(result.content[0].text) as Reply;
 }
 
 describe("the questions tool's contract", () => {
@@ -102,7 +123,10 @@ describe("the questions tool, action by action", () => {
     expect(answer.hint).toContain("arrives in this chat");
     expect(sends).toEqual([]);
     const request = getOperatorRequest(answer.requestId);
-    expect(request).toMatchObject({ context: "I recommend yes", source: { kind: "agent", agentId: "main", sessionKey: CHAT } });
+    expect(request).toMatchObject({
+      context: "I recommend yes",
+      source: { kind: "agent", agentId: "main", sessionKey: CHAT },
+    });
     expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(5 * 60_000);
   });
 
@@ -120,7 +144,11 @@ describe("the questions tool, action by action", () => {
   });
 
   it("ask: a refusal says what to do, in a message", async () => {
-    const answer = await call(createQuestionsTool("main", CHAT), { action: "ask", question: "Ship it?", urgency: "critical" });
+    const answer = await call(createQuestionsTool("main", CHAT), {
+      action: "ask",
+      question: "Ship it?",
+      urgency: "critical",
+    });
     expect(answer).toMatchObject({ ok: false, error: "bad_urgency", message: "urgency is quiet, normal or urgent." });
   });
 
@@ -132,18 +160,31 @@ describe("the questions tool, action by action", () => {
 
     const listed = await call(mine, { action: "list" });
     expect(listed.questions).toEqual([
-      expect.objectContaining({ requestId: asked.requestId, question: "Ship it?", urgency: "quiet", sentToChannels: false }),
+      expect.objectContaining({
+        requestId: asked.requestId,
+        question: "Ship it?",
+        urgency: "quiet",
+        sentToChannels: false,
+      }),
     ]);
 
     expect(await call(theirs, { action: "update", requestId: asked.requestId, question: "Hijacked?" })).toMatchObject({
       ok: false,
       error: "not_found",
     });
-    expect(await call(mine, { action: "update", requestId: asked.requestId, question: "Ship 4.0.39?" })).toMatchObject({ ok: true });
+    expect(await call(mine, { action: "update", requestId: asked.requestId, question: "Ship 4.0.39?" })).toMatchObject({
+      ok: true,
+    });
     expect(getOperatorRequest(asked.requestId)?.question).toBe("Ship 4.0.39?");
 
-    expect(await call(theirs, { action: "withdraw", requestId: asked.requestId })).toMatchObject({ ok: false, error: "not_found" });
-    expect(await call(mine, { action: "withdraw", requestId: asked.requestId })).toMatchObject({ ok: true, status: "withdrawn" });
+    expect(await call(theirs, { action: "withdraw", requestId: asked.requestId })).toMatchObject({
+      ok: false,
+      error: "not_found",
+    });
+    expect(await call(mine, { action: "withdraw", requestId: asked.requestId })).toMatchObject({
+      ok: true,
+      status: "withdrawn",
+    });
     expect(getOperatorRequest(asked.requestId)).toMatchObject({
       status: "cancelled",
       cancelReason: "withdrawn by the asking chat: out of date",
@@ -164,11 +205,16 @@ describe("the questions tool, action by action", () => {
   it("replace: the new question is on Now and the old one is off", async () => {
     const tool = createQuestionsTool("main", CHAT);
     const old = await call(tool, { action: "ask", question: "Ship 4.0.38?", urgency: "quiet" });
-    const replaced = await call(tool, { action: "replace", requestId: old.requestId, question: "Ship 4.0.39?", urgency: "quiet" });
+    const replaced = await call(tool, {
+      action: "replace",
+      requestId: old.requestId,
+      question: "Ship 4.0.39?",
+      urgency: "quiet",
+    });
     expect(replaced).toMatchObject({ ok: true, replaced: old.requestId });
-    expect((await call(tool, { action: "list" })).questions.map((entry: { requestId: string }) => entry.requestId)).toEqual([
-      replaced.requestId,
-    ]);
+    expect(
+      (await call(tool, { action: "list" })).questions.map((entry: { requestId: string }) => entry.requestId),
+    ).toEqual([replaced.requestId]);
   });
 
   it("answered_here: records the answer the operator gave in the chat, and a second try is told the first answer", async () => {
@@ -202,7 +248,9 @@ describe("the questions tool, action by action", () => {
     const quiet = await call(tool, { action: "ask", question: "Ship it?", urgency: "quiet" });
     const moved = await call(tool, { action: "remind", requestId: quiet.requestId, remindAfterMinutes: 30 });
     expect(moved).toMatchObject({ ok: true });
-    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(quiet.requestId)?.createdAt ?? "")).toBe(30 * 60_000);
+    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(quiet.requestId)?.createdAt ?? "")).toBe(
+      30 * 60_000,
+    );
 
     const normal = await call(tool, { action: "ask", question: "Deploy?" });
     const none = await call(tool, { action: "remind", requestId: normal.requestId, remindAfterMinutes: 30 });

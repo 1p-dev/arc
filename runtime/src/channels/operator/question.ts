@@ -49,5 +49,7 @@ export function quietReminderDelayMs(requestedMs: number | undefined, timeoutMs:
   const asked =
     typeof requestedMs === "number" && Number.isFinite(requestedMs) ? requestedMs : QUIET_ASK_DEFAULT_REMIND_MS;
   const delay = Math.max(asked, QUIET_ASK_MIN_REMIND_MS);
-  return typeof timeoutMs === "number" && Number.isFinite(timeoutMs) ? Math.max(0, Math.min(delay, timeoutMs / 2)) : delay;
+  return typeof timeoutMs === "number" && Number.isFinite(timeoutMs)
+    ? Math.max(0, Math.min(delay, timeoutMs / 2))
+    : delay;
 }

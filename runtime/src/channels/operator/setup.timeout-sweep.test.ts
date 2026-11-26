@@ -89,7 +89,9 @@ describe("the operator timeout sweep", () => {
     setUp();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(escalateDueReminders).toHaveBeenCalledTimes(1);
-    expect(timeoutPastDeadline.mock.invocationCallOrder[0]).toBeLessThan(escalateDueReminders.mock.invocationCallOrder[0]);
+    expect(timeoutPastDeadline.mock.invocationCallOrder[0]).toBeLessThan(
+      escalateDueReminders.mock.invocationCallOrder[0],
+    );
   });
 
   it("leaves the scheduler when stopped, and sweeps nothing more", async () => {

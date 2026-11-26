@@ -109,7 +109,9 @@ async function askQuiet(): Promise<string> {
 
 /** Make a quiet question's reminder due and push it, as the timer would. */
 async function pushNow(requestId: string): Promise<void> {
-  getOrchestrationDb().prepare("UPDATE operator_requests SET remindAt = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", requestId);
+  getOrchestrationDb()
+    .prepare("UPDATE operator_requests SET remindAt = ? WHERE id = ?")
+    .run("2000-01-01T00:00:00.000Z", requestId);
   await escalateDueReminders();
 }
 
@@ -187,7 +189,9 @@ describe("a chat withdraws its own question", () => {
     const requestId = await askQuiet();
     heard = [];
 
-    expect(await withdrawOwnQuestion({ requestId, sessionKey: CHAT, reason: "answered_in_chat" })).toEqual({ ok: true });
+    expect(await withdrawOwnQuestion({ requestId, sessionKey: CHAT, reason: "answered_in_chat" })).toEqual({
+      ok: true,
+    });
 
     expect(getOperatorRequest(requestId)).toMatchObject({
       status: "cancelled",
@@ -232,21 +236,27 @@ describe("a chat withdraws its own question", () => {
 });
 
 describe("only the chat that asked may act on a question", () => {
-  const actions: Array<[string, (requestId: string, sessionKey: string) => Promise<unknown> | unknown]> = [
+  const actions: Array<[string, (requestId: string, sessionKey: string) => unknown]> = [
     ["withdraw", (requestId, sessionKey) => withdrawOwnQuestion({ requestId, sessionKey, reason: "out_of_date" })],
     ["answered_here", (requestId, sessionKey) => answerOwnQuestionHere({ requestId, sessionKey, answer: "yes" })],
     ["update", (requestId, sessionKey) => updateOwnQuestion({ requestId, sessionKey, question: "Changed?" })],
     ["remind", (requestId, sessionKey) => moveOwnReminder({ requestId, sessionKey, delayMs: 120_000 })],
-    ["replace", (requestId, sessionKey) => replaceOwnQuestion({ agentId: "main", sessionKey, requestId, question: "New?" })],
+    [
+      "replace",
+      (requestId, sessionKey) => replaceOwnQuestion({ agentId: "main", sessionKey, requestId, question: "New?" }),
+    ],
   ];
 
-  it.each(actions)("%s: another chat of the same agent is refused, and the question is untouched", async (_name, act) => {
-    const requestId = await askQuiet();
-    const before = getOperatorRequest(requestId);
-    expect(await act(requestId, OTHER_CHAT)).toEqual({ ok: false, error: "not_found" });
-    expect(getOperatorRequest(requestId)).toEqual(before);
-    expect(listOperatorRequests({ status: "pending" })).toHaveLength(1);
-  });
+  it.each(actions)(
+    "%s: another chat of the same agent is refused, and the question is untouched",
+    async (_name, act) => {
+      const requestId = await askQuiet();
+      const before = getOperatorRequest(requestId);
+      expect(await act(requestId, OTHER_CHAT)).toEqual({ ok: false, error: "not_found" });
+      expect(getOperatorRequest(requestId)).toEqual(before);
+      expect(listOperatorRequests({ status: "pending" })).toHaveLength(1);
+    },
+  );
 
   it.each(actions)("%s: a key that is nearly the chat's is refused", async (_name, act) => {
     const requestId = await askQuiet();
@@ -256,10 +266,13 @@ describe("only the chat that asked may act on a question", () => {
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
   });
 
-  it.each(actions)("%s: an unknown id answers like another chat's question, so it cannot probe for requests", async (_name, act) => {
-    const requestId = await askQuiet();
-    expect(await act("op_nope", OTHER_CHAT)).toEqual(await act(requestId, OTHER_CHAT));
-  });
+  it.each(actions)(
+    "%s: an unknown id answers like another chat's question, so it cannot probe for requests",
+    async (_name, act) => {
+      const requestId = await askQuiet();
+      expect(await act("op_nope", OTHER_CHAT)).toEqual(await act(requestId, OTHER_CHAT));
+    },
+  );
 
   it.each([
     ["a flow's question", { kind: "flow", runId: "run-1", dispatchId: "d-1", stepName: "approve" } as const],
@@ -311,8 +324,16 @@ describe("a chat records an answer the operator gave in it", () => {
   it("turns a choice's number or text into the choice, as every other answer does", async () => {
     const first = await ask({ urgency: "quiet", options: ["Ship", "Hold"] });
     const second = await ask({ urgency: "quiet", options: ["Ship", "Hold"] });
-    await answerOwnQuestionHere({ requestId: (first as { requestId: string }).requestId, sessionKey: CHAT, answer: "2" });
-    await answerOwnQuestionHere({ requestId: (second as { requestId: string }).requestId, sessionKey: CHAT, answer: "ship" });
+    await answerOwnQuestionHere({
+      requestId: (first as { requestId: string }).requestId,
+      sessionKey: CHAT,
+      answer: "2",
+    });
+    await answerOwnQuestionHere({
+      requestId: (second as { requestId: string }).requestId,
+      sessionKey: CHAT,
+      answer: "ship",
+    });
     expect(getOperatorRequest((first as { requestId: string }).requestId)?.answer).toBe("Hold");
     expect(getOperatorRequest((second as { requestId: string }).requestId)?.answer).toBe("Ship");
   });
@@ -336,7 +357,11 @@ describe("a chat records an answer the operator gave in it", () => {
       answer: "No, hold",
       answeredVia: "telegram",
     });
-    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "No, hold", answeredVia: "telegram" });
+    expect(getOperatorRequest(requestId)).toMatchObject({
+      status: "answered",
+      answer: "No, hold",
+      answeredVia: "telegram",
+    });
   });
 
   it("cannot settle a question that expired, or one taken off", async () => {
@@ -345,7 +370,13 @@ describe("a chat records an answer the operator gave in it", () => {
     await withdrawOwnQuestion({ requestId: taken, sessionKey: CHAT, reason: "out_of_date" });
     vi.setSystemTime(START + 3 * 60_000);
 
-    expect(await answerOwnQuestionHere({ requestId: (expired as { requestId: string }).requestId, sessionKey: CHAT, answer: "Yes" })).toEqual({
+    expect(
+      await answerOwnQuestionHere({
+        requestId: (expired as { requestId: string }).requestId,
+        sessionKey: CHAT,
+        answer: "Yes",
+      }),
+    ).toEqual({
       ok: false,
       error: "already_timed_out",
     });
@@ -376,7 +407,13 @@ describe("a chat changes a question before it reaches a channel", () => {
     heard = [];
 
     expect(
-      updateOwnQuestion({ requestId, sessionKey: CHAT, question: " Ship 4.0.39? ", context: "Now it is green", options: ["Yes", "No"] }),
+      updateOwnQuestion({
+        requestId,
+        sessionKey: CHAT,
+        question: " Ship 4.0.39? ",
+        context: "Now it is green",
+        options: ["Yes", "No"],
+      }),
     ).toEqual({ ok: true });
 
     expect(getOperatorRequest(requestId)).toMatchObject({
@@ -437,7 +474,10 @@ describe("a chat replaces a question with a new one", () => {
     expect(replaced).toMatchObject({ ok: true, replaced: old, urgency: "quiet" });
     const fresh = (replaced as { requestId: string }).requestId;
     expect(fresh).not.toBe(old);
-    expect(getOperatorRequest(old)).toMatchObject({ status: "cancelled", cancelReason: "withdrawn by the asking chat: out of date" });
+    expect(getOperatorRequest(old)).toMatchObject({
+      status: "cancelled",
+      cancelReason: "withdrawn by the asking chat: out of date",
+    });
     expect(listOperatorRequests({ status: "pending" }).map((request) => request.id)).toEqual([fresh]);
   });
 
@@ -447,7 +487,13 @@ describe("a chat replaces a question with a new one", () => {
       const asked = await ask({ urgency: "quiet", question: `Q${i}?` });
       last = (asked as { requestId: string }).requestId;
     }
-    const replaced = await replaceOwnQuestion({ agentId: "main", sessionKey: CHAT, requestId: last, question: "New?", urgency: "quiet" });
+    const replaced = await replaceOwnQuestion({
+      agentId: "main",
+      sessionKey: CHAT,
+      requestId: last,
+      question: "New?",
+      urgency: "quiet",
+    });
     expect(replaced.ok).toBe(true);
     expect(listOwnQuestions(CHAT)).toHaveLength(MAX_OPEN_QUESTIONS_PER_CHAT);
   });
@@ -463,7 +509,9 @@ describe("a chat replaces a question with a new one", () => {
 
   it("asks nothing when the old question is not this chat's", async () => {
     const old = await askQuiet();
-    expect(await replaceOwnQuestion({ agentId: "main", sessionKey: OTHER_CHAT, requestId: old, question: "New?" })).toEqual({
+    expect(
+      await replaceOwnQuestion({ agentId: "main", sessionKey: OTHER_CHAT, requestId: old, question: "New?" }),
+    ).toEqual({
       ok: false,
       error: "not_found",
     });
@@ -474,7 +522,9 @@ describe("a chat replaces a question with a new one", () => {
   it("asks nothing when the old question was already answered, and says what the answer was", async () => {
     const old = await askQuiet();
     await respondToOperatorRequest({ requestId: old, answer: "yes", via: "in-app" });
-    expect(await replaceOwnQuestion({ agentId: "main", sessionKey: CHAT, requestId: old, question: "New?" })).toMatchObject({
+    expect(
+      await replaceOwnQuestion({ agentId: "main", sessionKey: CHAT, requestId: old, question: "New?" }),
+    ).toMatchObject({
       ok: false,
       error: "already_answered",
       answer: "yes",
@@ -518,7 +568,9 @@ describe("a chat moves a quiet question's reminder, and cannot switch it off", (
 
   it("has nothing to move for a question that was not quiet, or one already pushed", async () => {
     const normal = await ask();
-    expect(moveOwnReminder({ requestId: (normal as { requestId: string }).requestId, sessionKey: CHAT, delayMs: 120_000 })).toEqual({
+    expect(
+      moveOwnReminder({ requestId: (normal as { requestId: string }).requestId, sessionKey: CHAT, delayMs: 120_000 }),
+    ).toEqual({
       ok: false,
       error: "no_reminder_waiting",
     });

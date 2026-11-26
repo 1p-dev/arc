@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
-import {
-  QUIET_ASK_DEFAULT_REMIND_MS,
-  QUIET_ASK_MIN_REMIND_MS,
-  quietReminderDelayMs,
-} from "./question.js";
+import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS, quietReminderDelayMs } from "./question.js";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -216,7 +212,12 @@ describe("a quiet question nobody answered is pushed once, to the channels its u
   });
 
   it("is pushed before a short deadline, when the asker wanted longer than the deadline allows", async () => {
-    await askOperator({ question: "Ship it?", source: SOURCE, quiet: { remindAfterMs: 60 * 60_000 }, timeoutMs: 10 * 60_000 });
+    await askOperator({
+      question: "Ship it?",
+      source: SOURCE,
+      quiet: { remindAfterMs: 60 * 60_000 },
+      timeoutMs: 10 * 60_000,
+    });
     minutesLater(5.5);
     expect(await escalateDueReminders()).toEqual({ escalated: 1 });
   });

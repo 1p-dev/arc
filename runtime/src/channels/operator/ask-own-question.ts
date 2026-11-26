@@ -122,5 +122,5 @@ export async function replaceOwnQuestion(
     sessionKey: params.sessionKey,
     reason: "out_of_date",
   });
-  return withdrawn.ok ? { ...asked, replaced: old.id } : { ...asked, old: withdrawn as OwnQuestionFailure };
+  return withdrawn.ok ? { ...asked, replaced: old.id } : { ...asked, old: withdrawn };
 }
