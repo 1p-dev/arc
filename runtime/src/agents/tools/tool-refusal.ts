@@ -523,6 +523,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "placeholder_id",
   "plan_required",
   "provider_capacity",
+  // operator_ask: a recommended answer over its length cap (A-1126-29); the agent shortens it and asks again.
+  "recommendation_too_long",
   "rejected_placeholder_artifact",
   "resource_pressure",
   "unknown_code",
