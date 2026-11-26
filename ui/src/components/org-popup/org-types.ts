@@ -77,6 +77,10 @@ export type OrgNeedItem = {
   context: string | null;
   /** The choices, as the asker wrote them; empty when it offered none. */
   options: string[];
+  /** The asker's recommended answer: one option's exact text, or a short line of its own; null when it gave none. */
+  recommendation: string | null;
+  /** When the person last pressed "Explain more" on it (ms), since the asker last changed it; null when they have not. */
+  explainRequestedAt: number | null;
   urgency: OrgNeedUrgency;
   since: number;
   /** When it expires unanswered (ms), or null. */

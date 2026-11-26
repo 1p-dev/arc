@@ -68,6 +68,8 @@ describe("the org pop-up's model", () => {
       context: "I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.",
       urgency: "normal",
       options: ["Merge", "Hold"],
+      recommendation: null,
+      explainRequestedAt: null,
       since: NOW - 4 * 60_000,
       deadline: NOW + 60_000,
     });
