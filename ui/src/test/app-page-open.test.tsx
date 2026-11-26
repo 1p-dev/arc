@@ -48,14 +48,28 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/apps/app-socket")>()),
   openAppSocket: () => ({ status: "connected", request: vi.fn(async () => ({ type: "res", id: "1", ok: true, payload: {} })), close: () => {} }),
 }));
+// The real guard counts only trusted events, which jsdom never makes (app-frame-guard.test.ts tests it): here the
+// person's press is in the app while its frame has the page's focus.
+vi.mock("@/components/apps/app-frame-guard", () => ({
+  createAppFrameGuard: () => {
+    let frame: HTMLIFrameElement | null = null;
+    return {
+      attach: (next: HTMLIFrameElement | null) => {
+        frame = next;
+      },
+      pressedIn: () => frame !== null && document.activeElement === frame,
+      hidden: () => false,
+      show: () => {},
+      dispose: () => {},
+    };
+  },
+}));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ title, onPort, elementRef }: { title: string; onPort: (port: unknown) => void; elementRef?: { current: HTMLIFrameElement | null } }) => {
+  AppFrame: ({ title, onPort, onElement }: { title: string; onPort: (port: unknown) => void; onElement?: (element: HTMLIFrameElement | null) => void }) => {
     const own = useRef<HTMLIFrameElement | null>(null);
     useEffect(() => onPort(frame.port), [onPort]);
-    // The person's press is in this app: its frame has the page's focus, as after a click in it (once, on mount).
     useEffect(() => {
-      if (elementRef) elementRef.current = own.current;
-      own.current?.focus();
+      onElement?.(own.current);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return <iframe ref={own} data-testid="app-frame" title={title} tabIndex={0} />;
@@ -83,8 +97,16 @@ function openApp(at = "/apps/arc/arc-live") {
   return screen.findByTestId("app-frame");
 }
 
-/** What the app sends over its port. */
-const fromApp = (data: unknown) => frame.port.onmessage?.({ data });
+/**
+ * What the app sends over its port, as the person presses in it: its frame has the page's focus at that moment, set
+ * here rather than once on mount, so no other focus the page moves while it opens can decide a test.
+ */
+const fromApp = (data: unknown) => {
+  screen.queryByTestId("app-frame")?.focus();
+  frame.port.onmessage?.({ data });
+};
+/** What the app sends while the person's focus is somewhere else on the page. */
+const fromAppUnpressed = (data: unknown) => frame.port.onmessage?.({ data });
 const callsOf = (name: string) => gw.request.mock.calls.filter(([method]) => method === name);
 const catalogueReads = () => callsOf("session_index.get");
 /** The calls that open the app: bare, the page first looks for the arc that wrote last (`useNewestArcChat`). */
@@ -332,9 +354,9 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     const composer = document.createElement("textarea");
     document.body.appendChild(composer);
     composer.focus();
-    fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
+    fromAppUnpressed({ t: "open", kind: "link", ref: "https://example.com/a" });
     aSecondLater();
-    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    fromAppUnpressed({ t: "open", kind: "chat", ref: "agent:main:main" });
     await settle();
     expect(windowOpen).not.toHaveBeenCalled();
     expect(catalogueReads()).toEqual([]);
