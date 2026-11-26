@@ -418,7 +418,7 @@ describe("the filed decisions", () => {
     expect(titlesIn("settled")).toHaveLength(12);
   });
 
-  it("keeps what the first read gave of a repo whose own read fails, and says more is filed", async () => {
+  it("keeps what the first read gave of a repo whose own read fails, and says more is filed, under All and its tab", async () => {
     const arc = { repo: "example-org/private-repo", name: "Arc" };
     const company = { repo: "example-org/private-repo", name: "Company" };
     const items = [
@@ -435,7 +435,7 @@ describe("the filed decisions", () => {
     await settle();
     await openTab("decisions");
     const tabs = () => [...panel().querySelectorAll<HTMLButtonElement>('.rc-srcs [role="tab"]')];
-    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 6", "Arc 4", "Company 2+"]);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 6+", "Arc 4", "Company 2+"]);
     expect((panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent).toBe("6+");
   });
 
