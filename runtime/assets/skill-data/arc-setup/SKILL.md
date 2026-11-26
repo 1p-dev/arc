@@ -31,6 +31,7 @@ Talking with the operator
 - [ ] Where the record is hosted (GitHub or similar, which also backs it up), or local only if they want that
 - [ ] The memory spaces they already have (the company's, the project's, any belonging to where the work lives), and what each is for: the memory save tool lists every space with its purpose
 - [ ] What they keep for themselves: what needs their word first, what they want told after, and how to reach them when they are away
+- [ ] Whether Sidekick is on their computer and browser (`oc_nodes` `devices`); if not, set it up with them now (`sidekick-setup`), since the arc does setup work in their accounts through it, asking once per job
 - [ ] How reviews are done, which models, and how big a round should be (else each lead judges), for their rules
 
 The layout, confirmed before anything is built
