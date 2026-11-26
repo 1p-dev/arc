@@ -21,7 +21,7 @@ Agents never receive the gateway's internal hosting credential and must not call
 
 Custom domains and low-level binding changes are the operator's, made outside the instance wherever the install provides them. Give the operator the generated site URL and hand that step back rather than seeking an internal credential.
 
-A person manages an app's addresses in the dashboard: renames one, adds their own domain, turns one off or removes it. The agent keeps what they did. `list` shows the address the site has now, its status and the app's other addresses; one turned off stays off, and one removed is not made again, and `list` says so. `unmount` stops the site and removes every address on it, a person's own domain included (it stays theirs, free to use elsewhere): tell the operator which went, from `publicAddressesRemoved`.
+A person manages an app's addresses in the dashboard: renames one, adds their own domain, turns one off or removes it. The agent keeps what they did. `list` reads each site from the platform: the address it has now, its status, whether it is on, and the app's other addresses. One turned off stays off, and one removed is not made again, and `list` says so. When the platform does not answer, `list` shows what the last gateway start recorded and says so (`publicUrlAsOf`). `unmount` stops the site and removes every address on it, a person's own domain included (it stays theirs, free to use elsewhere): tell the operator which went, from `publicAddressesRemoved`.
 
 ## Operator hand-off
 
