@@ -18,7 +18,9 @@ vi.mock("@assistant-ui/store", () => ({
   useAuiState: (pick: (s: { thread: { isRunning: boolean }; composer: { text: string } }) => unknown) =>
     pick({ thread: { isRunning: state.running }, composer: { text: state.text } }),
 }));
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({}) }));
+// One client for the page's life, as the app's is: a new one each render would read again and again.
+const gateway = vi.hoisted(() => ({}));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 vi.mock("@/components/chat-settings/compaction/compaction-read", () => ({
   readCompaction: async () => ({ idle: { ...state.idle } }),

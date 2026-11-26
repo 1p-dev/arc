@@ -53,6 +53,7 @@
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo, type ReactNode } from "react";
+import { GallerySessionKeyProvider } from "../src/components/assistant-ui/AgentRuntimeProvider";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -205,6 +206,7 @@ function ChatPage() {
     <VoiceSettingsProvider>
       <ChatModelProvider agentId="main">
         <GalleryChat messages={THREADS.long}>
+          <MaybeSessionKey>
           <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
             <div className="flex h-full min-h-0 flex-col">
               <Thread
@@ -218,10 +220,20 @@ function ChatPage() {
               />
             </div>
           </div>
+          </MaybeSessionKey>
         </GalleryChat>
       </ChatModelProvider>
     </VoiceSettingsProvider>
   );
+}
+
+/**
+ * With `cache=` (the end-of-chat cache line, A-1126-39) the Thread is given the chat's session key, as the runtime
+ * provider gives it in the app, so the line reads the gateway's answer for its state. Without it, nothing changes.
+ */
+function MaybeSessionKey({ children }: { children: ReactNode }) {
+  if (!params.get("cache")) return <>{children}</>;
+  return <GallerySessionKeyProvider sessionKey={CHAT_SESSION_KEY}>{children}</GallerySessionKeyProvider>;
 }
 
 /** The new chat page: the real Thread with no messages, centred as Index.tsx has it on a desktop, and its one control. */
