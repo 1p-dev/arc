@@ -37,7 +37,10 @@ const APP_QUERY =
 export function parseAppTabSource(raw: Record<string, unknown>): { ok: true; source: PanelAppSource } | PanelRefusal {
   const appName = raw.appName;
   if (typeof appName !== "string" || !APP_NAME_PATTERN.test(appName)) {
-    return refuse("invalid_source", "An app tab needs appName, the name of an app (apps list), and projectId for a project's app.");
+    return refuse(
+      "invalid_source",
+      "An app tab needs appName, the name of an app (apps list), and projectId for a project's app.",
+    );
   }
   // A project's app names its project; an id in any other shape than the store's is refused, never taken as Arc's.
   let project: { projectId?: string } = {};

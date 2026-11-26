@@ -76,8 +76,15 @@ describe("a project's app as a tab (A-1126-04)", () => {
   const P = "aaaaaaaa-0000-4000-8000-00000000000a";
 
   it("is the project's app for its page, with its view, and nothing for a project id in another shape", () => {
-    expect(appTabForUrl(`/apps/project/${P}/standup?tab=now`)).toEqual({ appName: "standup", projectId: P, query: "tab=now" });
-    expect(appTabForUrl(`https://mai.example/apps/project/${P}/standup/`)).toEqual({ appName: "standup", projectId: P });
+    expect(appTabForUrl(`/apps/project/${P}/standup?tab=now`)).toEqual({
+      appName: "standup",
+      projectId: P,
+      query: "tab=now",
+    });
+    expect(appTabForUrl(`https://mai.example/apps/project/${P}/standup/`)).toEqual({
+      appName: "standup",
+      projectId: P,
+    });
     for (const url of [
       "/apps/project/p1/standup",
       `/apps/project/${P.toUpperCase()}/standup`,
@@ -113,7 +120,10 @@ describe("a project's app as a tab (A-1126-04)", () => {
       ok: true,
       source: { appName: "arc-live", projectId: P },
     });
-    expect(await resolveAppTabSource({ appName: "arc-live" }, { getApp })).toEqual({ ok: true, source: { appName: "arc-live" } });
+    expect(await resolveAppTabSource({ appName: "arc-live" }, { getApp })).toEqual({
+      ok: true,
+      source: { appName: "arc-live" },
+    });
     expect(seen).toEqual([
       { source: "project", projectId: P, name: "arc-live" },
       { source: "arc", name: "arc-live" },

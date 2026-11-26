@@ -263,7 +263,10 @@ describe("a project's own app (A-1126-04)", () => {
   const held: AppProjectLookup = { ...lookup, isProject: (id) => id === PROJECT_A || id === PROJECT_B };
 
   it("is held to its own project, not the one the connection last held", () => {
-    expect(appProjectScope("session_team.tree", { rootKey: A_KEY }, projectApp, held)).toEqual({ ok: true, project: PROJECT_A });
+    expect(appProjectScope("session_team.tree", { rootKey: A_KEY }, projectApp, held)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+    });
     expect(appProjectScope("session_team.tree", { rootKey: B_KEY }, projectApp, held).ok).toBe(false);
     expect(appProjectScope("journal.query", {}, projectApp, held)).toMatchObject({ ok: true, project: PROJECT_A });
   });
@@ -279,8 +282,16 @@ describe("a project's own app (A-1126-04)", () => {
   });
 
   it("may name another project the store holds, as Arc's own apps may (D-1125-app-reach), and no project it does not", () => {
-    expect(appProjectScope("journal.query", { project: PROJECT_B }, projectApp, held)).toEqual({ ok: true, project: PROJECT_B });
-    const unheld = appProjectScope("journal.query", { project: "cccccccc-0000-4000-8000-00000000000c" }, projectApp, held);
+    expect(appProjectScope("journal.query", { project: PROJECT_B }, projectApp, held)).toEqual({
+      ok: true,
+      project: PROJECT_B,
+    });
+    const unheld = appProjectScope(
+      "journal.query",
+      { project: "cccccccc-0000-4000-8000-00000000000c" },
+      projectApp,
+      held,
+    );
     expect(unheld.ok).toBe(false);
   });
 });

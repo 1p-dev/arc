@@ -153,7 +153,11 @@ describe("apps.session.mint and apps.session.renew", () => {
     const { sessions, getApp } = setup();
     // A well-formed project id: readProjectId takes the UUID shape only.
     const ref = { source: "project", projectId: PROJECT_A, name: "arc-live" };
-    const handlers = createAppSessionHandlers({ sessions: () => sessions, getApp, projectExists: (id) => id === PROJECT_A });
+    const handlers = createAppSessionHandlers({
+      sessions: () => sessions,
+      getApp,
+      projectExists: (id) => id === PROJECT_A,
+    });
     let result: { ok: boolean; payload?: unknown } | undefined;
     await handlers[APPS_SESSION_MINT_METHOD]?.({
       params: ref,

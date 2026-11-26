@@ -89,7 +89,9 @@ export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[Pan
       return `team:${String(s.teamId)}`;
     case "app":
       // One tab per app: a project's app (A-1126-04) is its project's, never an Arc app of the same name.
-      return typeof s.projectId === "string" ? `app:project/${s.projectId}/${String(s.appName)}` : `app:${String(s.appName)}`;
+      return typeof s.projectId === "string"
+        ? `app:project/${s.projectId}/${String(s.appName)}`
+        : `app:${String(s.appName)}`;
   }
 }
 
