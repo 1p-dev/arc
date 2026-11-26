@@ -40,7 +40,10 @@ describe("a shared confirm token", () => {
   });
 
   it("confirms nothing from another session or another run of the same session", () => {
-    expect(consumeConfirmToken(issue(), { ...CALL, sessionKey: "agent:other:main" }, NOW)).toEqual({ ok: false, refusal: "other-run" });
+    expect(consumeConfirmToken(issue(), { ...CALL, sessionKey: "agent:other:main" }, NOW)).toEqual({
+      ok: false,
+      refusal: "other-run",
+    });
     expect(consumeConfirmToken(issue(), { ...CALL, runId: "run-2" }, NOW)).toEqual({ ok: false, refusal: "other-run" });
   });
 
@@ -50,26 +53,67 @@ describe("a shared confirm token", () => {
     ["other content in a write", { content: "hello, changed" }, "content"],
     ["another tool", { tool: "workspace_delete_file" }, "tool"],
   ])("confirms nothing for %s, and names the part that differs", (_what, change, part) => {
-    expect(consumeConfirmToken(issue(), { ...CALL, parts: { ...CALL.parts, ...change } }, NOW)).toEqual({ ok: false, refusal: "other-part", part });
+    expect(consumeConfirmToken(issue(), { ...CALL, parts: { ...CALL.parts, ...change } }, NOW)).toEqual({
+      ok: false,
+      refusal: "other-part",
+      part,
+    });
   });
 
   it("confirms nothing for a call with a part left out or a part added", () => {
     const { content: _content, ...fewer } = CALL.parts;
-    expect(consumeConfirmToken(issue(), { ...CALL, parts: fewer }, NOW)).toEqual({ ok: false, refusal: "other-part", part: "content" });
-    expect(consumeConfirmToken(issue(), { ...CALL, parts: { ...CALL.parts, mode: "append" } }, NOW)).toEqual({ ok: false, refusal: "other-part", part: "mode" });
+    expect(consumeConfirmToken(issue(), { ...CALL, parts: fewer }, NOW)).toEqual({
+      ok: false,
+      refusal: "other-part",
+      part: "content",
+    });
+    expect(consumeConfirmToken(issue(), { ...CALL, parts: { ...CALL.parts, mode: "append" } }, NOW)).toEqual({
+      ok: false,
+      refusal: "other-part",
+      part: "mode",
+    });
   });
 
   it("confirms nothing of another kind: an exec token is no workspace token, and the other way round", () => {
-    const fromExec = execTokens.issueConfirmToken({ classId: "recursive-force-delete", command: "rm -rf build", cwd: "/w", sessionKey: CALL.sessionKey, runId: CALL.runId, fingerprint: "f" }, NOW).token;
+    const fromExec = execTokens.issueConfirmToken(
+      {
+        classId: "recursive-force-delete",
+        command: "rm -rf build",
+        cwd: "/w",
+        sessionKey: CALL.sessionKey,
+        runId: CALL.runId,
+        fingerprint: "f",
+      },
+      NOW,
+    ).token;
     expect(consumeConfirmToken(fromExec, CALL, NOW).ok).toBe(false);
     const forWorkspace = issue();
-    expect(execTokens.consumeConfirmToken(forWorkspace, { classId: "recursive-force-delete", command: "rm -rf build", cwd: "/w", sessionKey: CALL.sessionKey, runId: CALL.runId, fingerprint: "f" }, NOW).ok).toBe(false);
+    expect(
+      execTokens.consumeConfirmToken(
+        forWorkspace,
+        {
+          classId: "recursive-force-delete",
+          command: "rm -rf build",
+          cwd: "/w",
+          sessionKey: CALL.sessionKey,
+          runId: CALL.runId,
+          fingerprint: "f",
+        },
+        NOW,
+      ).ok,
+    ).toBe(false);
     // Same parts, other kind.
-    expect(consumeConfirmToken(issue(), { ...CALL, kind: "workspace:other" }, NOW)).toEqual({ ok: false, refusal: "other-kind" });
+    expect(consumeConfirmToken(issue(), { ...CALL, kind: "workspace:other" }, NOW)).toEqual({
+      ok: false,
+      refusal: "other-kind",
+    });
   });
 
   it("confirms nothing once the facts the agent was shown have changed", () => {
-    expect(consumeConfirmToken(issue(), { ...CALL, fingerprint: "ws-home|project-elsewhere" }, NOW)).toEqual({ ok: false, refusal: "facts-changed" });
+    expect(consumeConfirmToken(issue(), { ...CALL, fingerprint: "ws-home|project-elsewhere" }, NOW)).toEqual({
+      ok: false,
+      refusal: "facts-changed",
+    });
   });
 
   it("lasts its few minutes and no longer", () => {
@@ -94,7 +138,9 @@ describe("a shared confirm token", () => {
 
   it("keeps the call's parts only as hashes, and the token says nothing of them", () => {
     const token = issue();
-    const stored = JSON.stringify([...resolveGlobalMap<string, unknown>(Symbol.for("player-one.confirm.tokens")).values()]);
+    const stored = JSON.stringify([
+      ...resolveGlobalMap<string, unknown>(Symbol.for("player-one.confirm.tokens")).values(),
+    ]);
     for (const value of Object.values(CALL.parts)) {
       expect(stored).not.toContain(`"${value}"`);
       expect(token).not.toContain(value);
