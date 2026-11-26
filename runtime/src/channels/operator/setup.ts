@@ -45,7 +45,12 @@ import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
 import { inAppAdapter } from "./adapters/in-app.js";
 import { createTelegramAdapter } from "./adapters/telegram.js";
-import { OPERATOR_CHOICE_PREFIX, parseOperatorChoiceValue, resolveOperatorChoiceAnswer } from "./choices.js";
+import {
+  OPERATOR_CHOICE_PREFIX,
+  operatorChoiceAnswers,
+  parseOperatorChoiceValue,
+  resolveOperatorChoiceAnswer,
+} from "./choices.js";
 import {
   getOperatorChannelAdapter as opGetAdapter,
   getOperatorRequest as opGetRequest,
@@ -337,10 +342,11 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
               );
             }
           } else if (result.matched) {
+            const asked = opGetRequest(result.requestId);
             const outcome = await opRespondToRequest({
               requestId: result.requestId,
               // "2", or a choice's exact text, picks that choice.
-              answer: resolveOperatorChoiceAnswer(opGetRequest(result.requestId)?.options, result.answer),
+              answer: resolveOperatorChoiceAnswer(asked?.options, result.answer, asked?.recommendation),
               via: channel,
               from: {
                 conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
@@ -771,7 +777,8 @@ async function answerOperatorChoice(params: {
     );
     return { kind: "closed", request };
   }
-  const option = request.options?.[choice.index];
+  // The index names a place among the answers, not on screen: the recommended choice is shown first.
+  const option: string | undefined = operatorChoiceAnswers(request.options, request.recommendation)[choice.index];
   if (option === undefined) {
     return { kind: "ignored" };
   }

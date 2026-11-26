@@ -35,6 +35,7 @@ import {
   normaliseOperatorOptions,
   normaliseOperatorRecommendation,
   numberedOperatorOptions,
+  operatorChoiceAnswers,
   operatorOptionButtons,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
@@ -963,7 +964,10 @@ async function deliverToChannels(params: {
   now: Date;
 }): Promise<ChannelFanOut> {
   const { request, channels, expectReply, deadline, timeoutMs, now } = params;
-  const options = request.options;
+  // The recommended choice first, then the other options in their order.
+  const hasChoices = operatorChoiceAnswers(request.options, request.recommendation).length > 0;
+  const numbered = numberedOperatorOptions(request.options, request.recommendation);
+  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation);
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
   const text = request.question;
@@ -1003,8 +1007,8 @@ async function deliverToChannels(params: {
           : channelId;
       // Choices go out as buttons where this channel and account render
       // them, and as a numbered list in the text everywhere else.
-      const buttons = Boolean(options && operatorChannelHasButtons(channelId, target.account ?? target.accountId));
-      const body = options && !buttons ? `${text}\n\n${numberedOperatorOptions(options)}` : text;
+      const buttons = hasChoices && operatorChannelHasButtons(channelId, target.account ?? target.accountId);
+      const body = hasChoices && !buttons ? `${text}\n\n${numbered}` : text;
       const marked =
         expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
           ? `${body}\n\n${OPERATOR_REPLY_MARK}`
@@ -1015,7 +1019,7 @@ async function deliverToChannels(params: {
           channel: channelId,
           target,
           text: channelText,
-          ...(options && buttons ? { interactive: operatorOptionButtons(request.id, options) } : {}),
+          ...(buttons ? { interactive } : {}),
           request,
         });
         if (result.ok) {
@@ -1995,7 +1999,7 @@ export async function answerOperatorRequestFromConversation(params: {
   const request = getOperatorRequest(params.requestId);
   return await respondToOperatorRequest({
     requestId: params.requestId,
-    answer: resolveOperatorChoiceAnswer(request?.options, params.answer),
+    answer: resolveOperatorChoiceAnswer(request?.options, params.answer, request?.recommendation),
     via: delivery.channel,
     from: { conversationId: delivery.conversationId, sessionKey },
   });

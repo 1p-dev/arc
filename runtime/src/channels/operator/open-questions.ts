@@ -16,6 +16,7 @@
  * prompt would throw away the conversation's cache.
  */
 
+import { operatorChoiceLabels } from "./choices.js";
 import { listOpenOperatorQuestionsDeliveredTo } from "./registry.js";
 import { describeOperatorRequestSource } from "./request-entries.js";
 
@@ -37,7 +38,9 @@ export function renderOpenOperatorQuestionsSection(sessionKey: string): string {
     return "";
   }
   const lines = open.map((request, index) => {
-    const choices = request.options?.length ? ` Choices: ${request.options.join(" / ")}.` : "";
+    // As the operator saw them: the recommended choice first and marked.
+    const labels = operatorChoiceLabels(request.options, request.recommendation);
+    const choices = labels.length > 0 ? ` Choices: ${labels.join(" / ")}.` : "";
     return `${index + 1}. Request ${request.id}, from ${describeOperatorRequestSource(request.source)}: "${bounded(request.question, MAX_QUESTION)}".${choices}`;
   });
   return [

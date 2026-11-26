@@ -458,6 +458,19 @@ describe("a channel conversation is told what is open, and can pass an answer on
     expect(renderOpenOperatorQuestionsSection("agent:main:aa:somewhere-else")).toBe("");
   });
 
+  it("lists the choices as the operator saw them, the recommended one first", async () => {
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship it", "Hold"],
+      recommendation: "Hold",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+
+    expect(renderOpenOperatorQuestionsSection(CONVERSATION)).toContain(
+      `1. Request ${requestId}, from agent main's chat "Release checklist": "Ship the release?". Choices: ✓ Hold / Ship it.`,
+    );
+  });
+
   it("operator_answer passes the answer to the chat that asked, choices included", async () => {
     const { requestId } = await askOperator({
       question: "Ship the release?",

@@ -143,7 +143,7 @@ export async function answerOwnQuestionHere(params: {
   if (text.length > MAX_ANSWER_CHARS) {
     return { ok: false, error: "answer_too_long" };
   }
-  const answer = resolveOperatorChoiceAnswer(request.options, text);
+  const answer = resolveOperatorChoiceAnswer(request.options, text, request.recommendation);
   const result = await respondToOperatorRequest({
     requestId: request.id,
     answer,
