@@ -41,7 +41,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
    owner. A `failed` app is **not** autostarted on the next boot.
 3. **The local port** -- the app binds `app.port` on the runtime host. The URL
    only works if the process is actually listening there.
-4. **The runtime URL binding** -- the public URL is `https://<app.urlBinding.domain>/`, on an install that provides public URL bindings. Where it provides none, `hosting` says so when the app is registered, and the app is reachable on its port only. The domain is persisted; on boot the reconcile re-points the binding to the current port so the link survives the restart. Re-pointing is a delete plus a create, because a binding's port cannot be changed in place. If the re-bind is rejected the reconcile falls back to a fresh allocated URL (the domain changes) and logs it; a **custom** operator domain never falls back. When neither the re-bind nor the fallback succeeds the previous binding is put back, and if even that fails the domain is kept and the entry is marked as not routing -- the domain is the operator's link, so it is never discarded, and the entry never claims a URL that routes nothing.
+4. **The runtime URL binding** -- the public URL is `https://<app.urlBinding.domain>/`, on an install that provides public URL bindings. Where it provides none, `hosting` says so when the app is registered, and the app is reachable on its port only. A person can manage the app's addresses in the dashboard: rename one, add their own domain, turn one off or remove it. On boot the reconcile finds the binding by its id, records the name it has now, and if its port differs from `app.port` moves the site there, keeping its id, a person's own domains and its history; nothing is deleted and made again. What a person did stands: a binding they turned off stays off, and one they removed is not made again, so the app is left with no public address. If the move fails, the binding stays where it was and the entry is marked as not routing, so it never claims a URL that routes nothing.
 
 ## Diagnose -- which surface is wrong (read-only first)
 
@@ -55,7 +55,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 3. **Port**: is anything listening on `app.port` on the runtime host? (Use the
    localhost-HTTP / process checks from `heal-scan-evidence`.) Process up but not
    bound = the app's own port/config is wrong, not the platform.
-4. **Runtime binding**: `hosting list` says so directly. An entry whose URL is registered but routing nothing reports `publicUrlRouting: false` with a plain sentence naming what the binding service said, so this surface can no longer look healthy while the operator gets a default page instead of their app. When it says that, `hosting restart` re-runs the reconcile that re-points it. If the entry shows a `publicUrl` and no routing problem, this surface agrees and the fault is elsewhere.
+4. **Runtime binding**: `hosting list` says so directly. It shows the platform's `publicUrlStatus` (`live`, `applying`, `failed`, `off`, `waiting-for-dns`) when the platform answers, and the app's `otherPublicUrls`. An entry whose URL is registered but routing nothing reports `publicUrlRouting: false` with a plain sentence naming the cause: what the binding service said, or that a person turned it off in the dashboard. A removed one shows no `publicUrl` and says it was removed. The reconcile that moves a binding runs when the gateway starts; `hosting restart` restarts the app only. If the entry shows a `publicUrl` and no problem, this surface agrees and the fault is elsewhere.
 
 ## Recover -- restore agreement (with `hosting`, not by hand)
 
@@ -65,11 +65,9 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 - **Capped-out (`failed`)** -> read `hosting logs`, fix the root cause, then
   `hosting restart`. Don't loop restart on an unfixed crash; the cap exists to
   stop exactly that.
-- **Public URL changed after a restart** -> the allocated-subdomain re-bind fell
-  back to a fresh domain. If a never-changing URL matters, the operator should
-  add a **custom domain** (it binds as `kind: "custom"` and never falls back).
-- **Dead / orphaned entry** -> `hosting unmount { id }` (kills the process and
-  drops the public binding, then removes the entry).
+- **Public URL changed after a restart** -> a person renamed it in the dashboard, and the entry now carries the new name. Tell the operator the new address; it is theirs to change back there.
+- **Turned off or removed in the dashboard** -> leave it: turning it on or giving the app an address again is the person's, in the dashboard. Say what `hosting list` shows.
+- **Dead / orphaned entry** -> `hosting unmount { id }` (kills the process and stops the site, which removes every address on the app's port, a person's own domain included, then removes the entry). Tell the operator the addresses in `publicAddressesRemoved`; a custom domain stays theirs, free to use elsewhere.
 - **Pre-existing sites not surviving restart** -> `hosting list` returns
   `migration.needed`. Guide the operator through making the ones they want
   permanent (`hosting promote` for a static site, `hosting host-app` for a
@@ -79,7 +77,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 
 - `status: "running"` means the supervisor has a live pid AND the process is
   listening on `app.port`.
-- The public binding for `app.urlBinding.domain` is active and points at `app.port`.
+- The public binding (`app.urlBinding.bindingId`) is active and points at `app.port`, unless a person turned it off or removed it.
 - `failed` = the cap was hit; it stays down until an explicit restart clears it.
 - `stopped` = operator intent; treat relaunch as needing the operator's say-so.
 
@@ -99,8 +97,8 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 | --- | --- | --- |
 | "My site went down after a restart" | app was `failed` (capped) so it didn't autostart, or autostart errored | `hosting list` -> if `failed`, `hosting logs` then fix + `hosting restart`; else `hosting restart` and check logs |
 | "The public link 404s / nothing loads" | process not running or not listening on `app.port` | `hosting logs` for the exit cause; `hosting restart`; verify something now listens on the port |
-| "The link loads a default page instead of my app" | surface 4: registered, addressable, routing nothing | `hosting list` -> `publicUrlRouting: false` names the cause; `hosting restart` re-runs the bind |
-| "The URL changed after a restart" | allocated-subdomain re-bind fell back to a new domain | confirm via logs; for a stable link, have the operator add a custom domain |
+| "The link loads a default page instead of my app" | surface 4: registered, addressable, routing nothing | `hosting list` -> `publicUrlRouting: false` names the cause; turned off in the dashboard is the person's to turn on; otherwise fix the cause and restart the gateway |
+| "The URL changed after a restart" | a person renamed it in the dashboard | `hosting list` shows the new address; changing it back is theirs, in the dashboard |
 | "It keeps crashing / won't stay up" | crash loop hit the respawn cap -> `failed` | `hosting logs` to find the cause; fix it; `hosting restart` to re-enable |
 | "I stopped it, why is it still listed?" | `stopped` entries stay in the list so they can be restarted | expected; `hosting restart` to bring it back, or `hosting unmount` to remove it |
 | "Sites I made before don't come back" | pre-feature entries (migration) | follow the `hosting list` migration guidance, then `hosting ack-migration` |
