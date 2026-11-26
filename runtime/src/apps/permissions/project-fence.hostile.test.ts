@@ -274,7 +274,9 @@ describe("a project's own app (A-1126-04)", () => {
   it("is refused a project the host stamps on its call that is not its own", () => {
     const answer = appProjectScope("journal.query", {}, projectApp, held, { project: PROJECT_B });
     expect(answer.ok).toBe(false);
-    if (!answer.ok) expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    if (!answer.ok) {
+      expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
     expect(appProjectScope("journal.query", {}, projectApp, held, { project: PROJECT_A })).toMatchObject({
       ok: true,
       project: PROJECT_A,

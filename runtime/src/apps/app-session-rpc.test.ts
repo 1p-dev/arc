@@ -168,7 +168,8 @@ describe("apps.session.mint and apps.session.renew", () => {
     } as never);
     expect(result?.payload).toMatchObject({ ok: true });
     expect(getApp).toHaveBeenCalledWith({ source: "project", projectId: PROJECT_A, name: "arc-live" });
-    const record = sessions.get((result?.payload as { credential: string }).credential);
+    const minted = result?.payload as { credential?: string } | undefined;
+    const record = sessions.get(minted?.credential ?? "");
     expect(record?.ref).toEqual({ source: "project", projectId: PROJECT_A, name: "arc-live" });
     expect(record?.scopeProjectId).toBe(PROJECT_A);
   });
