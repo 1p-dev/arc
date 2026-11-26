@@ -281,6 +281,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "team-management", // -> team-manage and team-router: teams are kept in the database, not in team page skills (2026-11-11)
   "voice-setup", // -> voice-router, the one voice skill, taught with the voice tool (2026-11-16)
   "arc-router", // -> moved to child (skill-data): Arc is experimental, loaded by name and never found by search (2026-11-17)
+  "ui-apps", // -> arc-apps: apps connected to Arc the product, named as people see them (2026-11-26)
 ];
 
 /**

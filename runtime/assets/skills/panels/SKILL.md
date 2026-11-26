@@ -27,7 +27,7 @@ Show what you make. When you make or change something the person would look at (
 - **`forge`** (optional `templateId`): the agent template catalogue, one per chat. `panel_command`'s `forge.*` commands steer it (`forge` skill).
 - **`provider-approval`** (`providerId`): a provider waiting for the person's approval.
 - **`team`**: a team drawn live as its managers and workers. Open it with `team_list` (`team_id`, `show: "tab"`); `list`, `focus` and `close` take it like any tab.
-- **`app`** (`appName`): one of Arc's own apps made for a side panel, live in its frame, such as `arc-live` (the arc as it runs). The person can pop it out to a window of its own. What an app is and how it is built: `ui-apps`.
+- **`app`** (`appName`): one of Arc's own apps made for a side panel, live in its frame, such as `arc-live` (the arc as it runs). The person can pop it out to a window of its own. What an app is and how it is built: `arc-apps`.
 - **`card`** (`uiId`): a card you showed in this chat with `ui_show`, moved into a tab. To show a new card in a tab, call `ui_show` with `placement: "tab"` instead, and with the `tabId` it returned to show the next card in the same tab (a quiz's next question). A card in a tab answers and updates (`ui_update`) as it would in the chat, and the chat shows a line pointing to it.
 
 ## Titles

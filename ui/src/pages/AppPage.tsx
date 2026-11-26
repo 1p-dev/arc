@@ -33,7 +33,7 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
     "and close when the page is left. The live arc app shows an arc as it runs: what waits on the operator, its " +
     "divisions as lanes over the last half hour, what runs and the journal, and opens the chat, agent or job behind an " +
     "item when asked.",
-  skills: ["ui-apps"],
+  skills: ["arc-apps"],
   panel: { title: "Apps", placeholder: "Ask about this app…" },
   prompts: [{ id: "what-is-this-app", label: "What does this app show?", prompt: "What does this app show, and where does it get it from?" }],
 });

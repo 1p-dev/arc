@@ -2,7 +2,7 @@
 
 An Arc app is a small web app: a folder holding an `index.html` and an `app.json` manifest. The operator places it as a **Page** on the menu, a **Side panel** offered in the tabs' add menu beside a chat, a **Dashboard** tile, or a **Window**: the app on its own URL in a separate browser window the operator can drag to any screen, staying live there (Frank, 20 Nov 2026). "Arc app" keeps these apart from hosting's managed apps (`host-app`, see [hosting](hosting.md)).
 
-This page covers the registry, the manifest, placements, the `apps.*` methods and the `apps` tool (part 1 of panels phase 4), and the runtime half of opening an app (layer 1 of the app SDK, 21 Nov 2026): the app's own credential and connection, the fence around it, and how its files are served. The UI half (the frame, the page that holds the app's connection, the SDK in `runtime/assets/apps/sdk.js`) builds on the frame protocol at the end. Code: `runtime/src/apps/`. The agent's guide is the `ui-apps` skill.
+This page covers the registry, the manifest, placements, the `apps.*` methods and the `apps` tool (part 1 of panels phase 4), and the runtime half of opening an app (layer 1 of the app SDK, 21 Nov 2026): the app's own credential and connection, the fence around it, and how its files are served. The UI half (the frame, the page that holds the app's connection, the SDK in `runtime/assets/apps/sdk.js`) builds on the frame protocol at the end. Code: `runtime/src/apps/`. The agent's guide is the `arc-apps` skill.
 
 ## The two roots
 

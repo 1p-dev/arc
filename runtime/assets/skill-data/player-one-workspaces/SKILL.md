@@ -105,7 +105,7 @@ Open one without being asked when the user:
 - Asks to edit a **document, letter, report, article** or any written text → a file tab
 - Asks to build a **website, page, landing page, or web app** → a file tab on the HTML file (its CSS and JS load with it); `hosting` and a url tab only for a full site that fetches at run time
 - Asks to work on something together ("let's edit together", "use a canvas", "we'll work on this together") → a file tab on the draft
-- Asks to build a **dashboard, visualisation, or interactive demo** → a file tab; `hosting` and a url tab only if it fetches files at run time
+- Asks to build a **dashboard, visualisation, or interactive demo** → a file tab; `hosting` and a url tab only if it fetches files at run time; a dashboard connected to Arc's data is an Arc app (`arc-apps`)
 - Asks for a **choice page, custom form, picker, drop zone, or other interactive UI** that needs to send results back → `hosting` (default interactive wiring) + the `interactive-page` skill
 
 ### Write-then-show pattern

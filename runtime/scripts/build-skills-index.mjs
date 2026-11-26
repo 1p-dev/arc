@@ -100,6 +100,7 @@ const RETIRED_UNIVERSAL = [
   "team-management", // -> team-manage and team-router: teams are kept in Player One's database, not in team page skills (private-repo/1p/plans/teams/, 2026-11-11)
   "voice-setup", // -> voice-router, the one voice skill, taught with the voice tool (private-repo/1p/plans/voice-routing/, 2026-11-16)
   "arc-router", // -> moved to child (skill-data): Arc is experimental, loaded by name and never found by search (Frank, 2026-11-17)
+  "ui-apps", // -> arc-apps: apps connected to Arc the product, named as people see them (Frank, 2026-11-26)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under
