@@ -255,6 +255,19 @@ describe("the tasks", () => {
     expect(sections(tree({ state: "running" }, true)).sketch).toEqual(["running", "working"]);
   });
 
+  it("makes no task of an entry that names none: an active, waiting or blocked entry with no task id is no row", () => {
+    // On mai, 26 Nov 2026, 25 entries in the arc's tree said active with no task id: none may count on Tasks.
+    const journal = ["active", "waiting", "blocked", "failed"].flatMap((status, i) => [
+      entry(10 + i, i + 1, WORKER, status, `No task ${status}.`),
+      entry(20 + i, i + 1, WORKER, status, `Empty task ${status}.`, { taskId: "" }),
+      entry(30 + i, i + 1, WORKER, status, `Not a string ${status}.`, { taskId: 7 }),
+    ]);
+    expect(records.taskRows(TREE, journal, [])).toEqual([]);
+    // And beside a filed task, they move nothing.
+    const filed = rowsOf([item("T-cccc777777", "Filed and quiet", "open")], journal);
+    expect(filed.map((row) => [row.title, row.section, row.holder])).toEqual([["Filed and quiet", "open", null]]);
+  });
+
   it("orders a section by the one that moved last, then the one raised last", () => {
     const rows = rowsOf(
       [item("T-aaaa111111", "Raised first", "open", { date: "2026-11-01" }), item("T-aaaa222222", "Raised last", "open", { date: "2026-11-20" }), item("T-aaaa333333", "Moved", "open", { date: "2026-10-01" })],
