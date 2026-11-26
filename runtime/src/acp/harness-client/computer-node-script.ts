@@ -39,11 +39,29 @@ export async function runComputerNodeScript(params: {
   maxAnswerBytes: number;
   timeoutMs?: number;
 }): Promise<ComputerNodeScriptResult> {
+  return await runComputerCommand({ ...params, command: "node", args: ["-e", params.script, ...params.args] });
+}
+
+/**
+ * Runs one fixed command on the computer, as the account Sidekick runs as and in its environment, never through a
+ * shell: a harness's own short command (`antigravity-quota.ts`: `agy -p /usage`). The same rule holds for its words
+ * as for a script's: fixed or checked, never a secret, model text or a person's text.
+ */
+export async function runComputerCommand(params: {
+  transport: AcpTransport;
+  command: string;
+  args: readonly string[];
+  /** Where it runs; `/` unless the caller knows a folder of its own there. */
+  cwd?: string;
+  input?: Uint8Array;
+  maxAnswerBytes: number;
+  timeoutMs?: number;
+}): Promise<ComputerNodeScriptResult> {
   const channel = await params.transport.open({
-    command: "node",
-    args: ["-e", params.script, ...params.args],
+    command: params.command,
+    args: [...params.args],
     env: {},
-    cwd: "/",
+    cwd: params.cwd || "/",
   });
   const timer = setTimeout(() => void channel.stop(), params.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
