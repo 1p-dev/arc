@@ -159,7 +159,7 @@ export const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     },
   },
   {
-    // Google allows its subscription only in its own Antigravity app, so Arc never signs in: the assistant installs the
+    // The subscription works through Google's own Antigravity app, so Arc never signs in: the assistant installs the
     // app on one of the person's computers and they approve Google's sign-in there (plan A-1126-42). The account it
     // leaves is a sign-in held on that computer (`lib/machineSignIn.ts`), stored under this provider id.
     id: GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -173,7 +173,7 @@ export const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     account: {
       billingNote: "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
       termsNote:
-        "Google's consumer terms apply. Google allows its subscription only in its own Antigravity app, so Arc runs that app and never handles your Google sign-in.",
+        "Google's consumer terms apply. Arc sends instructions to Google's own Antigravity app on your computer, on your own sign-in, which stays in that app.",
     },
     links: { pricing: "https://one.google.com/about/plans", docs: "https://antigravity.google/docs" },
   },

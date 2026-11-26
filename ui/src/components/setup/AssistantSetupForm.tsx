@@ -1,16 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { CircleAlert, MessageSquare } from "lucide-react";
+import { Info, MessageSquare } from "lucide-react";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { useStartChat } from "@/hooks/useStartChat";
 import { ANTIGRAVITY_SETUP_PROMPT, ANTIGRAVITY_SETUP_SKILL } from "@/lib/machineSignIn";
 
 /**
- * The connect step of a card that Arc cannot sign in to (`assistant-setup`,
- * Google Antigravity, plan A-1126-42): no sign-in button and no key field. Google
- * allows its subscription only in its own app, so the step says how signing in
- * works here, in three steps, and offers one button that opens a chat with the
+ * The connect step of a card whose sign-in happens in the provider's own app
+ * (`assistant-setup`, Google Antigravity, plan A-1126-42): no sign-in button and
+ * no key field. Arc sends instructions to the person's own Antigravity app, on
+ * their own sign-in, so the step says how signing in works here, in three steps,
+ * and offers one button that opens a chat with the
  * assistant on the antigravity-setup skill (`useStartChat`), which installs the
  * app on a computer the person chooses and has them approve Google's sign-in
  * there.
@@ -32,15 +33,18 @@ export function AssistantSetupForm() {
       <div className={SECTION_LIST_CLASS}>
         <div className="space-y-3 px-4 py-4 text-sm leading-relaxed text-foreground">
           <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <CircleAlert aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
             Signing in works differently here
           </p>
           <p>
-            Google lets its subscription (Google AI Pro or Ultra, or free use) be used only through its own Antigravity
-            app. So signing in works differently: Arc installs Google's app on one of your computers, and you approve
-            Google's sign-in there.
+            Your Google subscription (Google AI Pro or Ultra, or free use) works through Google's own Antigravity app.
+            Arc installs that app on one of your computers, you sign in to Google there, and Arc sends your Antigravity
+            agents' instructions to it.
           </p>
-          <p>Your assistant does this with you in a chat. Arc never sees or keeps your Google sign-in.</p>
+          <p>
+            Your sign-in stays on that computer, in Google's app: Arc doesn't copy it, and nothing switches between
+            Google accounts. Your assistant sets this up with you in a chat.
+          </p>
         </div>
         <ol className="space-y-2 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
           <Step n={1}>Your assistant asks which computer to use, and installs Google's Antigravity app there.</Step>

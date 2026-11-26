@@ -229,7 +229,7 @@ describe("a Google Antigravity account on the Accounts page", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("Use Antigravity");
     expect(rows[0]).toHaveTextContent(
-      "Your Antigravity agents run on it. Google allows nothing else, so chat, images and the rest use your other accounts.",
+      "Your Antigravity agents run on it, through Google's own app. Chat, images and the rest use your other accounts.",
     );
     const toggle = within(rows[0]).getByRole("switch");
     expect(toggle).toBeChecked();

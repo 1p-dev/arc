@@ -65,7 +65,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 const SIGNING_IN_TEXT =
-  "Google lets its subscription (Google AI Pro or Ultra, or free use) be used only through its own Antigravity app. So signing in works differently: Arc installs Google's app on one of your computers, and you approve Google's sign-in there. Your assistant does this with you in a chat. Arc never sees or keeps your Google sign-in.";
+  "Your Google subscription (Google AI Pro or Ultra, or free use) works through Google's own Antigravity app. Arc installs that app on one of your computers, you sign in to Google there, and Arc sends your Antigravity agents' instructions to it. Your sign-in stays on that computer, in Google's app: Arc doesn't copy it, and nothing switches between Google accounts. Your assistant sets this up with you in a chat.";
 
 describe("the Google Antigravity card", () => {
   it("is listed with the subscriptions, set up in a chat and in your plan, with a dashed edge and no capability chips", async () => {
@@ -127,7 +127,7 @@ describe("the Google Antigravity card opened", () => {
     const aside = dialog.querySelector("[data-connect-aside]") as HTMLElement;
     expect(within(aside).getByText("About Google Antigravity")).toBeInTheDocument();
     expect(aside.querySelector("[data-billing]")).toHaveAttribute("data-billing", "in_your_plan");
-    expect(aside).toHaveTextContent("Google allows its subscription only in its own Antigravity app");
+    expect(aside).toHaveTextContent("Arc sends instructions to Google's own Antigravity app on your computer, on your own sign-in");
     expect(within(aside).getByRole("link", { name: /Pricing/ })).toHaveAttribute("href", "https://one.google.com/about/plans");
   });
 

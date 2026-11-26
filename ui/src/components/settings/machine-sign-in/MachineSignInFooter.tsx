@@ -118,7 +118,7 @@ export function OnlyHarnessUsedFor({ profileId, accountName, harness }: { profil
               disabled
               onChange={() => {}}
               accountName={accountName}
-              note={`Your ${label} agents run on it. Google allows nothing else, so chat, images and the rest use your other accounts.`}
+              note={`Your ${label} agents run on it, through Google's own app. Chat, images and the rest use your other accounts.`}
             />
           </UsedForList>
         </div>
