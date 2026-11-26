@@ -33,7 +33,7 @@ const currentIds = new Set(realCatalogue.all().map((row) => row.id));
 
 describe("Antigravity CLI's models, matched to the catalogue", () => {
   it.each(plans)("knows every model agy offers on %s, by its model option's values and names", (_plan, live) => {
-    const names = new Map(known.map((model) => [model.value, model.name]));
+    const names = new Map<string, string>(known.map((model) => [model.value, model.name]));
     for (const entry of option(live, "model").options) {
       expect(names.get(entry.value), entry.value).toBe(entry.name);
     }
@@ -86,7 +86,7 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
   });
 
   it("reads a model it does not know (one Google rolls out later) by agy's own value, with no change here", () => {
-    expect(known.some((model) => model.value === "gemini-5-krypton")).toBe(false);
+    expect((known.map((model) => model.value) as readonly string[]).includes("gemini-5-krypton")).toBe(false);
     const ref = harnessOwnModelRef(definition, "gemini-5-krypton");
     expect(ref).toBe("antigravity/gemini-5-krypton");
     expect(harnessOwnModelValue(definition, ref)).toBe("gemini-5-krypton");
