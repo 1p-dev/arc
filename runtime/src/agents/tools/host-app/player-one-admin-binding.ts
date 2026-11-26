@@ -174,6 +174,14 @@ export async function releasePublicAllocation(
   return { released: onPort ?? [binding.domain], errors };
 }
 
+/**
+ * What fixes a binding the agent left wrong. Only the gateway's start reconciles
+ * bindings, and only for the apps it starts (`shouldAutostart`): a stopped or
+ * failed app is not checked.
+ */
+const NEXT_START =
+  "The next gateway restart fixes it if the app is running then; a stopped or failed app is not checked until it runs again.";
+
 const TURNED_OFF = "Turned off in the dashboard. It stays off until a person turns it on there.";
 
 function removedView(domain: string): Record<string, unknown> {
@@ -208,9 +216,9 @@ export function describePublicUrl(
   const problem = !own.isActive
     ? turnedOffBySomeoneElse(own)
       ? TURNED_OFF
-      : "Off: this address routes nothing. The next gateway restart turns it on."
+      : `Off: this address routes nothing. ${NEXT_START}`
     : appPort !== undefined && own.port !== appPort
-      ? `This address points at port ${own.port}, not the app's port ${appPort}${binding.notRouting ? ` (${binding.notRouting.reason})` : ""}. The next gateway restart moves it.`
+      ? `This address points at port ${own.port}, not the app's port ${appPort}${binding.notRouting ? ` (${binding.notRouting.reason})` : ""}. ${NEXT_START}`
       : undefined;
   return {
     publicUrl: `https://${own.domain}/`,
@@ -232,7 +240,7 @@ function describeRecord(binding: AppUrlBinding): Record<string, unknown> {
       : binding.notRouting
         ? {
             publicUrlRouting: false as const,
-            publicUrlProblem: `Not currently routing: ${binding.notRouting.reason}. This address reaches the platform instead of the app; the next gateway restart tries again.`,
+            publicUrlProblem: `Not currently routing: ${binding.notRouting.reason}. This address reaches the platform instead of the app. ${NEXT_START}`,
           }
         : {}),
   };
@@ -250,13 +258,5 @@ export async function liveBindingsFor(
   if (!client || ![...mounts].some((mount) => mount.app?.urlBinding)) {
     return undefined;
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), LIVE_BINDINGS_WAIT_MS);
-  });
-  try {
-    return await Promise.race([client.getBindings().catch(() => undefined), late]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return client.getBindings({ timeoutMs: LIVE_BINDINGS_WAIT_MS }).catch(() => undefined);
 }
