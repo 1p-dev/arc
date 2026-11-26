@@ -33,10 +33,10 @@ When a turn later fails because the sign-in expired or was revoked, sign it in a
 
 ## 3. Point its agent at that computer
 
-Create the agent with `agent_create` and `harness: { name: "antigravity" }` (no model: its models come from its own sign-in). Then the operator sets its computer on the agent's page to the one where agy is signed in; until then its sessions are refused. The computer is the operator's to give. agy has no sandbox Arc can hold to a folder, so the agent needs the operator's yes to change anything on that computer.
+Create the agent with `agent_create`, giving it an id of its own such as `agy-<computer>` (for example `agy-pc`), since the harness name `antigravity` is reserved and cannot be an agent id: `agentId: "agy-<computer>"` and `harness: { name: "antigravity" }` (no model: its models come from its own sign-in). Then the operator sets its computer on the agent's page to the one where agy is signed in; until then its sessions are refused. The computer is the operator's to give. agy has no sandbox Arc can hold to a folder, so the agent needs the operator's yes to change anything on that computer.
 
 Its models and thinking levels are the ones its sign-in serves, listed by its session, not by Arc.
 
 ## 4. Check
 
-`harness_setup({ agent: "antigravity" })` installs nothing; it says whether the agent is set to a computer. Then start a one-line session of the agent with teammate. An error that says it runs only on its paired computer means the agent has no computer set.
+`harness_setup({ agent: "antigravity", agentId: "agy-<computer>" })`: `agent` is the harness by its routing name, and `agentId` is the harness agent to check. It installs nothing; it says whether that agent is set to a computer. Then start a one-line session of the agent with teammate. An error that says it runs only on its paired computer means the agent has no computer set.

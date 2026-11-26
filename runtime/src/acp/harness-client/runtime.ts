@@ -16,7 +16,12 @@ import {
   harnessEndpointModelValue,
   harnessRoutesThroughEndpoint,
 } from "../../agents/harnesses/index.js";
-import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import {
+  HARNESS_EFFORT_CATEGORY,
+  type HarnessDefinition,
+  harnessDefinitionOf,
+  harnessRunsOnOwnSignIn,
+} from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
@@ -37,6 +42,14 @@ import type {
   AcpSteerOutcome,
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
+import {
+  AgyQuotaWatch,
+  agyQuotaSummary,
+  antigravityResting,
+  antigravityRestingRefusal,
+  isAgyLimitFailure,
+  runAgyUsage,
+} from "./antigravity-quota.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
@@ -98,6 +111,8 @@ export type ArcHarnessRuntimeDeps = {
   ownTurns?: LiveSessionDeps["ownTurns"];
   /** Where a harness's own subagents are kept as sessions (`subagent-sessions.ts`, the gateway's `harness-subagent-session.ts`). */
   subagents?: LiveSessionDeps["subagents"];
+  /** How Antigravity CLI's quota is read on its computer, and the clock (`antigravity-quota.ts`); tests give their own. */
+  agyQuota?: { run?: typeof runAgyUsage; now?: () => number };
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -111,6 +126,8 @@ function bareModel(value: string): string {
 
 export class ArcHarnessRuntime implements AcpRuntime {
   private readonly sessions = new Map<string, HarnessLiveSession>();
+  /** The quota reads of each Antigravity CLI session on its computer (`antigravity-quota.ts`). */
+  private readonly quotaWatches = new Map<string, AgyQuotaWatch>();
   private readonly pool: HarnessConnectionPool;
   private readonly mcp: ArcMcpHolders;
   private readonly sessionDeps: LiveSessionDeps;
@@ -167,6 +184,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw initError("ACP session key is required.");
     }
     const definition = this.definitionOrThrow(input.agent);
+    // A sign-in of the person's own resting at its Google limit starts nothing until it resets (`antigravity-quota.ts`).
+    const restingRefusal = this.agyRestingRefusal(sessionKey, definition, input.computer, "start");
+    if (restingRefusal) {
+      throw initError(restingRefusal);
+    }
     // On a paired computer the folder is the agent's own there, found when the session opens.
     const cwd = input.computer ? "" : input.cwd?.trim();
     if (!input.computer && !cwd) {
@@ -225,7 +247,55 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
     this.sessions.set(sessionKey, session);
+    this.quotaWatches.delete(sessionKey);
+    void this.agyQuotaWatch(session)?.readIfDue();
     return this.handleOf(session);
+  }
+
+  /** Why a turn or start of Antigravity CLI is refused while its sign-in rests; none for every other harness. */
+  private agyRestingRefusal(
+    sessionKey: string,
+    definition: HarnessDefinition,
+    computer: HarnessSessionPlan["computer"],
+    refused: "start" | "turn",
+  ): string | undefined {
+    if (!computer || !harnessRunsOnOwnSignIn(definition.id)) {
+      return undefined;
+    }
+    return antigravityRestingRefusal({
+      agentId: resolveAgentIdFromSessionKey(sessionKey),
+      computer,
+      now: this.deps.agyQuota?.now?.() ?? Date.now(),
+      refused,
+    });
+  }
+
+  /** The session's quota reads: Antigravity CLI on a computer this installation reaches; none for any other. */
+  private agyQuotaWatch(session: HarnessLiveSession): AgyQuotaWatch | undefined {
+    const { plan } = session;
+    const computerDeps = this.deps.computer;
+    if (!plan.computer || !computerDeps || !harnessRunsOnOwnSignIn(plan.definition.id)) {
+      return undefined;
+    }
+    const existing = this.quotaWatches.get(plan.sessionKey);
+    if (existing) {
+      return existing;
+    }
+    const { nodeId } = plan.computer;
+    const run = this.deps.agyQuota?.run ?? runAgyUsage;
+    const watch = new AgyQuotaWatch(
+      { sessionKey: plan.sessionKey, agentId: resolveAgentIdFromSessionKey(plan.sessionKey), nodeId },
+      {
+        run: async () => {
+          const folder = session.workingFolder;
+          return await run({ transport: computerDeps.transport(nodeId), ...(folder ? { cwd: folder } : {}) });
+        },
+        now: this.deps.agyQuota?.now ?? Date.now,
+        model: () => sessionModels(session.sessionState).current,
+      },
+    );
+    this.quotaWatches.set(plan.sessionKey, watch);
+    return watch;
   }
 
   /**
@@ -239,6 +309,18 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const session = await this.sessionFor(input.handle);
+    const restingRefusal = this.agyRestingRefusal(
+      session.plan.sessionKey,
+      session.plan.definition,
+      session.plan.computer,
+      "turn",
+    );
+    if (restingRefusal) {
+      yield { type: "error", code: "ACP_TURN_FAILED", message: restingRefusal };
+      return;
+    }
+    const quotaWatch = this.agyQuotaWatch(session);
+    void quotaWatch?.readIfDue();
     await session.ensureCurrent();
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
@@ -273,6 +355,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
         prompt,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
+        ...(quotaWatch
+          ? { onFailure: (error: unknown) => void quotaWatch.afterFailure(isAgyLimitFailure(error)) }
+          : {}),
       })) {
         if (attempt === 0 && event.type === "error" && session.takeGone()) {
           gone = true;
@@ -318,7 +403,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(models.current ? { currentModel: arcName(models.current) } : {}),
       ...(efforts ? { availableEfforts: efforts.available } : {}),
       ...(efforts?.current ? { currentEffort: efforts.current } : {}),
-      details: { status, ...(session.sessionState.currentModeId ? { mode: session.sessionState.currentModeId } : {}) },
+      details: {
+        status,
+        ...(session.sessionState.currentModeId ? { mode: session.sessionState.currentModeId } : {}),
+        ...this.agyQuotaDetails(session),
+      },
     };
   }
 
@@ -481,9 +570,29 @@ export class ArcHarnessRuntime implements AcpRuntime {
     }
   }
 
+  /** Antigravity CLI's latest quota read and resting state, for its status; nothing for any other harness. */
+  private agyQuotaDetails(session: HarnessLiveSession): Record<string, unknown> {
+    const latest = this.quotaWatches.get(session.plan.sessionKey)?.latest;
+    const computer = session.plan.computer;
+    if (!latest || !computer) {
+      return {};
+    }
+    const resting = antigravityResting({
+      agentId: resolveAgentIdFromSessionKey(session.plan.sessionKey),
+      nodeId: computer.nodeId,
+      now: this.deps.agyQuota?.now?.() ?? Date.now(),
+    });
+    return {
+      quota: agyQuotaSummary(latest),
+      quotaReadAt: new Date(latest.readAt).toISOString(),
+      ...(resting ? { restingUntil: new Date(resting.until).toISOString(), restingReason: resting.reason } : {}),
+    };
+  }
+
   async close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void> {
     const session = this.sessions.get(input.handle.sessionKey);
     this.sessions.delete(input.handle.sessionKey);
+    this.quotaWatches.delete(input.handle.sessionKey);
     await session?.close();
     await closeArcMcpRelay(this.mcp, input.handle.sessionKey);
   }

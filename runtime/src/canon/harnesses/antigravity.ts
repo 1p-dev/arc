@@ -24,7 +24,8 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * gemini-api-key and agent-platform. `session/new` lists its models (Gemini's and others', `currentModelId` its own
  * default), its modes (`default`, `accept-edits`, `auto`, `plan`) and config options, one of them the model (category
  * `model`) and one a thinking level. So its models and effort are read from the session, never listed here. A prompt's
- * result carries its token usage; Arc does not read it yet. `--disable-telemetry` turns its reports to Google off, and
+ * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`), and its
+ * Google quota is read from `agy -p /usage` on the same computer (`acp/harness-client/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and
  * Arc always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {

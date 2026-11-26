@@ -1,3 +1,5 @@
+import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
+
 export type AcpRuntimePromptMode = "prompt" | "steer";
 
 /**
@@ -204,6 +206,11 @@ export type AcpRuntimeEvent =
   | {
       type: "done";
       stopReason?: string;
+      /**
+       * The turn's usage as the harness reported it in its prompt's answer, for a harness whose calls Arc's endpoint
+       * never sees (Antigravity CLI on its own sign-in, `sessions/harness-turn-usage.ts`); none for every other.
+       */
+      usage?: HarnessTurnUsage;
     }
   | {
       type: "error";

@@ -86,3 +86,44 @@ export function readHarnessTurnUsage(message: Record<string, unknown>): HarnessT
     costUsd,
   };
 }
+
+/**
+ * A turn's usage as a harness that is not routed through Arc's endpoint reports it in its `session/prompt` answer
+ * (`result.usage`), or none: Antigravity CLI alone, which runs on the person's own sign-in on its paired computer, so
+ * the endpoint's call log never sees its calls (`acp/harness-client/turn.ts` reads it for that harness only). Seen on
+ * agy 1.5.18: `{ inputTokens, outputTokens, thoughtTokens, cachedReadTokens, cachedWriteTokens, totalTokens }`, e.g.
+ * `{ 10146, 33, 28, 0, 0, 10179 }`.
+ *
+ * Nothing is counted twice. The row has no field for thinking, and the report's own total says where its thoughts and
+ * cache reads already are: in that sample the total is input plus output, so the 28 thought tokens are inside the 33
+ * output ones, and are added to output only when the total counts them apart. Cache reads are taken out of the input
+ * (Arc's input is the uncached prompt, as Gemini counts its cached tokens inside the prompt's) unless the total counts
+ * them apart too. The report names no calls and no cost: the turn counts as one call, and the person's own sign-in
+ * costs Arc nothing.
+ */
+export function harnessTurnUsageFromPromptResult(raw: unknown): HarnessTurnUsage | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const fields = raw as Record<string, unknown>;
+  const reportedInput = count(fields.inputTokens);
+  const reportedOutput = count(fields.outputTokens);
+  if (reportedInput === undefined && reportedOutput === undefined) {
+    return undefined;
+  }
+  const input = Math.floor(reportedInput ?? 0);
+  const output = Math.floor(reportedOutput ?? 0);
+  const thoughts = Math.floor(count(fields.thoughtTokens) ?? 0);
+  const cacheRead = Math.floor(count(fields.cachedReadTokens) ?? 0);
+  const cacheWrite = Math.floor(count(fields.cachedWriteTokens) ?? 0);
+  const total = count(fields.totalTokens);
+  const thoughtsApart = thoughts > 0 && total !== undefined && total === input + output + thoughts;
+  const outputAll = output + (thoughtsApart ? thoughts : 0);
+  const cacheApart =
+    cacheRead + cacheWrite > 0 && total !== undefined && total === input + outputAll + cacheRead + cacheWrite;
+  const uncachedInput = cacheApart ? input : Math.max(0, input - cacheRead);
+  if (uncachedInput + outputAll + cacheRead + cacheWrite === 0) {
+    return undefined;
+  }
+  return { calls: 1, input: uncachedInput, output: outputAll, cacheRead, cacheWrite, costUsd: 0 };
+}

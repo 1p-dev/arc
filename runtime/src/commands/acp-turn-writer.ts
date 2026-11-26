@@ -76,7 +76,8 @@ export function createAcpTurnTranscriptWriter(
     startedAt?: number;
     /**
      * What the turn spent, read when it ends (`acp-turn-endpoint-usage.ts`) and written on the last reply row it writes;
-     * none for a session with no endpoint calls. A test gives its own.
+     * none for a session with no endpoint calls, which then shows the usage its harness reported in the turn's `done`,
+     * if any (Antigravity CLI alone). A test gives its own.
      */
     turnUsage?: (since: { sessionKey: string; sinceMs: number }) => HarnessTurnUsage | undefined;
   },
@@ -94,6 +95,8 @@ export function createAcpTurnTranscriptWriter(
   const readSecretValues = params.secretValues ?? harnessSecretValues;
   const readTurnUsage = params.turnUsage ?? harnessTurnEndpointUsage;
   let turnStartedAt = params.startedAt ?? Date.now();
+  /** The usage the harness reported in its prompt's answer (`done`), for a harness whose calls the endpoint never sees. */
+  let reportedUsage: HarnessTurnUsage | undefined;
   let secretValues: readonly string[] = [];
   const refreshSecretValues = async () => {
     secretValues = await readSecretValues(params.sessionKey).catch(() => secretValues);
@@ -186,6 +189,7 @@ export function createAcpTurnTranscriptWriter(
     /** The turn took the session: open the transcript and write its input, a user message or system rows. */
     async start(): Promise<void> {
       turnStartedAt = params.startedAt ?? Date.now();
+      reportedUsage = undefined;
       await refreshSecretValues();
       try {
         opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
@@ -236,6 +240,9 @@ export function createAcpTurnTranscriptWriter(
     },
     onEvent: (event: Parameters<typeof writer.onEvent>[0]) => {
       writeSystemRows();
+      if (event.type === "done" && event.usage) {
+        reportedUsage = event.usage;
+      }
       writer.onEvent(event);
     },
     /**
@@ -304,7 +311,9 @@ export function createAcpTurnTranscriptWriter(
       }
       writer.finish({
         ...settleParams,
-        usage: readTurnUsage({ sessionKey: params.sessionKey, sinceMs: turnStartedAt }),
+        // The endpoint's call log first; a harness's own report only where the log has none, so a turn is never
+        // counted twice (only a harness the endpoint never sees reports one, `acp/harness-client/turn.ts`).
+        usage: readTurnUsage({ sessionKey: params.sessionKey, sinceMs: turnStartedAt }) ?? reportedUsage,
       });
       await chain;
       if (opened && wroteAny && !params.teamChat) {
