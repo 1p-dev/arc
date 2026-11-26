@@ -26,7 +26,7 @@
  * the container is the limit (`harnessScopeVerdict`).
  */
 
-import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
+import { harnessDefinition, type HarnessId, harnessIdOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
@@ -467,8 +467,10 @@ async function withArcDefaultModel(
   row: Omit<AgentHarnessRow, "agentId">,
   deps: HarnessCreationDeps,
 ): Promise<Omit<AgentHarnessRow, "agentId"> | HarnessCreationRefusal> {
-  // A profile of its own supplies its models (`agents/routing/profiles.ts`).
-  if (row.model !== null || row.routingProfile !== null) {
+  // A profile of its own supplies its models (`agents/routing/profiles.ts`). A harness on the person's own sign-in
+  // (Antigravity CLI) takes its models from its own session (`session/new`), never from Arc's endpoint, so it needs no
+  // Arc model to be made.
+  if (row.model !== null || row.routingProfile !== null || harnessRunsOnOwnSignIn(row.harness)) {
     return row;
   }
   let found: HarnessArcDefaultModel = { own: false };
