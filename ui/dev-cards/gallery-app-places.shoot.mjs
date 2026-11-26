@@ -3,8 +3,10 @@
  * what the operator ruled (23 Nov 2026): in a side panel tab beside a chat, in a window of its own, moved from the one
  * to the other by the pop-out; the four opens (`{ t: "open", kind: chat|session|agent|job, ref, draft? }`) opened, and
  * refused for a crafted key, a window message, a trashed chat, another project's chat, an agent not on the list, a job
- * `job.get` does not find, and a flood of opens (one at a time); Arc's theme reaching the frame; and the frame never
- * reloaded or resized under the person's input while it updates live or the theme changes.
+ * `job.get` does not find, and a flood of opens (one at a time); a link (`kind: "link"`, A-1126-29) opening its https
+ * page in a new tab with no opener and no referrer, and an http or javascript: one opening nothing; Arc's theme reaching
+ * the frame; and the frame never reloaded or resized under the person's input while it updates live or the theme
+ * changes.
  *
  * The page is `gallery-app-places.html` (the real PanelHost, AppTabBody, AppWindowPage, AppView and everything under
  * them, over a stand-in for the page's own gateway). This script plays the runtime: it serves the app's files and the
@@ -448,6 +450,86 @@ if (process.env.APP_PLACES_ONLY === "restart") {
 }
 
 if (process.env.APP_PLACES_ONLY === "project") {
+  await browser.close();
+  const failedOnly = results.filter((ok) => !ok).length;
+  console.log(`console and page errors: ${errors.length}`);
+  for (const error of errors) console.log(` - ${error}`);
+  console.log(`${results.length - failedOnly} of ${results.length} cases passed; shots in ${out}`);
+  process.exit(failedOnly || errors.length ? 1 : 0);
+}
+
+// (l) An outside page the app asks for (`link`, A-1126-29), as Live arc's question cards link out: the frame's sandbox
+// has no popups and no top navigation, so the page opens it. With a hand on the page, an https address opens in a new
+// tab that cannot reach back (no opener, no referrer), from a tab beside a chat and from the app's own window alike, and
+// the page stays where it is; an http or javascript: address opens nothing and runs nothing.
+{
+  for (const place of ["panel", "window"]) {
+    const { context } = await openContext(`link-${place}`);
+    // The outside site, both schemes, so an http page that opened would be seen here too.
+    const outside = [];
+    await context.route(/^https?:\/\/example\.com\//, (route) => {
+      outside.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><title>Outside</title><p>An outside page.</p>" });
+    });
+    const dialogs = [];
+    context.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
+    const page = await context.newPage();
+    let frame = null;
+    let host = null;
+    // Where the page is: its address less the query, which the app's own window rewrites for the app's view.
+    const where = () => {
+      const at = new URL(page.url());
+      return `${at.origin}${at.pathname}`;
+    };
+    const connected = async () => (await frame.evaluate(() => document.getElementById("live")?.dataset.status)) === "connected";
+    await kase(`link, ${place}: an https address opens in a new tab with no opener and no referrer, and the page stays`, async () => {
+      await goto(page, place === "panel" ? PANEL_URL("light") : WINDOW_URL);
+      ({ frame } = await appFrame(page, place));
+      host = where();
+      const navs = (await navigations(page)).length;
+      const [popup] = await Promise.all([context.waitForEvent("page", { timeout: 10_000 }), appOpen(frame, "link", "https://example.com/x")]);
+      await popup.waitForLoadState("load");
+      const at = popup.url();
+      const opener = await popup.evaluate(() => (window.opener === null ? "none" : "kept"));
+      const referrer = await popup.evaluate(() => document.referrer);
+      await popup.close();
+      await page.bringToFront();
+      check(at === "https://example.com/x", `the new tab opened at ${at}`);
+      check(opener === "none", "the new tab has a window.opener: it can reach Arc");
+      check(referrer === "", `the new tab was told it came from ${referrer}`);
+      check(where() === host, `the page went to ${page.url()}`);
+      check((await navigations(page)).length === navs, "the main pane moved");
+      check(context.pages().length === 1, `${context.pages().length} pages open after the new tab closed`);
+      check(await connected(), "the app is no longer connected");
+      return `new tab at ${at}, no opener, no referrer`;
+    });
+    await kase(`link, ${place}: an http or javascript: address opens nothing and runs nothing`, async () => {
+      check(frame, "no app frame");
+      const opened = [];
+      const onPage = (tab) => opened.push(tab.url());
+      const fetched = outside.length;
+      context.on("page", onPage);
+      for (const ref of ["http://example.com/x", "javascript:alert(document.domain)"]) {
+        await appOpen(frame, "link", ref);
+        await sleep(1500);
+      }
+      context.off("page", onPage);
+      check(opened.length === 0 && context.pages().length === 1, `it opened ${JSON.stringify(opened)}`);
+      check(outside.length === fetched, `the outside site was asked for ${outside.slice(fetched).join(", ")}`);
+      check(dialogs.length === 0, `a script ran: ${dialogs.join(", ")}`);
+      check(where() === host, `the page went to ${page.url()}`);
+      check(await connected(), "the app is no longer connected");
+      await shot(page, `link-refused-${place}`);
+      return "http and javascript: opened nothing";
+    });
+    await context.close();
+  }
+}
+
+if (process.env.APP_PLACES_ONLY === "link") {
   await browser.close();
   const failedOnly = results.filter((ok) => !ok).length;
   console.log(`console and page errors: ${errors.length}`);
