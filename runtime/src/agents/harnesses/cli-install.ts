@@ -24,9 +24,7 @@ const INSTALL_TIMEOUT_MS = 180_000;
  * the CLI is installed. Never for a harness on the person's own sign-in, whose sessions run only on its paired computer.
  */
 export function harnessSessionsRunCli(harness: HarnessDefinition): boolean {
-  return (
-    !harnessRunsOnOwnSignIn(harness.id) && harness.acp.command.trim().split(/\s+/u)[0] === harness.install.binary
-  );
+  return !harnessRunsOnOwnSignIn(harness.id) && harness.acp.command.trim().split(/\s+/u)[0] === harness.install.binary;
 }
 
 /** The persistent prefix global npm installs land in: the image's `NPM_CONFIG_PREFIX`, else the state dir's tools. */

@@ -1,8 +1,7 @@
 import type { HarnessDefinition } from "./types.js";
 
 /** Google's release manifest for the Antigravity CLI, one per platform (`<platform>` is e.g. `linux_amd64`). */
-const MANIFEST =
-  "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json";
+const MANIFEST = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json";
 
 /** The folder of the pinned builds in Google's public bucket. */
 const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888";

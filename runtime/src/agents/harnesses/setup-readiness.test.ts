@@ -284,15 +284,18 @@ describe("the checks before the account", () => {
 
 describe("the ways a harness runs", () => {
   // Frank, 22 Nov 2026: "we can get rid of harnesses using their own keys method". Every way runs through Arc.
-  it.each(HARNESS_IDS.filter((id) => id !== "antigravity").map((id) => [id]))("%s: every way is through Arc's endpoint, its own list recommended", (id) => {
-    const options = harnessSetupOptions(HARNESSES[id]);
-    const recommended = options.filter((option) => option.recommended);
-    expect(recommended).toHaveLength(1);
-    expect(recommended[0]?.says).toMatch(/^Through Arc's endpoint on the accounts in its list/u);
-    for (const option of options) {
-      expect(option.says, id).not.toMatch(/own login|its own sign-in/u);
-    }
-  });
+  it.each(HARNESS_IDS.filter((id) => id !== "antigravity").map((id) => [id]))(
+    "%s: every way is through Arc's endpoint, its own list recommended",
+    (id) => {
+      const options = harnessSetupOptions(HARNESSES[id]);
+      const recommended = options.filter((option) => option.recommended);
+      expect(recommended).toHaveLength(1);
+      expect(recommended[0]?.says).toMatch(/^Through Arc's endpoint on the accounts in its list/u);
+      for (const option of options) {
+        expect(option.says, id).not.toMatch(/own login|its own sign-in/u);
+      }
+    },
+  );
 
   it("says a Claude key bills and never starts Claude Code, and a sign-in runs on its subscription", () => {
     const says = harnessSetupOptions(HARNESSES.claude).find((option) => option.recommended)?.says ?? "";

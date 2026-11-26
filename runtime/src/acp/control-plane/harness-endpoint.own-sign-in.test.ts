@@ -59,16 +59,19 @@ afterEach(() => {
 });
 
 describe("Antigravity CLI on its own sign-in", () => {
-  it.each([true, false])("is refused with no paired computer, at a start and at a turn (starting %s)", async (starting) => {
-    const d = deps();
-    const error: unknown = await route(d, { agent: "antigravity", starting }).catch((thrown: unknown) => thrown);
-    const message = error instanceof Error ? error.message : "";
-    expect(message).toMatch(/^Antigravity CLI runs only on the paired computer where its own sign-in was made/u);
-    expect(message).not.toMatch(/Arc's endpoint/u);
-    expect(d.ensureKey).not.toHaveBeenCalled();
-    expect(d.routingAccount).not.toHaveBeenCalled();
-    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(false);
-  });
+  it.each([true, false])(
+    "is refused with no paired computer, at a start and at a turn (starting %s)",
+    async (starting) => {
+      const d = deps();
+      const error: unknown = await route(d, { agent: "antigravity", starting }).catch((thrown: unknown) => thrown);
+      const message = error instanceof Error ? error.message : "";
+      expect(message).toMatch(/^Antigravity CLI runs only on the paired computer where its own sign-in was made/u);
+      expect(message).not.toMatch(/Arc's endpoint/u);
+      expect(d.ensureKey).not.toHaveBeenCalled();
+      expect(d.routingAccount).not.toHaveBeenCalled();
+      expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(false);
+    },
+  );
 
   it("is refused for a blank computer name, as for none", async () => {
     await expect(route(deps(), { agent: " Antigravity ", machine: "   " })).rejects.toThrow(/paired computer/u);

@@ -54,7 +54,15 @@ const facts = (definition = antigravity, remote = false) =>
     readOnly: false,
     mcpServers: [],
     reporting: { reporting: false, connectors: false },
-    ...(remote ? { remote: { endpoints: { google: "https://arc.example.com/proxy/google" }, keyFiles: {}, harnessesRoot: "/home/sam/.player-one/harnesses" } } : {}),
+    ...(remote
+      ? {
+          remote: {
+            endpoints: { google: "https://arc.example.com/proxy/google" },
+            keyFiles: {},
+            harnessesRoot: "/home/sam/.player-one/harnesses",
+          },
+        }
+      : {}),
   });
 
 afterEach(() => {
@@ -103,7 +111,11 @@ describe("Antigravity CLI's process environment", () => {
 describe("Antigravity CLI's launch", () => {
   it("is exactly agy acp --disable-telemetry, on its paired computer as the definition writes it", () => {
     expect(antigravity.acp.command).toBe("agy acp --disable-telemetry");
-    const launch = harnessAdapterLaunch({ definition: antigravity, cwd: "/home/sam/.player-one/agents/agy-code", onComputer: true });
+    const launch = harnessAdapterLaunch({
+      definition: antigravity,
+      cwd: "/home/sam/.player-one/agents/agy-code",
+      onComputer: true,
+    });
     expect(launch.command).toBe("agy");
     expect(launch.args).toEqual(["acp", "--disable-telemetry"]);
     expect(launch.args).not.toContain("--dangerously-skip-permissions");
