@@ -30,8 +30,8 @@ import type { TypingMode } from "../../config/types.js";
 import { emitAgentEvent } from "../../infra/agent-events.js";
 import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { generateSecureUuid } from "../../infra/secure-random.js";
-import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
 import { defaultRuntime } from "../../runtime.js";
 import {
   applyModelOverrideToSessionEntry,
