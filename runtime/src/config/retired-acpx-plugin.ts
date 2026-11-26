@@ -19,6 +19,9 @@ export function isRetiredAcpxLoadPath(entry: unknown): boolean {
   if (typeof entry !== "string") {
     return false;
   }
-  const parts = entry.trim().split(/[\\/]+/).filter(Boolean);
+  const parts = entry
+    .trim()
+    .split(/[\\/]+/)
+    .filter(Boolean);
   return parts.at(-1) === RETIRED_ACPX_PLUGIN_ID;
 }

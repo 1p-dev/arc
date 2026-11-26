@@ -117,7 +117,10 @@ async function writeFixturePlugin(home: string): Promise<string> {
   await fs.writeFile(path.join(dir, "index.js"), `export default { id: "fixture-plugin", register() {} };`, "utf-8");
   await fs.writeFile(
     path.join(dir, "1p.plugin.json"),
-    JSON.stringify({ id: "fixture-plugin", configSchema: { type: "object", additionalProperties: false, properties: {} } }),
+    JSON.stringify({
+      id: "fixture-plugin",
+      configSchema: { type: "object", additionalProperties: false, properties: {} },
+    }),
     "utf-8",
   );
   return dir;
