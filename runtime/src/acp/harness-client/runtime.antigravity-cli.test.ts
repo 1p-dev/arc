@@ -126,6 +126,4 @@ describe("Antigravity CLI started on the computer by the path Arc found", () => 
     );
     expect(launches.filter((launch) => launch.command !== "node" && launch.command !== COMPUTER_CLI_SHELL)).toEqual([]);
   });
-
-
 });

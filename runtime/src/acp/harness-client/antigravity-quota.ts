@@ -17,7 +17,6 @@
  * keeps both (`antigravity-quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
  */
 
-import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   antigravityResting,
@@ -310,11 +309,15 @@ export class AgyQuotaWatch {
       model = undefined;
     }
     const latest = this.latest;
-    const rest = (latest ? agyRestingFrom({ quota: latest, ...(model ? { model } : {}), limitHit: true, now }) : undefined) ?? {
+    const rest = (latest
+      ? agyRestingFrom({ quota: latest, ...(model ? { model } : {}), limitHit: true, now })
+      : undefined) ?? {
       until: now + AGY_LIMIT_REST_FALLBACK_MS,
       reason: "limit",
     };
     setAntigravityResting({ agentId, nodeId, resting: rest });
-    log.info(`evt=agy-quota-resting session=${sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`);
+    log.info(
+      `evt=agy-quota-resting session=${sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
+    );
   }
 }

@@ -347,9 +347,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         prompt,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
-        ...(quotaWatch
-          ? { onFailure: (error: unknown) => quotaWatch.afterFailure(isAgyLimitFailure(error)) }
-          : {}),
+        ...(quotaWatch ? { onFailure: (error: unknown) => quotaWatch.afterFailure(isAgyLimitFailure(error)) } : {}),
       })) {
         if (attempt === 0 && event.type === "error" && session.takeGone()) {
           gone = true;
