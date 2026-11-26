@@ -182,6 +182,14 @@ export type HarnessProcess = "shared" | "per-session";
  */
 export type HarnessNoticeKind = "usage-limit" | "rate-limit";
 
+/**
+ * A model a harness on its own sign-in offers, by the value its session's model option takes (`value`, its base model:
+ * the effort is a separate option) and its own name for it. `ref` is the catalogue row it is (`provider/model`), only
+ * where the catalogue has a current row for that very model; absent, the model shows by its own name. `levels` are the
+ * efforts it takes, in the harness's words, lowest first; none for a model that takes no level.
+ */
+export type HarnessOwnModel = { value: string; name: string; ref?: string; levels: readonly string[] };
+
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
@@ -371,6 +379,12 @@ export type HarnessDefinition = {
      * chat still picks the model its first session starts on. Absent: it switches mid-session.
      */
     switchMidSession?: false;
+    /**
+     * For a harness on its own sign-in (`own-sign-in-on-machine`), which no endpoint or account list of Arc's serves: the
+     * models its own sign-in is known to offer, read by `own-models.ts`. Its chats pick among the models its open
+     * session lists, else these; one its session lists that is not here shows by its own name.
+     */
+    own?: { known: readonly HarnessOwnModel[] };
   };
   /** How it takes a reasoning effort. */
   effort: HarnessEffort;

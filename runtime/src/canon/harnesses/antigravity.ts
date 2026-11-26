@@ -1,10 +1,36 @@
-import type { HarnessDefinition } from "./types.js";
+import type { HarnessDefinition, HarnessOwnModel } from "./types.js";
 
 /** Google's release manifest for the Antigravity CLI, one per platform (`<platform>` is e.g. `linux_amd64`). */
 const MANIFEST = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json";
 
 /** The folder of the pinned builds in Google's public bucket. */
 const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888";
+
+/**
+ * The models agy 1.5.18 offered a Google AI Pro sign-in on 26 Nov 2026 (`session/new`, its `model` option's values and
+ * names), each with the levels its older `models` list names it with. A model is matched to a catalogue row only where
+ * the catalogue has a current row for that very model (Frank, 26 Nov 2026: our names, grades and badges where we have
+ * them, agy's own name where we do not):
+ * - `gemini-3.8-flash` is the catalogue's Gemini 3.8 Flash.
+ * - `gemini-4-hydrogen` has no row.
+ * - `claude-sonnet-4-6` and `claude-opus-4-6-thinking`: the catalogue keeps no current row for either, only old ids it
+ *   moves to the 5.5 models, which agy does not run, so neither is read as those.
+ * - `gpt-oss-120b-medium`: the catalogue's only gpt-oss-120b row is Synthetic's, a provider agy does not run on.
+ * A model its session lists that is not here (a model Google rolls out later) shows by agy's own name, with no change
+ * here (`own-models.ts`).
+ */
+const OWN_MODELS = [
+  { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", levels: ["low", "medium", "high", "xhigh"] },
+  {
+    value: "gemini-3.8-flash",
+    name: "Gemini 3.8 Flash",
+    ref: "google/gemini-3.8-flash",
+    levels: ["low", "medium", "high"],
+  },
+  { value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6 (Thinking)", levels: [] },
+  { value: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 (Thinking)", levels: [] },
+  { value: "gpt-oss-120b-medium", name: "GPT-OSS 120B (Medium)", levels: [] },
+] as const satisfies readonly HarnessOwnModel[];
 
 /**
  * Antigravity CLI (`agy`), Google's agent for the terminal. Since 18 June 2026 free individual use and Google AI Pro
@@ -22,8 +48,10 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * stdio as "Antigravity ACP Server"; it advertises `loadSession`, the session capabilities resume, close, load, list and
  * additional folders, image and embedded-context prompts, and the sign-in methods oauth-personal, oauth-business,
  * gemini-api-key and agent-platform. `session/new` lists its models (Gemini's and others', `currentModelId` its own
- * default), its modes (`default`, `accept-edits`, `auto`, `plan`) and config options, one of them the model (category
- * `model`) and one a thinking level. So its models and effort are read from the session, never listed here. A prompt's
+ * default), its modes (`default`, `accept-edits`, `auto`, `plan`) and config options: `model` (category `model`), whose
+ * values are base models, and `thought_level` (category `thought_level`), the thinking level, `low` to `xhigh`; its
+ * older `models` list names each base model with each level it takes (`gemini-3.8-flash-high`). Its models are the
+ * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
  * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`), and its
  * Google quota is read from `agy -p /usage` on the same computer (`acp/harness-client/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and
  * Arc always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
@@ -78,9 +106,9 @@ export const ANTIGRAVITY_HARNESS = {
   login: { kind: "own-sign-in-on-machine" },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
-  models: { control: { kind: "bare" } },
-  // Its thinking-level option is found by its category once the session lists it; the levels are the session's.
-  effort: { via: "acp-option", id: "thinking_level", levels: [], throughEndpoint: false },
+  models: { control: { kind: "bare" }, own: { known: OWN_MODELS } },
+  // Its thinking level: Arc's effort names are agy's own (`low`, `medium`, `high`, `xhigh`), so no level is renamed.
+  effort: { via: "acp-option", id: "thought_level", levels: ["low", "medium", "high", "xhigh"], throughEndpoint: false },
   settings: {},
   systemPrompt: { via: "first-prompt" },
   instructionFile: "GEMINI.md",

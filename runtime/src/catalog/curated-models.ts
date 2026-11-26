@@ -108,7 +108,7 @@
 
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { BillingFacts } from "../canon/account-kind.js";
-import { harnessDefinitionOf } from "../canon/harnesses/index.js";
+import { harnessDefinitionOf, harnessOwnModelValue } from "../canon/harnesses/index.js";
 import {
   type BedrockReasoning,
   type CapabilityGrade,
@@ -1446,6 +1446,10 @@ export function curatedImageGenerationChain(): string[] {
 //   bare                 the bare catalogue id, best-effort (every other harness,
 //                        and a name no definition holds).
 //
+// A harness on its own sign-in (`models.own`, Antigravity CLI) takes its own
+// list's value for a ref first: its catalogue match's, or the part after
+// `<harness>/` for a model the catalogue has no row for.
+//
 // Translation is idempotent (re-translating an already-harness-native id is a no-op),
 // so it is safe to apply at every model-set chokepoint.
 
@@ -1459,7 +1463,13 @@ export function curatedImageGenerationChain(): string[] {
 export function harnessModelIdFor(harness: string, modelRef: string): string {
   const ref = modelRef.trim();
   const bare = ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1) : ref;
-  const control = harnessDefinitionOf(harness)?.models.control;
+  const definition = harnessDefinitionOf(harness);
+  // A harness on its own sign-in names its models by its definition's own list (`canon/harnesses/own-models.ts`).
+  const own = definition ? harnessOwnModelValue(definition, ref) : undefined;
+  if (own) {
+    return own;
+  }
+  const control = definition?.models.control;
   if (control?.kind === "bare-without-effort") {
     // ACPX 0.12+ exposes Codex models as bare advertised IDs and exposes reasoning
     // effort as a separate session config option. Strip legacy effort suffixes so an
