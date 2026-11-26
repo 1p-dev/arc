@@ -140,7 +140,17 @@ test.describe("on a desktop", () => {
     await expect(rail.getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
     await expect(rail.getByRole("heading")).toHaveText(["Chat settings"]);
     const tabs = await boxes(rail.getByRole("tab"));
-    expect(await rail.getByRole("tab").allTextContents()).toEqual(["Compaction", "Pinned items", "Messages", "Display", "Security", "Messages", "Voice"]);
+    // This chat's Organisation came in on 25 Nov 2026 (6be9f75723, Frank: Open full map's place is a setting).
+    expect(await rail.getByRole("tab").allTextContents()).toEqual([
+      "Compaction",
+      "Pinned items",
+      "Messages",
+      "Organisation",
+      "Display",
+      "Security",
+      "Messages",
+      "Voice",
+    ]);
     for (const tab of tabs) near(tab.height, 32, "row height");
     sameValue(tabs.map((tab) => tab.x), "rows' left edge");
     sameValue(tabs.map((tab) => tab.width), "rows' width");
@@ -216,7 +226,7 @@ test.describe("on a desktop", () => {
     const dialog = await openModal(page, { settings: "all/display" });
     await shoot(page, "chat-settings-desktop-all-chats");
     const rail = dialog.locator("[data-chat-settings-nav]");
-    await expect(rail.getByRole("tab")).toHaveCount(7);
+    await expect(rail.getByRole("tab")).toHaveCount(8);
     await expect(rail.getByRole("tablist", { name: "All chats" }).getByRole("tab")).toHaveText(["Display", "Security", "Messages", "Voice"]);
     await expect(rail.getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true");
     // The title keeps the area's name, so All chats › Messages reads apart from This chat's Messages; no page tabs.
@@ -360,22 +370,27 @@ test.describe("on a phone", () => {
 
     await expect(dialog.locator("[data-chat-settings-nav]").getByRole("radio"), "no choice of area in the menu").toHaveCount(0);
 
-    // A row per area, This chat's three items and All chats' four, each on one line inside the sheet, with the All
-    // chats line between them; no row label column and no sub-lists.
+    // A row per area, This chat's four items and All chats' four, each whole inside the sheet, with the All chats line
+    // between them; no row label column and no sub-lists. A row wraps when its items are wider than the sheet: This
+    // chat's four are (Organisation, 25 Nov 2026), and its fourth went on under the first rather than off the edge.
     const rows = dialog.locator("[data-chat-settings-area-items]");
     await expect(rows).toHaveCount(2);
     expect((await box(rows.first())).y).toBeGreaterThanOrEqual(title.y + title.height);
-    for (const [index, count] of [[0, 3], [1, 4]] as const) {
+    for (const [index, count] of [[0, 4], [1, 4]] as const) {
       const tabs = await boxes(rows.nth(index).getByRole("tab"));
       expect(tabs).toHaveLength(count);
-      sameValue(tabs.map((tab) => tab.y), "a row's tabs on one line");
-      near(tabs[0].x, 16, "a row's first tab at the sheet's content edge");
+      // Each line of a row starts at the sheet's content edge.
+      for (const tab of tabs) {
+        if (!tabs.some((other) => Math.abs(other.y - tab.y) < 1 && other.x < tab.x)) {
+          near(tab.x, 16, "a line's first tab at the sheet's content edge");
+        }
+      }
       for (const tab of tabs) {
         expect(tab.height, "a tab is a 44px touch target").toBeGreaterThanOrEqual(44);
         expect(tab.x + tab.width, "a tab inside the sheet").toBeLessThanOrEqual(390 - 16 + 1);
       }
     }
-    expect(await rows.first().getByRole("tab").allTextContents()).toEqual(["Compaction", "Pinned items", "Messages"]);
+    expect(await rows.first().getByRole("tab").allTextContents()).toEqual(["Compaction", "Pinned items", "Messages", "Organisation"]);
     const line = await box(dialog.getByRole("separator", { name: "All chats" }));
     const first = await box(rows.first());
     expect(line.y).toBeGreaterThanOrEqual(first.y + first.height - 1);

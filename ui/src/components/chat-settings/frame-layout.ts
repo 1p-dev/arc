@@ -69,7 +69,12 @@ export const PHONE_HEADER = "shrink-0 bg-background pt-4";
  * (the tab list's `overflow-x-auto`), never the sheet. Each tab's ring is drawn inside it, which a row would clip.
  */
 export const PHONE_SECTIONS = "mt-2 border-b border-border px-4";
-export const PHONE_STRIP = "w-auto border-b-0";
+/**
+ * An area's row of items on a phone: it wraps, so every item shows whole inside the sheet. This chat's four (Organisation
+ * came in on 25 Nov 2026) are wider than a 390px phone, and an underline strip scrolls sideways with no bar: the fourth
+ * read "Orga", cut at the sheet's edge, with nothing to say there was more.
+ */
+export const PHONE_STRIP = "w-auto flex-wrap overflow-visible border-b-0";
 /** The line over All chats on a phone, between the 44px rows: 8px above it and 4px below, over the row of its items. */
 export const PHONE_AREA_LINE = "pb-1 pt-2";
 /** A strip tab is 44px tall, the phone's touch target (12px above and below its 20px line). */
