@@ -32,6 +32,8 @@ import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js
 import { type ArcRecordRepo, readArcRecordRepos } from "./arc-repos.js";
 import { __testing as cacheTesting, makeRoomForRepos } from "./cache.js";
 import { isOpenDecision } from "./open-decisions.js";
+import { recordHolds } from "./search.js";
+import { TASK_SECTIONS, taskSectionOf, type TaskSection } from "./task-sections.js";
 import { byDateThenId } from "./order.js";
 import type { DivisionRank } from "./own-divisions.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
@@ -41,8 +43,11 @@ import { readWorkspace } from "./workspace.js";
 /** Which records repo an item came from, and the name a page shows for it (`arc-repos.ts`). */
 export type RecordSource = { repo: string; name: string };
 
-/** A decision carries `open`, whether it is still to be decided (`open-decisions.ts`); a task never does. */
-export type RecordItem = ParsedRecord & { url: string; source: RecordSource; open?: boolean };
+/**
+ * A decision carries `open`, whether it is still to be decided (`open-decisions.ts`); a task carries `section`, where
+ * its filed status puts it (`task-sections.ts`).
+ */
+export type RecordItem = ParsedRecord & { url: string; source: RecordSource; open?: boolean; section?: TaskSection };
 
 /** A records repo the arc names that was not read, and why. */
 export type MissingRepo = { repo: string; name: string; code: "not_found" | "protected_path" | "search_incomplete" };
@@ -64,6 +69,20 @@ export type RecordsQuery = {
   newest?: boolean;
   /** Decisions only: the open ones (true) or the settled ones (false); every one when absent. */
   open?: boolean;
+  /** Tasks only: those in these sections by their filed status (`task-sections.ts`); every one when absent. */
+  sections?: readonly TaskSection[];
+  /** Only the records with these exact ids (a page's tasks the journal names); any when absent. */
+  ids?: readonly string[];
+  /** Only the records that hold these words (`search.ts`), trimmed and lower-cased; any when absent or empty. */
+  text?: string;
+};
+
+/** How many records of the kind each section and each division holds, for a page's counts (A-1126-23). */
+export type RecordCounts = {
+  /** Tasks only: by section, after every filter but `sections`. */
+  sections?: Record<TaskSection, number>;
+  /** By division id, before the division, text, section and id filters, so a page's choice lists them all. */
+  divisions: Record<string, number>;
 };
 
 export type RecordsAnswer =
@@ -76,6 +95,10 @@ export type RecordsAnswer =
       totals: Record<string, number>;
       /** The repos the arc names that could not be read; absent when none. The rest are still answered. */
       missing?: MissingRepo[];
+      /** Tasks only: how many match in each section, all pages together, every filter but `sections`. */
+      sections?: Record<TaskSection, number>;
+      /** How many records of the kind each division holds, every repo. */
+      divisions?: Record<string, number>;
       /** More matched than this page holds after it, or the walk left a record file out. */
       truncated: boolean;
     }
@@ -133,17 +156,57 @@ function maskValue(value: unknown, patterns: readonly string[]): unknown {
   return Array.isArray(value) ? value.map((entry) => maskValue(entry, patterns)) : value;
 }
 
-/** The records of one read checkout that the query asks for. */
+/**
+ * The records of one read checkout that the query asks for, and the counts a page shows beside them: by division
+ * before the narrower filters, and for tasks by section before `sections`.
+ */
 function matchingOf(records: readonly ParsedRecord[], query: RecordsQuery, divisions: readonly string[] | null) {
-  return records.filter(
-    (record) =>
+  const counts: RecordCounts = { divisions: {} };
+  const sections: Record<TaskSection, number> = { open: 0, waiting: 0, blocked: 0, done: 0 };
+  const ids = query.ids ? new Set(query.ids) : null;
+  const words = query.text?.trim().toLowerCase() ?? "";
+  const matching = records.filter((record) => {
+    const kept =
       record.kind === query.kind &&
       // A line's folders, and the repo's own top `decisions/` (division "") as well (5d06abdb's look at #370).
       (divisions === null || record.division === "" || divisions.includes(record.division)) &&
-      (query.division === undefined || record.division === query.division) &&
       (query.status === undefined || record.status === query.status.toLowerCase()) &&
-      (query.open === undefined || (record.kind === "decision" && isOpenDecision(record.status) === query.open)),
-  );
+      (query.open === undefined || (record.kind === "decision" && isOpenDecision(record.status) === query.open));
+    if (!kept) {
+      return false;
+    }
+    counts.divisions[record.division] = (counts.divisions[record.division] ?? 0) + 1;
+    if (
+      (query.division !== undefined && record.division !== query.division) ||
+      (ids !== null && !ids.has(record.id)) ||
+      !recordHolds(record, words)
+    ) {
+      return false;
+    }
+    if (record.kind !== "task") {
+      return true;
+    }
+    const section = taskSectionOf(record.status);
+    sections[section] += 1;
+    return query.sections === undefined || query.sections.includes(section);
+  });
+  if (query.kind === "task") {
+    counts.sections = sections;
+  }
+  return { matching, counts };
+}
+
+/** Counts of several repos added up. */
+function addCounts(into: RecordCounts, from: RecordCounts) {
+  for (const [division, n] of Object.entries(from.divisions)) {
+    into.divisions[division] = (into.divisions[division] ?? 0) + n;
+  }
+  if (from.sections) {
+    into.sections ??= { open: 0, waiting: 0, blocked: 0, done: 0 };
+    for (const section of TASK_SECTIONS) {
+      into.sections[section] += from.sections[section];
+    }
+  }
 }
 
 /** The item a record is answered as: its link and source, and for a decision whether it is open. */
@@ -153,8 +216,8 @@ function itemOf(
   source: RecordSource,
   patterns: readonly string[],
 ): RecordItem {
-  const open = record.kind === "decision" ? { open: isOpenDecision(record.status) } : {};
-  return maskItem({ ...record, url: recordUrl(repo, record.file), source, ...open }, patterns);
+  const stamp = record.kind === "decision" ? { open: isOpenDecision(record.status) } : { section: taskSectionOf(record.status) };
+  return maskItem({ ...record, url: recordUrl(repo, record.file), source, ...stamp }, patterns);
 }
 
 const repoKey = (repo: { owner: string; repo: string }) => `${repo.owner}/${repo.repo}`;
@@ -192,7 +255,8 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
       incomplete = true;
       continue;
     }
-    const matching = matchingOf(located.parsed.records, query, null).toSorted((left, right) => {
+    const { matching: found, counts } = matchingOf(located.parsed.records, query, null);
+    const matching = found.toSorted((left, right) => {
       const rank = query.rankOf && !query.newest ? query.rankOf(left.division) - query.rankOf(right.division) : 0;
       return rank !== 0 ? rank : byDateThenId(left, right);
     });
@@ -209,6 +273,8 @@ export async function listRecords(query: RecordsQuery, sources: RecordsSources):
       total: matching.length,
       totals: { [source.repo]: matching.length },
       truncated: located.parsed.truncated || matching.length > end,
+      ...(counts.sections ? { sections: counts.sections } : {}),
+      divisions: counts.divisions,
     };
   }
   return incomplete ? SEARCH_INCOMPLETE : NO_REPO;
@@ -234,6 +300,7 @@ async function listNamedRepos(
   const all: Array<{ record: ParsedRecord; repo: RepositoryFacts; source: RecordSource }> = [];
   const totals: Record<string, number> = {};
   const missing: MissingRepo[] = [];
+  const allCounts: RecordCounts = { divisions: {} };
   let truncated = false;
   for (const named of listed) {
     // The branch the project's memory knows for it, for the page's links; else the checkout's default.
@@ -264,7 +331,8 @@ async function listNamedRepos(
       missing.push({ ...source, code: refused ? "protected_path" : incomplete ? "search_incomplete" : "not_found" });
       continue;
     }
-    const matching = matchingOf(read.parsed.records, query, named.divisions);
+    const { matching, counts } = matchingOf(read.parsed.records, query, named.divisions);
+    addCounts(allCounts, counts);
     totals[source.repo] = matching.length;
     truncated ||= read.parsed.truncated;
     for (const record of matching) {
@@ -290,5 +358,7 @@ async function listNamedRepos(
     totals,
     truncated: truncated || ordered.length > end,
     ...(missing.length > 0 ? { missing } : {}),
+    ...(allCounts.sections ? { sections: allCounts.sections } : {}),
+    divisions: allCounts.divisions,
   };
 }

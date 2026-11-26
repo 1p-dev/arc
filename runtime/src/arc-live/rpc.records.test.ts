@@ -58,6 +58,9 @@ describe("arc.records.list, from the RPC to the items", () => {
       total: 2,
       totals: { "example-org/private-repo": 2 },
       truncated: false,
+      // Where each task's filed status puts it, and each division's count (A-1126-23).
+      sections: { open: 1, waiting: 0, blocked: 0, done: 1 },
+      divisions: { [DIVISION]: 2 },
       items: [
         {
           id: "T-38349ddb27c2",
@@ -72,8 +75,9 @@ describe("arc.records.list, from the RPC to the items", () => {
           url: `https://github.com/example-org/private-repo/blob/main/${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
           partOf: "T-6a4f7e1c4a04",
           source: { repo: "example-org/private-repo", name: "arc-arc" },
+          section: "open",
         },
-        expect.objectContaining({ id: "T-0123456789ab", status: "done", date: "2026-10-01" }),
+        expect.objectContaining({ id: "T-0123456789ab", status: "done", date: "2026-10-01", section: "done" }),
       ],
     });
   });
@@ -444,6 +448,36 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
     const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", ...extra });
     expect(answer.ok).toBe(false);
+  });
+
+  // A-1126-23: Tasks reads its tasks by section, by the ids the journal names, and by the words searched.
+  it.each([
+    ["a section with kind decision", { section: ["open"] }],
+    ["a section it does not know", { kind: "task", section: ["running"] }],
+    ["an empty section list", { kind: "task", section: [] }],
+    ["a section that is not a list", { kind: "task", section: "open" }],
+    ["ids that are not a list", { ids: "D-004d51d6b7c2" }],
+    ["an id that is no record id", { ids: ["../etc"] }],
+    ["more ids than a read takes", { ids: Array.from({ length: 501 }, (_, i) => `T-${String(i).padStart(12, "0")}`) }],
+    ["text that is not words", { text: 7 }],
+    ["text past its cap", { text: "w".repeat(201) }],
+  ])("refuses %s", async (_what, extra) => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const answer = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", ...extra });
+    expect(answer.ok).toBe(false);
+  });
+
+  it("answers tasks by section with each section's count, and by id", async () => {
+    const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
+    const all = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "task", order: "newest" });
+    const sections = all.payload.sections as Record<string, number>;
+    expect(Object.keys(sections).toSorted()).toEqual(["blocked", "done", "open", "waiting"]);
+    const done = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "task", section: ["done"], order: "newest" });
+    expect((done.payload.items as Array<{ section: string }>).every((item) => item.section === "done")).toBe(true);
+    expect(done.payload.total).toBe(sections.done);
+    const first = (all.payload.items as Array<{ id: string }>)[0].id;
+    const named = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "task", ids: [first] });
+    expect((named.payload.items as Array<{ id: string }>).map((item) => item.id)).toEqual([first]);
   });
 
   it("answers the one repo asked for, and nothing for another", async () => {

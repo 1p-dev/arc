@@ -41,6 +41,7 @@ type RecordsModel = {
   readable: (text: string, titles: Map<string, string> | null, names: Map<string, string> | null) => string;
   byMoved: (a: TaskRow, b: TaskRow) => number;
   newestFirst: (a: DecisionRow, b: DecisionRow) => number;
+  recordIdsNamedBy: (taskIds: string[], max: number) => string[];
 };
 
 const LEAD = "agent:main:lead";
@@ -75,12 +76,19 @@ const entry = (id: number, minAgo: number, sessionKey: string, status: string, n
   ...extra,
 });
 
-/** An item as `arc.records.list` answers it. */
+/**
+ * Where these tests' statuses put a task, as the feed stamps it (the runtime's rule is `records/task-sections.ts`,
+ * tested there): a fixture's stand-in, not the rule.
+ */
+const SECTION_OF: Record<string, string> = { open: "open", active: "open", "in progress": "open", waiting: "waiting", blocked: "blocked", done: "done" };
+
+/** An item as `arc.records.list` answers it, a task with the feed's section. */
 const item = (id: string, title: string, status: string, extra: Record<string, unknown> = {}) => ({
   id,
   kind: id.startsWith("T-") ? "task" : "decision",
   title,
   status,
+  ...(id.startsWith("T-") ? { section: SECTION_OF[status.toLowerCase()] ?? "open" } : {}),
   owner: null,
   division: BRAND,
   date: "2026-11-21",
@@ -210,9 +218,10 @@ describe("the tasks", () => {
     expect([logo.section, logo.division, logo.taskName]).toEqual(["waiting", "Brand", ""]);
   });
 
-  it("puts a filed task the journal has not spoken of by its own status, case-folded, and any other word under Open", () => {
-    const statuses = ["Done", "in progress", "On Hold", "blocked", "Merged, day 2", "planned", "", "stopped (closed 26 Nov 2026 by the Arc lead: its division's office was retired on 24 Nov; reopen by filing anew)"];
-    const rows = rowsOf(statuses.map((status, i) => item(`T-${String(i).padStart(10, "c")}`, `Task ${i}`, status)));
+  it("puts a filed task the journal has not spoken of where the feed's section says, its status shown as filed", () => {
+    // The rule is the runtime's (`records/task-sections.ts`, A-1126-23): the page reads the stamp, Open without one.
+    const filedAs: Array<[string, string]> = [["Done", "done"], ["in progress", "open"], ["On Hold", "waiting"], ["blocked", "blocked"], ["Merged, day 2", "done"], ["planned", "open"], ["", "open"], ["stopped (closed 26 Nov 2026 by the Arc lead: its division's office was retired on 24 Nov; reopen by filing anew)", "done"]];
+    const rows = rowsOf(filedAs.map(([status, section], i) => item(`T-${String(i).padStart(10, "c")}`, `Task ${i}`, status, { section })));
     expect(rows.map((row) => [row.section, row.status])).toEqual([
       ["done", "done"],
       ["open", "in progress"],
@@ -223,6 +232,19 @@ describe("the tasks", () => {
       ["open", "open"],
       ["done", "stopped (closed 26 nov 2026 by the arc lead: its division's office was retired on 24 nov; reopen by filing anew)"],
     ]);
+  });
+
+  it("takes a section the feed does not know, or none, as Open, and never Running", () => {
+    const rows = rowsOf([item("T-dcba000001", "Says running", "active", { section: "running" }), item("T-dcba000002", "No stamp", "waiting", { section: undefined })]);
+    expect(rows.map((row) => [row.title, row.section])).toEqual([
+      ["Says running", "open"],
+      ["No stamp", "open"],
+    ]);
+  });
+
+  it("names the record ids the journal's task ids could be, for the feed", () => {
+    expect(records.recordIdsNamedBy(["T-6147ada791e4-lint", "T-bbbb22222", "sketch", "T-6147ada791e4", "T-aaaa111111x", "D-1126-a-whole-name"], 10)).toEqual(["T-6147ada791e4", "T-bbbb22222", "T-aaaa111111", "D-1126-a-whole-name"]);
+    expect(records.recordIdsNamedBy(Array.from({ length: 20 }, (_, i) => `T-${String(i).padStart(10, "a")}`), 5)).toHaveLength(5);
   });
 
   it("never puts a filed task in Running by its own status: active, in progress and the rest are Open, in Open's tone", () => {
