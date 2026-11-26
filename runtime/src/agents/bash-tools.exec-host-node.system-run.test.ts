@@ -146,6 +146,47 @@ describe("host=node against a Sidekick computer", () => {
     expect(commands).toEqual(["shell.run"]);
     expect(result.content[0].type === "text" && result.content[0].text).toContain("computer: Frank's PC");
   });
+
+  it("dispatches to a numbered Sidekick computer when named by its shown label", async () => {
+    mocks.listNodes.mockResolvedValue([
+      {
+        nodeId: "sidekick-1",
+        displayName: "devbox",
+        platform: "linux",
+        connected: true,
+        commands: ["shell.run", "shell.close"],
+        caps: ["sidekick.mode:full-access"],
+      },
+      {
+        nodeId: "sidekick-2",
+        displayName: "devbox",
+        label: "devbox (2)",
+        platform: "linux",
+        connected: true,
+        commands: ["shell.run", "shell.close"],
+        caps: ["sidekick.mode:full-access"],
+      },
+    ]);
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: {
+        ok: true,
+        exitCode: 0,
+        timedOut: false,
+        stdout: "ok\n",
+        stderr: "",
+        truncated: { stdout: false, stderr: false },
+        totalBytes: { stdout: 3 },
+        computer: { name: "devbox", platform: "linux" },
+        shell: { name: "bash" },
+        session: { state: "new", idleTimeoutMs: 1_800_000 },
+        substitutedRefs: [],
+      },
+    });
+    await executeNodeHostCommand(params({ requestedNode: "devbox (2)" }));
+    const invoke = mocks.callGatewayTool.mock.calls.at(-1)?.[2] as { nodeId: string; command: string };
+    expect(invoke.nodeId).toBe("sidekick-2");
+    expect(invoke.command).toBe("shell.run");
+  });
 });
 
 describe("a Vault reference in env, through the exec tool", () => {

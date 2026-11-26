@@ -1,3 +1,4 @@
+import { resolveShownDeviceName } from "./device-name.js";
 import type { NodeListNode } from "./node-list-types.js";
 
 /**
@@ -27,7 +28,7 @@ export function formatNodeSeenAt(ms: number | undefined): string | undefined {
 
 /** `host.example.com is paired but disconnected since 2026-09-07T00:31Z`. */
 export function describeOfflineNode(node: NodeListNode): string {
-  const name = node.displayName?.trim() || node.nodeId;
+  const name = resolveShownDeviceName(node) || node.nodeId;
   const disconnectedAt = formatNodeSeenAt(node.disconnectedAtMs);
   if (disconnectedAt) {
     return `${name} is paired but disconnected since ${disconnectedAt}`;
@@ -52,7 +53,7 @@ export function describeOfflineNodes(nodes: readonly NodeListNode[]): string {
   const ordered = [...offline].toSorted((a, b) => {
     const left = a.disconnectedAtMs ?? a.lastSeenMs ?? 0;
     const right = b.disconnectedAtMs ?? b.lastSeenMs ?? 0;
-    return right - left || (a.displayName ?? a.nodeId).localeCompare(b.displayName ?? b.nodeId);
+    return right - left || (resolveShownDeviceName(a) ?? a.nodeId).localeCompare(resolveShownDeviceName(b) ?? b.nodeId);
   });
   return `${ordered.map(describeOfflineNode).join("; ")}. Ask the user to open Sidekick on it rather than retrying.`;
 }

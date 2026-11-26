@@ -10,6 +10,7 @@ import {
   sidekickModeRefusalMessage,
 } from "../infra/sidekick-mode.js";
 import { logInfo, logWarn } from "../logger.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { createStreamScrubber, scrubExactValues } from "../vault/exact-scrub.js";
 import {
@@ -311,7 +312,7 @@ export async function executeNodeShellCommand(
   params: ExecuteNodeShellCommandParams,
 ): Promise<AgentToolResult<ExecToolDetails>> {
   const nodeId = params.node.nodeId;
-  const computer = params.node.displayName ?? nodeId;
+  const computer = resolveShownDeviceName(params.node) ?? nodeId;
   // The computer's own gate is the boundary and refuses with these words. When
   // it has already told us the mode and its ticks, refuse in the same words
   // without a round trip -- and, more to the point, without resolving a Vault
@@ -514,7 +515,7 @@ async function attemptNodeShellCommand(
   busyReported?: NodeShellRunInFlight,
 ): Promise<NodeShellAttempt> {
   const nodeId = params.node.nodeId;
-  const computer = params.node.displayName ?? nodeId;
+  const computer = resolveShownDeviceName(params.node) ?? nodeId;
   const limits = resolveNodeOutputLimits(params.nodeOutput);
   // Three different numbers, deliberately: the computer caps the run at the
   // wire clamp, the registry keeps `retainChars` of what arrives, and the
@@ -956,7 +957,7 @@ async function handleStartedRun(args: {
       cause: error,
       runId,
       nodeId: params.node.nodeId,
-      computer: params.node.displayName ?? params.node.nodeId,
+      computer: resolveShownDeviceName(params.node) ?? params.node.nodeId,
       held,
       route,
       secrets,
@@ -1028,7 +1029,7 @@ async function handleStartedRun(args: {
           type: "text",
           text: buildNodeShellStartedText({
             sessionId: runId,
-            computerName: params.node.displayName ?? params.node.nodeId,
+            computerName: resolveShownDeviceName(params.node) ?? params.node.nodeId,
             shell: ack.shell,
             session: ack.session,
             substitutedRefs: secrets?.itemIds ?? [],

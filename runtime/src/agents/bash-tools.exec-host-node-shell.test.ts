@@ -737,3 +737,47 @@ describe("paging an over-budget run through the process tool", () => {
     expect(text).toContain(errLines[errLines.indexOf(next) - 1]);
   });
 });
+
+describe("shown computer name on labeled nodes", () => {
+  it("uses the node's label in mode refusals, vault refusals, and backgrounded start text", async () => {
+    const labeled: NodeListNode = {
+      ...SIDEKICK,
+      displayName: "devbox",
+      label: "devbox (2)",
+    };
+
+    await expect(
+      executeNodeShellCommand(
+        baseParams({
+          node: { ...labeled, caps: withSidekickAccessCaps(labeled.caps, "observe", []) },
+        }),
+      ),
+    ).rejects.toThrow(/devbox \(2\)/);
+
+    await expect(
+      executeNodeShellCommand(
+        baseParams({
+          node: { ...labeled, caps: [] },
+          command: "echo vault:{11111111-2222-3333-4444-555555555555}",
+        }),
+      ),
+    ).rejects.toThrow(/exec denied: devbox \(2\) does not offer Vault substitution/);
+
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: {
+        started: true,
+        runId: "ignored",
+        shell: { name: "bash" },
+        session: { state: "new", idleTimeoutMs: 1_800_000 },
+      },
+    });
+    const started = await executeNodeShellCommand(
+      baseParams({
+        node: labeled,
+        startRequested: true,
+      }),
+    );
+    const startedText = started.content[0].type === "text" ? started.content[0].text : "";
+    expect(startedText).toContain("Started on devbox (2)");
+  });
+});

@@ -1,5 +1,6 @@
 import { SIDEKICK_VAULT_SUBSTITUTE_CAP } from "../infra/sidekick-contract.js";
 import { logInfo } from "../logger.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   findVaultReferenceTokens,
@@ -82,7 +83,7 @@ export async function prepareNodeShellSecrets(params: {
   if (refs.length === 0) {
     return null;
   }
-  const computer = params.node.displayName ?? params.node.nodeId;
+  const computer = resolveShownDeviceName(params.node) ?? params.node.nodeId;
   if (!declaresVaultSubstitute(params.node)) {
     throw new PlatformRefusalError(
       `exec denied: ${computer} does not offer Vault substitution, so the reference would reach the command as literal text. ` +
