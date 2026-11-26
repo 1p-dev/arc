@@ -154,7 +154,7 @@ describe("the org chart bundle for apps", () => {
       .filter((o) => o.type === "chunk")
       // A module that renders nothing into the bundle (a barrel of re-exports, such as `ui-cards/host/canon.ts`) has no
       // class to scan.
-      .flatMap((o) => Object.entries(o.modules ?? {}).filter(([, module]) => (module.renderedLength ?? 1) > 0).map(([id]) => id))
+      .flatMap((o) => Object.entries(o.modules ?? {}).filter(([, rendered]) => (rendered.renderedLength ?? 1) > 0).map(([id]) => id))
       .filter((id) => id.startsWith(src))
       .map((id) => id.split("?")[0])
       // The stylesheet's own source is not scanned for classes: it is the rules.
