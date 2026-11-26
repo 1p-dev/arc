@@ -91,6 +91,7 @@
     var settledFold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold rc-fold", hidden: true, "aria-expanded": "false" });
     settledFold.addEventListener("click", function () {
       // "N more" while some are not drawn; "Show fewer" once all are.
+      asked = true;
       if (settledFold.getAttribute("aria-expanded") !== "true") {
         settledShown += SETTLED_STEP;
         // The next 24 from the feed; the rows read stay while it reads.
@@ -118,6 +119,7 @@
       sourceTab = repo;
       settledShown = SETTLED_STEP;
       // A repo's tab reads that repo's settled alone, from its newest.
+      asked = true;
       settled.reset();
       settled.read(true);
       paint();
@@ -200,7 +202,15 @@
         return { open: true, order: "newest" };
       },
     });
-    var settled = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, {
+    // A read the person asked for (a tab, "N more", "Show fewer") is drawn when it comes, though the pointer is on the
+    // list: holding it behind a pill would answer their own press with nothing. A read of the arc meanwhile still waits.
+    var asked = false;
+    function settledRead() {
+      var now = asked;
+      asked = false;
+      draw(now);
+    }
+    var settled = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, settledRead, {
       page: SETTLED_STEP,
       params: function () {
         var params = { open: false, order: "newest" };
@@ -333,7 +343,7 @@
       note.hidden = !words;
     }
 
-    function draw() {
+    function draw(now) {
       drawNote();
       if (!last) return;
       var entries = journal.state().phase === "ok" ? journal.state().entries : last.entries;
@@ -354,11 +364,11 @@
         if (!sourceTab) allTotals = read.totals || {};
       }
       // The open ones once their own read has answered; until then, none rather than a guess.
-      var asked = live && undecided.state().phase === "ok" ? undecided.state().items : [];
-      asked.forEach(function (r) {
+      var notYet = live && undecided.state().phase === "ok" ? undecided.state().items : [];
+      notYet.forEach(function (r) {
         if (r.source) names.set(r.source.repo, r.source.name);
       });
-      hold.update(records.decisionRows(last.tree, entries, live ? asked.concat(read.items) : [], live));
+      hold.update(records.decisionRows(last.tree, entries, live ? notYet.concat(read.items) : [], live), now === true);
     }
 
     function paint() {

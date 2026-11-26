@@ -454,6 +454,23 @@ describe("the filed decisions", () => {
     expect([count(), titlesIn("settled").length, titlesIn("open")]).toEqual(["60", 24, []]);
   });
 
+  it("draws a tab or the next 24 the person asked for at once, though the pointer is on the list", async () => {
+    const ok = (payload: unknown) => ({ ok: true, payload });
+    const items = Array.from({ length: 30 }, (_, i) => record(`D-${String(i).padStart(8, "d")}`, `Decision ${i + 1}`, "decided", "Frank", OPS, `2026-11-${String(26 - Math.floor(i / 3)).padStart(2, "0")}`));
+    start(fakeGateway({ records: ok({ ok: true, items, truncated: false }) }));
+    await settle();
+    await openTab("decisions");
+    const box = panel().querySelector(".rc-lists") as HTMLElement;
+    const hovered = vi.spyOn(box, "matches").mockImplementation((selector: string) => selector === ":hover");
+    const fold = panel().querySelector('.rc-sec[data-section="settled"] .rc-fold') as HTMLButtonElement;
+    fold.focus();
+    fold.click();
+    await settle();
+    expect(titlesIn("settled")).toHaveLength(30);
+    expect((panel().querySelector(".rc-held .held-pill") as HTMLElement).hidden).toBe(true);
+    hovered.mockRestore();
+  });
+
   it("stamps nothing open itself: a status the feed does not call open is settled, whatever it says", async () => {
     const ok = (payload: unknown) => ({ ok: true, payload });
     const items = [record("D-5555eeee", "Under review by the trust lead", "under review", "Frank", OPS, "2026-11-25", { open: false }), record("D-6666ffff", "Still to settle", "decided", "Frank", OPS, "2026-11-24", { open: true })];
