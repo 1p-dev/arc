@@ -750,7 +750,7 @@ for (const width of [1440, 420]) {
   const onlyJournalRuns = Object.entries(found.sections).every(([t, sec]) => (t === "Write the launch notes" ? sec === "running" : sec === "open"));
   console.log(JSON.stringify({ check: "tasks-filed-active", ...found, ok: onlyJournalRuns }));
   if (!onlyJournalRuns && process.env.EXPECT_TASKS !== "0") errors.push(`filed tasks at active: ${JSON.stringify(found)}`);
-  await page.screenshot({ path: path.join(out, "arc-live-tasks-filed-light.png"), fullPage: false });
+  await page.screenshot({ path: path.join(out, "arc-live-tasks-filed-light.png"), fullPage: true });
   await context.close();
 }
 
