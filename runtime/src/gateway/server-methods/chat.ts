@@ -7,7 +7,7 @@ import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.j
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
-import type { AbortReason } from "../../agents/abort-reason.js";
+import { type AbortReason, makeAbortReason } from "../../agents/abort-reason.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
@@ -17,6 +17,7 @@ import {
   queuePendingChatAbortPersistence,
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
+import { abortEmbeddedPiRunFor, findActiveEmbeddedRunForChat } from "../../agents/pi-embedded-runner/runs.js";
 import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, dropGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
@@ -85,6 +86,7 @@ import { appProjectLookup } from "../app-project-lookup.js";
 import { peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
+  broadcastChatAborted,
   type ChatAbortControllerEntry,
   type ChatAbortOps,
   isChatStopCommandText,
@@ -472,6 +474,56 @@ export function canRequesterAbortChatRun(entry: ChatAbortControllerEntry, reques
     return true;
   }
   return false;
+}
+
+/**
+ * Stop the run going in this chat that no client started (T-c205449d02e8): a scheduled task's run, or any other turn
+ * that is not in `chatAbortControllers`, which Stop could not reach (mai, 27 Nov 2026 00:27:30: `aborted: false,
+ * runIds: []`). Only the operator's connection may (`connectionStopsAsOperator`): such a run has no starter to
+ * compare the requester against. It ends as Stop ends any run: its interrupted line is queued first, it is stopped
+ * with the reason the runner reads (#446), and the page is told as after any Stop. With `runId`, only that run.
+ * Returns the stopped run's id.
+ */
+function stopChatRunNoClientStarted(params: {
+  context: GatewayRequestContext;
+  ops: ChatAbortOps;
+  client: GatewayRequestHandlerOptions["client"];
+  requester: ChatAbortRequester;
+  sessionKey: string;
+  canonicalKey: string;
+  runId?: string;
+}): string | undefined {
+  if (!connectionStopsAsOperator(params.client, params.requester)) {
+    return undefined;
+  }
+  const run = findActiveEmbeddedRunForChat([params.sessionKey, params.canonicalKey]);
+  if (!run?.runId || params.context.chatAbortControllers.has(run.runId)) {
+    return undefined;
+  }
+  if (params.runId && params.runId !== run.runId) {
+    return undefined;
+  }
+  const stoppedRunId = run.runId;
+  const stopped = abortEmbeddedPiRunFor(run.sessionId, makeAbortReason("user_stop"), () => {
+    queuePendingChatAbortPersistence({
+      runId: stoppedRunId,
+      sessionId: run.sessionId,
+      sessionKey: run.sessionKey,
+      abortOrigin: "rpc",
+      abortReason: "user_stop",
+    });
+  });
+  if (!stopped) {
+    discardPendingChatAbortPersistence(stoppedRunId);
+    return undefined;
+  }
+  broadcastChatAborted(params.ops, {
+    runId: stoppedRunId,
+    sessionKey: params.sessionKey,
+    stopReason: "rpc",
+    abortReason: "user_stop",
+  });
+  return stoppedRunId;
 }
 
 function resolveAuthorizedRunIdsForSession(params: {
@@ -1121,12 +1173,20 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
+      const stoppedRunId = stopChatRunNoClientStarted({
+        context,
+        ops,
+        client,
+        requester,
+        sessionKey: rawSessionKey,
+        canonicalKey: abortQueueKey,
+      });
       respond(true, {
         ok: true,
-        aborted: res.aborted,
+        aborted: res.aborted || stoppedRunId !== undefined,
         cancelled: false,
         pausedRunIds: res.pausedRunIds,
-        runIds: res.runIds,
+        runIds: stoppedRunId ? [...res.runIds, stoppedRunId] : res.runIds,
       });
       deferAbortedRunCleanup({
         context,
@@ -1140,7 +1200,17 @@ export const chatHandlers: GatewayRequestHandlers = {
 
     const active = context.chatAbortControllers.get(runId);
     if (!active) {
-      respond(true, { ok: true, aborted: false, runIds: [] });
+      // The page names the run it shows going, which may be one no client started (T-c205449d02e8).
+      const stoppedRunId = stopChatRunNoClientStarted({
+        context,
+        ops,
+        client,
+        requester,
+        sessionKey: rawSessionKey,
+        canonicalKey: abortQueueKey,
+        runId,
+      });
+      respond(true, { ok: true, aborted: stoppedRunId !== undefined, runIds: stoppedRunId ? [stoppedRunId] : [] });
       return;
     }
     if (active.sessionKey !== rawSessionKey) {
