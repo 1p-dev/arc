@@ -311,8 +311,14 @@ async function aHand(page) {
   await sleep(1100);
   await page.keyboard.press("Shift");
 }
-/** What the app asks through the real SDK, over its real port, with the person's hand on the page. */
+/** The person's press in the app itself: its frame takes the page's focus first, as a click in it gives. */
+const inTheApp = async (frame) => (await frame.frameElement()).focus();
+/**
+ * What the app asks through the real SDK, over its real port, with the person's hand in the app: an ask is taken only
+ * while the app's frame has the page's focus (5d06abdb's review of #404, 26 Nov 2026).
+ */
 const appOpen = async (frame, kind, ref, options = null) => {
+  await inTheApp(frame);
   await aHand(frame.page());
   return frame.evaluate(([k, r, o]) => window.PlayerOne.connect().then((gw) => void gw.open(k, r, o ?? undefined)), [kind, ref, options]);
 };
@@ -524,6 +530,40 @@ if (process.env.APP_PLACES_ONLY === "project") {
       check(await connected(), "the app is no longer connected");
       await shot(page, `link-refused-${place}`);
       return "http and javascript: opened nothing";
+    });
+    // 5d06abdb's proof (26 Nov 2026): the page's user activation comes from a press anywhere in Arc, so an app that asks
+    // again and again opened tabs while the person typed in the chat's composer. The person types in a box of the page,
+    // outside the app, while the app asks every 150 ms for an outside page and for a chat: nothing opens, nothing moves.
+    await kase(`link, ${place}: typing outside the app gives it nothing: no tab, no move, for a link or a chat`, async () => {
+      check(frame, "no app frame");
+      const opened = [];
+      const onPage = (tab) => opened.push(tab.url());
+      context.on("page", onPage);
+      const navs = (await navigations(page)).length;
+      await page.evaluate(() => {
+        const box = document.createElement("textarea");
+        box.id = "outside-composer";
+        box.setAttribute("aria-label", "A box outside the app");
+        document.body.appendChild(box);
+      });
+      await frame.evaluate(() =>
+        window.PlayerOne.connect().then((gw) => {
+          window.__spam = setInterval(() => {
+            gw.open("link", "https://example.com/spam");
+            gw.open("chat", "agent:main:ui");
+          }, 150);
+        }),
+      );
+      await page.click("#outside-composer");
+      await page.keyboard.type("typing in Arc, not in the app", { delay: 40 });
+      await sleep(1200);
+      await frame.evaluate(() => clearInterval(window.__spam));
+      context.off("page", onPage);
+      await page.evaluate(() => document.getElementById("outside-composer")?.remove());
+      check(opened.length === 0 && context.pages().length === 1, `typing outside the app opened ${JSON.stringify(opened)}`);
+      check((await navigations(page)).length === navs, "typing outside the app moved the main pane");
+      check(where() === host, `the page went to ${page.url()}`);
+      return "while typing outside it, the app's asks opened no tab and moved nothing";
     });
     await context.close();
   }
@@ -778,6 +818,7 @@ for (const theme of ["light", "dark"]) {
     const flood = ["agent:main:arc", "agent:main:memory", "agent:main:ui", "agent:main:orch", "agent:main:platform", "agent:main:designer"];
     const before = (await navigations(page)).length;
     const from = await callCount(page);
+    await inTheApp(frame);
     await aHand(page);
     await frame.evaluate((keys) => window.PlayerOne.connect().then((gw) => keys.forEach((key) => gw.open("chat", key))), flood);
     await sleep(2000);
