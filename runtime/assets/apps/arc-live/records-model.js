@@ -331,6 +331,8 @@
     resolved: "done",
     cancelled: "done",
     canceled: "done",
+    // The journal's own word for an end, and the record pass's (26 Nov 2026: "stopped (closed ... by the Arc lead ...)").
+    stopped: "done",
     dropped: "done",
     abandoned: "done",
     superseded: "done",
