@@ -17,8 +17,6 @@
 
   /** Settled rows shown at first, and how many more each press of its "N more" shows. */
   var SETTLED_STEP = 24;
-  /** Filed decisions asked for at first, and how many more once those shown run out (newest first, no cursor). */
-  var RECORDS_PAGE = 50;
 
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
@@ -90,9 +88,7 @@
     var settledShown = SETTLED_STEP;
     var settledFold = h("button", { type: "button", class: "btn btn-outline btn-sm xr-fold rc-fold", hidden: true, "aria-expanded": "false" });
     settledFold.addEventListener("click", function () {
-      if (settledShown < settledTotal) settledShown += SETTLED_STEP;
-      else if (filedTruncated() && reader.more()) settledShown += SETTLED_STEP;
-      else settledShown = SETTLED_STEP;
+      settledShown = settledShown < settledTotal ? settledShown + SETTLED_STEP : SETTLED_STEP;
       paint();
     });
     /** Whether the files hold more decisions than the page has read. */
@@ -112,7 +108,10 @@
       keyOf,
     );
     var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
-    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw, RECORDS_PAGE);
+    // The method's most (1000): it answers the asking arc's own division first, all of it, and only then the others
+    // newest first, so a short read missed tonight's decisions of every other division (Frank, 26 Nov 2026 01:05: "the
+    // decisions all seem to be out of date"). The page sorts what it read newest first and draws 24 at a time.
+    var reader = window.ArcLiveRecordsRead.reader(ctx, "decision", isShown, draw);
     // The journal's last days, for the decisions it records while the records feed is not live.
     var journal = window.ArcLiveRecordsRead.journalReader(ctx, isShown, draw);
 
@@ -262,13 +261,12 @@
       settledPart.hidden = !settled.length;
       openPart.hidden = !open.length;
       settledTotal = settled.length;
-      if (settledTotal <= SETTLED_STEP && !filedTruncated()) settledShown = SETTLED_STEP;
+      if (settledTotal <= SETTLED_STEP) settledShown = SETTLED_STEP;
       var left = settledTotal - settledShown;
-      var older = left <= 0 && filedTruncated();
-      settledFold.hidden = settledTotal <= SETTLED_STEP && !filedTruncated();
-      // The count of what is read and not shown; past that, the files' older ones, which have no count until read.
-      settledFold.textContent = left > 0 ? left + " more" : older ? "Older decisions" : "Show fewer";
-      settledFold.setAttribute("aria-expanded", String(left <= 0 && !older));
+      settledFold.hidden = settledTotal <= SETTLED_STEP;
+      // The count of what is read and not shown, then "Show fewer" once all of it is.
+      settledFold.textContent = left > 0 ? left + " more" : "Show fewer";
+      settledFold.setAttribute("aria-expanded", String(left <= 0));
       drawSettled(settled.slice(0, settledShown));
       drawOpen(open);
       nodes.forEach(function (node, key) {

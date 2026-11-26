@@ -303,36 +303,39 @@ describe("what waits on the operator, on Decisions", () => {
 });
 
 describe("the filed decisions", () => {
-  // The Arc lead, 25 Nov 2026 17:58: arc-arc files thousands of decisions, and 1000 read and drawn at once hung the page.
-  it("reads them once the tab is shown, with the arc's chat and their kind, the newest fifty", async () => {
+  // The Arc lead, 25 Nov 2026 17:58: 1000 drawn at once hung the page; Frank, 26 Nov 01:05: with only fifty read, "the
+  // decisions all seem to be out of date". The method answers the arc's own division first, so the page reads its most.
+  it("reads them once the tab is shown, with the arc's chat and their kind, the method's most", async () => {
     const gw = start();
     await settle();
     expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toHaveLength(0);
     await openTab("decisions");
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 50 }]]);
+    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000 }]]);
   });
 
-  it("shows the newest 24 settled, opens the rest in place 24 at a time, then asks the files for older ones", async () => {
-    const many = Array.from({ length: 50 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Decision ${i + 1}`, "decided", "designer", BRAND, `2026-10-${String(30 - Math.floor(i / 2)).padStart(2, "0")}`));
+  it("shows the newest 24 settled whatever order the files answer in, and opens the rest in place 24 at a time", async () => {
+    // The arc's own division first, every date of it, then the others newest first: as the method answers on mai.
+    const own = Array.from({ length: 40 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Own decision ${i + 1}`, "decided", "Frank", OPS, `2026-10-${String(30 - Math.floor(i / 2)).padStart(2, "0")}`));
+    const others = Array.from({ length: 10 }, (_, i) => record(`D-${String(i).padStart(8, "b")}`, `Tonight ${i + 1}`, "decided", "designer", BRAND, "2026-11-26"));
     const ok = (payload: unknown) => ({ ok: true, payload });
-    const gw = fakeGateway({ records: ok({ ok: true, items: many, truncated: true }) });
-    start(gw);
+    start(fakeGateway({ records: ok({ ok: true, items: [...own, ...others], total: 3091, truncated: true }) }));
     await settle();
     await openTab("decisions");
     const fold = panel().querySelector('.rc-sec[data-section="settled"] .rc-fold') as HTMLButtonElement;
     const count = () => (panel().querySelector('.rc-sec[data-section="settled"] .rc-n') as HTMLElement).textContent;
-    expect(titlesIn("settled")).toHaveLength(24);
+    const settled = titlesIn("settled");
+    expect(settled).toHaveLength(24);
+    // Tonight's, from the division read last, lead the list.
+    expect(settled.slice(0, 10).every((title) => /^Tonight /.test(title ?? ""))).toBe(true);
     expect([fold.hidden, fold.textContent, count()]).toEqual([false, "26 more", "50+"]);
     fold.click();
     expect(titlesIn("settled")).toHaveLength(48);
     expect(fold.textContent).toBe("2 more");
     fold.click();
     expect(titlesIn("settled")).toHaveLength(50);
-    // All fifty read are shown and the files hold more: the next press asks for the next fifty.
-    expect(fold.textContent).toBe("Older decisions");
+    expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["Show fewer", "true"]);
     fold.click();
-    await settle();
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => (params as { limit: number }).limit)).toEqual([50, 100]);
+    expect(titlesIn("settled")).toHaveLength(24);
   });
 
   it("lists the settled ones newest first, then those not decided yet, each with who decided, its division and its day", async () => {
