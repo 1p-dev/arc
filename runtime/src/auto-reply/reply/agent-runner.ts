@@ -1,10 +1,12 @@
 import fs from "node:fs";
+import { makeAbortReason } from "../../agents/abort-reason.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
-import { abortEmbeddedPiRun, operatorMayInterruptEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
+import { queuePendingChatAbortPersistence } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
+import { abortEmbeddedPiRunFor, operatorMayInterruptEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import {
   cancelArmedMidTurnSteer,
@@ -458,7 +460,24 @@ export async function runReplyAgent(params: {
       followupRun.run.senderIsOwner === true &&
       ((!steered && firstRefusal === "origin_mismatch") || (steered && armed && firstRefusal === "operator_waiting")) &&
       operatorMayInterruptEmbeddedRun(followupRun.run.sessionId, steerHooks.sessionKey ?? sessionKey);
-    if (interrupts && abortEmbeddedPiRun(followupRun.run.sessionId)) {
+    // Stopped as Stop stops a run, for the reason that it was replaced by a newer message: the runner reads the reason,
+    // so the turn ends as interrupted ("Response interrupted: replaced by a newer message"), not as a failed request
+    // (mai, 27 Nov 00:26:40: "LLM request failed" with model switches). Its notice is queued just as Stop's is.
+    const stopped = interrupts
+      ? abortEmbeddedPiRunFor(followupRun.run.sessionId, makeAbortReason("superseded"), (stopping) => {
+          const stoppingKey = stopping.sessionKey ?? steerHooks?.sessionKey ?? sessionKey;
+          if (stopping.runId && stoppingKey) {
+            queuePendingChatAbortPersistence({
+              runId: stopping.runId,
+              sessionId: followupRun.run.sessionId,
+              sessionKey: stoppingKey,
+              abortOrigin: "rpc",
+              abortReason: "superseded",
+            });
+          }
+        })
+      : undefined;
+    if (stopped) {
       diag.debug(
         `operator message interrupted the running turn: sessionId=${followupRun.run.sessionId} sessionKey=${steerHooks?.sessionKey ?? sessionKey ?? ""} refusal=${firstRefusal}`,
       );

@@ -3163,7 +3163,7 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
-  it("says so when a message stopped the running reply to go in at once (T-0133da574a66)", async () => {
+  it("leaves a message that stopped the running reply as an ordinary delivering row, with no text (T-0133da574a66)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:steer-interrupted";
     const { result } = renderHook(
@@ -3192,7 +3192,7 @@ describe("useChatSync", () => {
 
     expect(result.current.queuedMessages[0]).toMatchObject({
       status: "delivering",
-      deliveryIssue: "Stopped the current reply to answer this.",
+      deliveryIssue: undefined,
     });
   });
 

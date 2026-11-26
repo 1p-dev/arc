@@ -78,7 +78,7 @@ export function resolveRunSteeringClosure(
 export function createEmbeddedRunQueueHandle(params: {
   session: AgentSession;
   isCompacting: () => boolean;
-  abort: () => void;
+  abort: (reason?: unknown) => void;
   origin: EmbeddedRunOrigin;
   closedToSteering?: EmbeddedRunSteeringClosure;
   /** The run holds the owner's authority for its turn (`EmbeddedPiQueueHandle.ownerTurn`). */

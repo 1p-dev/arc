@@ -131,7 +131,8 @@ type EmbeddedPiQueueHandle = {
   unsteer?: (refs: readonly object[]) => EmbeddedSteerWithdrawal;
   isStreaming: () => boolean;
   isCompacting: () => boolean;
-  abort: () => void;
+  /** Stop the run. `reason` (`makeAbortReason`) says why, as Stop's does, so the run ends as stopped, not failed. */
+  abort: (reason?: unknown) => void;
   origin?: EmbeddedRunOrigin;
   /** Canonical source identity captured when the run starts. */
   sourceId?: string;
@@ -508,6 +509,34 @@ export function operatorMayInterruptEmbeddedRun(sessionId: string, sessionKey?: 
   }
   const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
   return !(sessionKey && activeSessionKey && activeSessionKey !== sessionKey);
+}
+
+/**
+ * Stop this session's run for `reason` (a `makeAbortReason` value), as Stop stops one: the runner reads the reason,
+ * so the run ends as stopped and its chat shows the interrupted line, never a failed request (T-0133da574a66: the
+ * operator's message that may not join a turn stops it). Returns the stopped run's id and chat, or undefined when no
+ * run is going.
+ */
+export function abortEmbeddedPiRunFor(
+  sessionId: string,
+  reason: unknown,
+  /** Called with the run about to stop, before it is stopped: where a caller records what its unwinding writes. */
+  beforeAbort?: (stopping: { runId?: string; sessionKey?: string }) => void,
+): { runId?: string; sessionKey?: string } | undefined {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle) {
+    return undefined;
+  }
+  const stopped = { runId: handle.runId, sessionKey: ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey };
+  beforeAbort?.(stopped);
+  diag.debug(`aborting run: sessionId=${sessionId} reason=given`);
+  try {
+    handle.abort(reason);
+  } catch (err) {
+    diag.warn(`abort failed: sessionId=${sessionId} err=${String(err)}`);
+    return undefined;
+  }
+  return stopped;
 }
 
 export function abortEmbeddedPiRun(sessionId: string): boolean;

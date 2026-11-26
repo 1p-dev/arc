@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
+import { persistPendingChatAbortToSessionManager } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { __testingArmedSteers } from "../../agents/steering-armed.js";
 import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../agents/steering-pending.js";
@@ -699,6 +700,35 @@ describe("runReplyAgent deferred webchat steering", () => {
         expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(expect.objectContaining({ runId: "client-run-deferred" }));
       } finally {
         release();
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    // Frank, 27 Nov 00:19: "cant it just work like it does elsewhere?". On mai at 00:26:40 the stopped run ended as a
+    // failed request ("LLM request failed" with model switches): it was stopped with no reason. It is stopped as Stop
+    // stops one, for the reason it was replaced by a newer message, and its interrupted line is queued as Stop's is.
+    it("stops the turn for the reason that a newer message replaced it, with the interrupted line queued", async () => {
+      runQueuedFollowupImmediately();
+      const handle = createHeldHandle({ closedToSteering: "scheduled-task" });
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun();
+      try {
+        await deferred.run();
+        expect(handle.abort).toHaveBeenCalledTimes(1);
+        expect(handle.abort.mock.calls[0]?.[0]).toMatchObject({ abortReason: "superseded", name: "AbortError" });
+        // The stopped run's unwinding writes the line, as it does after Stop.
+        const appendMessage = vi.fn(() => "notice-1");
+        expect(
+          persistPendingChatAbortToSessionManager({
+            runId: HELD_RUN,
+            sessionId,
+            sessionKey: "agent:main:main",
+            sessionFile: "/tmp/session.jsonl",
+            sessionManager: { appendMessage } as never,
+          }),
+        ).toBe(true);
+        expect(JSON.stringify(appendMessage.mock.calls)).toContain("superseded");
+      } finally {
         clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
       }
     });

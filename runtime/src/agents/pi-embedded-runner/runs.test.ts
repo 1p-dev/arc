@@ -4,6 +4,7 @@ import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js
 import {
   __testing,
   abortEmbeddedPiRun,
+  abortEmbeddedPiRunFor,
   abortEmbeddedPiRunsExceptAgent,
   areEmbeddedRunOriginsEqual,
   clearActiveEmbeddedRun,
@@ -358,5 +359,32 @@ describe("an inside message and the run's held origin", () => {
     release();
     setActiveEmbeddedRun("sid-unheld", { ...createRunHandle(), runId: "run-unheld" }, "agent:main:aa:other", "main");
     expect(steerCustomEmbeddedPiMessage("sid-unheld", message, { insideMessage: true })).not.toBeNull();
+  });
+});
+
+// T-0133da574a66: the operator's message that may not join a turn stops it as Stop does, with a reason the runner
+// reads, so the turn ends as interrupted rather than failed.
+describe("abortEmbeddedPiRunFor", () => {
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+  });
+
+  it("stops the run with the reason given, after telling the caller which run is about to stop", () => {
+    const order: string[] = [];
+    const abort = vi.fn((reason?: unknown) => order.push(`abort:${String((reason as Error).message)}`));
+    setActiveEmbeddedRun("s-for", { ...createRunHandle({ abort }), runId: "run-for" }, "agent:main:for");
+    const reason = new Error("aborted: superseded");
+
+    const stopped = abortEmbeddedPiRunFor("s-for", reason, (stopping) => order.push(`before:${stopping.runId}`));
+
+    expect(stopped).toEqual({ runId: "run-for", sessionKey: "agent:main:for" });
+    expect(abort).toHaveBeenCalledWith(reason);
+    expect(order).toEqual(["before:run-for", "abort:aborted: superseded"]);
+  });
+
+  it("stops nothing, and calls nothing, when the session has no run going", () => {
+    const beforeAbort = vi.fn();
+    expect(abortEmbeddedPiRunFor("s-none", new Error("x"), beforeAbort)).toBeUndefined();
+    expect(beforeAbort).not.toHaveBeenCalled();
   });
 });
