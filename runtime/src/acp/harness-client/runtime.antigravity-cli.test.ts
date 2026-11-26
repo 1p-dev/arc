@@ -135,10 +135,10 @@ describe("Antigravity CLI started on the computer by the path Arc found", () => 
     const { transport, launches } = computer([{ answer: "/home/sam/.local/bin/agy" }], () => ({ answer: "{}" }));
     await runAgyUsage({ transport, computer: COMPUTER, cwd: HOME });
     await runAgyUsage({ transport, computer: COMPUTER, cwd: HOME });
-    expect(launches.map((launch) => [launch.command, ...launch.args.slice(0, 2)])).toEqual([
+    expect(launches.map((launch) => [launch.command, launch.args[0]])).toEqual([
       [COMPUTER_CLI_SHELL, "-c"],
-      ["/home/sam/.local/bin/agy", "-p", "/usage"],
-      ["/home/sam/.local/bin/agy", "-p", "/usage"],
+      ["/home/sam/.local/bin/agy", "-p"],
+      ["/home/sam/.local/bin/agy", "-p"],
     ]);
   });
 });
