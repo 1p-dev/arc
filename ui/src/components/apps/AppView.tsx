@@ -31,6 +31,23 @@ const FAULT_WORDS: Record<AppFrameFault, string> = {
   "second-ready": "The app asked to connect a second time, so it was closed.",
 };
 
+/**
+ * Said over the living frame, never instead of it, so what the person typed stays where it is (Frank, 26 Nov 2026
+ * 09:31): the host reconnecting after a gateway restart, or the runtime having refused the app.
+ */
+function FrameBar({ role, message, onReopen }: { role: "status" | "alert"; message: string; onReopen?: () => void }) {
+  return (
+    <div role={role} data-app-frame-bar className="absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-3 border-b bg-background/95 px-3 py-2 text-sm shadow-sm">
+      <p className="text-muted-foreground">{message}</p>
+      {onReopen ? (
+        <Button variant="outline" size="sm" onClick={onReopen}>
+          Open the app again
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function Notice({ role, message, onReopen }: { role: "status" | "alert"; message: string; onReopen?: () => void }) {
   return (
     <div role={role} className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
@@ -100,7 +117,7 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
     }
   }, [fullScreen.on]);
   const lastView = useRef<string | null>(null);
-  const { state, reopen: reopenSession } = useAppSession({
+  const { state, reopen: reopenSession, reconnecting } = useAppSession({
     ...options,
     onView: (viewed) => {
       lastView.current = viewed;
@@ -117,27 +134,41 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
     reopenSession();
   };
   const [fault, setFault] = useState<{ instanceId: string; message: string } | null>(null);
-  const faultMessage = state.status === "ready" && fault?.instanceId === state.session.instanceId ? fault.message : null;
+  const faultSession = state.status === "ready" ? state.session : state.status === "ended" ? state.session : undefined;
+  const faultMessage = faultSession && fault?.instanceId === faultSession.instanceId ? fault.message : null;
 
+  // The frame stays where it is, at one place in the tree, once it is on screen: while the host reconnects, and after
+  // the runtime refused the app, so what was typed in it is never lost (Frank, 26 Nov 2026 09:31). Only a fault the
+  // frame caused, or "Open the app again", takes it away.
+  const frameSession = state.status === "ready" ? state.session : state.status === "ended" ? (state.session ?? null) : null;
   let body: ReactNode;
   if (state.status === "loading") body = <Notice role="status" message="Opening the app…" />;
   else if (state.status === "error") body = <Notice role="alert" message={state.message} />;
-  else if (state.status === "ended") body = <Notice role="alert" message={state.message} onReopen={reopen} />;
   else if (faultMessage) body = <Notice role="alert" message={faultMessage} onReopen={reopen} />;
+  else if (!frameSession) body = <Notice role="alert" message={state.status === "ended" ? state.message : "The app could not be opened."} onReopen={reopen} />;
   else {
-    const { session, host } = state;
+    const host = state.status === "ready" ? state.host : null;
+    const bar =
+      state.status === "ended" ? (
+        <FrameBar role="alert" message={state.message} onReopen={reopen} />
+      ) : reconnecting ? (
+        <FrameBar role="status" message="Reconnecting…" />
+      ) : null;
     body = (
-      <AppFrame
-        src={appFrameSrc(session.src, query)}
-        instanceId={session.instanceId}
-        title={state.app.title}
-        onPort={host.attachPort}
-        onFault={(kind) => {
-          host.dispose();
-          setFault({ instanceId: session.instanceId, message: FAULT_WORDS[kind] });
-        }}
-        className="h-full w-full border-0 bg-card"
-      />
+      <div className="relative h-full w-full">
+        {bar}
+        <AppFrame
+          src={appFrameSrc(frameSession.src, query)}
+          instanceId={frameSession.instanceId}
+          title={state.app.title}
+          onPort={(port) => host?.attachPort(port)}
+          onFault={(kind) => {
+            host?.dispose();
+            setFault({ instanceId: frameSession.instanceId, message: FAULT_WORDS[kind] });
+          }}
+          className="h-full w-full border-0 bg-card"
+        />
+      </div>
     );
   }
   const title = state.status === "ready" || state.status === "ended" ? state.app.title : options.name;

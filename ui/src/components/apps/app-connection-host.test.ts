@@ -5,7 +5,7 @@ import { createAppConnectionHost } from "./app-connection-host";
 import type { AppContext, AppPortMessage, AppStatus } from "./app-frame-protocol";
 import type { PortLike } from "./app-relay";
 import type { AppSocket, AppSocketOptions } from "./app-socket";
-import { APPS_SESSION_RENEW, type AppSession } from "./app-session";
+import { APPS_SESSION_RENEW, AppSessionError, type AppSession } from "./app-session";
 
 const MINUTE = 60_000;
 const T0 = 1_800_000_000_000;
@@ -390,5 +390,139 @@ describe("the page context the host gives an app (Frank, 24 Nov 2026)", () => {
     h.host.setContext({ ...CONTEXT, projectId: "proj-b" });
     expect(port.sent).toHaveLength(before);
     expect(h.socket.request).not.toHaveBeenCalled();
+  });
+});
+
+// Frank, 26 Nov 2026 09:31: nothing may take a box from the person typing in it, and a gateway restart (the roll at
+// 09:31) ended the app's session, so the page replaced the frame, and what was typed in it, with a notice.
+describe("an app's session that the gateway forgot (a restart): minted again under the same frame", () => {
+  const SECOND: AppSession = { credential: "appcred_" + "e".repeat(32), instanceId: "f".repeat(32), src: `/__files__/app_${"f".repeat(32)}/`, expiresAt: T0 + 30 * MINUTE }; // A stand-in, not a secret: secret-scan-ok
+
+  /** A new fake connection for each one the host opens, with the credential it was opened with. */
+  function fakeSockets() {
+    const opened: Array<{ credential: string; options: AppSocketOptions; socket: ReturnType<typeof fakeSocket>["socket"] }> = [];
+    return {
+      opened,
+      open: (given: AppSocketOptions): AppSocket => {
+        const fake = fakeSocket();
+        const socket = fake.open(given);
+        const { credential } = given;
+        opened.push({ credential, options: given, socket: fake.socket });
+        return socket;
+      },
+      last: () => opened[opened.length - 1],
+    };
+  }
+
+  function setupRemint(remint: () => Promise<AppSession>, uiAnswer?: () => Promise<ResponseFrame>) {
+    const sockets = fakeSockets();
+    const uiRequest = vi.fn(uiAnswer ?? (async (): Promise<ResponseFrame> => ({ type: "res", id: "r", ok: true, payload: { expiresAt: Date.now() + 15 * MINUTE } })));
+    const onEnded = vi.fn();
+    const onReconnecting = vi.fn();
+    const mint = vi.fn(remint);
+    const host = createAppConnectionHost({ session: SESSION, socketUrl: "wss://arc.example.com/ws", uiRequest, onEnded, onReconnecting, remint: mint, openSocket: sockets.open, context: CONTEXT });
+    const port = fakePort();
+    host.attachPort(port);
+    sockets.last().options.onStatus("connected", { final: false });
+    return { sockets, uiRequest, onEnded, onReconnecting, mint, host, port };
+  }
+
+  it("opens a new connection with a new session, under the same port, and never ends the app", async () => {
+    const h = setupRemint(async () => SECOND);
+    h.sockets.last().options.onStatus("disconnected", { final: true, reason: "unknown app session" });
+    vi.advanceTimersByTime(0);
+    await settle();
+    expect(h.mint).toHaveBeenCalledTimes(1);
+    expect(h.sockets.opened.map((o) => o.credential)).toEqual([CREDENTIAL, SECOND.credential]);
+    expect(h.sockets.opened[0].socket.close).toHaveBeenCalled();
+    h.sockets.last().options.onStatus("connected", { final: false });
+    // The frame heard its connection go and come back, on the same port, and the app goes on.
+    expect([h.port.closed, h.onEnded.mock.calls.length]).toEqual([false, 0]);
+    expect(h.port.sent.filter((m) => m.t === "status").map((m) => (m as { status: string }).status)).toEqual(["connecting", "connected", "disconnected", "connected"]);
+    // The new connection is told the project, and the frame's requests go on it.
+    expect(h.sockets.last().socket.request).toHaveBeenCalledWith("apps.session.context", {}, "proj-a");
+    h.port.deliver({ t: "req", id: "q1", method: "arc.tree", params: {} });
+    await settle();
+    expect(h.sockets.last().socket.request).toHaveBeenCalledWith("arc.tree", {}, "proj-a");
+    expect(h.sockets.opened[0].socket.request).not.toHaveBeenCalledWith("arc.tree", expect.anything(), expect.anything());
+    // The old connection's last words are not the frame's.
+    h.sockets.opened[0].options.onStatus("disconnected", { final: true, reason: "closed" });
+    expect([h.mint.mock.calls.length, h.onEnded.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("keeps trying while the gateway is down: three quick tries, then “Reconnecting…” and one a minute, until it is back", async () => {
+    let failures = 5;
+    const h = setupRemint(async () => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new GatewayRequestError("Not connected", "not_connected");
+      }
+      return SECOND;
+    });
+    h.sockets.last().options.onStatus("disconnected", { final: true, reason: "Connection lost" });
+    const tryAt = async (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      await settle();
+    };
+    await tryAt(0);
+    await tryAt(5_000);
+    expect([h.mint.mock.calls.length, h.onReconnecting.mock.calls]).toEqual([2, []]);
+    await tryAt(15_000);
+    // The quick tries are spent: the page says so over the frame, and the next try is a minute away.
+    expect([h.mint.mock.calls.length, h.onReconnecting.mock.calls]).toEqual([3, [[true]]]);
+    await tryAt(59_000);
+    expect(h.mint).toHaveBeenCalledTimes(3);
+    await tryAt(1_000);
+    await tryAt(60_000);
+    expect(h.mint).toHaveBeenCalledTimes(5);
+    await tryAt(60_000);
+    // Back after about four minutes: a new connection, the notice gone, and never an end.
+    expect(h.mint).toHaveBeenCalledTimes(6);
+    h.sockets.last().options.onStatus("connected", { final: false });
+    expect([h.sockets.last().credential, h.onReconnecting.mock.calls, h.onEnded.mock.calls.length, h.port.closed]).toEqual([SECOND.credential, [[true], [false]], 0, false]);
+  });
+
+  it("ends the app only when the runtime refuses the new session", async () => {
+    const h = setupRemint(async () => {
+      throw new AppSessionError("There is no app with that name.", "not_found");
+    });
+    h.sockets.last().options.onStatus("disconnected", { final: true, reason: "unknown app session" });
+    vi.advanceTimersByTime(0);
+    await settle();
+    expect(h.onEnded.mock.calls).toEqual([["There is no app with that name."]]);
+    expect(h.port.closed).toBe(true);
+    vi.advanceTimersByTime(10 * MINUTE);
+    await settle();
+    expect(h.mint).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a gateway still starting for no gateway yet, and tries again", async () => {
+    let starting = true;
+    const h = setupRemint(async () => {
+      if (starting) {
+        starting = false;
+        throw new AppSessionError("The gateway is starting.", "UNAVAILABLE");
+      }
+      return SECOND;
+    });
+    h.sockets.last().options.onStatus("disconnected", { final: true, reason: "unknown app session" });
+    vi.advanceTimersByTime(0);
+    await settle();
+    vi.advanceTimersByTime(5_000);
+    await settle();
+    expect([h.mint.mock.calls.length, h.onEnded.mock.calls.length, h.sockets.last().credential]).toEqual([2, 0, SECOND.credential]);
+  });
+
+  it("mints again when a renewal is refused, rather than ending the app", async () => {
+    const h = setupRemint(
+      async () => SECOND,
+      async () => ({ type: "res", id: "r", ok: false, error: { code: "INVALID_REQUEST", message: "unknown app credential" } }),
+    );
+    vi.advanceTimersByTime(10 * MINUTE);
+    await settle();
+    vi.advanceTimersByTime(0);
+    await settle();
+    expect([h.mint.mock.calls.length, h.onEnded.mock.calls.length, h.sockets.last().credential]).toEqual([1, 0, SECOND.credential]);
+    expect(h.sockets.opened[0].socket.close).toHaveBeenCalled();
   });
 });

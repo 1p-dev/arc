@@ -319,6 +319,66 @@ async function expectRefused(page, frame, before) {
 
 // ---- the cases -----------------------------------------------------------------------------------------------------
 
+// (r) A gateway restart under the person's typing (Frank, 26 Nov 2026 09:31, the minute mai restarted for the roll:
+// "make sure nothing (even a live arc page refreshing) can take the input away from text boxes i'm writing in"). The
+// runtime forgets the app's session and closes its connection as it does a credential it no longer knows (a policy
+// close). The host mints a new session and connects again under the same frame: the very same iframe, Now's write box
+// still focused with its words and selection, the next keystroke going into it, one new session, and the app connected.
+{
+  for (const place of ["panel", "page"]) {
+    const { context, state } = await openContext(`restart-${place}`);
+    const page = await context.newPage();
+    await kase(`restart, ${place}: the app's session forgotten under typing keeps the frame, the box and its words`, async () => {
+      await goto(page, `${base}/dev-cards/gallery-app-places.html?place=${place}&theme=light`);
+      const { frame } = await appFrame(page, place);
+      await page.evaluate((p) => {
+        document.querySelector(`[data-app-place="${p}"] iframe`).dataset.restartProbe = "first";
+      }, place);
+      await frame.locator(".a-message .ans-input").click();
+      await page.keyboard.type("hello world");
+      await frame.evaluate(() => document.activeElement.setSelectionRange(2, 7));
+      const mintsBefore = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length;
+      const credentialsBefore = state.connects.map((c) => c.auth?.appCredential);
+      for (const ws of state.sockets) await ws.close({ code: 1008, reason: "unknown app session" });
+      await sleep(2500);
+      const sameFrame = await page.evaluate((p) => document.querySelector(`[data-app-place="${p}"] iframe`)?.dataset.restartProbe === "first", place);
+      check(sameFrame, "the frame was replaced");
+      const held = await frame.evaluate(() => {
+        const el = document.activeElement;
+        return { box: !!el && el.classList.contains("ans-input"), value: el?.value, sel: el ? [el.selectionStart, el.selectionEnd] : null };
+      });
+      check(held.box && held.value === "hello world" && JSON.stringify(held.sel) === "[2,7]", `the box held ${JSON.stringify(held)}`);
+      await page.keyboard.type("X");
+      const typed = await frame.evaluate(() => document.querySelector(".a-message .ans-input").value);
+      check(typed === "heXorld", `typing went on as "${typed}"`);
+      const mints = (await callsSince(page, 0)).filter((c) => c.method === "apps.session.mint").length - mintsBefore;
+      check(mints === 1, `${mints} new sessions, not 1`);
+      const fresh = state.connects.map((c) => c.auth?.appCredential).filter((cred) => !credentialsBefore.includes(cred));
+      check(fresh.length >= 1, "no connection with a new credential");
+      const live = await frame.evaluate(() => document.getElementById("live")?.dataset.status);
+      check(live === "connected", `the app is ${live}`);
+      await shot(page, `restart-${place}`);
+      // Leave nothing typed behind: the box emptied, nothing sent.
+      await frame.evaluate(() => {
+        const el = document.querySelector(".a-message .ans-input");
+        el.value = "";
+        el.blur();
+      });
+      return `same frame, the box held "hello world" [2,7], typed on "heXorld", 1 new session, ${live}`;
+    });
+    await context.close();
+  }
+}
+
+if (process.env.APP_PLACES_ONLY === "restart") {
+  await browser.close();
+  const failedOnly = results.filter((ok) => !ok).length;
+  console.log(`console and page errors: ${errors.length}`);
+  for (const error of errors) console.log(` - ${error}`);
+  console.log(`${results.length - failedOnly} of ${results.length} cases passed; shots in ${out}`);
+  process.exit(failedOnly || errors.length ? 1 : 0);
+}
+
 // (p) A project's own app (A-1126-04): it opens with no approval step, by its own ref, as a page, beside a chat and in
 // its own window, and stays in its own project when the person switches: its context keeps the project, every call it
 // makes is stamped with it (the runtime refuses a project's app a stamp of another), and it is not opened again.
