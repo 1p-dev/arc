@@ -8,6 +8,7 @@ import { clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../../agents/pi-em
 import { __testingArmedSteers } from "../../agents/steering-armed.js";
 import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../agents/steering-pending.js";
 import { withdrawMidTurnSteer } from "../../agents/steering.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
@@ -273,10 +274,14 @@ describe("runReplyAgent deferred webchat steering", () => {
     };
   }
 
-  function createDeferredRun(sessionCtxOverrides: Partial<TemplateContext> = {}, runState = { isStreaming: true }) {
+  function createDeferredRun(
+    sessionCtxOverrides: Partial<TemplateContext> = {},
+    runState: { isStreaming: boolean; owner?: boolean } = { isStreaming: true },
+  ) {
     const typing = createMockTypingController();
     const onAccepted = vi.fn();
     const onRejected = vi.fn();
+    const onInterrupted = vi.fn();
     const onDrained = vi.fn();
     const onLost = vi.fn();
     const onAgentRunStart = vi.fn();
@@ -298,7 +303,7 @@ describe("runReplyAgent deferred webchat steering", () => {
         // The operator's own dashboard turn, as get-reply-run.ts:526-527 carries it from the owner check
         // (session-owner-authority.ts:216): agent-runner stamps its steer operator, so it joins the running turn. An
         // app's turn carries no owner authority (an app is outside), so it gets none here either.
-        ...(sessionCtxOverrides.SenderIsApp
+        ...(sessionCtxOverrides.SenderIsApp || runState.owner === false
           ? {}
           : { senderIsOwner: true, ownerAuthoritySource: "connection" as const }),
         sessionFile: "/tmp/session.jsonl",
@@ -336,6 +341,7 @@ describe("runReplyAgent deferred webchat steering", () => {
       onDrained,
       onLost,
       onRejected,
+      onInterrupted,
       run: () =>
         runReplyAgent({
           commandBody: "new direction",
@@ -355,6 +361,7 @@ describe("runReplyAgent deferred webchat steering", () => {
               sessionKey: "agent:main:main",
               onAccepted,
               onRejected,
+              onInterrupted,
               onDrained,
               onLost,
             },
@@ -654,6 +661,115 @@ describe("runReplyAgent deferred webchat steering", () => {
         expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
       } finally {
         clearActiveEmbeddedRun(sessionId, handle, "agent:main:other");
+      }
+    });
+  });
+
+  // T-0133da574a66, part 2: the operator's message that may not join the running turn stops it and takes its own
+  // turn at once, never entering it (A-1126-08 holds), rather than waiting it out.
+  describe("a turn the operator's message may not join", () => {
+    const HELD_RUN = "run-held-by-a-contact";
+
+    function createHeldHandle(extra: Record<string, unknown> = {}) {
+      return {
+        ...createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" }),
+        runId: HELD_RUN,
+        ...extra,
+      };
+    }
+
+    afterEach(() => {
+      resetRunTurnOriginsForTest();
+    });
+
+    it("stops a contact-held turn and runs as its own turn, never steered into it", async () => {
+      runQueuedFollowupImmediately();
+      const handle = createHeldHandle();
+      const release = holdRunTurnOrigin(HELD_RUN, { origin: "contact", passedOn: true }, "agent:main:main");
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun();
+      try {
+        await deferred.run();
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+        expect(handle.abort).toHaveBeenCalledTimes(1);
+        expect(deferred.onInterrupted).toHaveBeenCalledTimes(1);
+        expect(deferred.onRejected).not.toHaveBeenCalled();
+        expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+        expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(expect.objectContaining({ runId: "client-run-deferred" }));
+      } finally {
+        release();
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it("stops a scheduled task's run in the chat too", async () => {
+      runQueuedFollowupImmediately();
+      const handle = createHeldHandle({ closedToSteering: "scheduled-task" });
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun();
+      try {
+        await deferred.run();
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+        expect(handle.abort).toHaveBeenCalledTimes(1);
+        expect(deferred.onInterrupted).toHaveBeenCalledTimes(1);
+        expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it.each([
+      ["a run that only compacts", { closedToSteering: "compaction" }, "agent:main:main"],
+      ["another instance's owner turn", { closedToSteering: "owner-turn" }, "agent:main:main"],
+      ["another chat's run under this session id", {}, "agent:main:other"],
+    ])("never stops %s: it waits as its own turn, as before", async (_label, extra, runSessionKey) => {
+      runQueuedFollowupImmediately();
+      const handle = createHeldHandle(extra);
+      setActiveEmbeddedRun(sessionId, handle, runSessionKey);
+      const deferred = createDeferredRun();
+      try {
+        await deferred.run();
+        expect(handle.abort).not.toHaveBeenCalled();
+        expect(handle.steerCustom).not.toHaveBeenCalled();
+        expect(deferred.onInterrupted).not.toHaveBeenCalled();
+        expect(deferred.onRejected).toHaveBeenCalledWith("origin_mismatch");
+        expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, runSessionKey);
+      }
+    });
+
+    it("never lets a message that is not the operator's stop a turn", async () => {
+      runQueuedFollowupImmediately();
+      const handle = createHeldHandle({ closedToSteering: "scheduled-task" });
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun({}, { isStreaming: true, owner: false });
+      try {
+        await deferred.run();
+        expect(handle.abort).not.toHaveBeenCalled();
+        expect(deferred.onInterrupted).not.toHaveBeenCalled();
+        expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      } finally {
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      }
+    });
+
+    it("joins a turn it may join (a teammate's, say) and stops nothing", async () => {
+      const handle = createHeldHandle();
+      const release = holdRunTurnOrigin(HELD_RUN, { origin: "operator", passedOn: true }, "agent:main:main");
+      setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      const deferred = createDeferredRun();
+      try {
+        const resultPromise = deferred.run();
+        await vi.waitFor(() => expect(deferred.onAccepted).toHaveBeenCalledTimes(1));
+        flushPendingMidTurnSteersForSession(sessionId, () => true, false);
+        await resultPromise;
+        expect(handle.steerCustom).toHaveBeenCalledTimes(1);
+        expect(handle.abort).not.toHaveBeenCalled();
+        expect(deferred.onInterrupted).not.toHaveBeenCalled();
+      } finally {
+        release();
+        clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
       }
     });
   });

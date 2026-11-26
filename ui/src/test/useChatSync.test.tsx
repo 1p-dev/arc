@@ -3163,6 +3163,39 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
+  it("says so when a message stopped the running reply to go in at once (T-0133da574a66)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:steer-interrupted";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "active-run" });
+    });
+    await act(async () => {
+      await result.current.sendMessage("stop and do this");
+    });
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: "stop and do this" }),
+      );
+    });
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+
+    act(() => {
+      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "queued", reason: "interrupted" });
+    });
+
+    expect(result.current.queuedMessages[0]).toMatchObject({
+      status: "delivering",
+      deliveryIssue: "Stopped the current reply to answer this.",
+    });
+  });
+
   describe("Remove on a message delivering into the running reply (#20)", () => {
     async function twoMessagesDeliveringMidReply(sessionKey: string) {
       const gateway = new MockGatewayClient();

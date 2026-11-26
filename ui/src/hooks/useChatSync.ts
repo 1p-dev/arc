@@ -375,6 +375,9 @@ type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsCh
 
 function describeSteerRejection(reason: string | undefined): string {
   switch (reason) {
+    // It could not join the running turn, so it stopped that turn and goes in now (T-0133da574a66).
+    case "interrupted":
+      return "Stopped the current reply to answer this.";
     case "origin_mismatch":
       return "Couldn’t add this message to the current reply. It will be sent next.";
     case "compacting":

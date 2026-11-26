@@ -490,6 +490,26 @@ export function isEmbeddedPiRunSteerEligible(sessionId: string, origin: Embedded
  * - With a sessionId, aborts that single run.
  * - With no sessionId, supports targeted abort modes (for example, compacting runs only).
  */
+/**
+ * Whether the operator's own message, refused by this session's running turn, stops that turn to take one of its own
+ * (T-0133da574a66: "it should have just converted them to interrupt mode right? why wait"). His words never enter a
+ * turn that may not take them (A-1126-08's contact-held turn, a scheduled task's run, a passive system entry); they
+ * stop it instead. Two runs keep going: a run that only compacts, whose one call a stop would waste, and a run holding
+ * the owner's authority in a chat another instance opened, which no message here may stop. Nor is a run of another
+ * chat's stopped, should one be registered under this session's id.
+ */
+export function operatorMayInterruptEmbeddedRun(sessionId: string, sessionKey?: string): boolean {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle) {
+    return false;
+  }
+  if (handle.closedToSteering === "compaction" || handle.closedToSteering === "owner-turn") {
+    return false;
+  }
+  const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
+  return !(sessionKey && activeSessionKey && activeSessionKey !== sessionKey);
+}
+
 export function abortEmbeddedPiRun(sessionId: string): boolean;
 export function abortEmbeddedPiRun(sessionId: undefined, opts: { mode: "all" | "compacting" }): boolean;
 export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "compacting" }): boolean {

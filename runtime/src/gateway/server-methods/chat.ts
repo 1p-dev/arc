@@ -2210,6 +2210,16 @@ export const chatHandlers: GatewayRequestHandlers = {
               });
               broadcastSteerState("queued", reason);
             },
+            // It stopped the running turn rather than wait behind it: the client says so on its row.
+            onInterrupted: () => {
+              traceChat("chat.steer.interrupted", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+              });
+              broadcastSteerState("queued", "interrupted");
+            },
             // Pi owns the single transcript record at the drain seam. Its
             // custom_message carries model-only content plus a clean displayText
             // projection, so no second SessionManager writes into the live chain.

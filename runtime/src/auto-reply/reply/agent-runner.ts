@@ -4,6 +4,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.js";
+import { abortEmbeddedPiRun, operatorMayInterruptEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import {
   cancelArmedMidTurnSteer,
@@ -30,6 +31,7 @@ import { emitAgentEvent } from "../../infra/agent-events.js";
 import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { generateSecureUuid } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
 import { defaultRuntime } from "../../runtime.js";
 import {
   applyModelOverrideToSessionEntry,
@@ -447,7 +449,21 @@ export async function runReplyAgent(params: {
             inputProvenance: steerProvenance,
           },
     );
-    if (!steered && firstRefusal) {
+    // The operator's own message never waits silently behind a turn it may not join (T-0133da574a66). Refused for
+    // authority (a contact-held turn, A-1126-08; a scheduled task's run), it stops that turn and takes its own at
+    // once below, never entering it. Held behind an earlier message of his own still waiting as a run
+    // (`operator_waiting`), it stops the running turn so that run starts, and joins it.
+    const interrupts =
+      steerHooks !== undefined &&
+      followupRun.run.senderIsOwner === true &&
+      ((!steered && firstRefusal === "origin_mismatch") || (steered && armed && firstRefusal === "operator_waiting")) &&
+      operatorMayInterruptEmbeddedRun(followupRun.run.sessionId, steerHooks.sessionKey ?? sessionKey);
+    if (interrupts && abortEmbeddedPiRun(followupRun.run.sessionId)) {
+      diag.debug(
+        `operator message interrupted the running turn: sessionId=${followupRun.run.sessionId} sessionKey=${steerHooks?.sessionKey ?? sessionKey ?? ""} refusal=${firstRefusal}`,
+      );
+      steerHooks?.onInterrupted?.();
+    } else if (!steered && firstRefusal) {
       steerHooks?.onRejected?.(firstRefusal);
     }
     if (steered && pureSteer && armed && steerHooks && steerRunId) {
