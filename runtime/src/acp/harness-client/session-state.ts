@@ -17,7 +17,14 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-export type HarnessConfigOption = { id: string; category?: string; currentValue?: string; values: string[] };
+/** One config option; `names` its values' own names, where the adapter gives them (agy's "Gemini 3.8 Flash"). */
+export type HarnessConfigOption = {
+  id: string;
+  category?: string;
+  currentValue?: string;
+  values: string[];
+  names?: Record<string, string>;
+};
 
 export type HarnessSessionState = {
   configOptions: HarnessConfigOption[];
@@ -25,6 +32,12 @@ export type HarnessSessionState = {
   /** The older `models` field some adapters still send beside or instead of a model config option. */
   legacyModels?: { current?: string; available: string[] };
 };
+
+/** A name the adapter gives a value: one line of plain text, at most 80 long, else none. */
+function displayName(value: unknown): string | undefined {
+  const name = text(value);
+  return name && name.length <= 80 && !/[\p{Cc}]/u.test(name) ? name : undefined;
+}
 
 function optionValues(options: unknown): string[] {
   if (!Array.isArray(options)) {
@@ -43,6 +56,26 @@ function optionValues(options: unknown): string[] {
   });
 }
 
+/** Each value's own name, for a select whose entries give one. */
+function optionNames(options: unknown): Record<string, string> {
+  if (!Array.isArray(options)) {
+    return {};
+  }
+  return Object.fromEntries(
+    options.flatMap((entry: unknown) => {
+      if (!isFields(entry)) {
+        return [];
+      }
+      if (Array.isArray(entry.options)) {
+        return Object.entries(optionNames(entry.options));
+      }
+      const value = text(entry.value);
+      const name = displayName(entry.name);
+      return value && name ? [[value, name] as const] : [];
+    }),
+  );
+}
+
 export function readConfigOptions(value: unknown): HarnessConfigOption[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -54,12 +87,14 @@ export function readConfigOptions(value: unknown): HarnessConfigOption[] | undef
     }
     const category = text(entry.category);
     const currentValue = text(entry.currentValue);
+    const names = optionNames(entry.options);
     return [
       {
         id,
         ...(category ? { category } : {}),
         ...(currentValue ? { currentValue } : {}),
         values: optionValues(entry.options),
+        ...(Object.keys(names).length > 0 ? { names } : {}),
       },
     ];
   });
@@ -108,11 +143,22 @@ export function findConfigOption(state: HarnessSessionState, key: string): Harne
   return state.configOptions.find((option) => option.id === key) ?? state.configOptions.find((o) => o.category === key);
 }
 
-/** The models the session offers and the one it runs now, by the harness's own names. */
-export function sessionModels(state: HarnessSessionState): { available: string[]; current?: string } {
+/**
+ * The models the session offers and the one it runs now, by the harness's own ids, and the names it gives them where
+ * it gives any.
+ */
+export function sessionModels(state: HarnessSessionState): {
+  available: string[];
+  current?: string;
+  names?: Record<string, string>;
+} {
   const option = findConfigOption(state, "model");
   if (option) {
-    return { available: option.values, ...(option.currentValue ? { current: option.currentValue } : {}) };
+    return {
+      available: option.values,
+      ...(option.currentValue ? { current: option.currentValue } : {}),
+      ...(option.names ? { names: option.names } : {}),
+    };
   }
   return state.legacyModels ?? { available: [] };
 }

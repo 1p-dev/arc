@@ -120,6 +120,8 @@ export type AcpRuntimeStatus = {
   availableModels?: string[];
   /** The agent's current model for this session, when it states one. */
   currentModel?: string;
+  /** The agent's own names for the models of `availableModels`, by id, where it gives them. */
+  modelNames?: Record<string, string>;
   /**
    * The effort levels the agent offers for the session's model, by its own names, once it has listed its options;
    * empty when it lists no effort option. Absent until then.

@@ -68,6 +68,8 @@ export type AcpInitializeSessionInput = {
 export type ReportedSessionModels = {
   available: string[];
   current?: string;
+  /** The harness's own names for `available`, by id, where it gives them. */
+  names?: Record<string, string>;
   efforts?: { available: string[]; current?: string };
 };
 

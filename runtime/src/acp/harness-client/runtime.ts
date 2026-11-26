@@ -390,6 +390,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const arcName = (id: string) => harnessEndpointArcModelName(definition.id, access, id);
     const models = sessionModels(session.sessionState);
     const availableModels = [...new Set(models.available.map(arcName))];
+    const modelNames = models.names
+      ? Object.fromEntries(Object.entries(models.names).map(([id, name]) => [arcName(id), name]))
+      : undefined;
     const efforts = sessionEfforts(session.sessionState);
     const status = session.alive ? "alive" : "idle";
     // A session that has not opened yet (it opens at its first turn) has no id to report.
@@ -401,6 +404,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...ids,
       ...(availableModels.length > 0 ? { availableModels } : {}),
       ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      ...(modelNames ? { modelNames } : {}),
       ...(efforts ? { availableEfforts: efforts.available } : {}),
       ...(efforts?.current ? { currentEffort: efforts.current } : {}),
       details: {
