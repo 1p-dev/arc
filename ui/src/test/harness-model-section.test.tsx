@@ -391,7 +391,9 @@ describe("the default effort, beside the default model", () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("low, medium, high, xhigh, max")));
     expect(effortSelect()).toHaveValue("low");
   });
+});
 
+describe("Settings > Model on an agent whose harness has its own sign-in", () => {
   // T-8a41d2c6e07b: Antigravity CLI runs on its own Google sign-in, so the runtime lists no profile for it, and the page
   // said its built-in one was "antigravity (no longer there)".
   it("offers an agent on its own sign-in no routing profile, and never says its harness's own is gone", async () => {
