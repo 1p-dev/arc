@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ARC_FILE_MAX_BYTES, ARC_RECORD_REPOS_MAX, parseArcRecordRepos } from "./arc-repos.js";
-import { __testing as listTesting, listRecords, type RecordsAnswer } from "./list.js";
 import { __testing as cacheTesting } from "./cache.js";
+import { __testing as listTesting, listRecords, type RecordsAnswer } from "./list.js";
 import { fakeSources, makeCheckout, PROJECT, scpOrigin, tempDir, write } from "./records.test-helpers.js";
 
 /**
@@ -82,7 +82,7 @@ describe("arc.records.list over every records repo the arc names", () => {
       ["D-aaaaaaaaaaaa", { repo: "example-org/private-repo", name: "Company" }],
     ]);
     expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/1p-arc\/blob\//);
-    expect(answer.items[1]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/arc-arc\/blob\//);
+    expect(answer.items[2]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/arc-arc\/blob\//);
     expect(answer).toMatchObject({ total: 4, totals: { "example-org/private-repo": 1, "example-org/private-repo": 3 }, truncated: false });
     expect(answer).not.toHaveProperty("missing");
   });
