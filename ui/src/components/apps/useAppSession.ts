@@ -42,9 +42,10 @@ export type AppSessionOptions = {
   /** The app asks for a window of its own: only a place that can give one passes this. */
   onPopout?: () => void;
   /**
-   * Whether the app's own frame has the page's focus (`AppView` holds the iframe): an open the app asks for is taken
-   * only then, so a press elsewhere in Arc never opens what a hidden or idle app asks (5d06abdb's review of #404).
-   * Absent, nothing opens.
+   * Whether the person's own press put the page's focus in the app's frame, with no press of Arc's since (`AppView`'s
+   * guard, `app-frame-guard.ts`): an open the app asks for is taken only then, so a press or a keystroke elsewhere in
+   * Arc never opens what an app asks, nor does focus an app took for itself (5d06abdb's reviews of #404). Absent,
+   * nothing opens.
    */
   frameHasFocus?: () => boolean;
 };

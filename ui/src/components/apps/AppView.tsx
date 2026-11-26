@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { appFrameSrc } from "@/lib/app-routes";
 import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
+import { createAppFrameGuard, type AppFrameGuard } from "./app-frame-guard";
 import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { AppPlaceMenu, type AppPlaceMenuProps } from "./AppPlaceMenu";
 import { useAppSession, type AppSessionOptions, type AppSessionState } from "./useAppSession";
@@ -44,6 +45,21 @@ function FrameBar({ role, message, onReopen }: { role: "status" | "alert"; messa
           Open the app again
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * In place of a frame that took the person's typing with no press of theirs (`app-frame-guard.ts`): the app runs on
+ * behind it, and "Show it" puts it back with focus.
+ */
+function TookTyping({ title, onShow }: { title: string; onShow: () => void }) {
+  return (
+    <div role="alert" data-app-took-typing className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm">
+      <p className="max-w-sm text-muted-foreground">{title} tried to take your typing, so Arc hid it.</p>
+      <Button variant="outline" size="sm" onClick={onShow}>
+        Show it
+      </Button>
     </div>
   );
 }
@@ -117,11 +133,28 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
     }
   }, [fullScreen.on]);
   const lastView = useRef<string | null>(null);
-  // The app's iframe: an open it asks for is taken only while the person's focus is in it (5d06abdb's review of #404).
+  // The place's guard on the person's typing, kept across the frames it makes (5d06abdb's review of #404): a frame that
+  // takes focus with no press of the person's is hidden, and an open the app asks for is taken only while the person's
+  // own press put focus in its frame.
   const frameElement = useRef<HTMLIFrameElement | null>(null);
+  const guard = useRef<AppFrameGuard | null>(null);
+  const [tookTyping, setTookTyping] = useState(false);
+  useEffect(() => {
+    const made = createAppFrameGuard({ onHidden: () => setTookTyping(true) });
+    guard.current = made;
+    made.attach(frameElement.current);
+    return () => {
+      made.dispose();
+      guard.current = null;
+    };
+  }, []);
+  const onFrameElement = useCallback((element: HTMLIFrameElement | null) => {
+    frameElement.current = element;
+    guard.current?.attach(element);
+  }, []);
   const { state, reopen: reopenSession, reconnecting } = useAppSession({
     ...options,
-    frameHasFocus: () => frameElement.current !== null && document.activeElement === frameElement.current,
+    frameHasFocus: () => guard.current?.pressedIn() === true,
     onView: (viewed) => {
       lastView.current = viewed;
       options.onView?.(viewed);
@@ -160,8 +193,17 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
     body = (
       <div className="relative h-full w-full">
         {bar}
+        {tookTyping ? (
+          <TookTyping
+            title={state.app.title}
+            onShow={() => {
+              setTookTyping(false);
+              guard.current?.show();
+            }}
+          />
+        ) : null}
         <AppFrame
-          elementRef={frameElement}
+          onElement={onFrameElement}
           src={appFrameSrc(frameSession.src, query)}
           instanceId={frameSession.instanceId}
           title={state.app.title}
