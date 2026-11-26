@@ -2886,9 +2886,28 @@ function readHostedOwnerRefusal(response: { error?: unknown; payload?: unknown }
 const UNKNOWN_AGENT_DELIVERY_ISSUE =
   "This chat’s agent no longer exists, so the message can’t be delivered. Remove it from the queue, or start a new chat with an existing agent.";
 
+/**
+ * Whether a send can never succeed as sent. The runtime's own answer refusing the request (`INVALID_REQUEST`, such as
+ * a harness that cannot be started for this chat) is: its message goes on the row word for word, and the queue waits
+ * for the person (T-5c0e7f3a91d2: Frank's three messages to agy-pc showed only "Message not sent. Kept in queue.").
+ * No answer at all (a `GatewayRequestError`: a timeout, a dropped connection) is never permanent.
+ */
+const SEND_REFUSALS_THAT_CLEAR: ReadonlySet<string> = new Set([
+  "peer_unreachable",
+  "no_transport",
+  "grant_budget_exceeded",
+]);
+
 function permanentSendRejectionIssue(error: unknown): string | null {
   const message = stringifyRunError(error, "").toLowerCase();
-  return message.includes("unknown agent id") ? UNKNOWN_AGENT_DELIVERY_ISSUE : null;
+  if (message.includes("unknown agent id")) return UNKNOWN_AGENT_DELIVERY_ISSUE;
+  if (!error || typeof error !== "object" || error instanceof Error) return null;
+  const answer = error as { code?: unknown; message?: unknown; details?: { reason?: unknown } };
+  if (answer.code !== "INVALID_REQUEST") return null;
+  // Refusals that can clear by themselves: another instance that did not answer, could not be reached yet, or is
+  // limiting this connection for now (`a2a/dispatch/remote-execution.ts`). They keep the old handling.
+  if (typeof answer.details?.reason === "string" && SEND_REFUSALS_THAT_CLEAR.has(answer.details.reason)) return null;
+  return typeof answer.message === "string" && answer.message.trim() ? answer.message.trim() : null;
 }
 
 function recoverableSendToast(error: unknown): string {

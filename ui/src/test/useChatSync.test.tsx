@@ -823,6 +823,90 @@ describe("useChatSync", () => {
     expect(mocks.toastError).toHaveBeenCalledWith(issue);
   });
 
+  it("puts the runtime's refusal of a send on the row word for word and waits for the person (T-5c0e7f3a91d2)", async () => {
+    const gateway = new MockGatewayClient();
+    const refusal =
+      "Antigravity CLI could not be started for this chat: agy-pc may change only its folder, and Antigravity CLI has no sandbox on host.example.com (2) that could hold it to its folder, so it was not started there.";
+    gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
+    const sessionKey = "agent:agy-pc:aa:harness-refused";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "agy-pc" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("hello agy");
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    expect(result.current.isQueuePaused).toBe(true);
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBe(refusal);
+    expect(mocks.toastError).toHaveBeenCalledWith(refusal);
+    expect(mocks.toastError).not.toHaveBeenCalledWith("Message not sent. Kept in queue.");
+    // Nothing sends it again by itself: one attempt, then it waits for Remove, Edit or Resume.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(gateway.request.mock.calls.filter(([method]) => method === "agent")).toHaveLength(1);
+
+    // Remove still takes it out of the queue.
+    await act(async () => {
+      result.current.removeQueuedMessage(row!.id);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+  });
+
+  it("keeps a refusal that can clear by itself (another instance did not answer) off the row", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.agentResponse = {
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: '"peer-agent" runs on another instance that did not answer.',
+        details: { reason: "peer_unreachable" },
+      },
+    };
+    const sessionKey = "agent:test:aa:peer-unreachable";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("hello peer");
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBeUndefined();
+  });
+
+  it("still treats a send that timed out as passing: no issue on the row, and it resumes by itself", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:send-timeout-transient";
+    gateway.requestObserver = (method) => {
+      if (method === "agent") throw new GatewayRequestError("Request timed out", "timeout");
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("slow network");
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.deliveryIssue : "").not.toBe("Request timed out");
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
   it("does not start transport when the browser outbox cannot be saved", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:outbox-write-failure";
