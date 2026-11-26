@@ -194,10 +194,19 @@
   }
 
   /**
-   * Each record's title, by id: its own made readable, else its summary's first sentence, else "Untitled task". A title
-   * that still carries an id after that is no title (`model.shownName`). Records named in a title go by their own.
+   * A filed record's identity: its repo and its id. An id repeats only across record repos (a whole-name id such as
+   * D-1126-x filed in two), so a row keyed or titled by its id alone took the other repo's.
    */
-  function titlesOf(records, names, kind) {
+  function recordKey(record) {
+    return (record.source ? record.source.repo + ":" : "") + record.id;
+  }
+
+  /**
+   * Each record's title, by `recordKey`: its own made readable, else its summary's first sentence, else "Untitled
+   * task". A title that still carries an id after that is no title (`model.shownName`). Records named in a title go by
+   * their own.
+   */
+  function recordTitlesOf(records, names, kind) {
     var plain = new Map();
     records.forEach(function (r) {
       plain.set(r.id, model.shownName(r.title));
@@ -206,7 +215,20 @@
     records.forEach(function (r) {
       var own = model.shownName(readable(r.title, plain, names));
       var said = r.summary ? model.shownName(model.titleOf({ note: readable(r.summary, plain, names) })) : "";
-      titles.set(r.id, own || said || UNTITLED[kind]);
+      titles.set(recordKey(r), own || said || UNTITLED[kind]);
+    });
+    return titles;
+  }
+
+  /**
+   * Each record's title by its id alone, for an id a text names (which says no repo): of two records with one id, the
+   * later read stands for it. `own` is `recordTitlesOf`'s, when the caller has it.
+   */
+  function titlesOf(records, names, kind, own) {
+    var byRecord = own || recordTitlesOf(records, names, kind);
+    var titles = new Map();
+    records.forEach(function (r) {
+      titles.set(r.id, byRecord.get(recordKey(r)));
     });
     return titles;
   }
@@ -503,7 +525,8 @@
   function decisionRows(tree, entries, records, feedLive) {
     var index = model.indexTree(tree);
     var filed = records || [];
-    var titles = titlesOf(filed, index.names, "decision");
+    var own = recordTitlesOf(filed, index.names, "decision");
+    var titles = titlesOf(filed, index.names, "decision", own);
     return filed.map(function (record) {
       var status = record.status || "decided";
       var first = firstWord(status);
@@ -511,9 +534,9 @@
       var replaced = !open && (!!(REPLACED_DECISION[status] || REPLACED_DECISION[first]) || record.replacedBy.length > 0);
       var owner = record.owner ? ownerOf(record.owner, index, titles) : null;
       return {
-        key: "rec:" + (record.source ? record.source.repo + ":" : "") + record.id,
+        key: "rec:" + recordKey(record),
         id: record.id,
-        title: titles.get(record.id),
+        title: own.get(recordKey(record)),
         status: status,
         group: open ? "open" : "settled",
         tone: open ? "warn" : replaced ? "off" : "done",
