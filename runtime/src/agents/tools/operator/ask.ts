@@ -30,12 +30,12 @@ const OperatorAskInput = {
   properties: {
     question: {
       type: "string",
-      description: "The question to put to the human operator.",
+      description: "The question to put to the human operator, in one line.",
     },
     context: {
       type: "string",
       description:
-        "Context the operator needs to answer: what you recommend, and what happens if nobody answers. It shows under the question in the bell, the organisation pop-up and the live arc's Needs you card.",
+        "Context the operator needs to answer, in one to three short lines: what it is about, and what happens if nobody answers. Your recommendation goes in recommendation, not here. A link goes on its own line; no internal ids. It shows under the question in the bell, the organisation pop-up and the live arc's Needs you card. The communication skill has an example.",
     },
     options: {
       type: "array",
