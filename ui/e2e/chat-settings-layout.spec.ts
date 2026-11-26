@@ -396,6 +396,9 @@ test.describe("on a phone", () => {
           near(tab.x, 16, "a line's first tab at the sheet's content edge");
         }
       }
+      // A wrapped line sits straight under the one above, no gap of its own.
+      const tops = [...new Set(tabs.map((tab) => Math.round(tab.y)))].sort((a, b) => a - b);
+      for (let line = 1; line < tops.length; line += 1) near(tops[line], tops[line - 1] + tabs[0].height, "a wrapped line under the one above");
       for (const tab of tabs) {
         expect(tab.height, "a tab is a 44px touch target").toBeGreaterThanOrEqual(44);
         expect(tab.x + tab.width, "a tab inside the sheet").toBeLessThanOrEqual(390 - 16 + 1);
@@ -444,6 +447,26 @@ test.describe("on a phone", () => {
     await expect(dialog.getByRole("tab", { name: "Organisation" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await expect(dialog.getByRole("tab", { name: "Display" })).toBeFocused();
+  });
+
+  test("on a 360px phone, every item whole inside the sheet, nothing to scroll sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const dialog = await openModal(page);
+    await shoot(page, "chat-settings-phone-360-sections");
+    const tabs = await boxes(dialog.locator("[data-chat-settings-area-items]").getByRole("tab"));
+    expect(tabs).toHaveLength(8);
+    for (const tab of tabs) {
+      expect(tab.x, "a tab inside the sheet").toBeGreaterThanOrEqual(16 - 1);
+      expect(tab.x + tab.width, "a tab inside the sheet").toBeLessThanOrEqual(360 - 16 + 1);
+    }
+    // A label is never cut: each tab's text fits its tab.
+    const cut = await dialog.locator("[data-chat-settings-area-items] [role=tab] span").evaluateAll((spans) =>
+      spans.map((span) => span.scrollWidth - span.clientWidth),
+    );
+    for (const extra of cut) expect(extra).toBeLessThanOrEqual(0);
+    for (const selector of ["[data-chat-settings-dialog]", "[data-chat-settings-sections]"]) {
+      expect(await page.locator(selector).evaluate((element) => element.scrollWidth - element.clientWidth), selector).toBeLessThanOrEqual(0);
+    }
   });
 
   test("opens on All chats › Display on a phone, its row under the line, every control inside the sheet", async ({ page }) => {
