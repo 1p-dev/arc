@@ -105,7 +105,8 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * older `models` list names each base model with each level it takes (`gemini-3.8-flash-high`). Its models are the
  * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
  * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`), and its
- * Google quota is read from `agy -p /usage` on the same computer (`acp/harness-client/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and
+ * Google quota is what its turns report and the last stored `/usage` read for that computer's sign-in
+ * (`acp/harness-client/antigravity-quota.ts`); Arc runs no `agy -p`. `--disable-telemetry` turns its reports to Google off, and
  * Arc always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {
