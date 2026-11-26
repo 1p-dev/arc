@@ -24,6 +24,9 @@ export const OPERATOR_CHOICE_PREFIX = "opr";
 const MAX_OPTIONS = 10;
 const MAX_OPTION_LENGTH = 60;
 
+/** The longest recommendation an asker may give: a short line, as it is drawn as a button. */
+export const MAX_RECOMMENDATION_LENGTH = 80;
+
 /** Trimmed, de-duplicated, at most ten, each short enough to be a button. Undefined for fewer than two. */
 export function normaliseOperatorOptions(options: readonly unknown[] | undefined): string[] | undefined {
   if (!Array.isArray(options)) {
@@ -47,6 +50,23 @@ export function normaliseOperatorOptions(options: readonly unknown[] | undefined
     }
   }
   return out.length >= 2 ? out : undefined;
+}
+
+/** Is this recommendation longer than an asker may give? Measured trimmed. */
+export function recommendationTooLong(recommendation: string | undefined): boolean {
+  return (recommendation?.trim().length ?? 0) > MAX_RECOMMENDATION_LENGTH;
+}
+
+/**
+ * A recommendation as it is filed: trimmed, nothing when empty, and the
+ * option's own text when it names one of the options in any case.
+ */
+export function normaliseOperatorRecommendation(
+  recommendation: string | undefined,
+  options: readonly string[] | undefined,
+): string | undefined {
+  const trimmed = recommendation?.trim();
+  return trimmed ? (findChoice(options, trimmed) ?? trimmed) : undefined;
 }
 
 export function numberedOperatorOptions(options: readonly string[]): string {
@@ -93,4 +113,10 @@ export function resolveOperatorChoiceAnswer(options: readonly string[] | undefin
     }
   }
   return options.find((option) => option.toLowerCase() === trimmed.toLowerCase()) ?? trimmed;
+}
+
+/** The choice whose text this is, in any case. */
+function findChoice(choices: readonly string[] | undefined, text: string): string | undefined {
+  const key = text.toLowerCase();
+  return choices?.find((choice) => choice.toLowerCase() === key);
 }

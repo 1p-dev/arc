@@ -258,3 +258,81 @@ describe("the questions tool, action by action", () => {
     expect(none.message).toContain("no reminder waiting");
   });
 });
+
+// Frank, 26 Nov 2026: a question carries the asker's recommendation, shown first and highlighted.
+describe("the questions tool: a recommendation", () => {
+  it("ask: is filed with the question, as the option it names in that option's own words", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const named = await call(tool, {
+      action: "ask",
+      question: "Ship it?",
+      options: ["Ship", "Hold"],
+      recommendation: " HOLD ",
+    });
+    expect(named).toMatchObject({ ok: true });
+    expect(getOperatorRequest(named.requestId)).toMatchObject({ options: ["Ship", "Hold"], recommendation: "Hold" });
+
+    const own = await call(tool, {
+      action: "ask",
+      question: "Which day?",
+      options: ["Monday", "Friday"],
+      recommendation: "After the test run",
+    });
+    expect(getOperatorRequest(own.requestId)?.recommendation).toBe("After the test run");
+  });
+
+  it("ask: a question without one has none", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const none = await call(tool, { action: "ask", question: "Ship it?", options: ["Ship", "Hold"] });
+    const blank = await call(tool, { action: "ask", question: "Hold it?", recommendation: "  " });
+    expect(getOperatorRequest(none.requestId)).not.toHaveProperty("recommendation");
+    expect(getOperatorRequest(blank.requestId)).not.toHaveProperty("recommendation");
+  });
+
+  it("ask: refuses one over 80 characters, says what to do, and asks nothing", async () => {
+    const answer = await call(createQuestionsTool("main", CHAT), {
+      action: "ask",
+      question: "Ship it?",
+      recommendation: "x".repeat(81),
+    });
+    expect(answer).toMatchObject({ ok: false, error: "recommendation_too_long" });
+    expect(answer.message).toContain("80 characters");
+    expect(listOperatorRequests()).toEqual([]);
+    expect(sends).toEqual([]);
+  });
+
+  it("replace: the new question carries its recommendation", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const old = await call(tool, { action: "ask", question: "Ship 4.0.38?", urgency: "quiet" });
+    const replaced = await call(tool, {
+      action: "replace",
+      requestId: old.requestId,
+      question: "Ship 4.0.39?",
+      options: ["Ship", "Hold"],
+      recommendation: "ship",
+      urgency: "quiet",
+    });
+    expect(replaced).toMatchObject({ ok: true, replaced: old.requestId });
+    expect(getOperatorRequest(replaced.requestId)).toMatchObject({ question: "Ship 4.0.39?", recommendation: "Ship" });
+  });
+
+  it("update: changes it before the question reaches a channel, and an empty one takes it away", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const asked = await call(tool, {
+      action: "ask",
+      question: "Ship it?",
+      options: ["Ship", "Hold"],
+      urgency: "quiet",
+    });
+
+    expect(await call(tool, { action: "update", requestId: asked.requestId, recommendation: "hold" })).toMatchObject({
+      ok: true,
+    });
+    expect(getOperatorRequest(asked.requestId)?.recommendation).toBe("Hold");
+
+    expect(await call(tool, { action: "update", requestId: asked.requestId, recommendation: "" })).toMatchObject({
+      ok: true,
+    });
+    expect(getOperatorRequest(asked.requestId)).not.toHaveProperty("recommendation");
+  });
+});

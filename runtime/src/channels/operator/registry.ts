@@ -33,6 +33,7 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 import {
   normaliseOperatorOptions,
+  normaliseOperatorRecommendation,
   numberedOperatorOptions,
   operatorOptionButtons,
   resolveOperatorChoiceAnswer,
@@ -137,6 +138,11 @@ export type OperatorRequest = {
   action?: OperatorRequestAction;
   /** The choices a question offers; the answer is one of them, or free text. */
   options?: string[];
+  /**
+   * The asker's recommended answer: one of `options` (its exact text) or a
+   * short line of its own. Shown first and marked; choosing it answers with it.
+   */
+  recommendation?: string;
   /**
    * Whether anything waits for an answer: false for a notice or a bell. Absent
    * on rows from before the store recorded it.
@@ -622,6 +628,7 @@ type Row = {
   readAt?: string | null;
   remindAt?: string | null;
   escalatedAt?: string | null;
+  recommendation?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -636,6 +643,7 @@ function rowToRequest(row: Row): OperatorRequest {
     status: row.status as OperatorRequestStatus,
     action: row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined,
     ...(row.options ? { options: JSON.parse(row.options) as string[] } : {}),
+    ...(row.recommendation ? { recommendation: row.recommendation } : {}),
     ...(row.expectsReply === 0 || row.expectsReply === 1 ? { expectReply: row.expectsReply === 1 } : {}),
     ...(row.noticeUnread === 1 ? { unread: true } : {}),
     ...(row.readAt ? { readAt: row.readAt } : {}),
@@ -782,6 +790,12 @@ export type AskOperatorParams = {
    */
   options?: string[];
   /**
+   * The asker's recommended answer: one of `options` or a short line of its
+   * own (the caller refuses one too long). Filed as the option's own text when
+   * it names one; shown first and marked. See `choices.ts`.
+   */
+  recommendation?: string;
+  /**
    * The caller waits for the answer itself (`operator_ask`'s poll). While it
    * waits, an answer is not also delivered to the asking chat; the caller
    * must end the wait with `endOperatorInlineWait` and read the row once more.
@@ -830,6 +844,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const token = generateToken();
 
   const options = expectReply ? normaliseOperatorOptions(params.options) : undefined;
+  const recommendation = expectReply ? normaliseOperatorRecommendation(params.recommendation, options) : undefined;
   const request: OperatorRequest = {
     id,
     token,
@@ -841,6 +856,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     status: "pending",
     action: params.action,
     ...(options ? { options } : {}),
+    ...(recommendation ? { recommendation } : {}),
     createdAt,
     deadline: deadline ?? undefined,
     ...(remindAt ? { remindAt } : {}),
@@ -856,8 +872,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -875,6 +891,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         expectReply ? 1 : 0,
         options ? JSON.stringify(options) : null,
         remindAt,
+        recommendation ?? null,
       ),
     );
 
@@ -1632,14 +1649,17 @@ export async function cancelOperatorRequest(params: {
 
 /**
  * Change what a still-pending question says (its text, its context, its
- * choices), in the same row, so its timers and its place on Now stay. The pages
- * that show it read again. Refused for anything no longer pending.
+ * choices, its recommendation), in the same row, so its timers and its place
+ * on Now stay. The pages that show it read again. Refused for anything no
+ * longer pending.
  */
 export function updateOperatorQuestionText(params: {
   requestId: string;
   question?: string;
   context?: string | null;
   options?: string[] | null;
+  /** Matched against the options it is filed with: the new ones when they change too. */
+  recommendation?: string | null;
 }): { ok: boolean; error?: string } {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -1664,6 +1684,11 @@ export function updateOperatorQuestionText(params: {
   if (params.options !== undefined) {
     sets.push("options = ?");
     values.push(params.options && params.options.length > 0 ? JSON.stringify(params.options) : null);
+  }
+  if (params.recommendation !== undefined) {
+    const options = params.options === undefined ? rowToRequest(row).options : (params.options ?? undefined);
+    sets.push("recommendation = ?");
+    values.push(normaliseOperatorRecommendation(params.recommendation ?? undefined, options) ?? null);
   }
   if (sets.length === 0) {
     return { ok: true };

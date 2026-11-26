@@ -155,6 +155,11 @@ describe("operator_ask: the tool's contract (B1)", () => {
           description:
             "Optional choices, two to ten short ones. The operator gets them as buttons where the channel has buttons and as a numbered list elsewhere; the answer is the chosen option's text, or the operator's own words if they write something else.",
         },
+        recommendation: {
+          type: "string",
+          description:
+            "Your recommended answer: one of the options, or a short line of your own, at most 80 characters. It shows first and highlighted, and pressing it answers with it.",
+        },
         urgency: {
           type: "string",
           enum: ["critical", "normal", "fyi"],
@@ -189,6 +194,32 @@ describe("operator_ask: behaviour (B1)", () => {
 
     await vi.advanceTimersByTimeAsync(60_000);
     await run;
+  });
+
+  it("files a recommendation as the option it names, in that option's own words", async () => {
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    vi.useFakeTimers();
+    const run = tool.execute("id", { question: "ship it?", options: ["Ship", "Hold"], recommendation: " hold " });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const { id } = getDb().prepare("SELECT id FROM operator_requests").get() as { id: string };
+    expect(getOperatorRequest(id)).toMatchObject({ options: ["Ship", "Hold"], recommendation: "Hold" });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await run;
+  });
+
+  it("refuses a recommendation over 80 characters, and asks nothing", async () => {
+    const answer = payload(
+      await createOperatorAskTool("main", ASKING_CHAT).execute("id", {
+        question: "ship it?",
+        recommendation: "x".repeat(81),
+      }),
+    );
+
+    expect(answer).toMatchObject({ ok: false, error: "recommendation_too_long" });
+    expect(answer.message).toContain("80 characters");
+    expect(getDb().prepare("SELECT COUNT(*) AS n FROM operator_requests").get()).toEqual({ n: 0 });
   });
 
   it("falls back to `unknown` when the context gives no agent id", async () => {

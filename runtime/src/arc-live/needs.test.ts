@@ -112,4 +112,24 @@ describe("over the inbox's own rows", () => {
       }),
     ]);
   });
+
+  it("answers the asker's recommendation as the inbox filed it, and none for a question without one", async () => {
+    const source = { kind: "agent" as const, agentId: "main", sessionKey: KEYS.w1 };
+    await askOperator({
+      question: "Which database?",
+      options: ["SQLite", "Postgres"],
+      recommendation: " sqlite ",
+      source,
+    });
+    await askOperator({ question: "Ship it?", source });
+
+    const { items } = buildNeedItems({
+      rows: ROWS,
+      requests: listOperatorRequests({ status: "pending", limit: 50 }),
+      limit: 10,
+    });
+    const byQuestion = new Map(items.map((item) => [item.question, item]));
+    expect(byQuestion.get("Which database?")?.recommendation).toBe("SQLite");
+    expect(byQuestion.get("Ship it?")).not.toHaveProperty("recommendation");
+  });
 });
