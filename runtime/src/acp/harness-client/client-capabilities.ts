@@ -10,5 +10,7 @@
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 
 export function harnessClientCapabilities(definition: HarnessDefinition): Record<string, unknown> {
-  return definition.acp.subagentSessions ? { subagents: {} } : {};
+  // A harness whose subagents come as prefixed steps of the parent (`prefixed-steps`) has no subagent sessions to ask for.
+  const form = definition.acp.subagentSessions?.form;
+  return form === "rfd" || form === "spawned" ? { subagents: {} } : {};
 }

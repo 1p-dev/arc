@@ -153,6 +153,20 @@ export const ANTIGRAVITY_HARNESS = {
   acp: {
     command: "agy acp --disable-telemetry",
     process: "per-session",
+    // Its subagents have no ACP session: its `invoke_subagent` step (kind `other`, input `{ Prompt, Role, TypeName,
+    // Workspace }`) completes at once with no output, and the child's steps then come on the parent's session, their
+    // `toolCallId` prefixed `<child conversation id>:`, with no text, thinking, state or usage of the child's. A
+    // `TypeName` of `self` is agy's subagent that inherits its parent's configuration, model included.
+    subagentSessions: {
+      form: "prefixed-steps",
+      call: {
+        title: "Run invoke_subagent",
+        nameField: "Role",
+        briefField: "Prompt",
+        inheritsModel: { field: "TypeName", value: "self" },
+      },
+      seen: "agy 1.5.18, Arc's transcript of a live session and agy's own conversation records, 26 Nov 2026",
+    },
     verifiedWith: "Antigravity CLI 1.5.18 (initialize and session/new only)",
   },
   home: ".gemini/antigravity-cli",

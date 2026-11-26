@@ -6,7 +6,9 @@
  * Two shapes reach the parent session: the ACP subagents RFD's `subagent_update`, which names the child's session and
  * says its state (Claude Code's adapter), and the older `subagent_spawned` and `subagent_state_update` (Codex's).
  * Either way the child's own updates come under the child's session id on the parent's connection: its brief and any
- * message to it (`session_message`), its text, thinking and steps. Each child is handed to a recorder
+ * message to it (`session_message`), its text, thinking and steps. A third, `prefixed-steps` (Antigravity CLI), has
+ * no child session: the parent's call starts the child, and the child's steps come on the parent's session with its
+ * id as their ids' prefix (`subagent-steps.ts`). Each child is handed to a recorder
  * (`gateway/harness-subagent-session.ts`), which keeps it as an Arc helper session of the harness chat.
  *
  * Only the parent runs a child: the adapter takes `session/cancel` for one and refuses anything else, so a child
@@ -18,6 +20,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { ARC_SUBAGENT_STEP_META, harnessUpdateEvent } from "./events.js";
+import { HarnessSubagentSteps } from "./subagent-steps.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -42,6 +45,8 @@ export type HarnessSubagentRecorder = (params: {
   childSessionId: string;
   title?: string;
   description?: string;
+  /** It runs on its parent's model, which its record then names (`prefixed-steps`, a call that says so). */
+  inheritsParentModel?: boolean;
 }) => HarnessSubagentSink | undefined;
 
 type Fields = Record<string, unknown>;
@@ -147,7 +152,8 @@ function sessionMessageText(update: Fields): string | undefined {
 
 type Child = {
   sink: HarnessSubagentSink;
-  unlisten: () => void;
+  /** Stops listening on its own session; none for a child whose steps come on its parent's (`prefixed-steps`). */
+  unlisten?: () => void;
   status?: HarnessSubagentStatus;
   title?: string;
   /** The parent's step for the message it sent this child last, which the child's report completes. */
@@ -157,6 +163,8 @@ type Child = {
 /** The subagents of one parent session, on the connection it is open on. */
 export class HarnessSubagentSessions {
   private readonly children = new Map<string, Child>();
+  /** The children of a `prefixed-steps` harness, whose steps come on this session (`subagent-steps.ts`). */
+  private readonly steps: HarnessSubagentSteps | undefined;
 
   constructor(
     private readonly params: {
@@ -166,10 +174,38 @@ export class HarnessSubagentSessions {
       /** The parent's listener rules (read-only, folders), which its children's approval prompts follow. */
       rules: () => Pick<SessionListener, "readOnly" | "folders">;
     },
-  ) {}
+  ) {
+    const form = params.definition.acp.subagentSessions;
+    this.steps =
+      form?.form === "prefixed-steps"
+        ? new HarnessSubagentSteps(form.call, {
+            start: (news) => {
+              const child = this.start(news);
+              if (!child) {
+                return false;
+              }
+              if (news.brief) {
+                child.sink.message(news.brief);
+              }
+              this.state({ kind: "state", childSessionId: news.childSessionId, status: "running" });
+              return true;
+            },
+            step: (childSessionId, update) => {
+              this.state({ kind: "state", childSessionId, status: "running" });
+              const event = harnessUpdateEvent(update, this.params.definition.acp);
+              if (event) {
+                this.children.get(childSessionId)?.sink.event(event);
+              }
+            },
+          })
+        : undefined;
+  }
 
   /** A parent's update: true when it was a subagent's news, which no turn reads. */
   heard(update: unknown, connection: HarnessConnection | undefined): boolean {
+    if (this.steps) {
+      return this.steps.heard(update);
+    }
     const news = readHarnessSubagentNews(update);
     if (news.length === 0) {
       return false;
@@ -187,12 +223,61 @@ export class HarnessSubagentSessions {
   /** The parent left its connection: its children's updates can no longer come, and their records end there. */
   closed(): void {
     for (const [childSessionId, child] of this.children) {
-      child.unlisten();
+      child.unlisten?.();
       if (child.status === "running") {
         child.sink.status("failed", "The harness session ended before this subagent finished.");
       }
       this.children.delete(childSessionId);
     }
+    this.steps?.clear();
+  }
+
+  /**
+   * The parent's turn ended. A `prefixed-steps` child never says it ended, and the parent's turn waits for its report,
+   * so each child still running ends with it: done when the turn did, stopped when it was stopped, failed when it
+   * failed. A child whose steps come again after that is running again. Other forms say their own end.
+   */
+  turnEnded(status: Exclude<HarnessSubagentStatus, "running">): void {
+    if (!this.steps) {
+      return;
+    }
+    for (const [childSessionId, child] of this.children) {
+      if (child.status === "running") {
+        this.state({
+          kind: "state",
+          childSessionId,
+          status,
+          ...(status === "failed" ? { error: "The main chat's turn failed before this subagent finished." } : {}),
+        });
+      }
+    }
+  }
+
+  /** A child's record begun, and the child kept; none when nothing records children or the recorder took none. */
+  private start(news: {
+    childSessionId: string;
+    title?: string;
+    description?: string;
+    inheritsParentModel?: boolean;
+  }): Child | undefined {
+    if (!this.params.record) {
+      return undefined;
+    }
+    const sink = this.params.record({
+      parentSessionKey: this.params.parentSessionKey,
+      harness: this.params.definition.id,
+      childSessionId: news.childSessionId,
+      ...(news.title ? { title: news.title } : {}),
+      ...(news.description ? { description: news.description } : {}),
+      ...(news.inheritsParentModel ? { inheritsParentModel: true } : {}),
+    });
+    if (!sink) {
+      return undefined;
+    }
+    const child: Child = { sink, ...(news.title ? { title: news.title } : {}) };
+    this.children.set(news.childSessionId, child);
+    log.info(`evt=harness-subagent-seen session=${this.params.parentSessionKey} harness=${this.params.definition.id}`);
+    return child;
   }
 
   private seen(news: Extract<HarnessSubagentNews, { kind: "seen" }>, connection: HarnessConnection | undefined): void {
@@ -207,27 +292,19 @@ export class HarnessSubagentSessions {
       );
       return;
     }
-    const sink = this.params.record({
-      parentSessionKey: this.params.parentSessionKey,
-      harness: this.params.definition.id,
-      childSessionId: news.childSessionId,
-      ...(news.title ? { title: news.title } : {}),
-      ...(news.description ? { description: news.description } : {}),
-    });
-    if (!sink) {
+    const child = this.start(news);
+    if (!child) {
       return;
     }
     const rules = this.params.rules();
-    const unlisten = connection.listen(news.childSessionId, {
+    child.unlisten = connection.listen(news.childSessionId, {
       readOnly: rules.readOnly,
       ...(rules.folders ? { folders: rules.folders } : {}),
       update: (childUpdate) => this.childUpdate(news.childSessionId, childUpdate),
       lost: () => this.closed(),
     });
-    this.children.set(news.childSessionId, { sink, unlisten, ...(news.title ? { title: news.title } : {}) });
-    log.info(`evt=harness-subagent-seen session=${this.params.parentSessionKey} harness=${this.params.definition.id}`);
     if (news.brief) {
-      sink.message(news.brief);
+      child.sink.message(news.brief);
     }
   }
 
@@ -238,6 +315,10 @@ export class HarnessSubagentSessions {
    * other update, which goes on as it came.
    */
   stepFor(update: unknown): Fields | undefined {
+    const called = this.steps?.stepFor(update);
+    if (called) {
+      return called;
+    }
     if (!isFields(update) || update.sessionUpdate !== "session_message") {
       return undefined;
     }

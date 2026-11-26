@@ -78,6 +78,7 @@ export async function* runHarnessTurn(params: {
   const { definition } = session.plan;
   const events = new TurnEvents();
   let stopped = false;
+  let failed = false;
   let letGo = false;
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
@@ -103,12 +104,14 @@ export async function* runHarnessTurn(params: {
         events.push({ type: "status", text: harnessNoticeText(definition.displayName, notice), notice });
       }
     },
-    lost: (reason) =>
+    lost: (reason) => {
+      failed = !stopped;
       events.finish(
         stopped
           ? { type: "done", stopReason: "cancelled" }
           : { type: "error", code: "ACP_TURN_FAILED", message: `${definition.displayName} ended mid-turn: ${reason}.` },
-      ),
+      );
+    },
   });
   if (params.signal?.aborted) {
     stop();
@@ -125,6 +128,7 @@ export async function* runHarnessTurn(params: {
       events.finish({ type: "done", ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) });
     })
     .catch((error: unknown) => {
+      failed = !stopped;
       if (!stopped) {
         try {
           params.onFailure?.(error);
@@ -162,6 +166,7 @@ export async function* runHarnessTurn(params: {
     clearTimeout(graceTimer);
     params.signal?.removeEventListener("abort", stop);
     session.setSink(undefined);
+    session.turnEnded(stopped || !events.finished ? "killed" : failed ? "failed" : "done");
     if (!events.finished) {
       // The caller stopped reading: the turn is given up.
       stopped = true;
