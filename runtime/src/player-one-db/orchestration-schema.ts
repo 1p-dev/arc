@@ -757,7 +757,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       expectsReply  INTEGER,
       options       TEXT,
       noticeUnread  INTEGER,
-      readAt        TEXT
+      readAt        TEXT,
+      remindAt      TEXT,
+      escalatedAt   TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1381,6 +1383,11 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // bell cannot find them by status.
   migrateAddColumn(db, "operator_requests", "noticeUnread", "INTEGER");
   migrateAddColumn(db, "operator_requests", "readAt", "TEXT");
+  // A quiet question (Now and the bell only) is pushed to the operator's
+  // channels at `remindAt` if still unanswered, once; `escalatedAt` is when it
+  // was. NULL on every other row.
+  migrateAddColumn(db, "operator_requests", "remindAt", "TEXT");
+  migrateAddColumn(db, "operator_requests", "escalatedAt", "TEXT");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",

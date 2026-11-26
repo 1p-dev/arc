@@ -106,6 +106,7 @@ import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
 import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
+import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
 import { createPinsTool } from "../../agents/tools/pins-tool.js";
@@ -459,6 +460,7 @@ export function installCoreAgentTools(): void {
   // --- Operator channel: ask / notify / open-chat / configure ---
   api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorAnswerTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createQuestionsTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
