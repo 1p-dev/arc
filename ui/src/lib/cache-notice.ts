@@ -1,19 +1,16 @@
 /**
- * The line at the end of a web chat about its prompt cache (A-1126-39; Frank, 26 Nov 2026 22:40-22:48, via Mai): a
- * temporary notice the person sees, never put in the session or sent to the agent.
+ * The line at the end of a web chat about its prompt cache: a temporary notice the person sees, never put in the
+ * session or sent to the agent. Frank, 26 Nov 2026 22:40-23:48 (A-1126-39) and 27 Nov 00:38-00:40 (A-1127-03): idle
+ * summarising is the default mode for a person's chats, so the line says what will happen to this chat.
  *
- * - **Countdown:** the provider keeps the chat's last request in its cache for a while (`resolvePromptCacheLifetime` on
- *   that request's route, read through `sessions.compaction.get`); a message sent while it holds is quick and cheap.
- *   From 15 minutes before the end on a cache of an hour or more, from 5 minutes on a 30-minute one, and never on a
- *   shorter cache or one that is not known or does not exist ("5m cache no need, no warning"). It counts to one minute
- *   before the real end, "to account for some variance".
- * - **Quiet:** at zero with no compaction, the chat has gone cold: the next message takes longer and costs more.
- * - **Tidied:** the idle timer compacted the chat after its last request ("compacted by the idle timer"), so the next
- *   message is quick and cheap again. It wins over the other two, and shows whatever the chat's size.
- * - **Only a large chat** gets the countdown and the quiet line: one whose last request the provider counted at
- *   {@link CACHE_NOTICE_MIN_PROMPT_TOKENS} or more (Frank, 26 Nov 2026 23:39: "only show the cache warnings when the
- *   chat is more than 200k tokens"). A smaller chat costs little to send again cold, so it says nothing. The count is
- *   the one the idle timer weighs, the last request's prompt tokens (`compaction-idle-timer.ts`); not known, no line.
+ * - **Summarising** (idle compaction is at work and its check is armed, which the timer does only for a chat past its
+ *   threshold): in the last 15 minutes before the check, "In 15m, earlier messages will be summarised…".
+ * - **Summarised:** the idle timer compacted the chat after its last request. It wins over every other line.
+ * - Idle at work but its check not armed (the chat is under the threshold, so nothing will happen): no line.
+ * - **Idle off** (or not at work for this chat): the cold line, for a large chat only ({@link
+ *   CACHE_NOTICE_MIN_PROMPT_TOKENS}, Frank 26 Nov 23:39). A countdown from 15 minutes before the cache's end on a cache
+ *   of an hour or more, from 5 on a 30-minute one, none on a shorter, unknown or absent one ("5m cache no need"); it
+ *   counts to one minute before the real end. Then **quiet**: the next message takes longer and costs more.
  *
  * Plain values, so the rule is tested apart from the clock and the page.
  */
@@ -21,12 +18,15 @@
 /** The cache's end is taken this long before the provider's own, to allow for variance (Frank: "the buffer 1 min"). */
 export const CACHE_NOTICE_BUFFER_MS = 60_000;
 
-/** The countdown and the quiet line show only for a chat whose last request was at least this large (prompt tokens). */
+/** The cold line shows only for a chat whose last request was at least this large (prompt tokens). */
 export const CACHE_NOTICE_MIN_PROMPT_TOKENS = 200_000;
+
+/** The summarising countdown shows for this long before the idle check (Frank: "say that the session will compact in 15 mins"). */
+export const SUMMARISING_WINDOW_MS = 15 * 60_000;
 
 const MINUTE = 60_000;
 
-/** How long before the end the countdown shows, for a cache of this length; null when it never shows. */
+/** How long before the end the cold countdown shows, for a cache of this length; null when it never shows. */
 export function cacheWarningWindowMs(lifetimeMs: number): number | null {
   if (lifetimeMs >= 60 * MINUTE) return 15 * MINUTE;
   if (lifetimeMs >= 30 * MINUTE) return 5 * MINUTE;
@@ -37,12 +37,13 @@ export function cacheWarningWindowMs(lifetimeMs: number): number | null {
 export type CacheLifetimeInput = { kind: "ms"; ms: number } | { kind: "unknown" } | { kind: "none" };
 
 export type CacheNotice =
+  | { kind: "summarising"; remainingMs: number }
+  | { kind: "summarised" }
   | { kind: "countdown"; remainingMs: number }
   | { kind: "quiet" }
-  | { kind: "tidied" }
   | null;
 
-export function cacheNoticeAt(input: {
+export type CacheNoticeFacts = {
   now: number;
   lifetime: CacheLifetimeInput;
   /** When the chat's last request started (epoch ms); null before the first. */
@@ -51,16 +52,40 @@ export function cacheNoticeAt(input: {
   lastRequestPromptTokens: number | null;
   /** When the idle timer last compacted the chat (epoch ms); null when it has not, as far as is known. */
   idleCompactedAt: number | null;
-}): CacheNotice {
-  const { now, lifetime, lastRequestStartedAt, idleCompactedAt } = input;
+  /** Whether idle compaction is at work for this chat (the read's `idle.applies`). */
+  idleAtWork: boolean;
+  /** When the idle timer will check the chat (epoch ms), armed only past its threshold; null when nothing is armed. */
+  idleCheckAt: number | null;
+};
+
+export function cacheNoticeAt(input: CacheNoticeFacts): CacheNotice {
+  const { now, lastRequestStartedAt, idleCompactedAt } = input;
   if (lastRequestStartedAt === null) return null;
-  if (idleCompactedAt !== null && idleCompactedAt >= lastRequestStartedAt) return { kind: "tidied" };
-  if (!largeEnough(input.lastRequestPromptTokens) || lifetime.kind !== "ms") return null;
-  const window = cacheWarningWindowMs(lifetime.ms);
-  if (window === null) return null;
-  const remainingMs = lastRequestStartedAt + lifetime.ms - CACHE_NOTICE_BUFFER_MS - now;
+  if (idleCompactedAt !== null && idleCompactedAt >= lastRequestStartedAt) return { kind: "summarised" };
+  if (input.idleAtWork) {
+    const remainingMs = summarisingRemainingMs(input);
+    return remainingMs !== null && remainingMs > 0 && remainingMs <= SUMMARISING_WINDOW_MS ? { kind: "summarising", remainingMs } : null;
+  }
+  const remainingMs = coldRemainingMs(input);
+  if (remainingMs === null) return null;
+  const window = input.lifetime.kind === "ms" ? (cacheWarningWindowMs(input.lifetime.ms) ?? 0) : 0;
   if (remainingMs <= 0) return { kind: "quiet" };
   return remainingMs <= window ? { kind: "countdown", remainingMs } : null;
+}
+
+/** Time to the idle check armed for the chat's last request; null when none is. */
+function summarisingRemainingMs(input: CacheNoticeFacts): number | null {
+  const { idleCheckAt, lastRequestStartedAt, now } = input;
+  if (idleCheckAt === null || lastRequestStartedAt === null || idleCheckAt < lastRequestStartedAt) return null;
+  return idleCheckAt - now;
+}
+
+/** Time to the cold line's zero, for a large chat on a cache long enough to warn about; null when it never shows. */
+function coldRemainingMs(input: CacheNoticeFacts): number | null {
+  const { lifetime, lastRequestStartedAt, now } = input;
+  if (lastRequestStartedAt === null || !largeEnough(input.lastRequestPromptTokens) || lifetime.kind !== "ms") return null;
+  if (cacheWarningWindowMs(lifetime.ms) === null) return null;
+  return lastRequestStartedAt + lifetime.ms - CACHE_NOTICE_BUFFER_MS - now;
 }
 
 function largeEnough(promptTokens: number | null): boolean {
@@ -80,14 +105,20 @@ export function simpleTime(ms: number): string {
   return rest === 0 ? `${minutes}m` : `${minutes}m${rest}s`;
 }
 
-/** When the countdown or the line next changes, so a page wakes then rather than ticking all the time. */
-export function nextCacheNoticeChangeMs(input: Parameters<typeof cacheNoticeAt>[0]): number | null {
-  const { now, lifetime, lastRequestStartedAt } = input;
-  if (lastRequestStartedAt === null || !largeEnough(input.lastRequestPromptTokens) || lifetime.kind !== "ms") return null;
-  const window = cacheWarningWindowMs(lifetime.ms);
-  if (window === null) return null;
-  const remainingMs = lastRequestStartedAt + lifetime.ms - CACHE_NOTICE_BUFFER_MS - now;
-  if (remainingMs <= 0) return null;
+/** When the line next changes, so a page wakes then rather than ticking all the time. */
+export function nextCacheNoticeChangeMs(input: CacheNoticeFacts): number | null {
+  if (input.lastRequestStartedAt === null) return null;
+  if (input.idleCompactedAt !== null && input.idleCompactedAt >= input.lastRequestStartedAt) return null;
+  let remainingMs: number | null;
+  let window: number;
+  if (input.idleAtWork) {
+    remainingMs = summarisingRemainingMs(input);
+    window = SUMMARISING_WINDOW_MS;
+  } else {
+    remainingMs = coldRemainingMs(input);
+    window = input.lifetime.kind === "ms" ? (cacheWarningWindowMs(input.lifetime.ms) ?? 0) : 0;
+  }
+  if (remainingMs === null || remainingMs <= 0) return null;
   if (remainingMs > window) return remainingMs - window;
   // Under two minutes the seconds show; above, the whole minutes.
   return remainingMs <= 120_000 ? 1000 : Math.min(15_000, remainingMs - 120_000 + 1);
