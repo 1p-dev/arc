@@ -190,7 +190,7 @@ describe("the tasks", () => {
   it("merges each filed task with the latest journal entry that names it, by its id or its id with a part after it", () => {
     const rows = rowsOf([item("T-bbbb222222", "Pick the logo", "active", { owner: "designer" })], JOURNAL);
     const logo = byTitle(rows, "Pick the logo");
-    expect([logo.section, logo.status, logo.filed, logo.tone]).toEqual(["waiting", "waiting", "active", "warn"]);
+    expect([logo.section, logo.status, logo.filed, logo.tone]).toEqual(["waiting", "waiting", "active", "wait"]);
     expect([logo.holder?.name, logo.holder?.sessionKey, logo.chat, logo.movedAt]).toEqual(["designer", WORKER, WORKER, NOW - 4 * MIN]);
     expect(logo.taskIds).toEqual(["T-bbbb222222", "T-bbbb222222-logo"]);
     expect(logo.said).toBe("Which logo should the page use?");
@@ -266,6 +266,12 @@ describe("the tasks", () => {
     // And beside a filed task, they move nothing.
     const filed = rowsOf([item("T-cccc777777", "Filed and quiet", "open")], journal);
     expect(filed.map((row) => [row.title, row.section, row.holder])).toEqual([["Filed and quiet", "open", null]]);
+  });
+
+  it("tones Open filled amber and Waiting a hollow amber ring, so the two never look alike (Frank, 26 Nov 2026)", () => {
+    const rows = rowsOf([item("T-abab111111", "Filed and idle", "active")], [entry(1, 2, WORKER, "waiting", "Which one?", { taskId: "ask" }), entry(2, 3, WORKER, "active", "On it.", { taskId: "work" }), entry(3, 4, WORKER, "completed", "Done.", { taskId: "done" }), entry(4, 5, WORKER, "blocked", "Stuck.", { taskId: "stuck" })]);
+    const tone = (section: string) => rows.find((row) => row.section === section)?.tone;
+    expect(["open", "waiting", "running", "done", "blocked"].map(tone)).toEqual(["warn", "wait", "running", "done", "bad"]);
   });
 
   it("orders a section by the one that moved last, then the one raised last", () => {

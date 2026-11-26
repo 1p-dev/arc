@@ -80,6 +80,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .dot.running { background: hsl(var(--status-running)); }
 .dot.done { background: hsl(var(--status-done)); }
 .dot.warn { background: hsl(var(--status-warn)); }
+/* Waiting: amber as a hollow ring, the timeline's still-waiting mark (lanes.css `.mk.warn`), beside Open's filled amber. */
+.dot.wait { background: hsl(var(--card)); box-shadow: inset 0 0 0 2px hsl(var(--status-warn)); }
 .dot.bad { background: hsl(var(--destructive)); }
 .dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px hsl(var(--status-idle) / 0.6); }
 .count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; corner-shape: round; font-size: 12px; font-weight: 600; background: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); }

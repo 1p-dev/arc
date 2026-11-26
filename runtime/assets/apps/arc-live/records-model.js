@@ -343,10 +343,12 @@
     replaced: "done",
     withdrawn: "done",
   };
-  /** The tone of an open task, open but nobody at work on it: the one place to change it. "" is the quiet grey. */
-  var OPEN_TONE = "";
-  /** A section's tone, as the dots on Now wear them. */
-  var TONE = { running: "running", waiting: "warn", blocked: "bad", open: OPEN_TONE, done: "done" };
+  /**
+   * A section's tone, as the dots on Now wear them. Open, a task filed and nobody at work on it, is amber, filled; a
+   * task that waits keeps amber as a hollow ring, as the timeline marks still waiting (Frank, 26 Nov 2026 11:24: "Active
+   * = open but idle", amber, and the clash with Waiting settled by the ring). Blue is at work, green done.
+   */
+  var TONE = { running: "running", waiting: "wait", blocked: "bad", open: "warn", done: "done" };
 
   /** A status phrase's first word ("merged" of "merged, day 2"). */
   function firstWord(status) {
