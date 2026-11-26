@@ -52,6 +52,7 @@ export function IdleSettingRow({
 
   return (
     <SettingRow
+      item="idle"
       title="While idle"
       help="Compact a long chat shortly before the provider's cache of it runs out, so your next message costs less."
       defaultText={defaultWithSource(

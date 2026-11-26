@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
  * 3. what the value comes to and any note (the figures and notes under it, `children`), then the default.
  */
 export function SettingRow({
+  item,
   title,
   help,
   control,
@@ -19,6 +20,8 @@ export function SettingRow({
   onReset,
   children,
 }: {
+  /** The setting's id in a Chat settings address (`?settings=compaction/settings/<item>`, A-1126-39). */
+  item?: string;
   title: string;
   help: string;
   control: ReactNode;
@@ -33,7 +36,13 @@ export function SettingRow({
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} data-setting-row className="min-w-0 px-5 py-4">
+    <section
+      aria-labelledby={headingId}
+      data-setting-row
+      data-settings-item={item}
+      // An address that names this setting brings it into view and marks it for a moment (`reveal-settings-item.ts`).
+      className="min-w-0 rounded-lg px-5 py-4 transition-shadow duration-300 data-[settings-item-target]:ring-2 data-[settings-item-target]:ring-ring"
+    >
       <div className="flex min-w-0 items-start justify-between gap-4">
         <div className="min-w-0">
           <h4 id={headingId} className="text-sm font-medium leading-5 text-foreground">

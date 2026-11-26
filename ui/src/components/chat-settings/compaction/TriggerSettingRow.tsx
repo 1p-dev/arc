@@ -57,6 +57,7 @@ export function TriggerSettingRow({
 
   return (
     <SettingRow
+      item="trigger"
       title="When to compact"
       help="Compact only when the chat is full, or once the conversation passes a share of the room."
       defaultText={defaultWithSource(describeTrigger(read.defaults.trigger), read.defaults.sources?.trigger)}

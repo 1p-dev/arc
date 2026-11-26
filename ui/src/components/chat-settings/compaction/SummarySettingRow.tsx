@@ -61,6 +61,7 @@ export function SummarySettingRow({
 
   return (
     <SettingRow
+      item="summary"
       title="Summary size"
       help="How long the summary that replaces the older conversation should be: a number of tokens, or a share of the window. A longer one keeps more, and leaves less room."
       defaultText={defaultWithSource(describeSummary(defaults), read.defaults.sources?.summary)}

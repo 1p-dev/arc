@@ -11,6 +11,7 @@ import {
   menuItemAddress,
   menuItemOf,
   menuItems,
+  requestedItem,
   resolvePage,
 } from "@/components/chat-settings/chat-settings-address";
 import type { ChatSettingsArea, ChatSettingsPage } from "@/components/chat-settings/contract";
@@ -243,5 +244,19 @@ describe("a chat on a coding harness", () => {
     expect(isHarnessChat({ harnessMode: null, agent: { executionKind: "acp" } })).toBe(true);
     expect(isHarnessChat({ harnessMode: null, agent: { executionKind: "embedded" } })).toBe(false);
     expect(isHarnessChat({})).toBe(false);
+  });
+});
+
+// A-1126-39 (Frank, 26 Nov 2026): "the modal should be able to be targeted to start on that setting tab/item - the modal
+// in general needs that functionality". `?settings=<section>/<page>/<item>` opens the page and names one setting on it.
+describe("an address that names a setting", () => {
+  it("reads the setting after the page, and nothing when there is none or it is not an id", () => {
+    expect(requestedItem("compaction/settings/idle")).toBe("idle");
+    expect(requestedItem("compaction/settings")).toBeNull();
+    expect(requestedItem("compaction")).toBeNull();
+    expect(requestedItem(null)).toBeNull();
+    expect(requestedItem("compaction/settings/")).toBeNull();
+    expect(requestedItem('compaction/settings/"]x[')).toBeNull();
+    expect(requestedItem("compaction/settings/idle/extra")).toBe("idle");
   });
 });

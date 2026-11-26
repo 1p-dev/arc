@@ -74,6 +74,7 @@ export function ChatSettingsButton({
           opensOn={route.opensOn}
           open={route.isOpen}
           activePage={route.activePage}
+          activeItem={route.activeItem}
           onSelectPage={route.selectPage}
           onClose={route.close}
         />
