@@ -132,9 +132,12 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
   }, [facts, now]);
 
   const notice = facts ? cacheNoticeAt({ now, ...facts }) : null;
+  // The room is measured as it opens: on a page still swapping in its web font the line would be measured in the
+  // fallback's wider face and then jump to its real height, so it waits for the fonts (fonts-ready, below).
+  const fontsReady = useFontsReady();
   // The line keeps its room while the person types and only fades, so nothing above or below it moves under the
   // keys (ui-motion, "Reserve the tallest state"); it opens and closes its room when it comes and goes otherwise.
-  const open = notice !== null && !running;
+  const open = fontsReady && notice !== null && !running;
   const shown = open && !typing;
   // What it said last, so a closing line fades out with its words rather than empty.
   const last = useRef<Exclude<CacheNotice, null>>(null);
@@ -153,6 +156,22 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
       </div>
     </div>
   );
+}
+
+/** True once the page's fonts have loaded (at once where the browser has no font loading API, as in tests). */
+function useFontsReady(): boolean {
+  const [ready, setReady] = useState(() => typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded");
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    void document.fonts.ready.then(() => {
+      if (live) setReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [ready]);
+  return ready;
 }
 
 /** The room's open and close: a row reveal (ui-motion, 200 to 250 ms, no bounce). */

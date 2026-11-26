@@ -43,15 +43,18 @@ import { CacheNoticeLine, QUIET_WORDS, TIDIED_WORDS } from "./CacheNoticeLine";
 const MIN = 60_000;
 const START = 1_795_000_000_000;
 
+/** The line as the thread holds it; the same tree on a rerender, so the line is not mounted again. */
+const tree = (sessionKey = "agent:main:abc", squeezed = false) => (
+  <MemoryRouter>
+    <CompactLayoutContext.Provider value={squeezed}>
+      <CacheNoticeLine sessionKey={sessionKey} />
+    </CompactLayoutContext.Provider>
+  </MemoryRouter>
+);
+
 /** Renders the line and waits for its reads: a line when one is expected, else every read settled. */
 async function show(sessionKey = "agent:main:abc", expectLine = true, squeezed = false) {
-  const view = render(
-    <MemoryRouter>
-      <CompactLayoutContext.Provider value={squeezed}>
-        <CacheNoticeLine sessionKey={sessionKey} />
-      </CompactLayoutContext.Provider>
-    </MemoryRouter>,
-  );
+  const view = render(tree(sessionKey, squeezed));
   if (expectLine) await waitFor(() => expect(line()).not.toBeNull());
   else
     await act(async () => {
@@ -157,11 +160,7 @@ describe("the end-of-chat cache line", () => {
     expect(line()?.className).toContain("animate-in");
     expect(line()?.className).toContain("slide-in-from-bottom-2");
     state.text = "hello";
-    view.rerender(
-      <MemoryRouter>
-        <CacheNoticeLine sessionKey="agent:main:abc" />
-      </MemoryRouter>,
-    );
+    view.rerender(tree());
     expect(line()).toBeNull();
     const faded = document.querySelector("[data-cache-notice-hidden]");
     expect(faded?.getAttribute("data-cache-notice-hidden")).toBe("quiet");
@@ -176,18 +175,10 @@ describe("the end-of-chat cache line", () => {
     const view = await show("agent:main:abc", false);
     expect(line()).toBeNull();
     state.text = "";
-    view.rerender(
-      <MemoryRouter>
-        <CacheNoticeLine sessionKey="agent:main:abc" />
-      </MemoryRouter>,
-    );
+    view.rerender(tree());
     expect(line()?.getAttribute("data-cache-notice")).toBe("quiet");
     state.running = true;
-    view.rerender(
-      <MemoryRouter>
-        <CacheNoticeLine sessionKey="agent:main:abc" />
-      </MemoryRouter>,
-    );
+    view.rerender(tree());
     expect(line()).toBeNull();
   });
 

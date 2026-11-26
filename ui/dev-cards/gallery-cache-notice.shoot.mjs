@@ -68,8 +68,12 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
       await line.waitFor({ timeout: 20_000 });
       if (c.cache === "countdown") await page.screenshot({ path: path.join(out, `cache-notice-arriving-${viewport.name}.png`) });
       await page.waitForTimeout(450);
-      const arrival = await page.evaluate(() => window.__cacheArrival.filter((_, i, all) => i % 3 === 0 || i === all.length - 1));
-      console.log(`ARRIVAL ${viewport.name}/${c.cache} ${JSON.stringify(arrival)}`);
+      const arrival = await page.evaluate(() => window.__cacheArrival);
+      console.log(`ARRIVAL ${viewport.name}/${c.cache} ${JSON.stringify(arrival.filter((_, i, all) => i % 3 === 0 || i === all.length - 1))}`);
+      // The room only grows, to the line's height at rest: no jump at the end.
+      const heights = arrival.map(([, h]) => h);
+      const rest = await line.evaluate((el) => Math.round(el.closest("[data-cache-notice-room]").getBoundingClientRect().height));
+      check(heights.every((h, i) => i === 0 || h >= heights[i - 1]) && Math.max(...heights) <= rest + 1, `${viewport.name}/${c.cache}: the room jumped ${JSON.stringify(heights)} rest ${rest}`);
       const facts = await line.evaluate((el) => ({
         kind: el.getAttribute("data-cache-notice"),
         text: el.textContent,
@@ -77,10 +81,8 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
         mark: (() => {
           const icon = el.querySelector('[data-cache-notice-icon="gutter"]');
           const shown = icon && getComputedStyle(icon).display !== "none";
-          const avatar = [...document.querySelectorAll("img, [data-avatar]")].find((a) => a.getBoundingClientRect().width === 32);
           return {
             icon: shown ? Math.round(icon.getBoundingClientRect().left) : null,
-            avatar: avatar ? Math.round(avatar.getBoundingClientRect().left) : null,
             edge: getComputedStyle(el).borderLeftWidth,
             textLeft: Math.round(el.getBoundingClientRect().left),
           };
@@ -91,8 +93,9 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
       check(facts.text?.includes(c.text), `${viewport.name}/${c.cache}: text ${facts.text}`);
       check(facts.links.some(([name, href]) => name === "Change this" && href?.includes("settings=compaction/settings/idle")), `${viewport.name}/${c.cache}: no Change this link`);
       check(!!c.newChat === facts.links.some(([name]) => name === "New chat"), `${viewport.name}/${c.cache}: New chat link`);
-      // A desktop: the mark in the avatar column, no edge. A phone: no column, the accent edge.
-      if (viewport.name === "desktop") check(facts.mark.icon !== null && facts.mark.edge === "0px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
+      // A desktop: the mark in the avatar column (32 px wide, 12 px before the words, as an avatar), no edge. A phone:
+      // no column, the accent edge.
+      if (viewport.name === "desktop") check(facts.mark.icon === facts.mark.textLeft - 44 && facts.mark.edge === "0px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
       else check(facts.mark.icon === null && facts.mark.edge === "2px", `${viewport.name}/${c.cache}: mark ${JSON.stringify(facts.mark)}`);
       await line.scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(out, `cache-notice-${c.cache}-${viewport.name}.png`) });
