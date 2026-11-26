@@ -759,7 +759,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       noticeUnread  INTEGER,
       readAt        TEXT,
       remindAt      TEXT,
-      escalatedAt   TEXT
+      escalatedAt   TEXT,
+      recommendation TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1388,6 +1389,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // was. NULL on every other row.
   migrateAddColumn(db, "operator_requests", "remindAt", "TEXT");
   migrateAddColumn(db, "operator_requests", "escalatedAt", "TEXT");
+  // A question's recommended answer: one of its options' text, or a short line
+  // of the asker's own. Channels show it first and marked. NULL when none.
+  migrateAddColumn(db, "operator_requests", "recommendation", "TEXT");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",
