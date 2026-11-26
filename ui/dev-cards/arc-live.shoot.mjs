@@ -385,12 +385,14 @@ for (const theme of ["light", "dark"]) {
       };
       row.querySelector(".ch-kfold")?.click();
       result.opened = kids();
+      // One chat a line, each with how it stands: the lines all start at one edge.
+      result.columns = new Set([...row.querySelectorAll(".ch-kids li")].map((li) => Math.round(li.getBoundingClientRect().left))).size;
       row.querySelector(".ch-kfold")?.click();
       const box = row.getBoundingClientRect();
       result.past = [...row.querySelectorAll("*")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > box.right + 0.5).length;
       return result;
     });
-    const ok = found.skipped || (found.row && found.pill === "Waiting" && found.waits.length === 1 && /^Latest journal entry, 4 h ago$/.test(found.heading) && found.entry === "Finished" && found.kids.length === 2 && /^Gemini live check · .+ · running$/.test(found.kids[0]) && found.kids[1] === "2 more" && found.opened.length === 4 && found.opened[3] === "Show fewer" && found.past === 0);
+    const ok = found.skipped || (found.row && found.pill === "Waiting" && found.waits.length === 1 && /^Latest journal entry, 4 h ago$/.test(found.heading) && found.entry === "Finished" && found.kids.length === 2 && /^Gemini live check · .+ · running$/.test(found.kids[0]) && found.kids[1] === "2 more" && found.opened.length === 4 && found.opened[3] === "Show fewer" && found.columns === 1 && found.past === 0);
     console.log(JSON.stringify({ check: `chats-lead-row-${width}`, ...found, ok }));
     if (!ok) errors.push(`chats lead row at ${width}: ${JSON.stringify(found)}`);
     await page.screenshot({ path: path.join(out, `arc-live-chats-lead-row-${width}-light.png`), fullPage: false });

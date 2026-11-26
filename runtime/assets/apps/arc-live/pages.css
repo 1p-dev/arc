@@ -265,7 +265,7 @@
 .ch-dm, .ch-dnone { font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .ch-rel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .ch-rl { flex: none; font-size: 12px; color: hsl(var(--muted-foreground)); }
-.ch-kids { display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
+.ch-kids { flex: 1 1 100%; display: grid; justify-items: start; gap: 2px; min-width: 0; }
 .ch-kids li { min-width: 0; max-width: 100%; }
 /* A chat under it: how it stands, and when it was last active when two share a name; muted beside the name. */
 .ch-kw { font-size: 12px; color: hsl(var(--muted-foreground)); }
