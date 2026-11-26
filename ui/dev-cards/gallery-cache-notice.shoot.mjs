@@ -23,7 +23,8 @@ mkdirSync(out, { recursive: true });
 const QUIET = "This chat has gone quiet, so your next message will take a little longer and cost more. A new chat is cheaper.";
 const CASES = [
   { cache: "countdown", kind: "countdown", text: "This chat goes quiet in 5m" },
-  { cache: "seconds", kind: "countdown", text: "This chat goes quiet in 1m30s" },
+  // Read once the arrival has played, so a second or two may have gone.
+  { cache: "seconds", kind: "countdown", text: /This chat goes quiet in 1m(30|29|28)s/ },
   { cache: "quiet", kind: "quiet", text: QUIET, newChat: true },
   { cache: "tidied", kind: "tidied", text: "This chat was tidied up while you were away, so your next message is quick and cheap." },
 ];
@@ -90,7 +91,7 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
       }));
       console.log(`CASE ${viewport.name}/${c.cache} ${JSON.stringify(facts)}`);
       check(facts.kind === c.kind, `${viewport.name}/${c.cache}: kind ${facts.kind}`);
-      check(facts.text?.includes(c.text), `${viewport.name}/${c.cache}: text ${facts.text}`);
+      check(c.text instanceof RegExp ? c.text.test(facts.text ?? "") : facts.text?.includes(c.text), `${viewport.name}/${c.cache}: text ${facts.text}`);
       check(facts.links.some(([name, href]) => name === "Change this" && href?.includes("settings=compaction/settings/idle")), `${viewport.name}/${c.cache}: no Change this link`);
       check(!!c.newChat === facts.links.some(([name]) => name === "New chat"), `${viewport.name}/${c.cache}: New chat link`);
       // A desktop: the mark in the avatar column (32 px wide, 12 px before the words, as an avatar), no edge. A phone:

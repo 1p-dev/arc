@@ -132,8 +132,8 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
   }, [facts, now]);
 
   const notice = facts ? cacheNoticeAt({ now, ...facts }) : null;
-  // The room is measured as it opens: on a page still swapping in its web font the line would be measured in the
-  // fallback's wider face and then jump to its real height, so it waits for the fonts (fonts-ready, below).
+  // The room is measured as it opens: on a page still loading its web font the line would be measured in the
+  // fallback's face and then jump to its real height, so it waits for the face it is drawn in.
   const fontsReady = useFontsReady();
   // The line keeps its room while the person types and only fades, so nothing above or below it moves under the
   // keys (ui-motion, "Reserve the tallest state"); it opens and closes its room when it comes and goes otherwise.
@@ -158,20 +158,42 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
   );
 }
 
-/** True once the page's fonts have loaded (at once where the browser has no font loading API, as in tests). */
+/**
+ * True once the face the line is drawn in has loaded. A web font loads only when text first asks for it, so the
+ * document's fonts can read "loaded" before it has even started; this asks for the body's own face and waits for it.
+ * At once where the browser has no font loading API (tests).
+ */
 function useFontsReady(): boolean {
-  const [ready, setReady] = useState(() => typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded");
+  const [ready, setReady] = useState(() => {
+    if (typeof document === "undefined" || !document.fonts) return true;
+    try {
+      return document.fonts.check(bodyFace());
+    } catch {
+      return true; // A face the API cannot read: nothing to wait for.
+    }
+  });
   useEffect(() => {
     if (ready) return;
     let live = true;
-    void document.fonts.ready.then(() => {
+    const done = () => {
       if (live) setReady(true);
-    });
+    };
+    try {
+      document.fonts.load(bodyFace()).then(done, done);
+    } catch {
+      done();
+    }
     return () => {
       live = false;
     };
   }, [ready]);
   return ready;
+}
+
+/** The body's face at the line's size, as the font loading API takes it ("400 14px Inter, sans-serif"). */
+function bodyFace(): string {
+  const style = getComputedStyle(document.body);
+  return `${style.fontWeight || "400"} 14px ${style.fontFamily || "sans-serif"}`;
 }
 
 /** The room's open and close: a row reveal (ui-motion, 200 to 250 ms, no bounce). */
