@@ -32,12 +32,12 @@ import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js
 import { type ArcRecordRepo, readArcRecordRepos } from "./arc-repos.js";
 import { __testing as cacheTesting, makeRoomForRepos } from "./cache.js";
 import { isOpenDecision } from "./open-decisions.js";
-import { recordHolds } from "./search.js";
-import { TASK_SECTIONS, taskSectionOf, type TaskSection } from "./task-sections.js";
 import { byDateThenId } from "./order.js";
 import type { DivisionRank } from "./own-divisions.js";
 import type { ParsedRecord, RecordKind } from "./parse.js";
+import { recordHolds } from "./search.js";
 import type { RecordsSources } from "./sources.js";
+import { TASK_SECTIONS, taskSectionOf, type TaskSection } from "./task-sections.js";
 import { readWorkspace } from "./workspace.js";
 
 /** Which records repo an item came from, and the name a page shows for it (`arc-repos.ts`). */
@@ -216,7 +216,8 @@ function itemOf(
   source: RecordSource,
   patterns: readonly string[],
 ): RecordItem {
-  const stamp = record.kind === "decision" ? { open: isOpenDecision(record.status) } : { section: taskSectionOf(record.status) };
+  const stamp =
+    record.kind === "decision" ? { open: isOpenDecision(record.status) } : { section: taskSectionOf(record.status) };
   return maskItem({ ...record, url: recordUrl(repo, record.file), source, ...stamp }, patterns);
 }
 

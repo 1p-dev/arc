@@ -14,9 +14,9 @@ import type { ArcLiveDeps } from "../deps.js";
 import { divisionRowOf } from "../tree.js";
 import { chatAccess, RECORDS_APP_OTHER_PROJECT, RECORDS_CALLER_REFUSED, recordsCallerOf } from "./caller.js";
 import { listRecords } from "./list.js";
+import { type DivisionRank, divisionRanksFor } from "./own-divisions.js";
 import { RECORD_SEARCH_MAX_CHARS } from "./search.js";
 import { TASK_SECTIONS, type TaskSection } from "./task-sections.js";
-import { type DivisionRank, divisionRanksFor } from "./own-divisions.js";
 
 export const ARC_RECORDS_LIST_METHOD = "arc.records.list";
 /** Items answered when the caller names no limit, and the most ever answered. */
@@ -93,7 +93,20 @@ export function createArcRecordsHandler(deps: () => ArcLiveDeps): Handler {
     if (!params.ok) {
       return invalidRequest(respond, params.message);
     }
-    const { sessionKey: rawKey, kind, division, status, limit, offset, repo, order, open, section, ids, text } = params.value;
+    const {
+      sessionKey: rawKey,
+      kind,
+      division,
+      status,
+      limit,
+      offset,
+      repo,
+      order,
+      open,
+      section,
+      ids,
+      text,
+    } = params.value;
     const sessionKey = readSessionKeyParam(rawKey, `${ARC_RECORDS_LIST_METHOD} needs sessionKey: a chat in the arc.`);
     if (!sessionKey.ok) {
       return invalidRequest(respond, sessionKey.message);

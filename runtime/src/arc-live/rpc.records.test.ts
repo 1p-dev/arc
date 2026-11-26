@@ -472,7 +472,12 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
     const all = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "task", order: "newest" });
     const sections = all.payload.sections as Record<string, number>;
     expect(Object.keys(sections).toSorted()).toEqual(["blocked", "done", "open", "waiting"]);
-    const done = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "task", section: ["done"], order: "newest" });
+    const done = await call(handlers, RECORDS, {
+      sessionKey: KEYS.w1,
+      kind: "task",
+      section: ["done"],
+      order: "newest",
+    });
     expect((done.payload.items as Array<{ section: string }>).every((item) => item.section === "done")).toBe(true);
     expect(done.payload.total).toBe(sections.done);
     const first = (all.payload.items as Array<{ id: string }>)[0].id;

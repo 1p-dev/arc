@@ -11,7 +11,8 @@ import { taskSectionOf } from "./task-sections.js";
  * section and each division, so the page shows its counts and its Division choice without reading every task.
  */
 
-const task = (title: string, day: string, status: string, owner = "Frank") => `# ${title}\n\n**Owner:** ${owner}\n**Status:** ${status}\n**Raised:** ${day}\n`;
+const task = (title: string, day: string, status: string, owner = "Frank") =>
+  `# ${title}\n\n**Owner:** ${owner}\n**Status:** ${status}\n**Raised:** ${day}\n`;
 const UI = "arc-000000000000";
 const RUNTIME = "arc-000000000000";
 
@@ -67,10 +68,19 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
       files: {
         [`${UI}/tasks/T-aaaa00000001-newest-open.md`]: task("Newest open", "2026-11-26", "active"),
         [`${UI}/tasks/T-aaaa00000002-waits.md`]: task("Waits on review", "2026-11-25", "waiting"),
-        [`${RUNTIME}/tasks/T-aaaa00000003-stuck.md`]: task("Stuck on the disk", "2026-11-24", "blocked", `${RUNTIME} manager`),
+        [`${RUNTIME}/tasks/T-aaaa00000003-stuck.md`]: task(
+          "Stuck on the disk",
+          "2026-11-24",
+          "blocked",
+          `${RUNTIME} manager`,
+        ),
         [`${RUNTIME}/tasks/T-aaaa00000004-older-open.md`]: task("Older open", "2026-11-20", "in progress"),
         [`${UI}/tasks/T-aaaa00000005-done.md`]: task("Shipped it", "2026-11-19", "done"),
-        [`${UI}/tasks/T-aaaa00000006-closed.md`]: task("Closed by the pass", "2026-11-18", "stopped (closed 26 Nov 2026)"),
+        [`${UI}/tasks/T-aaaa00000006-closed.md`]: task(
+          "Closed by the pass",
+          "2026-11-18",
+          "stopped (closed 26 Nov 2026)",
+        ),
       },
     });
   });
@@ -86,7 +96,10 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
       ["Closed by the pass", "done"],
     ]);
     expect(all.items.every((item) => !("open" in item))).toBe(true);
-    expect([all.sections, all.divisions]).toEqual([{ open: 2, waiting: 1, blocked: 1, done: 2 }, { [UI]: 4, [RUNTIME]: 2 }]);
+    expect([all.sections, all.divisions]).toEqual([
+      { open: 2, waiting: 1, blocked: 1, done: 2 },
+      { [UI]: 4, [RUNTIME]: 2 },
+    ]);
   });
 
   it("keeps the sections asked for, a page at a time, the counts still every section's", async () => {
@@ -113,13 +126,19 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
     expect(okOf(await ask({ text: "t-aaaa00000006" })).items.map((item) => item.title)).toEqual(["Closed by the pass"]);
     // The counts are of what the search found, every section's ("Shipped it" holds no "o").
     const found = okOf(await ask({ text: "o", sections: ["done"] }));
-    expect([found.items.map((item) => item.title), found.sections]).toEqual([["Closed by the pass"], { open: 2, waiting: 1, blocked: 1, done: 1 }]);
+    expect([found.items.map((item) => item.title), found.sections]).toEqual([
+      ["Closed by the pass"],
+      { open: 2, waiting: 1, blocked: 1, done: 1 },
+    ]);
     // The Division choice still lists every division, whatever is searched.
     expect(okOf(await ask({ text: "nothing like this" })).divisions).toEqual({ [UI]: 4, [RUNTIME]: 2 });
   });
 
   it("searches a task with no title line by the summary its row is titled by", async () => {
-    write(path.join(workspace, "arc-arc", UI, "tasks", "T-aaaa00000007-untitled.md"), "**Status:** open\n\nRotate the deploy key before Friday.\n");
+    write(
+      path.join(workspace, "arc-arc", UI, "tasks", "T-aaaa00000007-untitled.md"),
+      "**Status:** open\n\nRotate the deploy key before Friday.\n",
+    );
     expect(okOf(await ask({ text: "deploy key" })).items.map((item) => item.id)).toEqual(["T-aaaa00000007"]);
   });
 
@@ -134,9 +153,20 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
 
 describe("arc.records.list's task counts over several repos", () => {
   it("adds each repo's sections and divisions, and pages their tasks together", async () => {
-    write(path.join(workspace, "arc", "ARC.md"), ["<!-- records-repos -->", "- Arc: `example-org/private-repo`", "- Company: `example-org/private-repo` `arc-000000000000`", ""].join("\n"));
+    write(
+      path.join(workspace, "arc", "ARC.md"),
+      [
+        "<!-- records-repos -->",
+        "- Arc: `example-org/private-repo`",
+        "- Company: `example-org/private-repo` `arc-000000000000`",
+        "",
+      ].join("\n"),
+    );
     makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), {
-      files: { [`${UI}/tasks/T-bbbb00000001-a.md`]: task("Arc open", "2026-11-26", "active"), [`${UI}/tasks/T-bbbb00000002-b.md`]: task("Arc done", "2026-11-20", "done") },
+      files: {
+        [`${UI}/tasks/T-bbbb00000001-a.md`]: task("Arc open", "2026-11-26", "active"),
+        [`${UI}/tasks/T-bbbb00000002-b.md`]: task("Arc done", "2026-11-20", "done"),
+      },
     });
     makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
       url: scpOrigin("example-org/private-repo.git"),
