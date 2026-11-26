@@ -35,6 +35,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const appDir = path.resolve(here, "../../runtime/assets/apps/arc-live");
 const SDK = read("../../runtime/assets/apps/sdk.js");
+/** Arc's own components for apps (`runtime/src/apps/app-ui-assets.ts`), served under `__ui/` beside the SDK. */
+const UI_ASSETS = path.resolve(here, "../../runtime/assets/apps");
 // The app's own Inter when it ships one; the font hosts are otherwise answered empty (the runner has no network).
 const interFile = path.join(appDir, "inter-latin.woff2");
 const INTER = existsSync(interFile) ? readFileSync(interFile) : Buffer.alloc(0);
@@ -143,7 +145,9 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
   context.on("page", (page) => {
     page.on("pageerror", (error) => errors.push(`${label}: pageerror: ${String(error).slice(0, 300)}`));
     page.on("console", (message) => {
-      if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${label}: console: ${message.text().slice(0, 300)}`);
+      // A resource that failed to load says which one: the browser's own line names only the status.
+      const where = /^Failed to load resource/.test(message.text()) ? ` (${message.location()?.url ?? "?"})` : "";
+      if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${label}: console: ${message.text().slice(0, 300)}${where}`);
     });
   });
 
@@ -175,6 +179,12 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
     } else if (rest === "__sdk.js") {
       body = SDK;
       type = TYPES[".js"];
+    } else if (/(^|\/)__ui\/org-chart\.(js|css)$/.test(rest)) {
+      // Arc's org chart for apps, in any folder of the app, as the runtime serves it (Live arc loads both). Without it
+      // every case logged a refused stylesheet and script, so the gallery's exit code said nothing.
+      const name = path.basename(rest);
+      body = readFileSync(path.join(UI_ASSETS, name));
+      type = TYPES[path.extname(name)];
     } else {
       const file = path.join(appDir, path.basename(rest));
       if (path.basename(rest) === rest && existsSync(file)) {
@@ -185,6 +195,12 @@ async function openContext(label, { viewport = { width: 1440, height: 900 }, col
     if (body === null) return route.fulfill({ status: 404, body: "", headers: APP_HEADERS });
     return route.fulfill({ status: 200, body, headers: { ...APP_HEADERS, "Content-Type": type } });
   });
+
+  // An agent's face (`/__avatars__/<agent>`), which the runtime serves to the page and to an app: a plain one here, since
+  // vite has no gateway behind it and answered 500, a console error in every case.
+  await context.route(/\/__avatars__\//, (route) =>
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#cbd5e1"/></svg>' }),
+  );
 
   // Install (A-1124-17): Arc's own manifest as the page names it, and an app's manifest and icon as the runtime builds
   // them (`APP_INSTALL_DIR`, written by `runtime/src/apps/app-install.ts`'s builder before the gallery runs).
