@@ -418,11 +418,7 @@ describe("arc.records.list a page at a time, the asking arc's own first", () => 
   });
 
   it("keeps only the open decisions, or only the settled, and stamps each", async () => {
-    write(path.join(checkout, TREE_DIVISION, "decisions", "D-0bbbbbbbbbbb-asked.md"), "# Asked
-
-**Date:** 2026-11-02
-**Status:** proposed
-");
+    write(path.join(checkout, TREE_DIVISION, "decisions", "D-0bbbbbbbbbbb-asked.md"), "# Asked\n\n**Date:** 2026-11-02\n**Status:** proposed\n");
     const handlers = await handlersWith(fakeSources({ workspaces: { [PROJECT]: [workspace] } }));
     const open = await call(handlers, RECORDS, { sessionKey: KEYS.w1, kind: "decision", open: true });
     expect([ids(open), open.payload.total]).toEqual([["D-0bbbbbbbbbbb"], 1]);

@@ -18,19 +18,20 @@
   /**
    * `ctx` is the page's context (`gw()`, `chat()`), `kind` "task" or "decision". `isShown()` says whether a read for
    * the arc that took another's place should follow; `onRead()` hears each change of state. Returns `forArc(rootKey)`,
-   * `read(force)` and `state()`.
+   * `read(force)`, `more()`, `reset()` and `state()`.
    *
-   * `page`, when given, is how many records the first read asks for, and `more()` asks for that many more: the
-   * method answers the newest first and has no cursor, so a longer list is a read with a higher limit (Decisions: the
-   * arc-arc repo files thousands of decisions, and reading and drawing 1000 at once hung the page, 25 Nov 2026).
-   *
-   * `eachRepo`, when true, reads again alone (`repo`) each record repo the first read cut short, so that one repo's
-   * newer records never crowd out another's (Decisions' tabs, one per repo: Frank and the Arc lead, 26 Nov 2026).
+   * `opts.params()`, when given, adds to each read's parameters (Decisions: `open`, `order: "newest"`, and `repo` for
+   * a tab). `opts.page`, when given, is how many records the first read asks for, and `more()` asks for that many more,
+   * up to the method's most: a page that shows 24 at a time reads 24 at a time, and a read again of the arc reads what
+   * it shows, from the start, so rows stay in place and a record filed meanwhile comes in at the top (A-1126-12).
    */
-  function reader(ctx, kind, isShown, onRead, page, eachRepo) {
+  function reader(ctx, kind, isShown, onRead, opts) {
+    var page = (opts && opts.page) || 0;
+    var extra = (opts && opts.params) || null;
     var root = null;
     var state = { phase: "none" };
     var busy = false;
+    var again = false;
     var at = 0;
     var limit = page || LIMIT;
 
@@ -43,82 +44,25 @@
       limit = page || LIMIT;
     }
 
-    function ask(gw, chat, repo) {
+    function ask(gw, chat) {
       try {
-        var params = { sessionKey: chat, kind: kind, limit: repo ? LIMIT : limit };
-        if (repo) params.repo = repo;
+        var params = Object.assign({ sessionKey: chat, kind: kind, limit: limit }, extra ? extra() : {});
         return Promise.resolve(gw.request("arc.records.list", params));
       } catch (error) {
         return Promise.reject(error);
       }
     }
 
-    /**
-     * The first read's answer with each record repo it cut short (fewer than its `totals` count, up to the most a read
-     * gives) read again alone, its records in place of the first read's. A repo whose read fails keeps what the first
-     * gave. With no `totals` (one repo, or a gateway before #370) there is nothing to read again.
-     */
-    function withEachRepo(gw, chat, first) {
-      if (!eachRepo || first.phase !== "ok") return first;
-      var got = {};
-      var sources = {};
-      first.items.forEach(function (r) {
-        if (!r.source) return;
-        got[r.source.repo] = (got[r.source.repo] || 0) + 1;
-        sources[r.source.repo] = r.source;
-      });
-      var short = Object.keys(first.totals || {}).filter(function (repo) {
-        return (got[repo] || 0) < Math.min(first.totals[repo], LIMIT);
-      });
-      if (!short.length) return first;
-      return Promise.all(
-        short.map(function (repo) {
-          return ask(gw, chat, repo).then(
-            function (res) {
-              return records.answerOf(res, kind);
-            },
-            function () {
-              return null;
-            },
-          );
-        }),
-      ).then(function (answers) {
-        var items = first.items;
-        answers.forEach(function (answer, i) {
-          var repo = short[i];
-          if (!answer || answer.phase !== "ok") return;
-          var source = sources[repo] || { repo: repo, name: repo.split("/").pop() };
-          items = items
-            .filter(function (r) {
-              return !r.source || r.source.repo !== repo;
-            })
-            .concat(
-              answer.items
-                .map(function (r) {
-                  return r.source ? r : Object.assign({}, r, { source: source });
-                })
-                .filter(function (r) {
-                  return r.source.repo === repo;
-                }),
-            );
-        });
-        // More is filed than was read while any repo holds more than the page now has of it.
-        var have = {};
-        items.forEach(function (r) {
-          if (r.source) have[r.source.repo] = (have[r.source.repo] || 0) + 1;
-        });
-        var truncated = Object.keys(first.totals).some(function (repo) {
-          return (have[repo] || 0) < first.totals[repo];
-        });
-        return Object.assign({}, first, { items: items, truncated: truncated });
-      });
-    }
-
     /** Reads unless a read is in flight; without `force`, only once a minute has passed since the last. */
     function read(force) {
       var gw = ctx.gw();
       var chat = ctx.chat();
-      if (!gw || !chat || !root || busy) return;
+      if (!gw || !chat || !root) return;
+      // A forced read asked for while one is in flight (another tab, the next 24) follows it, so it is not lost.
+      if (busy) {
+        if (force) again = true;
+        return;
+      }
       if (!force && state.phase !== "none" && Date.now() - at < REREAD_MS) return;
       busy = true;
       at = Date.now();
@@ -136,20 +80,17 @@
             return { phase: "unavailable", code: "" };
           },
         )
-        .then(function (first) {
-          return Promise.resolve()
-            .then(function () {
-              return withEachRepo(gw, chat, first);
-            })
-            .then(null, function () {
-              return first;
-            });
-        })
         .then(function (next) {
           busy = false;
           // Begun for an arc that another took the place of: not this arc's records.
           if (mine !== root) {
             if (isShown()) read(true);
+            return;
+          }
+          // A newer read was asked for meanwhile: this answer is for what was asked before it.
+          if (again) {
+            again = false;
+            read(true);
             return;
           }
           state = next;
@@ -165,10 +106,16 @@
       return true;
     }
 
+    /** Back to the first `page` (another tab, or "Show fewer"); the caller reads. */
+    function reset() {
+      limit = page || LIMIT;
+    }
+
     return {
       forArc: forArc,
       read: read,
       more: more,
+      reset: reset,
       state: function () {
         return state;
       },

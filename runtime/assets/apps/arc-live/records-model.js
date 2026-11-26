@@ -85,6 +85,8 @@
       replaces: idsOf(item.replaces),
       replacedBy: idsOf(item.replacedBy),
       source: sourceOf(item.source),
+      // A decision still to be decided, as the feed says: the rule lives in the runtime (`records/open-decisions.ts`).
+      open: kind === "decision" && item.open === true,
     };
   }
 
@@ -131,7 +133,7 @@
         return source ? { repo: source.repo, name: source.name, code: str(m && m.code) } : null;
       })
       .filter(Boolean);
-    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut, totals: totals, missing: missing };
+    return { phase: "ok", items: items, truncated: truncated, leftOut: leftOut, total: total, totals: totals, missing: missing };
   }
 
   /** Why the filed records are not shown, by the method's refusal code; `{n}` is "tasks" or "decisions". */
@@ -448,8 +450,6 @@
 
   /* Decisions */
 
-  /** A decision's status that says it is not decided yet, by its phrase or its first word. */
-  var OPEN_DECISION = { open: true, proposed: true, pending: true, draft: true, undecided: true, "not decided": true, "under discussion": true, "in discussion": true };
   /** A decision's status that says another took its place. */
   var REPLACED_DECISION = { superseded: true, replaced: true, withdrawn: true, revoked: true, retired: true, reversed: true, overturned: true };
 
@@ -556,7 +556,8 @@
     return filed.map(function (record) {
       var status = record.status || "decided";
       var first = firstWord(status);
-      var open = !!(OPEN_DECISION[status] || OPEN_DECISION[first]);
+      // Open or settled as the feed stamps it: the page keeps no copy of that rule (A-1126-12).
+      var open = record.open === true;
       var replaced = !open && (!!(REPLACED_DECISION[status] || REPLACED_DECISION[first]) || record.replacedBy.length > 0);
       var owner = record.owner ? ownerOf(record.owner, index, titles) : null;
       return {
