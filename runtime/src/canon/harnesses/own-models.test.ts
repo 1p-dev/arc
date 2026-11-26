@@ -54,10 +54,10 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
 
   it("reads each model as its row or its own ref, and sends it back as agy's own value", () => {
     const refs = Object.fromEntries(known.map((model) => [model.value, harnessOwnModelRef(definition, model.value)]));
-    const matched = known.filter((model) => "ref" in model).map((model) => model.value);
+    const matched = new Set<string>(known.filter((model) => "ref" in model).map((model) => model.value));
     for (const [value, ref] of Object.entries(refs)) {
       expect(ref, value).toBe(
-        matched.includes(value) ? harnessOwnModelOf(definition, value)?.ref : `antigravity/${value}`,
+        matched.has(value) ? harnessOwnModelOf(definition, value)?.ref : `antigravity/${value}`,
       );
       expect(harnessOwnModelValue(definition, ref)).toBe(value);
       // The turn's model control sends agy's value, never a successor the catalogue moves an old id to.
