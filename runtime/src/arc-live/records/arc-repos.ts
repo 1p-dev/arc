@@ -95,6 +95,10 @@ export function parseArcRecordRepos(text: string): ArcRecordRepo[] | null {
     }
     seen.add(key);
     const [owner, repo] = named.split("/") as [string, string];
+    // A name of dots only is no repo GitHub allows, and `..` would step out of its owner.
+    if (/^\.+$/.test(repo)) {
+      continue;
+    }
     const folders = parts
       .slice(1, 1 + FOLDERS_MAX)
       .filter((folder) => DIVISION_NAME.test(folder) && !(folder in Object.prototype));

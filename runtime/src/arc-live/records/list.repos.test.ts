@@ -175,6 +175,7 @@ describe("the marked list in an arc's map", () => {
         "- Bare: `arc-arc`",
         "- Open: `example-org/private-repo",
         "- Dots: `1p-dev/..`",
+        "- Dot: `1p-dev/.`",
         "- Folders: `example-org/private-repo` `../x` `a/b` `__proto__` `ok-division`",
       ].join("\n"),
     );
@@ -183,7 +184,8 @@ describe("the marked list in an arc's map", () => {
 
   it("keeps a shown name printable and short, and reads at most its cap of repos", () => {
     const [one] = parseArcRecordRepos(`<!-- records-repos -->\n- Co\u0007mp‮any ${"x".repeat(100)}: \`example-org/private-repo\``) ?? [];
-    expect(one?.name).not.toMatch(/[\u0000-\u001f\u202e]/);
+    const printable = [...(one?.name ?? "")].every((ch) => (ch.codePointAt(0) ?? 0) >= 0x20 && ch !== "\u202e");
+    expect(printable).toBe(true);
     expect(one?.name.length).toBeLessThanOrEqual(60);
     const many = Array.from({ length: 30 }, (_, i) => `- R${i}: \`1p-dev/repo-${i}\``).join("\n");
     expect(parseArcRecordRepos(`<!-- records-repos -->\n${many}`)).toHaveLength(ARC_RECORD_REPOS_MAX);
