@@ -409,7 +409,21 @@ for (const theme of ["light", "dark"]) {
       const day = (i) => new Date(Date.UTC(2026, 10, 26) - Math.floor(i / 2) * 86400000).toISOString().slice(0, 10);
       const rec = (i, repo, name, prefix) => ({ id: `D-${(0x20000000 + i).toString(16)}${prefix}`, kind: "decision", title: `${name} decision ${i + 1}`, status: "decided", owner: "Frank", division: name === "Company" ? "arc-000000000000" : "arc-000000000000", date: day(i), summary: "", file: `${i}.md`, url: `https://github.com/${repo}/blob/HEAD/${i}.md`, replaces: [], replacedBy: [], source: { repo, name } });
       const items = [...Array.from({ length: 60 }, (_, i) => rec(i, "example-org/private-repo", "Arc", "a")), ...Array.from({ length: 12 }, (_, i) => rec(i, "example-org/private-repo", "Company", "c"))];
-      gw.request = (method, params) => (method === "arc.records.list" ? Promise.resolve({ ok: true, payload: { ok: true, items: params.kind === "decision" ? items : [], total: 72, totals: { "example-org/private-repo": 60, "example-org/private-repo": 12 }, truncated: false } }) : read(method, params));
+      // The first read is cut short, the arc's newer decisions taking most of it, as on mai; each repo's own read
+      // (`repo`) answers all of it.
+      const arcAll = items.slice(0, 60);
+      const companyAll = items.slice(60);
+      const answer = (list, totals, truncated) => Promise.resolve({ ok: true, payload: { ok: true, items: list, total: Object.values(totals).reduce((a, b) => a + b, 0), totals, truncated } });
+      gw.request = (method, params) =>
+        method !== "arc.records.list"
+          ? read(method, params)
+          : params.kind !== "decision"
+            ? answer([], {}, false)
+            : params.repo === "example-org/private-repo"
+              ? answer(companyAll, { "example-org/private-repo": 12 }, false)
+              : params.repo === "example-org/private-repo"
+                ? answer(arcAll, { "example-org/private-repo": 60 }, false)
+                : answer([...arcAll.slice(0, 30), ...companyAll.slice(0, 2)], { "example-org/private-repo": 60, "example-org/private-repo": 12 }, true);
       document.getElementById("tab-decisions").click();
       await new Promise((r) => setTimeout(r, 1500));
       const tabs = () => [...document.querySelectorAll("#panel-decisions .rc-srcs [role='tab']")];
