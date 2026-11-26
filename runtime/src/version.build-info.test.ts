@@ -68,14 +68,19 @@ describe("the image builds stamp the version before they build", () => {
     });
   }
 
-  it("the bare-metal deploy hands its stamp to the build instead", () => {
+  it("the bare-metal deploy hands its stamp and commit to the build instead", () => {
     // That path stamps a staged copy the build never reads, so ordering alone
-    // cannot fix it; it exports the same value it is about to write.
+    // cannot fix it; it exports both PLAYER_ONE_BUILD_VERSION and GIT_COMMIT
+    // before build:docker so write-build-info.ts never re-reads a checkout HEAD
+    // that moved mid-build (T-2601df45d2ee).
     const text = fs.readFileSync(path.join(repoRoot, "scripts", "deploy", "remote", "build-on-host.sh"), "utf8");
-    const exportAt = text.indexOf(`export ${BUILD_INFO_VERSION_ENV}=`);
+    const exportVersionAt = text.indexOf(`export ${BUILD_INFO_VERSION_ENV}=`);
+    const exportCommitAt = text.indexOf("export GIT_COMMIT=");
     const buildAt = text.indexOf("pnpm build:docker ||");
-    expect(exportAt).toBeGreaterThan(-1);
+    expect(exportVersionAt).toBeGreaterThan(-1);
+    expect(exportCommitAt).toBeGreaterThan(-1);
     expect(buildAt).toBeGreaterThan(-1);
-    expect(exportAt).toBeLessThan(buildAt);
+    expect(exportVersionAt).toBeLessThan(buildAt);
+    expect(exportCommitAt).toBeLessThan(buildAt);
   });
 });
