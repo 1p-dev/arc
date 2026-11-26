@@ -101,11 +101,8 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const mintRef = address.source === "project" ? address : ({ source: "arc", name, projectId } as const);
         const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
-        const pageCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId);
         const open = createAppOpener({
-          // An outside page only for Arc's own apps for now (the Arc lead, 26 Nov 2026): a project's app may ask for one
-          // once the page shows the address's host before it opens.
-          check: (ask) => (ask.kind === "link" && address.source === "project" ? Promise.resolve(false) : pageCheck(ask)),
+          check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
           inFrame: () => latest.current.options.frameHasFocus?.() === true,
           open: (ask) => {
             if (!cancelled) latest.current.options.onOpen(ask);

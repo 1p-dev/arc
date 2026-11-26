@@ -347,11 +347,12 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     composer.remove();
   });
 
-  it("opens no outside page for a project's own app: links are Arc's own apps' for now", async () => {
+  // Frank, 26 Nov 2026 16:23. A project's app is the owner's own too.
+  it("opens an outside page for a project's own app as for one of Arc's", async () => {
     await openApp("/apps/project/11111111-1111-4111-8111-111111111111/arc-live");
     fromApp({ t: "open", kind: "link", ref: "https://example.com/a" });
-    await settle();
-    expect(windowOpen).not.toHaveBeenCalled();
+    await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
+    expect(windowOpen).toHaveBeenCalledWith("https://example.com/a", "_blank", "noopener,noreferrer");
     stillOnApp();
   });
 
