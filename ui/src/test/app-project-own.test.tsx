@@ -42,9 +42,9 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
 }));
 vi.mock("@/components/apps/useOpenAppInPanel", () => ({ useOpenAppInPanel: () => vi.fn(async () => true) }));
 vi.mock("@/components/apps/AppFrame", () => ({
-  AppFrame: ({ onPort }: { onPort: (port: unknown) => void }) => {
+  AppFrame: ({ src, onPort }: { src: string; onPort: (port: unknown) => void }) => {
     useEffect(() => onPort({ postMessage: () => {}, onmessage: null, close: () => {} }), [onPort]);
-    return <div data-testid="app-frame" />;
+    return <div data-testid="app-frame" data-src={src} />;
   },
 }));
 
@@ -127,7 +127,46 @@ describe("a project's own app", () => {
     view.rerender(tree());
     await settle();
     expect(calls("apps.session.mint")).toEqual([OWN]);
-    expect(calls("session_index.get")).toEqual([]);
+  });
+
+  // Live check of #362 on mai, 26 Nov 2026: beside a chat of another project the tab handed the app that chat, which
+  // the runtime refuses a project's app, so the app showed only the refusal.
+  it("beside a chat of another project, is not handed that chat, not even from a view saved with it", async () => {
+    const panels = { saveView: vi.fn(), close: vi.fn() } as unknown as PanelsApi;
+    const tab = {
+      id: "t1",
+      kind: "app",
+      title: "Standup",
+      source: { appName: "standup", projectId: P },
+      view: { query: `tab=now&chat=${encodeURIComponent(HOST)}` },
+    } as unknown as PanelTab;
+    render(
+      <MemoryRouter>
+        <AppTabBody tab={tab} panels={panels} sessionKey={HOST} />
+      </MemoryRouter>,
+    );
+    const shown = await screen.findByTestId("app-frame");
+    expect(shown.getAttribute("data-src")).toBe(`${SESSION.src}?tab=now`);
+    expect(calls("apps.session.mint")).toEqual([OWN]);
+  });
+
+  it("beside a chat of its own project, is handed that chat, as Arc's own app is", async () => {
+    gw.request.mockImplementation(async (method: string) => {
+      if (method === "apps.get") return res({ ok: true, app: { ok: true, manifest: { title: "Standup", description: "", places: ["panel"] } } });
+      if (method === "apps.session.mint") return res(SESSION);
+      if (method === "session_index.get") return res({ session: { sessionKey: HOST, projectId: P } });
+      return res({ ok: true });
+    });
+    const panels = { saveView: vi.fn(), close: vi.fn() } as unknown as PanelsApi;
+    const tab = { id: "t1", kind: "app", title: "Standup", source: { appName: "standup", projectId: P } } as unknown as PanelTab;
+    render(
+      <MemoryRouter>
+        <AppTabBody tab={tab} panels={panels} sessionKey={HOST} />
+      </MemoryRouter>,
+    );
+    const shown = await screen.findByTestId("app-frame");
+    expect(shown.getAttribute("data-src")).toBe(`${SESSION.src}?chat=${encodeURIComponent(HOST)}`);
+    expect(calls("apps.session.mint")).toEqual([OWN]);
   });
 
   it("opens nothing, and mints nothing, at an address whose project is not a project id", async () => {
