@@ -202,11 +202,15 @@ function files(raw: unknown): Parsed<string[]> {
   return { ok: true, value: [...seen] };
 }
 
+/** The statuses that say work is under way: a status entry with one of them names its task. */
+const UNDER_WAY_STATUSES: ReadonlySet<string> = new Set(["active", "waiting", "blocked"]);
+
 /**
  * What a write must carry (Frank, 2026-11-10: a session is asked for the set
  * of fields and gets an error if it leaves one out): a kind, a scale, an
- * urgency, a status and a note; a task id and files are optional. The
- * system's own task events fill every field themselves.
+ * urgency, a status and a note; files are optional, and so is a task id,
+ * except on a status entry that is active, waiting or blocked. The system's
+ * own task events fill every field themselves.
  */
 export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalWriteFields> {
   const kind = required(raw.kind, "kind", JOURNAL_KINDS);
@@ -250,6 +254,15 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   const taskId = optionalText(raw.taskId, "taskId", JOURNAL_LIMITS.taskIdChars);
   if (!taskId.ok) {
     return taskId;
+  }
+  // A status that says work is under way names the work: one with no task id is no task's, so nobody can read where
+  // it stands or close it (A-1126-18, 26 Nov 2026: on mai, 89 such entries in a month). An event, and an entry that
+  // ends work, may still name none.
+  if (kind.value === "status" && UNDER_WAY_STATUSES.has(parsedStatus.value) && taskId.value === null) {
+    return refuse(
+      "taskId",
+      `taskId is required for a status entry that is ${parsedStatus.value}: name the task it is about (the id your lead gave you, or one of your own), and use the same taskId on every entry about it.`,
+    );
   }
   const parsedFiles = files(raw.files);
   if (!parsedFiles.ok) {

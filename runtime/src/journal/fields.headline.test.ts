@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { HEADLINE_MAX_CHARS } from "../shared/headline.js";
 import { JOURNAL_LIMITS, parseJournalWrite } from "./fields.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * A headline is an agent's free text, read by other agents and the operator:
  * these pin what the validator keeps,
@@ -12,7 +18,15 @@ import { JOURNAL_LIMITS, parseJournalWrite } from "./fields.js";
 const MARKER = "value-a-refusal-must-not-echo";
 
 const write = (overrides: Record<string, unknown>) =>
-  parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", status: "active", note: "ok", ...overrides });
+  parseJournalWrite({
+    kind: "status",
+    scale: "task",
+    urgency: "routine",
+    taskId: fixtureTask(),
+    status: "active",
+    note: "ok",
+    ...overrides,
+  });
 
 describe("a journal write's headline", () => {
   it("is kept trimmed, with line breaks and tabs folded to single spaces", () => {

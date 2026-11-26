@@ -4,6 +4,12 @@ import { JOURNAL_LIMITS, parseJournalWrite } from "./fields.js";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import { queryJournal } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * A note past its limit is written cut to fit, ending with "…", and its writer
  * is warned, never refused (protocol test 5, 2026-11-16: a manager's
@@ -15,7 +21,7 @@ const TOKEN = ["sk", "journal", "PLANTED0for0the0trim0test"].join("-");
 /** A token the mask knows only whole (20 or more characters after `ghp_`), so a piece cut first would be kept raw. */
 const GITHUB_TOKEN = ["ghp", "Q1w2E3r4T5y6U7i8O9p0A1s2D3f4G5h6J7k8"].join("_");
 const parse = (kind: string, note: string) =>
-  parseJournalWrite({ kind, scale: "task", urgency: "notable", status: "active", note });
+  parseJournalWrite({ kind, scale: "task", urgency: "notable", status: "active", taskId: fixtureTask(), note });
 
 describe("a journal note past its limit", () => {
   it("is written cut to the limit, ending with an ellipsis, and the tool answers with a warning", async () => {

@@ -2,13 +2,23 @@ import { describe, expect, it } from "vitest";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 function arc(): JournalServiceDeps {
   return arcServiceDeps(memoryJournal().store);
 }
 
 async function write(deps: JournalServiceDeps, sessionKey: string, raw: Record<string, unknown>) {
   const result = await appendJournalEntry(
-    { sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", ...raw }, idemKey: null },
+    {
+      sessionKey,
+      raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", ...raw },
+      idemKey: null,
+    },
     deps,
   );
   if (!result.ok) {
@@ -59,7 +69,7 @@ describe("the journal service", () => {
     const result = await appendJournalEntry(
       {
         sessionKey: "agent:main:subagent:ghost",
-        raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" },
+        raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
         idemKey: null,
       },
       arc(),

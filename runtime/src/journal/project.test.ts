@@ -4,6 +4,12 @@ import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "./journal.test-hel
 import { writeLifecycleTaskEvent } from "./lifecycle-events.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * Every journal entry carries its writer's project, stamped by the journal
  * from the writer's filing, and a read keeps to the reader's project unless it
@@ -22,7 +28,15 @@ async function write(deps: JournalServiceDeps, who: Who, raw: Record<string, unk
   const result = await appendJournalEntry(
     {
       sessionKey: who.sessionKey,
-      raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `from ${who.who}`, ...raw },
+      raw: {
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        taskId: fixtureTask(),
+        status: "active",
+        note: `from ${who.who}`,
+        ...raw,
+      },
       idemKey: null,
     },
     deps,
@@ -68,6 +82,7 @@ describe("a journal entry's project", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
+        taskId: fixtureTask(),
         status: "active",
         note: "x",
         project: PROJECTS.away.id,

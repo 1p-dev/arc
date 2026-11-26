@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { ARC, arcServiceDeps, memoryJournal } from "../../journal/journal.test-helpers.js";
 import { createJournalTool } from "./journal-tool.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * A provider may number tool calls per response (`call_0`), so a call id is
  * not unique within a session (review of lane C, finding 2). The duplicate
@@ -36,6 +42,7 @@ describe("the journal's duplicate key", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
+        taskId: fixtureTask(),
         status: "active",
         note: "Starting the build",
       }),
@@ -82,6 +89,7 @@ describe("the journal's duplicate key", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
+      taskId: fixtureTask(),
       status: "waiting",
       note: "Still waiting on the review",
     };
@@ -93,7 +101,8 @@ describe("the journal's duplicate key", () => {
     advance(5 * 60_000);
     const third = await call("call_0", params);
     expect(third).not.toHaveProperty("duplicate");
-    const read = await call("call_1", { action: "read" });
+    // One task's three entries: a read keeps its latest only, so the history shows all three.
+    const read = await call("call_1", { action: "read", history: true });
     expect((read.entries as unknown[]).length).toBe(3);
   });
 
@@ -104,6 +113,7 @@ describe("the journal's duplicate key", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
+      taskId: fixtureTask(),
       status: "waiting",
       note: "Still waiting on the review",
     };

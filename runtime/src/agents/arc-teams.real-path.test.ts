@@ -10,6 +10,12 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { closeJournalDb } from "../journal/database.js";
 import { callGatewayMock, setSubagentsConfigOverride } from "./player-one-tools.subagents.test-harness.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * Arc's teams on the real path (review of arc teams: twice in one day a change
  * passed hand-built tests and failed for real). The `teammate` tool as the
@@ -174,6 +180,7 @@ describe("arc teams through the registered tools and the session store", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
+      taskId: fixtureTask(),
       status: "active",
       note: "Building the form",
     });
@@ -263,6 +270,7 @@ describe("a division with several managers, through the registered tools and the
         kind: "status",
         scale: "task",
         urgency: "routine",
+        taskId: fixtureTask(),
         status: "active",
         note,
       });

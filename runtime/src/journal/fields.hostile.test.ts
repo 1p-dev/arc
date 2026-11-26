@@ -3,6 +3,12 @@ import { decodeJournalCursor, encodeJournalCursor } from "./cursor.js";
 import { JOURNAL_LIMITS, parseJournalWrite } from "./fields.js";
 import { parseJournalRead } from "./read-filters.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * The journal takes free text and paths from agents. These pin what the one
  * validator refuses, that each refusal names its field, and that no refusal
@@ -13,7 +19,15 @@ const NOW = Date.parse("2026-11-10T12:00:00Z");
 const MARKER = "value-a-refusal-must-not-echo";
 
 const write = (overrides: Record<string, unknown>) =>
-  parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", status: "active", note: "ok", ...overrides });
+  parseJournalWrite({
+    kind: "status",
+    scale: "task",
+    urgency: "routine",
+    taskId: fixtureTask(),
+    status: "active",
+    note: "ok",
+    ...overrides,
+  });
 const read = (raw: Record<string, unknown>) => parseJournalRead(raw, { nowMs: NOW, defaultScope: "branch" });
 
 describe("a journal write", () => {
@@ -63,7 +77,7 @@ describe("a journal write", () => {
         urgency: "routine",
         status: "active",
         note: "ok",
-        taskId: null,
+        taskId: expect.stringMatching(/^t-fixture-\d+$/),
         files: ["../../../etc/passwd", "/etc/shadow", "C:\\Users\\x\\.env", "%2e%2e%2fsecret"],
         warning: null,
         wholeNote: "ok",
