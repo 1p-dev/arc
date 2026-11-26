@@ -32,7 +32,7 @@ What the page does, the tool does: the list is the `apps` tool's `list` (Arc's o
 Each app placed as a Page has a row on the menu under its title (the **On the menu** switch on the Apps page puts it there): one of Arc's own opens at `/apps/arc/<name>`, a project's at `/apps/project/<projectId>/<name>`, and in a window of its own at `/apps/window/arc/<name>/` or `/apps/window/project/<projectId>/<name>/`.
 
 - The page passes its query on to the app, so `/apps/arc/arc-live?chat=<a chat's key>` opens the live arc on that chat's arc.
-- The app holds a short-lived session of its own while the page is open and closes when the page is left. If its session ends (Arc restarted, the app was removed) the page says so with **Open the app again**, which starts a new one.
+- The app holds a short-lived session of its own while the page is open and closes when the page is left. If Arc restarts, the page opens a new session for it under the same frame, so nothing typed in it is lost, and says "Reconnecting…" over it while that takes longer than a few seconds. Only an app Arc refuses (the app was removed) shows **Open the app again**, over the frame, which starts a new one.
 - An app that tries to leave its page or to reconnect a second time is closed, and the page says why with the same button.
 
 ## Beside a chat, and in a window

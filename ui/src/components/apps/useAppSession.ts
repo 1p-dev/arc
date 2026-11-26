@@ -11,7 +11,8 @@ export type AppSessionState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; app: ArcAppView; session: AppSession; host: AppConnectionHost }
-  | { status: "ended"; app: ArcAppView; message: string };
+  /** The runtime refused the app: `session` is the frame's, kept on screen (with what was typed) under the notice. */
+  | { status: "ended"; app: ArcAppView; message: string; session?: AppSession };
 
 /** Where an app is shown: its manifest must name the place (`app.json` `places`). */
 export type AppShownPlace = "page" | "panel" | "window";
@@ -48,13 +49,15 @@ export type AppSessionOptions = {
  * they opened the page, the tab or the window, never for an app or an agent.
  *
  * It starts once the page's own connection first comes up and is kept through a blip of it: the app's connection has
- * its own reconnect, and a session the runtime no longer knows ends the app with a reason. `reopen` mints a new
- * session and a new frame. Nothing else does: a new theme, a project the person switches to, another chat or a new
+ * its own reconnect, and a session the runtime no longer knows (a gateway restart) is minted again by the host under
+ * the same frame, so nothing typed in it is lost (Frank, 26 Nov 2026 09:31); `reconnecting` says when that is taking
+ * longer than a few quick tries. Only a mint the runtime refuses ends the app, and its frame stays on screen under the
+ * notice. `reopen` mints a new session and a new frame. Nothing else does: a new theme, a project the person switches to, another chat or a new
  * language is told to the frame as its context over its port (`useAppContext`, `app-connection-host.ts`), and the
  * callbacks are read through refs, so the frame is never reloaded or resized under the person's input (operator,
  * 23 Nov 2026).
  */
-export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void } {
+export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void; reconnecting: boolean } {
   const { name, place, projectId } = options;
   const appProjectId = options.appProjectId ?? null;
   const gateway = useGateway();
@@ -65,6 +68,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<AppSessionState>({ status: "loading" });
+  const [reconnecting, setReconnecting] = useState(false);
   // The callbacks and the context outlive renders: the host reads the latest, set after each render.
   const latest = useRef({ options, context });
   useEffect(() => {
@@ -81,13 +85,15 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
     let host: AppConnectionHost | null = null;
     const uiRequest: UiRequest = (method, params) => gateway.request(method, params);
     setState({ status: "loading" });
+    setReconnecting(false);
     void (async () => {
       try {
         const address = appAddress(name, appProjectId);
         const app = await getApp(uiRequest, address);
         if (!app.places.includes(place)) throw new Error(PLACE_REFUSED[place]);
         // A project's app is minted by its own ref, which names its project; one of Arc's own in the page's project.
-        const session = await mintAppSession(uiRequest, address.source === "project" ? address : { source: "arc", name, projectId });
+        const mintRef = address.source === "project" ? address : ({ source: "arc", name, projectId } as const);
+        const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
         const open = createAppOpener({
           check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
@@ -100,8 +106,15 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
           socketUrl: gateway.socketUrl,
           uiRequest,
           context: latest.current.context,
+          // The same mint, for the same app in the same project, when a gateway restart forgot this one.
+          remint: () => mintAppSession(uiRequest, mintRef),
+          onReconnecting: (on) => {
+            if (!cancelled) setReconnecting(on);
+          },
           onEnded: (message) => {
-            if (!cancelled) setState({ status: "ended", app, message });
+            if (cancelled) return;
+            setReconnecting(false);
+            setState({ status: "ended", app, message, session });
           },
           relay: {
             onOpen: open,
@@ -130,5 +143,5 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
   }, [host, context]);
 
   const reopen = useCallback(() => setAttempt((n) => n + 1), []);
-  return { state, reopen };
+  return { state, reopen, reconnecting };
 }
