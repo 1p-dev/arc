@@ -1,0 +1,55 @@
+/**
+ * Which addresses a link drawn in Player One may open: `https:`, `mailto:` or `tel:` (a `tel:` only to a phone number),
+ * or a page inside Player One (`/chat/…`), trimmed and within 2048 characters. A small module with no imports, so a page
+ * that draws a question's link (the bell, the org pop-up, the apps bundle) or opens an app's (`app-open.ts`) does not
+ * load the chat cards' catalogue for it: the entry holds nothing of ui-cards but the card's mount
+ * (`ui-cards/host/eager-graph.test.ts`), and #403's import through `ui-cards/components/link-policy` broke that.
+ *
+ * The rule is the chat card canon's (`isAllowedLinkHref` and `LINK_PROTOCOLS` in
+ * `runtime/src/canon/a2ui-chat-catalogue.mjs`), where the validator checks a card's links with it; the renderer and the
+ * question cards check with this copy. `link-allow-list.parity.test.ts` holds the two to the same answer over a table of
+ * ordinary and hostile addresses, so they cannot drift unseen.
+ */
+
+/** The longest href drawn, and the longest outside address an app may open (`app-open.ts`). */
+export const MAX_HREF_CHARS = 2048;
+
+const PROTOCOLS: readonly string[] = ["https:", "mailto:", "tel:"];
+
+/** Control characters other than tab, newline and carriage return. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+/** A call's address: a phone number, an optional leading plus, then digits with spaces, dots, dashes or brackets. */
+const TEL_HREF = /^tel:\+?[(0-9][0-9 ().-]{2,24}$/i;
+
+/** Does `value` parse as a URL whose protocol is allowed? Whitespace and case tricks are refused by the parser itself. */
+function hasAllowedProtocol(value: string): boolean {
+  if (value.length === 0 || CONTROL_CHARS.test(value)) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  // A bare scheme (`mailto:`) parses; it opens nothing and is refused.
+  return PROTOCOLS.includes(url.protocol) && url.href.length > url.protocol.length;
+}
+
+/**
+ * A page inside Player One: one leading slash, no scheme, no control characters. No backslash anywhere (a browser reads
+ * `/\evil.example` as `//evil.example`) and no `//` in the path, which `/..//evil.example` resolves to.
+ */
+function isAppPath(value: string): boolean {
+  return /^(?![^?#]*\/\/)\/[^\s\\]{0,2047}$/.test(value) && !CONTROL_CHARS.test(value) && !/^\/[^/]*:/.test(value);
+}
+
+/** True for a trimmed allowed address within the href cap. */
+export function isAllowedLinkHref(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const href = value.trim();
+  if (href.length === 0 || href.length > MAX_HREF_CHARS) return false;
+  if (isAppPath(href)) return true;
+  if (!hasAllowedProtocol(href)) return false;
+  return !/^tel:/i.test(href) || (TEL_HREF.test(href) && (href.match(/[0-9]/g) ?? []).length >= 3);
+}
