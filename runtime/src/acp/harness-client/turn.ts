@@ -8,6 +8,8 @@
  * the same way. Ending means this session's own processes, never a sibling's (`HarnessLiveSession.endProcesses`).
  */
 
+import { harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import { harnessTurnUsageFromPromptResult } from "../../sessions/harness-turn-usage.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import { isSessionGoneError } from "./connection.js";
 import { harnessUpdateEvent } from "./events.js";
@@ -69,6 +71,8 @@ export async function* runHarnessTurn(params: {
   prompt: readonly unknown[];
   signal?: AbortSignal;
   cancelGraceMs?: number;
+  /** The prompt failed (not stopped): its error as the adapter gave it, for a reader of its record. Never throws. */
+  onFailure?: (error: unknown) => void;
 }): AsyncGenerator<AcpRuntimeEvent> {
   const { session } = params;
   const { definition } = session.plan;
@@ -112,12 +116,22 @@ export async function* runHarnessTurn(params: {
     params.signal?.addEventListener("abort", stop, { once: true });
   }
   void session
-    .request<{ stopReason?: unknown }>("session/prompt", { prompt: [...params.prompt] })
+    .request<{ stopReason?: unknown; usage?: unknown }>("session/prompt", { prompt: [...params.prompt] })
     .then((answer) => {
       const stopReason = typeof answer?.stopReason === "string" ? answer.stopReason : undefined;
-      events.finish({ type: "done", ...(stopReason ? { stopReason } : {}) });
+      // Only a harness Arc's endpoint never sees reports its own usage here: every other is read from the endpoint's
+      // call log, and its adapter's report covers different things for each (`commands/acp-turn-endpoint-usage.ts`).
+      const usage = harnessRunsOnOwnSignIn(definition.id) ? harnessTurnUsageFromPromptResult(answer?.usage) : undefined;
+      events.finish({ type: "done", ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) });
     })
     .catch((error: unknown) => {
+      if (!stopped) {
+        try {
+          params.onFailure?.(error);
+        } catch {
+          // A reader of the failure never changes how the turn ends.
+        }
+      }
       // The adapter holds no such session any more (its CLI died while it lived on): the runtime opens it again once
       // and sends the turn again, by the answer's code, never its words.
       if (!stopped && isSessionGoneError(error)) {

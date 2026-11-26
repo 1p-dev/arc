@@ -77,6 +77,8 @@ describe("a harness turn's usage on disk", () => {
     usage: HarnessTurnUsage | undefined;
     startedAt?: number;
     asked?: Array<{ sessionKey: string; sinceMs: number }>;
+    /** What the harness reported in its prompt's answer, on the turn's `done`. */
+    reported?: HarnessTurnUsage;
   }): Promise<Array<Record<string, unknown>>> {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "acp-turn-writer-usage-"));
     dirs.push(dir);
@@ -108,6 +110,7 @@ describe("a harness turn's usage on disk", () => {
       toolCallId: "t1",
     });
     writer.onEvent({ type: "text_delta", text: "All green.", stream: "output" });
+    writer.onEvent({ type: "done", stopReason: "end_turn", ...(opts.reported ? { usage: opts.reported } : {}) });
     await writer.settle({ interrupted: false });
     const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
     const lines = (await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8"))))
@@ -141,6 +144,24 @@ describe("a harness turn's usage on disk", () => {
     for (const row of rows) {
       expect(row).not.toHaveProperty("harnessTurnUsage");
     }
+  });
+
+  // Antigravity CLI's own report (`acp/harness-client/turn.ts`): its calls never reach the endpoint's log.
+  const reported: HarnessTurnUsage = { calls: 1, input: 10_146, output: 33, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
+
+  it("is the harness's own report on its `done` when the endpoint recorded no call", async () => {
+    const rows = await writeUsageTurn({ usage: undefined, reported });
+    expect(rows[2]).toMatchObject({ harnessTurnUsage: reported });
+    expect(rows.filter((row) => "harnessTurnUsage" in row)).toHaveLength(1);
+    for (const row of rows) {
+      expect(row).toMatchObject({ usage: { input: 0, output: 0, totalTokens: 0, calls: 0 } });
+    }
+  });
+
+  it("is the endpoint's calls alone when both are there, never the two added", async () => {
+    const rows = await writeUsageTurn({ usage: spent, reported });
+    expect(rows[2]?.harnessTurnUsage).toEqual(spent);
+    expect(rows.filter((row) => "harnessTurnUsage" in row)).toHaveLength(1);
   });
 
   it("reads the calls of this session since the turn took it, or since the time a late-written turn names", async () => {
