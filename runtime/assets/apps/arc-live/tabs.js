@@ -15,6 +15,13 @@
   var dom = window.ArcLiveDom;
   var h = dom.h;
 
+  /** What a tab's number counts, in words, for its hover and its name read aloud. */
+  var COUNTED = {
+    tasks: function (n) {
+      return n + " under way: running, waiting or blocked";
+    },
+  };
+
   /** Every tab, in order. `count` names a number the page keeps on it. */
   var TABS = [
     { id: "now", name: "Now" },
@@ -103,6 +110,12 @@
         var n = numbers[button._kind] || 0;
         button._count.hidden = n === 0;
         button._count.textContent = String(n);
+        var said = COUNTED[button._kind];
+        if (said) {
+          button._count.title = said(n);
+          if (n === 0) button.removeAttribute("aria-label");
+          else button.setAttribute("aria-label", button.querySelector(".tab-name").textContent + ", " + said(n));
+        }
         button._count.classList.toggle("quiet", !(button._kind === "decisions" && n > 0));
       });
     }

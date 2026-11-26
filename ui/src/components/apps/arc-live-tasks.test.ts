@@ -242,6 +242,9 @@ describe("the Tasks tab", () => {
     const count = (id: string) => document.querySelector(`#tab-${id} .count`) as HTMLElement;
     expect([count("tasks").textContent, count("tasks").hidden, count("tasks").classList.contains("quiet")]).toEqual(["4", false, true]);
     expect(count("chats")?.classList.contains("quiet") ?? true).toBe(true);
+    // Its words say what it counts, so "4" does not read as four running.
+    expect(count("tasks").title).toBe("4 under way: running, waiting or blocked");
+    expect(document.querySelector("#tab-tasks")?.getAttribute("aria-label")).toBe("Tasks, 4 under way: running, waiting or blocked");
   });
 
   it("merges the journal's live state into a record: its latest entry says where it stands and who holds it", async () => {

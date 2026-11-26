@@ -215,13 +215,30 @@ describe("the tasks", () => {
     const rows = rowsOf(statuses.map((status, i) => item(`T-${String(i).padStart(10, "c")}`, `Task ${i}`, status)));
     expect(rows.map((row) => [row.section, row.status])).toEqual([
       ["done", "done"],
-      ["running", "in progress"],
+      ["open", "in progress"],
       ["waiting", "on hold"],
       ["blocked", "blocked"],
       ["done", "merged, day 2"],
       ["open", "planned"],
       ["open", "open"],
     ]);
+  });
+
+  it("never puts a filed task in Running by its own status: active, in progress and the rest are Open, in Open's tone", () => {
+    // Frank, 26 Nov 2026: "Active = open but idle". 96 files left at active by retired offices counted as running.
+    const statuses = ["active", "Active", "in progress", "in review", "running", "working", "started", "active (PR #201 pending)"];
+    const rows = rowsOf(statuses.map((status, i) => item(`T-${String(i).padStart(10, "e")}`, `Filed ${i}`, status)));
+    expect(rows.map((row) => row.section)).toEqual(statuses.map(() => "open"));
+    const openTone = rowsOf([item("T-ffffffffff", "Plain", "open")])[0].tone;
+    expect(rows.map((row) => row.tone)).toEqual(statuses.map(() => openTone));
+  });
+
+  it("puts a filed task in Running only while the journal's latest entry for it says active", () => {
+    const filed = [item("T-aaaa999999", "Worked on", "active"), item("T-bbbb999999", "Finished since", "active")];
+    const journal = [entry(1, 2, WORKER, "active", "On it.", { taskId: "T-aaaa999999" }), entry(2, 3, WORKER, "completed", "Done.", { taskId: "T-bbbb999999" })];
+    const rows = rowsOf(filed, journal);
+    expect([byTitle(rows, "Worked on").section, byTitle(rows, "Worked on").tone]).toEqual(["running", "running"]);
+    expect(byTitle(rows, "Finished since").section).toBe("done");
   });
 
   it("orders a section by the one that moved last, then the one raised last", () => {
