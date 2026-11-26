@@ -311,7 +311,7 @@ describe("Player One Admin stable binding", () => {
     expect(mutations(fixture.calls)).toEqual(["POST /api/sidecar/sites/5173/stop"]);
   });
 
-  it("stops the site even when the bindings cannot be read, and names the address it knows", async () => {
+  it("stops the site when the bindings cannot be read, and says other addresses may have gone unnamed", async () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () => response({ error: "down" }, false, 503),
       "POST /api/sidecar/sites/5173/stop": () => response(undefined),
@@ -319,7 +319,10 @@ describe("Player One Admin stable binding", () => {
 
     const result = await releasePublicAllocation(allocated({ bindingId: undefined }), fixture.client);
 
-    expect(result).toEqual({ released: ["abc.t.example.com"], errors: [] });
+    // Review P3 2: the stop removes every address on the port, so say the list is incomplete.
+    expect(result.released).toEqual(["abc.t.example.com"]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain("could not read");
   });
 
   it("never deletes a binding on teardown, a custom one included", async () => {
@@ -399,7 +402,98 @@ describe("hosting list's public address", () => {
     });
   });
 
-  it("answers from the record alone when the platform did not", () => {
-    expect(describePublicUrl(allocated(), undefined)).toEqual({ publicUrl: "https://abc.t.example.com/" });
+  it("answers from the record of the last gateway start when the platform did not, and says so", () => {
+    const shown = describePublicUrl(allocated(), undefined, 5173);
+    expect(shown.publicUrl).toBe("https://abc.t.example.com/");
+    expect(String(shown.publicUrlAsOf)).toContain("last gateway start");
+  });
+
+  // Review P2 (5d06abdb, 26 Nov): list read the boot record, so a rename after boot
+  // showed the dead old address as live.
+  it("shows the address a site has now after a rename since the last boot", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [{ id: "g1", port: 5173, domain: "new.t.example.com", isActive: true, status: "live" }],
+      5173,
+    );
+    expect(shown).toEqual({ publicUrl: "https://new.t.example.com/", publicUrlStatus: "live" });
+  });
+
+  it("shows a site a person turned back on since the last boot as on", () => {
+    const shown = describePublicUrl(
+      allocated({ personChange: { kind: "off", since: 1 } }),
+      [
+        {
+          id: "g1",
+          port: 5173,
+          domain: "abc.t.example.com",
+          isActive: true,
+          status: "live",
+          changes: [changedBy("person", true)],
+        },
+      ],
+      5173,
+    );
+    expect(shown).toEqual({ publicUrl: "https://abc.t.example.com/", publicUrlStatus: "live" });
+  });
+
+  it("shows a site a person turned off since the last boot as off", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [
+        {
+          id: "g1",
+          port: 5173,
+          domain: "abc.t.example.com",
+          isActive: false,
+          status: "off",
+          changes: [changedBy("person", false)],
+        },
+      ],
+      5173,
+    );
+    expect(shown).toMatchObject({
+      publicUrl: "https://abc.t.example.com/",
+      publicUrlStatus: "off",
+      publicUrlRouting: false,
+    });
+    expect(String(shown.publicUrlProblem)).toContain("Turned off in the dashboard");
+  });
+
+  it("shows a site removed since the last boot as removed", () => {
+    const shown = describePublicUrl(
+      allocated(),
+      [{ id: "z1", port: 8000, domain: "other.t.example.com", isActive: true }],
+      5173,
+    );
+    expect(shown.publicUrl).toBeNull();
+    expect(String(shown.publicUrlProblem)).toContain("removed in the dashboard");
+  });
+
+  it("says a site still on another port than the app routes nothing", () => {
+    const shown = describePublicUrl(
+      allocated({ port: 9999, notRouting: { since: 1, reason: "the site could not move to port 5173: port taken" } }),
+      [{ id: "g1", port: 9999, domain: "abc.t.example.com", isActive: true, status: "live" }],
+      5173,
+    );
+    expect(shown).toMatchObject({ publicUrl: "https://abc.t.example.com/", publicUrlRouting: false });
+    expect(String(shown.publicUrlProblem)).toContain("port 9999");
+  });
+
+  // Review P3 1: a record with no id listed its own address as another one.
+  it("never lists an old record's own address among the app's other addresses", () => {
+    const shown = describePublicUrl(
+      allocated({ bindingId: undefined }),
+      [
+        { id: "g7", port: 5173, domain: "abc.t.example.com", isActive: true, status: "live" },
+        { id: "p1", port: 5173, domain: "shop.example.org", isActive: true, status: "live" },
+      ],
+      5173,
+    );
+    expect(shown).toEqual({
+      publicUrl: "https://abc.t.example.com/",
+      publicUrlStatus: "live",
+      otherPublicUrls: ["https://shop.example.org/"],
+    });
   });
 });
