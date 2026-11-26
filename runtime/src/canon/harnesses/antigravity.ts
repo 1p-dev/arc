@@ -108,7 +108,12 @@ export const ANTIGRAVITY_HARNESS = {
   routingProfile: "antigravity",
   models: { control: { kind: "bare" }, own: { known: OWN_MODELS } },
   // Its thinking level: Arc's effort names are agy's own (`low`, `medium`, `high`, `xhigh`), so no level is renamed.
-  effort: { via: "acp-option", id: "thought_level", levels: ["low", "medium", "high", "xhigh"], throughEndpoint: false },
+  effort: {
+    via: "acp-option",
+    id: "thought_level",
+    levels: ["low", "medium", "high", "xhigh"],
+    throughEndpoint: false,
+  },
   settings: {},
   systemPrompt: { via: "first-prompt" },
   instructionFile: "GEMINI.md",

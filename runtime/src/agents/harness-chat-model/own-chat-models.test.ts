@@ -122,7 +122,10 @@ describe("a pick in an Antigravity CLI chat", () => {
     const models = (await harnessChatModels({ cfg, sessionKey: KEY, entry: next }, deps()))!;
     const level = matched.levels[0];
     // An agent's pick: the rules that keep Arc's accounts from spending have nothing to keep from the person's plan.
-    const gate = { refusal: () => ({ kind: "MODEL_NOT_ROUTABLE" as const, candidate: "", message: "" }), spend: () => false };
+    const gate = {
+      refusal: () => ({ kind: "MODEL_NOT_ROUTABLE" as const, candidate: "", message: "" }),
+      spend: () => false,
+    };
     const written = writeHarnessChatModel({
       next,
       models,

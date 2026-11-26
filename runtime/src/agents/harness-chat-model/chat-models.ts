@@ -193,7 +193,13 @@ export async function harnessChatModels(
   }
   const { refOf, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
   if (definition.models.own) {
-    return ownHarnessChatModels({ agentId, definition, row, ...(entry ? { entry } : {}), ...(reported ? { reported } : {}) });
+    return ownHarnessChatModels({
+      agentId,
+      definition,
+      row,
+      ...(entry ? { entry } : {}),
+      ...(reported ? { reported } : {}),
+    });
   }
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);
   const running = refOf(reported?.current) ?? refOf(entry?.acp?.currentModel) ?? pinned;

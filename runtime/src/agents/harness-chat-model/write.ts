@@ -112,11 +112,13 @@ export function chooseHarnessChatSettings(params: {
   // never carries a model past them (security review of lane I, M-1). Spent only now, as the choice is written.
   // A harness on its own sign-in runs on the person's own plan, never on an account of Arc's, so those rules, which keep
   // Arc's accounts from spending, have nothing to keep it from.
-  const gated =
-    harnessRunsOnOwnSignIn(models.harness) ? undefined
-    : typeof ref === "string" ? ref
-    : params.gateEffective ? models.agentDefault
-    : undefined;
+  const gated = harnessRunsOnOwnSignIn(models.harness)
+    ? undefined
+    : typeof ref === "string"
+      ? ref
+      : params.gateEffective
+        ? models.agentDefault
+        : undefined;
   if (gated && params.initiatedBy === "agent") {
     const pinRefusal = gateHarnessPin(gated, params.gate);
     if (pinRefusal) {
