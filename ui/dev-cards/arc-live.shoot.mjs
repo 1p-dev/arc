@@ -803,12 +803,13 @@ for (const width of [1440, 420]) {
     const ms = Math.round(performance.now() - t0);
     await new Promise((r) => setTimeout(r, 800));
     const count = (id) => document.querySelector(`#panel-tasks .rc-sec[data-section="${id}"] .rc-n`)?.textContent ?? null;
-    const more = document.querySelector('#panel-tasks .rc-sec[data-section="open"] .rc-more');
+    const more = document.querySelector('#panel-tasks .rc-sec[data-section="open"] .tk-more');
     const most = Math.max(0, ...reads.filter((p) => Array.isArray(p.section) && (p.section.includes("open") || p.section.includes("done"))).map((p) => p.limit));
     return { ms, rows: rows().length, open: count("open"), done: count("done"), more: more && !more.hidden ? more.textContent : null, most, doneRead: reads.some((p) => Array.isArray(p.section) && p.section.includes("done")) };
   });
   // EXPECT_TASKS=0 records an older copy's facts without failing the run.
-  const ok = found.ms < 1000 && found.rows > 0 && found.rows <= 24 && found.open === "2000" && found.done === "1000" && found.more === "1976 more" && found.most === 24 && !found.doneRead;
+  // Done is the 1000 filed and any the sample's journal finished; Open the 2000 filed, the journal naming none of them.
+  const ok = found.ms < 1000 && found.rows > 0 && found.rows <= 24 && found.open === "2000" && Number(found.done) >= 1000 && found.more === "1976 more" && found.most === 24 && !found.doneRead;
   console.log(JSON.stringify({ check: "tasks-many", ...found, ok }));
   if (!ok && process.env.EXPECT_TASKS !== "0") errors.push(`tasks with thousands filed: ${JSON.stringify(found)}`);
   await page.screenshot({ path: path.join(out, "arc-live-tasks-many-light.png"), fullPage: false });
