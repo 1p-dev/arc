@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,23 +39,25 @@ import { CacheNoticeLine, QUIET_WORDS, TIDIED_WORDS } from "./CacheNoticeLine";
 const MIN = 60_000;
 const START = 1_795_000_000_000;
 
-async function show(sessionKey = "agent:main:abc") {
+/** Renders the line and waits for its reads: a line when one is expected, else every read settled. */
+async function show(sessionKey = "agent:main:abc", expectLine = true) {
   const view = render(
     <MemoryRouter>
       <CacheNoticeLine sessionKey={sessionKey} />
     </MemoryRouter>,
   );
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
+  if (expectLine) await waitFor(() => expect(line()).not.toBeNull());
+  else
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
   return view;
 }
 const line = () => document.querySelector("[data-cache-notice]");
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  // Only the clock: the line's reads and React's own scheduling run on real timers.
+  vi.useFakeTimers({ toFake: ["Date"] });
   state.running = false;
   state.text = "";
   state.idle = { cacheLifetime: { kind: "ms", ms: 60 * MIN }, lastRequestStartedAt: START, lastCheck: null };
@@ -79,12 +81,12 @@ describe("the end-of-chat cache line", () => {
 
   it("shows nothing before the countdown, and nothing at all on a 5-minute cache", async () => {
     vi.setSystemTime(START + 30 * MIN);
-    await show();
+    await show("agent:main:abc", false);
     expect(line()).toBeNull();
     cleanup();
     state.idle.cacheLifetime = { kind: "ms", ms: 5 * MIN };
     vi.setSystemTime(START + 30 * MIN);
-    await show();
+    await show("agent:main:abc", false);
     expect(line()).toBeNull();
   });
 
@@ -111,7 +113,7 @@ describe("the end-of-chat cache line", () => {
   it("goes while the person types and while a reply runs, and comes back when the box is empty", async () => {
     vi.setSystemTime(START + 59 * MIN);
     state.text = "hello";
-    const view = await show();
+    const view = await show("agent:main:abc", false);
     expect(line()).toBeNull();
     state.text = "";
     view.rerender(
@@ -133,9 +135,8 @@ describe("the end-of-chat cache line", () => {
     vi.setSystemTime(START + 57 * MIN + 30_000);
     await show();
     expect(line()?.textContent).toContain("goes quiet in 1m30s");
-    await act(async () => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(line()?.textContent).toContain("goes quiet in 1m29s");
+    // A second on the clock, and the line's own wake-up a second later.
+    vi.setSystemTime(START + 57 * MIN + 31_000);
+    await waitFor(() => expect(line()?.textContent).toContain("goes quiet in 1m29s"), { timeout: 3000 });
   });
 });

@@ -87,6 +87,7 @@ describe("the compaction answer", () => {
         route: { provider: "anthropic", model: "claude-sonnet-5-5" },
         minimumCacheLifetimeMs: 1_800_000,
         hasLastRequest: false,
+        lastRequestStartedAt: null,
         nextCheckAt: null,
         lastCheck: null,
       },
@@ -250,6 +251,9 @@ describe("the compaction answer", () => {
     it("knows the chat has sent a request when the block gives its last one, and not when it does not", () => {
       const lastRequest = { startedAt: 1_700_000_000_000, provider: "anthropic", model: "claude-sonnet-5-5", promptTokens: 60_000 };
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest } }))?.idle.hasLastRequest).toBe(true);
+      // A-1126-39: the end-of-chat cache line counts from when it started.
+      expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest } }))?.idle.lastRequestStartedAt).toBe(1_700_000_000_000);
+      expect(readCompactionAnswer(answer({ idle: IDLE }))?.idle.lastRequestStartedAt).toBeNull();
       expect(readCompactionAnswer(answer({ idle: IDLE }))?.idle.hasLastRequest).toBe(false);
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest: {} } }))?.idle.hasLastRequest).toBe(false);
     });
