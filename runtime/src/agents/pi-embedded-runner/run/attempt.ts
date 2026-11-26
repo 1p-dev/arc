@@ -292,7 +292,6 @@ import {
   prepareGuardedFallbackContinuation,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
-import { pruneHistoryImagesForTurn } from "./history-image-prune.js";
 import { detectAndLoadPromptImages, imageReferenceText, inboundImagePaths } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
 import {
@@ -4223,16 +4222,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         const transcriptLeafId = (sessionManager.getLeafEntry() as { id?: string } | null | undefined)?.id ?? null;
 
         try {
-          // Idempotent cleanup for legacy sessions with persisted image payloads.
-          // Called each run; only mutates already-answered user turns that still carry image blocks. The same for a
-          // system-entry turn as for any other, or the two send different histories and split the prompt cache.
-          const didPruneImages = pruneHistoryImagesForTurn(activeSession.messages, {
-            resumeFailedTurn: params.resumeFailedTurn,
-            inputSystemEntry: params.inputSystemEntry,
-          });
-          if (didPruneImages) {
-            activeSession.agent.state.messages = activeSession.messages;
-          }
+          // An answered image stays in the history as it was sent, on every later turn of every kind, until compaction
+          // summarises it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
+          // image onward (A-1126, mai 26 Nov 2026), and history is not edited after the fact to save room (Frank, 11 Nov
+          // 2026, engram/inbox/2026-11-11-tool-result-trim-removed.md).
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).

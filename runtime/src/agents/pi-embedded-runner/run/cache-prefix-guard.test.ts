@@ -26,7 +26,6 @@ import { createRunToolPlan, type RunToolPlan } from "../run-tool-plan.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./attempt.js";
-import { pruneHistoryImagesForTurn, PRUNED_HISTORY_IMAGE_MARKER } from "./history-image-prune.js";
 
 /**
  * The cached prefix guard (A-1125-69).
@@ -378,7 +377,7 @@ async function runOnce(params: {
  * The transcript is read through JSON, as a run reads the session file, so the
  * prune works on this run's copy and never on the transcript itself.
  */
-async function replay(transcript: SessionManager, policy: TranscriptPolicy, turn: Turn): Promise<AgentMessage[]> {
+async function replay(transcript: SessionManager, policy: TranscriptPolicy, _turn: Turn): Promise<AgentMessage[]> {
   const fromFile = JSON.parse(JSON.stringify(transcript.buildSessionContext().messages)) as AgentMessage[];
   const prior = await sanitizeSessionHistory({
     messages: fromFile,
@@ -393,12 +392,6 @@ async function replay(transcript: SessionManager, policy: TranscriptPolicy, turn
   const validated = policy.validateAnthropicTurns ? validateAnthropicTurns(validatedGemini) : validatedGemini;
   const limited = limitHistoryTurns(validated, 20);
   const history = policy.repairToolUseResultPairing ? sanitizeToolUseResultPairing(limited) : limited;
-  // The turn's own facts, as run/attempt.ts hands them over: a skip for system-entry turns coming back in the shared
-  // decision fails the image case below (review of #344, P3 2).
-  pruneHistoryImagesForTurn(history, {
-    resumeFailedTurn: false,
-    ...(turn.inputSystemEntry ? { inputSystemEntry: turn.prompt } : {}),
-  });
   return history;
 }
 
@@ -615,7 +608,7 @@ describe("the cached prefix is append-only for every kind of injected turn (A-11
       expect(JSON.stringify((requests.at(-1) as CapturedRequest).payload)).toContain("Also check the dates.");
     });
 
-    it("an answered history image is sent the same by an ordinary turn and a system-entry turn", async () => {
+    it("an answered history image is sent as it was by an ordinary turn and a system-entry turn", async () => {
       const requests = await chat({
         policy: policyOf(),
         seed: (transcript) => {
@@ -647,11 +640,11 @@ describe("the cached prefix is append-only for every kind of injected turn (A-11
       expectEveryRequestAppendOnly(requests);
       for (const { label, payload } of requests) {
         const blocks = contentBlocks(payload);
+        // The answered image stays as it was sent, on every turn, until compaction (A-1126).
         expect(
           blocks.some((block) => block.type === "image"),
-          `${label} sent the answered image`,
-        ).toBe(false);
-        expect(blocks.some((block) => block.text === PRUNED_HISTORY_IMAGE_MARKER)).toBe(true);
+          `${label} sends the answered image as it was`,
+        ).toBe(true);
       }
     });
 

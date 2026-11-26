@@ -50,12 +50,15 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  * The red proofs, run by hand on a runner from `runtime/` (each must turn its
  * case red, then `git checkout -- src` puts the tree back):
  *
- *  (a) The old skip of the image prune for a system-entry turn, back in the
- *      attempt itself: case "a system-entry turn" fails, its request sending
- *      the answered image raw where the ordinary turn sent the marker.
+ *  (a) The run-boundary image prune from before A-1126 back in the attempt,
+ *      swapping each answered image for a marker at the next run: cases "a
+ *      system-entry turn" and "an image a tool returned" fail, the turn after
+ *      the answer sending the marker where the image was.
  *
- *        sed -i 's/const didPruneImages = pruneHistoryImagesForTurn(/const didPruneImages = params.resumeFailedTurn || params.inputSystemEntry ? false : pruneHistoryImagesForTurn(/' \
- *          src/agents/pi-embedded-runner/run/attempt.ts
+ *        git show 16a2890dfc:runtime/src/agents/pi-embedded-runner/run/attempt.ts \
+ *          > src/agents/pi-embedded-runner/run/attempt.ts
+ *        git show 16a2890dfc:runtime/src/agents/pi-embedded-runner/run/history-image-prune.ts \
+ *          > src/agents/pi-embedded-runner/run/history-image-prune.ts
  *
  *  (b) The live attach from before 572869a75e, which re-announced a tool the
  *      model already sees: case "a repeat tools_load" fails, the held tool
@@ -94,7 +97,6 @@ await import("../../tools/core-tools-install.js");
 const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServerState } =
   await import("../../test-harness/registry.js");
 const { runEmbeddedPiAgent } = await import("../run.js");
-const { PRUNED_HISTORY_IMAGE_MARKER } = await import("./history-image-prune.js");
 const { loadConfig } = await import("../../../config/config.js");
 const { getSessionEntry, mutateSessionStoreEntry, resolveStorePath } = await import("../../../config/sessions.js");
 const { setSessionsDbPathForTests } = await import("../../../config/sessions/sessions-db.js");
@@ -645,7 +647,7 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
   );
 
   it(
-    "a system-entry turn sends the history an ordinary turn sends, an answered image as the marker",
+    "a system-entry turn sends the history an ordinary turn sends, an answered image as it was",
     async () => {
       const chat = session("system-entry", 2);
       const [withImage] = await turn(chat, "system-entry-1", {
@@ -663,17 +665,16 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
       });
       const systemEntry = systemEntryRequests.at(-1);
 
-      // The image went to the model once, and the ordinary turn after the
-      // answer sent the marker in its place: the history to keep.
+      // The answered image stays in the history as it was sent, until compaction (A-1126), and the ordinary turn
+      // and the system-entry turn after it each repeat the request before them.
       expect(imageCount(withImage), `the image turn sends its image${evidence(chat)}`).toBeGreaterThan(0);
-      expect(imageCount(ordinary), `the ordinary turn after the answer sends no image${evidence(chat)}`).toBe(0);
-      expect(
-        JSON.stringify(ordinary?.messages ?? []).includes(PRUNED_HISTORY_IMAGE_MARKER),
-        `the ordinary turn sends the prune marker where the answered image was${evidence(chat)}`,
-      ).toBe(true);
-      // The system-entry turn sends that same history, and the same tools and
-      // system prompt, so it reads the ordinary turn's cache.
-      expect(imageCount(systemEntry), `the system-entry turn sends no image${evidence(chat)}`).toBe(0);
+      expect(imageCount(ordinary), `the ordinary turn after the answer sends the image again${evidence(chat)}`).toBe(
+        imageCount(withImage),
+      );
+      expect(imageCount(systemEntry), `the system-entry turn sends the image again${evidence(chat)}`).toBe(
+        imageCount(withImage),
+      );
+      expectPrefixKept(chat, "system-entry-2 after system-entry-1", withImage, ordinary);
       expectPrefixKept(chat, "system-entry-3 after system-entry-2", ordinary, systemEntry);
     },
     CASE_BUDGET_MS,
