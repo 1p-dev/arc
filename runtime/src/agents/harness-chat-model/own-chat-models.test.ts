@@ -83,7 +83,9 @@ describe("an Antigravity CLI chat's models", () => {
     expect(models?.efforts?.[refOf(bare.value)]).toEqual([]);
     // Shown as its catalogue row, under its own ref.
     expect(models?.catalogue).toEqual(
-      Object.fromEntries(known.flatMap((model) => ("catalogue" in model ? [[refOf(model.value), model.catalogue]] : []))),
+      Object.fromEntries(
+        known.flatMap((model) => ("catalogue" in model ? [[refOf(model.value), model.catalogue]] : [])),
+      ),
     );
     expect(using.arcModels).not.toHaveBeenCalled();
   });
@@ -103,7 +105,9 @@ describe("an Antigravity CLI chat's models", () => {
   it("shows a model the session lists that nothing here knows by agy's name, and hides one it does not list", async () => {
     const models = await harnessChatModels(
       { cfg, sessionKey: KEY, entry: entry() },
-      deps({ reported: async () => session([first.value, "gemini-5-krypton"], { "gemini-5-krypton": "Gemini 5 Krypton" }) }),
+      deps({
+        reported: async () => session([first.value, "gemini-5-krypton"], { "gemini-5-krypton": "Gemini 5 Krypton" }),
+      }),
     );
     expect(models?.models).toEqual([refOf(first.value), "antigravity/gemini-5-krypton"]);
     expect(models?.names?.["antigravity/gemini-5-krypton"]).toBe("Gemini 5 Krypton");
