@@ -22,14 +22,22 @@ Arc pins agy 1.5.18. On the computer, as the account Sidekick runs as:
 3. Download `url`, check its SHA-512 against `sha512` (`sha512sum` on Linux, `shasum -a 512` on macOS), unpack it and put the `agy` binary on that account's PATH (for example `~/.local/bin`).
 4. `agy --version` prints 1.5.18.
 
+Arc finds agy on the computer at `~/.local/bin/agy` (where Google's installer puts it) or on the login shell's PATH, and launches it by its full path, so it need not be on Sidekick's own PATH.
+
 ## 2. Sign it in
 
 1. Run `agy acp --login` on the computer. It prints a Google sign-in link.
 2. Send the link to the person in chat. They open it, sign in with their own Google account and get a code.
 3. They send the code back; type it into the waiting `agy acp --login`, which then exits.
-4. If Google answers that the account is not eligible, ask the person to open the verify link it gives while their browser is signed in to the **same** Google account, then run `agy acp --login` again.
+4. If Google answers that the account is not eligible for Antigravity and asks them to verify their account, ask the person to open a fresh verify link on their computer, in a private window signed in only as the account agy signs in with, then run `agy acp --login` again. A phone opens the link in the YouTube app and verifies its default account instead.
 
 When a turn later fails because the sign-in expired or was revoked, sign it in again the same way. Never copy agy's sign-in files to another computer.
+
+### When a paid plan does not show
+
+- If agy says "This account is ineligible for higher rate limits through a Google AI plan at this time" and the paid models are greyed out although the plan is active, the account is not age-verified. Ask the person to verify at https://myaccount.google.com/age-verification in a private window signed in only as that account (in a normal window the page checks the browser's default account and wrongly says "all set"), then sign agy out and back in. This looks like a fault on Google's side, seen on 26 Nov 2026, and may be fixed later: remove this line once Google fixes it. After verifying, the plan took 5 to 10 minutes to show in Antigravity, so wait and check again before trying anything else.
+- If a paid plan is still not recognized: check one.google.com on that account, then the age verification, then the Google Payments country; sign agy out and back in; wait a few hours; then ask Google One support to resync the plan.
+- Tell a person who subscribes to a Google AI plan to do the age verification straight after subscribing.
 
 ## 3. Point its agent at that computer
 

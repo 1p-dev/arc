@@ -455,11 +455,28 @@ export class HarnessLiveSession {
     if (live?.alive) {
       return live.keyFiles ?? null;
     }
-    const prepared = await this.prepare();
-    const connection = await this.connectFor(prepared);
+    const { prepared, connection } = await this.connectPrepared(await this.prepare());
     this.pending = { connection, poolKey: prepared.poolKey };
     this.joinConnection(connection);
     return connection.keyFiles ?? null;
+  }
+
+  /**
+   * The connection for `prepared`. When the computer could not start a CLI Arc found there by the path found (it moved,
+   * or was removed), the path is looked for once more and the session prepared and connected once more with it.
+   */
+  private async connectPrepared(
+    prepared: PreparedHarnessOpen,
+  ): Promise<{ prepared: PreparedHarnessOpen; connection: HarnessConnection }> {
+    try {
+      return { prepared, connection: await this.connectFor(prepared) };
+    } catch (error) {
+      if (!this.computerSide?.forgetCliAfter(error)) {
+        throw error;
+      }
+      const again = await this.prepare();
+      return { prepared: again, connection: await this.connectFor(again) };
+    }
   }
 
   /** The connection a session opens on: one opened for its keys a moment ago, or a new one. */
@@ -564,12 +581,12 @@ export class HarnessLiveSession {
   }
 
   private async openOnConnectionNow(params: { resume: boolean }): Promise<void> {
-    const prepared = await this.prepare();
+    const first = await this.prepare();
     const { definition } = this.plan;
     // A session that is not routed is given no login: no harness has one of its own (Frank, 22 Nov 2026). The
     // manager refuses such a start; one whose key ended after its start opens with none, and its turn is refused.
-    await prepared.install?.();
-    const connection = await this.connectFor(prepared);
+    await first.install?.();
+    const { prepared, connection } = await this.connectPrepared(first);
     this.joinConnection(connection);
     const sessionParams = prepared.deliverFor(
       {

@@ -7,25 +7,56 @@ const MANIFEST = "https://antigravity-cli-auto-updater-974169037036.us-central1.
 const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18-6386224290725888";
 
 /**
- * The models agy 1.5.18 offered a Google AI Pro sign-in on 26 Nov 2026 (`session/new`, its `model` option's values and
- * names), each with the levels its older `models` list names it with. A model is matched to a catalogue row only where
- * the catalogue has a current row for that very model (Frank, 26 Nov 2026: our names, grades and badges where we have
- * them, agy's own name where we do not). The match is for display only: every model's ref is `antigravity/<value>`,
- * which no provider of Arc's serves, so nothing reads it as a model to route to Google on an API key:
- * - `gemini-3.8-flash` is the catalogue's Gemini 3.8 Flash.
- * - `gemini-4-hydrogen` has no row.
+ * The models agy 1.5.18 offered on 26 Nov 2026 (`session/new`, its `model` option's values and names), on a Google AI
+ * Pro sign-in and on a Google AI Ultra one, each with the levels its older `models` list names it with. Each plan lists
+ * its own set, so this is both: the Ultra list's models, then the two 4.6 models only the Pro list still had. A model
+ * is matched to a catalogue row only where the catalogue has a current row for that very model (Frank, 26 Nov 2026:
+ * our names, grades and badges where we have them, agy's own name where we do not). The match is for display only:
+ * every model's ref is `antigravity/<value>`, which no provider of Arc's serves, so nothing reads it as a model to
+ * route to Google or Anthropic on an API key:
+ * - `gemini-4-carbon`, `gemini-4-argon` and `gemini-3.8-flash` are the catalogue's Google rows of those models.
+ * - `claude-opus-5-5` and `claude-sonnet-5-5` are the catalogue's Anthropic rows of those models.
+ * - `gemini-4-neon`, `gemini-4-hydrogen` and the three Orchestrators have no row.
  * - `claude-sonnet-4-6` and `claude-opus-4-6-thinking`: the catalogue keeps no current row for either, only old ids it
- *   moves to the 5.5 models, which agy does not run, so neither is read as those.
+ *   moves to the 5.5 models, so neither is read as those.
  * - `gpt-oss-120b-medium`: the catalogue's only gpt-oss-120b row is Synthetic's, a provider agy does not run on.
  * A model its session lists that is not here (a model Google rolls out later) shows by agy's own name, with no change
  * here (`own-models.ts`).
  */
 const OWN_MODELS = [
+  { value: "gemini-4-neon", name: "Gemini 4 Neon", levels: ["low", "medium", "high", "xhigh"] },
+  {
+    value: "gemini-4-carbon",
+    name: "Gemini 4 Carbon",
+    catalogue: "google/gemini-4-carbon",
+    levels: ["low", "medium", "high"],
+  },
+  {
+    value: "gemini-4-argon",
+    name: "Gemini 4 Argon",
+    catalogue: "google/gemini-4-argon",
+    levels: ["low", "medium", "high"],
+  },
   { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", levels: ["low", "medium", "high", "xhigh"] },
+  { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", levels: [] },
+  { value: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", levels: [] },
+  { value: "gemini-pro-orchestrator-argon", name: "Orchestrator (Argon)", levels: [] },
   {
     value: "gemini-3.8-flash",
     name: "Gemini 3.8 Flash",
     catalogue: "google/gemini-3.8-flash",
+    levels: ["low", "medium", "high"],
+  },
+  {
+    value: "claude-opus-5-5",
+    name: "Claude Opus 5.5",
+    catalogue: "anthropic/claude-opus-5-5",
+    levels: ["low", "medium", "high"],
+  },
+  {
+    value: "claude-sonnet-5-5",
+    name: "Claude Sonnet 5.5",
+    catalogue: "anthropic/claude-sonnet-5-5",
     levels: ["low", "medium", "high"],
   },
   { value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6 (Thinking)", levels: [] },
@@ -66,6 +97,8 @@ export const ANTIGRAVITY_HARNESS = {
   install: {
     binary: "agy",
     binaryPaths: [],
+    // Google's installer puts it here, which Sidekick's PATH need not hold: Arc finds it and launches it by full path.
+    computerHomePaths: [".local/bin/agy"],
     version: "1.5.18",
     downloads: {
       manifest: MANIFEST,

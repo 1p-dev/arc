@@ -18,6 +18,7 @@
  * keeps both (`antigravity-quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
  */
 
+import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   antigravityResting,
@@ -25,12 +26,16 @@ import {
   resetAntigravityRestingForTests,
   setAntigravityResting,
 } from "./antigravity-quota-store.js";
+import { withComputerCli } from "./computer-cli.js";
 import { runComputerCommand } from "./computer-node-script.js";
 import type { AcpTransport } from "./transport.js";
 
 const log = createSubsystemLogger("acp/antigravity-quota");
 
-/** The one command the read runs: fixed, never built from anything else. */
+/**
+ * The one command the read runs: fixed, never built from anything else. `agy` is launched by the absolute path Arc
+ * found for it on the computer (`computer-cli.ts`), as its ACP adapter is.
+ */
 export const AGY_USAGE_COMMAND = { command: "agy", args: ["-p", "/usage", "--output-format", "json"] } as const;
 
 /** At most one read every 15 minutes while a session runs. */
@@ -377,18 +382,28 @@ export class AgyQuotaWatch {
   }
 }
 
-/** The read itself, over the session's computer: the fixed command, in its folder there when it has one. */
+/**
+ * The read itself, over the session's computer: the fixed command, by agy's path found there, in its folder there when
+ * it has one.
+ */
 export async function runAgyUsage(params: {
   transport: AcpTransport;
+  computer: { nodeId: string; name: string };
   cwd?: string;
 }): Promise<{ code: number | null; answer: string }> {
-  const { code, answer } = await runComputerCommand({
-    transport: params.transport,
-    command: AGY_USAGE_COMMAND.command,
-    args: AGY_USAGE_COMMAND.args,
-    ...(params.cwd ? { cwd: params.cwd } : {}),
-    maxAnswerBytes: AGY_QUOTA_MAX_BYTES,
-    timeoutMs: READ_TIMEOUT_MS,
-  });
-  return { code, answer };
+  return await withComputerCli(
+    ANTIGRAVITY_HARNESS,
+    { transport: params.transport, computer: params.computer },
+    async (command) => {
+      const { code, answer } = await runComputerCommand({
+        transport: params.transport,
+        command,
+        args: AGY_USAGE_COMMAND.args,
+        ...(params.cwd ? { cwd: params.cwd } : {}),
+        maxAnswerBytes: AGY_QUOTA_MAX_BYTES,
+        timeoutMs: READ_TIMEOUT_MS,
+      });
+      return { code, answer };
+    },
+  );
 }

@@ -10,36 +10,54 @@ import { harnessOwnModelCatalogue, harnessOwnModelRef, harnessOwnModelValue } fr
 /**
  * A-1126-40 (Frank, 26 Nov 2026: "show the models in our picker - depend on our model catalogue and then match / map
  * to antigravity"): the one map from Antigravity CLI's models to the catalogue, held to agy 1.5.18's own `session/new`
- * answer, captured on a Google AI Pro sign-in on 26 Nov 2026.
+ * answers, captured on a Google AI Pro sign-in and on a Google AI Ultra one on 26 Nov 2026. Each plan lists its own
+ * models, so the map knows every model either lists.
  */
 
 type Option = { id: string; category?: string; currentValue?: string; options: { value: string; name: string }[] };
 type Answer = { models: { availableModels: { modelId: string }[] }; configOptions: Option[] };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const live = JSON.parse(
-  fs.readFileSync(path.join(here, "../../../test/fixtures/antigravity/session-new-1.5.18-2026-11-26.json"), "utf8"),
-) as Answer;
-const option = (category: string) => live.configOptions.find((entry) => entry.category === category)!;
+const read = (file: string) =>
+  JSON.parse(fs.readFileSync(path.join(here, "../../../test/fixtures/antigravity", file), "utf8")) as Answer;
+const answers = {
+  pro: read("session-new-1.5.18-2026-11-26.json"),
+  ultra: read("session-new-1.5.18-ultra-2026-11-26.json"),
+};
+const plans = Object.entries(answers);
+const option = (live: Answer, category: string) => live.configOptions.find((entry) => entry.category === category)!;
 const definition = ANTIGRAVITY_HARNESS;
 const known = definition.models.own.known;
 const currentRefs = new Set(realCatalogue.all().map((row) => row.ref));
 const currentIds = new Set(realCatalogue.all().map((row) => row.id));
 
 describe("Antigravity CLI's models, matched to the catalogue", () => {
-  it("knows every model agy offers, by its model option's values and names, and none it does not", () => {
-    expect(known.map((model) => [model.value, model.name])).toEqual(
-      option("model").options.map((entry) => [entry.value, entry.name]),
-    );
-  });
-
-  it("gives each model the levels agy's older model list names it with, and none for a model it lists bare", () => {
-    const ids = live.models.availableModels.map((model) => model.modelId);
-    for (const model of known) {
-      const levels = ids.filter((id) => id.startsWith(`${model.value}-`)).map((id) => id.slice(model.value.length + 1));
-      expect([...model.levels].toSorted(), model.value).toEqual(levels.toSorted());
+  it.each(plans)("knows every model agy offers on %s, by its model option's values and names", (_plan, live) => {
+    const names = new Map<string, string>(known.map((model) => [model.value, model.name]));
+    for (const entry of option(live, "model").options) {
+      expect(names.get(entry.value), entry.value).toBe(entry.name);
     }
   });
+
+  it("knows no model that no plan's answer offers", () => {
+    const offered = new Set(plans.flatMap(([, live]) => option(live, "model").options.map((entry) => entry.value)));
+    expect(known.map((model) => model.value).filter((value) => !offered.has(value))).toEqual([]);
+  });
+
+  it.each(plans)(
+    "gives each model on %s the levels agy's older model list names it with, and none for one it lists bare",
+    (_plan, live) => {
+      const ids = live.models.availableModels.map((model) => model.modelId);
+      const offered = new Set(option(live, "model").options.map((entry) => entry.value));
+      for (const model of known.filter((entry) => offered.has(entry.value))) {
+        // A longer value that starts with this one (an Orchestrator's) is its own model, not a level of this one.
+        const levels = ids
+          .filter((id) => id.startsWith(`${model.value}-`) && !offered.has(id))
+          .map((id) => id.slice(model.value.length + 1));
+        expect([...model.levels].toSorted(), model.value).toEqual(levels.toSorted());
+      }
+    },
+  );
 
   it("matches a model only to a current catalogue row, and leaves none unmatched that has one", () => {
     for (const model of known) {
@@ -68,15 +86,16 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
   });
 
   it("reads a model it does not know (one Google rolls out later) by agy's own value, with no change here", () => {
-    const ref = harnessOwnModelRef(definition, "gemini-4-neon");
-    expect(ref).toBe("antigravity/gemini-4-neon");
-    expect(harnessOwnModelValue(definition, ref)).toBe("gemini-4-neon");
-    expect(harnessModelIdFor("antigravity", ref)).toBe("gemini-4-neon");
-    expect(harnessModelIdFor("antigravity", "gemini-4-neon")).toBe("gemini-4-neon");
+    expect((known.map((model) => model.value) as readonly string[]).includes("gemini-5-krypton")).toBe(false);
+    const ref = harnessOwnModelRef(definition, "gemini-5-krypton");
+    expect(ref).toBe("antigravity/gemini-5-krypton");
+    expect(harnessOwnModelValue(definition, ref)).toBe("gemini-5-krypton");
+    expect(harnessModelIdFor("antigravity", ref)).toBe("gemini-5-krypton");
+    expect(harnessModelIdFor("antigravity", "gemini-5-krypton")).toBe("gemini-5-krypton");
   });
 
-  it("takes agy's thinking level by its real option id, in Arc's own effort names", () => {
-    const thought = option("thought_level");
+  it.each(plans)("takes agy's thinking level on %s by its real option id, in Arc's own effort names", (_plan, live) => {
+    const thought = option(live, "thought_level");
     expect(definition.effort).toMatchObject({ via: "acp-option", id: thought.id });
     expect(definition.effort.levels).toEqual(thought.options.map((entry) => entry.value));
   });

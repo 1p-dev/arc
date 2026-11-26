@@ -82,7 +82,11 @@ describe("an Antigravity CLI chat's models", () => {
     expect(models?.efforts?.[refOf(matched.value)]).toEqual([...matched.levels]);
     expect(models?.efforts?.[refOf(bare.value)]).toEqual([]);
     // Shown as its catalogue row, under its own ref.
-    expect(models?.catalogue).toEqual({ [refOf(matched.value)]: matched.catalogue });
+    expect(models?.catalogue).toEqual(
+      Object.fromEntries(
+        known.flatMap((model) => ("catalogue" in model ? [[refOf(model.value), model.catalogue]] : [])),
+      ),
+    );
     expect(using.arcModels).not.toHaveBeenCalled();
   });
 
@@ -101,12 +105,14 @@ describe("an Antigravity CLI chat's models", () => {
   it("shows a model the session lists that nothing here knows by agy's name, and hides one it does not list", async () => {
     const models = await harnessChatModels(
       { cfg, sessionKey: KEY, entry: entry() },
-      deps({ reported: async () => session([first.value, "gemini-4-neon"], { "gemini-4-neon": "Gemini 4 Neon" }) }),
+      deps({
+        reported: async () => session([first.value, "gemini-5-krypton"], { "gemini-5-krypton": "Gemini 5 Krypton" }),
+      }),
     );
-    expect(models?.models).toEqual([refOf(first.value), "antigravity/gemini-4-neon"]);
-    expect(models?.names?.["antigravity/gemini-4-neon"]).toBe("Gemini 4 Neon");
+    expect(models?.models).toEqual([refOf(first.value), "antigravity/gemini-5-krypton"]);
+    expect(models?.names?.["antigravity/gemini-5-krypton"]).toBe("Gemini 5 Krypton");
     expect(models?.models).not.toContain(refOf(matched.value));
-    expect(models?.efforts?.["antigravity/gemini-4-neon"]).toEqual([]);
+    expect(models?.efforts?.["antigravity/gemini-5-krypton"]).toEqual([]);
   });
 
   it("is narrowed by the agent's own list", async () => {
@@ -152,7 +158,7 @@ describe("a pick in an Antigravity CLI chat", () => {
   // account of Arc's (an API key that bills) while the picker says it is in the person's plan.
   it("stores only refs no provider of Arc's serves, wherever it writes them", async () => {
     const next = entry();
-    const reported = session([...known.map((model) => model.value), "gemini-4-neon"]);
+    const reported = session([...known.map((model) => model.value), "gemini-5-krypton"]);
     const models = (await harnessChatModels(
       { cfg, sessionKey: KEY, entry: next },
       deps({ reported: async () => reported }),
