@@ -56,10 +56,13 @@ type PreparedPicture = {
 
 type HarnessAgentPicturesPrepared = { pictures: PreparedPicture[] };
 
+/** A harness agent a step gives its harness's picture to. */
+export type HarnessAgentPictureCandidate = { agentId: string; contactId: string; harness: HarnessId };
+
 /** The harness agents with a card and no picture. */
-function pictureless(): Array<{ agentId: string; contactId: string; harness: HarnessId }> {
+async function pictureless(): Promise<HarnessAgentPictureCandidate[]> {
   const cards = readAgentCardNames();
-  const found: Array<{ agentId: string; contactId: string; harness: HarnessId }> = [];
+  const found: HarnessAgentPictureCandidate[] = [];
   for (const row of listAgentHarnesses()) {
     const card = cards.get(row.agentId);
     if (card && !card.avatarRef) {
@@ -74,15 +77,27 @@ function readPrepared(context: PlayerOneMigrationContext): HarnessAgentPicturesP
   return value && typeof value === "object" && Array.isArray(value.pictures) ? value : undefined;
 }
 
-export function createHarnessAgentPicturesMigration(deps: { avatarAssetsDir?: () => string } = {}): PlayerOneMigration {
+/**
+ * The step, by default this one. Another step that gives harness agents their harness's picture once (a later mark)
+ * names its own `id`, `introducedIn`, the agents it gives one to (`candidates`) and what its line says they had.
+ */
+export function createHarnessAgentPicturesMigration(
+  deps: {
+    avatarAssetsDir?: () => string;
+    id?: string;
+    introducedIn?: string;
+    candidates?: (assetsDir: string) => Promise<HarnessAgentPictureCandidate[]>;
+    given?: string;
+  } = {},
+): PlayerOneMigration {
   return {
-    id: HARNESS_AGENT_PICTURES_ID,
-    introducedIn: "4.0.38",
+    id: deps.id ?? HARNESS_AGENT_PICTURES_ID,
+    introducedIn: deps.introducedIn ?? "4.0.38",
     kind: "boot-once",
     prepare: async ({ log }): Promise<HarnessAgentPicturesPrepared> => {
       const assetsDir = (deps.avatarAssetsDir ?? resolveAvatarAssetsDir)();
       const pictures: PreparedPicture[] = [];
-      for (const { agentId, contactId, harness } of pictureless()) {
+      for (const { agentId, contactId, harness } of await (deps.candidates ?? pictureless)(assetsDir)) {
         const skipped = (reason: string) =>
           log.warn(
             `evt=${HARNESS_AGENT_PICTURE_SKIPPED_EVENT} agent=${agentId} harness=${harness}: its harness's mark gave no picture (${reason})`,
@@ -126,7 +141,7 @@ export function createHarnessAgentPicturesMigration(deps: { avatarAssetsDir?: ()
         }
       }
       context.log.info(
-        `evt=${HARNESS_AGENT_PICTURES_EVENT} given=${given}: each harness agent made before this build with no picture has its harness's logo`,
+        `evt=${HARNESS_AGENT_PICTURES_EVENT} given=${given}: ${deps.given ?? "each harness agent made before this build with no picture has its harness's logo"}`,
       );
     },
     verify: (context) => {

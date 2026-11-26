@@ -113,6 +113,10 @@ export const ANTIGRAVITY_HARNESS = {
   displayName: "Antigravity CLI",
   description:
     "Google's agent for the terminal, the successor to Gemini CLI for personal Google accounts and Google AI Pro and Ultra, with a plan mode and an auto mode.",
+  // A neutral mark in Arc's own style, a letter on a tint, not Google's: Google asks for its approval form before a
+  // product icon is used (Brand Resource Center, "Product icons", read 27 Nov 2026).
+  logo: "/harness-logos/antigravity.svg",
+  avatarTint: "#E4ECEA",
   setupSkill: "antigravity-setup",
   install: {
     binary: "agy",
