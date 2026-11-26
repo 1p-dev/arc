@@ -169,6 +169,7 @@ export function ModelPickerPanel({
             harnessPickerRefs(harness, state.effectiveModel),
             connected.allModels ?? connected.models,
             harness.names,
+            harness.catalogue,
           )
         : connected.models,
     [connected.allModels, connected.models, harness, state.effectiveModel],

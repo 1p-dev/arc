@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import { ANTIGRAVITY_HARNESS, HARNESSES, HARNESS_IDS } from "./index.js";
-import { harnessOwnModelOf, harnessOwnModelRef, harnessOwnModelValue } from "./own-models.js";
+import { harnessOwnModelCatalogue, harnessOwnModelRef, harnessOwnModelValue } from "./own-models.js";
 
 /**
  * A-1126-40 (Frank, 26 Nov 2026: "show the models in our picker - depend on our model catalogue and then match / map
@@ -43,8 +43,8 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
 
   it("matches a model only to a current catalogue row, and leaves none unmatched that has one", () => {
     for (const model of known) {
-      if ("ref" in model) {
-        expect(currentRefs.has(model.ref), model.ref).toBe(true);
+      if ("catalogue" in model) {
+        expect(currentRefs.has(model.catalogue), model.catalogue).toBe(true);
       } else {
         // No current row carries the model's id on any provider, so nothing is missed.
         expect(currentIds.has(model.value), model.value).toBe(false);
@@ -52,15 +52,19 @@ describe("Antigravity CLI's models, matched to the catalogue", () => {
     }
   });
 
-  it("reads each model as its row or its own ref, and sends it back as agy's own value", () => {
-    const refs = Object.fromEntries(known.map((model) => [model.value, harnessOwnModelRef(definition, model.value)]));
-    const matched = new Set<string>(known.filter((model) => "ref" in model).map((model) => model.value));
-    for (const [value, ref] of Object.entries(refs)) {
-      expect(ref, value).toBe(matched.has(value) ? harnessOwnModelOf(definition, value)?.ref : `antigravity/${value}`);
+  // A match is display only: the ref is always the harness's own, so nothing routes a model to the row's provider.
+  it("reads each model as its own ref, shown as its row, and sends it back as agy's own value", () => {
+    for (const model of known) {
+      const ref = harnessOwnModelRef(definition, model.value);
+      expect(ref).toBe(`antigravity/${model.value}`);
+      expect(harnessOwnModelCatalogue(definition, ref)).toBe("catalogue" in model ? model.catalogue : undefined);
+      const value = model.value;
       expect(harnessOwnModelValue(definition, ref)).toBe(value);
       // The turn's model control sends agy's value, never a successor the catalogue moves an old id to.
       expect(harnessModelIdFor("antigravity", ref)).toBe(value);
     }
+    // A catalogue ref names no model of the harness's.
+    expect(harnessOwnModelValue(definition, "google/gemini-3.8-flash")).toBeUndefined();
   });
 
   it("reads a model it does not know (one Google rolls out later) by agy's own value, with no change here", () => {

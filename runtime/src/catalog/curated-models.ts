@@ -1446,9 +1446,8 @@ export function curatedImageGenerationChain(): string[] {
 //   bare                 the bare catalogue id, best-effort (every other harness,
 //                        and a name no definition holds).
 //
-// A harness on its own sign-in (`models.own`, Antigravity CLI) takes its own
-// list's value for a ref first: its catalogue match's, or the part after
-// `<harness>/` for a model the catalogue has no row for.
+// A harness on its own sign-in (`models.own`, Antigravity CLI) takes the part
+// of its own ref after `<harness>/`, its model option's value.
 //
 // Translation is idempotent (re-translating an already-harness-native id is a no-op),
 // so it is safe to apply at every model-set chokepoint.

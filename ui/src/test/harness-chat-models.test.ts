@@ -50,9 +50,15 @@ describe("a harness chat's models, as the runtime answers", () => {
     const read = readHarnessChatModels({
       ...models({ harness: "antigravity", source: "harness" }),
       names: { [ref(mini)]: "Mini", bad: 7 },
+      catalogue: { "antigravity/mini": ref(mini) },
       billing: "in_your_plan",
     });
-    expect(read).toMatchObject({ source: "harness", names: { [ref(mini)]: "Mini" }, billing: "in_your_plan" });
+    expect(read).toMatchObject({
+      source: "harness",
+      names: { [ref(mini)]: "Mini" },
+      catalogue: { "antigravity/mini": ref(mini) },
+      billing: "in_your_plan",
+    });
     expect(harnessAccountKind(read)).toBe("subscription");
     expect(readHarnessChatModels({ ...models(), billing: "on the house" })?.billing).toBeUndefined();
     // Any other harness chat shows each model's own provider's kind.
@@ -93,6 +99,13 @@ describe("a harness chat's picker rows", () => {
     const rows = harnessPickerRows([ref(mini), "someharness/new-model"], [flagship, mini], names);
     expect(rows[0]).toBe(mini);
     expect(rows[1]).toMatchObject({ provider: "someharness", id: "new-model", name: "New Model (Preview)" });
+  });
+
+  // A-1126-40: a match is display only, so the row keeps the harness's own ref, which is what a pick writes.
+  it("show a model matched to a catalogue row as that row, under the harness's own ref", () => {
+    const rows = harnessPickerRows(["someharness/mini"], [flagship, mini], {}, { "someharness/mini": ref(mini) });
+    expect(rows[0]).toMatchObject({ ...mini, provider: "someharness", id: "mini" });
+    expect(ref(rows[0])).toBe("someharness/mini");
   });
 
   it("tick the model the session runs, and pin or star none", () => {

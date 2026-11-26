@@ -72,6 +72,11 @@ export type HarnessChatModels = {
   agentDefaultEffort?: string;
   /** The harness's own name for each model of `models`, for one the catalogue has no row for: a harness on its own sign-in. */
   names?: Record<string, string>;
+  /**
+   * The catalogue row each model of `models` is shown as, where its harness matches it to one: display only (name,
+   * grades, badges), never a model to route to.
+   */
+  catalogue?: Record<string, string>;
   /** How every model of `models` bills, where the harness says it for all of them: its own sign-in's plan. */
   billing?: BillingPhrase;
 };

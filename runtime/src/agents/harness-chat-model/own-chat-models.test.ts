@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { buildRuntimeConfigOptionPairs } from "../../acp/control-plane/runtime-options.js";
 import { ANTIGRAVITY_HARNESS, harnessOwnModelRef } from "../../canon/harnesses/index.js";
-import { harnessModelIdFor } from "../../catalog/curated-models.js";
+import { curatedProviderIds, harnessModelIdFor, isCuratedModel } from "../../catalog/curated-models.js";
+import { normalizeProviderId } from "../provider-id.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
@@ -20,7 +21,7 @@ const KEY = "agent:sam:acp:7a2e";
 const known = ANTIGRAVITY_HARNESS.models.own.known;
 const refOf = (value: string) => harnessOwnModelRef(ANTIGRAVITY_HARNESS, value);
 const [first, second] = known;
-const matched = known.find((model) => "ref" in model)!;
+const matched = known.find((model) => "catalogue" in model)!;
 const bare = known.find((model) => model.levels.length === 0)!;
 
 function row(overrides: Partial<AgentHarnessRow> = {}): AgentHarnessRow {
@@ -80,7 +81,8 @@ describe("an Antigravity CLI chat's models", () => {
     expect(models?.names?.[refOf(first.value)]).toBe(first.name);
     expect(models?.efforts?.[refOf(matched.value)]).toEqual([...matched.levels]);
     expect(models?.efforts?.[refOf(bare.value)]).toEqual([]);
-    expect(matched.ref).toBe(refOf(matched.value));
+    // Shown as its catalogue row, under its own ref.
+    expect(models?.catalogue).toEqual({ [refOf(matched.value)]: matched.catalogue });
     expect(using.arcModels).not.toHaveBeenCalled();
   });
 
@@ -144,6 +146,29 @@ describe("a pick in an Antigravity CLI chat", () => {
       ["model", matched.value],
       ["thought_level", level],
     ]);
+  });
+
+  // Review of A-1126-40: a ref an Antigravity chat stores must never be one Arc could route to the model's maker on an
+  // account of Arc's (an API key that bills) while the picker says it is in the person's plan.
+  it("stores only refs no provider of Arc's serves, wherever it writes them", async () => {
+    const next = entry();
+    const reported = session([...known.map((model) => model.value), "gemini-4-neon"]);
+    const models = (await harnessChatModels({ cfg, sessionKey: KEY, entry: next }, deps({ reported: async () => reported })))!;
+    const providers = new Set(curatedProviderIds().map(normalizeProviderId));
+    const stored: string[] = [...models.models, ...(models.running ? [models.running] : [])];
+    for (const ref of models.models) {
+      const pick = entry();
+      expect(writeHarnessChatModel({ next: pick, models, model: ref }).kind).toBe("applied");
+      stored.push(pick.acp?.runtimeOptions?.model ?? "", `${pick.providerOverride}/${pick.modelOverride}`);
+    }
+    expect(stored.length).toBeGreaterThan(known.length * 2);
+    for (const ref of stored) {
+      const slash = ref.indexOf("/");
+      const provider = ref.slice(0, slash);
+      expect(provider, ref).toBe("antigravity");
+      expect(providers.has(normalizeProviderId(provider)), ref).toBe(false);
+      expect(isCuratedModel(provider, ref.slice(slash + 1)), ref).toBe(false);
+    }
   });
 
   it("refuses a level the model does not take", async () => {

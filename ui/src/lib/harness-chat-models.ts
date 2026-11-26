@@ -43,6 +43,8 @@ export interface HarnessChatModels {
   agentDefaultEffort?: string;
   /** The harness's own name for a model, shown where the catalogue has no row for it. */
   names?: Record<string, string>;
+  /** The catalogue row a model is shown as (name, grades, badges), where its harness matches it to one: display only. */
+  catalogue?: Record<string, string>;
   /** How every model bills, where the harness says it for all: its own sign-in's plan. */
   billing?: BillingPhrase;
 }
@@ -70,6 +72,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   const refs = raw.models.filter((ref): ref is string => typeof ref === "string" && ref.includes("/"));
   const efforts = readEfforts(raw.efforts);
   const names = readNames(raw.names);
+  const catalogue = readNames(raw.catalogue);
   const billing = billingPhraseFromWire(raw.billing);
   const source = ["agent", "arc", "harness", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
@@ -88,6 +91,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
       ? { agentDefaultEffort: raw.agentDefaultEffort }
       : {}),
     ...(names ? { names } : {}),
+    ...(catalogue ? { catalogue } : {}),
     ...(billing ? { billing } : {}),
   };
 }

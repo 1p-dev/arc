@@ -3,13 +3,15 @@
  * the models in our picker - depend on our model catalogue and then match / map to antigravity"). No endpoint or
  * account list of Arc's serves it, so its list is its own: the models its open session lists, else the ones its
  * definition knows, each read through its definition's matching (`canon/harnesses/own-models.ts`), so a model the
- * catalogue has a row for shows as that row and any other by the harness's own name. The agent's own `harness.models`
+ * catalogue has a row for shows as that row (for display only: its ref stays the harness's own, `antigravity/<value>`,
+ * so nothing routes it to the row's provider) and any other by the harness's own name. The agent's own `harness.models`
  * still narrows it. Every model bills to the person's own plan, never per use. Pure.
  */
 
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import {
   type HarnessDefinition,
+  harnessOwnModelCatalogue,
   harnessOwnModelOf,
   harnessOwnModelRef,
   harnessOwnModelValue,
@@ -21,15 +23,19 @@ import type { HarnessChatModels } from "./chat-models.js";
 import { isHarnessModelRef } from "./model-ref.js";
 
 /**
- * A model as the harness or Arc names it (its option's value, or a ref already read), as its ref; undefined for an
- * empty name or one that reads as no ref of a model id's shape.
+ * A model as the harness or Arc names it (its option's value, or a ref of its own already read), as its ref; undefined
+ * for an empty name, any other ref (another provider's, which it does not run on), or one of no model id's shape.
  */
 export function ownModelRefOf(definition: HarnessDefinition, name: string | undefined): string | undefined {
   const raw = name?.trim();
   if (!raw) {
     return undefined;
   }
-  const ref = harnessOwnModelValue(definition, raw) !== undefined ? raw : harnessOwnModelRef(definition, raw);
+  const own = harnessOwnModelValue(definition, raw) !== undefined;
+  if (!own && raw.includes("/")) {
+    return undefined;
+  }
+  const ref = own ? raw : harnessOwnModelRef(definition, raw);
   return isHarnessModelRef(ref) ? ref : undefined;
 }
 
@@ -85,6 +91,12 @@ export function ownHarnessChatModels(params: {
     ...(effort ? { effort } : {}),
     ...(row?.effort ? { agentDefaultEffort: row.effort } : {}),
     names: Object.fromEntries(models.map((ref) => [ref, names[ref] ?? ref])),
+    catalogue: Object.fromEntries(
+      models.flatMap((ref) => {
+        const row = harnessOwnModelCatalogue(definition, ref);
+        return row ? [[ref, row]] : [];
+      }),
+    ),
     billing: "in_your_plan",
   };
 }

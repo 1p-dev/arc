@@ -10,7 +10,8 @@ const BUILDS = "https://storage.googleapis.com/antigravity-public/antigravity-cl
  * The models agy 1.5.18 offered a Google AI Pro sign-in on 26 Nov 2026 (`session/new`, its `model` option's values and
  * names), each with the levels its older `models` list names it with. A model is matched to a catalogue row only where
  * the catalogue has a current row for that very model (Frank, 26 Nov 2026: our names, grades and badges where we have
- * them, agy's own name where we do not):
+ * them, agy's own name where we do not). The match is for display only: every model's ref is `antigravity/<value>`,
+ * which no provider of Arc's serves, so nothing reads it as a model to route to Google on an API key:
  * - `gemini-3.8-flash` is the catalogue's Gemini 3.8 Flash.
  * - `gemini-4-hydrogen` has no row.
  * - `claude-sonnet-4-6` and `claude-opus-4-6-thinking`: the catalogue keeps no current row for either, only old ids it
@@ -24,7 +25,7 @@ const OWN_MODELS = [
   {
     value: "gemini-3.8-flash",
     name: "Gemini 3.8 Flash",
-    ref: "google/gemini-3.8-flash",
+    catalogue: "google/gemini-3.8-flash",
     levels: ["low", "medium", "high"],
   },
   { value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6 (Thinking)", levels: [] },
