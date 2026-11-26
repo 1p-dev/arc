@@ -10,6 +10,12 @@ import { ARC, arcServiceDeps } from "./journal.test-helpers.js";
 import { startJournalPrune } from "./prune.js";
 import { createJournalStore } from "./store.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * A journal.db that cannot be opened (corrupt, or not a database at all) costs
  * the journal and nothing else: each call fails cleanly with a code that says
@@ -45,7 +51,7 @@ describe("a journal.db that cannot be opened", () => {
     const deps = arcServiceDeps(createJournalStore());
     const tool = createJournalTool({ sessionKey: ARC.worker1.sessionKey }, () => deps);
     for (const params of [
-      { action: "write", kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
+      { action: "write", kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
       { action: "read" },
     ]) {
       const result = await tool.execute("call-1", params);

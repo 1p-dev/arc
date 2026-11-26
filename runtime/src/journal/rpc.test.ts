@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "./journal.test-helpers.js";
 import { JOURNAL_RPC_MAX_BYTES, JOURNAL_RPC_METHODS as M, createJournalHandlers } from "./rpc.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 type Call = { ok: boolean; result?: Record<string, unknown>; error?: { code?: string; message?: string } };
 
 function harness() {
@@ -74,7 +80,7 @@ describe("journal.append and journal.query", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: "t-fixture", status: "active",
+      taskId: fixtureTask(), status: "active",
       note: "x",
     });
     const refused = await call(M.query, { division: "team-build" });
@@ -106,7 +112,7 @@ describe("journal.append and journal.query", () => {
     ],
     [
       "a missing note",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active" },
+      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active" },
       /^note is required/,
     ],
     [
@@ -116,17 +122,17 @@ describe("journal.append and journal.query", () => {
     ],
     [
       "a missing scale",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
+      { sessionKey: ARC.worker1.sessionKey, kind: "status", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
       /^scale is required/,
     ],
     [
       "a missing urgency",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", taskId: "t-fixture", status: "active", note: "x" },
+      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", taskId: fixtureTask(), status: "active", note: "x" },
       /^urgency is required/,
     ],
     [
       "a missing session",
-      { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
+      { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
       /sessionKey is required/,
     ],
     [
@@ -148,7 +154,7 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: "t-fixture", status: "active",
+        taskId: fixtureTask(), status: "active",
         note: "x",
         managerKey: ARC.stranger.sessionKey,
       },
@@ -161,7 +167,7 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: "t-fixture", status: "active",
+        taskId: fixtureTask(), status: "active",
         note: "x",
         who: "main",
       },
@@ -169,7 +175,7 @@ describe("journal.append and journal.query", () => {
     ],
     [
       "a malformed session",
-      { sessionKey: "agent::x", kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
+      { sessionKey: "agent::x", kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
       /sessionKey must name a session/,
     ],
     [
@@ -179,7 +185,7 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: "t-fixture", status: "active",
+        taskId: fixtureTask(), status: "active",
         note: "x",
         idempotencyKey: "a\nb",
       },
@@ -200,7 +206,7 @@ describe("journal.append and journal.query", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: "t-fixture", status: "active",
+      taskId: fixtureTask(), status: "active",
       note: "x",
     });
     expect(answer.result).toMatchObject({ ok: false, code: "unknown_session" });
@@ -231,7 +237,7 @@ describe("journal.append and journal.query", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: "t-fixture", status: "active",
+        taskId: fixtureTask(), status: "active",
         note: `from ${who.who}`,
       });
     }

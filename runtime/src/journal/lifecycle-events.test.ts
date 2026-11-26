@@ -10,6 +10,12 @@ import {
 import { JOURNAL_RUNTIME_ROWS } from "./runtime-notes.js";
 import { appendJournalEntry, queryJournal } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * The system-written task events: a teammate's run starting, finishing, being
  * handed off or getting stuck is on the journal's record without the agent
@@ -258,7 +264,7 @@ describe("writing the event", () => {
     await appendJournalEntry(
       {
         sessionKey: ARC.worker1.sessionKey,
-        raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "Writing part 2" },
+        raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "Writing part 2" },
         idemKey: null,
       },
       deps,

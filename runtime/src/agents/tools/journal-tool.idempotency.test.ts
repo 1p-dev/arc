@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { ARC, arcServiceDeps, memoryJournal } from "../../journal/journal.test-helpers.js";
 import { createJournalTool } from "./journal-tool.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * A provider may number tool calls per response (`call_0`), so a call id is
  * not unique within a session (review of lane C, finding 2). The duplicate
@@ -36,7 +42,7 @@ describe("the journal's duplicate key", () => {
         kind: "status",
         scale: "task",
         urgency: "routine",
-        taskId: "t-fixture", status: "active",
+        taskId: fixtureTask(), status: "active",
         note: "Starting the build",
       }),
     ).not.toHaveProperty("duplicate");
@@ -82,7 +88,7 @@ describe("the journal's duplicate key", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: "t-fixture", status: "waiting",
+      taskId: fixtureTask(), status: "waiting",
       note: "Still waiting on the review",
     };
     const first = await call("call_0", params);
@@ -104,7 +110,7 @@ describe("the journal's duplicate key", () => {
       kind: "status",
       scale: "task",
       urgency: "routine",
-      taskId: "t-fixture", status: "waiting",
+      taskId: fixtureTask(), status: "waiting",
       note: "Still waiting on the review",
     };
     const inRun = (runId: string) =>

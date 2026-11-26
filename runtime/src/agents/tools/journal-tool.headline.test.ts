@@ -5,6 +5,12 @@ import { SESSION_JOURNAL_TOOL } from "../../mcp-server/tools/session-arc.js";
 import { createJournalTool, JOURNAL_TOOL_DESCRIPTION } from "./journal-tool.js";
 import { assertToolArguments } from "./tool-arguments.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * `journal`'s headline through the tool's public surface: the argument
  * check, then execute; and the harness's `journal` on the Player One MCP
@@ -24,7 +30,7 @@ function setup() {
   return { run };
 }
 
-const WRITE = { action: "write", kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", note: "working" };
+const WRITE = { action: "write", kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), note: "working" };
 
 describe("the journal tool's headline", () => {
   it("writes a headline and reads it back on the entry", async () => {

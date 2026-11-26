@@ -9,6 +9,12 @@ import { ARC, arcServiceDeps, memoryJournal, seedRows } from "./journal.test-hel
 import { JOURNAL_PRUNE_INTERVAL_MS, JOURNAL_PRUNE_JOB_NAME, startJournalPrune } from "./prune.js";
 import { appendJournalEntry } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * The prune runs in the background and nowhere else (Frank: "run it in
  * background with our tasking system"): the `journal-prune` task on the
@@ -83,7 +89,7 @@ describe("the journal prune in the background", () => {
       const result = await appendJournalEntry(
         {
           sessionKey: ARC.worker1.sessionKey,
-          raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: `step ${index}` },
+          raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: `step ${index}` },
           idemKey: null,
         },
         deps,

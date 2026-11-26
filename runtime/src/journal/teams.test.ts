@@ -9,6 +9,12 @@ import { pruneJournal } from "./prune.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 import { createJournalStore } from "./store.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * Every journal entry carries its writer's role and the set of team ids it
  * belongs to, stamped by the journal from the session rows, and a read by one
@@ -67,7 +73,7 @@ async function writeFromEverySession(deps: JournalServiceDeps): Promise<void> {
     const written = await appendJournalEntry(
       {
         sessionKey,
-        raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: `from ${sessionKey}` },
+        raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: `from ${sessionKey}` },
         idemKey: null,
       },
       deps,
@@ -89,7 +95,7 @@ describe("a journal entry's teams and role", () => {
           kind: "status",
           scale: "task",
           urgency: "routine",
-          taskId: "t-fixture", status: "active",
+          taskId: fixtureTask(), status: "active",
           note: "building",
           team: "team-x",
           role: "manager",
@@ -101,7 +107,7 @@ describe("a journal entry's teams and role", () => {
     await appendJournalEntry(
       {
         sessionKey: UI,
-        raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "waiting", note: "on api" },
+        raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "waiting", note: "on api" },
         idemKey: null,
       },
       deps,
@@ -142,7 +148,7 @@ describe("a journal entry's teams and role", () => {
       await appendJournalEntry(
         {
           sessionKey,
-          raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
+          raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
           idemKey: null,
         },
         deps,
@@ -183,7 +189,7 @@ describe("a journal entry's teams and role", () => {
       await appendJournalEntry(
         {
           sessionKey: who.sessionKey,
-          raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "x" },
+          raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "x" },
           idemKey: null,
         },
         deps,

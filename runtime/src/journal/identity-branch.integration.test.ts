@@ -21,6 +21,12 @@ import { identifyJournalSession } from "./identity.js";
 import { memoryJournal } from "./journal.test-helpers.js";
 import { appendJournalEntry, queryJournal } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * The writer's identity (the session store, through `loadSessionEntry`) and the
  * reader's branch (the chat catalogue, through lane A's `listSessionsBelow`)
@@ -107,7 +113,7 @@ describe("the journal's writer identity and reader branch, both real", () => {
         const written = await appendJournalEntry(
           {
             sessionKey: key,
-            raw: { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note },
+            raw: { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note },
             idemKey: null,
           },
           deps,

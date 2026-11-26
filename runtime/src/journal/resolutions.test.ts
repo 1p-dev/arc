@@ -4,6 +4,12 @@ import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import { parseJournalRead } from "./read-filters.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * The journal at different resolutions (Frank, 2026-11-13): an entry has a
  * kind (status or event), a scale (step, task, milestone or goal) and an
@@ -13,7 +19,7 @@ import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./ser
  * existing filters.
  */
 
-const WRITE = { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "working" } as const;
+const WRITE = { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "working" } as const;
 
 describe("writing the new fields", () => {
   it.each(["kind", "scale", "urgency"] as const)("refuses a write that leaves out %s, naming it", (field) => {
@@ -70,7 +76,7 @@ describe("reading by kind, scale, urgency and arc", () => {
     const deps = arcServiceDeps(memoryJournal().store);
     const put = async (who: { sessionKey: string }, fields: Record<string, unknown>) => {
       const result = await appendJournalEntry(
-        { sessionKey: who.sessionKey, raw: { ...WRITE, ...fields }, idemKey: null },
+        { sessionKey: who.sessionKey, raw: { ...WRITE, taskId: fixtureTask(), ...fields }, idemKey: null },
         deps,
       );
       if (!result.ok) {

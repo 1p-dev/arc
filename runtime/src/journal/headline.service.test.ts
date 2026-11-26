@@ -12,6 +12,12 @@ import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 import { createJournalStore } from "./store.js";
 
+/** Each entry its own task: a read shows each task's latest entry only. */
+const fixtureTask = (() => {
+  let n = 0;
+  return () => `t-fixture-${++n}`;
+})();
+
 /**
  * A journal entry's headline, written, stored and read back: on
  * `journal.query`, the live `arc.changed` entry and the latest entry
@@ -19,7 +25,7 @@ import { createJournalStore } from "./store.js";
  * on every row written before the column existed.
  */
 
-const FIELDS = { kind: "status", scale: "task", urgency: "routine", taskId: "t-fixture", status: "active", note: "working" };
+const FIELDS = { kind: "status", scale: "task", urgency: "routine", taskId: fixtureTask(), status: "active", note: "working" };
 
 const heard: ArcChangedPayload[] = [];
 let off: (() => void) | null = null;
@@ -37,7 +43,7 @@ afterEach(() => {
 
 async function write(deps: JournalServiceDeps, raw: Record<string, unknown>) {
   const result = await appendJournalEntry(
-    { sessionKey: ARC.worker1.sessionKey, raw: { ...FIELDS, ...raw }, idemKey: null },
+    { sessionKey: ARC.worker1.sessionKey, raw: { ...FIELDS, taskId: fixtureTask(), ...raw }, idemKey: null },
     deps,
   );
   if (!result.ok) {
