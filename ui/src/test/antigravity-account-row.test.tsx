@@ -245,7 +245,7 @@ describe("a Google Antigravity account on the Accounts page", () => {
     expect(document.querySelectorAll("[data-machine-sign-in-status]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-machine-sign-in-footer]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-machine-identity]")).toHaveLength(1);
-    expect(document.querySelector('[data-used-for="anthropic:max"]')).toHaveTextContent("Used for chat");
+    expect(document.querySelector('[data-used-for="anthropic:max"]')).toHaveTextContent("Used for Chat. All in your plan.");
     expect(rowOf("anthropic:max")).not.toBeNull();
     expect(rowOf("anthropic:max")?.querySelector("[data-machine-sign-in-status]")).toBeNull();
     expect(rowOf("google-antigravity:node-1")?.querySelector("[data-machine-sign-in-status]")).not.toBeNull();

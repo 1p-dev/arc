@@ -117,7 +117,7 @@ const USAGE = {
   ],
 };
 
-const use = (kind: string, phrase: string, routable = true) => ({
+const kindRow = (kind: string, phrase: string, routable = true) => ({
   kind,
   place: routable ? "routable" : "not_routable",
   routable,
@@ -129,8 +129,8 @@ function usedFor(profileId: string) {
   if (profileId.startsWith("google-antigravity:")) return { ok: true, profileId, stepOpen: false, rows: [], onlyHarness: "antigravity" };
   const rows =
     profileId === "openai:default"
-      ? [use("chat", "pay_per_use", false), use("embedding", "pay_per_use")]
-      : [use("chat", PLAN), use("image-description", PLAN), use("pdf-reading", PLAN)];
+      ? [kindRow("chat", "pay_per_use", false), kindRow("embedding", "pay_per_use")]
+      : [kindRow("chat", PLAN), kindRow("image-description", PLAN), kindRow("pdf-reading", PLAN)];
   return { ok: true, profileId, stepOpen: false, rows };
 }
 

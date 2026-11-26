@@ -61,6 +61,12 @@ export function AssistantSetupForm() {
         </Button>
         <p className="text-xs text-muted-foreground">Opens a chat with your assistant. Nothing is installed until you say so there.</p>
       </div>
+      {/* Every connect step names the provider's data terms (provider-data-terms.test.tsx); here there is no box to
+          tick, since Arc sends nothing until the chat, so it is said once. */}
+      <p className="text-xs leading-relaxed text-muted-foreground" data-provider-data-terms-note>
+        Google handles your data under its own terms, not Player One's. Check how it uses your data, including whether
+        it trains on it, before you sign in.
+      </p>
     </div>
   );
 }
