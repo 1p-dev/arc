@@ -405,12 +405,11 @@ export async function requestOperatorExplanation(params: {
     return false;
   }
   const where = viaLabel(params.via, params.from);
-  // In step with the `communication` skill's own line on "Explain more".
+  // What the agent is told to do is the guidance lane's (A-1126-29, 99a68dcb's plan for Frank): keep it in step.
   const text = [
     `The operator pressed "Explain more" on your question (operator request ${request.id}) ${where}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
     '"Explain more" is not an answer. Explain the question in plain words in this chat, and leave the question open; update or replace it if that makes it clearer.',
-    "The `communication` skill says more.",
   ].join("\n");
   return await guarded(bridge, `explain request for ${request.id}`, () =>
     bridge.deliverTurn({

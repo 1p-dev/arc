@@ -357,7 +357,6 @@ describe("operator.explainRequest", () => {
     expect(turn.input.text).toContain("Question: Ship the release?");
     expect(turn.input.text).toContain('"Explain more" is not an answer.');
     expect(turn.input.text).toContain("in plain words in this chat, and leave the question open");
-    expect(turn.input.text).toContain("The `communication` skill says more.");
     expect(turn.input.text).not.toContain("—");
   });
 
