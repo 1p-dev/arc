@@ -117,7 +117,8 @@ describe("arc skill routes", () => {
           .filter((entry) => entry.isDirectory())
           .map((role) => `skills-agent/${role.name}`),
       ].flatMap((dir) => readdirSync(path.join(assets, dir)).map((name) => `${dir}/${name}`));
-      expect(searchable.filter((rel) => /\/arc-/.test(rel))).toEqual([]);
+      // `arc-apps` is about apps connected to Arc the product, not arcs, and is meant to be found (Frank, 26 Nov 2026).
+      expect(searchable.filter((rel) => /\/arc-/.test(rel) && !rel.endsWith("/arc-apps"))).toEqual([]);
     });
   });
 

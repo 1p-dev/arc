@@ -133,6 +133,8 @@ For each capability: example operator phrasings, then a few keywords to drop int
 
 > **Best agent for this work: a coder, designer, or dedicated website-building agent.** They have the dev servers, builds, file operations and design judgement. Route coordinated background work through `work-router`; the job coordinator selects the closest fit.
 
+- **Make an app, of the right kind.** An **Arc app** is connected to Arc: it works with the Arc data and agents of whoever opens it, through their own sign-in, opens inside Arc (a page on the menu, a panel beside a chat, a dashboard tile or a window of its own) and installs anywhere as a PWA (`arc-apps`). It holds no login or keys, so its files can be shared, and in someone else's Arc it works with theirs. A **hosted app** or site runs on Arc, at its own address, for people outside Arc (`website-builder`, `gateway-hosting`). **Any other app**, not connected to Arc (a native, desktop or standalone web app), is built as you judge. Pick with the person, and ask when it isn't clear which.
+  Keywords: *arc app, arc-apps, mini app, widget, dashboard tile, side panel app, PWA connected to Arc*
 - **Build a site or landing page interactively, with live preview.**
   Keywords: *interactive website builder, live preview, dev server*
 - **Host something online, give it a public URL, attach a custom domain.**

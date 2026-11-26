@@ -19,7 +19,7 @@
  *   `/proc/self/fd` paths, so the agent gets `apps_failed` with a fixed sentence and a safe code, and the apps log gets
  *   the one line.
  *
- * Linked skill: `ui-apps`.
+ * Linked skill: `arc-apps`.
  */
 
 import { APPS_TOOL_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "../../apps/apps-log.js";
@@ -66,7 +66,7 @@ export const APPS_TOOL_DESCRIPTION =
   "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
   "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. prefer sets how an app opens in the side panel, the whole app or one of its tabs, and where the Organisation pop-up's Full map opens (fullMap: panel, window or browser; for this chat with scope chat), on the operator's word and turn only. A coding agent may only list, get, add and copy. " +
-  "Not hosting's managed apps (host_site). Load the ui-apps skill before writing an app.";
+  "Not hosting's managed apps (host_site). Load the arc-apps skill before writing an app.";
 
 export type AppsToolContext = WorkspaceCallerContext & {
   runId?: string;

@@ -1,7 +1,7 @@
 import { defineAssist } from "@/site-assist/schema";
 
 /**
- * Site assist for the Apps page (building-page-assistant). The `ui-apps` skill holds how apps work. The assistant
+ * Site assist for the Apps page (building-page-assistant). The `arc-apps` skill holds how apps work. The assistant
  * reads the list with the `apps` tool (`list`, `placements`) and puts an app on the menu or takes it off with
  * `place` and `unplace`; opening an app is the operator's alone, so Open is a link for them.
  */
@@ -20,7 +20,7 @@ export const APPS_PAGE_ASSIST_DEF = defineAssist({
     "project's name. An app that opens as a page, Arc's own or a project's, has an Open link and an On the menu switch: " +
     "on puts the app in the main menu, off takes it out, and the switch applies at once. A project's app opens as Arc's " +
     "own do, with no approval step, and stays with its own project. An app that does not read says what is wrong. The page updates by itself when an app is added, fixed or placed.",
-  skills: ["ui-apps"],
+  skills: ["arc-apps"],
   panel: { title: "Apps", placeholder: "Ask about your apps…" },
   prompts: [
     {
