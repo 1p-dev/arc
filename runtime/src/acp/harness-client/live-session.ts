@@ -26,9 +26,11 @@
  */
 
 import { randomBytes } from "node:crypto";
-import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
+import { rememberOwnOfferedModels } from "../../agents/harness-chat-model/own-offered-models.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
@@ -43,7 +45,13 @@ import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { holdHarnessSessionSecret } from "./session-secrets.js";
-import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
+import {
+  findConfigOption,
+  type HarnessSessionState,
+  sessionModels,
+  sessionStateAfterUpdate,
+  sessionStateFromAnswer,
+} from "./session-state.js";
 import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
 import { ToolCallsInFlight } from "./tool-calls-in-flight.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
@@ -634,6 +642,20 @@ export class HarnessLiveSession {
       readOnlyMode: prepared.readOnlyMode,
       ...(prepared.reachMode ? { reachMode: prepared.reachMode } : {}),
     });
+    this.rememberOfferedModels();
+  }
+
+  /**
+   * For a harness on its own sign-in, the models this session lists, kept for its agent, so its chats' pickers show
+   * them while no session of theirs is open (`own-offered-models.ts`).
+   */
+  private rememberOfferedModels(): void {
+    const agentId = this.plan.definition.models.own ? parseAgentSessionKey(this.plan.sessionKey)?.agentId : undefined;
+    if (!agentId) {
+      return;
+    }
+    const { available, names } = sessionModels(this.state);
+    rememberOwnOfferedModels(agentId, { available, ...(names ? { names } : {}) });
   }
 
   private listener(folders?: readonly string[]): SessionListener {
@@ -699,12 +721,41 @@ export class HarnessLiveSession {
         );
       });
     }
+    if (params.fresh) {
+      await this.applyDefaultModel();
+    }
     if (this.applied.legacyModel) {
       await this.request("session/set_model", { modelId: this.applied.legacyModel });
     }
     for (const [configId, value] of this.applied.options) {
       const answer = await this.request("session/set_config_option", { configId, value });
       this.recordOption(configId, value, answer);
+    }
+  }
+
+  /**
+   * A new session of a harness whose definition names default models (`models.own.defaults`, Antigravity CLI) is set to
+   * the first of them that its own model list offers, unless a model was set on it before, which the options below set
+   * again. A model the chat names is set after this, at its turn, and wins. Best effort: a refusal leaves the harness on
+   * its own choice, and the turn runs.
+   */
+  private async applyDefaultModel(): Promise<void> {
+    const { definition, sessionKey } = this.plan;
+    const option = findConfigOption(this.state, "model");
+    if (!option || this.applied.options.has(option.id)) {
+      return;
+    }
+    const value = harnessOwnDefaultModel(definition, option.values);
+    if (!value || value === option.currentValue) {
+      return;
+    }
+    try {
+      const answer = await this.request("session/set_config_option", { configId: option.id, value });
+      this.recordOption(option.id, value, answer);
+    } catch (error) {
+      log.warn(
+        `evt=harness-default-model-refused session=${sessionKey} harness=${definition.id} model=${JSON.stringify(value)} error=${JSON.stringify(String(error))}`,
+      );
     }
   }
 }

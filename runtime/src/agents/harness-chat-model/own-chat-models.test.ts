@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { buildRuntimeConfigOptionPairs } from "../../acp/control-plane/runtime-options.js";
@@ -8,6 +11,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { type HarnessChatModelsDeps, harnessChatModels } from "./chat-models.js";
+import type { OwnOfferedModels } from "./own-offered-models.js";
 import { writeHarnessChatModel } from "./write.js";
 
 /**
@@ -187,3 +191,104 @@ describe("a pick in an Antigravity CLI chat", () => {
     expect(written.kind).toBe("refused");
   });
 });
+
+/** What agy 1.5.18's `session/new` listed on each plan on 26 Nov 2026 (`canon/harnesses/own-models.test.ts`). */
+type Option = { id: string; category?: string; options: { value: string; name: string }[] };
+const here = path.dirname(fileURLToPath(import.meta.url));
+function listedOn(file: string): OwnOfferedModels {
+  const answer = JSON.parse(
+    fs.readFileSync(path.join(here, "../../../test/fixtures/antigravity", file), "utf8"),
+  ) as { configOptions: Option[] };
+  const options = answer.configOptions.find((entry) => entry.category === "model")!.options;
+  return {
+    available: options.map((entry) => entry.value),
+    names: Object.fromEntries(options.map((entry) => [entry.value, entry.name])),
+  };
+}
+const ultra = listedOn("session-new-1.5.18-ultra-2026-11-26.json");
+const pro = listedOn("session-new-1.5.18-2026-11-26.json");
+// The models only the Pro sign-in lists (the 4.6 models on 26 Nov 2026), named from the answers, not here.
+const proOnly = pro.available.filter((value) => !ultra.available.includes(value));
+
+/**
+ * A-1127 (the lead, 27 Nov 2026): the picker lists only what the person's sign-in offers; the definition's list gives
+ * names and rows, and stands in only before any session has listed one. On mai an Ultra chat with no open session
+ * listed the 4.6 models only the Pro sign-in offers.
+ */
+describe("an Antigravity CLI chat with no open session", () => {
+  it("lists what the agent's last session listed, so an Ultra sign-in shows no model only Pro offers", async () => {
+    expect(proOnly.length).toBeGreaterThan(0);
+    const lastOffered = vi.fn((_agentId: string) => ultra);
+    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: entry() }, deps({ lastOffered }));
+    expect(lastOffered).toHaveBeenCalledWith("sam");
+    expect(models?.models).toEqual(ultra.available.map(refOf));
+    for (const value of proOnly) {
+      expect(models?.models, value).not.toContain(refOf(value));
+      expect(models?.names?.[refOf(value)]).toBeUndefined();
+    }
+  });
+
+  it("prefers the open session's own list to the last one", async () => {
+    const models = await harnessChatModels(
+      { cfg, sessionKey: KEY, entry: entry() },
+      deps({ reported: async () => session(pro.available), lastOffered: () => ultra }),
+    );
+    expect(models?.models).toEqual(pro.available.map(refOf));
+  });
+
+  it("before any session has listed one, falls back to every model the definition knows", async () => {
+    const models = await harnessChatModels(
+      { cfg, sessionKey: KEY, entry: entry() },
+      deps({ lastOffered: () => undefined }),
+    );
+    expect(models?.models).toEqual(known.map((model) => refOf(model.value)));
+    for (const value of proOnly) {
+      expect(models?.models).toContain(refOf(value));
+    }
+  });
+
+  it("shows the model a new session runs: Neon's row on the Ultra list, Hydrogen's on the Pro list", async () => {
+    const [onUltra, onPro] = ANTIGRAVITY_HARNESS.models.own.defaults;
+    for (const [list, value] of [
+      [ultra, onUltra],
+      [pro, onPro],
+    ] as const) {
+      const models = await harnessChatModels({ cfg, sessionKey: KEY }, deps({ lastOffered: () => list }));
+      expect(models?.agentDefault).toBe(refOf(value));
+      expect(models?.catalogue?.[refOf(value)]).toBe(`google/${value}`);
+    }
+    // The agent's own default still wins.
+    const own = await harnessChatModels(
+      { cfg, sessionKey: KEY },
+      deps({ lastOffered: () => ultra, row: () => row({ model: refOf(onPro) }) }),
+    );
+    expect(own?.agentDefault).toBe(refOf(onPro));
+  });
+});
+
+/**
+ * A-1127: Gemini 4 Neon and Hydrogen now have Google API rows, which bill per use. An agy chat shows them, in the
+ * person's plan, and never stores them: a pick of the row's own ref is refused, and what it stores is agy's ref.
+ */
+describe("the Google API rows of agy's models", () => {
+  it("are shown, never stored, and leave every model the chat offers in the plan", async () => {
+    const next = entry();
+    const models = (await harnessChatModels(
+      { cfg, sessionKey: KEY, entry: next },
+      deps({ reported: async () => session(ultra.available, ultra.names) }),
+    ))!;
+    expect(models.billing).toBe("in_your_plan");
+    const rows = ANTIGRAVITY_HARNESS.models.own.defaults.map((value) => [refOf(value), `google/${value}`] as const);
+    for (const [ref, row] of rows) {
+      expect(models.models).toContain(ref);
+      expect(models.models).not.toContain(row);
+      expect(models.catalogue?.[ref]).toBe(row);
+      expect(writeHarnessChatModel({ next: entry(), models, model: row }).kind).toBe("refused");
+      const pick = entry();
+      expect(writeHarnessChatModel({ next: pick, models, model: ref })).toMatchObject({ kind: "applied", ref });
+      expect(pick.acp?.runtimeOptions?.model).toBe(ref);
+      expect(`${pick.providerOverride}/${pick.modelOverride}`).toBe(ref);
+    }
+  });
+});
+

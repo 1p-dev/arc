@@ -33,6 +33,7 @@ import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js
 import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
 import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
 import { ownHarnessChatModels, ownModelRefOf } from "./own-chat-models.js";
+import { lastOwnOfferedModels, type OwnOfferedModels } from "./own-offered-models.js";
 
 const log = createSubsystemLogger("harness-chat-model");
 
@@ -97,6 +98,11 @@ export type HarnessChatModelsDeps = {
   routeModel: (harness: string, cfg: PlayerOneConfig) => Promise<string | undefined>;
   /** What the session's open handle reports, by Arc's names (`AcpSessionManager.reportedSessionModels`). */
   reported: (sessionKey: string) => Promise<ReportedSessionModels | undefined>;
+  /**
+   * For a harness on its own sign-in: what a session of the agent last listed (`lastOwnOfferedModels`). Absent: no
+   * list but the open session's and the definition's.
+   */
+  lastOffered?: (agentId: string) => OwnOfferedModels | undefined;
   /** The catalogue's effort levels for a model (`curatedEffortSpec`). */
   catalogueEfforts?: (provider: string, model: string) => readonly string[] | undefined;
 };
@@ -110,6 +116,7 @@ export const DEFAULT_HARNESS_CHAT_MODELS_DEPS: HarnessChatModelsDeps = {
   poolProviders: async (harness, cfg) => (await loadRuntime()).readHarnessPoolProviders(harness, cfg),
   routeModel: async (harness, cfg) => (await loadRuntime()).resolveHarnessRoute(harness, { cfg })?.model,
   reported: async (sessionKey) => await (await loadRuntime()).getAcpSessionManager().reportedSessionModels(sessionKey),
+  lastOffered: lastOwnOfferedModels,
   catalogueEfforts: (provider, model) => curatedEffortSpec(provider, model)?.levels,
 };
 
@@ -198,12 +205,14 @@ export async function harnessChatModels(
   }
   const { refOf, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
   if (definition.models.own) {
+    const lastOffered = deps.lastOffered?.(agentId);
     return ownHarnessChatModels({
       agentId,
       definition,
       row,
       ...(entry ? { entry } : {}),
       ...(reported ? { reported } : {}),
+      ...(lastOffered ? { lastOffered } : {}),
     });
   }
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);
