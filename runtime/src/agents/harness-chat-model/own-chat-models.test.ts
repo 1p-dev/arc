@@ -3,10 +3,10 @@ import type { ReportedSessionModels } from "../../acp/control-plane/manager.type
 import { buildRuntimeConfigOptionPairs } from "../../acp/control-plane/runtime-options.js";
 import { ANTIGRAVITY_HARNESS, harnessOwnModelRef } from "../../canon/harnesses/index.js";
 import { curatedProviderIds, harnessModelIdFor, isCuratedModel } from "../../catalog/curated-models.js";
-import { normalizeProviderId } from "../provider-id.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { type HarnessChatModelsDeps, harnessChatModels } from "./chat-models.js";
 import { writeHarnessChatModel } from "./write.js";
 
@@ -153,7 +153,10 @@ describe("a pick in an Antigravity CLI chat", () => {
   it("stores only refs no provider of Arc's serves, wherever it writes them", async () => {
     const next = entry();
     const reported = session([...known.map((model) => model.value), "gemini-4-neon"]);
-    const models = (await harnessChatModels({ cfg, sessionKey: KEY, entry: next }, deps({ reported: async () => reported })))!;
+    const models = (await harnessChatModels(
+      { cfg, sessionKey: KEY, entry: next },
+      deps({ reported: async () => reported }),
+    ))!;
     const providers = new Set(curatedProviderIds().map(normalizeProviderId));
     const stored: string[] = [...models.models, ...(models.running ? [models.running] : [])];
     for (const ref of models.models) {
