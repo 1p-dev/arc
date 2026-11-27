@@ -11,7 +11,11 @@ import { SidekickTransport, type SidekickTransportDeps, type SidekickTransportNo
 
 const launch = { command: "npx", args: ["adapter"], env: { KEY: "harness-model-key-ENVVALUE" }, cwd: "/home/sam" };
 
-function deps(node: SidekickTransportNode | undefined, connected = true) {
+function deps(
+  node: SidekickTransportNode | undefined,
+  connected = true,
+  relayPath = "/home/sam/.cache/sidekick-relay-0123/s",
+) {
   const invoked: string[] = [];
   const value: SidekickTransportDeps = {
     node: () => node,
@@ -37,7 +41,7 @@ function deps(node: SidekickTransportNode | undefined, connected = true) {
           pid: 1,
           ended: true,
           offset: 0,
-          ...(relay ? { relayPath: "/home/sam/.cache/sidekick-relay-0123/s" } : {}),
+          ...(relay ? { relayPath } : {}),
         },
       };
     },
@@ -154,5 +158,24 @@ describe("SidekickTransport", () => {
     expect(invoked).toEqual(["process.stream.open"]);
     expect(opened.relayPath).toBe("/home/sam/.cache/sidekick-relay-0123/s");
     await opened.stop();
+  });
+
+  it("accepts a named pipe relay on a Windows node, and refuses a POSIX path there (and vice versa)", async () => {
+    const pipe = "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef";
+    const winNode: SidekickTransportNode = { ...withRelay, platform: "win32" };
+    const okWin = deps(winNode, true, pipe);
+    const opened = await new SidekickTransport("n", okWin.value).open(relayLaunch);
+    expect(opened.relayPath).toBe(pipe);
+    await opened.stop();
+
+    const badWin = deps(winNode, true, "/tmp/sidekick-relay/s");
+    await expect(new SidekickTransport("n", badWin.value).open(relayLaunch)).rejects.toMatchObject({
+      code: "SIDEKICK_STREAM_RELAY_FAILED",
+    });
+
+    const badPosix = deps({ ...withRelay, platform: "linux" }, true, pipe);
+    await expect(new SidekickTransport("n", badPosix.value).open(relayLaunch)).rejects.toMatchObject({
+      code: "SIDEKICK_STREAM_RELAY_FAILED",
+    });
   });
 });

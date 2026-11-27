@@ -67,13 +67,23 @@ export type NodeProcessStreamDeps = {
   streamLimitPollMs?: number;
 };
 
+export type NodeProcessRelayKind = "unix" | "pipe";
+
 export type NodeProcessLaunch = {
   command: string;
   args: string[];
   env: Record<string, string>;
-  cwd: string;
-  /** A relay socket for the process (`sidekick-process-stream.ts`, "The relay"), and what serves its connections. */
-  relay?: { env: string; greeting: Uint8Array; sameSession: boolean; serve: RelayServer };
+  /** Where the process starts; omitted on Windows before a folder is known so Sidekick uses its own. */
+  cwd?: string;
+  /** A relay endpoint for the process (`sidekick-process-stream.ts`, "The relay"), and what serves its connections. */
+  relay?: {
+    env: string;
+    greeting: Uint8Array;
+    sameSession: boolean;
+    serve: RelayServer;
+    /** Which endpoint shape Sidekick answers: a POSIX Unix socket (`unix`, default) or a Windows named pipe (`pipe`). */
+    kind?: NodeProcessRelayKind;
+  };
 };
 
 export type NodeProcessStream = {
@@ -262,7 +272,7 @@ export async function openNodeProcessStream(
     command: launch.command,
     args: launch.args,
     env: launch.env,
-    cwd: launch.cwd,
+    ...(launch.cwd !== undefined ? { cwd: launch.cwd } : {}),
     ...(launch.relay
       ? {
           relay: {
@@ -314,7 +324,7 @@ export async function openNodeProcessStream(
     throw opened.error;
   }
   streamOpen = true;
-  const relayPath = launch.relay ? readRelayPath(opened.payload.relayPath) : undefined;
+  const relayPath = launch.relay ? readRelayPath(opened.payload.relayPath, launch.relay.kind) : undefined;
   if (launch.relay && !relayPath) {
     // Started there without a socket its bridge can reach: ended there too, rather than run without Arc's MCP.
     finish("broken", null, undefined, true);
@@ -395,13 +405,23 @@ export async function openNodeProcessStream(
   };
 }
 
-/** A relay socket's path as the companion answers it: absolute, one line, of a length a socket path can have. */
-function readRelayPath(value: unknown): string | undefined {
-  return typeof value === "string" &&
-    value.startsWith("/") &&
-    value.length <= 104 &&
-    !value.includes("\u0000") &&
-    !/[\r\n]/u.test(value)
-    ? value
-    : undefined;
+/**
+ * A Windows named pipe relay made by Sidekick S1 (`\\.\pipe\sidekick-relay-<32 lowercase hex>`): 128 random bits,
+ * local machine only (`\\.\pipe\`), never a stream or device id.
+ */
+const WINDOWS_RELAY_PIPE = /^\\\\\.\\pipe\\sidekick-relay-[0-9a-f]{32}$/u;
+
+/**
+ * A relay endpoint as the companion answers it, checked against the computer's OS:
+ * - `unix` (default): POSIX absolute socket path, at most 104 bytes.
+ * - `pipe` (Windows): `\\.\pipe\sidekick-relay-<32 lowercase hex>` (57 chars), never a Unix path or remote pipe.
+ */
+export function readRelayPath(value: unknown, kind: NodeProcessRelayKind = "unix"): string | undefined {
+  if (typeof value !== "string" || value.includes("\u0000") || /[\r\n]/u.test(value)) {
+    return undefined;
+  }
+  if (kind === "pipe") {
+    return WINDOWS_RELAY_PIPE.test(value) ? value : undefined;
+  }
+  return value.startsWith("/") && value.length <= 104 ? value : undefined;
 }

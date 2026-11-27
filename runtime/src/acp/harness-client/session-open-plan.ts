@@ -124,14 +124,14 @@ export async function prepareHarnessOpen(params: {
   // the CLI it starts for each session. A path, never a secret.
   const home = homeEnv ? read.facts.env[homeEnv] : undefined;
   const processEnv = ownProcess ? first.processEnv : homeEnv && home ? { [homeEnv]: home } : undefined;
-  // A harness whose CLI Arc finds on the computer starts by the path found there, never by a PATH lookup it may fail.
-  const computerCli = place ? await computerSide?.cliPath() : undefined;
+  // On a paired computer, the place supplies the adapter's command (and resolves any CLI path it finds there).
+  const adapter = place ? await computerSide?.adapterCommand() : undefined;
   const launch = harnessAdapterLaunch({
     definition: plan.definition,
     cwd: place ? (ownProcess ? place.cwd : place.processCwd) : ownProcess ? plan.cwd : deps.sharedProcessCwd(),
     ...(processEnv ? { sessionEnv: processEnv } : {}),
     ...(place ? { onComputer: true } : {}),
-    ...(computerCli ? { computerCli } : {}),
+    ...(adapter ? { adapter } : {}),
   });
   // Arc's bridge on the command line, for a harness that takes stdio servers only at launch, and its reporting
   // switches for one that takes them there (Copilot's): the process is the session's.

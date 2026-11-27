@@ -10,6 +10,7 @@ import {
   sidekickNodeServesProcessStreamRelay,
   sidekickNodeServesProcessStreams,
 } from "../../infra/sidekick-process-stream.js";
+import { platformOf } from "../../machines/platform.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
 
 /**
@@ -30,6 +31,7 @@ import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
 /** What the transport needs to know about the computer, as the node registry has it now. */
 export type SidekickTransportNode = {
   displayName?: string;
+  platform?: string;
   caps?: readonly string[];
   commands?: readonly string[];
 };
@@ -102,7 +104,12 @@ export class SidekickTransport implements AcpTransport {
         );
       }
     }
-    const stream = await openNodeProcessStream(this.deps, this.nodeId, launch);
+    const relayKind = platformOf(node.platform) === "windows" ? "pipe" : "unix";
+    const stream = await openNodeProcessStream(
+      this.deps,
+      this.nodeId,
+      launch.relay ? { ...launch, relay: { ...launch.relay, kind: relayKind } } : launch,
+    );
     return {
       stdin: stream.stdin,
       stdout: stream.stdout,

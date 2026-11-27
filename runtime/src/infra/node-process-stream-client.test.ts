@@ -13,6 +13,7 @@ import { isSidekickStreamLimitError, NodeProcessStreamError } from "./node-proce
 import {
   openNodeProcessStream,
   processStreamLogTag,
+  readRelayPath,
   type NodeProcessStreamDeps,
 } from "./node-process-stream-client.js";
 import {
@@ -593,5 +594,93 @@ describe("openNodeProcessStream", () => {
       ).toBe(false);
       expect(isSidekickStreamLimitError(new NodeProcessStreamError(SIDEKICK_STREAM_SPAWN_FAILED, "limit"))).toBe(false);
     });
+  });
+
+  it("omits cwd from process.stream.open when none is given", async () => {
+    const computer = fakeComputer();
+    const { cwd: _cwd, ...withoutCwd } = launch;
+    const stream = await openNodeProcessStream(computer.deps, NODE, withoutCwd);
+    expect(computer.calls[0]?.params).not.toHaveProperty("cwd");
+    await stream.stop();
+  });
+
+  it("accepts a Windows named-pipe relay path only for pipe relays and kills the stream on a hostile one", async () => {
+    const validPipe = "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef";
+    const pipeRelay = {
+      env: "PLAYER_ONE_MCP_RELAY",
+      greeting: Buffer.from("{}\n"),
+      sameSession: false,
+      serve: () => ({ onData: () => {}, onClosed: () => {} }),
+      kind: "pipe" as const,
+    };
+    const computerWithRelay = (relayPath: string) => {
+      const computer = fakeComputer();
+      const baseInvoke = computer.deps.invoke;
+      computer.deps.invoke = async (call) => {
+        const answer = await baseInvoke(call);
+        if (call.command === "process.stream.open" && answer.ok) {
+          return { ok: true, payload: { ...(answer.payload as Record<string, unknown>), relayPath } };
+        }
+        return answer;
+      };
+      return computer;
+    };
+
+    const okComputer = computerWithRelay(validPipe);
+    const stream = await openNodeProcessStream(okComputer.deps, NODE, { ...launch, relay: pipeRelay });
+    expect(stream.relayPath).toBe(validPipe);
+    await stream.stop();
+
+    // A POSIX relay must reject a Windows pipe path and end the process on the computer.
+    const posixComputer = computerWithRelay(validPipe);
+    await expect(
+      openNodeProcessStream(posixComputer.deps, NODE, { ...launch, relay: { ...pipeRelay, kind: "unix" } }),
+    ).rejects.toMatchObject({ code: "SIDEKICK_STREAM_RELAY_FAILED" });
+    await vi.waitFor(() => expect(posixComputer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
+
+    // A Windows pipe relay must reject a POSIX path or a remote pipe and end the process on the computer.
+    for (const bad of [
+      "/tmp/sidekick-relay/s",
+      "\\\\evil-host\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef",
+    ]) {
+      const badComputer = computerWithRelay(bad);
+      await expect(
+        openNodeProcessStream(badComputer.deps, NODE, { ...launch, relay: pipeRelay }),
+      ).rejects.toMatchObject({ code: "SIDEKICK_STREAM_RELAY_FAILED" });
+      await vi.waitFor(() => expect(badComputer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
+    }
+  });
+});
+
+describe("readRelayPath", () => {
+  it("accepts POSIX absolute paths for unix and Sidekick S1 named pipes for pipe only", () => {
+    const unix = "/tmp/sidekick-relay-abc/s";
+    const pipe = "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef";
+    expect(readRelayPath(unix, "unix")).toBe(unix);
+    expect(readRelayPath(unix, "pipe")).toBeUndefined();
+    expect(readRelayPath(pipe, "pipe")).toBe(pipe);
+    expect(readRelayPath(pipe, "unix")).toBeUndefined();
+  });
+
+  it.each([
+    ["non-string (unix)", 42, "unix" as const],
+    ["empty (unix)", "", "unix" as const],
+    ["relative POSIX path", "tmp/s", "unix" as const],
+    ["POSIX path over 104 bytes", `/${"a".repeat(104)}`, "unix" as const],
+    ["POSIX path with newline", "/tmp/s\n/tmp/x", "unix" as const],
+    ["POSIX path with NUL", "/tmp/s\u0000", "unix" as const],
+    ["Windows drive path (pipe)", "C:\\Users\\sam\\s", "pipe" as const],
+    ["remote pipe host", "\\\\other-host\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef", "pipe" as const],
+    ["localhost pipe form", "\\\\localhost\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef", "pipe" as const],
+    ["pipe traversal", "\\\\.\\pipe\\..\\sidekick-relay-0123456789abcdef0123456789abcdef", "pipe" as const],
+    ["wrong pipe prefix", "\\\\.\\pipe\\other-0123456789abcdef0123456789abcdef", "pipe" as const],
+    ["uppercase hex in pipe", "\\\\.\\pipe\\sidekick-relay-0123456789ABCDEF0123456789abcdef", "pipe" as const],
+    ["31-digit hex in pipe", "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcde", "pipe" as const],
+    ["33-digit hex in pipe", "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef0", "pipe" as const],
+    ["trailing slash in pipe", "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef\\x", "pipe" as const],
+    ["newline in pipe", "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef\n", "pipe" as const],
+    ["NUL in pipe", "\\\\.\\pipe\\sidekick-relay-0123456789abcdef0123456789abcdef\u0000", "pipe" as const],
+  ])("refuses %s", (_label, candidate, kind) => {
+    expect(readRelayPath(candidate, kind)).toBeUndefined();
   });
 });

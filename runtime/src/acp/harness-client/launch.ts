@@ -55,8 +55,10 @@ export function harnessAdapterLaunch(params: {
   onComputer?: boolean;
   /** The harness's CLI on the computer by absolute path, for a harness Arc finds there (`computer-cli.ts`). */
   computerCli?: string;
+  /** The place's resolved adapter command and arguments (`place.adapterCommand` + `findCli`); defaults to `acp.command`. */
+  adapter?: { command: string; args: string[] };
 }): AcpLaunch {
-  const { command, args } = harnessAdapterCommand(params.definition);
+  const { command, args } = params.adapter ?? harnessAdapterCommand(params.definition);
   const env: Record<string, string> = {
     ...(params.onComputer
       ? {}

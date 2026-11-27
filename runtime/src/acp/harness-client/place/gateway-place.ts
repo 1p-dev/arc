@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { harnessEndpointHome } from "../../../agents/harnesses/endpoint-home.js";
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
+import { harnessAdapterCommand } from "../launch.js";
 import { LocalProcessTransport } from "../transport-local.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
 import { runOverTransport } from "./run.js";
@@ -85,6 +86,10 @@ export class GatewayPlace implements HarnessPlace {
 
   async home(): Promise<string> {
     return os.homedir();
+  }
+
+  adapterCommand(definition: HarnessDefinition): { command: string; args: string[] } {
+    return harnessAdapterCommand(definition);
   }
 
   /** Here the launch resolves the CLI itself (`launch.ts`), by its install or by name. */

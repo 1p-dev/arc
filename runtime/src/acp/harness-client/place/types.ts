@@ -6,8 +6,8 @@
  * the harness may start there at all (`check`).
  *
  * `GatewayPlace` (`gateway-place.ts`) is this installation; `SidekickPosixPlace` (`sidekick-posix-place.ts`) is a
- * Linux, macOS or WSL computer paired through Sidekick. `placeFor` (`place-for.ts`) chooses between them. This first
- * step only wraps what Arc did before it: the helpers it delegates to are unchanged, and so is what they send.
+ * Linux, macOS or WSL computer paired through Sidekick; `SidekickWindowsPlace` (`sidekick-windows-place.ts`) is a
+ * native Windows computer paired through Sidekick. `placeFor` (`place-for.ts`) chooses between them.
  */
 
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
@@ -103,12 +103,19 @@ export interface HarnessPlace extends AcpTransport {
    * says it once known.
    */
   home(): Promise<string>;
+  /** The adapter's command and arguments for this place (never through a shell), before `findCli` resolves its path. */
+  adapterCommand(definition: HarnessDefinition): { command: string; args: string[] };
   /** The harness's CLI there by absolute path, for a harness Arc finds; none where it is resolved by name. */
   findCli(definition: HarnessDefinition): Promise<string | undefined>;
   /** After a launch failed: forgets the CLI's path when it could not be started by it; answers whether it did. */
   forgetCli(definition: HarnessDefinition, error: unknown): boolean;
   /** The agent's own folder there, made when it is missing; answers its path. */
   ensureAgentHome(agentId: string): Promise<string>;
+  /**
+   * Writes `bytes` privately under `.player-one` on places that implement it (`SidekickWindowsPlace` via `icacls.exe`,
+   * replacing any link rather than following it); answers its real path.
+   */
+  writePrivateFile?(filePath: string, bytes: Uint8Array): Promise<string>;
   /** Writes `files` into Arc's folder `folder` for `harness` there; answers its real path. */
   writeHarnessFolder(params: {
     harness: string;

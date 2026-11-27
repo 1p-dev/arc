@@ -103,8 +103,9 @@ export const SIDEKICK_PROCESS_STREAM_VERB_PREFIX = "process.stream.";
 export const SIDEKICK_PROCESS_STREAM_CAP = "sidekick.process:stream";
 
 /**
- * `sidekick.process:relay`: this build makes a relay socket for a stream when asked (Unix builds; not Windows yet).
- * Without it a harness that takes Arc's MCP through the bridge is refused that computer in plain words.
+ * `sidekick.process:relay`: this build makes a relay endpoint for a stream when asked (a Unix socket on POSIX, or a
+ * Windows named pipe `\\.\pipe\sidekick-relay-<32 lowercase hex>` on Windows). Without it a harness that takes Arc's
+ * MCP through the bridge is refused that computer in plain words.
  */
 export const SIDEKICK_PROCESS_STREAM_RELAY_CAP = "sidekick.process:relay";
 

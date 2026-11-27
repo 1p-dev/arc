@@ -9,7 +9,7 @@
  * chat started on acpx resumes here by its stored ACP session id.
  */
 
-import { checkHarnessComputer, harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
+import { harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
 import {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,
@@ -46,7 +46,7 @@ import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { GatewayPlace } from "./place/gateway-place.js";
-import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
+import { sidekickPlace } from "./place/sidekick-place.js";
 import type { PlaceOs } from "./place/types.js";
 import { HarnessConnectionPool } from "./pool.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
@@ -157,7 +157,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
           sessionKey: plan.sessionKey,
           definition: plan.definition,
           onComputer: computerSide !== undefined,
-          node: await (computerSide?.where ?? this.gateway).findNode(),
+          ...(plan.definition.mcp.arcMcp === "stdio-bridge"
+            ? { node: await (computerSide?.where ?? this.gateway).findNode() }
+            : {}),
           overAcp,
           holders: this.mcp,
         }),
@@ -228,11 +230,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
     // answered "accepted" and the first turn was refused). `facts` is the node registry's own record, read in memory,
     // so the check costs nothing per turn; `HarnessComputerSide.place()` checks again at the open.
     if (plan.computer && this.sessionDeps.computer) {
-      const verdict = checkHarnessComputer({
-        definition,
-        computer: plan.computer,
-        facts: this.sessionDeps.computer.facts(plan.computer.nodeId),
+      const verdict = sidekickPlace(plan.computer, this.sessionDeps.computer).check(definition, {
         agentId: resolveAgentIdFromSessionKey(sessionKey),
+        reach: plan.computer.reach,
       });
       if (!verdict.ok) {
         throw initError(verdict.error);
@@ -542,7 +542,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (!computer.facts(input.computer.nodeId).connected) {
       throw new Error(`${input.computer.name} is not connected`);
     }
-    return await new SidekickPosixPlace(input.computer, computer).removeAgentHomes(input.agentId);
+    return await sidekickPlace(input.computer, computer).removeAgentHomes(input.agentId);
   }
 
   deliversSystemPrompt(input: { agent: string }): boolean {

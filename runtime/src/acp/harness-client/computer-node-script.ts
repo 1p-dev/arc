@@ -39,7 +39,7 @@ export async function runComputerNodeScript(params: {
   node: string;
   script: string;
   args: readonly string[];
-  cwd: string;
+  cwd?: string;
   input?: Uint8Array;
   maxAnswerBytes: number;
   timeoutMs?: number;
@@ -56,8 +56,8 @@ export async function runComputerCommand(params: {
   transport: AcpTransport;
   command: string;
   args: readonly string[];
-  /** Where it runs: the place's choice (`place/`). */
-  cwd: string;
+  /** Where it runs: the place's choice (`place/`); omitted on Windows before the home is known. */
+  cwd?: string;
   input?: Uint8Array;
   maxAnswerBytes: number;
   timeoutMs?: number;
@@ -66,7 +66,7 @@ export async function runComputerCommand(params: {
     command: params.command,
     args: [...params.args],
     env: {},
-    cwd: params.cwd,
+    ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
   });
   const timer = setTimeout(() => void channel.stop(), params.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
