@@ -4,6 +4,7 @@ import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
+import { useArcTarget } from "@/components/apps/useArcTarget";
 import { ARC_LIVE_APP_NAME, useNewestArcChat } from "@/components/apps/useNewestArcChat";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { defineAssist } from "@/site-assist/schema";
@@ -14,8 +15,11 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  * `/apps/project/<projectId>/<name>` (A-1126-04, held to its own project), its sandboxed frame filling the page, with no header. The page's own query
  * goes on to the app (`?chat=<sessionKey>` tells the live arc app which arc to show), and a new query is a new
  * session and a new frame. The app opens in the project of the chat it names (a chat with no readable project opens
- * none), else the selected one, settled once (`useAppProject`). Live arc opened bare (no `?chat=`) opens as if from the
- * chat of the arc that wrote to the journal last (`useNewestArcChat`), so it opens in that arc's project and shows it.
+ * none), else the selected one, settled once (`useAppProject`). Live arc opened bare (no `?chat=`) asks the runtime
+ * which arc the selected project opens on (`arc.target`, D-1127): a pretend project (Harness Testing) opens on its own
+ * arc, and any other opens as if from the chat of the arc that wrote to the journal last (`useNewestArcChat`), so it
+ * opens in that arc's project and shows it. An answer the page cannot read opens nothing: it never falls back to that
+ * arc, which may be the real one.
  */
 
 const APP_PAGE_ASSIST_DEF = defineAssist({
@@ -86,12 +90,35 @@ function withChat(search: string, chat: string): string {
   return `?${params.toString()}`;
 }
 
+/** Live arc opened bare, in a project that is not pretend: the arc that wrote to the journal last. */
+function NewestLiveArc({ name, search }: { name: string; search: string }) {
+  const newest = useNewestArcChat(true);
+  if (!newest.settled) return null;
+  return <AppPageBody name={name} search={newest.chat ? withChat(search, newest.chat) : search} />;
+}
+
+/** Live arc opened bare: the runtime says which arc the selected project opens on, then the app opens. */
+function BareLiveArc({ name, search }: { name: string; search: string }) {
+  const target = useArcTarget();
+  if (!target.settled) return null;
+  if (target.failed) {
+    return (
+      <p className="p-6 text-sm text-muted-foreground" role="status">
+        Live arc could not tell which arc to open here. Open it again, or open it from a chat.
+      </p>
+    );
+  }
+  if (target.pretend) {
+    return <AppPageBody name={name} search={target.chat ? withChat(search, target.chat) : search} />;
+  }
+  return <NewestLiveArc name={name} search={search} />;
+}
+
 /** The page at one address: Live arc opened bare first finds its arc, then the app opens. */
 function AppPageAt({ name, search, appProjectId }: { name: string; search: string } & AppPageProject) {
   const bare = appProjectId === undefined && name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
-  const newest = useNewestArcChat(bare);
-  if (!newest.settled) return null;
-  return <AppPageBody name={name} search={bare && newest.chat ? withChat(search, newest.chat) : search} appProjectId={appProjectId} />;
+  if (bare) return <BareLiveArc name={name} search={search} />;
+  return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;
 }
 
 export default function AppPage() {

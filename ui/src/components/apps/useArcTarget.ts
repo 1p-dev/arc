@@ -1,0 +1,55 @@
+import { useEffect, useState } from "react";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useAppProject } from "./useAppProject";
+
+/** The longest chat key taken from the answer; anything longer is no chat key. */
+const CHAT_KEY_MAX = 512;
+
+/**
+ * Which arc a bare Live arc opens on for the selected project, as the runtime decides it (`arc.target`, D-1127). Not
+ * settled while the project or the answer is still being read. `pretend` says the project shows a pretend arc, and
+ * `chat` is the chat to open it from (null when the project has none). `failed` is an answer the page could not read:
+ * the page then opens nothing, never the arc that wrote to the journal last, which may be the real one.
+ */
+export type ArcTargetState =
+  | { settled: false }
+  | { settled: true; failed: true }
+  | { settled: true; failed: false; pretend: boolean; chat: string | null };
+
+function targetOf(payload: unknown): ArcTargetState {
+  const answer = payload as { ok?: unknown; pretend?: unknown; chat?: unknown } | null | undefined;
+  if (!answer || answer.ok !== true || typeof answer.pretend !== "boolean") return { settled: true, failed: true };
+  const chat = typeof answer.chat === "string" && answer.chat.trim() && answer.chat.length <= CHAT_KEY_MAX ? answer.chat : null;
+  return { settled: true, failed: false, pretend: answer.pretend, chat: answer.pretend ? chat : null };
+}
+
+/** Asks the runtime which arc the selected project opens on, once the project is known (`useAppProject`). */
+export function useArcTarget(): ArcTargetState {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const project = useAppProject(null);
+  const [found, setFound] = useState<ArcTargetState>({ settled: false });
+  const projectId = project.status === "ready" ? project.projectId : null;
+  const refused = project.status === "refused";
+
+  useEffect(() => {
+    if (refused) {
+      setFound({ settled: true, failed: true });
+      return;
+    }
+    if (!projectId || found.settled || !gateway || status !== "connected") return;
+    let cancelled = false;
+    const settle = (next: ArcTargetState) => {
+      if (!cancelled) setFound(next);
+    };
+    gateway.request("arc.target", { projectId }).then(
+      (res) => settle(res.ok ? targetOf(res.payload) : { settled: true, failed: true }),
+      () => settle({ settled: true, failed: true }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, refused, found.settled, gateway, status]);
+
+  return found;
+}

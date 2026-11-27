@@ -99,6 +99,8 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "apps.unplace",
   "arc.approve",
   "arc.move",
+  // The operator's page asks it for the selected project: instance-wide, and its handler refuses an app's connection.
+  "arc.target",
   "chat.deliveryCancel",
   "chat.deliveryStatus",
   "chat.redactCredentials",

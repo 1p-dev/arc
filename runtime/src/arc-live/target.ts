@@ -1,0 +1,62 @@
+/**
+ * `arc.target`: which arc Live arc opens on for the project the person has selected (D-1127), decided here and not by
+ * the page. A pretend project (`pretend.ts`) answers its own newest lead chat, so Live arc opens on that project's
+ * arc, built from its own chats and records, and never on the arc that wrote to the journal last in another project.
+ * Any other project answers `pretend: false` and no chat: the page then does what it has always done.
+ *
+ * It answers the operator's own connection (`isOperatorCaller`: the page, the CLI), and an agent's tool, an app that
+ * does not act as the operator and a call with no connection are refused. The answer is a flag and a chat key, and
+ * the app that is opened on it is held to the project by the fence (`apps/permissions/pretend-fence.ts`), not by this.
+ */
+
+import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import { invalidRequest, readRequestParams } from "../gateway/server-methods/request-params.js";
+import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import type { ArcLiveDeps } from "./deps.js";
+
+export const ARC_TARGET_METHOD = "arc.target";
+
+const PARAMS: ReadonlySet<string> = new Set(["projectId"]);
+const PROJECT_ID_MAX_CHARS = 100;
+
+export type ArcTarget = { pretend: boolean; chat: string | null };
+
+/** The arc to open for a project: its own newest lead chat when it is pretend, else nothing decided here. */
+export function arcTargetOf(
+  projectId: string,
+  deps: Pick<ArcLiveDeps, "isPretendProject" | "newestChatOf">,
+): ArcTarget {
+  return deps.isPretendProject(projectId)
+    ? { pretend: true, chat: deps.newestChatOf(projectId) }
+    : { pretend: false, chat: null };
+}
+
+export function createArcTargetHandler(deps: () => ArcLiveDeps): GatewayRequestHandlers[string] {
+  return ({ params: raw, respond, client }) => {
+    if (!isOperatorCaller(client)) {
+      return respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "arc.target answers only the operator's own connection."),
+      );
+    }
+    const params = readRequestParams(raw, PARAMS, ARC_TARGET_METHOD);
+    if (!params.ok) {
+      return invalidRequest(respond, params.message);
+    }
+    const projectId = params.value.projectId;
+    if (typeof projectId !== "string" || !projectId.trim() || projectId.length > PROJECT_ID_MAX_CHARS) {
+      return invalidRequest(respond, `${ARC_TARGET_METHOD} needs projectId: the selected project.`);
+    }
+    try {
+      respond(true, { ok: true, ...arcTargetOf(projectId.trim(), deps()) });
+    } catch (error) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : String(error)),
+      );
+    }
+  };
+}

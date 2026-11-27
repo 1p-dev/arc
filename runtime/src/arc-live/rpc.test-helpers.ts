@@ -86,7 +86,14 @@ export function inboxRequest(fields: Partial<OperatorRequest> = {}): OperatorReq
 
 export async function liveDeps(
   journal: Array<Partial<NewJournalEntry>> = [],
-  options: { rows?: SessionTeamRow[]; truncated?: boolean; requests?: OperatorRequest[] } = {},
+  options: {
+    rows?: SessionTeamRow[];
+    truncated?: boolean;
+    requests?: OperatorRequest[];
+    /** The project ids the config names as pretend, and each project's newest lead chat. */
+    pretend?: string[];
+    newestChats?: Record<string, string>;
+  } = {},
 ) {
   const { db, store } = memoryJournal();
   for (const row of journal) {
@@ -109,6 +116,8 @@ export async function liveDeps(
       inboxReads.push(limit);
       return (options.requests ?? []).slice(0, limit);
     },
+    isPretendProject: (projectId) => (options.pretend ?? []).includes(projectId),
+    newestChatOf: (projectId) => options.newestChats?.[projectId] ?? null,
   };
   return { deps, asked, inboxReads };
 }
