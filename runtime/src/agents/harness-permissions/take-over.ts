@@ -6,7 +6,7 @@ import { confirmReasonRequiredMessage, confirmRequiredMessage, type ToolCallConf
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { CardQuotes } from "../tools/policy/take-on-card.js";
+import { CardQuotes } from "../tools/policy/card-text.js";
 import { outsideLabelTakeOverOffered } from "../tools/policy/take-over-offer.js";
 
 /**

@@ -41,7 +41,7 @@ const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./
 const { clearTakeOnCardsForTest } = await import("../tools/policy/take-on-card.js");
 
 const MAIN = "agent:main:main";
-const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
+const HARNESS = "agent:claude:subagent:harness-chat";
 const BRIEF = "Fix the billing export 500 for long invoices.";
 
 let tempDir = "";
