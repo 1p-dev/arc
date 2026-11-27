@@ -27,6 +27,10 @@ export type ShellSimpleCommand = {
   redirects: ShellRedirect[];
   /** Here-document bodies and here-strings: text the program reads. */
   input: string[];
+  /** Inside a substitution, or a loop or conditional (the strict reading only). */
+  nested?: "substitution" | "compound";
+  /** Where it starts in the line (the strict reading only; null when it can't be found). */
+  offset?: number | null;
 };
 
 export type ShellReading = {
@@ -35,6 +39,8 @@ export type ShellReading = {
   nested: string[];
   /** False when a quote, substitution or here-document was left open. */
   complete: boolean;
+  /** The variables the line settles for its command at each index (the strict reading only). */
+  variablesAt?: (index: number) => Map<string, string[]>;
 };
 
 type WordFlags = { opaque?: boolean; glob?: boolean; quoted?: boolean };
