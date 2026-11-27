@@ -93,6 +93,8 @@ export async function liveDeps(
     /** The project ids the config names as pretend, and each project's newest lead chat. */
     pretend?: string[];
     newestChats?: Record<string, string>;
+    /** The top chat of the newest arc that is not a pretend one. */
+    newestArc?: string;
     /** The chats filed in a pretend project, and the request ids raised from them. */
     pretendChats?: string[];
     pretendRequests?: string[];
@@ -127,6 +129,7 @@ export async function liveDeps(
     isPretendProject: (projectId) => (options.pretend ?? []).includes(projectId),
     pretendSettingNotSetUp: () => options.notSetUp === true,
     newestChatOf: (projectId) => options.newestChats?.[projectId] ?? null,
+    newestArcChat: () => options.newestArc ?? null,
   };
   return { deps, asked, inboxReads };
 }

@@ -4,8 +4,7 @@ import { AppInProject, AppView } from "@/components/apps/AppView";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
-import { useArcTarget } from "@/components/apps/useArcTarget";
-import { ARC_LIVE_APP_NAME, useNewestArcChat } from "@/components/apps/useNewestArcChat";
+import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -17,9 +16,10 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  * session and a new frame. The app opens in the project of the chat it names (a chat with no readable project opens
  * none), else the selected one, settled once (`useAppProject`). Live arc opened bare (no `?chat=`) asks the runtime
  * which arc the selected project opens on (`arc.target`, D-1127): a pretend project (Harness Testing) opens on its own
- * arc, and any other opens as if from the chat of the arc that wrote to the journal last (`useNewestArcChat`), so it
- * opens in that arc's project and shows it. An answer the page cannot read opens nothing: it never falls back to that
- * arc, which may be the real one.
+ * arc, and any other opens as if from the chat of the arc that wrote to the journal last in any project but a pretend
+ * one (A-1123-01), so it opens in that arc's project and shows it. The runtime finds both, so a test writing in a
+ * pretend project never moves the operator's bare Live arc. An answer the page cannot read opens nothing: the page
+ * never guesses an arc itself.
  */
 
 const APP_PAGE_ASSIST_DEF = defineAssist({
@@ -90,13 +90,6 @@ function withChat(search: string, chat: string): string {
   return `?${params.toString()}`;
 }
 
-/** Live arc opened bare, in a project that is not pretend: the arc that wrote to the journal last. */
-function NewestLiveArc({ name, search }: { name: string; search: string }) {
-  const newest = useNewestArcChat(true);
-  if (!newest.settled) return null;
-  return <AppPageBody name={name} search={newest.chat ? withChat(search, newest.chat) : search} />;
-}
-
 /** Live arc opened bare: the runtime says which arc the selected project opens on, then the app opens. */
 function BareLiveArc({ name, search }: { name: string; search: string }) {
   const target = useArcTarget();
@@ -116,10 +109,7 @@ function BareLiveArc({ name, search }: { name: string; search: string }) {
       </p>
     );
   }
-  if (target.pretend) {
-    return <AppPageBody name={name} search={target.chat ? withChat(search, target.chat) : search} />;
-  }
-  return <NewestLiveArc name={name} search={search} />;
+  return <AppPageBody name={name} search={target.chat ? withChat(search, target.chat) : search} />;
 }
 
 /** The page at one address: Live arc opened bare first finds its arc, then the app opens. */

@@ -2,7 +2,7 @@
  * `arc.target`: which arc Live arc opens on for the project the person has selected (D-1127), decided here and not by
  * the page. A pretend project (`pretend.ts`) answers its own newest lead chat, so Live arc opens on that project's
  * arc, built from its own chats and records, and never on the arc that wrote to the journal last in another project.
- * Any other project answers `pretend: false` and no chat: the page then does what it has always done.
+ * Any other project answers `pretend: false` and the newest arc that is not a pretend one.
  *
  * It answers the operator's own connection (`isOperatorCaller`: the page, the CLI), and an agent's tool, an app that
  * does not act as the operator and a call with no connection are refused. The answer is a flag and a chat key, and
@@ -23,18 +23,23 @@ const PROJECT_ID_MAX_CHARS = 100;
 export type ArcTarget = { pretend: boolean; chat: string | null; notSetUp: boolean };
 
 /**
- * The arc to open for a project: its own newest lead chat when it is pretend, else nothing decided here. When the
- * pretend setting was dropped at boot and not set again, no project can be told pretend: `notSetUp` says so, and the
- * page opens nothing by itself rather than open the real arc from what may be a test project.
+ * The arc to open for a project: its own newest lead chat when it is pretend, else the arc that wrote to the journal
+ * last in any project but a pretend one (`newest-arc.ts`), so while a test writes, the operator's bare Live arc never
+ * opens on it. When the pretend setting was dropped at boot and not set again, no project can be told pretend:
+ * `notSetUp` says so, and the page opens nothing by itself rather than open the real arc from what may be a test
+ * project.
  */
 export function arcTargetOf(
   projectId: string,
-  deps: Pick<ArcLiveDeps, "isPretendProject" | "newestChatOf" | "pretendSettingNotSetUp">,
+  deps: Pick<ArcLiveDeps, "isPretendProject" | "newestChatOf" | "newestArcChat" | "pretendSettingNotSetUp">,
 ): ArcTarget {
   if (deps.isPretendProject(projectId)) {
     return { pretend: true, chat: deps.newestChatOf(projectId), notSetUp: false };
   }
-  return { pretend: false, chat: null, notSetUp: deps.pretendSettingNotSetUp() };
+  if (deps.pretendSettingNotSetUp()) {
+    return { pretend: false, chat: null, notSetUp: true };
+  }
+  return { pretend: false, chat: deps.newestArcChat(), notSetUp: false };
 }
 
 export function createArcTargetHandler(deps: () => ArcLiveDeps): GatewayRequestHandlers[string] {

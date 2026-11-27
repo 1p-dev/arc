@@ -121,24 +121,24 @@ describe("Live arc opened bare from a pretend project", () => {
 });
 
 describe("Live arc opened bare from any other project", () => {
-  it("does as it always did: the arc that wrote to the journal last, in that arc's project", async () => {
+  it("opens as if from the chat of the arc the runtime names, in that arc's project, and never reads the journal itself", async () => {
     project.value = { ready: true, scopeProjectId: REAL_PROJECT, lastProjectId: REAL_PROJECT };
-    target = () => res({ ok: true, pretend: false, chat: null });
+    target = () => res({ ok: true, pretend: false, chat: "agent:main:aa:real-newest", notSetUp: false });
     render(page());
     await screen.findByTestId("app-frame");
     await settle();
     expect(callsOf("arc.target")).toEqual([["arc.target", { projectId: REAL_PROJECT }]]);
-    expect(callsOf("journal.query")).toHaveLength(1);
+    expect(callsOf("journal.query")).toEqual([]);
     expect(mintedIn()).toEqual([REAL_PROJECT]);
   });
 
-  it("does not take a chat the runtime names for a project that is not pretend", async () => {
-    target = () => res({ ok: true, pretend: false, chat: "agent:main:aa:test-launcher" });
+  it("opens in the selected project with no chat when the runtime names none", async () => {
+    target = () => res({ ok: true, pretend: false, chat: null, notSetUp: false });
     render(page());
     await screen.findByTestId("app-frame");
     await settle();
-    // The newest arc in the journal decides, as before; the chat in the answer is not used.
-    expect(mintedIn()).toEqual([REAL_PROJECT]);
+    expect(callsOf("journal.query")).toEqual([]);
+    expect(mintedIn()).toEqual([TEST_PROJECT]);
   });
 });
 

@@ -12,13 +12,15 @@ import { ARC_TARGET_METHOD, arcTargetOf } from "./target.js";
 const PRETEND = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
 const REAL = "00000000-0000-4000-8000-000000000000";
 const PRETEND_CHAT = "agent:main:aa:a8a053d2";
+const NEWEST_REAL_ARC = "agent:main:aa:real-arc-root";
 
 async function handlers(
-  options: { pretend?: string[]; newestChats?: Record<string, string>; notSetUp?: boolean } = {},
+  options: { pretend?: string[]; newestChats?: Record<string, string>; newestArc?: string; notSetUp?: boolean } = {},
 ) {
   const { deps } = await liveDeps([], {
     pretend: [PRETEND],
     newestChats: { [PRETEND]: PRETEND_CHAT, [REAL]: "agent:main:aa:real" },
+    newestArc: NEWEST_REAL_ARC,
     ...options,
   });
   return createArcLiveHandlers(() => deps);
@@ -35,14 +37,18 @@ describe("which arc a project opens on", () => {
     expect(answer.payload).toEqual({ ok: true, pretend: true, chat: null, notSetUp: false });
   });
 
-  it("is nothing for a project that is not pretend, whatever chats it has: the page does as before", async () => {
+  it("is the newest arc that is not a pretend one for a project that is not pretend, whatever chats it has", async () => {
     const answer = await call(await handlers(), ARC_TARGET_METHOD, { projectId: REAL });
-    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null, notSetUp: false });
+    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: NEWEST_REAL_ARC, notSetUp: false });
   });
 
-  it("is nothing when no project is pretend", async () => {
+  it("is that arc when no project is pretend, and none when no arc has written", async () => {
     const answer = await call(await handlers({ pretend: [] }), ARC_TARGET_METHOD, { projectId: PRETEND });
-    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null, notSetUp: false });
+    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: NEWEST_REAL_ARC, notSetUp: false });
+    const none = await call(await handlers({ pretend: [], newestArc: undefined }), ARC_TARGET_METHOD, {
+      projectId: REAL,
+    });
+    expect(none.payload).toEqual({ ok: true, pretend: false, chat: null, notSetUp: false });
   });
 
   it("reads the project's id trimmed, and by its whole value", async () => {
@@ -113,14 +119,15 @@ describe("a request that names no project, or something that is not one", () => 
 });
 
 describe("the decision itself", () => {
-  it("asks the newest chat only for a pretend project", () => {
+  it("asks the project's newest chat only for a pretend project, and the newest arc only for any other", () => {
     const asked: string[] = [];
     const deps = {
       isPretendProject: (id: string) => id === PRETEND,
       newestChatOf: (id: string) => (asked.push(id), "k"),
+      newestArcChat: () => "arc-root",
       pretendSettingNotSetUp: () => false,
     };
-    expect(arcTargetOf(REAL, deps)).toEqual({ pretend: false, chat: null, notSetUp: false });
+    expect(arcTargetOf(REAL, deps)).toEqual({ pretend: false, chat: "arc-root", notSetUp: false });
     expect(asked).toEqual([]);
     expect(arcTargetOf(PRETEND, deps)).toEqual({ pretend: true, chat: "k", notSetUp: false });
   });

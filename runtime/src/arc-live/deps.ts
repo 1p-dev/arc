@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.js";
 import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { getJournalDb } from "../journal/database.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { newestArcChat } from "./newest-arc.js";
 import { isPretendProject, pretendSettingNotSetUp } from "./pretend.js";
 import { defaultRecordsSources, type RecordsSources } from "./records/sources.js";
 
@@ -35,6 +36,8 @@ export type ArcLiveDeps = {
   pretendSettingNotSetUp: () => boolean;
   /** The project's newest lead chat, the one its arc is read from, or null when it has none (`arc.target`). */
   newestChatOf: (projectId: string) => string | null;
+  /** The top chat of the arc that wrote to the journal last, in any project but a pretend one, or null (`arc.target`). */
+  newestArcChat: () => string | null;
 };
 
 export function defaultArcLiveDeps(): ArcLiveDeps {
@@ -47,6 +50,7 @@ export function defaultArcLiveDeps(): ArcLiveDeps {
     isPretendChat: (sessionKey) => isPretendProject(getSessionProjectId(sessionKey)),
     isPretendProject: (projectId) => isPretendProject(projectId),
     pretendSettingNotSetUp: () => pretendSettingNotSetUp(getStartupDegradedState(), loadConfig()),
+    newestArcChat: () => newestArcChat(getJournalDb(), (chat) => isPretendProject(getSessionProjectId(chat))),
     newestChatOf: (projectId) =>
       sessionIndexList({
         projectId,
