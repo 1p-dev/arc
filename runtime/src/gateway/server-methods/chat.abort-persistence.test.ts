@@ -317,9 +317,7 @@ describe("chat abort transcript persistence", () => {
     // A Stop landing during the tool phase has no buffered text, but the
     // durable notice must still be written -- without it the UI shows
     // nothing and the next-turn model never learns it was stopped.
-    const notice = lines
-      .map((line) => line.message)
-      .find((message) => isStopNotice(message?.idempotencyKey, runId));
+    const notice = lines.map((line) => line.message).find((message) => isStopNotice(message?.idempotencyKey, runId));
     expect(notice).toMatchObject({
       content: [{ type: "text", text: "[Response interrupted by user]" }],
       playerOneSystem: {
