@@ -25,7 +25,7 @@ import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
 import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
-import { isSidekickShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
+import { isSidekickShellNode, resolveExecNodeSelection } from "./bash-tools.exec-node-select.js";
 import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
@@ -107,7 +107,7 @@ export async function executeNodeHostCommand(
     // states. 0.3.213 probe, abnormality 2.
     throw new PlatformRefusalError(nodeHostUnavailableRefusal({ configuredHost: params.configuredHost }).message);
   }
-  const selection = selectExecNode({ nodes, query: nodeQuery });
+  const selection = resolveExecNodeSelection({ nodes, query: nodeQuery });
   if (!selection.ok) {
     // Nodes are paired but the request cannot be served by any of them. The
     // selector's own sentence says which (named, ambiguous, or none capable);

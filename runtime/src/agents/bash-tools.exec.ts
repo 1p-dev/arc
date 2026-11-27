@@ -73,7 +73,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
-import { selectExecNode } from "./bash-tools.exec-node-select.js";
+import { resolveExecNodeSelection } from "./bash-tools.exec-node-select.js";
 import { nodeVaultWrapperRefusal } from "./bash-tools.exec-node-shell-vault.js";
 import { describeExecNulByte } from "./bash-tools.exec-nul-bytes.js";
 import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
@@ -711,7 +711,7 @@ export function createExecTool(
               surface: "computer",
               // The computer the command will run on, picked as `executeNodeHostCommand` picks it.
               computerName: async () => {
-                const selection = selectExecNode({
+                const selection = resolveExecNodeSelection({
                   nodes: await listNodes({}),
                   query: defaults?.node?.trim() || params.node?.trim(),
                 });

@@ -153,6 +153,100 @@ describe("selectExecNode", () => {
     expect(!miss.ok && miss.message).toContain("Build Box (sidekick-333333) in Full access");
   });
 
+  it("matches a sidekick record's name from the machines list, including normalized names with brackets", () => {
+    const pc = node({
+      nodeId: "sidekick-111111",
+      displayName: "host.example.com",
+      commands: ["shell.run", "shell.close"],
+      caps: ["sidekick.mode:full-access"],
+    });
+    const machines = [
+      { name: "local", kind: "local" as const },
+      { name: "host.example.com-2", kind: "sidekick" as const, nodeId: "sidekick-111111" },
+      { name: "runner-host", kind: "ssh" as const },
+    ];
+
+    expect(selectExecNode({ nodes: [pc], query: "host.example.com-2", machines })).toEqual({ ok: true, node: pc });
+    expect(selectExecNode({ nodes: [pc], query: "host.example.com (2)", machines })).toEqual({ ok: true, node: pc });
+    expect(selectExecNode({ nodes: [pc], query: "host.example.com", machines })).toEqual({ ok: true, node: pc });
+
+    // Unknown query lists both the node name and its machines alias.
+    const miss = selectExecNode({ nodes: [pc], query: "unknown-box", machines });
+    expect(miss.ok).toBe(false);
+    expect(!miss.ok && miss.message).toContain("host.example.com (sidekick-111111) [machine: host.example.com-2]");
+
+    // Naming an ssh or local machine explains plainly why host=node cannot reach it.
+    const sshMiss = selectExecNode({ nodes: [pc], query: "runner-host", machines });
+    expect(sshMiss.ok).toBe(false);
+    expect(!sshMiss.ok && sshMiss.message).toContain("ssh machine");
+
+    const localMiss = selectExecNode({ nodes: [pc], query: "local", machines });
+    expect(localMiss.ok).toBe(false);
+    expect(!localMiss.ok && localMiss.message).toContain("host=gateway");
+  });
+
+  it("explains how to re-point when a machines record points to an unpaired node after reinstall", () => {
+    const reinstalled = node({
+      nodeId: "sidekick-new-2",
+      displayName: "host.example.com",
+      commands: ["shell.run", "shell.close"],
+    });
+    const machines = [{ name: "frank-pc", kind: "sidekick" as const, nodeId: "sidekick-old-1" }];
+    const stale = selectExecNode({ nodes: [reinstalled], query: "frank-pc", machines });
+    expect(stale.ok).toBe(false);
+    expect(!stale.ok && stale.message).toContain('machine "frank-pc" points to node sidekick-old-1');
+    expect(!stale.ok && stale.message).toContain("machines update");
+    expect(!stale.ok && stale.message).toContain("host.example.com (sidekick-new-2)");
+  });
+
+  it("refuses as ambiguous when a query matches a node directly and a same-named sidekick machine points to a different node", () => {
+    const first = node({
+      nodeId: "sidekick-111111",
+      displayName: "frank-pc",
+      commands: ["shell.run", "shell.close"],
+    });
+    const second = node({
+      nodeId: "sidekick-222222",
+      displayName: "workstation",
+      commands: ["shell.run", "shell.close"],
+    });
+
+    // Different paired node: ambiguous, naming both nodes.
+    const conflict = selectExecNode({
+      nodes: [first, second],
+      query: "frank-pc",
+      machines: [{ name: "frank-pc", kind: "sidekick", nodeId: "sidekick-222222" }],
+    });
+    expect(conflict.ok).toBe(false);
+    if (!conflict.ok) {
+      expect(conflict.message).toContain("nothing was run");
+      expect(conflict.message).toContain("frank-pc (sidekick-111111)");
+      expect(conflict.message).toContain("workstation (sidekick-222222) [machine: frank-pc]");
+    }
+
+    // Different unpaired node: still refused as ambiguous, naming both.
+    const unpairedConflict = selectExecNode({
+      nodes: [first],
+      query: "frank-pc",
+      machines: [{ name: "frank-pc", kind: "sidekick", nodeId: "sidekick-gone-9" }],
+    });
+    expect(unpairedConflict.ok).toBe(false);
+    if (!unpairedConflict.ok) {
+      expect(unpairedConflict.message).toContain("nothing was run");
+      expect(unpairedConflict.message).toContain("frank-pc (sidekick-111111)");
+      expect(unpairedConflict.message).toContain('machine "frank-pc" (sidekick-gone-9, not paired)');
+    }
+
+    // Same node: both lists agree, so it resolves unambiguously.
+    expect(
+      selectExecNode({
+        nodes: [first, second],
+        query: "frank-pc",
+        machines: [{ name: "frank-pc", kind: "sidekick", nodeId: "sidekick-111111" }],
+      }),
+    ).toEqual({ ok: true, node: first });
+  });
+
   it("passes over a computer that has said it will not run a shell", () => {
     const observing = { ...secondSidekick, caps: ["sidekick.mode:observe"] };
     const working = { ...firstSidekick, caps: ["vault.substitute", "sidekick.mode:full-access"] };

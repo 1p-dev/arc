@@ -1,7 +1,8 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { sidekickRunCommandsRequirement } from "../infra/sidekick-linux-wording.js";
 import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeLabel } from "../infra/sidekick-mode.js";
-import { resolveShownDeviceName } from "../shared/device-name.js";
+import { listMachines } from "../machines/store.js";
+import { deviceNameKey, resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { resolveNodeMatches } from "../shared/node-match.js";
 import { describeOfflineNodes } from "../shared/node-offline-note.js";
@@ -28,6 +29,13 @@ import { describeOfflineNodes } from "../shared/node-offline-note.js";
 
 export type ExecNodeSelection = { ok: true; node: NodeListNode } | { ok: false; message: string };
 
+/** Minimal shape of a record from the `machines` list so `exec host=node` can resolve machine names. */
+export type ExecNodeMachineAlias = {
+  name: string;
+  kind: "local" | "ssh" | "sidekick" | "damaged";
+  nodeId?: string;
+};
+
 const SYSTEM_RUN_COMMAND = "system.run";
 
 function declares(node: NodeListNode, command: string): boolean {
@@ -38,49 +46,162 @@ export function isSidekickShellNode(node: NodeListNode | undefined): boolean {
   return node ? declares(node, NODE_SHELL_RUN_COMMAND) : false;
 }
 
-function describe(node: NodeListNode): string {
+function machineAliasForNode(node: NodeListNode, machines?: readonly ExecNodeMachineAlias[]): string | undefined {
+  if (!machines || machines.length === 0) {
+    return undefined;
+  }
+  const alias = machines.find((m) => m.kind === "sidekick" && m.nodeId === node.nodeId);
+  if (!alias) {
+    return undefined;
+  }
+  const shown = resolveShownDeviceName(node);
+  if (shown && deviceNameKey(shown) === deviceNameKey(alias.name)) {
+    return undefined;
+  }
+  return alias.name;
+}
+
+function describe(node: NodeListNode, machines?: readonly ExecNodeMachineAlias[]): string {
   const name = resolveShownDeviceName(node);
-  const label = name ? `${name} (${node.nodeId})` : node.nodeId;
+  const base = name ? `${name} (${node.nodeId})` : node.nodeId;
+  const alias = machineAliasForNode(node, machines);
+  const label = alias ? `${base} [machine: ${alias}]` : base;
   const mode = readSidekickModeFromCaps(node.caps);
   return mode ? `${label} in ${sidekickModeLabel(mode)}` : label;
 }
 
-function ambiguous(kind: string, candidates: NodeListNode[]): ExecNodeSelection {
+function ambiguous(
+  kind: string,
+  candidates: NodeListNode[],
+  machines?: readonly ExecNodeMachineAlias[],
+): ExecNodeSelection {
   return {
     ok: false,
     message:
       `exec host=node has ${candidates.length} ${kind} to choose from and no node was named, so nothing was run. ` +
-      `Pass node with one of: ${candidates.map(describe).join(", ")}.`,
+      `Pass node with one of: ${candidates.map((n) => describe(n, machines)).join(", ")}.`,
   };
+}
+
+function matchMachineAliases(machines: readonly ExecNodeMachineAlias[], query: string): ExecNodeMachineAlias[] {
+  const lower = query.toLowerCase();
+  const exact = machines.filter((m) => m.kind !== "damaged" && m.name.toLowerCase() === lower);
+  if (exact.length > 0) {
+    return exact;
+  }
+  const qKey = deviceNameKey(query);
+  return machines.filter((m) => m.kind !== "damaged" && deviceNameKey(m.name) === qKey);
 }
 
 /**
  * Choose the node for a command, given the model's optional `node` query.
  *
- * A named node resolves through the shared matcher (`shared/node-match.ts`),
+ * A named node resolves first through the shared matcher (`shared/node-match.ts`),
  * which reads each node's shown name (`shared/device-name.ts`: `label` over
  * `displayName`) so the name on the Sidekick standing line reaches the same
- * computer here as in `nodes` and `browser`. A node that runs neither exec
- * shape is still returned -- that refusal belongs to the caller, which can say
- * which shape is missing.
+ * computer here as in `nodes` and `browser`. When no paired node matches directly,
+ * any sidekick record in `machines` whose name matches the query resolves to its
+ * paired node id so a name from either list reaches the computer. A node that runs
+ * neither exec shape is still returned -- that refusal belongs to the caller, which
+ * can say which shape is missing.
  */
-export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }): ExecNodeSelection {
+export function selectExecNode(params: {
+  nodes: NodeListNode[];
+  query?: string;
+  machines?: readonly ExecNodeMachineAlias[];
+}): ExecNodeSelection {
   const query = params.query?.trim();
   if (query) {
     const matches = resolveNodeMatches(params.nodes, query);
     if (matches.length === 1) {
-      return { ok: true, node: matches[0] };
+      const directNode = matches[0];
+      if (params.machines && params.machines.length > 0) {
+        const conflictingSidekicks = matchMachineAliases(params.machines, query).filter(
+          (m) => m.kind === "sidekick" && m.nodeId && m.nodeId !== directNode.nodeId,
+        );
+        if (conflictingSidekicks.length > 0) {
+          const conflictingPaired: NodeListNode[] = [];
+          const conflictingUnpaired: ExecNodeMachineAlias[] = [];
+          const seenNodeIds = new Set<string>([directNode.nodeId]);
+          for (const machine of conflictingSidekicks) {
+            const targetId = machine.nodeId!;
+            if (seenNodeIds.has(targetId)) {
+              continue;
+            }
+            seenNodeIds.add(targetId);
+            const paired = params.nodes.find((n) => n.nodeId === targetId);
+            if (paired) {
+              conflictingPaired.push(paired);
+            } else {
+              conflictingUnpaired.push(machine);
+            }
+          }
+          if (conflictingPaired.length > 0 && conflictingUnpaired.length === 0) {
+            return ambiguous(`nodes named "${query}"`, [directNode, ...conflictingPaired], params.machines);
+          }
+          if (conflictingUnpaired.length > 0) {
+            const options = [
+              describe(directNode, params.machines),
+              ...conflictingPaired.map((n) => describe(n, params.machines)),
+              ...conflictingUnpaired.map((m) => `machine "${m.name}" (${m.nodeId}, not paired)`),
+            ];
+            return {
+              ok: false,
+              message:
+                `exec host=node has conflicting targets named "${query}", so nothing was run. ` +
+                `Pass the node id for one of: ${options.join(", ")}.`,
+            };
+          }
+        }
+      }
+      return { ok: true, node: directNode };
     }
     if (matches.length > 1) {
-      return ambiguous(`nodes named "${query}"`, matches);
+      return ambiguous(`nodes named "${query}"`, matches, params.machines);
+    }
+    const knownNodesSentence =
+      params.nodes.length > 0
+        ? `Known nodes: ${params.nodes.map((n) => describe(n, params.machines)).join(", ")}.`
+        : "No node is paired with this instance.";
+    if (params.machines && params.machines.length > 0) {
+      const machineMatches = matchMachineAliases(params.machines, query);
+      if (machineMatches.length === 1) {
+        const machine = machineMatches[0];
+        if (machine.kind === "sidekick" && machine.nodeId) {
+          const linked = params.nodes.find((n) => n.nodeId === machine.nodeId);
+          if (linked) {
+            return { ok: true, node: linked };
+          }
+          return {
+            ok: false,
+            message:
+              `exec host=node: machine "${machine.name}" points to node ${machine.nodeId}, which is not paired with this instance. ` +
+              `Update its node with machines update, or pass a known node. ${knownNodesSentence}`,
+          };
+        }
+        if (machine.kind === "local") {
+          return {
+            ok: false,
+            message: `exec host=node: "${machine.name}" is this installation's own machine (use host=gateway, not host=node). ${knownNodesSentence}`,
+          };
+        }
+        if (machine.kind === "ssh") {
+          return {
+            ok: false,
+            message: `exec host=node: "${machine.name}" is an ssh machine, not a paired Sidekick node. ${knownNodesSentence}`,
+          };
+        }
+      } else if (machineMatches.length > 1) {
+        const names = machineMatches.map((m) => m.name).join(", ");
+        return {
+          ok: false,
+          message: `exec host=node: "${query}" matches multiple machines (${names}). ${knownNodesSentence}`,
+        };
+      }
     }
     return {
       ok: false,
-      message:
-        `exec host=node: no paired node matches "${query}". ` +
-        (params.nodes.length > 0
-          ? `Known nodes: ${params.nodes.map(describe).join(", ")}.`
-          : "No node is paired with this instance."),
+      message: `exec host=node: no paired node matches "${query}". ${knownNodesSentence}`,
     };
   }
 
@@ -119,10 +240,33 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
     message:
       params.nodes.length > 0
         ? `exec host=node: no attached node can run commands. Paired nodes: ${params.nodes
-            .map(describe)
+            .map((node) => describe(node, params.machines))
             .join(", ")}. A computer must be connected and running Sidekick ${sidekickRunCommandsRequirement(
             params.nodes.map((node) => node.platform),
           )}, or be a node host that supports system.run.` + (offline ? ` ${offline}` : "")
         : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
   };
+}
+
+/**
+ * The one resolver for `exec host=node` target selection: resolves `query`
+ * against `nodes` and the `machines` list (read fail-open when `query` is
+ * present and no `machines` list was supplied) so command execution and
+ * pre-run surfaces such as approval cards always agree on the target computer.
+ */
+export function resolveExecNodeSelection(params: {
+  nodes: NodeListNode[];
+  query?: string;
+  machines?: readonly ExecNodeMachineAlias[];
+}): ExecNodeSelection {
+  const query = params.query?.trim();
+  let machines = params.machines;
+  if (machines === undefined && query) {
+    try {
+      machines = listMachines();
+    } catch {
+      machines = undefined;
+    }
+  }
+  return selectExecNode({ nodes: params.nodes, query: params.query, machines });
 }
