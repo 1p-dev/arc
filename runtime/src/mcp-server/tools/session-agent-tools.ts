@@ -243,6 +243,7 @@ export function buildSessionAgentTools(
         name: tool.name,
         description: tool.description,
         inputSchema,
+        ...(tool.prepareArguments ? { prepareArguments: tool.prepareArguments } : {}),
         async run(ctx, args) {
           ctx.actor.requireStanding(STANDING_REFUSAL);
           // A halted session does nothing more on its work, a turn it started on its own included.

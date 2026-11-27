@@ -235,6 +235,17 @@ describe("what a key sees and may call", () => {
     });
     await client.close();
   });
+
+  it("refuses an undeclared parameter on /mcp without dispatching any gateway RPC", async () => {
+    const client = await connect(harnessKey(["mcp.read"]).token);
+    const result = await client.callTool({ name: "chat_read", arguments: { chats: "agent:main:aa:1" } });
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ code: "invalid_argument" });
+    expect(JSON.stringify(result.content)).toContain("`chats` is not a parameter of chat_read; did you mean `chat`?");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
 });
 
 describe("the endpoint's other refusals", () => {

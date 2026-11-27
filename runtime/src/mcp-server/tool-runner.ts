@@ -106,7 +106,7 @@ export function createMcpToolContext(
   };
 }
 
-function toolError(error: McpToolError): McpCallToolResult {
+export function mcpToolErrorResult(error: McpToolError): McpCallToolResult {
   return {
     content: [{ type: "text", text: error.message }],
     structuredContent: { code: error.code, ...(error.reason ? { reason: error.reason } : {}), message: error.message },
@@ -134,12 +134,12 @@ async function answerToolCall(
     };
   } catch (error) {
     if (error instanceof McpToolError) {
-      return toolError(error);
+      return mcpToolErrorResult(error);
     }
     log.warn(
       `evt=mcp_tool_failed tool=${toolName} ${who} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
     );
-    return toolError(
+    return mcpToolErrorResult(
       new McpToolError("unavailable", `${toolName} failed; try again, or ask the operator to check the runtime log.`),
     );
   }

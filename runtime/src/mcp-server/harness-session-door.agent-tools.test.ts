@@ -90,6 +90,31 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
       return [
         tool("agents_list"),
         tool("save_memory"),
+        tool("workspace_write_file", {
+          parameters: {
+            type: "object",
+            properties: {
+              workspaceId: { type: "string" },
+              path: { type: "string" },
+              content: { type: "string" },
+            },
+            required: ["path", "content"],
+          },
+        }),
+        tool("workspace_read_file", {
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+          },
+          prepareArguments: (args: unknown) => {
+            if (args && typeof args === "object" && "old_path" in args) {
+              const { old_path, ...rest } = args as Record<string, unknown>;
+              return { ...rest, path: old_path };
+            }
+            return args;
+          },
+        }),
         tool("sessions_spawn"),
         tool("cron"),
         tool("web_fetch"),
@@ -250,6 +275,65 @@ describe("a harness session's credential with its agent's own tools", () => {
     expect(result.isError).toBeFalsy();
     expect(result.content).toEqual([{ type: "text", text: "agents_list ran" }]);
     expect(state.ran).toEqual([{ name: "agents_list", args: { note: "who is here" } }]);
+  });
+
+  // T-d960478ff885: passing `workspace` instead of `workspaceId` to `workspace_write_file` over MCP used to be
+  // silently stripped by Zod, so the write fell back into the project's default workspace.
+  it("refuses an undeclared parameter, names the one likely meant, and never runs the tool", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "workspace_write_file",
+      arguments: {
+        workspace: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
+        path: "memories/div-arc-ui/memory/inbox/note.md",
+        content: "hello",
+      },
+    });
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ code: "invalid_argument" });
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("`workspace` is not a parameter of workspace_write_file; did you mean `workspaceId`?");
+    expect(text).toContain("The call did not run.");
+    expect(state.ran).toEqual([]);
+  });
+
+  it("canonicalizes another spelling of a declared parameter, matching the agent runtime", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "workspace_write_file",
+      arguments: {
+        workspace_id: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
+        path: "note.md",
+        content: "hello",
+      },
+    });
+    await client.close();
+
+    expect(result.isError, JSON.stringify(result)).toBeFalsy();
+    expect(state.ran).toEqual([
+      {
+        name: "workspace_write_file",
+        args: {
+          workspaceId: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
+          path: "note.md",
+          content: "hello",
+        },
+      },
+    ]);
+  });
+
+  it("runs an agent tool's prepareArguments before checking unknown parameters", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "workspace_read_file",
+      arguments: { old_path: "README.md" },
+    });
+    await client.close();
+
+    expect(result.isError, JSON.stringify(result)).toBeFalsy();
+    expect(state.ran).toEqual([{ name: "workspace_read_file", args: { path: "README.md" } }]);
   });
 
   it("runs nothing for a denied tool it names without having been shown it", async () => {
