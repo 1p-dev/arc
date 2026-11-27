@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import { compileConfigRegex } from "../security/config-regex.js";
+import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
 import { replacePatternBounded } from "./redact-bounded.js";
 
@@ -153,12 +154,29 @@ function redactPemBlock(block: string): string {
   return `${lines[0]}\n…redacted…\n${lines[lines.length - 1]}`;
 }
 
+/** Only the characters a session key is written in; a value with any other is not one. */
+const SESSION_KEY_CHARS = /^[A-Za-z0-9:_.-]+$/;
+
+/**
+ * Is this value a session key (`agent:<id>:<rest>`, `parseAgentSessionKey`)? A session key is an address, never a
+ * secret, and agents name one in a message all the time ("its key: agent:main:aa:…"), which the ENV-assignment
+ * pattern, read case-insensitively, took for a credential (A-1125-62).
+ */
+function isSessionKeyValue(token: string): boolean {
+  // Sentence punctuation a value pattern takes along ("key=agent:main:aa:…, then") is not part of the key.
+  const key = token.replace(/[.,;:!?)\]}]+$/u, "");
+  return SESSION_KEY_CHARS.test(key) && parseAgentSessionKey(key) !== null;
+}
+
 function redactMatch(match: string, groups: string[], fullMask = false): string {
   if (match.startsWith("-----BEGIN ")) {
     return fullMask ? FULL_MASK : redactPemBlock(match);
   }
   const token = groups.filter((value) => typeof value === "string" && value.length > 0).at(-1) ?? match;
   if (fullMask ? token === FULL_MASK : isMaskedToken(token)) {
+    return match;
+  }
+  if (isSessionKeyValue(token)) {
     return match;
   }
   const masked = fullMask ? FULL_MASK : maskToken(token);
