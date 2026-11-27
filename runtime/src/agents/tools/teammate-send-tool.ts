@@ -49,20 +49,20 @@ const TeammateSendToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 64,
-      description:
-        "In a chat another instance started: whom it is for, by the handle in their tag (like c-7kq2); needed only when that chat has more than one other side, and none at all means its starter.",
+      description: "In a chat another instance started: for whom, by tag handle (like c-7kq2); none means its starter.",
     }),
   ),
   message: Type.String(),
   headline: Type.Optional(
     Type.String({
-      description: `Give every send one: a few plain words for lists, no ids, hashes or paths; at most ${HEADLINE_MAX_CHARS} characters.`,
+      description: `Give every send one: plain words, no ids or paths; at most ${HEADLINE_MAX_CHARS} characters.`,
     }),
   ),
   // A take-over of work from a contact's own direct message (A-1127-14): the same fields and limits as `teammate`'s
-  // send, so an agent holding only this tool can answer the confirm itself. Undescribed: every character here is paid by
-  // each session, and the confirm prompt says how to use them.
-  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm_required reply." })),
+  // send, so an agent holding only this tool can answer the confirm itself. Undescribed, to stay in the schema's budget
+  // (`teammate-send-tool.test.ts`): the confirm_required sentence names the fields to send. The `to` and `headline`
+  // descriptions were trimmed for the same room.
+  confirm: Type.Optional(Type.String({ maxLength: 200 })),
   reason: Type.Optional(Type.String({ maxLength: 500 })),
   quoted: Type.Optional(Type.String()),
   replyTo: Type.Optional(
