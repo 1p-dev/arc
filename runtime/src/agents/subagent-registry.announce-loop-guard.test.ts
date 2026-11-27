@@ -402,4 +402,79 @@ describe("announce loop guard (#18264)", () => {
       }),
     );
   });
+
+  test("overlapping give-ups while first is awaiting run attachments, hook, log, and bookkeeping only once", async () => {
+    const { defaultRuntime } = await import("../runtime.js");
+    const logSpy = vi.spyOn(defaultRuntime, "log").mockImplementation(() => {});
+    announceFn.mockReset();
+    announceFn.mockResolvedValueOnce(false);
+    removeAttachmentsDir.mockReset();
+    emitSubagentEndedHookOnce.mockClear();
+    registry.resetSubagentRegistryForTests();
+
+    let resolveAttachments!: () => void;
+    removeAttachmentsDir.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveAttachments = resolve;
+        }),
+    );
+
+    const now = Date.now();
+    const runId = "test-overlapping-give-up";
+    loadSubagentRegistryFromDisk.mockReturnValue(
+      new Map([
+        [
+          runId,
+          {
+            runId,
+            childSessionKey: "agent:main:subagent:child-1",
+            requesterSessionKey: "agent:main:main",
+            requesterDisplayKey: "main",
+            task: "overlapping give-up race",
+            cleanup: "keep" as const,
+            createdAt: now - 32 * 60_000,
+            startedAt: now - 31.5 * 60_000,
+            endedAt: now - 31 * 60_000,
+            announceRetryCount: 2,
+            cleanupHandled: false,
+            expectsCompletionMessage: true,
+            attachmentsDir: "/tmp/att-overlap",
+          },
+        ],
+      ]),
+    );
+
+    try {
+      // First give-up enters via finalizeSubagentCleanup and pauses on attachment removal.
+      registry.initSubagentRegistry();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(removeAttachmentsDir).toHaveBeenCalledTimes(1);
+      expect(
+        registry.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === runId)?.cleanupCompletedAt,
+      ).toBeUndefined();
+
+      // A second resume attempt triggers scheduleResumeGiveUp while the first is still awaiting.
+      registry.markSubagentRunForSteerRestart(runId);
+      registry.clearSubagentRunSteerRestart(runId);
+      await vi.advanceTimersByTimeAsync(0);
+
+      resolveAttachments();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const stored = registry.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === runId);
+      expect(stored?.cleanupCompletedAt).toBeDefined();
+      expect(removeAttachmentsDir).toHaveBeenCalledTimes(1);
+      expect(emitSubagentEndedHookOnce).toHaveBeenCalledTimes(1);
+      const giveUpLogs = logSpy.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.includes("Subagent announce give up"));
+      expect(giveUpLogs).toHaveLength(1);
+    } finally {
+      logSpy.mockRestore();
+      removeAttachmentsDir.mockReset();
+      removeAttachmentsDir.mockResolvedValue(undefined);
+    }
+  });
 });
