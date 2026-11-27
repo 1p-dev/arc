@@ -223,7 +223,9 @@ describe("the start script", () => {
         "#!/bin/sh",
         `printf '%s\\n' "$*" > "${root}/wget-args"`,
         'out=""; while [ $# -gt 0 ]; do [ "$1" = -O ] && out="$2"; shift; done',
-        `[ -n "$out" ] && cp "${root}/body" "$out"`,
+        // An endless answer when asked for one: the script must stop reading on its own.
+        `if [ -e "${root}/endless" ]; then src=/dev/zero; else src="${root}/body"; fi`,
+        `if [ "$out" = - ]; then cat "$src"; elif [ -n "$out" ]; then cp "$src" "$out"; fi`,
         `sed 's/^/  /' "${root}/answer" >&2`,
         "",
       ].join("\n"),
@@ -268,6 +270,15 @@ describe("the start script", () => {
     expect(out).toContain("differs from this build's copy");
     expect(r.switchedOn()).toBe(false);
     expect(existsSync(path.join(r.dir, "index.html"))).toBe(false);
+  });
+
+  it("stops reading an endless answer at its cap and stays off", () => {
+    const r = rig(GOOD);
+    writeFileSync(path.join(r.root, "endless"), "");
+    const out = r.run(ORIGIN);
+    expect(out).toContain("more than 16777216 bytes");
+    expect(r.switchedOn()).toBe(false);
+    expect(existsSync(path.join(r.dir, "tmp-entry"))).toBe(false);
   });
 
   it("clears half-written files a killed start left, and none of them can switch anything on", () => {

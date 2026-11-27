@@ -81,7 +81,11 @@ fi
 # host's), as JavaScript, readable cross-origin, and be this build's bytes:
 # its SHA-256 is the one the build recorded, which the shell's integrity
 # attribute pins too.
-answer="$(wget -q -S -O "$DIR/tmp-entry" -T 5 --header "Origin: $CHECK_ORIGIN" "${origin}${entry}" 2>&1)"
+# At most MAX_BYTES are kept, whatever the origin sends or says its length is:
+# head stops reading one byte past it, which is how an oversized answer shows.
+MAX_BYTES=16777216
+answer="$({ wget -q -S -O - -T 5 --header "Origin: $CHECK_ORIGIN" "${origin}${entry}" | head -c $((MAX_BYTES + 1)) > "$DIR/tmp-entry"; } 2>&1)"
+got_size="$(wc -c < "$DIR/tmp-entry" 2>/dev/null | tr -d ' ')"
 got_sha="$(sha256sum "$DIR/tmp-entry" 2>/dev/null | awk '{ print $1 }')"
 rm -f "$DIR/tmp-entry" 2>/dev/null
 status="$(printf '%s\n' "$answer" | awk '/^ *HTTP\// { print $2; exit }')"
@@ -97,6 +101,9 @@ else
   esac
   if [ -z "$reason" ] && [ "$allow_origin" != "*" ] && [ "$allow_origin" != "$CHECK_ORIGIN" ]; then
     reason="${entry} has no Access-Control-Allow-Origin: *"
+  fi
+  if [ -z "$reason" ] && [ "${got_size:-0}" -gt "$MAX_BYTES" ]; then
+    reason="${entry} is more than ${MAX_BYTES} bytes, more than any entry script"
   fi
   if [ -z "$reason" ] && [ "$got_sha" != "$want_sha" ]; then
     reason="${entry} differs from this build's copy"
