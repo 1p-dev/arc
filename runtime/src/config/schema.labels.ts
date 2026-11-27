@@ -450,6 +450,8 @@ export const FIELD_LABELS: Record<string, string> = {
   mcp: "MCP",
   "mcp.servers": "MCP Servers",
   "mcp.servers.*.resident": "MCP Server Tools On Every Turn",
+  arc: "Live arc",
+  "arc.pretendProjectIds": "Pretend Arc Projects",
   signedRequests: "Signed Requests",
   "signedRequests.destinations": "Signed Request Destinations",
   ui: "UI",

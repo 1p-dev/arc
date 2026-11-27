@@ -1045,6 +1045,11 @@ export const CENSUS: readonly CensusEntry[] = [
     "The destinations this instance signs HTTP requests to: each is standing approval to sign as the instance, so carried only with secrets (operator, 2026-11-03). The signing identity itself is the target's own and never moves.",
     { secret: true },
   ),
+  configKey(
+    "arc",
+    "instance",
+    "Live arc settings: which projects show a pretend arc; the ids are this instance's own.",
+  ),
   configKey("skills", "instance", "Skill settings."),
   configKey("memory", "instance", "Memory settings."),
   configKey("mcp", "instance", "MCP servers; secret values redacted unless ticked."),

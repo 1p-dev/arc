@@ -1,0 +1,148 @@
+/**
+ * `site_admin update_config` on the `arc` section, which names the pretend projects (D-1127). The Ops lead, an agent,
+ * must be able to set it after a roll, so it goes through the confirm step: the first call is answered with a token and
+ * what it would change and writes nothing; the same call sent again with the token and a reason writes. No other route
+ * writes it: not a batch, not a call with no chat, not a token for another call.
+ *
+ * Real tool, real config file and a real write over a temporary state dir.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { captureEnv } from "../../test-utils/env.js";
+import { createSiteAdminTool } from "./site-admin.js";
+
+const envKeys = [
+  "HOME",
+  "PLAYER_ONE_STATE_DIR",
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_CONFIG_DIR",
+  "PLAYER_ONE_AGENT_FILES",
+];
+
+const SESSION = "agent:ops:aa:1";
+const RUN = "run-1";
+const TEST_PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
+
+let envSnapshot: ReturnType<typeof captureEnv>;
+let root: string;
+let configPath: string;
+
+function persisted(): any {
+  return JSON.parse(fs.readFileSync(configPath, "utf8"));
+}
+
+function json(result: unknown): Record<string, any> {
+  return JSON.parse((result as { content: Array<{ text: string }> }).content[0]?.text ?? "{}");
+}
+
+const tool = (sessionKey: string | undefined = SESSION, runId: string | undefined = RUN) =>
+  createSiteAdminTool(sessionKey, runId);
+
+const setArc = (ids: string[], extra: Record<string, unknown> = {}) => ({
+  action: "update_config",
+  section: "arc",
+  updates: { pretendProjectIds: ids },
+  ...extra,
+});
+
+function tokenOf(answer: Record<string, any>): string {
+  const found = /confirm: "(confirm-[\w-]+)"/u.exec(String(answer.message));
+  if (!found?.[1]) {
+    throw new Error(`no token in: ${answer.message}`);
+  }
+  return found[1];
+}
+
+beforeEach(() => {
+  envSnapshot = captureEnv(envKeys);
+  for (const key of envKeys) {
+    delete process.env[key];
+  }
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-arc-"));
+  process.env.HOME = path.join(root, "home");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  configPath = path.join(process.env.PLAYER_ONE_STATE_DIR, "1p.json");
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  fs.writeFileSync(
+    configPath,
+    `${JSON.stringify({ agents: { list: [{ id: "main", default: true, workspace: path.join(root, "ws-main") }] } }, null, 2)}\n`,
+  );
+});
+
+afterEach(() => {
+  envSnapshot.restore();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe("an agent sets the pretend projects through the confirm step", () => {
+  it("is answered confirm_required with a token and the change, and writes nothing", async () => {
+    const first = json(await tool().execute("a", setArc([TEST_PROJECT])));
+    expect(first.error).toBe("confirm_required");
+    expect(first.message).toContain(`make ${TEST_PROJECT} pretend`);
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("writes when the same call is sent again with the token and a reason", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    const done = json(
+      await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "after the roll, per Frank" })),
+    );
+    expect(done.error).toBeUndefined();
+    expect(persisted().arc).toEqual({ pretendProjectIds: [TEST_PROJECT] });
+  });
+
+  it("asks again for any other list than the one the token was shown for, and writes nothing", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    const other = json(await tool().execute("b", setArc([TEST_PROJECT, "another"], { confirm: ticket, reason: "why" })));
+    expect(other.error).toBe("confirm_required");
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("asks for a reason when the token comes with none, and writes nothing", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    const none = json(await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket })));
+    expect(none.error).toBe("confirm_reason_required");
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("asks for a confirm to take a project off the list too", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "set it" }));
+    const clear = json(await tool().execute("c", setArc([])));
+    expect(clear.error).toBe("confirm_required");
+    expect(clear.message).toContain(`stop treating ${TEST_PROJECT} as pretend`);
+    expect(persisted().arc).toEqual({ pretendProjectIds: [TEST_PROJECT] });
+  });
+
+  it("refuses a call with no chat: a token needs a chat and a run to be bound to", async () => {
+    const answer = json(await createSiteAdminTool(undefined, undefined).execute("a", setArc([TEST_PROJECT])));
+    expect(answer.error).toBe("operator_only");
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("refuses a value that is not a list of project ids, before any token is made", async () => {
+    for (const updates of [{ pretendProjectIds: "p" }, { pretendProjectIds: [1] }, { other: true }]) {
+      const answer = json(await tool().execute("a", { action: "update_config", section: "arc", updates }));
+      expect(answer.error, JSON.stringify(updates)).not.toBe("confirm_required");
+      expect(persisted().arc).toBeUndefined();
+    }
+  });
+});
+
+describe("no other route writes the arc section for an agent", () => {
+  it("refuses it in a batch, token or not", async () => {
+    const answer = json(
+      await tool().execute("a", {
+        action: "batch",
+        ops: [{ action: "update_config", section: "arc", updates: { pretendProjectIds: [TEST_PROJECT] } }],
+      }),
+    );
+    expect(answer.error).toBe("operator_only");
+    expect(persisted().arc).toBeUndefined();
+  });
+});

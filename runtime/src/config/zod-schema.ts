@@ -6,6 +6,7 @@ import { RETIRED_SPEECH_KEYS, RETIRED_VOICE_KEYS_NOTE } from "./retired-voice-ke
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
 import { AgentsSchema, AudioSchema, BindingsSchema, BroadcastSchema } from "./zod-schema.agents.js";
 import { ApprovalsSchema } from "./zod-schema.approvals.js";
+import { ArcSchema } from "./zod-schema.arc.js";
 import { HexColorSchema, ModelsConfigSchema, SecretInputSchema, SecretsConfigSchema } from "./zod-schema.core.js";
 import { HookMappingSchema, HooksGmailSchema, InternalHooksSchema } from "./zod-schema.hooks.js";
 import { PluginInstallRecordShape } from "./zod-schema.installs.js";
@@ -963,6 +964,7 @@ export const PlayerOneSchema = z
     memory: MemorySchema,
     mcp: McpConfigSchema,
     signedRequests: SignedRequestsSchema,
+    arc: ArcSchema,
     skills: z
       .object({
         allowBundled: z.array(z.string()).optional(),

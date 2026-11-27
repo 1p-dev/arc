@@ -2,6 +2,7 @@ import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { changesReservedEngramAgent } from "../../agents/reserved-agent-policy.js";
+import { ARC_AGENT_WRITE_REFUSAL, changedOperatorOnlyArcPaths } from "../../arc-live/pretend-guard.js";
 import {
   CHANNEL_EXEC_APPROVALS_LABEL,
   changedChannelExecApprovalsPaths,
@@ -206,10 +207,11 @@ function requireAgentLeavesChannelExecApprovals(params: {
 
 /**
  * Signed-request destinations, and the MCP servers bound to them, are the
- * operator's (`signed-requests/agent-write-guard.ts`). An agent's write that
- * changes any of them is refused; the operator's is not.
+ * operator's (`signed-requests/agent-write-guard.ts`), and so is the `arc`
+ * section that names the pretend projects (`arc-live/pretend-guard.ts`). An
+ * agent's write that changes any of them is refused; the operator's is not.
  */
-function requireAgentLeavesSignedRequests(params: {
+function requireAgentLeavesOperatorOnlyConfig(params: {
   client: GatewayClient | null | undefined;
   methodName: string;
   currentSource: PlayerOneConfig;
@@ -219,16 +221,18 @@ function requireAgentLeavesSignedRequests(params: {
   if (!isAgentConfigWriter(params.client)) {
     return true;
   }
-  const changed = changedOperatorOnlySignedRequestPaths(params.currentSource, params.next);
-  if (changed.length === 0) {
+  const signed = changedOperatorOnlySignedRequestPaths(params.currentSource, params.next);
+  const arc = changedOperatorOnlyArcPaths(params.currentSource, params.next);
+  if (signed.length === 0 && arc.length === 0) {
     return true;
   }
+  const refusal = signed.length > 0 ? SIGNED_REQUESTS_AGENT_WRITE_REFUSAL : ARC_AGENT_WRITE_REFUSAL;
   params.respond(
     false,
     undefined,
     errorShape(
       ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
+      `${params.methodName} refused: ${refusal} (${[...signed, ...arc].join(", ")}).`,
     ),
   );
   return false;
@@ -518,7 +522,7 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (
-      !requireAgentLeavesSignedRequests({
+      !requireAgentLeavesOperatorOnlyConfig({
         client,
         methodName: "config.set",
         currentSource: snapshot.config,
@@ -629,7 +633,7 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (
-      !requireAgentLeavesSignedRequests({
+      !requireAgentLeavesOperatorOnlyConfig({
         client,
         methodName: "config.patch",
         currentSource: snapshot.config,
@@ -810,7 +814,7 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (
-      !requireAgentLeavesSignedRequests({
+      !requireAgentLeavesOperatorOnlyConfig({
         client,
         methodName: "config.apply",
         currentSource: snapshot.config,
