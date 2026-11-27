@@ -21,7 +21,6 @@ import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format
 import type {
   CostBreakdown,
   CostUsageTotals,
-  CostUsageSummary,
   DiscoveredSession,
   ParsedTranscriptEntry,
   ParsedUsageEntry,
@@ -345,97 +344,6 @@ export function resolveExistingUsageSessionFile(params: {
   } catch {
     return candidate;
   }
-}
-
-export async function loadCostUsageSummary(params?: {
-  startMs?: number;
-  endMs?: number;
-  days?: number; // Deprecated, for backwards compatibility
-  config?: PlayerOneConfig;
-  agentId?: string;
-}): Promise<CostUsageSummary> {
-  const now = new Date();
-  let sinceTime: number;
-  let untilTime: number;
-
-  if (params?.startMs !== undefined && params?.endMs !== undefined) {
-    sinceTime = params.startMs;
-    untilTime = params.endMs;
-  } else {
-    // Fallback to days-based calculation for backwards compatibility
-    const days = Math.max(1, Math.floor(params?.days ?? 30));
-    const since = new Date(now);
-    since.setDate(since.getDate() - (days - 1));
-    sinceTime = since.getTime();
-    untilTime = now.getTime();
-  }
-
-  const dailyMap = new Map<string, CostUsageTotals>();
-  const totals = emptyTotals();
-
-  const sessionsDir = resolveSessionTranscriptsDirForAgent(params?.agentId);
-  const entries = await fs.promises.readdir(sessionsDir, { withFileTypes: true }).catch(() => []);
-  const files = (
-    await Promise.all(
-      entries
-        .filter((entry) => entry.isFile() && isUsageCountedSessionTranscriptFileName(entry.name))
-        .map(async (entry) => {
-          const filePath = path.join(sessionsDir, entry.name);
-          const stats = await fs.promises.stat(filePath).catch(() => null);
-          if (!stats) {
-            return null;
-          }
-          // Include file if it was modified after our start time
-          if (stats.mtimeMs < sinceTime) {
-            return null;
-          }
-          return filePath;
-        }),
-    )
-  ).filter((filePath): filePath is string => Boolean(filePath));
-
-  for (const filePath of files) {
-    await scanUsageFile({
-      filePath,
-      config: params?.config,
-      onEntry: (entry) => {
-        const ts = entry.timestamp?.getTime();
-        if (!ts || ts < sinceTime || ts > untilTime) {
-          return;
-        }
-        const dayKey = formatDayKey(entry.timestamp ?? now);
-        const bucket = dailyMap.get(dayKey) ?? emptyTotals();
-        applyUsageTotals(bucket, entry.usage);
-        if (entry.costBreakdown?.total !== undefined) {
-          applyCostBreakdown(bucket, entry.costBreakdown);
-        } else {
-          applyCostTotal(bucket, entry.costTotal);
-        }
-        dailyMap.set(dayKey, bucket);
-
-        applyUsageTotals(totals, entry.usage);
-        if (entry.costBreakdown?.total !== undefined) {
-          applyCostBreakdown(totals, entry.costBreakdown);
-        } else {
-          applyCostTotal(totals, entry.costTotal);
-        }
-      },
-    });
-  }
-
-  const daily = Array.from(dailyMap.entries())
-    .map(([date, bucket]) => Object.assign({ date }, bucket))
-    .toSorted((a, b) => a.date.localeCompare(b.date));
-
-  // Calculate days for backwards compatibility in response
-  const days = Math.ceil((untilTime - sinceTime) / (24 * 60 * 60 * 1000)) + 1;
-
-  return {
-    updatedAt: Date.now(),
-    days,
-    daily,
-    totals,
-  };
 }
 
 /**

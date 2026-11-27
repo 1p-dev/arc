@@ -2,12 +2,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { PlayerOneConfig } from "../config/config.js";
 import { OPERATOR_FIRST, typedEntryChatJsonl } from "../test-helpers/typed-entry-transcript.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import {
   discoverAllSessions,
-  loadCostUsageSummary,
   loadSessionCostSummary,
   loadSessionLogs,
   loadSessionUsageTimeSeries,
@@ -16,96 +14,6 @@ import {
 describe("session cost usage", () => {
   const withStateDir = async <T>(stateDir: string, fn: () => Promise<T>): Promise<T> =>
     await withEnvAsync({ PLAYER_ONE_STATE_DIR: stateDir }, fn);
-
-  it("aggregates daily totals with log cost and pricing fallback", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-"));
-    const sessionsDir = path.join(root, "agents", "main", "sessions");
-    await fs.mkdir(sessionsDir, { recursive: true });
-    const sessionFile = path.join(sessionsDir, "sess-1.jsonl");
-
-    const now = new Date();
-    const older = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-
-    const entries = [
-      {
-        type: "message",
-        timestamp: now.toISOString(),
-        message: {
-          role: "assistant",
-          provider: "openai",
-          model: "gpt-5.4",
-          usage: {
-            input: 10,
-            output: 20,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 30,
-            cost: { total: 0.03 },
-          },
-        },
-      },
-      {
-        type: "message",
-        timestamp: now.toISOString(),
-        message: {
-          role: "assistant",
-          provider: "openai",
-          model: "gpt-5.4",
-          usage: {
-            input: 10,
-            output: 10,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 20,
-          },
-        },
-      },
-      {
-        type: "message",
-        timestamp: older.toISOString(),
-        message: {
-          role: "assistant",
-          provider: "openai",
-          model: "gpt-5.4",
-          usage: {
-            input: 5,
-            output: 5,
-            totalTokens: 10,
-            cost: { total: 0.01 },
-          },
-        },
-      },
-    ];
-
-    await fs.writeFile(sessionFile, entries.map((entry) => JSON.stringify(entry)).join("\n"), "utf-8");
-
-    const config = {
-      models: {
-        providers: {
-          openai: {
-            models: [
-              {
-                id: "gpt-5.4",
-                cost: {
-                  input: 1,
-                  output: 2,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                },
-              },
-            ],
-          },
-        },
-      },
-    } as unknown as PlayerOneConfig;
-
-    await withStateDir(root, async () => {
-      const summary = await loadCostUsageSummary({ days: 30, config });
-      expect(summary.daily.length).toBe(1);
-      expect(summary.totals.totalTokens).toBe(50);
-      expect(summary.totals.totalCost).toBeCloseTo(0.03003, 5);
-    });
-  });
 
   it("summarizes a single session file", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-cost-session-"));
@@ -252,71 +160,6 @@ describe("session cost usage", () => {
       });
       expect(sessions.length).toBe(1);
       expect(sessions[0]?.sessionId).toBe("sess-late");
-    });
-  });
-
-  it("counts reset and deleted transcripts in global usage summary, but excludes bak archives", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-usage-archives-"));
-    const sessionsDir = path.join(root, "agents", "main", "sessions");
-    await fs.mkdir(sessionsDir, { recursive: true });
-
-    const timestamp = "2026-02-12T10:00:00.000Z";
-    await fs.writeFile(
-      path.join(sessionsDir, "sess-active.jsonl"),
-      JSON.stringify({
-        type: "message",
-        timestamp,
-        message: {
-          role: "assistant",
-          usage: { input: 1, output: 2, totalTokens: 3, cost: { total: 0.003 } },
-        },
-      }),
-      "utf-8",
-    );
-    await fs.writeFile(
-      path.join(sessionsDir, "sess-reset.jsonl.reset.2026-02-12T11-00-00.000Z"),
-      JSON.stringify({
-        type: "message",
-        timestamp,
-        message: {
-          role: "assistant",
-          usage: { input: 10, output: 20, totalTokens: 30, cost: { total: 0.03 } },
-        },
-      }),
-      "utf-8",
-    );
-    await fs.writeFile(
-      path.join(sessionsDir, "sess-deleted.jsonl.deleted.2026-02-12T12-00-00.000Z"),
-      JSON.stringify({
-        type: "message",
-        timestamp,
-        message: {
-          role: "assistant",
-          usage: { input: 4, output: 5, totalTokens: 9, cost: { total: 0.009 } },
-        },
-      }),
-      "utf-8",
-    );
-    await fs.writeFile(
-      path.join(sessionsDir, "sess-bak.jsonl.bak.2026-02-12T13-00-00.000Z"),
-      JSON.stringify({
-        type: "message",
-        timestamp,
-        message: {
-          role: "assistant",
-          usage: { input: 100, output: 200, totalTokens: 300, cost: { total: 0.3 } },
-        },
-      }),
-      "utf-8",
-    );
-
-    await withStateDir(root, async () => {
-      const summary = await loadCostUsageSummary({
-        startMs: Date.UTC(2026, 1, 12),
-        endMs: Date.UTC(2026, 1, 12, 23, 59, 59, 999),
-      });
-      expect(summary.totals.totalTokens).toBe(42);
-      expect(summary.totals.totalCost).toBeCloseTo(0.042, 8);
     });
   });
 

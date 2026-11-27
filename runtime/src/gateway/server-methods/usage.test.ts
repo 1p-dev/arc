@@ -1,30 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlayerOneConfig } from "../../config/config.js";
-
-vi.mock("../../infra/session-cost-usage.js", async () => {
-  const actual = await vi.importActual<typeof import("../../infra/session-cost-usage.js")>(
-    "../../infra/session-cost-usage.js",
-  );
-  return {
-    ...actual,
-    loadCostUsageSummary: vi.fn(async () => ({
-      updatedAt: Date.now(),
-      startDate: "2026-02-01",
-      endDate: "2026-02-02",
-      daily: [],
-      totals: { totalTokens: 1, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
-    })),
-  };
-});
-
-import { loadCostUsageSummary } from "../../infra/session-cost-usage.js";
 import { __test } from "./usage.js";
 
 describe("gateway usage helpers", () => {
   const dayMs = 24 * 60 * 60 * 1000;
 
   beforeEach(() => {
-    __test.costUsageCache.clear();
     vi.useRealTimers();
     vi.clearAllMocks();
   });
@@ -136,26 +116,5 @@ describe("gateway usage helpers", () => {
     const def = __test.parseDateRange({});
     expect(def.endMs).toBe(Date.UTC(2026, 1, 5) + dayMs - 1);
     expect(def.startMs).toBe(Date.UTC(2026, 1, 5) - 29 * dayMs);
-  });
-
-  it("loadCostUsageSummaryCached caches within TTL", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-02-05T00:00:00.000Z"));
-
-    const config = {} as PlayerOneConfig;
-    const a = await __test.loadCostUsageSummaryCached({
-      startMs: 1,
-      endMs: 2,
-      config,
-    });
-    const b = await __test.loadCostUsageSummaryCached({
-      startMs: 1,
-      endMs: 2,
-      config,
-    });
-
-    expect(a.totals.totalTokens).toBe(1);
-    expect(b.totals.totalTokens).toBe(1);
-    expect(vi.mocked(loadCostUsageSummary)).toHaveBeenCalledTimes(1);
   });
 });

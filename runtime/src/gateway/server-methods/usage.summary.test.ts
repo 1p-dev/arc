@@ -1,13 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadSessionCostSummary } from "../../infra/session-cost-usage.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { recordSessionTurn } from "../usage-db/session-turns.js";
-import { recordUsageEvent } from "../usage-db/store.js";
-import { usageHandlers } from "./usage.js";
+import { recordUsageEvent, usageDay } from "../usage-db/store.js";
+import { __test, usageHandlers } from "./usage.js";
 
 // usage.summary is what the Usage page reads instead of scanning transcripts.
 // The shape under test is the page's existing contract: totals for the tiles,
@@ -160,5 +161,173 @@ describe("usage.summary", () => {
     expect(result.byModel).toEqual([]);
     expect(result.byAgent).toEqual([]);
     expect(result.messages.total).toBe(0);
+  });
+});
+
+describe("usage.cost rollup reads (T-4bb04879d29b)", () => {
+  it("reads rollups immediately with no 30-second cache and no transcript scan", async () => {
+    expect("costUsageCache" in __test).toBe(false);
+    expect("loadCostUsageSummaryCached" in __test).toBe(false);
+
+    turn({ id: "c1", agent: "main", model: "anthropic/claude-opus-5", input: 100, cost: 0.01 });
+    const respond1 = vi.fn();
+    await usageHandlers["usage.cost"]({
+      params: { days: 7 },
+      respond: respond1,
+      context: { logGateway: { warn: vi.fn() } },
+    } as unknown as Parameters<(typeof usageHandlers)["usage.cost"]>[0]);
+    expect(respond1).toHaveBeenCalledWith(true, expect.any(Object), undefined);
+    const first = respond1.mock.calls[0]?.[1] as {
+      days: number;
+      totals: { totalTokens: number; totalCost: number };
+      daily: Array<{ date: string; totalTokens: number; totalCost: number }>;
+    };
+    expect(first.days).toBe(7);
+    expect(first.totals.totalTokens).toBe(150);
+    expect(first.totals.totalCost).toBeCloseTo(0.01, 10);
+    expect(first.daily).toHaveLength(1);
+
+    // Immediately record another turn and a system call: must show up with no cache delay.
+    turn({ id: "c2", agent: "scout", model: "openai/gpt-5", input: 200, cost: 0.02 });
+    recordUsageEvent({
+      source: "system-call",
+      subjectId: "compaction",
+      model: "claude-haiku-4-5-20251001",
+      tokens: { input: 60, output: 40, cacheRead: 0, cacheWrite: 0, costUsd: 0.005 },
+    });
+    // Proxy-key spend stays out of session cost figures.
+    recordUsageEvent({
+      source: "proxy-call",
+      subjectId: "ak_partner",
+      model: "openai/gpt-5",
+      tokens: { input: 5_000, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 2 },
+    });
+
+    const respond2 = vi.fn();
+    await usageHandlers["usage.cost"]({
+      params: { days: 7 },
+      respond: respond2,
+      context: { logGateway: { warn: vi.fn() } },
+    } as unknown as Parameters<(typeof usageHandlers)["usage.cost"]>[0]);
+    const second = respond2.mock.calls[0]?.[1] as typeof first;
+    expect(second.totals.totalTokens).toBe(150 + 250 + 100);
+    expect(second.totals.totalCost).toBeCloseTo(0.035, 10);
+  });
+
+  it("matches the transcript parser totals and daily breakdown on the same fixture", async () => {
+    const day1 = Date.UTC(2026, 1, 10, 14, 0, 0);
+    const day2 = Date.UTC(2026, 1, 11, 14, 0, 0);
+    const fixtureMessages = [
+      {
+        id: "f1",
+        timestamp: day1,
+        message: {
+          role: "assistant",
+          provider: "anthropic",
+          model: "claude-opus-5",
+          usage: {
+            input: 120,
+            output: 80,
+            cacheRead: 30,
+            cacheWrite: 10,
+            totalTokens: 240,
+            cost: { total: 0.012 },
+          },
+          timestamp: day1,
+        },
+      },
+      {
+        id: "f2",
+        timestamp: day2,
+        message: {
+          role: "assistant",
+          provider: "openai",
+          model: "gpt-5",
+          usage: {
+            input: 300,
+            output: 150,
+            cacheRead: 50,
+            cacheWrite: 0,
+            totalTokens: 500,
+            cost: { total: 0.025 },
+          },
+          timestamp: day2,
+        },
+      },
+    ];
+
+    // Write the fixture to a real transcript JSONL and parse it via the transcript parser.
+    const sessionsDir = join(directory, "sessions");
+    mkdirSync(sessionsDir, { recursive: true });
+    const sessionFile = join(sessionsDir, "fixture.jsonl");
+    writeFileSync(
+      sessionFile,
+      fixtureMessages
+        .map((row) =>
+          JSON.stringify({
+            type: "message",
+            id: row.id,
+            timestamp: new Date(row.timestamp).toISOString(),
+            message: row.message,
+          }),
+        )
+        .join("\n"),
+      "utf-8",
+    );
+    const fromTranscript = await loadSessionCostSummary({
+      sessionFile,
+      startMs: Date.UTC(2026, 1, 10),
+      endMs: Date.UTC(2026, 1, 11, 23, 59, 59, 999),
+    });
+
+    // Feed the exact same fixture messages into usage.db rollups.
+    for (const row of fixtureMessages) {
+      recordSessionTurn({
+        sessionKey: "agent:main:fixture",
+        messageId: row.id,
+        message: row.message,
+      });
+    }
+
+    const respond = vi.fn();
+    await usageHandlers["usage.cost"]({
+      params: { startDate: "2026-02-10", endDate: "2026-02-11" },
+      respond,
+      context: { logGateway: { warn: vi.fn() } },
+    } as unknown as Parameters<(typeof usageHandlers)["usage.cost"]>[0]);
+    expect(respond).toHaveBeenCalledWith(true, expect.any(Object), undefined);
+    const fromRollups = respond.mock.calls[0]?.[1] as {
+      days: number;
+      totals: {
+        input: number;
+        output: number;
+        cacheRead: number;
+        cacheWrite: number;
+        totalTokens: number;
+        totalCost: number;
+      };
+      daily: Array<{
+        date: string;
+        input: number;
+        output: number;
+        cacheRead: number;
+        cacheWrite: number;
+        totalTokens: number;
+        totalCost: number;
+      }>;
+    };
+
+    expect(fromTranscript).not.toBeNull();
+    expect(fromRollups.days).toBe(2);
+    expect(fromRollups.totals.input).toBe(fromTranscript!.input);
+    expect(fromRollups.totals.output).toBe(fromTranscript!.output);
+    expect(fromRollups.totals.cacheRead).toBe(fromTranscript!.cacheRead);
+    expect(fromRollups.totals.cacheWrite).toBe(fromTranscript!.cacheWrite);
+    expect(fromRollups.totals.totalTokens).toBe(fromTranscript!.totalTokens);
+    expect(fromRollups.totals.totalCost).toBeCloseTo(fromTranscript!.totalCost, 10);
+    expect(fromRollups.daily.map(({ date, totalTokens, totalCost }) => ({ date, totalTokens, totalCost }))).toEqual([
+      { date: usageDay(day1), totalTokens: 240, totalCost: 0.012 },
+      { date: usageDay(day2), totalTokens: 500, totalCost: 0.025 },
+    ]);
   });
 });
