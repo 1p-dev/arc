@@ -40,7 +40,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 
 Work moves in rounds, so it stays in batches and doesn't spiral.
 
-- **A round is a named batch of items in your division,** with a simple name everyone uses when talking about it ("Venue shortlist"), with a day or date where that makes it clearer ("Venue shortlist, 24 Nov").
+- **A round is a named batch of items in your division,** with a simple name everyone uses when talking about it ("Venue shortlist").
 - **As an item comes in, decide: this round or the next.** A round can grow a little, but close it to new work once too many big or unrelated things land in it.
 - **A round closes when its work is done and checked;** tell the operator's chat in a line. The next can start while one finishes: a round is for order, never a bottleneck.
 - The operator may set a round's size; otherwise you judge it.
