@@ -54,7 +54,14 @@ import { sweepDeadConfigLockCandidates } from "../config/write-transaction.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
 import { initializePluginEvents } from "../events/init.js";
 import { sleepWithAbort } from "../infra/backoff.js";
-import { bootTime, bootTimeLate, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
+import {
+  bootTime,
+  bootTimeLate,
+  bootTimeSync,
+  bootRun,
+  setBootLogger,
+  setBootPeakHeapSnapshotCapture,
+} from "../infra/boot-profiler.js";
 import {
   armProfilesReady,
   isOnboardingDone,
@@ -64,6 +71,7 @@ import {
   setUpdateGateTarget,
 } from "../infra/boot-state.js";
 import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
+import { captureHeapSnapshot, pruneHeapSnapshots, startHeapSnapshotRetentionTimer } from "../infra/heap-snapshot.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";
@@ -1000,11 +1008,37 @@ export function runPlayerOneBootSequence({
   // two readiness files are replaced whole (gateway-warmup.ts).
   void ensureGatewayWarmup({ logger: log, runtime: { process: { isGateway: true } } });
 
-  // ── Headless boot heap capture (#89 memory attribution) ──────────────
+  // ── Diagnostics heap snapshot retention + headless boot capture ──────
+  // Wire the boot profiler's peak heap capture onto the protected pipeline,
+  // prune any expired (>1 hour), excess (>2), or orphaned temporary snapshots
+  // on every boot, and run the periodic retention timer so snapshots do not
+  // linger on disk past 1 hour even without another capture.
+  setBootPeakHeapSnapshotCapture(async (filename) => await captureHeapSnapshot({ filename }));
+  void pruneHeapSnapshots()
+    .then((res) => {
+      if (res.prunedCount > 0) {
+        log.info(
+          `[heap] boot retention pruned ${res.prunedCount} snapshot file(s) (${Math.round(res.prunedBytes / 1048576)}MB)`,
+        );
+      }
+    })
+    .catch((err) => {
+      log.warn(`[heap] boot retention prune failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  startHeapSnapshotRetentionTimer({
+    onPruned: (res) => {
+      log.info(
+        `[heap] timer retention pruned ${res.prunedCount} snapshot file(s) (${Math.round(res.prunedBytes / 1048576)}MB)`,
+      );
+    },
+    onError: (err) => {
+      log.warn(`[heap] timer retention prune failed: ${err instanceof Error ? err.message : String(err)}`);
+    },
+  });
+
   // PLAYER_ONE_BOOT_HEAPSNAPSHOT=1 logs the memoryUsage breakdown and writes a heap
-  // snapshot to /tmp ~60s after boot (steady state), so the resident base can be
-  // attributed by constructor offline (open in Chrome DevTools, or summarise the
-  // .heapsnapshot's node self-sizes by name). Gated; no-op unless set.
+  // snapshot into <stateDir>/diagnostics/heapsnapshots ~60s after boot (steady state),
+  // so the resident base can be attributed by constructor offline. Gated; no-op unless set.
   if (process.env.PLAYER_ONE_BOOT_HEAPSNAPSHOT === "1") {
     const t = setTimeout(() => {
       void (async () => {
@@ -1015,10 +1049,14 @@ export function runPlayerOneBootSequence({
             `[heap] rss=${mb(mu.rss)}MB heapUsed=${mb(mu.heapUsed)}MB heapTotal=${mb(mu.heapTotal)}MB ` +
               `external=${mb(mu.external)}MB arrayBuffers=${mb(mu.arrayBuffers)}MB`,
           );
-          const v8 = await import("node:v8");
-          const p = `/tmp/heap-boot-${Math.round(process.uptime())}s.heapsnapshot`;
-          v8.writeHeapSnapshot(p);
-          log.info(`[heap] snapshot written: ${p}`);
+          const result = await captureHeapSnapshot({
+            filenamePrefix: `heap-boot-${Math.round(process.uptime())}s`,
+          });
+          if (result.ok) {
+            log.info(`[heap] snapshot written: ${result.path} (${result.sizeMB}MB, ${result.elapsedMs}ms)`);
+          } else {
+            log.warn(`[heap] capture skipped/failed (${result.code}): ${result.message}`);
+          }
         } catch (err) {
           log.warn(`[heap] capture failed: ${err instanceof Error ? err.message : String(err)}`);
         }

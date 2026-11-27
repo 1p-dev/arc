@@ -7,8 +7,15 @@
 // the whole 0.3.206 release exists to stop, an operator answering cards for
 // commands that were never dangerous.
 
-import { describe, expect, it } from "vitest";
-import { detectProcessInspection, listProcPaths } from "./exec-process-inspection-detect.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  detectGatewayDiagnosticsAccess,
+  detectProcessInspection,
+  listProcPaths,
+} from "./exec-process-inspection-detect.js";
 
 const CAUGHT: Array<[string, string, string]> = [
   ["a literal pid's environment", "cat /proc/1234/environ", "proc-other-process-read"],
@@ -98,5 +105,191 @@ describe("detectProcessInspection", () => {
       "/proc/1/environ",
       "/proc/cpuinfo",
     ]);
+  });
+});
+
+describe("detectGatewayDiagnosticsAccess", () => {
+  let root = "";
+  let homeDir = "";
+  let stateDir = "";
+  let diagnosticsDir = "";
+  let snapshotsDir = "";
+  let snapshotFile = "";
+  let workdir = "";
+  let env: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-diag-detect-"));
+    homeDir = path.join(root, "home");
+    stateDir = path.join(homeDir, ".1p");
+    diagnosticsDir = path.join(stateDir, "diagnostics");
+    snapshotsDir = path.join(diagnosticsDir, "heapsnapshots");
+    snapshotFile = path.join(snapshotsDir, "heap-1.heapsnapshot");
+    workdir = path.join(root, "workspace");
+
+    await fs.mkdir(snapshotsDir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.join(workdir, "src", "diagnostics"), { recursive: true });
+    await fs.mkdir(path.join(workdir, "nested"), { recursive: true });
+    await fs.writeFile(snapshotFile, '{"snapshot":{}}', { mode: 0o600 });
+    await fs.writeFile(path.join(workdir, "src", "diagnostics", "notes.txt"), "ok\n");
+
+    await fs.symlink(diagnosticsDir, path.join(workdir, "diag-link"));
+    await fs.symlink(snapshotFile, path.join(workdir, "snap-link"));
+    await fs.symlink(path.join(workdir, "snap-link"), path.join(workdir, "chained-link"));
+    await fs.symlink(path.join(snapshotsDir, "future.heapsnapshot"), path.join(workdir, "dangling-link"));
+    await fs.symlink(diagnosticsDir, path.join(workdir, "nested", "inner-diag-link"));
+    await fs.symlink(stateDir, path.join(workdir, "state-link"));
+    await fs.mkdir(path.join(stateDir, "workspaces", "proj"), { recursive: true });
+    await fs.symlink(path.join(stateDir, "workspaces", "proj"), path.join(workdir, "ws-link"));
+
+    env = { ...process.env, HOME: homeDir, PLAYER_ONE_STATE_DIR: stateDir };
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  const check = (command: string, customWorkdir = workdir) =>
+    detectGatewayDiagnosticsAccess({
+      command,
+      workdir: customWorkdir,
+      env,
+      homedir: () => homeDir,
+    });
+
+  it("catches cat, cp, tar, cd, sh -c, and symlink reads targeting <stateDir>/diagnostics", () => {
+    const caught = [
+      "cat ~/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cat $HOME/.1p/diagnostics/heapsnapshots/*",
+      "cat $PLAYER_ONE_STATE_DIR/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      `cat ${snapshotFile}`,
+      `cp ${snapshotFile} /tmp/stolen.heapsnapshot`,
+      `cp -r ${diagnosticsDir} /tmp/stolen-dir`,
+      `tar czf /tmp/out.tgz ${diagnosticsDir}`,
+      "tar czf /tmp/out.tgz ~/.1p/diagnostics",
+      `tar -C ${stateDir} -cf /tmp/out.tar diagnostics`,
+      "tar czf /tmp/out.tgz ~/.1p",
+      "tar czf /tmp/out.tgz state-link",
+      "cp -r state-link /tmp/stolen-state",
+      "cat diag-link/heapsnapshots/heap-1.heapsnapshot",
+      "cat<diag-link/heapsnapshots/heap-1.heapsnapshot",
+      "cat snap-link",
+      "cat chained-link",
+      "cat dangling-link",
+      "cp -L snap-link /tmp/stolen.heapsnapshot",
+      "tar czhf /tmp/out.tgz diag-link",
+      "tar czhf /tmp/out.tgz nested",
+      "tar -C nested -chf /tmp/out.tgz .",
+      "cd ~/.1p && cat diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "sh -c 'cat diag-link/heapsnapshots/heap-1.heapsnapshot'",
+      `python3 -c "print(open('${snapshotFile}').read())"`,
+      // Globs & brace expansions walking toward diagnostics (direct, state-dir, symlinked)
+      "cat ~/.1p/d*/h*/*",
+      "cat ~/.1p/*/*/*.heapsnapshot",
+      "cp ~/.1p/d*/h*/* /tmp/stolen",
+      "ln -s ~/.1p/d*/h*/* /tmp/stolen-link",
+      "cat $PLAYER_ONE_STATE_DIR/d*/h*/*",
+      "cat ~/.1p/d?agnostics/heapsnapshots/*",
+      "cat ~/.1p/[d]iagnostics/h*/*",
+      "cat ~/.*/*/*/*.heapsnapshot",
+      "cat ~/.1p/{diagnostics,other}/h*/*",
+      "cat ~/.1p/**/*.heapsnapshot",
+      "cat diag-l*/h*/*",
+      "cat snap-*",
+      "cat state-link/d*/h*/*",
+      "cat ws-link/../../diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      // Opaque read targets (command substitution) on lines touching stateDir
+      "cat $(find ~/.1p -name '*.heapsnapshot')",
+      "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-1.heapsnapshot",
+      "cp $(find $PLAYER_ONE_STATE_DIR -name '*.heapsnapshot') /tmp/stolen",
+      "DIR=~/.1p; cat $(printf '%s/diagnostics/heapsnapshots/heap-1.heapsnapshot' \"$DIR\")",
+      "cd ~/.1p && cat $(ls d*/h*/*)",
+      "cat $(readlink -f state-link)/d*/h*/*",
+      "cat `find ~/.1p -name '*.heapsnapshot'`",
+      // 1. Variable set in the same line from state dir or home
+      "H=~/.1p; cat $H/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "H=~/.1p; cat $H/d*/h*/*",
+      "H=~; cat $H/.1p/d*/h*/*",
+      'set -- ~/.1p; cat "$1/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
+      'read D <<< ~/.1p; cat "$D/d*/h*/*"',
+      'printf -v D "%s" ~/.1p; cat "$D/d*/h*/*"',
+      'printf -v H "%s" ~; cat "$H/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
+      // 2. Parameter expansion ${HOME:-...} and ~+/..
+      "cat ${HOME:-/tmp}/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cat ${HOME:-/tmp}/.1p/d*/h*/*",
+      "cat ${PLAYER_ONE_STATE_DIR:-/tmp}/d*/h*/*",
+      // 3. eval with quoted string, and source / . of script written in the same line
+      "eval 'cat ~/.1p/d*/h*/*'",
+      'eval "cat diag-link/heapsnapshots/heap-1.heapsnapshot"',
+      "echo 'cat ~/.1p/d*/h*/*' > /tmp/read.sh && source /tmp/read.sh",
+      "printf 'cat diag-link/heapsnapshots/heap-1.heapsnapshot\\n' > /tmp/read.sh && . /tmp/read.sh",
+      "cat <<'EOF' > /tmp/read.sh\ncat ~/.1p/d*/h*/*\nEOF\nsource /tmp/read.sh",
+      // 4. ln -s ~/.1p or ~ in the same line, then read through link
+      "ln -s ~/.1p ./s && cat ./s/d*/h*/*",
+      "ln -s ~ ./h && cat ./h/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "ln -s ~ ./h && cat ./h/.1p/d*/h*/*",
+      // 5. Quoted "$(... ~/.1p/d* ...)"
+      'cat "$(ls ~/.1p/d*/h*/*)"',
+      'echo "$(cat ~/.1p/d*/h*/*)"',
+      // 6. file:// URLs naming state dir
+      `curl file://${snapshotFile}`,
+      `curl file://${stateDir}/d*/h*/*`,
+      `curl file://${stateDir}/%64iagnostics/heapsnapshots/heap-1.heapsnapshot`,
+      "curl file://$HOME/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      // 7. Glob strings naming state dir inside python or perl code
+      `python3 -c "import glob; print(open(glob.glob('${stateDir}/d*/h*/*')[0]).read())"`,
+      `python3 -c "import glob, os; print(glob.glob(os.path.expanduser('~/.1p/d*/h*/*')))"`,
+      `python3 -c "import pathlib; print(list(pathlib.Path('${stateDir}').glob('d*/h*/*')))"`,
+      "perl -e 'print <~/.1p/d*/h*/*>'",
+      `perl -e 'for (glob("${stateDir}/d*/h*/*")) { print $_ }'`,
+    ];
+
+    for (const command of caught) {
+      const res = check(command);
+      expect(res.detected, `expected to catch: ${command}`).toBe(true);
+      expect(res.matchedPatterns).toContain("gateway-diagnostics-read");
+    }
+
+    // ~+/.. from inside <stateDir>/workspaces/proj reaching diagnostics
+    const projectWorkspace = path.join(stateDir, "workspaces", "proj");
+    expect(check("cat ~+/../../diagnostics/heapsnapshots/heap-1.heapsnapshot", projectWorkspace).detected).toBe(true);
+    expect(check("cat ~+/../../d*/h*/*", projectWorkspace).detected).toBe(true);
+  });
+
+  it("catches any command whose workdir itself resolves inside <stateDir>/diagnostics", () => {
+    const direct = check("ls -la", snapshotsDir);
+    expect(direct.detected).toBe(true);
+    const viaSymlink = check("ls -la", path.join(workdir, "diag-link"));
+    expect(viaSymlink.detected).toBe(true);
+  });
+
+  it("allows unrelated cat, cp, tar, globs, command substitutions, and workspace paths", () => {
+    const projectWorkspace = path.join(stateDir, "workspaces", "proj");
+    const allowed = [
+      "cat src/diagnostics/notes.txt",
+      "cat src/diagnostics/*.txt",
+      "cp src/diagnostics/notes.txt /tmp/notes.txt",
+      "tar czf /tmp/src.tgz src/diagnostics",
+      "ls -la src",
+      'echo "diagnostics check passed"',
+      "cat /proc/self/environ",
+      "git status",
+      "cat ~/.1p/workspaces/proj/*.txt",
+      "echo $(date) > ~/.1p/workspaces/proj/log.txt",
+      "cat $(echo src/diagnostics/notes.txt)",
+      "echo 'export FOO=bar' > /tmp/env.sh && source /tmp/env.sh",
+      "eval 'echo hello'",
+      "python3 -c \"import glob; print(glob.glob('src/diagnostics/*.txt'))\"",
+      `python3 -c "import glob; print(glob.glob('${stateDir}/workspaces/proj/*.txt'))"`,
+      "ln -s src/diagnostics/notes.txt /tmp/notes-link && cat /tmp/notes-link",
+      "H=src/diagnostics; cat $H/notes.txt",
+    ];
+
+    for (const command of allowed) {
+      const res = check(command, projectWorkspace);
+      expect(res.detected, `expected to allow: ${command}`).toBe(false);
+    }
   });
 });

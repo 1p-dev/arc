@@ -11,6 +11,9 @@
 // bash-tools.exec.process-inspection-gate.test.ts, because the 0.3.206 probe
 // found it broken there while every case below was green.
 
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { registerAgentExecProcessInspectionHandler } = await import("../vault/agent-exec-use.js");
@@ -124,6 +127,126 @@ describe("enforceProcessInspectionGrant", () => {
     await expect(enforceProcessInspectionGrant(params({ agentId: undefined }))).rejects.toThrow(
       PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED,
     );
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("enforceProcessInspectionGrant for gateway diagnostics", () => {
+  let root = "";
+  let homeDir = "";
+  let stateDir = "";
+  let diagnosticsDir = "";
+  let snapshotsDir = "";
+  let snapshotFile = "";
+  let workdir = "";
+  let env: NodeJS.ProcessEnv;
+  let dispose: (() => void) | undefined;
+
+  beforeEach(async () => {
+    dispose = undefined;
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-diag-exec-gate-"));
+    homeDir = path.join(root, "home");
+    stateDir = path.join(homeDir, ".1p");
+    diagnosticsDir = path.join(stateDir, "diagnostics");
+    snapshotsDir = path.join(diagnosticsDir, "heapsnapshots");
+    snapshotFile = path.join(snapshotsDir, "heap-2026-11-27.heapsnapshot");
+    workdir = path.join(root, "workspace");
+    await fs.mkdir(snapshotsDir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.join(workdir, "src", "diagnostics"), { recursive: true });
+    await fs.writeFile(snapshotFile, '{"secret":"token-in-heap"}', { mode: 0o600 });
+    await fs.writeFile(path.join(workdir, "src", "diagnostics", "report.ts"), "export const ok = true;\n");
+    await fs.symlink(diagnosticsDir, path.join(workdir, "diag-link"));
+    await fs.symlink(snapshotFile, path.join(workdir, "snap-link"));
+    env = { ...process.env, HOME: homeDir, PLAYER_ONE_STATE_DIR: stateDir };
+  });
+
+  afterEach(async () => {
+    dispose?.();
+    vi.restoreAllMocks();
+    if (root) {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  const diagParams = (command: string) => ({
+    command,
+    workdir,
+    agentId: "worker-1",
+    sessionKey: "agent:worker-1:aa:chat-1",
+    env,
+    homedir: () => homeDir,
+  });
+
+  it.each([
+    ["cat of ~/.1p/diagnostics snapshot", "cat ~/.1p/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot"],
+    [
+      "cat of $PLAYER_ONE_STATE_DIR/diagnostics",
+      "cat $PLAYER_ONE_STATE_DIR/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ],
+    ["cp from diagnostics dir", () => `cp ${snapshotFile} /tmp/out.snap`],
+    ["tar archiving diagnostics dir", () => `tar czf /tmp/out.tgz ${diagnosticsDir}`],
+    ["cat via symlink into diagnostics dir", "cat diag-link/heapsnapshots/heap-2026-11-27.heapsnapshot"],
+    ["cat via symlink to snapshot file", "cat snap-link"],
+    ["cp via symlink into diagnostics dir", "cp -L diag-link/heapsnapshots/heap-2026-11-27.heapsnapshot /tmp/out.snap"],
+    ["tar via symlink into diagnostics dir", "tar czhf /tmp/out.tgz diag-link"],
+    ["tar archiving workdir containing diagnostics symlink", "tar czhf /tmp/out.tgz ."],
+    ["glob cat ~/.1p/d*/h*/*", "cat ~/.1p/d*/h*/*"],
+    ["glob cat ~/.1p/*/*/*.heapsnapshot", "cat ~/.1p/*/*/*.heapsnapshot"],
+    ["glob cp ~/.1p/d*/h*/*", "cp ~/.1p/d*/h*/* /tmp/out.snap"],
+    ["glob ln -s ~/.1p/d*/h*/*", "ln -s ~/.1p/d*/h*/* /tmp/out-link"],
+    ["glob over symlink into diagnostics", "cat diag-l*/h*/*"],
+    ["command substitution on state dir", "cat $(find ~/.1p -name '*.heapsnapshot')"],
+    [
+      "command substitution inside diagnostics path",
+      "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ],
+    ["quoted command substitution with state-dir glob", 'cat "$(ls ~/.1p/d*/h*/*)"'],
+    ["variable set from state dir on same line", "H=~/.1p; cat $H/d*/h*/*"],
+    ["parameter expansion ${HOME:-...} on state dir", "cat ${HOME:-/tmp}/.1p/d*/h*/*"],
+    ["eval with quoted state-dir glob", "eval 'cat ~/.1p/d*/h*/*'"],
+    ["source of script written in same line", "echo 'cat ~/.1p/d*/h*/*' > /tmp/s.sh && source /tmp/s.sh"],
+    ["ln -s ~ then read through link in same line", "ln -s ~ ./h && cat ./h/.1p/d*/h*/*"],
+    ["file:// URL targeting state dir", () => `curl file://${snapshotFile}`],
+    [
+      "python glob string targeting state dir",
+      () => `python3 -c "import glob; print(glob.glob('${stateDir}/d*/h*/*'))"`,
+    ],
+  ])("refuses %s unless the operator granted Process inspection", async (_label, commandOrFn) => {
+    const command = typeof commandOrFn === "function" ? commandOrFn() : commandOrFn;
+    const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));
+    dispose = registerAgentExecProcessInspectionHandler(handler);
+
+    await expect(enforceProcessInspectionGrant(diagParams(command))).rejects.toThrow(PROCESS_INSPECTION_REFUSAL);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0]?.[0]?.reason).toContain("diagnostics");
+  });
+
+  it("allows reading diagnostics via cat/cp/tar/symlink once the operator grants Process inspection", async () => {
+    const handler = vi.fn<InspectionHandler>(async () => ({ granted: true, requested: false }));
+    dispose = registerAgentExecProcessInspectionHandler(handler);
+
+    for (const command of [
+      "cat ~/.1p/diagnostics/heapsnapshots/heap-2026-11-27.heapsnapshot",
+      `cp ${snapshotFile} /tmp/out.snap`,
+      `tar czf /tmp/out.tgz ${diagnosticsDir}`,
+      "cat diag-link/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ]) {
+      await expect(enforceProcessInspectionGrant(diagParams(command))).resolves.toBeUndefined();
+    }
+    expect(handler).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not refuse ordinary cat/cp/tar on unrelated workspace diagnostics files", async () => {
+    const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));
+    dispose = registerAgentExecProcessInspectionHandler(handler);
+
+    for (const command of [
+      "cat src/diagnostics/report.ts",
+      "cp src/diagnostics/report.ts /tmp/report.ts",
+      "tar czf /tmp/src.tgz src/diagnostics",
+    ]) {
+      await expect(enforceProcessInspectionGrant(diagParams(command))).resolves.toBeUndefined();
+    }
     expect(handler).not.toHaveBeenCalled();
   });
 });

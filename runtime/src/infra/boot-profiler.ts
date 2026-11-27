@@ -91,6 +91,7 @@ import * as os from "node:os";
 import * as nodePath from "node:path";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { coreBootMarks, formatCoreBootMarks, type CoreBootMarkRecord } from "./core-boot-marks.js";
+import { resolveDiagnosticsDir, resolveHeapSnapshotsDir } from "./heap-snapshot-paths.js";
 import { getGate, gateWidthFromEnv } from "./request-gate.js";
 
 const MB = 1024 * 1024;
@@ -125,13 +126,46 @@ export function setBootTimingReportPathForTests(path: string): void {
 }
 
 /**
- * Where a peak heap snapshot lands. Resolved through os.tmpdir() like the JSON
- * report above rather than written as a literal: instances lay out their
- * filesystems differently, and a path that exists on one host proves nothing
- * about another.
+ * Where a peak heap snapshot lands: inside the operator-only protected
+ * diagnostics directory (`<stateDir>/diagnostics/heapsnapshots`), never in
+ * world-readable `/tmp` or any agent workspace.
  */
-export function heapSnapshotPath(rssMb: number): string {
-  return nodePath.join(os.tmpdir(), `heap-peak-${Math.round(rssMb)}MB.heapsnapshot`);
+export function heapSnapshotPath(rssMb: number, env: NodeJS.ProcessEnv = process.env, homedir?: () => string): string {
+  return nodePath.join(resolveHeapSnapshotsDir(env, homedir), `heap-peak-${Math.round(rssMb)}MB.heapsnapshot`);
+}
+
+type BootPeakHeapSnapshotCaptureFn = (filename: string) => Promise<{ ok: boolean; path?: string; message?: string }>;
+
+let bootPeakHeapSnapshotCapture: BootPeakHeapSnapshotCaptureFn | null = null;
+
+/**
+ * Registers the full heap-snapshot capture pipeline (storage admission,
+ * single-flight lock, retention pruning) for `PLAYER_ONE_BOOT_HEAPSNAPSHOT=1`
+ * peak captures without pulling storage/logging modules into `boot-profiler.ts`.
+ */
+export function setBootPeakHeapSnapshotCapture(capture: BootPeakHeapSnapshotCaptureFn | null): void {
+  bootPeakHeapSnapshotCapture = capture;
+}
+
+function ensurePrivateBootDir(dirPath: string): void {
+  try {
+    const stat = fs.lstatSync(dirPath);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error(`Refusing to write boot heap snapshot to unsafe directory: ${dirPath}`);
+    }
+    if (process.platform !== "win32") {
+      fs.chmodSync(dirPath, 0o700);
+    }
+    return;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw err;
+    }
+  }
+  fs.mkdirSync(dirPath, { mode: 0o700 });
+  if (process.platform !== "win32") {
+    fs.chmodSync(dirPath, 0o700);
+  }
 }
 
 type BootLogger = {
@@ -537,9 +571,37 @@ function ensureSampler(st: ProfilerState): void {
       st.heapSnapDone = true;
       void (async () => {
         try {
-          const v8 = await import("node:v8");
           const p = heapSnapshotPath(r);
-          v8.writeHeapSnapshot(p);
+          if (bootPeakHeapSnapshotCapture) {
+            const result = await bootPeakHeapSnapshotCapture(nodePath.basename(p));
+            if (result.ok && result.path) {
+              st.logger.info?.(`[heap] PEAK snapshot at rss=${r}MB written: ${result.path}`);
+            } else {
+              st.logger.warn?.(`[heap] peak snapshot skipped/failed: ${result.message ?? "unknown reason"}`);
+            }
+            return;
+          }
+          const diagnosticsDir = resolveDiagnosticsDir();
+          const snapshotsDir = resolveHeapSnapshotsDir();
+          fs.mkdirSync(nodePath.dirname(diagnosticsDir), { recursive: true });
+          ensurePrivateBootDir(diagnosticsDir);
+          ensurePrivateBootDir(snapshotsDir);
+          const v8 = await import("node:v8");
+          const tmpPath = `${p}.${process.pid}.tmp`;
+          try {
+            v8.writeHeapSnapshot(tmpPath);
+            if (process.platform !== "win32") {
+              fs.chmodSync(tmpPath, 0o600);
+            }
+            fs.renameSync(tmpPath, p);
+          } catch (writeErr) {
+            try {
+              fs.rmSync(tmpPath, { force: true });
+            } catch {
+              // Best-effort cleanup.
+            }
+            throw writeErr;
+          }
           st.logger.info?.(`[heap] PEAK snapshot at rss=${r}MB written: ${p}`);
         } catch (err) {
           st.logger.warn?.(`[heap] peak snapshot failed: ${err instanceof Error ? err.message : String(err)}`);

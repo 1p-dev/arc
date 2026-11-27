@@ -45,6 +45,7 @@ const spanMocks = vi.hoisted(() => ({ wrappers: [] as { wrapper: string; span: s
 
 vi.mock("../infra/boot-profiler.js", () => ({
   setBootLogger: vi.fn(),
+  setBootPeakHeapSnapshotCapture: vi.fn(),
   bootTimeSync: (label: string, fn: () => unknown) => {
     spanMocks.wrappers.push({ wrapper: "bootTimeSync", span: label });
     return fn();
