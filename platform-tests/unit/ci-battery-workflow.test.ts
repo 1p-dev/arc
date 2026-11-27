@@ -265,11 +265,11 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // Operator, 2026-10-31: "use the NAS for 3 heavy lanes, and run the light
     // stuff on gh". Each lane's pool is the matrix's call, not an input.
     // Which FLEET runs it is one dispatch input, `runners` (Frank, 27 Nov:
-    // "as much CI as possible should run on the build server"): nas, the
-    // default and what this test describes, or box, where every job goes to
-    // the build box's labels. A lane's pool is still the matrix's call.
+    // "as much CI as possible should run on the build server"): box, the
+    // default since 27 Nov, where every job goes to the build box's labels, or
+    // nas, the NAS's slots and hosted light lanes this test describes. A lane's pool is still the matrix's call.
     const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toMatch(/\n {6}runners:\n(?: {8}.*\n)*? {8}type: choice\n {8}default: 'nas'\n {8}options: \['nas', 'box'\]\n/);
+    expect(yaml).toMatch(/\n {6}runners:\n(?: {8}.*\n)*? {8}type: choice\n {8}default: 'box'\n {8}options: \['nas', 'box'\]\n/);
     const box = (label: string) => `inputs.runners == 'box' && fromJSON('["self-hosted", "${label}"]')`;
     const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
     expect(Object.fromEntries(runsOn)).toEqual({
