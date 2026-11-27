@@ -79,11 +79,8 @@ export function buildUiUpdateTool(
     async execute(_id, params) {
       const uiId = typeof params.uiId === "string" ? params.uiId.trim() : "";
       const card = uiId ? deps.store.get(uiId) : null;
-      if (!card) {
-        return toolText({ error: "ui_unknown", message: "No card with that id." });
-      }
-      if (card.sessionKey !== (ctx.sessionKey ?? "")) {
-        return toolText({ error: "ui_not_owner", message: "Only the chat that showed a card can change it." });
+      if (!card || card.sessionKey !== (ctx.sessionKey ?? "")) {
+        return toolText({ error: "ui_unknown", message: "No card with that id in this chat." });
       }
       if (params.read === true) {
         if (params.patches !== undefined || params.close !== undefined || params.reset !== undefined) {

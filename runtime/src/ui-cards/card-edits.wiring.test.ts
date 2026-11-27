@@ -101,8 +101,11 @@ describe("ui_update { read: true }", () => {
     });
   });
 
-  it("is the chat's that showed the card, as an update is", async () => {
-    expect(await run({ uiId: UI_ID, read: true }, "agent:main:aa:another")).toMatchObject({ error: "ui_not_owner" });
+  it("is the chat's that showed the card, answering identically to an unknown card so card ids cannot be probed", async () => {
+    const theirs = await run({ uiId: UI_ID, read: true }, "agent:main:aa:another");
+    const missing = await run({ uiId: "ui_zzzzzzzzzzzzzzzzzzzz", read: true }, "agent:main:aa:another");
+    expect(theirs).toEqual({ error: "ui_unknown", message: "No card with that id in this chat." });
+    expect(theirs).toEqual(missing);
   });
 
   it("is sent alone: with a patch, a close or a reset it is refused and nothing changes", async () => {

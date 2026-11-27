@@ -297,9 +297,11 @@ async function tellCardEdit(notice: CardEditNotice): Promise<void> {
 
 /**
  * Is this connection the operator's own chat UI? Decided from facts the
- * gateway established at connect, never from the request: the operator role
- * and the chat client identity. A node, an API key, a peer's dispatch and
- * the platform's own synthetic clients all answer no.
+ * gateway established at connect, never from the request: the authenticated
+ * operator role, server-issued caller marks (`app`, `apiKeyCaller`,
+ * `localRuntimeCapability`) and the chat client identity. A node, an API key,
+ * a peer's dispatch and the platform's own synthetic clients all answer no,
+ * whatever client identity their connect frame declared.
  */
 export function isOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
   // An Arc app's connection: this installation's app that an owner's device minted is the operator, like the UI
@@ -307,6 +309,9 @@ export function isOperatorChatConnection(client: GatewayClient | null | undefine
   const appAsOperator = appIsTheOperator(client);
   if (appAsOperator !== undefined) {
     return appAsOperator && client?.connect?.role === "operator";
+  }
+  if (client?.internal?.apiKeyCaller || client?.internal?.localRuntimeCapability) {
+    return false;
   }
   return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
 }

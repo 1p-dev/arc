@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import type { CardEditsService } from "./card-edits.js";
+import { isOperatorChatConnection } from "./index.js";
 import { createUiCardsSaveHandlers, UI_CARDS_SAVE_VALUES_METHOD } from "./save-rpc.js";
 
 async function call(
@@ -66,5 +67,33 @@ describe("ui.cards.saveValues", () => {
     // The request's own word on who it is counts for nothing.
     expect(save).toHaveBeenCalledWith({ raw: params, sessionKey: "agent:main:main", operatorChat: false });
     expect(response).toEqual([true, { ok: true }]);
+  });
+
+  it("refuses server-marked non-chat callers even if they claim the chat UI client identity (T-a785c46913a2)", () => {
+    const claimedUi = {
+      connect: {
+        role: "operator",
+        client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+      },
+    };
+    expect(isOperatorChatConnection(claimedUi as unknown as GatewayClient)).toBe(true);
+    expect(
+      isOperatorChatConnection({
+        ...claimedUi,
+        connect: { ...claimedUi.connect, role: "node" },
+      } as unknown as GatewayClient),
+    ).toBe(false);
+    expect(
+      isOperatorChatConnection({
+        ...claimedUi,
+        internal: { apiKeyCaller: { keyId: "k1", allowedMethods: new Set(["ui.cards.saveValues"]) } },
+      } as unknown as GatewayClient),
+    ).toBe(false);
+    expect(
+      isOperatorChatConnection({
+        ...claimedUi,
+        internal: { localRuntimeCapability: { scope: "backend" } },
+      } as unknown as GatewayClient),
+    ).toBe(false);
   });
 });
