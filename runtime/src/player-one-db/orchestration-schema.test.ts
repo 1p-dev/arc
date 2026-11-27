@@ -363,6 +363,29 @@ describe("orchestration schema: upgrading an older store", () => {
     ]);
   });
 
+  // D-1127: a request a chat of a pretend project raised is stamped when it is made, and the operator's lists leave it out.
+  it("gives the operator's requests a pretend column, empty on the requests already made", () => {
+    const older: DatabaseSync = new Sqlite(dbFile);
+    older.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL, context TEXT, source TEXT NOT NULL,
+        urgency TEXT NOT NULL DEFAULT 'normal', channels TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending', answer TEXT, answeredAt TEXT, answeredVia TEXT, answeredFrom TEXT,
+        createdAt TEXT NOT NULL, deadline TEXT, timedOutAt TEXT, cancelledAt TEXT, cancelReason TEXT,
+        options TEXT, remindAt TEXT, escalatedAt TEXT, recommendation TEXT, explainRequestedAt TEXT
+      );
+      INSERT INTO operator_requests (id, token, question, source, createdAt)
+        VALUES ('r-1', 'k-1', 'Ship it?', '{}', '2026-11-25T10:00:00.000Z');
+    `);
+    older.close();
+
+    const db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toContain("pretend");
+    expect(db.prepare("SELECT question, pretend FROM operator_requests").all()).toEqual([
+      { question: "Ship it?", pretend: null },
+    ]);
+  });
+
   // Frank, 26 Nov 2026: "Explain more" on a question card, and the card says it was pressed.
   it("gives the operator's questions an explainRequestedAt column, empty on the questions already asked", () => {
     const older: DatabaseSync = new Sqlite(dbFile);

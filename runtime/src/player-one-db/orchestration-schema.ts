@@ -761,7 +761,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       remindAt      TEXT,
       escalatedAt   TEXT,
       recommendation TEXT,
-      explainRequestedAt TEXT
+      explainRequestedAt TEXT,
+      pretend       INTEGER
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1393,6 +1394,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // A question's recommended answer: one of its options' text, or a short line
   // of the asker's own. Channels show it first and marked. NULL when none.
   migrateAddColumn(db, "operator_requests", "recommendation", "TEXT");
+  // 1 when a chat of a pretend project raised the request (D-1127): decided and written when the request is made, and the
+  // operator's own lists leave it out. NULL on every other row and on every row made before the column.
+  migrateAddColumn(db, "operator_requests", "pretend", "INTEGER");
   // When the operator last pressed "Explain more" on a question that waits:
   // the asking chat is asked to explain it, at most once a minute, and the
   // cards say so. NULL until they press it, and again once the asker updates

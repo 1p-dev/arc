@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { listOwnQuestions } from "./own-questions.js";
-import { anyPretendProject, pretendOriginOf } from "./pretend-origin.js";
+import { pretendOriginOf } from "./pretend-origin.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -53,7 +53,7 @@ beforeEach(() => {
     channels: { telegram: [{ chat_id: "c-1" }] },
     routing: { default: ["telegram"], normal: ["telegram"], critical: ["telegram"], fyi: ["in-app"] },
   }));
-  setOperatorPretendOrigin({ any: () => true, of: fromPretendChat });
+  setOperatorPretendOrigin(fromPretendChat);
 });
 
 afterEach(() => {
@@ -213,43 +213,57 @@ describe("the operator's own lists leave out what a pretend project raised", () 
   });
 });
 
-describe("with no pretend project, the operator's lists are the single read they always were", () => {
-  it("never asks which request is a pretend one's, however many rows it reads", async () => {
-    const asked: string[] = [];
-    setOperatorPretendOrigin({
-      any: () => false,
-      of: (source) => {
-        asked.push(JSON.stringify(source));
-        return fromPretendChat(source);
-      },
-    });
+describe("a request is stamped pretend when it is made, and the lists only read the stamp", () => {
+  it("stores the stamp on a pretend project's request, and none on any other", async () => {
+    const pretend = await askOperator({ question: "Pretend?", source: PRETEND });
+    const real = await askOperator({ question: "Real?", source: REAL });
+    expect(getOperatorRequest(pretend.requestId)).toMatchObject({ pretend: true });
+    expect(getOperatorRequest(real.requestId)).not.toHaveProperty("pretend");
+  });
+
+  it("keeps it when the chat or the setting changes later: the lists do not ask again", async () => {
+    const pretend = await askOperator({ question: "Pretend?", source: PRETEND });
+    const real = await askOperator({ question: "Real?", source: REAL });
+    // The chat has moved to a real project, or the list was emptied; and a real chat is now filed in a pretend one.
+    setOperatorPretendOrigin((source) => source.kind === "agent" && source.sessionKey === REAL_CHAT);
+    expect(listOperatorRequests({ status: "pending" }).map((entry) => entry.id)).toEqual([real.requestId]);
+    expect(await listedByTheRpc({ status: "pending" })).toEqual([real.requestId]);
+    expect(
+      listOperatorRequests({ status: "pending", includePretend: true })
+        .map((entry) => entry.id)
+        .toSorted(),
+    ).toEqual([pretend.requestId, real.requestId].toSorted());
+  });
+
+  it("never asks which chat is a pretend project's when it lists, however many rows it reads", async () => {
     for (let i = 0; i < 5; i += 1) {
       await askOperator({ question: `Q${i}?`, source: REAL });
     }
-    asked.length = 0;
+    const asked: string[] = [];
+    setOperatorPretendOrigin((source) => {
+      asked.push(JSON.stringify(source));
+      return fromPretendChat(source);
+    });
     expect(listOperatorRequests({ status: "pending", limit: 3 })).toHaveLength(3);
     expect(listOperatorRequests()).toHaveLength(5);
     expect(await listedByTheRpc({ status: "pending" })).toHaveLength(5);
     expect(asked).toEqual([]);
   });
 
-  it("asks only once a project is pretend", async () => {
-    let any = false;
-    const asked: string[] = [];
-    setOperatorPretendOrigin({
-      any: () => any,
-      of: (source) => {
-        asked.push(JSON.stringify(source));
-        return fromPretendChat(source);
-      },
-    });
-    await askOperator({ question: "Q?", source: REAL });
-    asked.length = 0;
-    listOperatorRequests({ status: "pending" });
-    expect(asked).toEqual([]);
-    any = true;
-    listOperatorRequests({ status: "pending" });
-    expect(asked).toHaveLength(1);
+  it("does not let a pretend project's newer rows push the operator's own off a full page of the history", async () => {
+    const own = [];
+    for (let i = 0; i < 3; i += 1) {
+      own.push((await askOperator({ question: `Own ${i}?`, source: REAL })).requestId);
+    }
+    for (let i = 0; i < 10; i += 1) {
+      vi.setSystemTime(START + (i + 1) * 1000);
+      await askOperator({ question: `Pretend ${i}?`, source: PRETEND });
+    }
+    expect(
+      listOperatorRequests({ limit: 3 })
+        .map((entry) => entry.id)
+        .toSorted(),
+    ).toEqual(own.toSorted());
   });
 });
 
@@ -262,7 +276,7 @@ describe("when the config cannot be read, the operator's own asks and lists go o
   };
 
   beforeEach(() => {
-    setOperatorPretendOrigin({ any: () => anyPretendProject(broken), of: (source) => pretendOriginOf(source, broken) });
+    setOperatorPretendOrigin((source) => pretendOriginOf(source, broken));
   });
 
   it("raises a real question, to the channels its urgency routes to", async () => {

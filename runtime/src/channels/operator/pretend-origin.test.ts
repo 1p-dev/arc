@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { anyPretendProject, type PretendOriginDeps, pretendOriginOf } from "./pretend-origin.js";
+import { type PretendOriginDeps, pretendOriginOf } from "./pretend-origin.js";
 
 /** Whether a request was raised by a chat filed in a pretend project, from the config and the project store. */
 
@@ -85,7 +85,6 @@ describe("a request raised by a chat of a pretend project", () => {
     config = bad;
     for (let i = 0; i < 5; i += 1) {
       check(source);
-      anyPretendProject(deps());
     }
     expect(warned).toBe(1);
     config = good;
@@ -93,27 +92,5 @@ describe("a request raised by a chat of a pretend project", () => {
     config = bad;
     check(source);
     expect(warned).toBe(2);
-  });
-});
-
-describe("whether any project is pretend", () => {
-  it("is true when the config names one, with no store read", () => {
-    expect(anyPretendProject(deps())).toBe(true);
-    expect(projectsAsked).toEqual([]);
-  });
-
-  it("is false when it names none, or the section is missing", () => {
-    config = () => ({});
-    expect(anyPretendProject(deps())).toBe(false);
-    config = () => ({ arc: { pretendProjectIds: [] } });
-    expect(anyPretendProject(deps())).toBe(false);
-  });
-
-  it("is false, with a warning, when the config cannot be read", () => {
-    config = () => {
-      throw new Error("the config is unreadable");
-    };
-    expect(anyPretendProject(deps())).toBe(false);
-    expect(warned).toBe(1);
   });
 });

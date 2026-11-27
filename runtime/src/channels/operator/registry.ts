@@ -181,6 +181,11 @@ export type OperatorRequest = {
    * through at once for the new words. A replace is a new request, with none.
    */
   explainRequestedAt?: string;
+  /**
+   * Raised by a chat of a pretend project (D-1127), decided when it was made and kept: it was stored for the app
+   * only, and the operator's own lists leave it out (`listOperatorRequests`, `includePretend`).
+   */
+  pretend?: true;
 };
 
 /**
@@ -331,7 +336,7 @@ type OperatorRegistryState = {
   /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
   inlineWaits: Set<string>;
   /** How a request is told to be a pretend project's (`pretend-origin.ts`); none until setup wires it. */
-  pretendOrigin?: OperatorPretendOrigin | null;
+  pretendOrigin?: ((source: OperatorRequestSource) => boolean) | null;
 };
 
 /**
@@ -427,19 +432,17 @@ export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): 
   state.configReader = reader;
 }
 
-/** `any`: does the config name a pretend project at all (cheap, no store). `of`: was this request raised by one's chat. */
-export type OperatorPretendOrigin = { any: () => boolean; of: (source: OperatorRequestSource) => boolean };
-
 /**
- * How the registry tells a request raised by a chat of a pretend project (`pretend-origin.ts`, D-1127). Such a
- * request is stored for the app only, and the operator's own lists leave it out. Without it nothing is pretend.
+ * How the registry tells a request raised by a chat of a pretend project (`pretend-origin.ts`, D-1127), asked once, when
+ * the request is made: it is stored for the app only and stamped `pretend`, and the operator's own lists leave it out.
+ * Without it nothing is pretend.
  */
-export function setOperatorPretendOrigin(check: OperatorPretendOrigin | null): void {
+export function setOperatorPretendOrigin(check: ((source: OperatorRequestSource) => boolean) | null): void {
   state.pretendOrigin = check;
 }
 
 function raisedInPretendProject(source: OperatorRequestSource): boolean {
-  return state.pretendOrigin?.of(source) === true;
+  return state.pretendOrigin?.(source) === true;
 }
 
 export function registerOperatorSourceCallback(kind: OperatorRequestSource["kind"], cb: OperatorSourceCallback): void {
@@ -676,6 +679,7 @@ type Row = {
   escalatedAt?: string | null;
   recommendation?: string | null;
   explainRequestedAt?: string | null;
+  pretend?: number | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -706,6 +710,7 @@ function rowToRequest(row: Row): OperatorRequest {
     ...(row.remindAt ? { remindAt: row.remindAt } : {}),
     ...(row.escalatedAt ? { escalatedAt: row.escalatedAt } : {}),
     ...(row.explainRequestedAt ? { explainRequestedAt: row.explainRequestedAt } : {}),
+    ...(row.pretend === 1 ? { pretend: true as const } : {}),
   };
 }
 
@@ -916,6 +921,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     createdAt,
     deadline: deadline ?? undefined,
     ...(remindAt ? { remindAt } : {}),
+    ...(pretend ? { pretend: true as const } : {}),
   };
 
   const db = getDb();
@@ -928,8 +934,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation, pretend)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -948,6 +954,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         options ? JSON.stringify(options) : null,
         remindAt,
         recommendation ?? null,
+        pretend ? 1 : null,
       ),
     );
 
@@ -1972,31 +1979,15 @@ export function listOperatorRequests(
     includePretend?: boolean;
   } = {},
 ): OperatorRequest[] {
-  const limit = params.limit ?? 100;
-  // Only when a project is pretend: with none (the usual) a list is the single read it always was.
-  const pretendOrigin = state.pretendOrigin;
-  const leaveOut = !params.includePretend && pretendOrigin?.any() ? pretendOrigin.of : null;
-  if (!leaveOut) {
-    return readOperatorRequests(params, limit);
-  }
-  // The pretend ones are not in the SQL, so read past them: a page of the operator's own is still a page.
-  const rows = readOperatorRequests(params, Math.min(limit * 4 + 200, 2_000));
-  return rows.filter((request) => !leaveOut(request.source)).slice(0, limit);
-}
-
-function readOperatorRequests(
-  params: {
-    status?: OperatorRequestStatus;
-    after?: OperatorRequestCursor;
-    unreadNotices?: boolean;
-  },
-  limit: number,
-): OperatorRequest[] {
   const db = getDb();
+  const limit = params.limit ?? 100;
+  // The pretend ones were stamped when they were made, so the operator's lists leave them out in the query itself: a
+  // page is still a page, and no project or config is read here.
+  const own = params.includePretend ? "" : " AND pretend IS NULL";
   if (params.unreadNotices) {
     return (
       db
-        .prepare("SELECT * FROM operator_requests WHERE noticeUnread = 1 ORDER BY createdAt DESC LIMIT ?")
+        .prepare(`SELECT * FROM operator_requests WHERE noticeUnread = 1${own} ORDER BY createdAt DESC LIMIT ?`)
         .all(...sqlParams(limit)) as Row[]
     ).map(rowToRequest);
   }
@@ -2005,7 +1996,7 @@ function readOperatorRequests(
     const rows = db
       .prepare(
         `SELECT * FROM operator_requests
-          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}
+          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}${own}
           ORDER BY createdAt ASC, id ASC
           LIMIT ?`,
       )
@@ -2015,10 +2006,12 @@ function readOperatorRequests(
   const rows = params.status
     ? (db
         .prepare(
-          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""} ORDER BY createdAt DESC LIMIT ?`,
+          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""}${own} ORDER BY createdAt DESC LIMIT ?`,
         )
         .all(...sqlParams(params.status, ...(params.status === "pending" ? [nowIsoString()] : []), limit)) as Row[])
-    : (db.prepare("SELECT * FROM operator_requests ORDER BY createdAt DESC LIMIT ?").all(...sqlParams(limit)) as Row[]);
+    : (db
+        .prepare(`SELECT * FROM operator_requests WHERE 1 = 1${own} ORDER BY createdAt DESC LIMIT ?`)
+        .all(...sqlParams(limit)) as Row[]);
   return rows.map(rowToRequest);
 }
 

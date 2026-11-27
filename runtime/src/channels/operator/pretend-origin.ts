@@ -56,11 +56,6 @@ function safely(deps: PretendOriginDeps, run: () => boolean): boolean {
   }
 }
 
-/** Does the config name any pretend project. Cheap: a read of the live config and no store. False when it cannot be read. */
-export function anyPretendProject(deps: PretendOriginDeps = STORES): boolean {
-  return safely(deps, () => pretendProjectIdsOf(deps.config()).size > 0);
-}
-
 /** Was the request raised by a chat of a pretend project. False for a request from no chat, and when the config cannot be read. */
 export function pretendOriginOf(source: OperatorRequestSource, deps: PretendOriginDeps = STORES): boolean {
   if (source.kind !== "agent") {
