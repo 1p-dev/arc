@@ -26,6 +26,8 @@ beforeEach(() => {
   resetRunTurnOriginsForTest();
   holdRunTurnOrigin("run-start", { origin: "operator", passedOn: false });
   holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: false });
+  // A lead's turn woken by a teammate message from a turn that a customer ticket woke: the outside label passed on.
+  holdRunTurnOrigin("run-relayed", { origin: "contact", passedOn: true });
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-compaction-"));
   setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
   __testing.setAgentProjectScopeResolver(({ cfg, requesterAgentId }) => ({
@@ -63,7 +65,7 @@ const OPERATOR_TURN: TurnFacts = {
   ownerAuthoritySource: "connection",
 };
 
-function harness(options?: { refuseCompaction?: boolean; turn?: TurnFacts }) {
+function harness(options?: { refuseCompaction?: boolean; turn?: TurnFacts; sessionKey?: string }) {
   const store: Record<string, SessionEntry> = {};
   const gateway = vi.fn(async (request: { method: string; params: Record<string, unknown> }) => {
     const key = typeof request.params.key === "string" ? request.params.key : "";
@@ -102,7 +104,7 @@ function harness(options?: { refuseCompaction?: boolean; turn?: TurnFacts }) {
   });
   const execute = createAgentChatRuntime(
     {
-      agentSessionKey: "agent:main:main",
+      agentSessionKey: options?.sessionKey ?? "agent:main:main",
       config: config(),
       callGateway: gateway as never,
       ...OPERATOR_TURN,
@@ -196,6 +198,42 @@ describe("teammate action=start with compaction settings", () => {
     expect(String((result.details as { error?: string }).error)).toContain("from outside this installation");
     expect(methods(gateway)).not.toContain("sessions.create");
     expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
+  // T-7b765b4d77f5: a teammate message stamps the sending turn's origin, so a lead woken from a chain that began
+  // outside could not set its helper's compaction. What a helper costs follows whoever may start it.
+  it("lets an inside agent set them in a turn a teammate message passed an outside label on to", async () => {
+    const { store, execute } = harness({
+      turn: { runId: "run-relayed", senderIsOwner: false, ownerAuthoritySource: "none" },
+    });
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "hi",
+      compaction: { idle: { enabled: true, percent: 35 } },
+    });
+
+    expect((result.details as { status?: string }).status).not.toBe("forbidden");
+    const started = Object.values(store).find((row) => row.compaction !== undefined);
+    expect(started?.compaction).toMatchObject({ idle: { enabled: true, percent: 35 } });
+  });
+
+  it("still refuses them in a contact's own chat, even with the label passed on", async () => {
+    const { gateway, execute } = harness({
+      sessionKey: "agent:main:telegram:direct:555",
+      turn: { runId: "run-relayed", senderIsOwner: false, ownerAuthoritySource: "none" },
+    });
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "hi",
+      compaction: { idle: { enabled: true } },
+    });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(methods(gateway)).not.toContain("sessions.create");
   });
 
   it("refuses them for a turn that cannot show its run's facts", async () => {
