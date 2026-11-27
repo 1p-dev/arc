@@ -20,7 +20,7 @@ function getSessionRecipients(cfg: PlayerOneConfig) {
   // recent WhatsApp recipient, which is the whole store by definition, and it
   // runs when an alert fires rather than on a turn. It reaches this file's graph
   // only through the channel runtime that outbound delivery also imports.
-  const store = loadSessionStoreSummary(storePath);
+  const store = loadSessionStoreSummary(storePath, { requireDeliveryTarget: true });
   const isGroupKey = (key: string) => key.includes(":group:") || key.includes(":channel:") || key.includes("@g.us");
   const isCronKey = (key: string) => key.startsWith("cron:");
 

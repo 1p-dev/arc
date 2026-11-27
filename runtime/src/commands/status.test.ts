@@ -228,6 +228,19 @@ vi.mock("../config/sessions/paths.js", () => ({
 }));
 vi.mock("../config/sessions/store-read.js", () => ({
   readSessionStoreReadOnly: mocks.loadSessionStore,
+  readSessionStoreOverviewReadOnly: (storePath: string, opts?: { recentLimit?: number }) => {
+    const store = (mocks.loadSessionStore(storePath) ?? {}) as Record<string, { updatedAt?: number } | undefined>;
+    const entries = Object.entries(store)
+      .filter(([key]) => key !== "global" && key !== "unknown")
+      .toSorted(([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0));
+    const maxUpdated = entries.reduce((max, [, entry]) => Math.max(max, entry?.updatedAt ?? 0), 0);
+    const recentLimit = Math.max(0, Math.floor(opts?.recentLimit ?? 10));
+    return {
+      count: entries.length,
+      lastUpdatedAt: maxUpdated > 0 ? maxUpdated : null,
+      recent: Object.fromEntries(entries.slice(0, recentLimit)),
+    };
+  },
 }));
 vi.mock("../config/sessions/types.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/sessions/types.js")>();
