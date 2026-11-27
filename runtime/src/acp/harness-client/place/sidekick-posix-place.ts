@@ -5,8 +5,12 @@
  */
 
 import path from "node:path";
+import {
+  checkHarnessComputer,
+  type HarnessComputerVerdict,
+  platformOf,
+} from "../../../agents/harness-permissions/index.js";
 import { harnessAgentHomeFolders } from "../../../agents/harnesses/agent-home-folders.js";
-import { checkHarnessComputer, type HarnessComputerVerdict, platformOf } from "../../../agents/harness-permissions/computer.js";
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
 import {
   COMPUTER_CLI_SHELL,
@@ -44,7 +48,9 @@ const POSIX_PATHS: PlacePaths = {
   agentHome: () => undefined,
   endpointHome: (harness, root) => {
     if (root === undefined) {
-      throw new Error("A computer's settings homes are under its own folder of Arc's for harnesses, which was not given.");
+      throw new Error(
+        "A computer's settings homes are under its own folder of Arc's for harnesses, which was not given.",
+      );
     }
     return remoteEndpointRoot(root, harness);
   },

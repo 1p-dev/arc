@@ -6,8 +6,12 @@
  * (`harness-permissions/computer.ts`).
  */
 
-import { harnessWindowsRefusal, type HarnessComputerFacts, platformOf } from "../../../agents/harness-permissions/computer.js";
 import type { AgentHarnessRow } from "../../../agents/agent-harness/store.js";
+import {
+  harnessWindowsRefusal,
+  type HarnessComputerFacts,
+  platformOf,
+} from "../../../agents/harness-permissions/index.js";
 import { harnessDefinition } from "../../../canon/harnesses/index.js";
 import { readMachine } from "../../../machines/store.js";
 import type { MachineRecord } from "../../../machines/types.js";

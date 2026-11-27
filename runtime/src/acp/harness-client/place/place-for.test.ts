@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HarnessComputerFacts } from "../../../agents/harness-permissions/computer.js";
+import type { HarnessComputerFacts } from "../../../agents/harness-permissions/index.js";
 import type { MachineRecord } from "../../../machines/types.js";
 import { placeFor } from "./place-for.js";
 

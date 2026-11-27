@@ -133,6 +133,8 @@ export {
   checkHarnessComputer,
   harnessFolderReachSettings,
   harnessReachModeApplies,
+  harnessWindowsRefusal,
+  platformOf,
   type HarnessComputerFacts,
   type HarnessComputerPlan,
   type HarnessComputerVerdict,

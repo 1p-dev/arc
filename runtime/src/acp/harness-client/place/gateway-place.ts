@@ -28,7 +28,8 @@ const GATEWAY_PATHS: PlacePaths = {
   isAbsolute: (value) => path.isAbsolute(value),
   // The agent's home here is its workspace, which the start target resolves and proves (`start-target.ts`).
   agentHome: () => undefined,
-  endpointHome: (harness, root) => (root === undefined ? harnessEndpointHome(harness) : harnessEndpointHome(harness, root)),
+  endpointHome: (harness, root) =>
+    root === undefined ? harnessEndpointHome(harness) : harnessEndpointHome(harness, root),
 };
 
 function gatewayOs(): PlaceOs {

@@ -45,14 +45,14 @@ import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
+import { GatewayPlace } from "./place/gateway-place.js";
+import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
 import { HarnessConnectionPool } from "./pool.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { steerTextWithCutNote } from "./steer-cut-note.js";
 import { adapterOffersSteering, HARNESS_STEER_METHOD, readSteerOutcome, steerRequestParams } from "./steering.js";
 import type { AcpTransport } from "./transport.js";
-import { GatewayPlace } from "./place/gateway-place.js";
-import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
 
