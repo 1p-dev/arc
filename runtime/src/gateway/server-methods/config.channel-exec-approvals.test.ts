@@ -12,7 +12,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withEnvAsync } from "../../test-utils/env.js";
 
-vi.mock("../../agents/agent-scope.js", () => ({
+// The real module's other exports stay as they are: a module that config.js loads, however indirectly, can read any
+// of them at load (auth-profiles/symlinks.ts reads resolveAgentDir), and a hand list broke this file before any test ran.
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   resolveAgentWorkspaceDir: () => "/tmp/workspace",
   resolveDefaultAgentId: () => "main",
 }));
