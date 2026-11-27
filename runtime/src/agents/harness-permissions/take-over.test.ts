@@ -94,6 +94,19 @@ function tokenOf(message: string): string {
 }
 
 describe("a harness send from an outside-labelled turn", () => {
+  // With the offer switched off, a lead's send from an outside-labelled turn reads exactly as before #460.
+  it("refuses with the same words as before #460 while the offer is off", async () => {
+    const refusal = await harnessTargetRefusal({
+      cfg,
+      targetSessionKey: HARNESS,
+      sender: { sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET },
+    });
+    expect(refusal).toBe(
+      "This session may not message a coding harness, because this work was passed on from a turn that may not use them. Nothing was sent.",
+    );
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+  });
+
   it("is refused by the inside rule as it stands (the rule is unchanged)", async () => {
     const refusal = await harnessTargetRefusal({
       cfg,
