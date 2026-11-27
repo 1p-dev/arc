@@ -27,11 +27,34 @@ import type { EmbeddedSteerWithdrawal } from "./pi-embedded-runner/runs.js";
  * Why a pending steer settled as "lost" (never drained into the run):
  * - "ended": the run finished naturally before reaching a tool-call seam. The
  *   user still wants the message addressed, so the caller requeues it.
- * - "aborted": the user pressed Stop (or the run timed out). Stop means stop --
- *   the caller must NOT requeue/restart; the client holds the message in its
- *   paused queue and the user resumes it when they want.
+ * - "timed_out": the run hit its timeout (e.g. during a fallback or retry)
+ *   before reaching a tool-call seam. The user never pressed Stop, so webchat
+ *   must NOT pause the send; the caller requeues it as a followup turn.
+ * - "aborted": the user explicitly pressed Stop. Stop means stop -- webchat
+ *   must NOT requeue/restart; the client holds the message in its paused queue
+ *   and the user resumes it when they want.
  */
-export type MidTurnSteerLostReason = "ended" | "aborted";
+export type MidTurnSteerLostReason = "ended" | "aborted" | "timed_out";
+
+/** Classify why an undrained steer was lost at run teardown. */
+export function resolveMidTurnSteerLostReason(params: {
+  aborted: boolean;
+  timedOut: boolean;
+  explicitlyAborted?: boolean;
+}): MidTurnSteerLostReason {
+  if (params.explicitlyAborted) {
+    return "aborted";
+  }
+  if (params.timedOut) {
+    return "timed_out";
+  }
+  return params.aborted ? "aborted" : "ended";
+}
+
+export type PendingMidTurnSteerOverflowSummary = {
+  droppedCount: number;
+  summaryLines: string[];
+};
 
 export type PendingMidTurnSteer = {
   steerId: string;
@@ -44,11 +67,22 @@ export type PendingMidTurnSteer = {
    * Absent, the batch is `ref` alone.
    */
   refs?: readonly object[];
+  /** Single-line summary recorded if this steer is evicted under `dropPolicy: "summarize"`. */
+  summaryLine?: string;
+  /** Overflow summary previously folded into this steer, carried forward if this steer is itself evicted. */
+  overflowSummary?: PendingMidTurnSteerOverflowSummary;
   onDrained?: () => void | Promise<void>;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   /** The steer was taken back before pi read it: nothing of it reached the model or the transcript. */
   onWithdrawn?: () => void | Promise<void>;
+  /** The steer was evicted before pi read it due to the queue `cap` / `drop` policy. */
+  onDropped?: () => void | Promise<void>;
 };
+
+export type MidTurnSteerEvictionResult =
+  | { outcome: "evicted"; entry: PendingMidTurnSteer }
+  | { outcome: "read"; entry: PendingMidTurnSteer }
+  | { outcome: "stopping" | "unavailable" | "unknown" };
 
 /** `EmbeddedSteerWithdrawal`, or `unknown` when no steer with that id is pending or was read here. */
 export type MidTurnSteerWithdrawal = EmbeddedSteerWithdrawal | "unknown";
@@ -101,6 +135,50 @@ export function registerPendingMidTurnSteer(entry: PendingMidTurnSteer): void {
 
 export function unregisterPendingMidTurnSteer(steerId: string): void {
   state.byId.delete(steerId);
+}
+
+/** Pending steers currently queued on `sessionId`, in FIFO arrival order. */
+export function getPendingMidTurnSteersForSession(sessionId: string): PendingMidTurnSteer[] {
+  const entries: PendingMidTurnSteer[] = [];
+  for (const entry of state.byId.values()) {
+    if (entry.sessionId === sessionId) {
+      entries.push(entry);
+    }
+  }
+  return entries;
+}
+
+/**
+ * Evict one pending steer from pi's steering queue to enforce queue `cap`.
+ *
+ * When pi has not read the steer yet (`withdrawn`), it is removed from the
+ * pending registry and settled through `onDropped` (falling back to
+ * `onWithdrawn`). When pi has already drained it (`read`), it is settled as
+ * drained so the caller knows that slot is already free. Any other outcome
+ * leaves the entry untouched for teardown.
+ */
+export function evictPendingMidTurnSteer(
+  steerId: string,
+  withdraw: (refs: readonly object[]) => EmbeddedSteerWithdrawal,
+): MidTurnSteerEvictionResult {
+  const entry = state.byId.get(steerId);
+  if (!entry) {
+    return { outcome: "unknown" };
+  }
+  const outcome = withdraw(entry.refs ?? [entry.ref]);
+  if (outcome === "withdrawn") {
+    state.byId.delete(steerId);
+    diag.debug(`mid-turn steer evicted due to queue cap: steerId=${steerId}`);
+    runCallback("dropped", steerId, entry.onDropped ?? entry.onWithdrawn);
+    return { outcome: "evicted", entry };
+  }
+  if (outcome === "read") {
+    state.byId.delete(steerId);
+    rememberRead(steerId);
+    runCallback("drained", steerId, entry.onDrained);
+    return { outcome: "read", entry };
+  }
+  return { outcome };
 }
 
 /**
@@ -157,15 +235,16 @@ export function withdrawPendingMidTurnSteer(
  * Run-teardown sweep: settle every pending steer for the session. `wasDrained`
  * (typically `activeSession.messages.includes(ref)`) distinguishes a steer
  * whose drain event raced the unsubscribe from one that truly never drained.
- * `aborted` is true when the run ended because the user pressed Stop (or it
- * timed out); it is forwarded to `onLost` so the caller pauses instead of
- * requeuing (see MidTurnSteerLostReason).
+ * `abortedOrReason` names why the run ended (`"ended"`, `"timed_out"`, or
+ * `"aborted"`, or boolean `true` for `"aborted"` / `false` for `"ended"`).
  */
 export function flushPendingMidTurnSteersForSession(
   sessionId: string,
   wasDrained?: (ref: object) => boolean,
-  aborted = false,
+  abortedOrReason: MidTurnSteerLostReason | boolean = "ended",
 ): void {
+  const reason: MidTurnSteerLostReason =
+    typeof abortedOrReason === "boolean" ? (abortedOrReason ? "aborted" : "ended") : abortedOrReason;
   // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop deletes from `state.byId` while walking it.
   for (const [steerId, entry] of [...state.byId]) {
     if (entry.sessionId !== sessionId) {
@@ -182,7 +261,6 @@ export function flushPendingMidTurnSteersForSession(
       rememberRead(steerId);
       runCallback("drained", steerId, entry.onDrained);
     } else {
-      const reason: MidTurnSteerLostReason = aborted ? "aborted" : "ended";
       diag.debug(`mid-turn steer lost (run ended before drain): steerId=${steerId} reason=${reason}`);
       const onLost = entry.onLost;
       runCallback("lost", steerId, onLost ? () => onLost(reason) : undefined);

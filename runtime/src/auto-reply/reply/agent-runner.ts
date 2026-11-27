@@ -350,6 +350,19 @@ export async function runReplyAgent(params: {
       steerHooks && steerRunId
         ? () => rejectSteerSettlement?.(new QueuedFollowupCancelledError(steerRunId, "cancelled"))
         : undefined;
+    let droppedByQueuePolicy = false;
+    const onDropped = () => {
+      droppedByQueuePolicy = true;
+      if (steerHooks && steerRunId) {
+        rejectSteerSettlement?.(new QueuedFollowupCancelledError(steerRunId, "cancelled"));
+      }
+    };
+    const steerQueuePolicy = {
+      cap: resolvedQueue.cap,
+      dropPolicy: resolvedQueue.dropPolicy,
+      summaryLine: followupRun.summaryLine ?? followupRun.prompt,
+      onDropped,
+    };
     // The origin its door gives the message, which the steer check reads: a contact's never joins an inside turn.
     const steerProvenance = stampSteerProvenance(followupRun.run);
     // The message as a turn of its own after all: the run ended before its seam, or no run took it while armed. It
@@ -419,20 +432,25 @@ export async function runReplyAgent(params: {
               : {}),
             onDrained: steerHooks ? () => settleSteer(async () => await steerHooks.onDrained?.()) : undefined,
             ...(onWithdrawn ? { onWithdrawn } : {}),
+            queuePolicy: steerQueuePolicy,
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain
             //   (restartIfIdle=true) -- the ending run won't schedule one
             //   itself, and an agent-RPC run never touches the followup queue.
-            // - "aborted" (user pressed Stop, or the run timed out): Stop means
-            //   stop. Do NOT requeue or restart -- the client holds the message
-            //   in its paused queue and resumes it when the user chooses.
+            // - "timed_out" (run timeout, e.g. during a fallback or retry): the
+            //   user never pressed Stop, so requeue as a followup turn instead
+            //   of pausing webchat.
+            // - "aborted" (explicit Stop): Stop means stop. Do NOT requeue or
+            //   restart for webchat -- the client holds the message in its
+            //   paused queue and resumes it when the user chooses.
             onLost: async (reason) => {
               await settleSteer(async () => {
                 // Webchat keeps an accepted-but-undrained send in its paused
-                // client queue on Stop. External channels have no such owner, so
-                // an aborted channel steer must be requeued instead of dropped.
-                if (reason === "ended" || !steerHooks) {
+                // client queue on explicit Stop ("aborted"). A natural end or
+                // timeout requeues it; external channels have no client queue,
+                // so an aborted channel steer is also requeued instead of dropped.
+                if (reason === "ended" || reason === "timed_out" || !steerHooks) {
                   const { enqueued, deferred } = await requeueAsOwnTurn();
                   await steerHooks?.onLost?.(reason);
                   if (enqueued && deferred) {
@@ -450,6 +468,11 @@ export async function runReplyAgent(params: {
             displayText: followupRun.summaryLine,
             origin: steerOrigin,
             inputProvenance: steerProvenance,
+            queuePolicy: {
+              cap: resolvedQueue.cap,
+              dropPolicy: resolvedQueue.dropPolicy,
+              summaryLine: followupRun.summaryLine ?? followupRun.prompt,
+            },
           },
     );
     // The operator's own message never waits silently behind a turn it may not join (T-0133da574a66). Refused for
@@ -504,8 +527,10 @@ export async function runReplyAgent(params: {
       }
     }
     if (steered && pureSteer) {
-      steerHooks?.onAccepted?.();
-      await touchActiveSessionEntry();
+      if (!droppedByQueuePolicy) {
+        steerHooks?.onAccepted?.();
+        await touchActiveSessionEntry();
+      }
       typing.cleanup();
       await steerSettlement;
       return undefined;

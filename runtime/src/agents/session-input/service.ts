@@ -8,7 +8,7 @@ import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
-import type { MidTurnSteerWithdrawal } from "../steering-pending.js";
+import type { MidTurnSteerLostReason, MidTurnSteerWithdrawal } from "../steering-pending.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
   hasTrustedModelOverrideAuthorization,
@@ -71,7 +71,7 @@ type Logger = {
 
 export type SessionInputSteerCallbacks = {
   onDrained: () => void;
-  onLost: (reason: "ended" | "aborted") => void;
+  onLost: (reason: MidTurnSteerLostReason) => void;
   /**
    * The steer could not enter a run at this instant, but the session's turn
    * lane says one is coming, so the steering handler is holding it for that
@@ -956,9 +956,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       const steerOutcome =
         item.payload.steerMode === "defer"
           ? "not-active"
-          : await new Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped">((resolve) => {
+          : await new Promise<"not-active" | "drained" | MidTurnSteerLostReason | "stopped">((resolve) => {
               let settled = false;
-              const settle = (value: "not-active" | "drained" | "ended" | "aborted" | "stopped") => {
+              const settle = (value: "not-active" | "drained" | MidTurnSteerLostReason | "stopped") => {
                 if (settled) {
                   return;
                 }
@@ -1011,7 +1011,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         finish(item, "processed");
         return;
       }
-      if (steerOutcome === "ended" || steerOutcome === "aborted") {
+      if (steerOutcome === "ended" || steerOutcome === "aborted" || steerOutcome === "timed_out") {
         if (holdForNextProcess(item, `steer-${steerOutcome}`)) {
           return;
         }
@@ -1152,11 +1152,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // True while the steering handler holds this input for the next run on the
     // session rather than for a run that is streaming now.
     let armed = false;
-    const attemptSteer = (): Promise<"not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped"> =>
+    const attemptSteer = (): Promise<"not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"> =>
       new Promise((resolve) => {
         armed = false;
         let settled = false;
-        const settle = (value: "not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped"): void => {
+        const settle = (value: "not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"): void => {
           if (settled) {
             return;
           }

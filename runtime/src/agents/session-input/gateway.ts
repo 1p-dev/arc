@@ -43,6 +43,7 @@ import { onHaltFenceLifted } from "../halt-fence.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
+import type { MidTurnSteerLostReason } from "../steering-pending.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
@@ -623,7 +624,7 @@ export function createGatewaySessionInputDeliveryService(params: {
               releaseEngramAdmission(item.deliveryId);
               callbacks.onDrained();
             },
-            onLost: (reason: "ended" | "aborted") => {
+            onLost: (reason: MidTurnSteerLostReason) => {
               releaseEngramAdmission(item.deliveryId);
               callbacks.onLost(reason);
             },

@@ -85,6 +85,12 @@ export type ArmedSteer = {
   lastRefusal?: () => string | undefined;
   /** Nothing collected it: the caller falls back to its own queued turn. */
   onExpired?: () => void;
+  /** Single-line summary recorded if this armed steer is evicted under `dropPolicy: "summarize"`. */
+  summaryLine?: string;
+  /** Overflow summary previously folded into this armed steer. */
+  overflowSummary?: { droppedCount: number; summaryLines: string[] };
+  /** Evicted before entering a run due to the queue `cap` / `drop` policy. */
+  onDropped?: () => void | Promise<void>;
   armedAt: number;
 };
 
@@ -231,6 +237,39 @@ export function cancelArmedSteer(steerId: string): boolean {
   removeEntry(entry);
   stopSweeperIfIdle();
   return true;
+}
+
+/** Number of steers currently armed for `sessionId`. */
+export function countArmedSteersForSession(sessionId: string): number {
+  return state.bySession.get(sessionId)?.length ?? 0;
+}
+
+/**
+ * Evict the oldest armed steer for `sessionId` due to queue `cap`, without
+ * firing `onExpired` (it is dropped, not fallen back to a turn).
+ */
+export function evictOldestArmedSteerForSession(sessionId: string): ArmedSteer | undefined {
+  const entries = state.bySession.get(sessionId);
+  const oldest = entries?.[0];
+  if (!oldest) {
+    return undefined;
+  }
+  removeEntry(oldest);
+  stopSweeperIfIdle();
+  diag.debug(`armed steer evicted due to queue cap: steerId=${oldest.steerId} sessionId=${sessionId}`);
+  if (oldest.onDropped) {
+    try {
+      const result = oldest.onDropped();
+      if (result && typeof result.catch === "function") {
+        void result.catch((err) => {
+          diag.debug(`armed steer dropped callback failed: steerId=${oldest.steerId} ${String(err)}`);
+        });
+      }
+    } catch (err) {
+      diag.debug(`armed steer dropped callback failed: steerId=${oldest.steerId} ${String(err)}`);
+    }
+  }
+  return oldest;
 }
 
 /**

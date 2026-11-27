@@ -277,8 +277,20 @@ describe("runReplyAgent deferred webchat steering", () => {
 
   function createDeferredRun(
     sessionCtxOverrides: Partial<TemplateContext> = {},
-    runState: { isStreaming: boolean; owner?: boolean; inboundSystemContext?: string } = { isStreaming: true },
+    runState: {
+      isStreaming: boolean;
+      owner?: boolean;
+      inboundSystemContext?: string;
+      runId?: string;
+      resolvedQueue?: {
+        mode: "steer" | "steer-backlog" | "collect" | "followup";
+        debounceMs?: number;
+        cap?: number;
+        dropPolicy?: "old" | "new" | "summarize";
+      };
+    } = { isStreaming: true },
   ) {
+    const effectiveRunId = runState.runId ?? "client-run-deferred";
     const typing = createMockTypingController();
     const onAccepted = vi.fn();
     const onRejected = vi.fn();
@@ -349,13 +361,13 @@ describe("runReplyAgent deferred webchat steering", () => {
           commandBody: "new direction",
           followupRun,
           queueKey: "agent:main:main",
-          resolvedQueue: { mode: "steer", debounceMs: 0, cap: 20 },
+          resolvedQueue: { mode: "steer", debounceMs: 0, cap: 20, ...runState.resolvedQueue },
           shouldSteer: true,
           shouldFollowup: false,
           isActive: true,
           isStreaming: runState.isStreaming,
           opts: {
-            runId: "client-run-deferred",
+            runId: effectiveRunId,
             abortSignal: abortController.signal,
             onAgentRunStart,
             midTurnSteer: {
@@ -450,6 +462,121 @@ describe("runReplyAgent deferred webchat steering", () => {
       expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
       expect(deferred.onAgentRunStart).toHaveBeenCalledWith("client-run-deferred");
       expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
+  });
+
+  it("requeues a webchat steer on run timeout instead of pausing it, while explicit Stop pauses without requeuing", async () => {
+    runQueuedFollowupImmediately();
+    const handle = createActiveHandle({
+      provider: "webchat",
+      accountId: "primary",
+      to: "webchat:main",
+    });
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+
+    try {
+      // Timeout: requeues as a followup turn and settles with reason "timed_out".
+      const onTimeout = createDeferredRun();
+      const timeoutPromise = onTimeout.run();
+      await vi.waitFor(() => {
+        expect(onTimeout.onAccepted).toHaveBeenCalledTimes(1);
+        expect(__testingPendingSteers.size()).toBe(1);
+      });
+      flushPendingMidTurnSteersForSession(sessionId, undefined, "timed_out");
+      await timeoutPromise;
+
+      expect(onTimeout.onLost).toHaveBeenCalledWith("timed_out");
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+
+      vi.mocked(enqueueFollowupRun).mockClear();
+      runEmbeddedPiAgentMock.mockClear();
+
+      // Explicit Stop: does NOT requeue; client pauses with reason "aborted".
+      const onStop = createDeferredRun();
+      const stopPromise = onStop.run();
+      await vi.waitFor(() => {
+        expect(onStop.onAccepted).toHaveBeenCalledTimes(1);
+        expect(__testingPendingSteers.size()).toBe(1);
+      });
+      flushPendingMidTurnSteersForSession(sessionId, undefined, "aborted");
+      await stopPromise;
+
+      expect(onStop.onLost).toHaveBeenCalledWith("aborted");
+      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
+  });
+
+  it("respects resolvedQueue cap and drop policy on the steer path without falling back to followup", async () => {
+    const queue: object[] = [];
+    const handle = {
+      ...createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" }),
+      steerCustom: vi.fn((message: Record<string, unknown>) => {
+        const record = { role: "custom", ...message };
+        queue.push(record);
+        return record;
+      }),
+      unsteer: vi.fn((refs: readonly object[]) => {
+        const indexes = refs.map((ref) => queue.indexOf(ref));
+        if (indexes.every((idx) => idx >= 0)) {
+          for (const idx of indexes.toSorted((a, b) => b - a)) {
+            queue.splice(idx, 1);
+          }
+          return "withdrawn" as const;
+        }
+        return "read" as const;
+      }),
+    };
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+
+    try {
+      // dropPolicy="new" at cap=1: second steer is dropped (cancelled), never accepted or requeued.
+      const first = createDeferredRun(
+        {},
+        { isStreaming: true, runId: "steer-cap-1", resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "new" } },
+      );
+      const firstPromise = first.run();
+      await vi.waitFor(() => {
+        expect(first.onAccepted).toHaveBeenCalledTimes(1);
+        expect(queue).toHaveLength(1);
+      });
+
+      const second = createDeferredRun(
+        {},
+        { isStreaming: true, runId: "steer-cap-2", resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "new" } },
+      );
+      const secondErr = await second.run().then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(isQueuedFollowupCancelledError(secondErr)).toBe(true);
+      expect(second.onAccepted).not.toHaveBeenCalled();
+      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+      expect(queue).toHaveLength(1);
+
+      // dropPolicy="old" at cap=1: third steer evicts first (cancels first) and keeps queue length at 1.
+      const third = createDeferredRun(
+        {},
+        { isStreaming: true, runId: "steer-cap-3", resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "old" } },
+      );
+      const thirdPromise = third.run();
+      const firstErr = await firstPromise.then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(isQueuedFollowupCancelledError(firstErr)).toBe(true);
+      expect(third.onAccepted).toHaveBeenCalledTimes(1);
+      expect(queue).toHaveLength(1);
+      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+
+      flushPendingMidTurnSteersForSession(sessionId, () => true, "ended");
+      await thirdPromise;
+      expect(third.onDrained).toHaveBeenCalledTimes(1);
     } finally {
       clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     }

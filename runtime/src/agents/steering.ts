@@ -29,6 +29,7 @@ import {
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { UiResponseStamp } from "../ui-cards/stamp.js";
+import { buildQueueSummaryLine, buildQueueSummaryPrompt, type QueueDropPolicy } from "../utils/queue-helpers.js";
 import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {
   type EmbeddedRunOrigin,
@@ -39,10 +40,18 @@ import {
   steerEmbeddedPiMessages,
   withdrawEmbeddedPiSteer,
 } from "./pi-embedded-runner/runs.js";
-import { armSteerForNextRun, cancelArmedSteer } from "./steering-armed.js";
 import {
+  armSteerForNextRun,
+  cancelArmedSteer,
+  countArmedSteersForSession,
+  evictOldestArmedSteerForSession,
+} from "./steering-armed.js";
+import {
+  evictPendingMidTurnSteer,
+  getPendingMidTurnSteersForSession,
   type MidTurnSteerLostReason,
   type MidTurnSteerWithdrawal,
+  type PendingMidTurnSteerOverflowSummary,
   registerPendingMidTurnSteer,
   withdrawPendingMidTurnSteer,
 } from "./steering-pending.js";
@@ -193,9 +202,25 @@ export function isSessionTurnLaneBusy(sessionId: string, sessionKey?: string): b
   return isEmbeddedPiRunActive(sessionId);
 }
 
+/**
+ * Queue `cap` and `drop` policy applied to mid-turn steers on a session so a
+ * burst cannot grow pi's steering queue without bound.
+ */
+export type SteerQueuePolicy = {
+  cap?: number;
+  dropPolicy?: QueueDropPolicy;
+  /** Short single-line summary recorded if this steer is evicted under `dropPolicy: "summarize"`. */
+  summaryLine?: string;
+  /**
+   * Called when this steer is dropped due to `cap` / `drop` (either immediately
+   * under `"new"`, or later evicted before drain under `"old"` / `"summarize"`).
+   */
+  onDropped?: () => void | Promise<void>;
+};
+
 type SteerPushParams = {
   sessionId: string;
-  messages: readonly EmbeddedSteerMessage[];
+  messages: readonly EmbeddedSteerMessage[] | ((overflowSummary?: string) => readonly EmbeddedSteerMessage[]);
   steerOptions: {
     origin?: EmbeddedRunOrigin;
     sessionKey?: string;
@@ -210,7 +235,42 @@ type SteerPushParams = {
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   onWithdrawn?: () => void | Promise<void>;
   nextRun?: SteerNextRunOptions;
+  queuePolicy?: SteerQueuePolicy;
 };
+
+function runDroppedCallback(cb?: () => void | Promise<void>): void {
+  if (!cb) {
+    return;
+  }
+  try {
+    const result = cb();
+    if (result && typeof result.catch === "function") {
+      void result.catch(() => undefined);
+    }
+  } catch {
+    // Drop callbacks are best-effort settlement hooks and must not abort the steer push.
+  }
+}
+
+function mergeDroppedOverflow(
+  target: PendingMidTurnSteerOverflowSummary,
+  dropped: { summaryLine?: string; overflowSummary?: PendingMidTurnSteerOverflowSummary },
+  summaryLimit: number,
+): void {
+  if (dropped.overflowSummary) {
+    target.droppedCount += dropped.overflowSummary.droppedCount;
+    target.summaryLines.push(...dropped.overflowSummary.summaryLines);
+  }
+  target.droppedCount += 1;
+  const line = dropped.summaryLine?.trim();
+  if (line) {
+    target.summaryLines.push(buildQueueSummaryLine(line));
+  }
+  const limit = Math.max(0, summaryLimit);
+  while (target.summaryLines.length > limit) {
+    target.summaryLines.shift();
+  }
+}
 
 /**
  * Push one ordered batch into the active run, or -- when the caller opted in
@@ -240,7 +300,14 @@ export function cancelArmedMidTurnSteer(steerId: string): boolean {
 }
 
 function pushOrArmSteer(params: SteerPushParams): boolean {
-  const { sessionId, messages, steerOptions, steerId, nextRun } = params;
+  const { sessionId, messages, steerOptions, steerId, nextRun, queuePolicy } = params;
+  const buildMessages = (overflowSummary?: string): readonly EmbeddedSteerMessage[] =>
+    typeof messages === "function" ? messages(overflowSummary) : messages;
+  const cap =
+    typeof queuePolicy?.cap === "number" && Number.isFinite(queuePolicy.cap) && queuePolicy.cap > 0
+      ? Math.floor(queuePolicy.cap)
+      : undefined;
+  const dropPolicy: QueueDropPolicy = queuePolicy?.dropPolicy ?? "summarize";
   let attempts = 0;
   let lastReason: MidTurnSteerRejectReason | undefined;
   // Unlike `lastReason`, kept past a later attempt: the armed queue's re-offers
@@ -249,11 +316,16 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   // not_streaming by the next run until max_wait; with quiet re-offers only the
   // first reason would have been logged, and the second was the diagnosis.
   let lastRefusal: MidTurnSteerRejectReason | undefined;
+  let droppedByPolicy = false;
+  let armedOverflow: PendingMidTurnSteerOverflowSummary | undefined;
   const push = (): boolean => {
     attempts += 1;
     const isFirstAttempt = attempts === 1;
     lastReason = undefined;
-    const refs = steerEmbeddedPiMessages(sessionId, messages, {
+    droppedByPolicy = false;
+    let foldedOverflow: PendingMidTurnSteerOverflowSummary | undefined;
+    const baseMessages = buildMessages();
+    const refs = steerEmbeddedPiMessages(sessionId, baseMessages, {
       ...steerOptions,
       // The runner's own refusal line, likewise once per steer: the armed
       // queue's re-offers are refused without one (steering-armed.ts logs
@@ -268,6 +340,70 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
           steerOptions.onRejected?.(reason);
         }
       },
+      ...(cap !== undefined
+        ? {
+            beforePush: (rawMessages) => {
+              const summaryState: PendingMidTurnSteerOverflowSummary = armedOverflow
+                ? {
+                    droppedCount: armedOverflow.droppedCount,
+                    summaryLines: [...armedOverflow.summaryLines],
+                  }
+                : { droppedCount: 0, summaryLines: [] };
+              const pending = getPendingMidTurnSteersForSession(sessionId);
+              let remaining = pending.length;
+              if (remaining >= cap) {
+                if (dropPolicy === "new") {
+                  droppedByPolicy = true;
+                  runDroppedCallback(queuePolicy?.onDropped);
+                  return null;
+                }
+                for (const candidate of pending) {
+                  if (remaining < cap) {
+                    break;
+                  }
+                  const eviction = evictPendingMidTurnSteer(candidate.steerId, withdrawEmbeddedPiSteer);
+                  if (eviction.outcome === "read") {
+                    remaining -= 1;
+                    continue;
+                  }
+                  if (eviction.outcome === "evicted") {
+                    remaining -= 1;
+                    if (dropPolicy === "summarize") {
+                      mergeDroppedOverflow(summaryState, eviction.entry, cap);
+                    }
+                    continue;
+                  }
+                  // Cannot evict from pi's queue (stopping or unsteer unavailable): fail safe
+                  // by dropping the incoming steer so pi's steering queue stays bounded by cap.
+                  break;
+                }
+                if (remaining >= cap) {
+                  droppedByPolicy = true;
+                  runDroppedCallback(queuePolicy?.onDropped);
+                  return null;
+                }
+              }
+              if (dropPolicy === "summarize" && summaryState.droppedCount > 0) {
+                foldedOverflow = {
+                  droppedCount: summaryState.droppedCount,
+                  summaryLines: [...summaryState.summaryLines],
+                };
+                const summaryBlock = buildQueueSummaryPrompt({
+                  state: {
+                    dropPolicy: "summarize",
+                    droppedCount: summaryState.droppedCount,
+                    summaryLines: [...summaryState.summaryLines],
+                  },
+                  noun: "steered message",
+                });
+                if (summaryBlock) {
+                  return buildMessages(summaryBlock);
+                }
+              }
+              return rawMessages;
+            },
+          }
+        : {}),
     });
     const ref = refs?.at(-1);
     if (!ref) {
@@ -281,9 +417,12 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         sessionId,
         ref,
         refs: refs ?? [ref],
+        ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
+        ...(foldedOverflow ? { overflowSummary: foldedOverflow } : {}),
         onDrained: params.onDrained,
         onLost: params.onLost,
         ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
+        ...(queuePolicy?.onDropped ? { onDropped: queuePolicy.onDropped } : {}),
       });
     }
     // Reached from both routes: this synchronous attempt and the armed
@@ -298,6 +437,9 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   if (push()) {
     return true;
   }
+  if (droppedByPolicy) {
+    return true;
+  }
   if (!nextRun) {
     return false;
   }
@@ -309,6 +451,31 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   if (!isSessionTurnLaneBusy(sessionId, nextRun.sessionKey)) {
     return false;
   }
+  if (cap !== undefined) {
+    const pendingCount = getPendingMidTurnSteersForSession(sessionId).length;
+    let armedCount = countArmedSteersForSession(sessionId);
+    if (pendingCount + armedCount >= cap) {
+      if (dropPolicy === "new") {
+        runDroppedCallback(queuePolicy?.onDropped);
+        return true;
+      }
+      const overflow: PendingMidTurnSteerOverflowSummary = { droppedCount: 0, summaryLines: [] };
+      while (armedCount > 0 && pendingCount + armedCount >= cap) {
+        const evicted = evictOldestArmedSteerForSession(sessionId);
+        if (!evicted) {
+          break;
+        }
+        armedWithdrawHooks.delete(evicted.steerId);
+        armedCount -= 1;
+        if (dropPolicy === "summarize") {
+          mergeDroppedOverflow(overflow, evicted, cap);
+        }
+      }
+      if (overflow.droppedCount > 0) {
+        armedOverflow = overflow;
+      }
+    }
+  }
   const armedId = steerId ?? generateSecureUuid();
   if (params.onWithdrawn) {
     armedWithdrawHooks.set(armedId, params.onWithdrawn);
@@ -318,10 +485,10 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     sessionId,
     push: () => {
       const pushed = push();
-      if (pushed) {
+      if (pushed || droppedByPolicy) {
         armedWithdrawHooks.delete(armedId);
       }
-      return pushed;
+      return pushed || droppedByPolicy;
     },
     // A re-offer refused for authority (the turn that started is not one this steer may join) ends the wait at
     // once, as the first offer's would have: waiting out that turn cannot make it this steer's.
@@ -331,6 +498,9 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
       armedWithdrawHooks.delete(armedId);
       nextRun.onExpired?.(lastRefusal);
     },
+    ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
+    ...(armedOverflow ? { overflowSummary: armedOverflow } : {}),
+    ...(queuePolicy?.onDropped ? { onDropped: queuePolicy.onDropped } : {}),
     armedAt: Date.now(),
   });
   nextRun.onArmed?.();
@@ -395,6 +565,8 @@ export function steerIntoActiveRun(
     remoteSpeaker?: RemoteSpeakerContact;
     /** Hold the steer for the next run rather than refusing it between turns. */
     nextRun?: SteerNextRunOptions;
+    /** Queue `cap` and `drop` policy enforced on this session's steering queue. */
+    queuePolicy?: SteerQueuePolicy;
     /** Model-only notes written right after this message (a user_prompt answer it could not verify). */
     notes?: readonly InboundSystemEntry[];
   },
@@ -408,9 +580,17 @@ export function steerIntoActiveRun(
   const remoteAuthor = source === "remote_peer" ? opts?.inputProvenance?.remoteAuthor : undefined;
   const hostedOwner = source === "user" && isHostedOwnerInputProvenance(opts?.inputProvenance);
   const flow = source === "user" ? readFlowInputSource(opts?.inputProvenance) : undefined;
-  const midTurnMessage = {
+  const buildMidTurnMessage = (overflowSummary?: string) => ({
     customType: MID_TURN_CUSTOM_TYPE,
-    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner, opts?.remoteSpeaker, flow),
+    content: formatMidTurnSteerText(
+      overflowSummary ? `${overflowSummary}\n\n${text}` : text,
+      source,
+      senderAgentId,
+      remoteAuthor,
+      hostedOwner,
+      opts?.remoteSpeaker,
+      flow,
+    ),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Player One's transcript readers project details.displayText instead.
     display: false,
@@ -423,7 +603,7 @@ export function steerIntoActiveRun(
       ...(opts?.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
       ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),
     },
-  };
+  });
   const steerOptions = {
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
@@ -459,18 +639,27 @@ export function steerIntoActiveRun(
           return opts?.onDrained?.();
         }
       : opts?.onDrained;
+  const trailingMessages: EmbeddedSteerMessage[] = [
+    ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
+    ...(opts?.notes ?? []).map((note) => ({
+      kind: "agent" as const,
+      message: buildSystemEntryMessage({
+        ...note,
+        idempotencyKey: `${opts?.clientMessageId ?? steerId}:${note.idempotencyKey}`,
+      }),
+    })),
+  ];
+  const resolvedQueuePolicy = opts?.queuePolicy
+    ? {
+        ...opts.queuePolicy,
+        summaryLine: opts.queuePolicy.summaryLine ?? displayText ?? text,
+      }
+    : undefined;
   return pushOrArmSteer({
     sessionId,
-    messages: [
-      { kind: "custom", message: midTurnMessage },
-      ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
-      ...(opts?.notes ?? []).map((note) => ({
-        kind: "agent" as const,
-        message: buildSystemEntryMessage({
-          ...note,
-          idempotencyKey: `${opts?.clientMessageId ?? steerId}:${note.idempotencyKey}`,
-        }),
-      })),
+    messages: (overflowSummary?: string) => [
+      { kind: "custom", message: buildMidTurnMessage(overflowSummary) },
+      ...trailingMessages,
     ],
     steerOptions,
     ...(steerId ? { steerId } : {}),
@@ -479,6 +668,7 @@ export function steerIntoActiveRun(
     ...(opts?.onLost ? { onLost: opts.onLost } : {}),
     ...(opts?.onWithdrawn ? { onWithdrawn: opts.onWithdrawn } : {}),
     ...(opts?.nextRun ? { nextRun: opts.nextRun } : {}),
+    ...(resolvedQueuePolicy ? { queuePolicy: resolvedQueuePolicy } : {}),
   });
 }
 

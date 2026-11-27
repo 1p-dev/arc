@@ -158,7 +158,7 @@ import {
 import { acquireSessionWriteLock, resolveSessionLockMaxHoldFromTimeout } from "../../session-write-lock.js";
 import { detectRuntimeShell } from "../../shell-utils.js";
 import { applySkillEnvOverrides, applySkillEnvOverridesFromSnapshot, resolveSkillsPromptForRun } from "../../skills.js";
-import { flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
+import { flushPendingMidTurnSteersForSession, resolveMidTurnSteerLostReason } from "../../steering-pending.js";
 import { buildMidTurnSteeringPromptSection } from "../../steering.js";
 import { finalizeSystemMessagesForModel, prepareSystemMessagesForModel } from "../../system-message-context.js";
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
@@ -3639,12 +3639,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         throw err;
       }
 
+      const getAbortReason = (signal: AbortSignal): unknown =>
+        "reason" in signal ? (signal as { reason?: unknown }).reason : undefined;
       let aborted = Boolean(params.abortSignal?.aborted);
+      let explicitlyAborted = Boolean(
+        params.abortSignal?.aborted && !isTimeoutError(getAbortReason(params.abortSignal)),
+      );
       let yieldAborted = false;
       let timedOut = false;
       let timedOutDuringCompaction = false;
-      const getAbortReason = (signal: AbortSignal): unknown =>
-        "reason" in signal ? (signal as { reason?: unknown }).reason : undefined;
       const makeAbortError = (signal: AbortSignal): Error => {
         const reason = getAbortReason(signal);
         const err = reason ? new Error("aborted", { cause: reason }) : new Error("aborted");
@@ -3669,6 +3672,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         aborted = true;
         if (isTimeout) {
           timedOut = true;
+        } else {
+          explicitlyAborted = true;
         }
         // The run's queued messages leave with the stop rather than reaching
         // pi's next turn; the teardown flush below settles the tracked ones.
@@ -4517,6 +4522,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           });
           if (yieldAborted) {
             aborted = false;
+            explicitlyAborted = false;
             // Ensure the session abort has mostly settled before proceeding, but
             // don't deadlock the whole run if the underlying session abort hangs.
             await waitForSessionsYieldAbortSettle({
@@ -4886,16 +4892,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         clearActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey);
         // pi's steering queue dies with the run: settle pending mid-turn
         // steers. A steer that drained is delivered; one that never drained is
-        // "lost" and the caller decides what to do based on WHY the run ended.
-        // On a natural end it requeues the message; on an abort (user Stop) or
-        // timeout it must NOT -- Stop means stop, and the client holds the
-        // message in its paused queue. The membership check catches drains
-        // whose event delivery raced the unsubscribe above.
+        // "lost" and the caller decides what to do based on WHY the run ended:
+        // - "ended": natural end -> requeue as a followup turn.
+        // - "timed_out": run timeout -> user never pressed Stop, so webchat
+        //   requeues as a followup turn instead of pausing.
+        // - "aborted": explicit Stop -> Stop means stop; webchat holds the
+        //   message in its paused client queue.
+        // The membership check catches drains whose event delivery raced the
+        // unsubscribe above.
         try {
           flushPendingMidTurnSteersForSession(
             params.sessionId,
             (ref) => activeSession.messages.includes(ref as (typeof activeSession.messages)[number]),
-            aborted || timedOut,
+            resolveMidTurnSteerLostReason({ aborted, timedOut, explicitlyAborted }),
           );
         } catch (err) {
           log.warn(`mid-turn steer flush failed: runId=${params.runId} ${String(err)}`);
