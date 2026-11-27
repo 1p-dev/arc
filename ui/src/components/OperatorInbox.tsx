@@ -38,6 +38,7 @@ import {
 } from "@/gateway/execApprovals";
 import { describeAlwaysChoice, describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { CommandSeenGate } from "@/components/chat/useCommandSeen";
+import { TAKE_ON_TEXT_CLASS, withMutedEscapes } from "@/components/chat/takeOnText";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
@@ -1103,9 +1104,13 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                       ref={seen.boxRef}
                       onScroll={seen.onScroll}
                       data-exec-approval-command={approval.id}
-                      className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
+                      className={cn(
+                        "mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1",
+                        // A take-on card's text is drawn as the chat's card draws it (`takeOnText.tsx`).
+                        approval.request.openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-[11px] text-foreground/80",
+                      )}
                     >
-                      {command}
+                      {approval.request.openCommand ? withMutedEscapes(command) : command}
                     </p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {timeAgo(new Date(approval.createdAtMs).toISOString())}
@@ -1192,9 +1197,12 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                     </p>
                     <p
                       data-exec-approval-command={approval.id}
-                      className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                      className={cn(
+                        "mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 text-muted-foreground",
+                        approval.request.openCommand ? "text-xs leading-relaxed" : "font-mono text-[11px]",
+                      )}
                     >
-                      {command}
+                      {approval.request.openCommand ? withMutedEscapes(command) : command}
                     </p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
