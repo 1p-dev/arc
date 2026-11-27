@@ -210,10 +210,10 @@ function resolveDefaultAgentDir(stateDir: string): string {
  * The config may live in stateDir (legacy/bare-metal) or ~/.1p/
  * (Docker/K8s). Returns deduplicated paths to existing files only.
  */
-export function findConfigFiles(stateDir: string): string[] {
+export function findConfigFiles(stateDir: string, env?: NodeJS.ProcessEnv): string[] {
   const searchDirs = new Set<string>();
   searchDirs.add(stateDir);
-  searchDirs.add(getStateDir());
+  searchDirs.add(getStateDir(env));
 
   const found: string[] = [];
   for (const dir of searchDirs) {
@@ -233,14 +233,14 @@ export function findConfigFiles(stateDir: string): string[] {
  * We must write to BOTH locations so the gateway's runtime snapshot and
  * pi-ai's on-demand reads both see the same data.
  */
-export function listAgentDirs(stateDir: string): string[] {
+export function listAgentDirs(stateDir: string, env?: NodeJS.ProcessEnv): string[] {
   const dirs = new Set<string>();
 
   // Always include the default agent dir (pi-ai convention: with /agent)
   dirs.add(resolveDefaultAgentDir(stateDir));
 
   // Read config to find the agentDir the runtime actually uses per agent.
-  for (const configPath of findConfigFiles(stateDir)) {
+  for (const configPath of findConfigFiles(stateDir, env)) {
     try {
       const config = readConfigSourceForProjection(configPath) as { agents?: { list?: any[] } };
       const agents: any[] = config?.agents?.list ?? [];
