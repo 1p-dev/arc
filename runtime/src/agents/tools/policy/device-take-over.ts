@@ -176,11 +176,17 @@ function sentenceOf(tool: string, args: Record<string, unknown>, q: CallParts, c
       const at = placeOf(args.element, args.find, args.x, args.y, q);
       return `Click${at ? ` ${at}` : ""} in the focused window on ${on}`;
     }
-    case "input_drag":
+    case "input_drag": {
+      const stroke = Array.isArray(args.dragPath) ? args.dragPath : Array.isArray(args.path) ? args.path : undefined;
+      if (stroke) {
+        const points = stroke.map((point) => `${rawOf(xOf(point)) ?? "?"},${rawOf(yOf(point)) ?? "?"}`).join(" to ");
+        return `Drag along ${q.quote(points, "path")} in the focused window on ${on}`;
+      }
       return (
         `Drag from ${placeOf(args.fromElement, undefined, xOf(args.from), yOf(args.from), q, "") ?? "the pointer"} ` +
         `to ${placeOf(args.toElement, undefined, xOf(args.to), yOf(args.to), q, "") ?? "(no place given)"} in the focused window on ${on}`
       );
+    }
     case "input_scroll": {
       const by = [args.dx, args.dy].some((n) => typeof n === "number")
         ? ` by ${q.quote({ dx: args.dx, dy: args.dy }, "amount")}`

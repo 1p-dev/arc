@@ -48,6 +48,10 @@ const SECRET_PATH_SEQUENCES: readonly string[] = [
   "google/chrome",
   "chromium",
   "bravesoftware",
+  "vivaldi",
+  "yandex/yandexbrowser",
+  "application support/arc",
+  "github cli",
   "microsoft/edge",
   "mozilla/firefox",
   ".mozilla",
@@ -62,9 +66,11 @@ const SECRET_PATH_SEQUENCES: readonly string[] = [
   "cursor/user/globalstorage",
 ];
 const SECRET_FILE_NAMES =
-  /^(\.env(\..*)?|cookies(-journal)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|\.?[^/]*_history(\.txt)?|\.history|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
+  /^(\.env(\..*)?|cookies(-journal)?|id_(rsa|dsa|ecdsa|ed25519)(_sk)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|\.?[^/]*_history(\.txt)?|\.history|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
+/** Folders known by how their name starts: the Arc browser's Windows package (`TheBrowserCompany.Arc_…`). */
+const SECRET_PART_PREFIXES: readonly string[] = ["thebrowsercompany.arc"];
 /** A Windows 8.3 short name (`SSH~1`): which long name it stands for cannot be told here, so it is treated as one. */
-const SHORT_NAME = /~\d+$/u;
+const SHORT_NAME = /~\d+(\.[^./]*)?$/u;
 
 /** Pure. Whether a path names a place credentials are kept, or a file of them, on any computer. */
 export function pathIsSecretLocation(path: unknown): boolean {
@@ -82,6 +88,7 @@ export function pathIsSecretLocation(path: unknown): boolean {
   const joined = `/${parts.join("/")}/`;
   return (
     parts.some((part) => SECRET_PATH_PARTS.has(part) || SECRET_FILE_NAMES.test(part) || SHORT_NAME.test(part)) ||
-    SECRET_PATH_SEQUENCES.some((sequence) => joined.includes(`/${sequence}/`))
+    SECRET_PATH_SEQUENCES.some((sequence) => joined.includes(`/${sequence}/`)) ||
+    parts.some((part) => SECRET_PART_PREFIXES.some((prefix) => part.startsWith(prefix)))
   );
 }
