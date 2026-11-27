@@ -562,7 +562,12 @@ describe("the file sync copies only the skills that changed", () => {
     ).skills.find((row) => row.name === name)?.digest;
 
   /** Run a boot with the file reads and writes under the config home recorded. */
-  async function recordedBoot(): Promise<{ reads: string[]; writes: string[]; lines: string[] }> {
+  async function recordedBoot(): Promise<{
+    reads: string[];
+    writes: string[];
+    rawWrites: string[];
+    lines: string[];
+  }> {
     const lines: string[] = [];
     const home = dirname(playerOneConfigHomePath("skills"));
     fileCalls.calls.length = 0;
@@ -583,8 +588,17 @@ describe("the file sync copies only the skills that changed", () => {
             !entry.file.includes("skills-installed.json") &&
             !entry.file.endsWith(".foldignore"),
         )
-        .map((entry) => entry.file);
-    return { reads: under("readFile"), writes: under("writeFile"), lines };
+        .map((entry) => entry.file.replace(/\.\d+\.[0-9a-f-]+\.tmp$/i, ""));
+    const rawWrites = fileCalls.calls
+      .filter(
+        (entry) =>
+          entry.call === "writeFile" &&
+          entry.file.startsWith(home) &&
+          !entry.file.includes("skills-installed.json") &&
+          !entry.file.endsWith(".foldignore"),
+      )
+      .map((entry) => entry.file);
+    return { reads: under("readFile"), writes: under("writeFile"), rawWrites, lines };
   }
 
   it("the first boot does a full sync and writes the manifest; the old whole-bundle hash is gone", async () => {
@@ -667,6 +681,9 @@ describe("the file sync copies only the skills that changed", () => {
 
     expect(readFileSync(installedScript, "utf8")).toBe("echo two\n");
     expect(upgrade.writes).toEqual([installedScript]);
+    // Every synced skill file (SKILL.md and companions) lands via a temp file + rename.
+    expect(upgrade.rawWrites).toEqual([expect.stringMatching(/run\.sh\.\d+\.[0-9a-f-]+\.tmp$/)]);
+    expect(readdirSync(dirname(installedScript)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect(upgrade.lines).toContainEqual(
       expect.stringContaining("1 skill(s) copied, 0 checked and already current, 88 unchanged"),
     );

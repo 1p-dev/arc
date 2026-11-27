@@ -139,7 +139,7 @@ function arm(): void {
   state.timer = setTimeout(() => {
     state.timer = undefined;
     state.armedFor = undefined;
-    void tick();
+    void tick({ requireStarted: true });
   }, delay);
   state.timer.unref?.();
 }
@@ -153,18 +153,31 @@ function clearTimer(): void {
 }
 
 /** One timer firing: settle what is due, deliver what is owed, arm for the next. Exported for tests. */
-export async function runLockTick(): Promise<void> {
+export async function runLockTick(opts?: { requireStarted?: boolean }): Promise<void> {
+  const requireStarted = opts?.requireStarted === true;
   // A tick looks at everything, so the timer it may have been armed by is spent.
   clearTimer();
+  if (requireStarted && !state.started) {
+    return;
+  }
   try {
     await pruneIfDue();
+    if (requireStarted && !state.started) {
+      return;
+    }
     await sweepDueLocks();
+    if (requireStarted && !state.started) {
+      return;
+    }
     await deliverOwed();
     state.backoffUntil = undefined;
   } catch (error) {
     // Waits RETRY_MS before the next try, so a lasting fault is not a tight loop.
     state.backoffUntil = state.deps.now() + RETRY_MS;
     log.warn(`evt=lock-tick-failed error=${String(error)}`);
+  }
+  if (requireStarted && !state.started) {
+    return;
   }
   try {
     arm();
@@ -190,7 +203,7 @@ export async function startLockService(): Promise<void> {
   state.prunedAt = undefined;
   state.retryAt = undefined;
   state.backoffUntil = undefined;
-  await runLockTick();
+  await runLockTick({ requireStarted: true });
 }
 
 export function stopLockService(): void {

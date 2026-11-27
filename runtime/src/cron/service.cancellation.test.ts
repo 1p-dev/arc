@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearCommandLane, setCommandLaneConcurrency } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
@@ -297,5 +298,282 @@ describe("Cron cancellation stops in-flight work", () => {
     expect(runner.abortReason()).toBe("cron: run cancelled (schedule removed)");
 
     cron.stop();
+  });
+
+  it("interrupts an in-flight start() catch-up, clears running markers, and does not arm the timer", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const firstDueAt = now - 10_000;
+    const secondDueAt = now - 5_000;
+    const firstJob = createDueIsolatedJob({ id: "catchup-1", nowMs: now, nextRunAtMs: firstDueAt });
+    const secondJob = createDueIsolatedJob({ id: "catchup-2", nowMs: now, nextRunAtMs: secondDueAt });
+    await writeCronJobs(store.storePath, [firstJob, secondJob]);
+
+    const runner = createParkedRunner();
+    const state = createCronServiceState({
+      storePath: store.storePath,
+      cronEnabled: true,
+      log: createNoopLogger(),
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: runner.runIsolatedAgentJob,
+    });
+    const { start, stop } = await import("./service/ops.js");
+
+    const startPromise = start(state);
+    await runner.started;
+
+    stop(state);
+    await startPromise;
+
+    expect(runner.aborted()).toBe(true);
+    expect(runner.abortReason()).toBe("cron: run interrupted (scheduler stopped)");
+    // Only the first catch-up job started; the second was never dispatched.
+    expect(runner.runIsolatedAgentJob).toHaveBeenCalledTimes(1);
+    // Neither the job timer nor the session reaper remains armed after stop().
+    expect(state.timer).toBeNull();
+    expect(state.reaperUnregister).toBeNull();
+    // Both the interrupted run and the unstarted candidate stay enabled and due
+    // with runningAtMs cleared and no terminal skipped/error outcome written.
+    const storedFirst = state.store?.jobs.find((job) => job.id === "catchup-1");
+    expect(storedFirst?.enabled).toBe(true);
+    expect(storedFirst?.state.runningAtMs).toBeUndefined();
+    expect(storedFirst?.state.lastStatus).toBeUndefined();
+    expect(storedFirst?.state.lastError).toBeUndefined();
+    expect(storedFirst?.state.nextRunAtMs).toBe(firstDueAt);
+    const storedSecond = state.store?.jobs.find((job) => job.id === "catchup-2");
+    expect(storedSecond?.enabled).toBe(true);
+    expect(storedSecond?.state.runningAtMs).toBeUndefined();
+    expect(storedSecond?.state.lastStatus).toBeUndefined();
+    expect(storedSecond?.state.nextRunAtMs).toBe(secondDueAt);
+  });
+
+  it("keeps a one-shot at job enabled and runs it on the next start after stop() interrupts it mid-run", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const dueAtMs = now - 10_000;
+    await writeCronJobs(store.storePath, [
+      createDueIsolatedJob({
+        id: "one-shot-interrupted",
+        nowMs: now,
+        nextRunAtMs: dueAtMs,
+        deleteAfterRun: false,
+      }),
+    ]);
+
+    const firstRunner = createParkedRunner();
+    const firstCron = new CronService({
+      cronEnabled: true,
+      storePath: store.storePath,
+      log: noopLogger,
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: firstRunner.runIsolatedAgentJob,
+    });
+
+    const firstStart = firstCron.start();
+    await firstRunner.started;
+
+    firstCron.stop();
+    await firstStart;
+
+    expect(firstRunner.aborted()).toBe(true);
+    expect(firstRunner.abortReason()).toBe("cron: run interrupted (scheduler stopped)");
+
+    const persistedAfterStop = JSON.parse(await fs.readFile(store.storePath, "utf-8")) as {
+      jobs: Array<{
+        id: string;
+        enabled: boolean;
+        state: { runningAtMs?: number; lastStatus?: string; lastError?: string; nextRunAtMs?: number };
+      }>;
+    };
+    const jobAfterStop = persistedAfterStop.jobs.find((job) => job.id === "one-shot-interrupted");
+    expect(jobAfterStop?.enabled).toBe(true);
+    expect(jobAfterStop?.state.runningAtMs).toBeUndefined();
+    expect(jobAfterStop?.state.lastStatus).toBeUndefined();
+    expect(jobAfterStop?.state.lastError).toBeUndefined();
+    expect(jobAfterStop?.state.nextRunAtMs).toBe(dueAtMs);
+
+    // Boot a second CronService on the same store (simulating restart or
+    // restart-cron hot reload) and confirm the one-shot runs to completion.
+    const secondRunner = vi.fn(async () => ({ status: "ok" as const, summary: "ran after restart" }));
+    const secondCron = new CronService({
+      cronEnabled: true,
+      storePath: store.storePath,
+      log: noopLogger,
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: secondRunner,
+    });
+
+    await secondCron.start();
+    expect(secondRunner).toHaveBeenCalledTimes(1);
+    const afterRestart = (await secondCron.list({ includeDisabled: true })).find(
+      (job) => job.id === "one-shot-interrupted",
+    );
+    expect(afterRestart?.state.lastStatus).toBe("ok");
+    expect(afterRestart?.enabled).toBe(false);
+    secondCron.stop();
+  });
+
+  it("keeps a recurring job due and re-runs its interrupted slot on the next start after stop()", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const dueAtMs = now - 10_000;
+    await writeCronJobs(store.storePath, [
+      createIsolatedRegressionJob({
+        id: "recurring-interrupted",
+        name: "recurring interrupted",
+        scheduledAt: dueAtMs,
+        schedule: { kind: "every", everyMs: 60_000, anchorMs: dueAtMs - 60_000 },
+        payload: { kind: "agentTurn", message: "work" },
+        state: { nextRunAtMs: dueAtMs },
+      }),
+    ]);
+
+    // Throw on abort to prove the interrupted classification wins over an
+    // abort rejection as well as a late return.
+    const firstRunner = createParkedRunner({ onAbort: "throw" });
+    const firstCron = new CronService({
+      cronEnabled: true,
+      storePath: store.storePath,
+      log: noopLogger,
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: firstRunner.runIsolatedAgentJob,
+    });
+
+    const firstStart = firstCron.start();
+    await firstRunner.started;
+
+    firstCron.stop();
+    await firstStart;
+
+    expect(firstRunner.aborted()).toBe(true);
+    expect(firstRunner.abortReason()).toBe("cron: run interrupted (scheduler stopped)");
+
+    const persistedAfterStop = JSON.parse(await fs.readFile(store.storePath, "utf-8")) as {
+      jobs: Array<{
+        id: string;
+        enabled: boolean;
+        state: {
+          runningAtMs?: number;
+          lastStatus?: string;
+          lastError?: string;
+          consecutiveErrors?: number;
+          nextRunAtMs?: number;
+        };
+      }>;
+    };
+    const jobAfterStop = persistedAfterStop.jobs.find((job) => job.id === "recurring-interrupted");
+    expect(jobAfterStop?.enabled).toBe(true);
+    expect(jobAfterStop?.state.runningAtMs).toBeUndefined();
+    expect(jobAfterStop?.state.lastStatus).toBeUndefined();
+    expect(jobAfterStop?.state.lastError).toBeUndefined();
+    expect(jobAfterStop?.state.consecutiveErrors ?? 0).toBe(0);
+    expect(jobAfterStop?.state.nextRunAtMs).toBe(dueAtMs);
+
+    const secondRunner = vi.fn(async () => ({ status: "ok" as const, summary: "reran after restart" }));
+    const secondCron = new CronService({
+      cronEnabled: true,
+      storePath: store.storePath,
+      log: noopLogger,
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: secondRunner,
+    });
+
+    await secondCron.start();
+    expect(secondRunner).toHaveBeenCalledTimes(1);
+    const afterRestart = (await secondCron.list({ includeDisabled: true })).find(
+      (job) => job.id === "recurring-interrupted",
+    );
+    expect(afterRestart?.enabled).toBe(true);
+    expect(afterRestart?.state.lastStatus).toBe("ok");
+    expect(afterRestart?.state.nextRunAtMs).toBeGreaterThan(dueAtMs);
+    secondCron.stop();
+  });
+
+  it("keeps a one-shot at job enabled and due when stop() interrupts a regular timer tick", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const dueAtMs = now - 5_000;
+    await writeCronJobs(store.storePath, [
+      createDueIsolatedJob({
+        id: "timer-one-shot",
+        nowMs: now,
+        nextRunAtMs: dueAtMs,
+        deleteAfterRun: false,
+      }),
+    ]);
+
+    const firstRunner = createParkedRunner();
+    const state = createCronServiceState({
+      storePath: store.storePath,
+      cronEnabled: true,
+      log: createNoopLogger(),
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: firstRunner.runIsolatedAgentJob,
+    });
+    const { stop } = await import("./service/ops.js");
+    const { onTimer } = await import("./service/timer.js");
+
+    const tickPromise = onTimer(state);
+    await firstRunner.started;
+
+    stop(state);
+    await tickPromise;
+
+    expect(firstRunner.aborted()).toBe(true);
+    expect(firstRunner.abortReason()).toBe("cron: run interrupted (scheduler stopped)");
+    expect(state.timer).toBeNull();
+
+    const secondRunner = vi.fn(async () => ({ status: "ok" as const, summary: "ran after timer interrupt" }));
+    const secondCron = new CronService({
+      cronEnabled: true,
+      storePath: store.storePath,
+      log: noopLogger,
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: secondRunner,
+    });
+
+    await secondCron.start();
+    expect(secondRunner).toHaveBeenCalledTimes(1);
+    const afterRestart = (await secondCron.list({ includeDisabled: true })).find((job) => job.id === "timer-one-shot");
+    expect(afterRestart?.state.lastStatus).toBe("ok");
+    expect(afterRestart?.enabled).toBe(false);
+    secondCron.stop();
+  });
+
+  it("ignores start() when stop() has already been called", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const due = createDueIsolatedJob({ id: "before-start", nowMs: now, nextRunAtMs: now - 10_000 });
+    await writeCronJobs(store.storePath, [due]);
+
+    const runIsolatedAgentJob = vi.fn(async () => ({ status: "ok" as const, summary: "ran" }));
+    const state = createCronServiceState({
+      storePath: store.storePath,
+      cronEnabled: true,
+      log: createNoopLogger(),
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob,
+    });
+    const { start, stop } = await import("./service/ops.js");
+
+    stop(state);
+    await start(state);
+
+    expect(runIsolatedAgentJob).not.toHaveBeenCalled();
+    expect(state.timer).toBeNull();
+    expect(state.reaperUnregister).toBeNull();
   });
 });

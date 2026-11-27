@@ -23,7 +23,13 @@ import type {
   CronRunStatus,
   CronRunTelemetry,
 } from "../types.js";
-import { abortedRunOutcome, isCancelledRunReason, registerActiveRun, releaseActiveRun } from "./active-runs.js";
+import {
+  abortedRunOutcome,
+  isCancelledRunReason,
+  isInterruptedRunReason,
+  registerActiveRun,
+  releaseActiveRun,
+} from "./active-runs.js";
 import { postRunToChat } from "./chat-post.js";
 import {
   computeJobPreviousRunAtMs,
@@ -65,9 +71,19 @@ type TimedCronRunOutcome = CronRunOutcome &
     jobId: string;
     delivered?: boolean;
     deliveryAttempted?: boolean;
+    interrupted?: boolean;
     startedAt: number;
     endedAt: number;
   };
+
+type CronRunCoreResult = Awaited<ReturnType<typeof executeJobCore>> & {
+  /**
+   * Set when the scheduler itself stopped and interrupted an in-flight run.
+   * Callers clear `runningAtMs` without applying a terminal outcome so the
+   * next scheduler start re-runs the job.
+   */
+  interrupted?: boolean;
+};
 
 type StartupCatchupCandidate = {
   jobId: string;
@@ -86,24 +102,21 @@ type StartupCatchupPlan = {
  * post is made once, whichever started it. A run that throws posts its failure
  * and still throws, for its caller to record as it always has.
  */
-export async function executeJobCoreWithTimeout(
-  state: CronServiceState,
-  job: CronJob,
-): Promise<Awaited<ReturnType<typeof executeJobCore>>> {
-  let result: Awaited<ReturnType<typeof executeJobCore>>;
+export async function executeJobCoreWithTimeout(state: CronServiceState, job: CronJob): Promise<CronRunCoreResult> {
+  let result: CronRunCoreResult;
   try {
     result = await runJobCoreWithTimeout(state, job);
   } catch (err) {
     postRunToChat(state, job, { status: "error", error: String(err) });
     throw err;
   }
+  if (result.interrupted) {
+    return result;
+  }
   return postRunToChat(state, job, result);
 }
 
-async function runJobCoreWithTimeout(
-  state: CronServiceState,
-  job: CronJob,
-): Promise<Awaited<ReturnType<typeof executeJobCore>>> {
+async function runJobCoreWithTimeout(state: CronServiceState, job: CronJob): Promise<CronRunCoreResult> {
   const jobTimeoutMs = resolveCronJobTimeoutMs(job);
   // Every run gets a controller, not just the ones with a timeout: the
   // registry is what lets `remove`/`update` reach an execution already in
@@ -124,25 +137,32 @@ async function runJobCoreWithTimeout(
   const run = executeJobCore(state, job, runAbortController.signal);
   let ceiling: AbortSignal | undefined;
   try {
-    if (typeof jobTimeoutMs !== "number") {
-      return withFiredCeiling(await run);
+    const rawResult =
+      typeof jobTimeoutMs !== "number"
+        ? await run
+        : await withTimeout(
+            (signal) => {
+              ceiling = signal;
+              return run;
+            },
+            { timeoutMs: jobTimeoutMs, label: "cron job" },
+          );
+    if (isInterruptedRunReason(runAbortController.signal.reason)) {
+      return { status: "skipped", error: runAbortController.signal.reason, interrupted: true };
     }
-    return withFiredCeiling(
-      await withTimeout(
-        (signal) => {
-          ceiling = signal;
-          return run;
-        },
-        { timeoutMs: jobTimeoutMs, label: "cron job" },
-      ),
-    );
+    return withFiredCeiling(rawResult);
   } catch (err) {
-    // A cancelled run is not a failure, and a run this function stopped is a
-    // timeout with a known ceiling. Both are classified here rather than left
-    // for each caller to guess at from an AbortError -- which is how a gateway
-    // drain used to be reported to the owner as a ceiling it never hit. The
-    // ceiling is told by identity with this call's own deadline, never by a
-    // timeout-shaped error from inside the run.
+    // A scheduler-stop interruption leaves no outcome so the next start
+    // re-runs the job. An operator-cancelled run is not a failure, and a run
+    // this function stopped is a timeout with a known ceiling. Both are
+    // classified here rather than left for each caller to guess at from an
+    // AbortError -- which is how a gateway drain used to be reported to the
+    // owner as a ceiling it never hit. The ceiling is told by identity with
+    // this call's own deadline, never by a timeout-shaped error from inside
+    // the run.
+    if (isInterruptedRunReason(runAbortController.signal.reason)) {
+      return { status: "skipped", error: runAbortController.signal.reason, interrupted: true };
+    }
     if (isCancelledRunReason(runAbortController.signal.reason)) {
       return abortedRunOutcome(runAbortController.signal.reason);
     }
@@ -757,6 +777,9 @@ export function armTimer(state: CronServiceState) {
     clearTimeout(state.timer);
   }
   state.timer = null;
+  if (state.stopped) {
+    return;
+  }
   if (!state.deps.cronEnabled) {
     state.deps.log.debug({}, "cron: armTimer skipped - scheduler disabled");
     return;
@@ -798,6 +821,10 @@ export function armTimer(state: CronServiceState) {
 function armRunningRecheckTimer(state: CronServiceState) {
   if (state.timer) {
     clearTimeout(state.timer);
+  }
+  state.timer = null;
+  if (state.stopped) {
+    return;
   }
   state.timer = setTimeout(() => {
     runCronTimerPass(state);
@@ -909,6 +936,9 @@ export function stopSessionReaper(state: CronServiceState) {
 }
 
 export async function onTimer(state: CronServiceState) {
+  if (state.stopped) {
+    return;
+  }
   if (state.running) {
     // Re-arm the timer so the scheduler keeps ticking even when a job is
     // still executing.  Without this, a long-running job (e.g. an agentTurn
@@ -928,7 +958,13 @@ export async function onTimer(state: CronServiceState) {
   armRunningRecheckTimer(state);
   try {
     const tickPlan = await locked(state, async () => {
+      if (state.stopped) {
+        return { toRun: [], governorDeferred: [] };
+      }
       await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+      if (state.stopped) {
+        return { toRun: [], governorDeferred: [] };
+      }
       const dueCheckNow = state.deps.nowMs();
       let due = collectRunnableJobs(state, dueCheckNow);
 
@@ -1038,6 +1074,9 @@ export async function onTimer(state: CronServiceState) {
     let cursor = 0;
     const workers = Array.from({ length: concurrency }, async () => {
       for (;;) {
+        if (state.stopped) {
+          return;
+        }
         const index = cursor++;
         if (index >= dueJobs.length) {
           return;
@@ -1055,11 +1094,31 @@ export async function onTimer(state: CronServiceState) {
       (entry): entry is TimedCronRunOutcome => entry !== undefined,
     );
 
-    if (completedResults.length > 0) {
+    if (dueJobs.length > 0) {
       await locked(state, async () => {
         await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+        const appliedIds = new Set<string>();
         for (const result of completedResults) {
+          if (result.interrupted) {
+            continue;
+          }
           applyOutcomeToStoredJob(state, result);
+          appliedIds.add(result.jobId);
+        }
+
+        // Clear runningAtMs for jobs interrupted by stop() or never started
+        // after stop() landed, keeping enabled/nextRunAtMs/lastStatus intact so
+        // the next scheduler start re-runs them.
+        if (appliedIds.size < dueJobs.length && state.store) {
+          for (const due of dueJobs) {
+            if (appliedIds.has(due.id)) {
+              continue;
+            }
+            const job = state.store.jobs.find((entry) => entry.id === due.id);
+            if (job) {
+              job.state.runningAtMs = undefined;
+            }
+          }
         }
 
         // Use maintenance-only recompute to avoid advancing past-due
@@ -1209,8 +1268,11 @@ async function planStartupCatchup(
 ): Promise<StartupCatchupPlan> {
   const maxImmediate = Math.max(0, state.deps.maxMissedJobsPerRestart ?? DEFAULT_MAX_MISSED_JOBS_PER_RESTART);
   return locked(state, async () => {
+    if (state.stopped) {
+      return { candidates: [], deferredJobIds: [] };
+    }
     await ensureLoaded(state, { skipRecompute: true });
-    if (!state.store) {
+    if (state.stopped || !state.store) {
       return { candidates: [], deferredJobIds: [] };
     }
 
@@ -1261,6 +1323,9 @@ async function executeStartupCatchupPlan(
 ): Promise<TimedCronRunOutcome[]> {
   const outcomes: TimedCronRunOutcome[] = [];
   for (const candidate of plan.candidates) {
+    if (state.stopped) {
+      break;
+    }
     outcomes.push(await runStartupCatchupCandidate(state, candidate));
   }
   return outcomes;
@@ -1285,6 +1350,7 @@ async function runStartupCatchupCandidate(
       deliveryOutcome: result.deliveryOutcome,
       deliveryError: result.deliveryError,
       delivered: result.delivered,
+      interrupted: result.interrupted,
       sessionId: result.sessionId,
       sessionKey: result.sessionKey,
       model: result.model,
@@ -1318,11 +1384,32 @@ async function applyStartupCatchupOutcomes(
       return;
     }
 
+    const appliedIds = new Set<string>();
     for (const result of outcomes) {
+      if (result.interrupted) {
+        continue;
+      }
       applyOutcomeToStoredJob(state, result);
+      appliedIds.add(result.jobId);
     }
 
-    if (plan.deferredJobIds.length > 0) {
+    // If stop() cut startup catch-up short (either interrupting an in-flight
+    // run or leaving later planned candidates unstarted), clear the runningAtMs
+    // markers planStartupCatchup stamped while leaving enabled/nextRunAtMs/
+    // lastStatus untouched so the next scheduler start re-runs those jobs.
+    if (appliedIds.size < plan.candidates.length) {
+      for (const candidate of plan.candidates) {
+        if (appliedIds.has(candidate.jobId)) {
+          continue;
+        }
+        const job = state.store.jobs.find((entry) => entry.id === candidate.jobId);
+        if (job) {
+          job.state.runningAtMs = undefined;
+        }
+      }
+    }
+
+    if (plan.deferredJobIds.length > 0 && !state.stopped) {
       const baseNow = state.deps.nowMs();
       let offset = staggerMs;
       for (const jobId of plan.deferredJobIds) {

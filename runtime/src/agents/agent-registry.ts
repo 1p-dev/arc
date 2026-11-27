@@ -41,6 +41,7 @@ import { resolvePlayerOneAgentDir, resolvePlayerOneAgentsDir } from "../canon/pa
 import type { AgentEntry } from "../config/agent-files.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
+import { writeFileAtomic } from "../infra/atomic-write.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { firstSentenceWithin } from "../shared/text/first-sentence.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
@@ -139,8 +140,7 @@ export async function writeAgentProfile(
     ...card
   } = profile as AgentProfileRecord & { name?: unknown; emoji?: unknown };
   const filePath = agentProfilePath(card.agentId, env);
-  await fsp.mkdir(path.dirname(filePath), { recursive: true });
-  await fsp.writeFile(filePath, JSON.stringify(card, null, 2) + "\n", "utf-8");
+  await writeFileAtomic(filePath, JSON.stringify(card, null, 2) + "\n");
 }
 
 /**

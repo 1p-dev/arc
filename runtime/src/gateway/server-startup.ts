@@ -228,14 +228,15 @@ export async function startGatewaySidecars(params: {
   }
 
   if (params.cfg.hooks?.internal?.enabled) {
-    setTimeout(() => {
+    params.bootJobs.start("gateway:startup-hook", async (signal) => {
+      await sleepWithAbort(250, signal);
       const hookEvent = createInternalHookEvent("gateway", "startup", "gateway:startup", {
         cfg: params.cfg,
         deps: params.deps,
         workspaceDir: params.defaultWorkspaceDir,
       });
-      void triggerInternalHook(hookEvent);
-    }, 250);
+      await triggerInternalHook(hookEvent);
+    });
   }
 
   let pluginServices: PluginServicesHandle | null = null;

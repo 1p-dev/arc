@@ -46,6 +46,7 @@ import {
   resolvePlayerOneWorkspacesDir,
 } from "../../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
 import { operatorSearchableSkillRoots } from "../../plugins/operator-extensions/skills.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
@@ -135,7 +136,7 @@ async function syncCompanionFiles(
         const srcContent = await fs.readFile(src);
         const dstContent = await fs.readFile(dst).catch(() => null);
         if (dstContent && srcContent.equals(dstContent)) continue; // unchanged
-        await fs.writeFile(dst, srcContent);
+        await writeFileAtomic(dst, srcContent);
         onWrite();
         log.info(`skills-sync: synced ${dst}`);
       } catch (err) {
@@ -831,8 +832,7 @@ async function syncOneSkill(
         log.warn(`skills-sync: no source content for ${skillName}, skipping`);
         return "failed";
       }
-      await fs.mkdir(targetDir, { recursive: true });
-      await fs.writeFile(targetFile, content, "utf-8");
+      await writeFileAtomic(targetFile, content);
       noteWrite();
       log.info(`skills-sync: ${existing ? "updated" : "created"} ${targetFile}`);
     }
@@ -893,8 +893,7 @@ async function writeSkillCatalogue(
     return;
   }
   try {
-    await fs.mkdir(catalogueDir, { recursive: true });
-    await fs.writeFile(catalogueFile, catalogueContent, "utf-8");
+    await writeFileAtomic(catalogueFile, catalogueContent);
     log.info("skills-sync: generated skill-catalogue (search-based)");
   } catch (err) {
     log.warn(`skills-sync: failed to write skill-catalogue: ${err}`);
@@ -1449,8 +1448,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
     parsed.push(entry);
     pushEntry(entry);
   }
-  await fs.mkdir(path.dirname(cachePath), { recursive: true }).catch(() => {});
-  await fs.writeFile(cachePath, JSON.stringify({ sig, skills: parsed })).catch(() => {});
+  await writeFileAtomic(cachePath, JSON.stringify({ sig, skills: parsed })).catch(() => {});
   return parsed.length;
 }
 

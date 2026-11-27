@@ -74,6 +74,7 @@ import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-
 import { resolveControlUiRootOverrideSync } from "../infra/control-ui-assets.js";
 import { ensureUniquePairedDeviceNames } from "../infra/device-pairing.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
+import { stopEventLoopMonitor } from "../infra/event-loop-monitor.js";
 import { isExecApprovalChatOperatorSender } from "../infra/exec-approval-chat-approver.js";
 import { configureExecApprovalChat } from "../infra/exec-approval-chat.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
@@ -2561,6 +2562,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Seat keys: wired with the lock pool below, so a non-minimal boot refuses no
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
+  let stopRunNoticeExpirySweep: (() => void) | undefined;
   let stopIdleCompaction: (() => void) | undefined;
   // The recovery and the queue below start before plugin services: an ACP turn
   // that meets a backend a plugin has not registered yet waits for it instead
@@ -2632,16 +2634,43 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // keys, and the machine seat keys an older build left, which it ends.
       stopSeatKeys = startSeatKeys();
       // A run-notice URL that expired with no result tells its chat (`run-notice/expiry-job.ts`).
-      registerRunNoticeExpirySweep();
-      void startLockService().catch((err) =>
-        logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`),
-      );
+      stopRunNoticeExpirySweep = registerRunNoticeExpirySweep();
+      bootJobs.start("lock-service:start", async (signal) => {
+        const onAbort = () => stopLockService();
+        signal.addEventListener("abort", onAbort, { once: true });
+        try {
+          await startLockService();
+        } catch (err) {
+          if (signal.aborted) {
+            throw err;
+          }
+          logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`);
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
+      });
     }
   }
   if (!minimalTestGateway) {
     // Cron catch-up may immediately emit a durable session callback, so start
-    // it only after the session-input runtime is bound and draining.
-    void cron.start().catch((err) => logCron.error(`failed to start: ${String(err)}`));
+    // it only after the session-input runtime is bound and draining. Register
+    // on bootJobs so gateway close cancels an in-flight start and waits for it
+    // before tearing down session-input.
+    const bootCron = cron;
+    bootJobs.start("cron:start", async (signal) => {
+      const onAbort = () => bootCron.stop();
+      signal.addEventListener("abort", onAbort, { once: true });
+      try {
+        await bootCron.start();
+      } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        logCron.error(`failed to start: ${String(err)}`);
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    });
     // Idle compaction's timer: armed at each turn's end, and again from the
     // rows of the sessions active within the longest cache lifetime, since the
     // timers were in the process that stopped (gateway/idle-compaction.ts).
@@ -3001,7 +3030,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     releasePluginRouteRegistry,
     stopChannel,
     pluginServices,
-    cron,
+    // Delegate through the mutable binding so a hot-reloaded cron instance is stopped too.
+    cron: { stop: () => cron.stop() },
     sentryRunner,
     resourceMonitor,
     diskSafeguardCoordinator,
@@ -3018,6 +3048,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     sessionInputStop: () => {
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
+      stopRunNoticeExpirySweep?.();
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();
@@ -3090,7 +3121,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopModelPricingRefresh();
       channelHealthMonitor?.stop();
       clearSecretsRuntimeSnapshot();
-      await close(opts);
+      try {
+        await close(opts);
+      } finally {
+        // After close() so noteCleanShutdown() can still read recentEventLoopBlocks().
+        if (!minimalTestGateway) {
+          stopEventLoopMonitor();
+        }
+      }
     },
   };
 }

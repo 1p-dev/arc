@@ -89,6 +89,20 @@ describe("writeAgentProfile", () => {
     fs.utimesSync(filePath, future, future);
     expect(readAgentProfile("scout", env)).not.toHaveProperty("name");
   });
+
+  it("writes profile.json atomically via a temp file and leaves no temp file behind", async () => {
+    await writeAgentProfile(scout, env);
+    const filePath = agentProfilePath("scout", env);
+    const fsp = await import("node:fs/promises");
+    const renameSpy = vi.spyOn(fsp, "rename").mockRejectedValueOnce(new Error("rename failed"));
+    try {
+      await expect(writeAgentProfile({ ...scout, strengths: "new" }, env)).rejects.toThrow("rename failed");
+    } finally {
+      renameSpy.mockRestore();
+    }
+    expect(JSON.parse(fs.readFileSync(filePath, "utf-8"))).toEqual(scout);
+    expect(fs.readdirSync(path.dirname(filePath)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
 });
 
 describe("listPersistedAgentProfiles", () => {
