@@ -1,0 +1,236 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { buildCommandTestParams } from "./commands.test-harness.js";
+
+/**
+ * `/compact` falls back to the separate compactor on the session's own account
+ * through the shared compaction account helper (`agents/compaction-account.ts`),
+ * never through `resolveSessionAuthProfileOverride`: it keeps the session's
+ * recorded account (`harness-pin` or `last-turn`), never writes or moves an
+ * override onto a sibling account, and respects each sign-in account's "Let my
+ * agents use it" switch when compaction runs for an agent turn.
+ */
+
+const compactEmbeddedPiSession = vi.hoisted(() => vi.fn());
+vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
+  compactEmbeddedPiSession,
+  isEmbeddedPiRunActive: vi.fn().mockReturnValue(false),
+  runEmbeddedPiAgent: vi.fn(),
+}));
+
+const accounts = vi.hoisted(() => ({
+  store: {
+    version: 1,
+    profiles: {
+      "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
+      "anthropic:d4": { type: "oauth", provider: "anthropic", access: "tok-d4", refresh: "ref-d4", expires: 9e12 }, // secret-scan-ok: inert fixture
+    },
+  } as AuthProfileStore,
+  order: ["anthropic:d2", "anthropic:d4"] as string[],
+  cooled: [] as string[],
+}));
+
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => accounts.store,
+}));
+vi.mock("../../agents/auth-profiles/order.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/order.js")>()),
+  resolveAuthProfileOrder: () => accounts.order,
+}));
+vi.mock("../../agents/auth-profiles/usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/usage.js")>()),
+  isProfileInCooldown: (_store: unknown, profileId: string) => accounts.cooled.includes(profileId),
+}));
+
+vi.mock("./session-updates.js", () => ({
+  incrementCompactionCount: vi.fn(),
+}));
+
+const { handleCompactCommand } = await import("./commands-compact.js");
+
+const SESSION_KEY = "agent:main:main";
+
+const baseCfg = {
+  commands: { text: true },
+  session: { store: "/tmp/player-one-commands-compact-account.json" },
+} as PlayerOneConfig;
+
+const lastTurn: SessionEntry["lastTurn"] = {
+  sessionId: "session-1",
+  turn: {
+    sessionId: "session-1",
+    sessionKey: SESSION_KEY,
+    sessionFile: "/tmp/player-one-commands-compact-account.jsonl",
+    workspaceDir: "/tmp/player-one-commands-compact-workspace",
+    provider: "anthropic",
+    model: "claude-x",
+    timeoutMs: 60_000,
+  },
+  request: {
+    startedAt: 1,
+    provider: "anthropic",
+    model: "claude-x",
+    authProfileId: "anthropic:d2",
+    promptTokens: 5,
+  },
+};
+
+function makeParams(opts: { entry?: Partial<SessionEntry>; agentTurn?: boolean; provider?: string; body?: string }) {
+  const built = buildCommandTestParams(opts.body ?? "/compact: keep decisions", baseCfg, {
+    Provider: "webchat",
+    Surface: "webchat",
+    ...(opts.agentTurn
+      ? {
+          InputProvenance: {
+            kind: "inter_session",
+            sourceSessionKey: "agent:main:subagent:lead",
+            origin: "operator",
+          },
+        }
+      : {
+          InputProvenance: {
+            kind: "external_user",
+            origin: "operator",
+          },
+        }),
+  });
+  const sessionEntry: SessionEntry = {
+    sessionId: "session-1",
+    updatedAt: 1,
+    modelProvider: opts.provider ?? "anthropic",
+    model: "claude-x",
+    ...opts.entry,
+  };
+  const sessionStore: Record<string, SessionEntry> = { [SESSION_KEY]: sessionEntry };
+  return {
+    ...built,
+    provider: opts.provider ?? "anthropic",
+    model: "claude-x",
+    agentDir: "/tmp/player-one-commands-compact-agent",
+    sessionKey: SESSION_KEY,
+    sessionEntry,
+    sessionStore,
+    command: {
+      ...built.command,
+      channel: "webchat",
+      isAuthorizedSender: true,
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection" as const,
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  accounts.store = {
+    version: 1,
+    profiles: {
+      "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
+      "anthropic:d4": { type: "oauth", provider: "anthropic", access: "tok-d4", refresh: "ref-d4", expires: 9e12 }, // secret-scan-ok: inert fixture
+    },
+  };
+  accounts.order = ["anthropic:d2", "anthropic:d4"];
+  accounts.cooled = [];
+  compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+});
+
+describe("handleCompactCommand account selection", () => {
+  it("uses the session's recorded lastTurn account without mutating authProfileOverride", async () => {
+    // Put sibling d4 first in the order: the old override placer would have picked and written d4.
+    accounts.order = ["anthropic:d4", "anthropic:d2"];
+    const params = makeParams({ entry: { lastTurn } });
+
+    await handleCompactCommand(params, true);
+
+    expect(compactEmbeddedPiSession).toHaveBeenCalledOnce();
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: "anthropic:d2" }));
+    expect(params.sessionEntry.authProfileOverride).toBeUndefined();
+    expect(params.sessionEntry.authProfileOverrideSource).toBeUndefined();
+  });
+
+  it("uses the session's harness-pin account without mutating authProfileOverride", async () => {
+    accounts.order = ["anthropic:d4", "anthropic:d2"];
+    const params = makeParams({
+      entry: {
+        harnessAccounts: { anthropic: { profileId: "anthropic:d2", at: 100 } },
+      },
+    });
+
+    await handleCompactCommand(params, true);
+
+    expect(compactEmbeddedPiSession).toHaveBeenCalledOnce();
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: "anthropic:d2" }));
+    expect(params.sessionEntry.authProfileOverride).toBeUndefined();
+  });
+
+  it("skips with account_unavailable and never takes a sibling when the recorded account is resting or out of order", async () => {
+    accounts.cooled = ["anthropic:d2"];
+    const restingParams = makeParams({ entry: { lastTurn } });
+
+    const restingResult = await handleCompactCommand(restingParams, true);
+
+    expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+    expect(restingParams.sessionEntry.authProfileOverride).toBeUndefined();
+    expect(restingResult?.reply?.text).toContain("account_unavailable");
+
+    accounts.cooled = [];
+    accounts.order = ["anthropic:d4"];
+    const missingParams = makeParams({ entry: { lastTurn } });
+
+    const missingResult = await handleCompactCommand(missingParams, true);
+
+    expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+    expect(missingParams.sessionEntry.authProfileOverride).toBeUndefined();
+    expect(missingResult?.reply?.text).toContain("account_unavailable");
+  });
+
+  it("respects the 'Let my agents use it' switch on an agent turn, while allowing a person's own chat", async () => {
+    accounts.store = {
+      ...accounts.store,
+      agentUse: {
+        "anthropic:d2": { allowed: false, by: "operator", at: "2026-11-27T00:00:00.000Z" },
+      },
+    };
+
+    // Agent turn (inter_session): recorded lastTurn account with switch off -> skipped, never moved to sibling d4.
+    const agentRecorded = makeParams({ entry: { lastTurn }, agentTurn: true });
+    const agentRecordedResult = await handleCompactCommand(agentRecorded, true);
+    expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+    expect(agentRecordedResult?.reply?.text).toContain("account_unavailable");
+
+    // Agent turn (inter_session): override pointing at an account with switch off -> skipped, never lent to agent.
+    const agentOverride = makeParams({ entry: { authProfileOverride: "anthropic:d2" }, agentTurn: true });
+    const agentOverrideResult = await handleCompactCommand(agentOverride, true);
+    expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+    expect(agentOverrideResult?.reply?.text).toContain("account_unavailable");
+
+    // Person's own chat turn: operator may compact on their own off-for-agents account.
+    const personRecorded = makeParams({ entry: { lastTurn }, agentTurn: false });
+    await handleCompactCommand(personRecorded, true);
+    expect(compactEmbeddedPiSession).toHaveBeenCalledOnce();
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: "anthropic:d2" }));
+  });
+
+  it("never lets an unplaced session compact on an off-for-agents account during an agent turn", async () => {
+    accounts.store = {
+      version: 1,
+      profiles: {
+        "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
+      },
+      agentUse: {
+        "anthropic:d2": { allowed: false, by: "operator", at: "2026-11-27T00:00:00.000Z" },
+      },
+    };
+    accounts.order = ["anthropic:d2"];
+
+    const agentUnplaced = makeParams({ entry: {}, agentTurn: true });
+    const result = await handleCompactCommand(agentUnplaced, true);
+
+    expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
+    expect(result?.reply?.text).toContain("account_unavailable");
+  });
+});

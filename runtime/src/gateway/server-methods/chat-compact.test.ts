@@ -26,10 +26,14 @@ vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   compactEmbeddedPiSession,
 }));
 
-const accounts = vi.hoisted(() => ({ order: ["anthropic:d2", "anthropic:d4"], cooled: [] as string[] }));
+const accounts = vi.hoisted(() => ({
+  store: { version: 1, profiles: {} } as import("../../agents/auth-profiles/types.js").AuthProfileStore,
+  order: ["anthropic:d2", "anthropic:d4"],
+  cooled: [] as string[],
+}));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
-  ensureAuthProfileStore: () => ({ version: 1, profiles: {} }),
+  ensureAuthProfileStore: () => accounts.store,
 }));
 vi.mock("../../agents/auth-profiles/order.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/order.js")>()),
@@ -44,13 +48,13 @@ const { chatCompactHandlers } = await import("./chat-compact.js");
 
 const SESSION_KEY = "agent:main:aa:chat";
 
-async function call(params: Record<string, unknown>) {
+async function call(params: Record<string, unknown>, client: import("./types.js").GatewayClient | null = null) {
   const respond = vi.fn();
   await chatCompactHandlers["chat.compact"]({
     params,
     respond: respond as unknown as RespondFn,
     req: { id: "chat-compact-test" } as never,
-    client: null,
+    client,
     isWebchatConnect: () => false,
     context: {} as never,
   });
@@ -59,6 +63,9 @@ async function call(params: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  accounts.store = { version: 1, profiles: {} };
+  accounts.order = ["anthropic:d2", "anthropic:d4"];
+  accounts.cooled = [];
   loadSessionEntry.mockReturnValue({
     cfg: {},
     storePath: "/tmp/player-one-chat-compact/sessions.json",
@@ -198,5 +205,69 @@ describe("chat.compact", () => {
       account: "anthropic:gone",
     });
     accounts.order = ["anthropic:d2", "anthropic:d4"];
+  });
+
+  it("enforces the 'Let my agents use it' switch for non-operator connections while allowing operator.admin", async () => {
+    compactEmbeddedPiSession.mockResolvedValue({ ok: true, compacted: true });
+    requestSessionCompaction.mockResolvedValue({ status: "not_compacted", reason: "x" });
+    accounts.store = {
+      version: 1,
+      profiles: {
+        "anthropic:d2": { type: "oauth", provider: "anthropic", access: "tok-d2", refresh: "ref-d2", expires: 9e12 }, // secret-scan-ok: inert fixture
+        "anthropic:d4": { type: "oauth", provider: "anthropic", access: "tok-d4", refresh: "ref-d4", expires: 9e12 }, // secret-scan-ok: inert fixture
+      },
+      agentUse: {
+        "anthropic:d2": { allowed: false, by: "operator", at: "2026-11-27T00:00:00.000Z" },
+      },
+    };
+    const lastTurn = {
+      sessionId: "session-1",
+      turn: {},
+      request: {
+        startedAt: 1,
+        provider: "anthropic",
+        model: "claude-x",
+        authProfileId: "anthropic:d2",
+        promptTokens: 5,
+      },
+    };
+    const runFallback = async (entry: Record<string, unknown>, client: import("./types.js").GatewayClient | null) => {
+      loadSessionEntry.mockReturnValue({
+        cfg: {},
+        storePath: "/tmp/player-one-chat-compact/sessions.json",
+        store: {},
+        entry: { sessionId: "session-1", updatedAt: 1, modelProvider: "anthropic", model: "claude-x", ...entry },
+        canonicalKey: SESSION_KEY,
+        legacyKey: undefined,
+      });
+      compactEmbeddedPiSession.mockClear();
+      await call({ sessionKey: SESSION_KEY }, client);
+      const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
+      const result = await deps.fallback("cmp-3");
+      const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
+      return { ran: compactEmbeddedPiSession.mock.calls.length > 0, account: args?.authProfileId, result };
+    };
+
+    const internalWriteClient = {
+      connect: { scopes: ["operator.write"] },
+    } as unknown as import("./types.js").GatewayClient;
+    const operatorAdminClient = {
+      connect: { scopes: ["operator.admin"] },
+    } as unknown as import("./types.js").GatewayClient;
+    const skipped = { ran: false, result: { ok: false, compacted: false, reason: "account_unavailable" } };
+
+    // Non-operator (internal operator.write) cannot compact on an off-for-agents account (recorded or override).
+    expect(await runFallback({ lastTurn }, internalWriteClient)).toMatchObject(skipped);
+    expect(await runFallback({ authProfileOverride: "anthropic:d2" }, internalWriteClient)).toMatchObject(skipped);
+
+    // Operator's own UI connection (operator.admin) may compact on their off-for-agents account.
+    expect(await runFallback({ lastTurn }, operatorAdminClient)).toMatchObject({
+      ran: true,
+      account: "anthropic:d2",
+    });
+    expect(await runFallback({ authProfileOverride: "anthropic:d2" }, operatorAdminClient)).toMatchObject({
+      ran: true,
+      account: "anthropic:d2",
+    });
   });
 });
