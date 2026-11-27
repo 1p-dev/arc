@@ -86,6 +86,13 @@ import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
 import { runOnBrowserNode } from "./browser-tool.node-queue.js";
 import { executeRead, readQuestion } from "./browser-tool.read.js";
+import {
+  clearRelaySnapshotRefs,
+  hasLiveRelaySnapshotRefs,
+  noteRelaySnapshotRefs,
+  proxyRequestAttachesPage,
+  requestUsesSnapshotRefs,
+} from "./browser-tool.relay-refs.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { browserScreenshotBody, browserScreenshotNote } from "./browser-tool.screenshot.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
@@ -1335,6 +1342,7 @@ export function createBrowserTool(opts?: {
       // ends is our attachment to it, banner and all. Whoever asks for a stop
       // on that node means this whether or not they passed relay.
       if (nodeTarget && action === "stop" && getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+        clearRelaySnapshotRefs(nodeTarget.nodeId);
         await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
         return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
       }
@@ -1437,6 +1445,18 @@ export function createBrowserTool(opts?: {
         whereItRan.personal = nodeTarget.personal;
       }
 
+      const runRequestOverRelay = async (target: BrowserNodeTarget, request: BrowserRouteRequest): Promise<unknown> => {
+        const result = await runOverRelay(await relayFor(target, request), request);
+        if (request.method.toUpperCase() === "GET" && request.path === "/snapshot" && relay) {
+          noteRelaySnapshotRefs({
+            nodeId: target.nodeId,
+            endpoint: relay.endpoint,
+            sessionKey: opts?.agentSessionKey,
+          });
+        }
+        return result;
+      };
+
       const proxyRequest = nodeTarget
         ? async (request: {
             method: string;
@@ -1448,7 +1468,25 @@ export function createBrowserTool(opts?: {
             holdToProxy?: boolean;
           }) => {
             if (relay) {
-              return await runOverRelay(await relayFor(nodeTarget, request), request);
+              return await runRequestOverRelay(nodeTarget, request);
+            }
+            // Element refs from a snapshot taken over the CDP relay (such as a
+            // selector-scoped snapshot that escalated from `browser.proxy`) live
+            // only in that relay's Playwright session. Sending follow-up ref
+            // actions to `browser.proxy` forces the extension to re-attach and
+            // immediately refuse them with `SIDEKICK_STALE_ELEMENT` (T-b9f0005e4819).
+            if (
+              !relayRefusal &&
+              !holdToProxy &&
+              !request.holdToProxy &&
+              requestUsesSnapshotRefs(request) &&
+              hasLiveRelaySnapshotRefs({
+                nodeId: nodeTarget.nodeId,
+                tabId: sidekickTabIdNamedBy(request),
+                sessionKey: opts?.agentSessionKey,
+              })
+            ) {
+              return await runRequestOverRelay(nodeTarget, request);
             }
             try {
               const proxy = await callBrowserProxy({
@@ -1464,6 +1502,9 @@ export function createBrowserTool(opts?: {
                 chat: sidekickChatToken(opts?.agentSessionKey),
                 serial: await isExtensionNode(),
               });
+              if (proxyRequestAttachesPage(request)) {
+                clearRelaySnapshotRefs(nodeTarget.nodeId);
+              }
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);
               return proxy.result;
@@ -1484,7 +1525,7 @@ export function createBrowserTool(opts?: {
               ) {
                 throw err;
               }
-              return await runOverRelay(await relayFor(nodeTarget, request), request);
+              return await runRequestOverRelay(nodeTarget, request);
             }
           }
         : null;
@@ -1725,11 +1766,26 @@ export function createBrowserTool(opts?: {
           const fullPage = Boolean(params.fullPage);
           const ref = readStringParam(params, "ref");
           const element = readStringParam(params, "element");
+          const screenshotUsesRelayRefs = Boolean(
+            ref &&
+            nodeTarget &&
+            !holdToProxy &&
+            !relayRefusal &&
+            hasLiveRelaySnapshotRefs({
+              nodeId: nodeTarget.nodeId,
+              tabId: namedTabId,
+              sessionKey: opts?.agentSessionKey,
+            }),
+          );
           const shaped = browserScreenshotBody(
             params,
             { targetId, fullPage, ref, element },
             {
-              shapes: proxyRequest !== null && relay === null && (await extensionShapesCaptures()),
+              shapes:
+                proxyRequest !== null &&
+                relay === null &&
+                !screenshotUsesRelayRefs &&
+                (await extensionShapesCaptures()),
               modelMaxLongEdge: imageSanitization.maxDimensionPx ?? DEFAULT_IMAGE_MAX_DIMENSION_PX,
             },
           );
