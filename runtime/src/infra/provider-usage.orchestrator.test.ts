@@ -54,6 +54,49 @@ describe("ProviderUsageOrchestrator", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("does not mark a provider warm when loaded accounts have empty tokens, and warms it once a token is present", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const signedOut: ProviderAuth = { provider: "anthropic", profileId: "anthropic:a", token: "" };
+    const read = vi.fn(async (auth: ProviderAuth) =>
+      auth.token
+        ? snapshot(auth, 30)
+        : {
+            provider: auth.provider,
+            displayName: auth.provider,
+            profileId: auth.profileId,
+            windows: [],
+            error: "Sign-in unavailable",
+          },
+    );
+
+    await orchestrator.load({ auths: [signedOut], now: start, read });
+    expect(orchestrator.peek(start + minute).warmProviders).toEqual([]);
+
+    const signedIn: ProviderAuth = { ...signedOut, token: "fresh-token" };
+    await orchestrator.load({ auths: [signedIn], now: start + minute, read });
+    expect(orchestrator.peek(start + 2 * minute).warmProviders).toEqual(["anthropic"]);
+  });
+
+  it("marks a provider warm when a sibling account of the same provider has a token", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const empty: ProviderAuth = { provider: "anthropic", profileId: "anthropic:empty", token: "" };
+    const active = anthropic("anthropic:active");
+    const read = vi.fn(async (auth: ProviderAuth) =>
+      auth.token
+        ? snapshot(auth, 20)
+        : {
+            provider: auth.provider,
+            displayName: auth.provider,
+            profileId: auth.profileId,
+            windows: [],
+            error: "Sign-in unavailable",
+          },
+    );
+
+    await orchestrator.load({ auths: [empty, active], now: start, read });
+    expect(orchestrator.peek(start + minute).warmProviders).toEqual(["anthropic"]);
+  });
+
   it.each(["kimi", "moonshot"] as const)("uses a five-minute, single-flight policy for %s", (provider) => {
     expect(PROVIDER_USAGE_POLICIES[provider]).toEqual({
       enabled: true,

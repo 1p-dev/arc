@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { loadProviderUsageSummary, resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
+import {
+  loadProviderUsageSummary,
+  peekProviderUsageSummary,
+  resetProviderUsageSummaryCacheForTests,
+} from "./provider-usage.load.js";
 import { ignoredErrors } from "./provider-usage.shared.js";
 import { loadUsageWithAuth, type ProviderUsageAuth, usageNow } from "./provider-usage.test-support.js";
 
@@ -189,6 +193,10 @@ describe("provider-usage.load", () => {
     expect(summary.providers[0].error).toBeDefined();
     expect(summary.providers[0].error).not.toBe("Signed out");
     expect(mockFetch).not.toHaveBeenCalled();
+    // An empty token returns before calling the provider plugin, so the
+    // provider must stay cold until a real token runs the plugin (T-f8447cef9fda).
+    expect(resolveProviderUsageSnapshotWithPlugin).not.toHaveBeenCalled();
+    expect(peekProviderUsageSummary(usageNow).warmProviders).not.toContain("anthropic");
   });
 
   it("claims Signed out on terminal refresh evidence, and only then", async () => {
