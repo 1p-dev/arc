@@ -35,6 +35,7 @@ import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
+import { deviceTakeOverRefusal } from "./tools/policy/device-take-over.js";
 import {
   type OperatorDeviceTurn,
   resolveSessionOperatorDeviceDenial,
@@ -359,6 +360,15 @@ export function createPlayerOneTools(
         }),
         // Every action but listing the nodes and their status reaches the computer, under the inside rule.
         nodesCallReachesComputer,
+        // A turn refused for its outside label alone may take the one call over (`device-take-over.ts`).
+        async ({ refusal, turn, args }) =>
+          await deviceTakeOverRefusal({
+            refusal,
+            turn,
+            tool: "nodes",
+            args: args && typeof args === "object" ? (args as Record<string, unknown>) : {},
+            surface: "computer",
+          }),
       );
   // One set of options for `teammate` and its send-only form, which a coding
   // agent holds in its place (tools/teammate-send-tool.ts).

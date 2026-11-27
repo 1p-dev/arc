@@ -1313,6 +1313,8 @@ const NodesToolSchema = Type.Object({
   // invoke
   invokeCommand: Type.Optional(Type.String()),
   invokeParamsJson: Type.Optional(Type.String()),
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
 });
 
 export function createNodesTool(options?: {

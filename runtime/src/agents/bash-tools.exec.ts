@@ -110,6 +110,7 @@ import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult, ToolInputError } from "./tools/common.js";
+import { deviceTakeOverRefusal } from "./tools/policy/device-take-over.js";
 import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
@@ -690,15 +691,23 @@ export function createExecTool(
       // the configured host sends every command there.
       if (host === "node") {
         // Exec on the paired computer is one of the calls the inside rule decides (`insideTurnDrives`).
-        const deviceRefusal = resolveOperatorDeviceRefusal(
-          {
-            ...(defaults?.operatorDeviceTurn ?? { sessionKey: defaults?.sessionKey, agentId: defaults?.agentId }),
-            turnAct: true,
-          },
-          "computer",
-        );
-        if (deviceRefusal) {
-          throw new PlatformRefusalError(deviceRefusal);
+        const deviceTurn = {
+          ...(defaults?.operatorDeviceTurn ?? { sessionKey: defaults?.sessionKey, agentId: defaults?.agentId }),
+          turnAct: true,
+        };
+        const deviceRefusal = resolveOperatorDeviceRefusal(deviceTurn, "computer");
+        // A turn refused for its outside label alone may take the one command over (`device-take-over.ts`).
+        const refusal = deviceRefusal
+          ? await deviceTakeOverRefusal({
+              refusal: deviceRefusal,
+              turn: deviceTurn,
+              tool: "exec",
+              args: given as Record<string, unknown>,
+              surface: "computer",
+            })
+          : undefined;
+        if (refusal) {
+          throw new PlatformRefusalError(refusal);
         }
       }
 
