@@ -66,7 +66,9 @@ describe("placeFor", () => {
 
   it("takes no value from the harness-permissions index, so its graph stays out of the start target's", () => {
     const source = readFileSync(new URL("./place-for.ts", import.meta.url), "utf8");
-    const fromIndex = [...source.matchAll(/^import\s+(type\s+)?\{[^}]*\}\s+from\s+"[^"]*harness-permissions\/index\.js";/gmu)];
+    const fromIndex = [
+      ...source.matchAll(/^import\s+(type\s+)?\{[^}]*\}\s+from\s+"[^"]*harness-permissions\/index\.js";/gmu),
+    ];
     expect(fromIndex.length).toBeGreaterThan(0);
     expect(fromIndex.every((match) => match[1] !== undefined)).toBe(true);
   });

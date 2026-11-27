@@ -11,8 +11,8 @@
 import type { AgentHarnessRow } from "../../../agents/agent-harness/store.js";
 import type { HarnessComputerFacts } from "../../../agents/harness-permissions/index.js";
 import { harnessDefinition } from "../../../canon/harnesses/index.js";
-import { readMachine } from "../../../machines/store.js";
 import { platformOf } from "../../../machines/platform.js";
+import { readMachine } from "../../../machines/store.js";
 import type { MachineRecord } from "../../../machines/types.js";
 import type { PlaceRef } from "./types.js";
 
