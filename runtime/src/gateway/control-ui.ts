@@ -7,8 +7,9 @@ import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/bou
 import { isWithinDir } from "../infra/path-safety.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
+import { assetIntegrity } from "./control-ui-asset-integrity.js";
 import type { UiAssetOriginGate } from "./control-ui-asset-origin-check.js";
-import { findIndexHtmlEntryScript, rewriteIndexHtmlAssetUrls } from "./control-ui-asset-origin.js";
+import { addAssetIntegrity, findIndexHtmlEntryScript, rewriteIndexHtmlAssetUrls } from "./control-ui-asset-origin.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH, type ControlUiBootstrapConfig } from "./control-ui-contract.js";
 import {
   buildControlUiCspHeader,
@@ -261,15 +262,27 @@ function serveControlUiIndexHtml(
   req: IncomingMessage,
   res: ServerResponse,
   file: SafeControlUiFile,
-  opts: { frameAncestors?: readonly string[]; status?: 200 | 404; assetOrigin?: UiAssetOriginGate } = {},
+  opts: {
+    frameAncestors?: readonly string[];
+    status?: 200 | 404;
+    assetOrigin?: UiAssetOriginGate;
+    /** The bundle's real root, for the digests of its own assets (control-ui-asset-integrity.ts). */
+    rootReal?: string;
+  } = {},
 ) {
   const frameAncestors = opts.frameAncestors ?? [];
   const status = opts.status ?? 200;
   const raw = fs.readFileSync(file.fd, "utf8");
   // A UI asset origin is used only once its check has passed for this very document's entry script; otherwise
   // the file goes out as it is, under the policy and validator it always had.
-  const assetOrigin = opts.assetOrigin?.originFor(findIndexHtmlEntryScript(raw)) ?? null;
-  const body = assetOrigin ? rewriteIndexHtmlAssetUrls(raw, assetOrigin) : raw;
+  // The tags then carry the digests of this gateway's own files, so a file the origin swapped fails in the browser;
+  // a page with any tag this bundle has no digest for is not pointed there.
+  const verified = opts.assetOrigin?.originFor(findIndexHtmlEntryScript(raw)) ?? null;
+  const rootReal = opts.rootReal;
+  const withIntegrity =
+    verified && rootReal ? addAssetIntegrity(raw, (assetPath) => assetIntegrity(rootReal, assetPath)) : null;
+  const assetOrigin = withIntegrity ? verified : null;
+  const body = withIntegrity && assetOrigin ? rewriteIndexHtmlAssetUrls(withIntegrity, assetOrigin) : raw;
   // Hashed from the bytes sent, so a rewrite can never leave a hash behind.
   const hashes = computeInlineScriptHashes(body);
   if (hashes.length > 0 || assetOrigin) {
@@ -537,7 +550,7 @@ export function handleControlUiHttpRequest(
   if (safeFile) {
     try {
       if (path.basename(safeFile.path) === "index.html") {
-        serveControlUiIndexHtml(req, res, safeFile, { frameAncestors, assetOrigin });
+        serveControlUiIndexHtml(req, res, safeFile, { frameAncestors, assetOrigin, rootReal });
         return true;
       }
       serveControlUiFile(req, res, {
@@ -575,6 +588,7 @@ export function handleControlUiHttpRequest(
         frameAncestors,
         status: miss === "page" ? 200 : 404,
         assetOrigin,
+        rootReal,
       });
       return true;
     } finally {

@@ -15,6 +15,8 @@ Set either of these to an origin:
 
 The environment wins when both are set. A change takes effect when the gateway restarts.
 
+The environment variable must come from the process's own environment: the container's, the service unit's or the shell that starts the gateway. A value that only the state directory's `.env` supplies is ignored, and the log says so once at start (`evt=ui-asset-origin-from-dotenv-ignored`); the config key still applies. Agents cannot write that `.env` with their file tools or their shell.
+
 Both are the operator's alone. The asset origin decides which code runs in the operator's own browser, as `gateway.controlUi.root` does, so an agent's config write (`site_admin`, or the config methods) that sets, changes or removes either key is refused under every mode, with no confirm step that could allow it.
 
 The value is an origin alone: `https://`, a host name and an optional port, with nothing after it, not even a trailing slash, and in lower case. `https://assets.example.com` and `https://assets.example.com:8443` are accepted. `http://assets.example.com`, `https://assets.example.com/`, `https://assets.example.com/assets` and `https://Assets.example.com` are not. A value that is not accepted is ignored, and the gateway log says so once at start (`evt=ui-asset-origin-invalid`, naming where the value came from). An invalid environment value turns the feature off: the gateway does not fall back to the config's value.
@@ -23,20 +25,22 @@ Unset, the UI is served exactly as before: the same `index.html`, the same Conte
 
 ## The check
 
-The gateway uses the origin only once the origin serves this build. At start, and every five minutes after, it sends one `HEAD` request for the build's entry script (the `/assets/index-<hash>.js` named in `index.html`) with an `Origin` header. The origin passes when the answer is:
+The gateway uses the origin only once the origin serves this build. At start, and every five minutes after, it fetches the build's entry script (the `/assets/index-<hash>.js` named in `index.html`) with a `GET` and an `Origin` header. The origin passes when the answer is:
 
 - `200` (a redirect is not followed);
 - a JavaScript `Content-Type`;
-- `Access-Control-Allow-Origin: *`, or the request's own `Origin` echoed back.
+- `Access-Control-Allow-Origin: *`, or the request's own `Origin` echoed back;
+- byte for byte the gateway's own copy of that file (its SHA-256 is compared).
 
-Until the first check passes, and whenever a later one fails, the gateway serves the UI's files itself and logs why (`evt=ui-asset-origin-fallback`, with the reason). When a check passes again it says so (`evt=ui-asset-origin-active`). Each state is logged once when it changes, not on every check. A CDN that is down, holds another build or answers without CORS therefore never breaks the UI; it only loses the speed it would have added.
+Until the first check passes, and whenever a later one fails, the gateway serves the UI's files itself and logs why (`evt=ui-asset-origin-fallback`, with the reason). When a check passes again it says so (`evt=ui-asset-origin-active`). Each state is logged once when it changes, not on every check. A CDN that is down, holds another build, holds a different file under the same name or answers without CORS therefore never breaks the UI; it only loses the speed it would have added.
 
 ## What changes in the page
 
 When the origin is in use, the gateway changes the page as it sends it:
 
 - Every `src="/assets/…"` and `href="/assets/…"` in `index.html`'s tags points at the origin. Inline scripts, style blocks and comments are left as they are, so the inline-script hashes in the policy do not move.
-- The Content-Security-Policy lists the origin in `script-src`, `style-src`, `font-src`, `connect-src` and `media-src`. `img-src` already allows any `https:` source.
+- The entry script, the `modulepreload` links and the stylesheet links carry `integrity="sha256-…"` (and `crossorigin`), the digest of the gateway's own copy of each file, so a file the origin swapped is refused by the browser. Lazy-loaded chunks are fetched by the application's code, not by a tag, and carry no integrity; the check on the entry script is what stands for them.
+- The Content-Security-Policy lists `<origin>/assets/` in `script-src`, `style-src`, `font-src`, `connect-src` and `media-src`: that path and below only, nothing else on the host. `img-src` already allows any `https:` source.
 - The ETag differs from the unchanged page's, so a browser never revalidates a copy that points at the origin under a policy that does not list it, or the other way round.
 
 The build resolves every other URL for its own files from the file that asks for it, so lazy-loaded chunks, stylesheets, fonts and images all follow the entry script to the origin. A browser refuses to start a worker from another origin, so the UI starts its workers through a small `blob:` module that imports the script from the origin. The 3D viewer's libraries load from the installation itself.

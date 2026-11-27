@@ -10,10 +10,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sleepWithAbort } from "../infra/backoff.js";
+import { isSetByStateDirDotEnv } from "../infra/dotenv.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { assetIntegrity, integrityOf } from "./control-ui-asset-integrity.js";
 import {
   findIndexHtmlEntryScript,
   resolveUiAssetOriginSetting,
@@ -40,19 +42,26 @@ export const UI_ASSET_ORIGIN_EVENTS = {
   fallback: "ui-asset-origin-fallback",
   /** the setting is not an https origin alone and is ignored (warn, once at boot). */
   invalid: "ui-asset-origin-invalid",
+  /** the environment's value came from the state dir's `.env`, not the host, and is ignored (warn, once at boot). */
+  fromDotEnv: "ui-asset-origin-from-dotenv-ignored",
 } as const;
 
 export type UiAssetOriginCheckResult = { ok: true } | { ok: false; reason: string };
 
+/** The largest entry script the check reads; a larger answer is not this build's. */
+export const UI_ASSET_ORIGIN_CHECK_MAX_BYTES = 32 * 1024 * 1024;
+
 /**
- * One HEAD for the entry script. It must be a 200 (a redirect is not followed:
+ * One GET for the entry script. It must be a 200 (a redirect is not followed:
  * the browser would follow it, but then the CSP and the cache are another
- * host's), JavaScript (a module script with any other type is refused), and
- * readable cross-origin.
+ * host's), JavaScript (a module script with any other type is refused),
+ * readable cross-origin, and byte for byte this gateway's own copy: its digest
+ * must be `expectedIntegrity`, the one the page will carry on the tag.
  */
 export async function checkUiAssetOrigin(params: {
   origin: string;
   entryPath: string;
+  expectedIntegrity: string;
   fetchImpl: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -62,7 +71,7 @@ export async function checkUiAssetOrigin(params: {
   let res: Response;
   try {
     res = await params.fetchImpl(`${params.origin}${params.entryPath}`, {
-      method: "HEAD",
+      method: "GET",
       redirect: "manual",
       headers: { Origin: UI_ASSET_ORIGIN_CHECK_REQUEST_ORIGIN },
       signal,
@@ -81,6 +90,22 @@ export async function checkUiAssetOrigin(params: {
   if (allowOrigin !== "*" && allowOrigin !== UI_ASSET_ORIGIN_CHECK_REQUEST_ORIGIN) {
     return { ok: false, reason: `${params.entryPath} has no Access-Control-Allow-Origin: *` };
   }
+  const declared = Number(res.headers.get("content-length") ?? "0");
+  if (declared > UI_ASSET_ORIGIN_CHECK_MAX_BYTES) {
+    return { ok: false, reason: `${params.entryPath} is ${declared} bytes, more than any entry script` };
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await res.arrayBuffer());
+  } catch (error) {
+    return { ok: false, reason: `${params.entryPath} could not be read: ${formatErrorMessage(error)}` };
+  }
+  if (bytes.byteLength > UI_ASSET_ORIGIN_CHECK_MAX_BYTES) {
+    return { ok: false, reason: `${params.entryPath} is ${bytes.byteLength} bytes, more than any entry script` };
+  }
+  if (integrityOf(bytes) !== params.expectedIntegrity) {
+    return { ok: false, reason: `${params.entryPath} differs from this build's copy` };
+  }
   return { ok: true };
 }
 
@@ -96,10 +121,13 @@ export type UiAssetOriginMonitor = UiAssetOriginGate & {
   run: (signal: AbortSignal) => Promise<void>;
 };
 
+/** The build's entry script, by its path in index.html and the digest of this gateway's copy. */
+export type UiAssetOriginEntry = { path: string; integrity: string };
+
 export function createUiAssetOriginMonitor(deps: {
   origin: string;
-  /** The entry script of the build on disk now, read from its index.html; null when there is none. */
-  readEntryPath: () => string | null;
+  /** The entry script of the build on disk now; null when index.html names none or the file is not there. */
+  readEntry: () => UiAssetOriginEntry | null;
   fetchImpl?: typeof fetch;
   log?: TaggedLogger;
   intervalMs?: number;
@@ -129,20 +157,21 @@ export function createUiAssetOriginMonitor(deps: {
   };
 
   const checkNow = async (signal?: AbortSignal) => {
-    let entry: string | null;
+    let entry: UiAssetOriginEntry | null;
     try {
-      entry = deps.readEntryPath();
+      entry = deps.readEntry();
     } catch (error) {
       settle(null, { ok: false, reason: `index.html unreadable: ${formatErrorMessage(error)}` });
       return;
     }
     if (!entry) {
-      settle(null, { ok: false, reason: "index.html has no module entry script under /assets/" });
+      settle(null, { ok: false, reason: "index.html has no module entry script under /assets/ in this bundle" });
       return;
     }
     const result = await checkUiAssetOrigin({
       origin: deps.origin,
-      entryPath: entry,
+      entryPath: entry.path,
+      expectedIntegrity: entry.integrity,
       fetchImpl,
       signal,
       timeoutMs: deps.timeoutMs,
@@ -150,7 +179,7 @@ export function createUiAssetOriginMonitor(deps: {
     if (signal?.aborted) {
       return;
     }
-    settle(entry, result);
+    settle(entry.path, result);
   };
 
   const run = async (signal: AbortSignal) => {
@@ -185,9 +214,21 @@ export function attachUiAssetOrigin(params: {
   bootJobs: Pick<BootJobs, "start">;
   log?: TaggedLogger;
   fetchImpl?: typeof fetch;
+  /** Whether a name came from the state dir's `.env` (infra/dotenv.ts); a test passes its own. */
+  setByStateDirDotEnv?: (name: string) => boolean;
 }): ControlUiRootState | undefined {
   const log = params.log ?? createTaggedLogger(createSubsystemLogger("gateway/ui-asset-origin"), "ui-asset-origin");
-  const setting = resolveUiAssetOriginSetting({ env: params.env, configValue: params.configValue });
+  // The origin decides which code runs in the operator's browser, so only the host's own environment sets it: a
+  // value the state dir's `.env` supplied is dropped (the config twin, operator-only, still applies).
+  let env = params.env;
+  if ((params.setByStateDirDotEnv ?? isSetByStateDirDotEnv)(UI_ASSET_ORIGIN_ENV)) {
+    env = { ...params.env, [UI_ASSET_ORIGIN_ENV]: undefined };
+    log.warn(
+      { evt: UI_ASSET_ORIGIN_EVENTS.fromDotEnv },
+      `${UI_ASSET_ORIGIN_ENV} ignored: it came from the state directory's .env; set it in the process's own environment (the container or service unit), or gateway.controlUi.assetOrigin`,
+    );
+  }
+  const setting = resolveUiAssetOriginSetting({ env, configValue: params.configValue });
   if (setting.kind === "unset") {
     return params.root;
   }
@@ -202,10 +243,14 @@ export function attachUiAssetOrigin(params: {
   if (params.root?.kind !== "resolved") {
     return params.root;
   }
-  const indexPath = path.join(params.root.path, "index.html");
+  const rootPath = params.root.path;
   const monitor = createUiAssetOriginMonitor({
     origin: setting.origin,
-    readEntryPath: () => findIndexHtmlEntryScript(fs.readFileSync(indexPath, "utf8")),
+    readEntry: () => {
+      const entry = findIndexHtmlEntryScript(fs.readFileSync(path.join(rootPath, "index.html"), "utf8"));
+      const integrity = entry ? assetIntegrity(rootPath, entry) : null;
+      return entry && integrity ? { path: entry, integrity } : null;
+    },
     fetchImpl: params.fetchImpl,
     log,
   });

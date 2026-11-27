@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { integrityOf } from "./control-ui-asset-integrity.js";
 import type { UiAssetOriginGate } from "./control-ui-asset-origin-check.js";
 import { computeInlineScriptHashes } from "./control-ui-csp.js";
 import { handleControlUiHttpRequest } from "./control-ui.js";
@@ -19,6 +20,14 @@ const INDEX_HTML = `<!doctype html>
 </head><body><script>document.documentElement.dataset.boot = "1";</script></body></html>
 `;
 
+/** The bundle's own copies of the three files the page loads by tag, and the digests the tags must carry. */
+const FILES: Record<string, string> = {
+  [ENTRY]: "export {};\n",
+  "/assets/vendor-react-d3XmftN4.js": "export const react = 1;\n",
+  "/assets/index-Zz_9-xYw.css": "body { color: black; }\n",
+};
+const SRI = (asset: string) => integrityOf(Buffer.from(FILES[asset] ?? ""));
+
 /** A gate in a fixed state: `origin` once checked for ENTRY, or never. */
 function gate(verified: boolean): UiAssetOriginGate {
   return { originFor: (entry) => (verified && entry === ENTRY ? ORIGIN : null) };
@@ -29,7 +38,9 @@ beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-origin-http-"));
   await fs.writeFile(path.join(root, "index.html"), INDEX_HTML);
   await fs.mkdir(path.join(root, "assets"));
-  await fs.writeFile(path.join(root, "assets", "index-AbCd1234.js"), "export {};\n");
+  for (const [asset, body] of Object.entries(FILES)) {
+    await fs.writeFile(path.join(root, asset), body);
+  }
 });
 afterAll(async () => {
   await fs.rm(root, { recursive: true, force: true });
@@ -72,9 +83,16 @@ describe("index.html with a UI asset origin", () => {
     const today = serve({ url });
     const served = serve({ url, assetOrigin: gate(true) });
     expect(served.status).toBe(today.status);
-    expect(served.body).toContain(`src="${ORIGIN}${ENTRY}"`);
-    expect(served.body).toContain(`href="${ORIGIN}/assets/vendor-react-d3XmftN4.js"`);
-    expect(served.body).toContain(`href="${ORIGIN}/assets/index-Zz_9-xYw.css"`);
+    // Each tag carries the digest of this gateway's own copy, so a file the origin swapped fails in the browser.
+    expect(served.body).toContain(
+      `<script type="module" crossorigin src="${ORIGIN}${ENTRY}" integrity="${SRI(ENTRY)}"></script>`,
+    );
+    expect(served.body).toContain(
+      `<link rel="modulepreload" crossorigin href="${ORIGIN}/assets/vendor-react-d3XmftN4.js" integrity="${SRI("/assets/vendor-react-d3XmftN4.js")}">`,
+    );
+    expect(served.body).toContain(
+      `<link rel="stylesheet" crossorigin href="${ORIGIN}/assets/index-Zz_9-xYw.css" integrity="${SRI("/assets/index-Zz_9-xYw.css")}">`,
+    );
     expect(served.body).toContain(`href="/__branding__/manifest.webmanifest"`);
     expect(served.body).not.toMatch(/(src|href)="\/assets\//);
   });
@@ -84,14 +102,28 @@ describe("index.html with a UI asset origin", () => {
     const hashes = computeInlineScriptHashes(served.body ?? "");
     expect(hashes).toHaveLength(1);
     const scriptSrc = served.csp?.split("; ").find((d) => d.startsWith("script-src ")) ?? "";
-    expect(scriptSrc.split(" ")).toEqual(expect.arrayContaining([`'${hashes[0]}'`, ORIGIN]));
+    // Scoped to the origin's /assets/, nothing else on that host.
+    expect(scriptSrc.split(" ")).toEqual(expect.arrayContaining([`'${hashes[0]}'`, `${ORIGIN}/assets/`]));
+    expect(scriptSrc.split(" ")).not.toContain(ORIGIN);
     for (const name of ["style-src", "font-src", "connect-src", "media-src"]) {
       expect(
         served.csp
           ?.split("; ")
           .find((d) => d.startsWith(`${name} `))
           ?.split(" "),
-      ).toContain(ORIGIN);
+      ).toContain(`${ORIGIN}/assets/`);
+    }
+  });
+
+  it("serves the page as today when a file a tag loads has no digest here", async () => {
+    const css = path.join(root, "assets", "index-Zz_9-xYw.css");
+    await fs.rename(css, `${css}.away`);
+    try {
+      const today = serve({ url: "/" });
+      expect(serve({ url: "/", assetOrigin: gate(true) })).toEqual(today);
+      expect(today.body).toBe(INDEX_HTML);
+    } finally {
+      await fs.rename(`${css}.away`, css);
     }
   });
 

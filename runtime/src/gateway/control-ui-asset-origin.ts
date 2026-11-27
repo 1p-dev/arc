@@ -80,6 +80,60 @@ export function rewriteIndexHtmlAssetUrls(html: string, origin: string): string 
   });
 }
 
+const ASSET_HREF_OR_SRC = /\s(?:src|href)\s*=\s*(["'])(\/assets\/[^"'\s]+)\1/i;
+const LINK_REL = /\srel\s*=\s*(["'])([^"']*)\1/i;
+const HAS_INTEGRITY = /\sintegrity\s*=/i;
+const HAS_CROSSORIGIN = /\scrossorigin(?:\s*=|[\s/>])/i;
+
+/** The asset a tag loads that must carry integrity: a script's `src`, a modulepreload or stylesheet link's `href`. */
+function integrityTarget(tag: string, isScript: boolean): string | null {
+  if (!isScript) {
+    if (!/^<link[\s/>]/i.test(tag)) {
+      return null;
+    }
+    const rel = LINK_REL.exec(tag)?.[2].toLowerCase().split(/\s+/u) ?? [];
+    if (!rel.includes("modulepreload") && !rel.includes("stylesheet")) {
+      return null;
+    }
+  }
+  return ASSET_HREF_OR_SRC.exec(tag)?.[2] ?? null;
+}
+
+function withIntegrity(tag: string, integrity: string): string {
+  const close = tag.endsWith("/>") ? tag.length - 2 : tag.length - 1;
+  const head = tag.slice(0, close).replace(/\s+$/u, "");
+  const crossorigin = HAS_CROSSORIGIN.test(tag) ? "" : " crossorigin";
+  return `${head} integrity="${integrity}"${crossorigin}${tag.slice(close)}`;
+}
+
+/**
+ * index.html with `integrity` (and `crossorigin`) on the entry script and on every modulepreload and stylesheet link
+ * under `/assets/`, the digest of this gateway's own copy of each file (`integrityFor`). A file the asset origin
+ * swapped then fails in the browser. Null when any of them has no digest here: such a page is not pointed at the
+ * origin. Lazy chunks are fetched by script, and carry none (docs/technical/operate/ui-asset-origin.md).
+ */
+export function addAssetIntegrity(html: string, integrityFor: (assetPath: string) => string | null): string | null {
+  const re = new RegExp(MARKUP_SCAN.source, MARKUP_SCAN.flags);
+  let missing = false;
+  const out = html.replace(re, (whole: string, scriptOpen: string | undefined, tag: string | undefined) => {
+    const open = scriptOpen ?? tag;
+    if (open === undefined || HAS_INTEGRITY.test(open)) {
+      return whole;
+    }
+    const target = integrityTarget(open, scriptOpen !== undefined);
+    if (!target) {
+      return whole;
+    }
+    const integrity = integrityFor(target);
+    if (!integrity) {
+      missing = true;
+      return whole;
+    }
+    return withIntegrity(open, integrity) + whole.slice(open.length);
+  });
+  return missing ? null : out;
+}
+
 const MODULE_TYPE = /\stype\s*=\s*["']?module["'\s>]/i;
 const ASSET_SRC = /\ssrc\s*=\s*(["'])(\/assets\/[^"'\s]+)\1/i;
 

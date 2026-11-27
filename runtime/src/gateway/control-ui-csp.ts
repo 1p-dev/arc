@@ -141,7 +141,9 @@ export function buildControlUiCspHeader(opts?: {
   frameAncestors?: readonly string[];
   /**
    * The origin the UI's `/assets/*` files are served from, when it is in use (control-ui-asset-origin.ts): an
-   * origin alone, already checked by `parseUiAssetOrigin`. It joins every directive an asset file loads under:
+   * origin alone, already checked by `parseUiAssetOrigin`. It joins, as `<origin>/assets/` (a source ending in a
+   * slash matches that path and below, so nothing else on the host is allowed), every directive an asset file loads
+   * under:
    * scripts and module chunks, stylesheets, fonts, `fetch`es of an asset (Plyr's icon sprite, a wasm or JSON
    * file) and imported media. img-src already allows any https source. Workers are not listed: worker-src is
    * unset, so it falls back to script-src, and a browser refuses a worker script from another origin anyway,
@@ -154,7 +156,7 @@ export function buildControlUiCspHeader(opts?: {
   const frameAncestors = sanitizeFrameAncestors(opts?.frameAncestors);
   // Parsed again here, the one place the value becomes policy: a source with a `;` or a space in it would end the
   // directive and start another.
-  const asset = opts?.assetOrigin && parseUiAssetOrigin(opts.assetOrigin).ok ? ` ${opts.assetOrigin}` : "";
+  const asset = opts?.assetOrigin && parseUiAssetOrigin(opts.assetOrigin).ok ? ` ${opts.assetOrigin}/assets/` : "";
   return [
     "default-src 'self'",
     "base-uri 'none'",

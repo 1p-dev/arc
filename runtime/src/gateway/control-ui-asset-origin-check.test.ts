@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { TaggedLogger } from "../logging/tagged-log.js";
+import { integrityOf } from "./control-ui-asset-integrity.js";
 import {
   attachUiAssetOrigin,
   checkUiAssetOrigin,
@@ -16,8 +17,13 @@ import type { ControlUiRootState } from "./control-ui.js";
 const ORIGIN = "https://assets.example.com";
 const ENTRY = "/assets/index-AbCd1234.js";
 
-function answer(status: number, headers: Record<string, string> = {}): Response {
-  return new Response(null, { status, headers });
+/** This build's entry script, as this gateway's own copy holds it, and the digest the page carries for it. */
+const ENTRY_BODY = "export const build = 1;\n";
+const ENTRY_INTEGRITY = integrityOf(Buffer.from(ENTRY_BODY));
+const ENTRY_READ = () => ({ path: ENTRY, integrity: ENTRY_INTEGRITY });
+
+function answer(status: number, headers: Record<string, string> = {}, body: string | null = ENTRY_BODY): Response {
+  return new Response(status === 200 ? body : null, { status, headers });
 }
 
 const GOOD_HEADERS = { "content-type": "text/javascript; charset=utf-8", "access-control-allow-origin": "*" };
@@ -30,13 +36,15 @@ function fakeLog() {
 }
 
 describe("checkUiAssetOrigin", () => {
-  it("asks with one HEAD for the entry, an Origin, and no redirect followed", async () => {
+  it("asks with one GET for the entry, an Origin, and no redirect followed", async () => {
     const fetchImpl = vi.fn(async () => answer(200, GOOD_HEADERS));
-    await expect(checkUiAssetOrigin({ origin: ORIGIN, entryPath: ENTRY, fetchImpl })).resolves.toEqual({ ok: true });
+    await expect(
+      checkUiAssetOrigin({ origin: ORIGIN, entryPath: ENTRY, expectedIntegrity: ENTRY_INTEGRITY, fetchImpl }),
+    ).resolves.toEqual({ ok: true });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${ORIGIN}${ENTRY}`);
-    expect(init.method).toBe("HEAD");
+    expect(init.method).toBe("GET");
     expect(init.redirect).toBe("manual");
     expect(init.headers).toEqual({ Origin: UI_ASSET_ORIGIN_CHECK_REQUEST_ORIGIN });
   });
@@ -47,7 +55,9 @@ describe("checkUiAssetOrigin", () => {
         "content-type": "application/javascript",
         "access-control-allow-origin": UI_ASSET_ORIGIN_CHECK_REQUEST_ORIGIN,
       });
-    await expect(checkUiAssetOrigin({ origin: ORIGIN, entryPath: ENTRY, fetchImpl })).resolves.toEqual({ ok: true });
+    await expect(
+      checkUiAssetOrigin({ origin: ORIGIN, entryPath: ENTRY, expectedIntegrity: ENTRY_INTEGRITY, fetchImpl }),
+    ).resolves.toEqual({ ok: true });
   });
 
   it.each([
@@ -64,8 +74,24 @@ describe("checkUiAssetOrigin", () => {
       answer(200, { "content-type": "text/javascript", "access-control-allow-origin": "https://tenant.example.com" }),
       "Access-Control-Allow-Origin",
     ],
+    // Everything a HEAD could see is right, and the file is another: swapped, or another build's at this name.
+    [
+      "the bytes are not this build's",
+      answer(200, GOOD_HEADERS, "alert(document.cookie);\n"),
+      "differs from this build's",
+    ],
+    [
+      "it says it is larger than any entry script",
+      answer(200, { ...GOOD_HEADERS, "content-length": String(64 * 1024 * 1024) }),
+      "more than any entry script",
+    ],
   ])("fails when %s", async (_label, response, reason) => {
-    const result = await checkUiAssetOrigin({ origin: ORIGIN, entryPath: ENTRY, fetchImpl: async () => response });
+    const result = await checkUiAssetOrigin({
+      origin: ORIGIN,
+      entryPath: ENTRY,
+      expectedIntegrity: ENTRY_INTEGRITY,
+      fetchImpl: async () => response,
+    });
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.reason).toContain(reason);
   });
@@ -74,7 +100,12 @@ describe("checkUiAssetOrigin", () => {
     const fetchImpl = async () => {
       throw new TypeError("fetch failed");
     };
-    const result = await checkUiAssetOrigin({ origin: ORIGIN, entryPath: ENTRY, fetchImpl });
+    const result = await checkUiAssetOrigin({
+      origin: ORIGIN,
+      entryPath: ENTRY,
+      expectedIntegrity: ENTRY_INTEGRITY,
+      fetchImpl,
+    });
     expect(result).toMatchObject({ ok: false });
     expect(result.ok ? "" : result.reason).toContain("fetch failed");
   });
@@ -85,7 +116,7 @@ describe("createUiAssetOriginMonitor", () => {
     const log = fakeLog();
     const monitor = createUiAssetOriginMonitor({
       origin: ORIGIN,
-      readEntryPath: () => ENTRY,
+      readEntry: ENTRY_READ,
       fetchImpl: async () => answer(200, GOOD_HEADERS),
       log,
     });
@@ -105,7 +136,7 @@ describe("createUiAssetOriginMonitor", () => {
     let status = 200;
     const monitor = createUiAssetOriginMonitor({
       origin: ORIGIN,
-      readEntryPath: () => ENTRY,
+      readEntry: ENTRY_READ,
       fetchImpl: async () => answer(status, GOOD_HEADERS),
       log,
     });
@@ -126,14 +157,14 @@ describe("createUiAssetOriginMonitor", () => {
   it("falls back when index.html has no entry or cannot be read", async () => {
     const log = fakeLog();
     const fetchImpl = vi.fn(async () => answer(200, GOOD_HEADERS));
-    const monitor = createUiAssetOriginMonitor({ origin: ORIGIN, readEntryPath: () => null, fetchImpl, log });
+    const monitor = createUiAssetOriginMonitor({ origin: ORIGIN, readEntry: () => null, fetchImpl, log });
     await monitor.checkNow();
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(String(log.warn.mock.calls[0]?.[1])).toContain("no module entry");
 
     const unreadable = createUiAssetOriginMonitor({
       origin: ORIGIN,
-      readEntryPath: () => {
+      readEntry: () => {
         throw new Error("ENOENT");
       },
       fetchImpl,
@@ -149,7 +180,7 @@ describe("createUiAssetOriginMonitor", () => {
       const fetchImpl = vi.fn(async () => answer(200, GOOD_HEADERS));
       const monitor = createUiAssetOriginMonitor({
         origin: ORIGIN,
-        readEntryPath: () => ENTRY,
+        readEntry: ENTRY_READ,
         fetchImpl,
         log: fakeLog(),
         intervalMs: 1_000,
@@ -198,6 +229,39 @@ describe("attachUiAssetOrigin", () => {
     expect(String(log.warn.mock.calls[0]?.[1])).toContain(UI_ASSET_ORIGIN_ENV);
   });
 
+  it("ignores a value the state dir's .env supplied, with one warning, and falls back to the config", () => {
+    const fromDotEnv = (name: string) => name === UI_ASSET_ORIGIN_ENV;
+    const env = { [UI_ASSET_ORIGIN_ENV]: "https://agent-picked.example.com" };
+
+    const unset = { start: vi.fn() };
+    const log = fakeLog();
+    expect(
+      attachUiAssetOrigin({
+        root: resolved,
+        env,
+        configValue: undefined,
+        bootJobs: unset,
+        log,
+        setByStateDirDotEnv: fromDotEnv,
+      }),
+    ).toBe(resolved);
+    expect(unset.start).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0]?.[0]).toMatchObject({ evt: UI_ASSET_ORIGIN_EVENTS.fromDotEnv });
+
+    const configured = { start: vi.fn() };
+    const root = attachUiAssetOrigin({
+      root: resolved,
+      env,
+      configValue: ORIGIN,
+      bootJobs: configured,
+      log: fakeLog(),
+      setByStateDirDotEnv: fromDotEnv,
+    });
+    expect(configured.start).toHaveBeenCalledTimes(1);
+    expect(root?.kind === "resolved" && root.assetOrigin).toBeTruthy();
+  });
+
   it("leaves a missing root alone", () => {
     const bootJobs = { start: vi.fn() };
     const missing: ControlUiRootState = { kind: "missing" };
@@ -211,6 +275,8 @@ describe("attachUiAssetOrigin", () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-ui-origin-"));
     try {
       await fs.writeFile(path.join(tmp, "index.html"), `<script type="module" src="${ENTRY}"></script>`);
+      await fs.mkdir(path.join(tmp, "assets"));
+      await fs.writeFile(path.join(tmp, ENTRY), ENTRY_BODY);
       const jobs: Array<(signal: AbortSignal) => Promise<unknown>> = [];
       const fetchImpl = vi.fn(async () => answer(200, GOOD_HEADERS));
       const root = attachUiAssetOrigin({

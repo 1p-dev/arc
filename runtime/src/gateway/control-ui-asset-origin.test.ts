@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addAssetIntegrity,
   findIndexHtmlEntryScript,
   resolveUiAssetOriginSetting,
   rewriteIndexHtmlAssetUrls,
@@ -122,6 +123,52 @@ describe("rewriteIndexHtmlAssetUrls", () => {
   });
 });
 
+describe("addAssetIntegrity", () => {
+  const digests: Record<string, string> = {
+    "/assets/index-AbCd1234.js": "sha256-ENTRY",
+    "/assets/vendor-react-d3XmftN4.js": "sha256-VENDOR",
+    "/assets/index-Zz_9-xYw.css": "sha256-CSS",
+  };
+  const withSri = addAssetIntegrity(INDEX_HTML, (asset) => digests[asset] ?? null);
+
+  it("puts this bundle's digest on the entry, the modulepreload and the stylesheet links", () => {
+    expect(withSri).toContain(
+      `<script type="module" crossorigin src="/assets/index-AbCd1234.js" integrity="sha256-ENTRY"></script>`,
+    );
+    expect(withSri).toContain(
+      `<link rel="modulepreload" crossorigin href="/assets/vendor-react-d3XmftN4.js" integrity="sha256-VENDOR">`,
+    );
+    expect(withSri).toContain(
+      `<link rel="stylesheet" crossorigin href='/assets/index-Zz_9-xYw.css' integrity="sha256-CSS">`,
+    );
+  });
+
+  it("adds crossorigin where a tag has none, since integrity on a cross-origin file needs CORS", () => {
+    const html = `<link rel="stylesheet" href="/assets/index-Zz_9-xYw.css" /><script type="module" src="/assets/index-AbCd1234.js"></script>`;
+    expect(addAssetIntegrity(html, (asset) => digests[asset] ?? null)).toBe(
+      `<link rel="stylesheet" href="/assets/index-Zz_9-xYw.css" integrity="sha256-CSS" crossorigin/><script type="module" src="/assets/index-AbCd1234.js" integrity="sha256-ENTRY" crossorigin></script>`,
+    );
+  });
+
+  it("leaves other tags, comments, inline scripts and the install's own paths alone, so the hashes hold", () => {
+    expect(withSri).toContain(`<link rel="manifest" href="/__branding__/manifest.webmanifest" />`);
+    expect(withSri).toContain(`<img src="/assets/logo-AAAAAAAA.svg">`);
+    expect(withSri).toContain(`src="/assets/never.js" here is text`);
+    expect(computeInlineScriptHashes(withSri ?? "")).toEqual(computeInlineScriptHashes(INDEX_HTML));
+  });
+
+  it("is null when any of those files has no digest here, so the page is not pointed at the origin", () => {
+    expect(
+      addAssetIntegrity(INDEX_HTML, (asset) => (asset.endsWith(".css") ? null : (digests[asset] ?? null))),
+    ).toBeNull();
+  });
+
+  it("keeps an integrity a tag already carries", () => {
+    const html = `<script type="module" src="/assets/index-AbCd1234.js" integrity="sha256-KEPT"></script>`;
+    expect(addAssetIntegrity(html, () => "sha256-OTHER")).toBe(html);
+  });
+});
+
 describe("findIndexHtmlEntryScript", () => {
   it("finds the module entry, not a script named in a comment or an inline body", () => {
     expect(findIndexHtmlEntryScript(INDEX_HTML)).toBe("/assets/index-AbCd1234.js");
@@ -157,7 +204,9 @@ describe("buildControlUiCspHeader with an asset origin", () => {
   it("adds the origin to every directive an asset loads under, and to no other", () => {
     const csp = directives(buildControlUiCspHeader({ inlineScriptHashes: ["sha256-abc"], assetOrigin: ORIGIN }));
     for (const name of ["script-src", "style-src", "font-src", "connect-src", "media-src"]) {
-      expect(csp.get(name)?.split(" ")).toContain(ORIGIN);
+      // Scoped to the origin's /assets/: nothing else on that host may load.
+      expect(csp.get(name)?.split(" ")).toContain(`${ORIGIN}/assets/`);
+      expect(csp.get(name)?.split(" ")).not.toContain(ORIGIN);
     }
     for (const name of ["default-src", "frame-src", "frame-ancestors", "object-src", "base-uri", "img-src"]) {
       expect(csp.get(name)).not.toContain(ORIGIN);
