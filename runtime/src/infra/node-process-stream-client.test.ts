@@ -9,6 +9,7 @@ vi.mock("../logging/subsystem.js", () => {
   return { createSubsystemLogger: () => logger };
 });
 
+import { isSidekickStreamLimitError, NodeProcessStreamError } from "./node-process-stream-call.js";
 import {
   openNodeProcessStream,
   processStreamLogTag,
@@ -19,7 +20,12 @@ import {
   nodeProcessStreamCount,
   resetNodeProcessStreamsForTests,
 } from "./node-process-streams.js";
-import { SIDEKICK_PROCESS_STREAM_EXIT_EVENT, SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT } from "./sidekick-process-stream.js";
+import {
+  SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
+  SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+  SIDEKICK_STREAM_LIMIT,
+  SIDEKICK_STREAM_SPAWN_FAILED,
+} from "./sidekick-process-stream.js";
 
 const NODE = "node-a";
 const KEY = "harness-model-key-ENVVALUE-c0ffee";
@@ -379,5 +385,213 @@ describe("openNodeProcessStream", () => {
       code: "SIDEKICK_MODE_REFUSED",
     });
     expect(nodeProcessStreamCount()).toBe(0);
+  });
+
+  // T-e55a19c7a89a: after a roll, resuming sessions can transiently hit Sidekick's 16-stream cap while old streams
+  // drain or short-lived setup streams exit. Wait on `SIDEKICK_STREAM_LIMIT` during open only, wake early when a
+  // stream on the same node ends, give up if the computer disconnects or the wait expires, and keep other codes final.
+  describe("waiting for a slot on SIDEKICK_STREAM_LIMIT", () => {
+    it("waits on SIDEKICK_STREAM_LIMIT during open and succeeds once a slot frees, logging once", async () => {
+      const computer = fakeComputer();
+      let limitHits = 2;
+      const baseInvoke = computer.deps.invoke;
+      computer.deps.streamLimitWaitMs = 2_000;
+      computer.deps.streamLimitPollMs = 15;
+      computer.deps.invoke = async (req) => {
+        if (req.command === "process.stream.open" && limitHits > 0) {
+          limitHits -= 1;
+          return {
+            ok: false,
+            error: {
+              code: SIDEKICK_STREAM_LIMIT,
+              message: "this connection already has 16 process streams, the most it may",
+            },
+          };
+        }
+        return await baseInvoke(req);
+      };
+
+      const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+      expect(limitHits).toBe(0);
+      expect(computer.calls.filter((c) => c.command === "process.stream.open")).toHaveLength(1);
+      const waitLogs = logged.lines.filter((line) => line.includes("evt=process-stream-wait-slot"));
+      expect(waitLogs).toHaveLength(1);
+      expect(waitLogs[0]).toContain(processStreamLogTag(stream.streamId));
+      expect(waitLogs[0]).not.toContain(stream.streamId);
+      await stream.stop();
+    });
+
+    it("wakes early without waiting out the poll interval when another stream on the same node ends", async () => {
+      let openCount = 0;
+      let firstStreamId = "";
+      let active = 0;
+      const deps: NodeProcessStreamDeps = {
+        connected: () => true,
+        reconnectWindowMs: 2_000,
+        renewMs: 60_000,
+        streamLimitWaitMs: 5_000,
+        // Very long poll interval: if early wake did not fire, this test would stall for seconds.
+        streamLimitPollMs: 10_000,
+        invoke: async ({ command, params }) => {
+          const p = params as Record<string, unknown>;
+          if (command === "process.stream.open") {
+            openCount += 1;
+            if (active >= 1) {
+              return {
+                ok: false,
+                error: {
+                  code: SIDEKICK_STREAM_LIMIT,
+                  message: "this connection already has 16 process streams, the most it may",
+                },
+              };
+            }
+            active += 1;
+            const streamId = p.streamId as string;
+            if (!firstStreamId) {
+              firstStreamId = streamId;
+            }
+            return { ok: true, payload: { streamId, pid: 100 + openCount } };
+          }
+          if (command === "process.stream.kill") {
+            active = Math.max(0, active - 1);
+            void deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+              streamId: p.streamId as string,
+              seq: 1,
+              exitCode: 0,
+              signal: null,
+              reason: "exited",
+            });
+            return { ok: true, payload: { streamId: p.streamId, ended: true } };
+          }
+          return { ok: true, payload: { streamId: p.streamId } };
+        },
+      };
+
+      const first = await openNodeProcessStream(deps, NODE, launch);
+      const startedAt = Date.now();
+      const secondPromise = openNodeProcessStream(deps, NODE, launch);
+      // Let the second open hit SIDEKICK_STREAM_LIMIT and register its slot waiter.
+      await vi.waitFor(() => expect(openCount).toBe(2));
+      // Ending the first stream frees the slot and wakes the waiter immediately.
+      active = 0;
+      await deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+        streamId: firstStreamId,
+        seq: 1,
+        exitCode: 0,
+        signal: null,
+        reason: "exited",
+      });
+      await first.exited;
+
+      const second = await secondPromise;
+      expect(Date.now() - startedAt).toBeLessThan(1_500);
+      expect(openCount).toBe(3);
+      await second.stop();
+      expect(nodeProcessStreamCount()).toBe(0);
+    });
+
+    it("gives up promptly if the computer disconnects while waiting for a slot", async () => {
+      let connected = true;
+      let attempts = 0;
+      const deps: NodeProcessStreamDeps = {
+        connected: () => connected,
+        reconnectWindowMs: 2_000,
+        streamLimitWaitMs: 10_000,
+        streamLimitPollMs: 25,
+        invoke: async () => {
+          attempts += 1;
+          connected = false;
+          return {
+            ok: false,
+            error: {
+              code: SIDEKICK_STREAM_LIMIT,
+              message: "this connection already has 16 process streams, the most it may",
+            },
+          };
+        },
+      };
+
+      const startedAt = Date.now();
+      await expect(openNodeProcessStream(deps, NODE, launch)).rejects.toMatchObject({
+        code: SIDEKICK_STREAM_LIMIT,
+      });
+      expect(attempts).toBe(1);
+      expect(Date.now() - startedAt).toBeLessThan(500);
+      expect(nodeProcessStreamCount()).toBe(0);
+    });
+
+    it("gives up with SIDEKICK_STREAM_LIMIT once the bounded wait expires and leaves nothing registered", async () => {
+      let attempts = 0;
+      const deps: NodeProcessStreamDeps = {
+        connected: () => true,
+        reconnectWindowMs: 2_000,
+        streamLimitWaitMs: 60,
+        streamLimitPollMs: 15,
+        invoke: async () => {
+          attempts += 1;
+          return {
+            ok: false,
+            error: {
+              code: SIDEKICK_STREAM_LIMIT,
+              message: "this connection already has 16 process streams, the most it may",
+            },
+          };
+        },
+      };
+
+      await expect(openNodeProcessStream(deps, NODE, launch)).rejects.toMatchObject({
+        code: SIDEKICK_STREAM_LIMIT,
+      });
+      expect(attempts).toBeGreaterThanOrEqual(2);
+      expect(nodeProcessStreamCount()).toBe(0);
+    });
+
+    it("does not retry other SIDEKICK_* codes on open or SIDEKICK_STREAM_LIMIT on write", async () => {
+      let openAttempts = 0;
+      const spawnFailDeps: NodeProcessStreamDeps = {
+        connected: () => true,
+        streamLimitWaitMs: 1_000,
+        streamLimitPollMs: 10,
+        invoke: async () => {
+          openAttempts += 1;
+          return { ok: false, error: { code: SIDEKICK_STREAM_SPAWN_FAILED, message: "ENOENT" } };
+        },
+      };
+      await expect(openNodeProcessStream(spawnFailDeps, NODE, launch)).rejects.toMatchObject({
+        code: SIDEKICK_STREAM_SPAWN_FAILED,
+      });
+      expect(openAttempts).toBe(1);
+
+      const computer = fakeComputer();
+      let writeAttempts = 0;
+      const baseInvoke = computer.deps.invoke;
+      computer.deps.invoke = async (req) => {
+        if (req.command === "process.stream.write") {
+          writeAttempts += 1;
+          return { ok: false, error: { code: SIDEKICK_STREAM_LIMIT, message: "unexpected on write" } };
+        }
+        return await baseInvoke(req);
+      };
+      const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+      await stream.stdin
+        .getWriter()
+        .write(Buffer.from("x"))
+        .catch(() => {});
+      await vi.waitFor(() => expect(stream.endReason()).toBe("refused"));
+      expect(writeAttempts).toBe(1);
+    });
+
+    it("matches SIDEKICK_STREAM_LIMIT strictly by code across cause chains, never by wording", () => {
+      const root = new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, "this connection already has 16 process streams");
+      const wrapped = new Error("This chat's own harness session could not be resumed", {
+        cause: new Error("init failed", { cause: root }),
+      });
+      expect(isSidekickStreamLimitError(root)).toBe(true);
+      expect(isSidekickStreamLimitError(wrapped)).toBe(true);
+      expect(
+        isSidekickStreamLimitError(new Error("this connection already has 16 process streams, the most it may")),
+      ).toBe(false);
+      expect(isSidekickStreamLimitError(new NodeProcessStreamError(SIDEKICK_STREAM_SPAWN_FAILED, "limit"))).toBe(false);
+    });
   });
 });

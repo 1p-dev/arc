@@ -128,7 +128,12 @@ export class SidekickPosixPlace implements HarnessPlace {
   }
 
   async ensureAgentHome(agentId: string): Promise<string> {
-    return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({ transport: this.transport, place: this, agentId });
+    return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({
+      transport: this.transport,
+      place: this,
+      nodeId: this.computer.nodeId,
+      agentId,
+    });
   }
 
   async writeHarnessFolder(params: {
