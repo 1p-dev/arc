@@ -9,6 +9,11 @@ import {
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { createActiveRun, createChatAbortContext, invokeChatAbortHandler } from "./chat.abort.test-helpers.js";
 
+/** A stop's notice for a run: keyed by the run and the stop's time (`chat-abort-persistence.ts`). */
+function isStopNotice(key: unknown, runId: string): boolean {
+  return typeof key === "string" && key.startsWith(`${runId}:`) && key.endsWith(":abort-notice");
+}
+
 type TranscriptLine = {
   message?: Record<string, unknown>;
 };
@@ -219,7 +224,7 @@ describe("chat abort transcript persistence", () => {
     for (const abortedRunId of ["run-a", "run-b"]) {
       const notice = lines
         .map((line) => line.message)
-        .find((message) => message?.idempotencyKey === `${abortedRunId}:abort-notice`);
+        .find((message) => isStopNotice(message?.idempotencyKey, abortedRunId));
       expect(notice).toMatchObject({
         content: [{ type: "text", text: "[Response interrupted by user]" }],
         playerOneSystem: {
@@ -312,9 +317,7 @@ describe("chat abort transcript persistence", () => {
     // A Stop landing during the tool phase has no buffered text, but the
     // durable notice must still be written -- without it the UI shows
     // nothing and the next-turn model never learns it was stopped.
-    const notice = lines
-      .map((line) => line.message)
-      .find((message) => message?.idempotencyKey === `${runId}:abort-notice`);
+    const notice = lines.map((line) => line.message).find((message) => isStopNotice(message?.idempotencyKey, runId));
     expect(notice).toMatchObject({
       content: [{ type: "text", text: "[Response interrupted by user]" }],
       playerOneSystem: {

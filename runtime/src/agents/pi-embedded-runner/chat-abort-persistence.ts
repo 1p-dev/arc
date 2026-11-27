@@ -66,12 +66,14 @@ export function queuePendingChatAbortPersistence(params: Omit<PendingChatAbortPe
     return;
   }
   pruneExpiredPendingAborts();
+  // The same stop asked for again before the run has unwound keeps its first time, so it is still one stop.
+  const sameStop = pendingStore().get(runId);
   pendingStore().set(runId, {
     ...params,
     runId,
     sessionId,
     sessionKey,
-    queuedAt: Date.now(),
+    queuedAt: sameStop?.queuedAt ?? Date.now(),
   });
   // The transcript notice this queues is for the person reading the chat. The
   // session-keyed record beside it is for the job layer, which otherwise has
@@ -85,6 +87,15 @@ export function discardPendingChatAbortPersistence(runId: string): void {
     pendingStore().delete(normalized);
     forgetSessionAbortByRun(normalized);
   }
+}
+
+/**
+ * One stop of one run: what its notice is written once by. Keyed by the stop as well as the run, since a scheduled
+ * task's runs in a chat share one run id (the session's id, `cron/isolated-agent/run.ts`): keyed by the run alone, the
+ * second stop of that chat's scheduled run within the 15 minutes the key is kept wrote no line (mai, 27 Nov 2026 01:19).
+ */
+function stopKeyOf(pending: PendingChatAbortPersistence): string {
+  return `${pending.runId}:${pending.queuedAt}`;
 }
 
 function appendIfMissing(params: {
@@ -167,6 +178,7 @@ export function persistPendingChatAbortToSessionManager(params: {
 
   try {
     if (pending.partialText?.trim()) {
+      // The partial reply stays the run's: a client's Stop of the same run sent again is written once.
       const idempotencyKey = `${pending.runId}:assistant`;
       appendIfMissing({
         sessionManager: params.sessionManager,
@@ -190,7 +202,7 @@ export function persistPendingChatAbortToSessionManager(params: {
       reason === "user_stop"
         ? "[Response interrupted by user]"
         : `[Response interrupted: ${describeAbortReason(reason)}]`;
-    const noticeIdempotencyKey = `${pending.runId}:abort-notice`;
+    const noticeIdempotencyKey = `${stopKeyOf(pending)}:abort-notice`;
     // The chat draws its line from this marker, and its time from the moment
     // the stop was asked for, not from the notice's words.
     const abortSystemMeta = buildAbortNoticeSystemMeta({

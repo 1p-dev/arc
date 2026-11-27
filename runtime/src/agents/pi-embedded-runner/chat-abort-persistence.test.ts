@@ -71,7 +71,7 @@ describe("chat abort persistence", () => {
     expect(harness.entries[1]?.message).toMatchObject({
       role: "assistant",
       content: [{ type: "text", text: "[Response interrupted by user]" }],
-      idempotencyKey: "run-1:abort-notice",
+      idempotencyKey: `run-1:${stoppedAt}:abort-notice`,
       // The marker the chat draws its line from: why, and when the stop was
       // asked for.
       playerOneSystem: {
@@ -83,7 +83,7 @@ describe("chat abort persistence", () => {
     expect(__testing.peek("run-1")).toBeUndefined();
   });
 
-  it("uses in-memory idempotency when a run is registered twice", () => {
+  it("writes one stop once: the same stop asked for twice before the run unwinds, and persisted twice", () => {
     const harness = createSessionManagerHarness();
     const pending = {
       runId: "run-repeat",
@@ -93,21 +93,58 @@ describe("chat abort persistence", () => {
       abortOrigin: "rpc" as const,
       abortReason: "user_stop" as const,
     };
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      queuePendingChatAbortPersistence(pending);
-      expect(
-        persistPendingChatAbortToSessionManager({
-          runId: pending.runId,
-          sessionId: pending.sessionId,
-          sessionFile: "/tmp/session-repeat.jsonl",
-          sessionManager: harness.sessionManager,
-        }),
-      ).toBe(true);
-    }
+    queuePendingChatAbortPersistence(pending);
+    queuePendingChatAbortPersistence(pending);
+    const persist = () =>
+      persistPendingChatAbortToSessionManager({
+        runId: pending.runId,
+        sessionId: pending.sessionId,
+        sessionFile: "/tmp/session-repeat.jsonl",
+        sessionManager: harness.sessionManager,
+      });
+    expect(persist()).toBe(true);
+    expect(persist()).toBe(false);
 
     expect(harness.entries).toHaveLength(2);
     expect(harness.appendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  // T-0133da574a66: a scheduled task's runs in a chat share one run id (the session's). On mai at 01:18 and 01:19 on
+  // 27 Nov two stops of that chat's scheduled run a minute apart wrote one line: the second was taken for the first.
+  it("writes each stop of a run that reuses its id, within the minutes a stop is remembered", () => {
+    vi.useFakeTimers();
+    try {
+      const harness = createSessionManagerHarness();
+      const stop = (abortReason: "user_stop" | "superseded") => {
+        queuePendingChatAbortPersistence({
+          runId: "run-scheduled",
+          sessionId: "session-scheduled",
+          sessionKey: "agent:main:main",
+          abortOrigin: "rpc",
+          abortReason,
+        });
+        return persistPendingChatAbortToSessionManager({
+          runId: "run-scheduled",
+          sessionId: "session-scheduled",
+          sessionFile: "/tmp/session-scheduled.jsonl",
+          sessionManager: harness.sessionManager,
+        });
+      };
+      vi.setSystemTime(new Date("2026-11-27T00:18:14Z"));
+      expect(stop("user_stop")).toBe(true);
+      vi.setSystemTime(new Date("2026-11-27T00:19:37Z"));
+      expect(stop("superseded")).toBe(true);
+
+      expect(harness.entries.map((entry) => entry.message.content)).toEqual([
+        [{ type: "text", text: "[Response interrupted by user]" }],
+        [{ type: "text", text: expect.stringMatching(/^\[Response interrupted: /u) }],
+      ]);
+      expect(
+        harness.entries.map((entry) => (entry.message.playerOneSystem as { data: { reason: string } }).data.reason),
+      ).toEqual(["user_stop", "superseded"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("writes the notice without fabricating a blank partial", () => {
@@ -133,7 +170,7 @@ describe("chat abort persistence", () => {
     expect(harness.entries).toHaveLength(1);
     expect(harness.entries[0]?.message).toMatchObject({
       content: [{ type: "text", text: "[Response interrupted: Stopped by command.]" }],
-      idempotencyKey: "run-stop:abort-notice",
+      idempotencyKey: expect.stringMatching(/^run-stop:\d+:abort-notice$/u),
     });
   });
 });
