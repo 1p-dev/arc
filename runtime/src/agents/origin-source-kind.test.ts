@@ -35,7 +35,9 @@ vi.mock("../jobs/store/job-origin.js", () => ({
 
 const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
 const { resetSessionLastTurnsForTests } = await import("./pi-embedded-runner/run/session-last-turn.js");
+const { patchedFlowMakerOrigin } = await import("../flowdown/builds/maker-origin.js");
 const {
+  heldOutsideOrigin,
   isContactOrigin,
   moreOutsideOrigin,
   narrowStatedOrigin,
@@ -148,7 +150,7 @@ describe("the kind survives every hand-on", () => {
   });
 
   it("merging two origins keeps the one further out: a direct contact never hides a group, a caller or an unknown kind", () => {
-    for (const other of ["group", "phone", "contact", "remote"] as const) {
+    for (const other of ["group", "phone", "contact"] as const) {
       expect(moreOutsideOrigin("direct", other)).toBe(other);
       expect(moreOutsideOrigin(other, "direct")).toBe(other);
       expect(narrowStatedOrigin({ origin: "direct", passedOn: true }, { origin: other, passedOn: true }).origin).toBe(
@@ -177,6 +179,37 @@ describe("a direct contact merged with work that is not theirs (A-1127-14 review
     expect(moreOutsideOrigin("operator", "direct")).toBe("direct");
     expect(moreOutsideOrigin("direct", "direct")).toBe("direct");
     expect(moreOutsideOrigin("direct", undefined)).toBeUndefined();
+  });
+
+  it("a session a direct turn started stays direct only for its contact's or the operator's messages", () => {
+    store.rows.set(WORKER, { sessionId: "s-worker", spawnedBy: LEAD, messageOrigin: "direct" });
+    expect(relayed(WORKER, LEAD, "direct").origin).toBe("direct");
+    expect(relayed(WORKER, LEAD, "operator").origin).toBe("direct");
+    expect(relayed(WORKER, LEAD, "group").origin).toBe("group");
+    expect(relayed(WORKER, LEAD, "phone").origin).toBe("phone");
+    expect(relayed(WORKER, LEAD, "hook").origin).toBe("contact");
+    // A message from another session with no stamp at all.
+    expect(relayed(WORKER, LEAD, undefined).origin).toBe("contact");
+  });
+
+  it("outside work held keeps its kind, and a direct contact's only beside theirs or the operator's", () => {
+    for (const held of ["group", "phone", "contact", "remote", "hook"] as const) {
+      expect(heldOutsideOrigin(held, "direct")).toBe(held);
+      expect(heldOutsideOrigin(held, undefined)).toBe(held);
+    }
+    expect(heldOutsideOrigin("direct", "direct")).toBe("direct");
+    expect(heldOutsideOrigin("direct", "operator")).toBe("direct");
+    expect(heldOutsideOrigin("direct", "group")).toBe("group");
+    expect(heldOutsideOrigin("direct", "api")).toBe("contact");
+    expect(heldOutsideOrigin("direct", null)).toBe("contact");
+    expect(heldOutsideOrigin("direct", undefined)).toBe("contact");
+  });
+
+  it("a flow a direct contact's turn made, patched by a group's turn, is the group's", () => {
+    expect(patchedFlowMakerOrigin("direct", "group")).toBe("group");
+    expect(patchedFlowMakerOrigin("direct", "operator")).toBe("direct");
+    expect(patchedFlowMakerOrigin("direct", null)).toBe("contact");
+    expect(patchedFlowMakerOrigin("group", "direct")).toBe("group");
   });
 
   it("a job a webhook made in a contact's direct chat runs as a contact of unknown kind", () => {

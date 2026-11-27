@@ -17,6 +17,7 @@
 
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import {
+  heldOutsideOrigin,
   isMessageOrigin,
   type MessageOrigin,
   moreOutsideOrigin,
@@ -49,7 +50,7 @@ export function patchedFlowMakerOrigin(
   patching: MessageOrigin | null | undefined,
 ): MessageOrigin | null {
   if (prior !== "operator") {
-    return prior ?? null;
+    return prior ? heldOutsideOrigin(prior, patching) : null;
   }
   return patching ?? null;
 }

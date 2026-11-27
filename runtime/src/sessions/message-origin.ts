@@ -274,10 +274,23 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
   if (facts.unreadable) {
     return { passedOn: true };
   }
-  for (const inherited of [facts.sessionOrigin, facts.jobOrigin]) {
-    if (inherited !== undefined && inherited !== "operator") {
-      return { origin: inherited, passedOn: true };
-    }
+  const inherited = [facts.sessionOrigin, facts.jobOrigin].filter(
+    (origin): origin is MessageOrigin => origin !== undefined && origin !== "operator",
+  );
+  if (inherited.length > 0) {
+    const held = inherited.reduce((a, b) => moreOutsideOrigin(a, b) ?? "contact");
+    // A direct contact's work stays direct only while what reaches it is theirs or the operator's: a group member's
+    // message relayed into it is not (A-1127-14 review F1).
+    return {
+      origin:
+        held === "direct"
+          ? heldOutsideOrigin(
+              held,
+              resolveTurnOrigin({ ...facts, sessionOrigin: undefined, jobOrigin: undefined }).origin,
+            )
+          : held,
+      passedOn: true,
+    };
   }
   if (facts.messageOrigin !== undefined) {
     return { origin: facts.messageOrigin, passedOn: facts.fromAnotherSession };
@@ -352,6 +365,19 @@ export function moreOutsideOrigin(
     return "contact";
   }
   return outsideRank(second) > outsideRank(first) ? second : first;
+}
+
+/**
+ * Pure. The origin of outside work `held` (a session's, a job's, a flow's maker) when more work reaches it: `held`,
+ * except that a direct contact's stays `direct` only while what reaches it is a direct contact's or the operator's.
+ * Anything else (a group, a caller, a hook, no origin at all) leaves it outside and never direct: the more outside of
+ * the two, or a contact of unknown kind (A-1127-14 review F1).
+ */
+export function heldOutsideOrigin(held: MessageOrigin, added: MessageOrigin | null | undefined): MessageOrigin {
+  if (held !== "direct") {
+    return held;
+  }
+  return added === undefined || added === null ? "contact" : (moreOutsideOrigin(held, added) ?? "contact");
 }
 
 /**
