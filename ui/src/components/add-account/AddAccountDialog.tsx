@@ -460,7 +460,7 @@ function ConnectHeader({ choice, providerId, reconnecting }: { choice?: Provider
         </DialogTitle>
         <DialogDescription asChild>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            {choice?.description ? <span className="min-w-0">{choice.description}</span> : null}
+            {choice?.description ? <span className="min-w-0">{choice.connectDescription ?? choice.description}</span> : null}
             {facts.length > 0 ? <span className="flex items-center gap-1.5">{facts}</span> : null}
           </div>
         </DialogDescription>

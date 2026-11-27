@@ -1,4 +1,6 @@
+import type { BillingPhrase } from "@/lib/billingPhrase";
 import { GITHUB_SIGN_IN_PROVIDER } from "@/lib/github-device-sign-in";
+import { GOOGLE_ANTIGRAVITY_PROVIDER } from "@/lib/machineSignIn";
 import { providerDataTermsId } from "@/lib/provider-data-terms";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import {
@@ -18,7 +20,11 @@ import {
  * (`setupIdForProvider`). Nothing here renders.
  */
 
-export type AuthMethod = "api-key" | "paste-token" | "browser-oauth" | "cli-only";
+/**
+ * How a card connects. `assistant-setup` has no form of Arc's: the sign-in happens in the provider's own app on one of
+ * the person's computers, which the assistant sets up with them in a chat (Google Antigravity, plan A-1126-42).
+ */
+export type AuthMethod = "api-key" | "paste-token" | "browser-oauth" | "assistant-setup";
 
 export interface ProviderDef {
   id: string;
@@ -47,9 +53,14 @@ export interface ProviderDef {
   subscriptionWarning?: string;
   /** Optional red instruction line in that warning (a sign-in quirk to expect). */
   connectHint?: string;
-  /** For cli-only providers: CLI commands the user must run on the runtime host. */
-  cliCommands?: string[];
-  cliHint?: string;
+  /** The connect step's line under the name, where it is shorter than the card's own description. */
+  connectDescription?: string;
+  /** How a new account bills, for a card the catalogue has no row for (an assistant-setup card). */
+  phrase?: BillingPhrase;
+  /** The billing phrase's meaning in the card's own words, where the shared one would read oddly (`BILLING_MEANINGS`). */
+  phraseMeaning?: string;
+  /** What the provider has said about using its plan this way, shown beside the connect step (`ConnectAside`). */
+  known?: ProviderKnownFacts;
   /**
    * Connect through the CENTRALISED providers store (providers.connect) instead
    * of an env var: the key goes to auth-profiles and the connection to the
@@ -83,6 +94,12 @@ export interface ProviderDef {
   /** Regional endpoints to choose between, and the one chosen first. */
   endpoints?: ConnectEndpoint[];
   defaultBaseUrl?: string;
+}
+
+/** What a provider has said publicly about a way of connecting: a heading and plain lines, each with its source. */
+export interface ProviderKnownFacts {
+  title: string;
+  lines: Array<{ text: string; source?: { label: string; url: string } }>;
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
@@ -150,6 +167,40 @@ export const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
       linkText: "Create a Kimi Code API key",
       hint: "Use a key from the Kimi Code console of the region you choose. Kimi API keys and credit are separate and will not work here.",
     },
+  },
+  {
+    // The subscription works through Google's own Antigravity app, so Arc never signs in: the assistant installs the
+    // app on one of the person's computers and they approve Google's sign-in there (plan A-1126-42). The account it
+    // leaves is a sign-in held on that computer (`lib/machineSignIn.ts`), stored under this provider id.
+    id: GOOGLE_ANTIGRAVITY_PROVIDER,
+    name: "Google Antigravity",
+    description:
+      "Google AI Pro or Ultra, or free use. Set up in a chat with your assistant: Google's own app does the sign-in.",
+    connectDescription: "Google AI Pro or Ultra, or free use",
+    color: "bg-blue-500/10 text-blue-600",
+    auth: "assistant-setup",
+    phrase: "in_your_plan",
+    phraseMeaning: "Your Google subscription covers it.",
+    account: {
+      billingNote: "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
+    },
+    // What Google has said, in plain words (Frank, 27 Nov 2026: "we explain to users what is known").
+    known: {
+      title: "What Google says",
+      lines: [
+        {
+          text: "Using Google's official Antigravity app with your own sign-in, for your own interactive work, is permitted.",
+          source: {
+            label: "Google's answer",
+            url: "https://discuss.ai.google.dev/t/conflicting-guidance-on-using-t3-code-with-personal-google-ai-subscriptions/197131/3",
+          },
+        },
+        { text: "In apps like Arc, your plan gives you its Gemini models. Claude models stay in Google's own apps." },
+        { text: "No switching between accounts and no reusing a sign-in elsewhere. Arc does neither." },
+        { text: "Any enforcement by Google applies to Antigravity and Gemini CLI access, not your whole Google account." },
+      ],
+    },
+    links: { pricing: "https://one.google.com/about/plans", docs: "https://antigravity.google/docs" },
   },
 ];
 

@@ -16,6 +16,8 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   gemini: "Google Gemini",
   google: "Google",
   "google-vertex": "Google Vertex",
+  // Google's own sign-in, held on a computer by its Antigravity app (plan A-1126-42).
+  "google-antigravity": "Google Antigravity",
   mistral: "Mistral",
   cohere: "Cohere",
   together: "Together",

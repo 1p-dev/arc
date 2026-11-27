@@ -8,6 +8,7 @@ import { safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { capabilitiesOf } from "@/lib/provider-groups";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
+import type { ProviderKnownFacts } from "@/components/setup/provider-defs";
 
 /**
  * Beside the connect form: how a new account of the provider bills and what its
@@ -24,6 +25,8 @@ export function ConnectAside({
   notes,
   links,
   docsUrl,
+  known,
+  phraseMeaning,
 }: {
   name: string;
   serves: readonly RoutingKind[];
@@ -32,6 +35,10 @@ export function ConnectAside({
   links?: ProviderPageLinks;
   /** The card's own documentation page, where the catalogue links none. */
   docsUrl?: string;
+  /** What the provider has said about this way of connecting (Google Antigravity), as plain lines with their sources. */
+  known?: ProviderKnownFacts;
+  /** The phrase's meaning in the card's own words (Google Antigravity); else the shared one. */
+  phraseMeaning?: string;
 }) {
   const headingId = useId();
   const pages = [
@@ -47,11 +54,39 @@ export function ConnectAside({
             <BillingChip phrase={phrase} />
           </span>
         ) : null}
-        {phrase ? <span className="block">{BILLING_MEANINGS[phrase]}</span> : null}
+        {phrase ? <span className="block" data-billing-meaning>{phraseMeaning ?? BILLING_MEANINGS[phrase]}</span> : null}
         {phrase === "pay_per_use" ? (
           <span className="block">Agents use a lot of tokens: a subscription usually costs far less for the same models.</span>
         ) : null}
         {notes?.billingNote ? <span className="block">{notes.billingNote}</span> : null}
+      </Row>
+    ) : null,
+    known && known.lines.length > 0 ? (
+      <Row key="known" title={known.title}>
+        <ul className="space-y-1.5" data-connect-known>
+          {known.lines.map((line) => {
+            const url = safeExternalUrl(line.source?.url);
+            return (
+              <li key={line.text} className="block">
+                {line.text}
+                {line.source && url ? (
+                  <>
+                    {" "}
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline"
+                    >
+                      {line.source.label}
+                      <ExternalLink aria-hidden="true" className="h-3 w-3 text-muted-foreground" />
+                    </a>
+                  </>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
       </Row>
     ) : null,
     notes?.termsNote ? (

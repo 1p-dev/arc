@@ -63,6 +63,13 @@ import { cooldownSentence } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
+import { computerOf, machineSignInUsage, machineWeekWindow, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
+import {
+  MachineSignInIdentity,
+  MachineSignInStatusChip,
+  MachineWeekLeftBar,
+} from "@/components/settings/machine-sign-in/MachineSignInRowParts";
+import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -138,6 +145,8 @@ type ProviderInfo = {
    *  last day and nothing has signed it in since (onboard.status, from the
    *  runtime's durable sign-in record). `summary` is the runtime's words. */
   lastSignIn?: LastSignIn;
+  /** A sign-in held on a computer (`type: "machine"`, Google Antigravity): what its row shows (onboard.status). */
+  machineSignIn?: MachineSignInRow;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -532,7 +541,8 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, ...rest } = row;
+        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, machineSignIn: rawMachine, ...rest } = row;
+        const machineSignIn = parseMachineSignInRow(rawMachine);
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
         const kinds = parseProviderOfferKinds(catalogueKinds);
@@ -549,6 +559,7 @@ export function ProvidersSection({
           ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
           ...(accountKind ? { accountKind } : {}),
           ...(lastSignIn ? { lastSignIn } : {}),
+          ...(machineSignIn ? { machineSignIn } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -1295,10 +1306,18 @@ export function ProvidersSection({
       !!cooldowns[p.id] &&
       !operatorDisabled &&
       (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
+    // A sign-in held on a computer (Google Antigravity): its usage is the entry read on its computer, and its bars
+    // say what is left.
+    const machine = p.machineSignIn;
+    const machineUsage = machine ? machineSignInUsage(providerUsage?.providers, { profileId: p.id, nodeId: machine.nodeId }) : undefined;
+    const machineComputer = machine ? computerOf(machine, machineUsage) : "";
+    const machineWeek = machineUsage ? machineWeekWindow(machineUsage.windows ?? []) : undefined;
     // Short weekly-quota bar, for whichever providers report one.
-    const weekWindow = providerUsage?.providers
-      ?.find((snap) => snap.profileId === p.id)
-      ?.windows?.find((w) => w.label === "Week");
+    const weekWindow = machine
+      ? undefined
+      : providerUsage?.providers
+          ?.find((snap) => snap.profileId === p.id)
+          ?.windows?.find((w) => w.label === "Week");
     const answer = usedFor[p.id];
     // The last step of adding it was closed early: what can bill is held off
     // until the operator chooses, and the row offers the step again.
@@ -1466,6 +1485,10 @@ export function ProvidersSection({
                           providers.probe is pinned to this profile and cannot
                           rotate to a healthy sibling, so Test is now an honest
                           way to re-check a credential after reconnect. */}
+                      {/* A sign-in held on a computer says what the last read there found. */}
+                      {machine && !operatorDisabled ? (
+                        <MachineSignInStatusChip status={machine.status} computer={machineComputer} />
+                      ) : null}
                       {!operatorDisabled && signedOutAccounts[p.id] && (
                         <span
                           className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
@@ -1504,6 +1527,7 @@ export function ProvidersSection({
                           lands in the same spot on a grouped row or a
                           standalone one, "Claude Pro" or "Claude Max 20x"
                           alike. Only for providers that report one. */}
+                      {machineWeek ? <MachineWeekLeftBar window={machineWeek} /> : null}
                       {weekWindow && (
                         <span
                           className="hidden h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted sm:block"
@@ -1647,7 +1671,8 @@ export function ProvidersSection({
                                   account. It and Clear cooldown share one slot
                                   -- one state wins, same precedence as the tag
                                   above. */}
-                              {!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
+                              {/* A sign-in held on a computer has no test of Arc's: its computer's read says how it is. */}
+                              {machine ? null : !operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
                                 <ProviderAccountActionItem
                                   icon={Snowflake}
                                   title={clearingCooldown === p.id ? "Clearing…" : "Clear cooldown"}
@@ -1731,8 +1756,22 @@ export function ProvidersSection({
     const showOwnUsedFor =
       !group || ownDifference !== undefined || panelOpen[p.id] === true || groupPanelOpen[group.id] === true;
 
+    const status = machine ? (
+      <MachineSignInIdentity row={machine} plan={machine.plan ?? machineUsage?.plan} computer={machineComputer} />
+    ) : undefined;
+
     const footer = (
       <>
+        {machine ? (
+          <MachineSignInFooter
+            profileId={p.id}
+            accountName={accountName(p)}
+            status={machine.status}
+            computer={machineComputer}
+            windows={machineUsage?.windows ?? []}
+            onlyHarness={answer?.onlyHarness}
+          />
+        ) : null}
         {stepOffered ? (
           <Notice tone="warning" compact className="my-1" data-step-offered={p.id}>
             <NoticeText>Not finished: anything it can bill for stays off until you choose what it is used for.</NoticeText>
@@ -1918,7 +1957,7 @@ export function ProvidersSection({
 
       </>
     );
-    return { header, controls, footer };
+    return { header, controls, status, footer };
   };
 
   const rowParts = new Map(orderedProviders.map((row, index) => [row.id, accountRowParts(row, index)]));
@@ -2000,6 +2039,7 @@ export function ProvidersSection({
             disabled={movingAccount}
             renderHeader={(row) => rowParts.get(row.id)?.header}
             renderControls={(row) => rowParts.get(row.id)?.controls}
+            renderStatus={(row) => rowParts.get(row.id)?.status}
             renderFooter={(row) => rowParts.get(row.id)?.footer}
             onOpen={(row) => {
               const info = providerById.get(row.id);
@@ -2068,6 +2108,7 @@ export function ProvidersSection({
           catalogueLinks={detailProvider.catalogueLinks}
           accountKind={detailProvider.accountKind}
           uses={usedFor[detailProvider.id]?.rows}
+          onlyHarness={usedFor[detailProvider.id]?.onlyHarness}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"

@@ -33,6 +33,7 @@ const METHOD_WORDS: Readonly<Record<ProviderChoice["method"], string>> = {
   "sign-in": "subscription plan login",
   key: "api key token",
   endpoint: "custom url address base openai compatible ollama local self-hosted",
+  assistant: "subscription plan sign in chat assistant",
 };
 
 function haystack(choice: ProviderChoice): string {
@@ -62,6 +63,9 @@ export function inGroup(choice: ProviderChoice, group: ProviderGroupView): boole
 
 export function isRecommended(choice: ProviderChoice, group: ProviderGroupView): boolean {
   if (choice.phrase !== "in_your_plan") return false;
+  // A plan set up in a chat (Google Antigravity) serves no kind of Arc's, only its own agents; it is a subscription
+  // all the same, so it sits with them in the all-providers view.
+  if (group === ALL_PROVIDERS && choice.method === "assistant") return true;
   return group === ALL_PROVIDERS ? choice.serves.includes("chat") : choice.groups.includes(group);
 }
 

@@ -19,7 +19,7 @@ import { useGateway } from "@/gateway/hooks";
 import type { ResponseFrame } from "@/gateway/types";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
-import { CopyBox } from "@/components/setup/CopyBox";
+import { AssistantSetupForm } from "@/components/setup/AssistantSetupForm";
 import { GitHubDeviceSignIn } from "@/components/setup/GitHubDeviceSignIn";
 import {
   type DeviceSignIn,
@@ -33,7 +33,6 @@ import {
   connectionKindForAuthMethod,
   customEndpointProviderId,
   isProviderDataTermsConfirmed,
-  providerDataTermsCopy,
   providerDataTermsId,
   setProviderDataTermsConfirmed,
 } from "@/lib/provider-data-terms";
@@ -102,7 +101,7 @@ type Phase =
   | "enter-token"
   | "oauth-flow"
   | "device-flow"
-  | "cli-instructions"
+  | "assistant-setup"
   | "custom-provider"
   | "saving"
   | "restarting"
@@ -404,8 +403,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setOauthSessionId(null);
     setDeviceSignIn(null);
     setTokenFormOpen(false);
-    if (provider.auth === "cli-only") {
-      setPhase("cli-instructions");
+    if (provider.auth === "assistant-setup") {
+      setPhase("assistant-setup");
     } else if (provider.auth === "paste-token") {
       setPhase("enter-token");
     } else if (provider.auth === "browser-oauth") {
@@ -818,10 +817,12 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       name={asideName}
       serves={selectedPreview?.serves ?? []}
       // A custom endpoint may be a free local server or a paid API: it says nothing it cannot know.
-      phrase={phase === "custom-provider" ? undefined : selectedPreview?.phrase}
+      phrase={phase === "custom-provider" ? undefined : (selectedPreview?.phrase ?? selected?.phrase)}
       notes={phase === "custom-provider" ? undefined : selectedAccount}
       links={phase === "custom-provider" ? undefined : selectedLinks}
       docsUrl={phase === "custom-provider" ? undefined : selected?.docsUrl}
+      known={phase === "custom-provider" ? undefined : selected?.known}
+      phraseMeaning={phase === "custom-provider" ? undefined : selected?.phraseMeaning}
     />
   ) : null;
 
@@ -1094,26 +1095,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         </Button>
       </>
     );
-  } else if (phase === "cli-instructions" && selected) {
-    form = (
-      <>
-        <p className="text-sm text-muted-foreground">
-          {selected.name} requires an interactive sign-in on the runtime host. Run the following command:
-        </p>
-        <div className="space-y-2">
-          {selected.cliCommands?.map((cmd) => (
-            <CopyBox key={cmd} text={cmd} />
-          ))}
-        </div>
-        {selected.cliHint && <p className="text-xs text-muted-foreground">{selected.cliHint}</p>}
-        <p className="text-xs text-muted-foreground">After the command completes, this screen will update automatically.</p>
-        <p className="text-xs leading-relaxed text-muted-foreground" data-provider-data-terms-note>
-          {selected.name} handles your data under its own terms, not Player One's. Check how it uses your data,
-          including whether it trains on it, before you sign in.{" "}
-          {providerDataTermsCopy(selected.name, "subscription").detail}
-        </p>
-      </>
-    );
+  } else if (phase === "assistant-setup" && selected) {
+    form = <AssistantSetupForm />;
   } else if (phase === "enter-key" && selected) {
     // The key's field, its help and its questions: the whole form for a key card, and the fallback under a sign-in.
     const keyLabel = selected.deviceSignIn ? "GitHub token" : "API key";

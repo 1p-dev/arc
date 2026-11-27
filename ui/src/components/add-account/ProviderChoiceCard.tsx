@@ -43,6 +43,8 @@ export function ProviderChoiceCard({
       className={cn(
         "flex h-full w-full min-w-0 items-start gap-3 rounded-xl bg-card p-3.5 text-left shadow-surface",
         "transition-shadow duration-150 ease-out hover:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-1",
+        // Set up in a chat, not signed in here: a dashed edge marks the card that works differently (Frank, 26 Nov 2026).
+        choice.method === "assistant" && "outline-dashed outline-2 -outline-offset-2 outline-foreground/70",
       )}
     >
       <ProviderLogo

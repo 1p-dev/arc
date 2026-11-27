@@ -69,6 +69,7 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   "google-api": GOOGLE,
   "google-vertex": GOOGLE,
   "google-gemini-cli": GOOGLE,
+  "google-antigravity": GOOGLE,
   ollama: OLLAMA,
   "cloud-ollama": OLLAMA,
   xai: GROK,

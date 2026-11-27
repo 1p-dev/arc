@@ -98,3 +98,32 @@ describe("the reset line says when, and never moves the layout", () => {
     expect(line).not.toHaveAttribute("title");
   });
 });
+
+describe("a usage bar that reads what is left", () => {
+  // Frank, 26 Nov 2026, on the Google Antigravity account: "99%" on its Gemini week means 99% left, so the figure,
+  // the fill and what a screen reader hears all say "left"; the colour still warns by what is used.
+  it("says and fills what is left, coloured by what is used", () => {
+    render(<UsageBar label="Week" percent={1} reads="left" />);
+    const meter = screen.getByRole("meter");
+    expect(screen.getByText("99% left")).toBeInTheDocument();
+    expect(meter).toHaveAttribute("aria-label", "Week: 99% left");
+    expect(meter).toHaveAttribute("aria-valuenow", "99");
+    const fill = meter.firstElementChild as HTMLElement;
+    expect(fill.style.width).toBe("99%");
+    expect(fill.className).toContain("bg-primary");
+  });
+
+  it("is red when little is left", () => {
+    render(<UsageBar label="Week" percent={95} reads="left" />);
+    const fill = screen.getByRole("meter").firstElementChild as HTMLElement;
+    expect(screen.getByText("5% left")).toBeInTheDocument();
+    expect(fill.style.width).toBe("5%");
+    expect(fill.className).toContain("bg-destructive");
+  });
+
+  it("leaves the other bars reading what is used", () => {
+    render(<UsageBar label="Week" percent={41} />);
+    expect(screen.getByText("41%")).toBeInTheDocument();
+    expect(screen.getByRole("meter")).toHaveAttribute("aria-label", "Week: 41% used");
+  });
+});
