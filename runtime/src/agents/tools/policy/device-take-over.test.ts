@@ -167,7 +167,7 @@ describe("a device call from a contact's direct message, passed on (rule 2)", ()
 
     it("refuses a token minted for one call when presented with another, and spends it", async () => {
       const issued = tokenOf(await call("nodes", LOOK));
-      const other = await call("nodes", { ...LOOK, path: "<home>/.ssh/id_ed25519", confirm: issued, reason: "r" });
+      const other = await call("nodes", { ...LOOK, path: "<home>/other.txt", confirm: issued, reason: "r" });
       expect(other).toContain("issued for a different call");
       expect(await call("nodes", { ...LOOK, confirm: issued, reason: "r" })).toMatch(/^confirm_required: /u);
     });
@@ -298,7 +298,13 @@ describe("the card says what will happen (the review of #511)", () => {
     ["nodes", { action: "input_key", keys: "ctrl+a" }, "Press ctrl+a in the focused window on host.example.com"],
     [
       "nodes",
-      { action: "input_steps", steps: [{ kind: "type", text: "hi" }, { kind: "key", keys: "return" }] },
+      {
+        action: "input_steps",
+        steps: [
+          { kind: "type", text: "hi" },
+          { kind: "key", keys: "return" },
+        ],
+      },
       'Carry out these clicks and keystrokes on host.example.com: type "hi", key "return"',
     ],
     [
@@ -306,11 +312,7 @@ describe("the card says what will happen (the review of #511)", () => {
       { action: "run", command: ["git", "commit", "-m", 'say "hi"'] },
       'Run this command on host.example.com: git commit -m "say \\"hi\\""',
     ],
-    [
-      "nodes",
-      { action: "fs_write", path: "/tmp/x", content: "y" },
-      "Write the file /tmp/x on host.example.com: y",
-    ],
+    ["nodes", { action: "fs_write", path: "/tmp/x", content: "y" }, "Write the file /tmp/x on host.example.com: y"],
     [
       "browser",
       { action: "act", request: { kind: "type", text: "secret plan" } },
@@ -382,7 +384,11 @@ describe("a look where credentials live (the Arc lead, 13:11)", () => {
 
   it("sends a listing with hidden files, or of a credential folder, to the card", async () => {
     const asked: Ask[] = [];
-    await call("nodes", { action: "fs_list", node: "host.example.com", path: "<home>", includeHidden: true }, { asked });
+    await call(
+      "nodes",
+      { action: "fs_list", node: "host.example.com", path: "<home>", includeHidden: true },
+      { asked },
+    );
     await call("nodes", { action: "fs_list", node: "host.example.com", path: "<home>/.ssh" }, { asked });
     expect(asked).toHaveLength(2);
     expect(asked[0]?.line).toContain("List <home>, hidden files included, on Frank's PC");

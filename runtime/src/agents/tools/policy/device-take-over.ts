@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolveShownDeviceName } from "../../../shared/device-name.js";
 import { requestExecApprovalDecision } from "../../bash-tools.exec-approval-request.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "../../bash-tools.exec-runtime.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../../confirm/call.js";
@@ -12,7 +13,6 @@ import {
 } from "../../confirm/tokens.js";
 import { resolveExecApprovalLeadChat } from "../../exec-approval-lead.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
-import { resolveShownDeviceName } from "../../../shared/device-name.js";
 import { listNodes, resolveNodeIdFromList } from "../nodes-utils.js";
 import { insideSessionMayDrive } from "./inside-session.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
@@ -108,7 +108,8 @@ const SECRET_PATH_SEQUENCES: readonly string[] = [
   "keepass",
   "lastpass",
 ];
-const SECRET_FILE_NAMES = /^(\.env(\..*)?|cookies(-journal)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
+const SECRET_FILE_NAMES =
+  /^(\.env(\..*)?|cookies(-journal)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
 
 /** Pure. Whether a path names a place credentials are kept (`SECRET_PATH_PARTS`), or a file of them. */
 export function pathHoldsSecrets(path: unknown): boolean {
@@ -179,9 +180,9 @@ function rawOf(value: unknown): string | undefined {
     return value.map((part) => (part === "" || /[\s"'\\]/u.test(part) ? JSON.stringify(part) : part)).join(" ");
   }
   try {
-    return JSON.stringify(value);
+    return JSON.stringify(value) ?? `(a ${typeof value} that cannot be shown)`;
   } catch {
-    return String(value);
+    return "(a value that cannot be shown)";
   }
 }
 
@@ -233,12 +234,7 @@ function actRequestOf(args: Record<string, unknown>): Record<string, unknown> {
     : args;
 }
 
-function sentenceOf(
-  tool: string,
-  args: Record<string, unknown>,
-  q: CardQuotes,
-  computer?: { shown?: string },
-): string {
+function sentenceOf(tool: string, args: Record<string, unknown>, q: CardQuotes, computer?: { shown?: string }): string {
   const on = computerOf(args, q, computer);
   if (tool === "exec") {
     return `Run this command on ${on}: ${q.quote(args.command, "command")}`;
