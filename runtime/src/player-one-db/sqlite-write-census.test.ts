@@ -253,6 +253,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "readOnly inspection probe.",
     },
   ],
+  "config/sessions/store-sqlite-readonly.ts": [
+    {
+      file: "sessions.db",
+      busyTimeoutMs: 200,
+      writable: false,
+      contention: "none",
+      note: "readOnly, no write lock, busy_timeout 200: cold status and summary reads against sessions.db (PR #551/#556).",
+    },
+  ],
   "player-one-db/database.ts": [
     {
       file: "1p.db",
