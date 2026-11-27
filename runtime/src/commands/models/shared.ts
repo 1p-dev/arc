@@ -8,9 +8,10 @@ import {
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
 import { formatCliCommand } from "../../cli/command-format.js";
-import { type PlayerOneConfig, readConfigFileSnapshot, writeConfigFile } from "../../config/config.js";
+import { type PlayerOneConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
+import { mutateConfigFile } from "../../config/mutate.js";
 import type { AgentModelEntryConfig } from "../../config/types.agent-defaults.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -65,11 +66,28 @@ export async function loadValidConfigOrThrow(): Promise<PlayerOneConfig> {
   return snapshot.config;
 }
 
+const MODELS_UPDATE_WRITER_LABEL = "cli/models.update";
+
 export async function updateConfig(mutator: (cfg: PlayerOneConfig) => PlayerOneConfig): Promise<PlayerOneConfig> {
-  const config = await loadValidConfigOrThrow();
-  const next = mutator(config);
-  await writeConfigFile(next);
-  return next;
+  // Pre-check validity before taking the lock so an invalid config still reports
+  // its formatted schema issues instead of failing inside raw JSON mutation.
+  await loadValidConfigOrThrow();
+  let updated: PlayerOneConfig | undefined;
+  await mutateConfigFile(
+    (config) => {
+      const next = mutator(config as PlayerOneConfig);
+      for (const key of Object.keys(config)) {
+        if (!(key in next)) {
+          delete config[key];
+        }
+      }
+      Object.assign(config, next);
+      updated = next;
+      return true;
+    },
+    { label: MODELS_UPDATE_WRITER_LABEL },
+  );
+  return updated as PlayerOneConfig;
 }
 
 export function resolveModelTarget(params: { raw: string; cfg: PlayerOneConfig }): {

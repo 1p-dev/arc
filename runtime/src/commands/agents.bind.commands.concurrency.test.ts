@@ -21,6 +21,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
 });
 
 import { clearConfigCache, clearRuntimeConfigSnapshot } from "../config/config.js";
+import * as io from "../config/io.js";
 import { clearConfigSnapshotCache } from "../config/io.js";
 import { agentsBindCommand, agentsUnbindCommand } from "./agents.js";
 
@@ -218,15 +219,33 @@ describe("agents binding command concurrency", () => {
 
   it("reports a stale bind conflict in plain mode without printing success", async () => {
     await withTempConfig({}, async (configPath) => {
-      const winnerRuntime = createTestRuntime();
       const staleRuntime = createTestRuntime();
-      const results = await runWithSharedReadBarrier(
-        () => agentsBindCommand({ bind: ["telegram:alpha"] }, winnerRuntime),
-        () => agentsBindCommand({ bind: ["discord:beta"] }, staleRuntime),
-      );
+      const realRead = io.readConfigFileSnapshotForWrite;
+      let injected = false;
+      vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        if (!injected) {
+          injected = true;
+          await fs.writeFile(
+            configPath,
+            `${JSON.stringify(
+              {
+                bindings: [{ type: "route", agentId: "main", match: { channel: "telegram", accountId: "alpha" } }],
+              },
+              null,
+              2,
+            )}\n`,
+            "utf-8",
+          );
+        }
+        return result;
+      });
+      try {
+        await agentsBindCommand({ bind: ["discord:beta"] }, staleRuntime);
+      } finally {
+        vi.restoreAllMocks();
+      }
 
-      expect(results[0].status).toBe("fulfilled");
-      expect(results[1].status).toBe("fulfilled");
       expect(staleRuntime.exit).toHaveBeenCalledWith(1);
       expect(staleRuntime.error).toHaveBeenCalledWith(expect.stringMatching(/config.*changed|conflict/iu));
       expect(staleRuntime.error).toHaveBeenCalledWith(expect.stringMatching(/reload|retry/iu));
@@ -247,15 +266,36 @@ describe("agents binding command concurrency", () => {
         ],
       },
       async (configPath) => {
-        const winnerRuntime = createTestRuntime();
         const staleRuntime = createTestRuntime();
-        const results = await runWithSharedReadBarrier(
-          () => agentsBindCommand({ bind: ["telegram:add-me"] }, winnerRuntime),
-          () => agentsUnbindCommand({ bind: ["slack:remove-me"], json: true }, staleRuntime),
-        );
+        const realRead = io.readConfigFileSnapshotForWrite;
+        let injected = false;
+        vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+          const result = await realRead(...args);
+          if (!injected) {
+            injected = true;
+            await fs.writeFile(
+              configPath,
+              `${JSON.stringify(
+                {
+                  bindings: [
+                    { type: "route", agentId: "main", match: { channel: "slack", accountId: "remove-me" } },
+                    { type: "route", agentId: "main", match: { channel: "telegram", accountId: "add-me" } },
+                  ],
+                },
+                null,
+                2,
+              )}\n`,
+              "utf-8",
+            );
+          }
+          return result;
+        });
+        try {
+          await agentsUnbindCommand({ bind: ["slack:remove-me"], json: true }, staleRuntime);
+        } finally {
+          vi.restoreAllMocks();
+        }
 
-        expect(results[0].status).toBe("fulfilled");
-        expect(results[1].status).toBe("fulfilled");
         expect(staleRuntime.exit).toHaveBeenCalledWith(1);
         expect(staleRuntime.error).not.toHaveBeenCalled();
         expect(staleRuntime.log).toHaveBeenCalledTimes(1);

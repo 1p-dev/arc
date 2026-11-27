@@ -1,7 +1,8 @@
 import type { Command } from "commander";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { loadConfig, writeConfigFile } from "../config/io.js";
+import { loadConfig } from "../config/io.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { buildWorkspaceHookStatus, type HookStatusEntry, type HookStatusReport } from "../hooks/hooks-status.js";
 import { resolveHookEntries } from "../hooks/policy.js";
 import type { HookEntry } from "../hooks/types.js";
@@ -403,27 +404,66 @@ export function formatHooksCheck(report: HookStatusReport, opts: HooksCheckOptio
   return lines.join("\n");
 }
 
-export async function enableHook(hookName: string): Promise<void> {
-  const config = loadConfig();
-  const hook = resolveHookForToggle(buildHooksReport(config), hookName, { requireEligible: true });
-  const nextConfig = buildConfigWithHookEnabled({
-    config,
-    hookName,
-    enabled: true,
-    ensureHooksEnabled: true,
-  });
+const HOOKS_ENABLE_WRITER_LABEL = "cli/hooks.enable";
+const HOOKS_DISABLE_WRITER_LABEL = "cli/hooks.disable";
 
-  await writeConfigFile(nextConfig);
-  defaultRuntime.log(`${theme.success("✓")} Enabled hook: ${hook.emoji ?? "🔗"} ${theme.command(hookName)}`);
+export async function enableHook(hookName: string): Promise<void> {
+  let refusal: unknown = null;
+  let resolvedHook: HookStatusEntry | null = null;
+  await mutateConfigFile(
+    (config) => {
+      refusal = null;
+      resolvedHook = null;
+      const fresh = config as PlayerOneConfig;
+      try {
+        resolvedHook = resolveHookForToggle(buildHooksReport(fresh), hookName, { requireEligible: true });
+      } catch (err) {
+        refusal = err;
+        return SKIP_WRITE;
+      }
+      const nextConfig = buildConfigWithHookEnabled({
+        config: fresh,
+        hookName,
+        enabled: true,
+        ensureHooksEnabled: true,
+      });
+      config.hooks = nextConfig.hooks;
+      return true;
+    },
+    { label: HOOKS_ENABLE_WRITER_LABEL },
+  );
+  if (refusal !== null) {
+    throw refusal;
+  }
+  const hook = resolvedHook as HookStatusEntry | null;
+  defaultRuntime.log(`${theme.success("✓")} Enabled hook: ${hook?.emoji ?? "🔗"} ${theme.command(hookName)}`);
 }
 
 export async function disableHook(hookName: string): Promise<void> {
-  const config = loadConfig();
-  const hook = resolveHookForToggle(buildHooksReport(config), hookName);
-  const nextConfig = buildConfigWithHookEnabled({ config, hookName, enabled: false });
-
-  await writeConfigFile(nextConfig);
-  defaultRuntime.log(`${theme.warn("⏸")} Disabled hook: ${hook.emoji ?? "🔗"} ${theme.command(hookName)}`);
+  let refusal: unknown = null;
+  let resolvedHook: HookStatusEntry | null = null;
+  await mutateConfigFile(
+    (config) => {
+      refusal = null;
+      resolvedHook = null;
+      const fresh = config as PlayerOneConfig;
+      try {
+        resolvedHook = resolveHookForToggle(buildHooksReport(fresh), hookName);
+      } catch (err) {
+        refusal = err;
+        return SKIP_WRITE;
+      }
+      const nextConfig = buildConfigWithHookEnabled({ config: fresh, hookName, enabled: false });
+      config.hooks = nextConfig.hooks;
+      return true;
+    },
+    { label: HOOKS_DISABLE_WRITER_LABEL },
+  );
+  if (refusal !== null) {
+    throw refusal;
+  }
+  const hook = resolvedHook as HookStatusEntry | null;
+  defaultRuntime.log(`${theme.warn("⏸")} Disabled hook: ${hook?.emoji ?? "🔗"} ${theme.command(hookName)}`);
 }
 
 export function registerHooksCli(program: Command): void {

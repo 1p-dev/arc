@@ -45,6 +45,11 @@ vi.mock("../../browser/chrome.js", () => ({
 import { resolveBrowserConfig } from "../../browser/config.js";
 import { createBrowserProfilesService } from "../../browser/profiles-service.js";
 import type { BrowserRouteContext, BrowserServerState } from "../../browser/server-context.js";
+import { disableHook, enableHook } from "../../cli/hooks-cli.js";
+import { agentsBindCommand, agentsUnbindCommand } from "../../commands/agents.commands.bind.js";
+import { agentsPinDeliveryCommand } from "../../commands/agents.commands.delivery.js";
+import { updateConfig } from "../../commands/models/shared.js";
+import { createTestRuntime } from "../../commands/test-runtime-config-helpers.js";
 import { agentFilePath } from "../../config/agent-files.js";
 import * as io from "../../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
@@ -64,7 +69,9 @@ function readRoot(configPath: string): {
   tools?: { deny?: unknown };
   skills?: { entries?: Record<string, unknown> };
   browser?: { profiles?: Record<string, unknown> };
-  bindings?: Array<{ type?: string; sessionKey?: string }>;
+  bindings?: Array<{ type?: string; sessionKey?: string; match?: { channel?: string } }>;
+  update?: { channel?: string };
+  hooks?: { internal?: { enabled?: boolean; entries?: Record<string, { enabled?: boolean }> } };
 } {
   return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<typeof readRoot>;
 }
@@ -353,5 +360,171 @@ describe("a config-writing RPC inside another writer's runtime refresh", () => {
         },
       },
     );
+  });
+
+  it("cli/models.update serializes with a concurrent config writer instead of losing the CAS", async () => {
+    await withBootedGateway(async ({ configPath }) => {
+      const realRead = io.readConfigFileSnapshot;
+      let interleaved: Promise<unknown> | null = null;
+      vi.spyOn(io, "readConfigFileSnapshot").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleaved ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      await updateConfig((cfg) => ({ ...cfg, update: { ...cfg.update, channel: "beta" } }));
+      const started = interleaved as Promise<unknown> | null;
+      expect(started, "the interleaved writer never started").not.toBeNull();
+      if (started) {
+        await started;
+      }
+
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+      expect(readRoot(configPath).update?.channel).toBe("beta");
+    });
+  });
+
+  it("cli/agents.pin-delivery serializes with a concurrent config writer instead of losing the CAS", async () => {
+    const mainKey = "agent:main:main";
+    await withBootedGateway(async ({ configPath }) => {
+      const realRead = io.readConfigFileSnapshotForWrite;
+      let interleaved: Promise<unknown> | null = null;
+      vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleaved ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      const runtime = createTestRuntime();
+      await agentsPinDeliveryCommand(
+        { session: mainKey, channel: "telegram", account: "bot-a", to: "555000123" },
+        runtime as never,
+      );
+      const started = interleaved as Promise<unknown> | null;
+      expect(started, "the interleaved writer never started").not.toBeNull();
+      if (started) {
+        await started;
+      }
+
+      expect(runtime.exit).not.toHaveBeenCalled();
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+      expect(readRoot(configPath).bindings).toEqual(
+        expect.arrayContaining([expect.objectContaining({ type: "delivery", sessionKey: mainKey })]),
+      );
+    });
+  });
+
+  it("cli/agents.bind and cli/agents.unbind serialize with a concurrent config writer", async () => {
+    await withBootedGateway(async ({ configPath }) => {
+      const realRead = io.readConfigFileSnapshot;
+      let interleavedBind: Promise<unknown> | null = null;
+      vi.spyOn(io, "readConfigFileSnapshot").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleavedBind ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      const bindRuntime = createTestRuntime();
+      await agentsBindCommand({ agent: "main", bind: ["telegram:alpha"] }, bindRuntime as never);
+      const startedBind = interleavedBind as Promise<unknown> | null;
+      expect(startedBind, "the interleaved bind writer never started").not.toBeNull();
+      if (startedBind) {
+        await startedBind;
+      }
+
+      expect(bindRuntime.exit).not.toHaveBeenCalled();
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+      expect(readRoot(configPath).bindings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: "route", match: expect.objectContaining({ channel: "telegram" }) }),
+        ]),
+      );
+
+      let interleavedUnbind: Promise<unknown> | null = null;
+      vi.mocked(io.readConfigFileSnapshot).mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleavedUnbind ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key", "second-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      const unbindRuntime = createTestRuntime();
+      await agentsUnbindCommand({ agent: "main", bind: ["telegram:alpha"] }, unbindRuntime as never);
+      const startedUnbind = interleavedUnbind as Promise<unknown> | null;
+      expect(startedUnbind, "the interleaved unbind writer never started").not.toBeNull();
+      if (startedUnbind) {
+        await startedUnbind;
+      }
+
+      expect(unbindRuntime.exit).not.toHaveBeenCalled();
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key", "second-key"]);
+      expect(readRoot(configPath).bindings ?? []).toEqual([]);
+    });
+  });
+
+  it("cli/hooks.enable and cli/hooks.disable keep the other writer's change during a held refresh", async () => {
+    await withBootedGateway(async ({ root, configPath }) => {
+      const hookDir = path.join(root, "workspaces", "main", "hooks", "test-hook");
+      fsSync.mkdirSync(hookDir, { recursive: true });
+      fsSync.writeFileSync(
+        path.join(hookDir, "HOOK.md"),
+        `---\nname: test-hook\ndescription: Test hook\nmetadata: '{"playerOne":{"events":["command:new"]}}'\n---\n`,
+        "utf-8",
+      );
+      fsSync.writeFileSync(path.join(hookDir, "handler.js"), "export default () => {};\n", "utf-8");
+
+      const background = await backgroundWriteWithRefreshHeld(configPath);
+      const enabled = enableHook("test-hook");
+      try {
+        await vi.waitFor(
+          () => {
+            expect(readRoot(configPath).hooks?.internal?.entries?.["test-hook"]?.enabled).toBe(true);
+          },
+          { timeout: 10_000, interval: 10 },
+        );
+      } finally {
+        background.release();
+      }
+      await Promise.all([background.landed, enabled]);
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+
+      const background2 = await backgroundWriteWithRefreshHeld(configPath);
+      const disabled = disableHook("test-hook");
+      try {
+        await vi.waitFor(
+          () => {
+            expect(readRoot(configPath).hooks?.internal?.entries?.["test-hook"]?.enabled).toBe(false);
+          },
+          { timeout: 10_000, interval: 10 },
+        );
+      } finally {
+        background2.release();
+      }
+      await Promise.all([background2.landed, disabled]);
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+    });
   });
 });

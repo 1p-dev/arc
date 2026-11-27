@@ -1,7 +1,8 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { isRouteBinding, listRouteBindings } from "../config/bindings.js";
-import { isConfigWriteConflictError, writeConfigFile } from "../config/config.js";
+import { isConfigWriteConflictError, type PlayerOneConfig } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import type { AgentRouteBinding } from "../config/types.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -121,27 +122,17 @@ function emitJsonPayload(params: {
   return true;
 }
 
-/**
- * Writes without an explicit baseline, and is safe only incidentally: every
- * caller derives its candidate from `requireValidConfig`, whose read registers
- * provenance, and `applyAgentBindings`/`removeAgentBindings` return root
- * spreads that preserve it. Change either of those to clone and every binding
- * write here starts failing closed (#439).
- *
- * Do NOT "fix" that by reading a baseline here. The candidate came from an
- * EARLIER read, so a baseline taken at write time would accept whatever is on
- * disk by now -- silently defeating the compare-and-swap this whole transaction
- * exists to provide. The correct hardening is to thread each caller's own read,
- * which means changing `requireValidConfig`.
- */
-async function writeBindingConfigOrReportConflict(params: {
-  config: Parameters<typeof writeConfigFile>[0];
+async function mutateBindingConfigOrReportConflict(params: {
+  label: string;
+  mutator: (config: Record<string, unknown>) => true | typeof SKIP_WRITE;
   runtime: RuntimeEnv;
   json?: boolean;
-}): Promise<boolean> {
+}): Promise<"written" | "skipped" | "conflict"> {
   try {
-    await writeConfigFile(params.config);
-    return true;
+    const outcome = await mutateConfigFile((config) => params.mutator(config), {
+      label: params.label,
+    });
+    return outcome === SKIP_WRITE ? "skipped" : "written";
   } catch (error) {
     if (!isConfigWriteConflictError(error)) {
       throw error;
@@ -159,7 +150,7 @@ async function writeBindingConfigOrReportConflict(params: {
       params.runtime.error(retryHint);
     }
     params.runtime.exit(1);
-    return false;
+    return "conflict";
   }
 }
 
@@ -252,59 +243,66 @@ export async function agentsBindCommand(opts: AgentsBindOptions, runtime: Runtim
     return;
   }
 
-  const result = applyAgentBindings(cfg, parsed.bindings);
-  if (result.added.length > 0 || result.updated.length > 0) {
-    if (
-      !(await writeBindingConfigOrReportConflict({
-        config: result.config,
-        runtime,
-        json: opts.json,
-      }))
-    ) {
-      return;
-    }
-    if (!opts.json) {
-      logConfigUpdated(runtime);
-    }
+  let result: ReturnType<typeof applyAgentBindings> | null = null;
+  const writeOutcome = await mutateBindingConfigOrReportConflict({
+    label: "cli/agents.bind",
+    mutator: (config) => {
+      const next = applyAgentBindings(config as PlayerOneConfig, parsed.bindings);
+      result = next;
+      if (next.added.length === 0 && next.updated.length === 0) {
+        return SKIP_WRITE;
+      }
+      config.bindings = next.config.bindings;
+      return true;
+    },
+    runtime,
+    json: opts.json,
+  });
+  if (writeOutcome === "conflict" || !result) {
+    return;
+  }
+  const finalResult = result as ReturnType<typeof applyAgentBindings>;
+  if (writeOutcome === "written" && !opts.json) {
+    logConfigUpdated(runtime);
   }
 
   const payload = {
     agentId,
-    added: result.added.map(describeBinding),
-    updated: result.updated.map(describeBinding),
-    skipped: result.skipped.map(describeBinding),
-    conflicts: formatBindingConflicts(result.conflicts),
+    added: finalResult.added.map(describeBinding),
+    updated: finalResult.updated.map(describeBinding),
+    skipped: finalResult.skipped.map(describeBinding),
+    conflicts: formatBindingConflicts(finalResult.conflicts),
   };
-  if (emitJsonPayload({ runtime, json: opts.json, payload, conflictCount: result.conflicts.length })) {
+  if (emitJsonPayload({ runtime, json: opts.json, payload, conflictCount: finalResult.conflicts.length })) {
     return;
   }
 
-  if (result.added.length > 0) {
+  if (finalResult.added.length > 0) {
     runtime.log("Added bindings:");
-    for (const binding of result.added) {
+    for (const binding of finalResult.added) {
       runtime.log(`- ${describeBinding(binding)}`);
     }
-  } else if (result.updated.length === 0) {
+  } else if (finalResult.updated.length === 0) {
     runtime.log("No new bindings added.");
   }
 
-  if (result.updated.length > 0) {
+  if (finalResult.updated.length > 0) {
     runtime.log("Updated bindings:");
-    for (const binding of result.updated) {
+    for (const binding of finalResult.updated) {
       runtime.log(`- ${describeBinding(binding)}`);
     }
   }
 
-  if (result.skipped.length > 0) {
+  if (finalResult.skipped.length > 0) {
     runtime.log("Already present:");
-    for (const binding of result.skipped) {
+    for (const binding of finalResult.skipped) {
       runtime.log(`- ${describeBinding(binding)}`);
     }
   }
 
-  if (result.conflicts.length > 0) {
+  if (finalResult.conflicts.length > 0) {
     runtime.error("Skipped bindings already claimed by another agent:");
-    for (const conflict of result.conflicts) {
+    for (const conflict of finalResult.conflicts) {
       runtime.error(`- ${describeBinding(conflict.binding)} (agent=${conflict.existingAgentId})`);
     }
     runtime.exit(1);
@@ -327,19 +325,34 @@ export async function agentsUnbindCommand(opts: AgentsUnbindOptions, runtime: Ru
   }
 
   if (opts.all) {
-    const existing = listRouteBindings(cfg);
-    const removed = existing.filter((binding) => normalizeAgentId(binding.agentId) === agentId);
-    const keptRoutes = existing.filter((binding) => normalizeAgentId(binding.agentId) !== agentId);
-    const nonRoutes = (cfg.bindings ?? []).filter((binding) => !isRouteBinding(binding));
-    if (removed.length === 0) {
-      runtime.log(`No bindings to remove for agent "${agentId}".`);
+    let removed: AgentRouteBinding[] = [];
+    const writeOutcome = await mutateBindingConfigOrReportConflict({
+      label: "cli/agents.unbind",
+      mutator: (config) => {
+        const freshCfg = config as PlayerOneConfig;
+        const existing = listRouteBindings(freshCfg);
+        removed = existing.filter((binding) => normalizeAgentId(binding.agentId) === agentId);
+        const keptRoutes = existing.filter((binding) => normalizeAgentId(binding.agentId) !== agentId);
+        const nonRoutes = (freshCfg.bindings ?? []).filter((binding) => !isRouteBinding(binding));
+        if (removed.length === 0) {
+          return SKIP_WRITE;
+        }
+        const remaining = [...keptRoutes, ...nonRoutes];
+        if (remaining.length > 0) {
+          config.bindings = remaining;
+        } else {
+          delete config.bindings;
+        }
+        return true;
+      },
+      runtime,
+      json: opts.json,
+    });
+    if (writeOutcome === "conflict") {
       return;
     }
-    const next = {
-      ...cfg,
-      bindings: [...keptRoutes, ...nonRoutes].length > 0 ? [...keptRoutes, ...nonRoutes] : undefined,
-    };
-    if (!(await writeBindingConfigOrReportConflict({ config: next, runtime, json: opts.json }))) {
+    if (writeOutcome === "skipped" || removed.length === 0) {
+      runtime.log(`No bindings to remove for agent "${agentId}".`);
       return;
     }
     if (!opts.json) {
@@ -369,49 +382,60 @@ export async function agentsUnbindCommand(opts: AgentsUnbindOptions, runtime: Ru
     return;
   }
 
-  const result = removeAgentBindings(cfg, parsed.bindings);
-  if (result.removed.length > 0) {
-    if (
-      !(await writeBindingConfigOrReportConflict({
-        config: result.config,
-        runtime,
-        json: opts.json,
-      }))
-    ) {
-      return;
-    }
-    if (!opts.json) {
-      logConfigUpdated(runtime);
-    }
+  let result: ReturnType<typeof removeAgentBindings> | null = null;
+  const writeOutcome = await mutateBindingConfigOrReportConflict({
+    label: "cli/agents.unbind",
+    mutator: (config) => {
+      const next = removeAgentBindings(config as PlayerOneConfig, parsed.bindings);
+      result = next;
+      if (next.removed.length === 0) {
+        return SKIP_WRITE;
+      }
+      if (next.config.bindings !== undefined) {
+        config.bindings = next.config.bindings;
+      } else {
+        delete config.bindings;
+      }
+      return true;
+    },
+    runtime,
+    json: opts.json,
+  });
+  if (writeOutcome === "conflict" || !result) {
+    return;
+  }
+  const finalResult = result as ReturnType<typeof removeAgentBindings>;
+  if (writeOutcome === "written" && !opts.json) {
+    logConfigUpdated(runtime);
   }
 
   const payload = {
     agentId,
-    removed: result.removed.map(describeBinding),
-    missing: result.missing.map(describeBinding),
-    conflicts: formatBindingConflicts(result.conflicts),
+    removed: finalResult.removed.map(describeBinding),
+    missing: finalResult.missing.map(describeBinding),
+    conflicts: formatBindingConflicts(finalResult.conflicts),
   };
-  if (emitJsonPayload({ runtime, json: opts.json, payload, conflictCount: result.conflicts.length })) {
+  if (emitJsonPayload({ runtime, json: opts.json, payload, conflictCount: finalResult.conflicts.length })) {
     return;
   }
 
-  if (result.removed.length > 0) {
+  if (finalResult.removed.length > 0) {
     runtime.log("Removed bindings:");
-    for (const binding of result.removed) {
+    for (const binding of finalResult.removed) {
       runtime.log(`- ${describeBinding(binding)}`);
     }
   } else {
     runtime.log("No bindings removed.");
   }
-  if (result.missing.length > 0) {
+  if (finalResult.missing.length > 0) {
     runtime.log("Not found:");
-    for (const binding of result.missing) {
+    for (const binding of finalResult.missing) {
       runtime.log(`- ${describeBinding(binding)}`);
     }
   }
-  if (result.conflicts.length > 0) {
+  if (finalResult.conflicts.length > 0) {
     runtime.error("Bindings are owned by another agent:");
-    for (const conflict of result.conflicts) {
+    for (const conflict of finalResult.conflicts) {
       runtime.error(`- ${describeBinding(conflict.binding)} (agent=${conflict.existingAgentId})`);
     }
     runtime.exit(1);
