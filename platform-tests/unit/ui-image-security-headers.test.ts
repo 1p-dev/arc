@@ -1,4 +1,4 @@
-import { readFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -73,7 +73,7 @@ function directives(text: string): string {
 /** A built index.html with one inline boot script, as Vite emits. */
 const INDEX_HTML = `<!doctype html>
 <html><head><title>Player One</title>
-<script type="module" src="/assets/index-abc123.js"></script>
+<script type="module" src="/assets/index-abc12345.js"></script>
 <script>window.__PLAYER_ONE_BOOT__ = Date.now();</script>
 </head><body><div id="root"></div></body></html>`;
 
@@ -81,6 +81,9 @@ function generated(html = INDEX_HTML): { maps: string; headers: string } {
   const dir = mkdtempSync(path.join(tmpdir(), "player-one-ui-policy-"));
   const file = path.join(dir, "index.html");
   writeFileSync(file, html, "utf8");
+  // The entry beside it, as the policy stage has the whole bundle: the asset-origin shell pins its integrity.
+  mkdirSync(path.join(dir, "assets"));
+  writeFileSync(path.join(dir, "assets", "index-abc12345.js"), "export {};\n", "utf8");
   return generate(file);
 }
 
@@ -577,7 +580,8 @@ describe("the image is wired to use it", () => {
       "COPY --from=policy-generator /out/policy-headers.conf /etc/nginx/player-one/policy-headers.conf",
     );
     // The generator hashes the document the image actually serves.
-    expect(DOCKERFILE).toContain("COPY --from=builder /build/ui/dist/index.html ./index.html");
+    expect(DOCKERFILE).toContain("COPY --from=builder /build/ui/dist ./dist");
+    expect(DOCKERFILE).toContain("RUN node generate-ui-nginx-policy.mjs dist/index.html /out");
     // The bundle is ESM, so it must be .mjs: a .js file is ESM to node only
     // through the syntax detection added in 22.7, and this stage floats on
     // node:22. The generator's own main-module guard is module-identity based

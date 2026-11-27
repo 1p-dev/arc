@@ -152,6 +152,10 @@ COPY runtime/src/gateway/control-ui-csp.ts ./src/gateway/
 # script fills in (ui/nginx/40-player-one-ui-asset-origin.sh). It imports only
 # control-ui-csp.ts.
 COPY runtime/src/gateway/control-ui-asset-origin.ts ./src/gateway/
+# The digests the on-state shell pins its files to, and the content-hashed
+# name rule they are read by. Both import only node's own modules.
+COPY runtime/src/gateway/control-ui-asset-integrity.ts ./src/gateway/
+COPY runtime/src/gateway/control-ui-static.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-routing.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-http-utils.ts ./src/gateway/
 COPY runtime/src/gateway/sidekick-extension-origins.ts ./src/gateway/
@@ -175,8 +179,10 @@ RUN ./node_modules/.bin/esbuild scripts/generate-ui-nginx-policy.ts \
         --outfile=generate-ui-nginx-policy.mjs
 
 # The built index.html, whose inline scripts the CSP pins.
-COPY --from=builder /build/ui/dist/index.html ./index.html
-RUN node generate-ui-nginx-policy.mjs index.html /out \
+# The whole built bundle, not only index.html: the asset-origin shell carries
+# the SHA-256 of each file its tags load, read from these files.
+COPY --from=builder /build/ui/dist ./dist
+RUN node generate-ui-nginx-policy.mjs dist/index.html /out \
     && echo "---- policy-maps.conf ----" && cat /out/policy-maps.conf
 
 # ============================================

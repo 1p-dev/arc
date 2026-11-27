@@ -455,7 +455,7 @@ if [ -n "$IMAGE" ]; then
     mkdir -p /tmp/player-one-ui
     sed "s|$p|$AO|g" /etc/nginx/player-one/asset-origin/index.html > /tmp/player-one-ui/index.html
     printf "on  \"/__player_one_ui/asset-origin-shell\";\n" > /tmp/player-one-ui/shell.conf
-    printf "on  \" %s\";\n" "$AO" > /tmp/player-one-ui/asset-sources.conf
+    printf "on  \" %s/assets/\";\n" "$AO" > /tmp/player-one-ui/asset-sources.conf
     nginx -t 2>&1 && nginx -s reload'
   sleep 1
   ao_body="$(curl -sS -H "Accept-Encoding: identity" "${BASE}/chat/main")"
@@ -464,9 +464,19 @@ if [ -n "$IMAGE" ]; then
     *"src=\"${ao}/assets/"*) echo "ok   the shell points at ${ao}" ;;
     *) echo "FAIL the shell does not point at ${ao} once switched on" >&2; fails=$((fails + 1)) ;;
   esac
+  # Every script, modulepreload and stylesheet tag on the origin is pinned to this build's bytes.
+  ao_tags="$(printf '%s\n' "$ao_body" | grep -oE '<(script|link[^>]*rel="(modulepreload|stylesheet)")[^>]*'"${ao}"'/assets/[^>]*>' || true)"
+  ao_pinned="$(printf '%s\n' "$ao_tags" | grep -c 'integrity="sha256-' || true)"
+  ao_count="$(printf '%s\n' "$ao_tags" | grep -c . || true)"
+  if [ "$ao_count" -gt 0 ] && [ "$ao_pinned" = "$ao_count" ]; then
+    echo "ok   all ${ao_count} script and link tags on ${ao} carry integrity"
+  else
+    echo "FAIL ${ao_pinned} of ${ao_count} script and link tags on ${ao} carry integrity" >&2
+    fails=$((fails + 1))
+  fi
   for d in script-src style-src font-src connect-src media-src; do
     case "; ${ao_csp}" in
-      *"; ${d} "*"${ao}"*) echo "ok   ${d} lists ${ao}" ;;
+      *"; ${d} "*"${ao}/assets/ "*) echo "ok   ${d} lists ${ao}/assets/" ;;
       *) echo "FAIL ${d} does not list ${ao}: ${ao_csp}" >&2; fails=$((fails + 1)) ;;
     esac
   done
