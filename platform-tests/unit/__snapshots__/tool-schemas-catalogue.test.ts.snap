@@ -1394,6 +1394,18 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       }
     }
   },
+  "CALL_CONFIRM_PROPERTIES": {
+    "confirm": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Token from a confirm-required reply."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Why, in one line."
+    }
+  },
   "AgentCreateInput": {
     "type": "object",
     "required": [
@@ -1480,7 +1492,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "harness": {
         "type": "object",
-        "description": "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Another machine is the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+        "description": "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
         "properties": {
           "name": {
             "type": "string",
@@ -1490,7 +1502,8 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
               "kimi",
               "opencode",
               "gemini",
-              "copilot"
+              "copilot",
+              "antigravity"
             ]
           },
           "routingProfile": {
@@ -1526,6 +1539,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
         "required": [
           "name"
         ]
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -1615,7 +1638,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "harness": {
         "type": "object",
-        "description": "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Another machine is the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+        "description": "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
         "properties": {
           "name": {
             "type": "string",
@@ -1625,7 +1648,8 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
               "kimi",
               "opencode",
               "gemini",
-              "copilot"
+              "copilot",
+              "antigravity"
             ]
           },
           "routingProfile": {
@@ -1661,6 +1685,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
         "required": [
           "name"
         ]
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       },
       "knowledge": {
         "type": "array",
@@ -1717,6 +1751,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "path": {
         "type": "string",
         "description": "Relative directory path within the job directory. Omit or empty for root."
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -1737,6 +1781,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "path": {
         "type": "string",
         "description": "Relative file path within the job directory."
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -1769,6 +1823,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "temp": {
         "type": "boolean",
         "description": "Write a scratch file to the tmp/ folder of this chat's workspace (the current project's workspace, else your own) instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> there."
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -1803,6 +1867,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "replace_all": {
         "type": "boolean",
         "description": "When true, replace every occurrence of old_string. Default false: exactly one occurrence required, else error. Use replace_all when renaming an identifier or replacing every instance of a repeated literal."
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -2252,6 +2326,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "destinationPath": {
         "type": "string",
         "description": "Exact new relative file path in the same guarded subtree. Existing files are never overwritten."
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -2280,6 +2364,11 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "confirm": {
         "type": "string",
         "description": "Required with recursive: true -- repeat the exact \`path\` value. It is the guard against a recursive delete aimed at the wrong directory."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -2305,6 +2394,16 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "path": {
         "type": "string",
         "description": "Subdirectory to search within. Omit to search the entire job directory."
+      },
+      "confirm": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "Token from a confirm-required reply."
+      },
+      "reason": {
+        "type": "string",
+        "maxLength": 500,
+        "description": "Why, in one line."
       }
     }
   },
@@ -2474,6 +2573,7 @@ exports[`tool schemas as data > exports exactly the pinned names 1`] = `
   "AgentCreateInput",
   "AgentForgeInput",
   "AppsInput",
+  "CALL_CONFIRM_PROPERTIES",
   "COORDINATOR_AGENT_ID",
   "CliMirrorInput",
   "DebugJobTraceInput",
