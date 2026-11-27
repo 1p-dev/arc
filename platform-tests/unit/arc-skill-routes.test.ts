@@ -166,6 +166,8 @@ describe("arc skill routes", () => {
         "Arc does not do autonomous coding on a repo until it is ready",
         "A session that did not do the setup checks it and confirms the pass.",
         "Training starts from that report.",
+        "It works: a fresh agent given only the repo finds where to start and names the important rules",
+        "testing it or coding in it before the index is finished and healthy is forbidden.",
       );
       pins("skill-data/arc-setup", "start the setup division first (`arc-coding-setup`)");
       pins("skill-data/arc-coding", "Each repository ready before any coding division starts: `arc-coding-setup`");

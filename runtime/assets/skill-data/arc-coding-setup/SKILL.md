@@ -9,39 +9,41 @@ tags: [arc, coding, setup, readiness, repository, agents-md, dev-skills, build, 
 
 > **Experimental: arcs are not in production use yet.**
 
-Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. Until then, the only coding work an arc starts is getting it ready.
+Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. A medium or large repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.
 
 ## The setup division
 
-- When an arc involves code, setup starts a setup division before any coding division, to get each repo ready with its owner.
-- Keep it small: one lead and one worker, taking the repos one at a time.
-- The worker first runs the rules audit, then works through the checklist for each repo.
-- The owner confirms before anything changes: one proposal per repo, and one for the arc's agents and rules.
-- A repo passes only on evidence: a link or a result for each line. A session that did not do the setup checks it and confirms the pass.
-- A repo that is not ready gets no coding division; the operator may still work on it with a person watching.
-- When every repo passes and the rules are agreed, the division writes its readiness report (each repo's checklist and evidence, the agreed agents and rules, each division's memory list), saves its lessons and ends. Training starts from that report.
+- When an arc involves code, a setup division comes before any coding division, getting each repo ready with its owner.
+- One lead and one worker, taking the repos one at a time: first the rules audit, then the checklist. The lead reviews each change with the worker and gives the reason.
+- The owner confirms before anything changes. Reports and proposals to them are short, like a normal chat: no walls of text.
+- A repo passes on evidence, a link or result per line. A session that did not do the setup checks it and confirms the pass.
+- A repo not ready gets no coding division; the operator may still work on it.
+- Once every repo passes and the rules are agreed, the division writes its readiness report (checklists with evidence, the agreed rules, memory lists), saves its lessons and ends. Training starts from that report.
 
 ## The rules audit
 
-Read every instruction the arc's agents will follow: the repos' rule files, the operator's harness files, each agent's instructions, the arc's rules and any review set-up. Look for:
+Read every instruction the arc's agents will follow, in the repos and out. Look for:
 
-- **Loops with no exit:** a review with no round limit or decider; agents waiting on each other.
+- **Loops with no exit:** a review with no round limit or decider.
 - **Blockers:** an approver not always there; a step needing a person mid-run.
-- **Too many agents:** overlapping jobs, or agents that only pass work along.
+- **Too many agents:** overlapping or pass-through agents.
 - **Conflicts:** two rules that cannot both be followed.
 - **Overreach:** a rule beyond its file's scope.
-- **Stale lines:** dead links, retired names, tools no longer used.
 
-Propose a trimmed set: which agents stay, merge or go, and each rule kept, moved or dropped, with a reason. A loop gets a limit and a named decider. The owner confirms each change first. On a repo's front page, move text word for word; a rule you would reword or drop is listed for the owner in the pull request.
+Propose a trimmed set, with a reason for each change; a loop gets a limit and a named decider. A repo's own orchestration (agents, review flows): check whether Arc needs it; keep it as one dev skill, Arc's way as another, and the agent there decides which applies. On a front page, move text word for word; list any rewording for the owner in the pull request.
 
 ## The checklist, per repo
 
-*Held here until the general repo-setup skill ships; it then moves there.*
+*Moves to the repo-setup skill once that ships.*
 
-- [ ] `AGENTS.md` a short front page: the standard "Read this first" section, the rules everyone needs, links
-- [ ] Each harness the arc uses gets it: a started harness names a rule only `AGENTS.md` holds
+The aim: a sensibly organised repo an agent can code in unattended. Whenever you change one, consider how future agents will read and retrieve it: from the repo, a directive, memory, or a combination.
+
+- [ ] `AGENTS.md` routes: in short, where an incoming agent starts, the important rules, the standard "Read this first" section, and links. Not a flood
+- [ ] Everything else in dev skills, or in the method the repo already uses for it
+- [ ] It works: a fresh agent given only the repo finds where to start and names the important rules
 - [ ] Dev skills for build, test and check, with the exact commands and where they run
-- [ ] They run without a person: a fresh worker runs them from the dev skills alone, and CI runs the checks on every pull request
-- [ ] Medium and large repos (more than 100 code files, counting what the team wrote; size is decided once and written into the file): a repository memory space on every coding division's list, found by a search, offered by `save_memory`
+- [ ] They run without a person, from the dev skills alone, and CI runs the checks on every pull request
+- [ ] Medium and large repos (over 100 code files the team wrote; the owner may raise or lower the cut-off at setup): a repository memory space on every coding division's list
+- [ ] Its index finished and healthy: a search returns the repo's files, current with the branch worked on. Setup waits: no fresh-agent test or pass before it; the report says how long it took
 - [ ] Small repos: the division's own space takes their lessons
 - [ ] Nothing of ours in the repo; one pull request; a note that setup is done
