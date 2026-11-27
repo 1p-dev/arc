@@ -21,6 +21,7 @@ import { SIDEKICK_CAPTURE_SHAPE_CAP } from "../../infra/sidekick-contract.js";
 import { readSidekickModeFromCaps, sidekickFileReachFromCaps, sidekickModeLabel } from "../../infra/sidekick-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { describeOfflineNodes } from "../../shared/node-offline-note.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -29,7 +30,6 @@ import { resolveImageSanitizationLimits } from "../model-image-limits.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { fitImageBase64ToLimits, sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
-import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 import { createNodeCallQueue } from "./node-call-queue.js";
 import {

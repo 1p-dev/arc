@@ -51,6 +51,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import {
   findVaultCommandRefs,
   findVaultReferenceOccurrences,
@@ -71,6 +72,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { selectExecNode } from "./bash-tools.exec-node-select.js";
 import { nodeVaultWrapperRefusal } from "./bash-tools.exec-node-shell-vault.js";
 import { describeExecNulByte } from "./bash-tools.exec-nul-bytes.js";
 import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
@@ -110,8 +112,6 @@ import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult, ToolInputError } from "./tools/common.js";
-import { resolveShownDeviceName } from "../shared/device-name.js";
-import { selectExecNode } from "./bash-tools.exec-node-select.js";
 import { listNodes } from "./tools/nodes-utils.js";
 import { deviceTakeOverRefusal } from "./tools/policy/device-take-over.js";
 import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
