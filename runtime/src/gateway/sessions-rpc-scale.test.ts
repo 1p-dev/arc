@@ -346,12 +346,18 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
   test("the store work is a page, not a scan, and it stays well inside a page's budget", async () => {
     const sessions = await import("../config/sessions.js");
     const targets = resolveGatewaySessionStoreTargets(cfg);
-    const readPage = () =>
-      sessions.listCombinedSessionEntriesPage({
+    const readPage = () => {
+      const filter = { includeGlobal: false, includeUnknown: false };
+      const chunk = sessions.listCombinedSessionEntriesChunk({
         targets,
-        filter: { includeGlobal: false, includeUnknown: false },
+        filter,
         page: { limit: 20, offset: 0 },
       });
+      return {
+        rows: chunk.rows,
+        total: sessions.countCombinedSessionEntries({ targets, filter }),
+      };
+    };
 
     // Deterministic half: the page is a page, and no whole read happens.
     const wholeRead = vi.spyOn(sessions, "loadSessionStore");

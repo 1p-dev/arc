@@ -16,7 +16,6 @@ import {
   listSessionEntries,
   listSessionEntriesPage,
   listSessionKeys,
-  loadSessionStore,
   mutateSessionStoreEntry,
   mutateSessionStoreEntryWithCommit,
   readSessionUpdatedAt,
@@ -27,7 +26,6 @@ import {
   setSessionStoreTitle,
   updateLastRoute,
   updateSessionStoreEntry,
-  updateSessionStoreWithCommit,
   upsertSessionStoreEntry,
 } from "./store.js";
 import type { GroupKeyResolution, SessionEntry, SessionTitleSource } from "./types.js";
@@ -45,10 +43,6 @@ import type { GroupKeyResolution, SessionEntry, SessionTitleSource } from "./typ
  * Writes: `update` (read-modify-write one row), `upsert` (replace one row),
  *         `delete` (drop keys), plus the higher-level inbound ops
  *         (`recordInboundMeta`, `updateLastRoute`).
- *
- * `loadAll` is the deliberate escape hatch for the few genuine whole-map needers
- * that cannot page yet -- it is NOT for hot paths and is documented as such at
- * each remaining call site.
  */
 export const SessionStore = {
   /** Point-query one entry by key (O(1)). */
@@ -185,16 +179,6 @@ export const SessionStore = {
     return mutateSessionStoreEntryWithCommit(params);
   },
 
-  /** Persist a whole-store mutation and run its commit check under one lock. */
-  updateWithCommit<T>(params: {
-    storePath: string;
-    caller: string;
-    mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
-    commit: (result: T) => void;
-  }): Promise<T> {
-    return updateSessionStoreWithCommit(params);
-  },
-
   /** Delete one or more entries by key. Returns the number removed. */
   delete(storePath: string, sessionKeys: readonly string[]): Promise<number> {
     return deleteSessionStoreEntries({ storePath, sessionKeys });
@@ -285,14 +269,6 @@ export const SessionStore = {
     groupResolution?: GroupKeyResolution | null;
   }): Promise<SessionEntry | null> {
     return updateLastRoute(params);
-  },
-
-  /**
-   * Escape hatch: read the whole agent map. NOT for hot paths -- at 100k+
-   * sessions this materialises every entry. Prefer `get` / `list` / `forEach`.
-   */
-  loadAll(storePath: string, caller: string): Record<string, SessionEntry> {
-    return loadSessionStore(storePath, caller);
   },
 } as const;
 

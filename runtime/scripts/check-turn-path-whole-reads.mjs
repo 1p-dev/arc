@@ -590,8 +590,6 @@ const WHOLE_STORE_SOURCES = [
 export const WHOLE_STORE_IMPORT_ALLOWLIST = [
   // 1. The store itself. These define and compose the functions.
   { file: "src/config/sessions/store.ts", why: "defines them" },
-  { file: "src/config/sessions/store.runtime.ts", why: "the runtime re-export seam" },
-  { file: "src/config/sessions/session-store.ts", why: "the SessionStore facade, including loadAll" },
   { file: "src/config/sessions.ts", why: "the barrel" },
   // 2. The export path: these re-export, they do not call.
   { file: "src/library.ts", why: "library export surface" },
@@ -731,8 +729,10 @@ function main() {
     console.error("The replacements, all in `config/sessions/store.ts`:");
     console.error("  one row        -> getSessionEntry / resolveSessionEntryByKey");
     console.error("  a few rows     -> getManySessionEntries / getSessionEntriesIgnoringCase");
-    console.error("  a lookup       -> findSessionEntriesBySessionId / ByLabel / BySessionFile / ByParents");
-    console.error("  a page         -> listSessionEntriesPage / listCombinedSessionEntriesPage");
+    console.error(
+      "  a lookup       -> findSessionEntriesBySessionId / ByLabel / BySessionFile / findChildKeysByParents",
+    );
+    console.error("  a page         -> listSessionEntriesPage / listCombinedSessionEntriesChunk");
     console.error("  a key pattern  -> listSessionKeysMatching");
     console.error("  writing one    -> updateSessionStoreEntry / mutateSessionStoreEntry / upsertSessionStoreEntry");
     console.error("  writing a few  -> updateSessionStoreKeys (bounded, diffed, never a whole-map save)");
@@ -765,8 +765,8 @@ function main() {
     }
     console.error("");
     console.error("The replacements: `findSessionEntriesBySessionId` / `findSessionEntriesByLabel` /");
-    console.error("`findSessionEntriesByCanonicalKey` for a lookup, `listCombinedSessionEntriesPage`");
-    console.error("for a page, and `findSessionEntriesByParents` for a page's relationships.");
+    console.error("`findSessionEntriesByCanonicalKey` for a lookup, `listCombinedSessionEntriesChunk`");
+    console.error("for a page, and `findChildKeysByParents` for a page's relationships.");
     console.error("Unlike the turn-path rule there is no annotation that makes this pass: if one");
     console.error("of these genuinely needs the whole map, take it off NO_WHOLE_STORE_FILES and");
     console.error("say why in the commit body.");

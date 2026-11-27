@@ -1719,16 +1719,6 @@ function readTitleRow(s: StoreState, namespace: string, sessionKey: string): Raw
   ).get(namespace, sessionKey) as RawSessionTitleRow | undefined;
 }
 
-/** Read only the dedicated title authority columns for one exact row. */
-export function dbReadTitle(storePath: string, sessionKey: string): SessionTitleSnapshot | null {
-  const s = open();
-  if (!s) {
-    return null;
-  }
-  const row = readTitleRow(s, sessionStoreNamespace(storePath), sessionKey);
-  return row ? titleSnapshot(row) : null;
-}
-
 /**
  * Apply one provenance-guarded title write. The caller holds the session-store
  * lock, so the returned previous snapshot can be restored without racing a
@@ -2162,13 +2152,6 @@ export type SessionCombinedListFilter = {
   searchKeys?: readonly string[];
 };
 
-export type SessionCombinedListPage = {
-  rows: SessionDbNamespacedRow[];
-  corruptRows: SessionDbCorruptRow[];
-  /** Matching rows BEFORE skip/limit, counted in SQL without deserialising. */
-  total: number;
-};
-
 type SqlFragment = { sql: string; params: SQLInputValue[] };
 
 /**
@@ -2522,23 +2505,6 @@ export function dbListCombinedEntriesChunk(
 }
 
 /**
- * One page of the combined gateway listing in a single call: the count and the
- * rows together. The non-cooperative form, for callers that want a bounded page
- * and are not on a path where a long synchronous stretch matters.
- */
-export function dbListCombinedEntriesPage(
-  filter: SessionCombinedListFilter,
-  page: { limit?: number; offset?: number } = {},
-): SessionCombinedListPage {
-  const chunk = dbListCombinedEntriesChunk(filter, page);
-  return {
-    rows: chunk.rows,
-    corruptRows: chunk.corruptRows,
-    total: dbCountCombinedEntries(filter),
-  };
-}
-
-/**
  * Child rows of a JSON-path-indexed scalar, across a bounded set of namespaces.
  * The shared body behind the sessionId and label reverse lookups: same shape as
  * `dbReadEntriesByParent`, one indexed equality instead of two.
@@ -2663,77 +2629,6 @@ export function dbReadChildKeysByParents(
  * as it was stored.
  */
 export type SessionParentRelation = "reportsTo" | "spawnedBy" | "parentSessionKey";
-
-export type SessionDbParentRow = SessionDbNamespacedRow & {
-  /** The stored value, NOT canonicalised -- the caller owns that. */
-  parentKey: string;
-  relation: SessionParentRelation;
-};
-
-/**
- * Child rows for MANY parents in one indexed statement.
- *
- * A listing needs every returned row's children; asking per row is two indexed
- * queries per row, which at a page of 200 is 400 round trips for an answer one
- * statement can give. Returns the raw namespaced rows; the caller groups them,
- * because grouping needs the canonical key and that is the gateway's business.
- */
-export function dbReadEntriesByParents(
-  storePaths: readonly string[],
-  parentSessionKeys: readonly string[],
-): SessionDbParentRow[] {
-  const s = open();
-  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
-  if (!s || parents.length === 0 || storePaths.length === 0) {
-    return [];
-  }
-  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
-  const out: SessionDbParentRow[] = [];
-  const seen = new Set<string>();
-  const parentChunkSize = 200;
-  for (let offset = 0; offset < parents.length; offset += parentChunkSize) {
-    const chunk = parents.slice(offset, offset + parentChunkSize);
-    const placeholders = chunk.map(() => "?").join(", ");
-    const nsPlaceholders = namespaces.map(() => "?").join(", ");
-    const sql = `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt,
-                        ${LEAD_SQL} AS parent_key, ${LEAD_RELATION_SQL} AS relation
-                   FROM sessions INDEXED BY idx_sessions_lead
-                  WHERE ${LEAD_SQL} IN (${placeholders})
-                    AND agent_id IN (${nsPlaceholders})`;
-    const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<
-      RawSessionDataRow & {
-        agent_id: string;
-        session_key: string;
-        parent_key: string;
-        relation: SessionParentRelation;
-      }
-    >;
-    for (const row of rows) {
-      const identity = `${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
-      if (seen.has(identity)) {
-        continue;
-      }
-      seen.add(identity);
-      const entry = deserializeSessionRow(row);
-      if (entry) {
-        out.push({
-          namespace: row.agent_id,
-          sessionKey: row.session_key,
-          entry,
-          parentKey: row.parent_key,
-          relation: row.relation,
-        });
-      }
-    }
-  }
-  out.sort(
-    (left, right) =>
-      left.parentKey.localeCompare(right.parentKey) ||
-      left.namespace.localeCompare(right.namespace) ||
-      left.sessionKey.localeCompare(right.sessionKey),
-  );
-  return out;
-}
 
 /** Entries whose `sessionId` is exactly this, over the v5 expression index. */
 export function dbReadEntriesBySessionId(storePaths: readonly string[], sessionId: string): SessionDbNamespacedRow[] {
