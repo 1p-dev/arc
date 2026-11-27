@@ -2,7 +2,7 @@ import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import { resolveCronTimezone } from "../schedule.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../types.js";
-import { cancelActiveRun, cancelAllActiveRuns } from "./active-runs.js";
+import { cancelActiveRun, interruptAllActiveRuns } from "./active-runs.js";
 import { normalizeCronCreateDeliveryInput } from "./initial-delivery.js";
 import {
   applyJobPatch,
@@ -245,7 +245,7 @@ export function stop(state: CronServiceState) {
   state.stopped = true;
   stopTimer(state);
   stopSessionReaper(state);
-  cancelAllActiveRuns(state, "scheduler stopped");
+  interruptAllActiveRuns(state, "scheduler stopped");
 }
 
 export async function status(state: CronServiceState) {
@@ -747,6 +747,18 @@ async function finishPreparedManualRun(
   } catch (err) {
     coreResult = { status: "error", error: String(err) };
   }
+  if (coreResult.interrupted) {
+    await locked(state, async () => {
+      await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+      const job = state.store?.jobs.find((entry) => entry.id === jobId);
+      if (job) {
+        job.state.runningAtMs = undefined;
+      }
+      recomputeNextRunsForMaintenance(state);
+      await persist(state);
+    });
+    return;
+  }
   const endedAt = state.deps.nowMs();
 
   await locked(state, async () => {
@@ -843,6 +855,9 @@ export async function enqueueRun(state: CronServiceState, id: string, mode?: "du
   void enqueueCommandInLane(
     CommandLane.Cron,
     async () => {
+      if (state.stopped) {
+        return { ok: true, ran: false, reason: "stopped" } as const;
+      }
       // The schedule can be removed while this run waits for a slot. Nothing
       // queued before a cancellation may start after it (#195), and the
       // enabled/due check inside run() covers the disable case for free

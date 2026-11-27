@@ -24,6 +24,14 @@ import { timeoutErrorMessage } from "./timeout-policy.js";
  */
 const CANCELLED_RUN_PREFIX = "cron: run cancelled";
 
+/**
+ * Prefix that marks an abort as a scheduler shutdown/reload interruption rather
+ * than an operator cancellation or timeout. Interrupted runs must not be
+ * recorded as "skipped" or "error" so one-shot and recurring jobs stay due for
+ * the next scheduler start.
+ */
+const INTERRUPTED_RUN_PREFIX = "cron: run interrupted";
+
 /** The error a run reports when its signal aborted for no reason it can name. */
 export function abortedRunErrorMessage(): string {
   return "cron: job execution aborted before it finished";
@@ -37,6 +45,16 @@ export function cancelledRunMessage(reason: string): string {
 /** True when an abort reason came from a cancellation rather than a timeout. */
 export function isCancelledRunReason(reason: unknown): reason is string {
   return typeof reason === "string" && reason.startsWith(CANCELLED_RUN_PREFIX);
+}
+
+/** Human-readable abort reason for a scheduler-stop interruption. */
+export function interruptedRunMessage(reason: string): string {
+  return `${INTERRUPTED_RUN_PREFIX} (${reason})`;
+}
+
+/** True when an abort reason came from the scheduler stopping mid-run. */
+export function isInterruptedRunReason(reason: unknown): reason is string {
+  return typeof reason === "string" && reason.startsWith(INTERRUPTED_RUN_PREFIX);
 }
 
 /**
@@ -103,17 +121,19 @@ export function cancelActiveRun(state: CronServiceState, jobId: string, reason: 
 
 /**
  * Abort every in-flight execution owned by this scheduler (used when the
- * scheduler stops while startup catch-up or due jobs are still running).
+ * scheduler stops while startup catch-up, due jobs, or manual runs are still
+ * running). Uses the interrupted prefix rather than the operator-cancel prefix
+ * so the run is not recorded as "skipped" or allowed to disable a one-shot job.
  */
-export function cancelAllActiveRuns(state: CronServiceState, reason: string): number {
+export function interruptAllActiveRuns(state: CronServiceState, reason: string): number {
   const entries = [...state.activeRuns.entries()];
   state.activeRuns.clear();
-  let cancelled = 0;
+  let interrupted = 0;
   for (const [, controller] of entries) {
     if (!controller.signal.aborted) {
-      controller.abort(cancelledRunMessage(reason));
-      cancelled += 1;
+      controller.abort(interruptedRunMessage(reason));
+      interrupted += 1;
     }
   }
-  return cancelled;
+  return interrupted;
 }
