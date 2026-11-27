@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -6,6 +7,9 @@ import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/bou
 import { isWithinDir } from "../infra/path-safety.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
+import { assetIntegrity } from "./control-ui-asset-integrity.js";
+import type { UiAssetOriginGate } from "./control-ui-asset-origin-check.js";
+import { addAssetIntegrity, findIndexHtmlEntryScript, rewriteIndexHtmlAssetUrls } from "./control-ui-asset-origin.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH, type ControlUiBootstrapConfig } from "./control-ui-contract.js";
 import {
   buildControlUiCspHeader,
@@ -50,7 +54,8 @@ export type ControlUiRequestOptions = {
 };
 
 export type ControlUiRootState =
-  | { kind: "resolved"; path: string }
+  /** `assetOrigin`: present only when a UI asset origin is configured (control-ui-asset-origin-check.ts). */
+  | { kind: "resolved"; path: string; assetOrigin?: UiAssetOriginGate }
   | { kind: "invalid"; path: string }
   | { kind: "missing" };
 
@@ -223,8 +228,9 @@ function applyValidators(
   res: ServerResponse,
   stat: fs.Stats,
   encoding?: StaticContentEncoding,
+  variant?: string,
 ): boolean {
-  const etag = entityTagFor(stat, encoding);
+  const etag = entityTagFor(stat, encoding, variant);
   res.setHeader("ETag", etag);
   res.setHeader("Last-Modified", stat.mtime.toUTCString());
   return isNotModified(req, { etag, mtimeMs: stat.mtimeMs });
@@ -233,6 +239,11 @@ function applyValidators(
 function respondNotModified(res: ServerResponse) {
   res.statusCode = 304;
   res.end();
+}
+
+/** The ETag part that tells index.html pointed at an asset origin from the file as it is, and one origin from another. */
+function assetOriginTagVariant(origin: string): string {
+  return `ao${createHash("sha256").update(origin).digest("hex").slice(0, 8)}`;
 }
 
 /**
@@ -251,19 +262,42 @@ function serveControlUiIndexHtml(
   req: IncomingMessage,
   res: ServerResponse,
   file: SafeControlUiFile,
-  frameAncestors: readonly string[] = [],
-  status: 200 | 404 = 200,
+  opts: {
+    frameAncestors?: readonly string[];
+    status?: 200 | 404;
+    assetOrigin?: UiAssetOriginGate;
+    /** The bundle's real root, for the digests of its own assets (control-ui-asset-integrity.ts). */
+    rootReal?: string;
+  } = {},
 ) {
-  const body = fs.readFileSync(file.fd, "utf8");
+  const frameAncestors = opts.frameAncestors ?? [];
+  const status = opts.status ?? 200;
+  const raw = fs.readFileSync(file.fd, "utf8");
+  // A UI asset origin is used only once its check has passed for this very document's entry script; otherwise
+  // the file goes out as it is, under the policy and validator it always had.
+  // The tags then carry the digests of this gateway's own files, so a file the origin swapped fails in the browser;
+  // a page with any tag this bundle has no digest for is not pointed there.
+  const verified = opts.assetOrigin?.originFor(findIndexHtmlEntryScript(raw)) ?? null;
+  const rootReal = opts.rootReal;
+  const withIntegrity =
+    verified && rootReal ? addAssetIntegrity(raw, (assetPath) => assetIntegrity(rootReal, assetPath)) : null;
+  const assetOrigin = withIntegrity ? verified : null;
+  const body = withIntegrity && assetOrigin ? rewriteIndexHtmlAssetUrls(withIntegrity, assetOrigin) : raw;
+  // Hashed from the bytes sent, so a rewrite can never leave a hash behind.
   const hashes = computeInlineScriptHashes(body);
-  if (hashes.length > 0) {
-    res.setHeader("Content-Security-Policy", buildControlUiCspHeader({ inlineScriptHashes: hashes, frameAncestors }));
+  if (hashes.length > 0 || assetOrigin) {
+    res.setHeader(
+      "Content-Security-Policy",
+      buildControlUiCspHeader({ inlineScriptHashes: hashes, frameAncestors, assetOrigin }),
+    );
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", REVALIDATE_CACHE_CONTROL);
   if (status === 404) {
     res.statusCode = 404;
-  } else if (applyValidators(req, res, file.stat)) {
+  } else if (
+    applyValidators(req, res, file.stat, undefined, assetOrigin ? assetOriginTagVariant(assetOrigin) : undefined)
+  ) {
     respondNotModified(res);
     return;
   }
@@ -465,6 +499,7 @@ export function handleControlUiHttpRequest(
   }
 
   const root = rootState?.kind === "resolved" ? rootState.path : null;
+  const assetOrigin = rootState?.kind === "resolved" ? rootState.assetOrigin : undefined;
   if (!root) {
     respondControlUiAssetsUnavailable(res);
     return true;
@@ -515,7 +550,7 @@ export function handleControlUiHttpRequest(
   if (safeFile) {
     try {
       if (path.basename(safeFile.path) === "index.html") {
-        serveControlUiIndexHtml(req, res, safeFile, frameAncestors);
+        serveControlUiIndexHtml(req, res, safeFile, { frameAncestors, assetOrigin, rootReal });
         return true;
       }
       serveControlUiFile(req, res, {
@@ -549,7 +584,12 @@ export function handleControlUiHttpRequest(
   const safeIndex = resolveSafeControlUiFile(rootReal, indexPath, true);
   if (safeIndex) {
     try {
-      serveControlUiIndexHtml(req, res, safeIndex, frameAncestors, miss === "page" ? 200 : 404);
+      serveControlUiIndexHtml(req, res, safeIndex, {
+        frameAncestors,
+        status: miss === "page" ? 200 : 404,
+        assetOrigin,
+        rootReal,
+      });
       return true;
     } finally {
       fs.closeSync(safeIndex.fd);

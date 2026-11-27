@@ -9179,6 +9179,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               root: {
                 type: "string",
               },
+              assetOrigin: {
+                type: "string",
+              },
               allowedOrigins: {
                 type: "array",
                 items: {
@@ -12135,6 +12138,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Optional URL prefix where the Control UI is served (e.g. /player-one).",
       placeholder: "/player-one",
       tags: ["network", "storage"],
+    },
+    "gateway.controlUi.assetOrigin": {
+      label: "Control UI Asset Origin",
+      help: "Optional https origin alone (e.g. https://assets.example.com, no path or trailing slash) that serves the Control UI's /assets/* files, such as a CDN. The gateway points index.html at it only once the origin answers for this build's entry script with Access-Control-Allow-Origin: *, and otherwise serves its own files. PLAYER_ONE_UI_ASSET_ORIGIN overrides it. Operator-only: an agent's config write that changes it is refused.",
+      tags: ["network"],
     },
     "gateway.controlUi.root": {
       label: "Control UI Assets Root",

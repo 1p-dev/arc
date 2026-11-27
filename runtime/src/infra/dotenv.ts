@@ -5,6 +5,8 @@ import { resolvePlayerOneStateDir } from "../canon/paths.js";
 
 /** The state dir's `.env` as process.env named it at boot; unset until `loadDotEnvAtBoot` runs. */
 let bootStateDirEnvFile: string | undefined;
+/** The names the process environment held before the boot load; unset until `loadDotEnvAtBoot` runs. */
+let namesBeforeBootLoad: ReadonlySet<string> | undefined;
 
 /**
  * Loads the state dir's `.env` (`$PLAYER_ONE_STATE_DIR/.env`, else
@@ -43,12 +45,25 @@ export function loadDotEnv(opts?: { quiet?: boolean }): void {
  */
 export function loadDotEnvAtBoot(opts?: { quiet?: boolean }): void {
   bootStateDirEnvFile = path.join(resolvePlayerOneStateDir(process.env), ".env");
+  namesBeforeBootLoad = new Set(Object.keys(process.env));
   loadDotEnv(opts);
+}
+
+/**
+ * Whether a name in process.env was put there by the state dir's `.env` rather than by whatever started the process
+ * (a container's environment, a service unit, the shell). The file never overrides a name already set, so a name
+ * the process did not hold before the boot load came from it. False before the boot load, and in a process that
+ * never boots through the CLI. A setting that only the host may choose (`PLAYER_ONE_UI_ASSET_ORIGIN`) ignores a
+ * value from the file: the file is protected, but it is the one place below the host an agent could reach.
+ */
+export function isSetByStateDirDotEnv(name: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return namesBeforeBootLoad !== undefined && env[name] !== undefined && !namesBeforeBootLoad.has(name);
 }
 
 /** Test-only: forget the state dir fixed at boot. */
 export const __testing = {
   forgetBootStateDir(): void {
     bootStateDirEnvFile = undefined;
+    namesBeforeBootLoad = undefined;
   },
 };

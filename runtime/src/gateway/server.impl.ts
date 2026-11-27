@@ -177,6 +177,7 @@ import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
+import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
@@ -1300,6 +1301,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     controlUiRootState = { kind: "missing" };
     log.warn("gateway: no dashboard root configured; set gateway.controlUi.root");
   }
+  // The UI's /assets/* from a shared origin, once it answers for this build (control-ui-asset-origin-check.ts).
+  controlUiRootState = attachUiAssetOrigin({
+    root: controlUiRootState,
+    env: process.env,
+    configValue: cfgAtStart.gateway?.controlUi?.assetOrigin,
+    bootJobs,
+  });
 
   const wizardRunner = opts.wizardRunner ?? runSetupWizard;
   const { wizardSessions, findRunningWizard, purgeWizardSession } = createWizardSessionTracker();

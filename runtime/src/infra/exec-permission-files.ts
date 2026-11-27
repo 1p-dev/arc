@@ -165,6 +165,13 @@ function homeForms(absolute: string): string[] {
 
 const APPROVALS_LABEL = "the approvals file";
 const CONFIG_LABEL = "the config";
+/**
+ * The state dir's `.env`, which the gateway loads into its own environment at boot (`infra/dotenv.ts`). It decides
+ * as much as the config does, settings the config may not (`PLAYER_ONE_UI_ASSET_ORIGIN`, which picks the code the
+ * operator's browser runs) and credentials, so a shell write to it is refused as a permission change, in every mode.
+ * The file tools refuse it already, under the same name (`agent-protected-path.ts`, "runtime environment file").
+ */
+const RUNTIME_ENV_FILE_LABEL = "the runtime environment file";
 /** A write through a link the same command makes to a place the guard can't read (`ln -s "$X" l && echo x > l`). */
 const LINK_LABEL = "a protected file, through a link this command makes to a place it can't see";
 
@@ -213,6 +220,8 @@ function permissionFiles(env: NodeJS.ProcessEnv): PermissionFile[] {
     { label: CONFIG_LABEL, forms: homeForms(resolvePlayerOneConfigPath(env)) },
     { label: "the tool settings", forms: [...homeForms(playerOneStatePath("plugin-state.json")), "plugin-state.json"] },
     { label: "the agents' tool groups", forms: homeForms(playerOneStatePath("jobs", "orchestration.db")) },
+    // By path only: `.env` alone is everybody's name.
+    { label: RUNTIME_ENV_FILE_LABEL, forms: stateDirForms(env).flatMap((dir) => homeForms(path.join(dir, ".env"))) },
   ];
 }
 
@@ -318,6 +327,9 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (["", "-wal", "-shm", "-journal"].some((suffix) => same(`${db}${suffix}`))) {
     return "the agents' tool groups";
   }
+  if (stateDirForms(scan.env).some((dir) => same(path.join(dir, ".env")))) {
+    return RUNTIME_ENV_FILE_LABEL;
+  }
   for (const agents of protectedForms(resolvePlayerOneAgentsDir(scan.env))) {
     const record = relativeWithin(agents, absolute, { realpath: false });
     if (record && /^[^/\\]+[/\\]agent\.json$/u.test(record)) {
@@ -335,6 +347,7 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
     [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
     [playerOneStatePath("plugin-state.json"), "the tool settings"],
     [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
     [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
     ...stateDirForms(scan.env).flatMap(
       (dir): Array<[string, string]> => [
@@ -479,6 +492,7 @@ function protectedFiles(scan: Scan): Array<[string, string]> {
     [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
     [playerOneStatePath("plugin-state.json"), "the tool settings"],
     [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+    ...stateDirForms(scan.env).map((dir): [string, string] => [path.join(dir, ".env"), RUNTIME_ENV_FILE_LABEL]),
     [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
     [path.join(stateDir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
     [path.join(stateDir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],

@@ -1,4 +1,8 @@
+import { startModuleWorker } from "@/lib/module-worker";
 import type { CubeSwarmLayout, CubeSwarmTheme } from "./cubeSwarmGL";
+// The worker's built URL, resolved from this chunk's own: from a UI asset origin it is cross-origin, which
+// startModuleWorker allows for.
+import cubeSwarmWorkerUrl from "./cubeSwarm.worker.ts?worker&url";
 import { CONTEXT_ATTRIBUTES, createSwarmLoop, type FromSwarmWorker, type SwarmLoop, type ToSwarmWorker } from "./swarmLoop";
 
 /** What the page wants drawn, read whenever the controller needs it. */
@@ -108,7 +112,7 @@ export function createSwarmController(host: HTMLElement, wants: SwarmWants): Swa
     let w: Worker;
     let offscreen: OffscreenCanvas;
     try {
-      w = new Worker(new URL("./cubeSwarm.worker.ts", import.meta.url), { type: "module" });
+      w = startModuleWorker(cubeSwarmWorkerUrl);
       offscreen = canvas.transferControlToOffscreen();
     } catch {
       return false;

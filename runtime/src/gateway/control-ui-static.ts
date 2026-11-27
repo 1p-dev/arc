@@ -99,11 +99,18 @@ export function acceptedEncodings(header: string | string[] | undefined): Static
 /**
  * A validator in nginx's shape (modification time and size, in hex), with the
  * encoding appended so each representation of one file has its own tag.
+ * `variant` names any other way the bytes sent differ from the file's: index.html
+ * pointed at a UI asset origin (control-ui-asset-origin.ts) is another document
+ * under another CSP, and a cached copy of one must never be revalidated as the other.
  */
-export function entityTagFor(stat: Pick<fs.Stats, "mtimeMs" | "size">, encoding?: StaticContentEncoding): string {
+export function entityTagFor(
+  stat: Pick<fs.Stats, "mtimeMs" | "size">,
+  encoding?: StaticContentEncoding,
+  variant?: string,
+): string {
   const mtime = Math.floor(stat.mtimeMs).toString(16);
   const size = stat.size.toString(16);
-  return `"${mtime}-${size}${encoding ? `-${encoding}` : ""}"`;
+  return `"${mtime}-${size}${encoding ? `-${encoding}` : ""}${variant ? `-${variant}` : ""}"`;
 }
 
 function headerValue(req: IncomingMessage, name: string): string | undefined {

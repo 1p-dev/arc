@@ -227,6 +227,16 @@ export default defineConfig(({ mode }) => ({
     // (scripts/bundle-report.ts).
     process.env.BUNDLE_REPORT ? bundleReport(process.env.BUNDLE_REPORT, process.env.BUNDLE_REPORT_BASE) : null,
   ].filter(Boolean),
+  experimental: {
+    // Every URL the bundle builds for its own files resolves from the file that asks for it, never from the page:
+    // lazy chunks and their preloads (`new URL(dep, import.meta.url)`), CSS `url()`s, imported images, fonts and
+    // workers. Where index.html points at a UI asset origin (runtime/src/gateway/control-ui-asset-origin.ts), the
+    // whole bundle then follows the entry script there. index.html itself keeps absolute `/assets/` paths: it is
+    // served at every route of the app (/chat/<id>), where a relative path would miss, and the runtime rewrites
+    // exactly those.
+    renderBuiltUrl: (_filename: string, { hostType }: { hostType: "js" | "css" | "html" }) =>
+      hostType === "html" ? undefined : { relative: true },
+  },
   build: {
     rollupOptions: {
       output: {

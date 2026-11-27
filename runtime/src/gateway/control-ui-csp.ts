@@ -95,13 +95,68 @@ export function buildWasmWorkerCspHeader(): string {
   return ["default-src 'none'", "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'", "connect-src 'self'"].join("; ");
 }
 
+/**
+ * The UI asset origin's value (control-ui-asset-origin.ts) is parsed here, beside the policy it goes into, so this
+ * module keeps importing nothing of the runtime: the UI image's policy stage and the CSP gate's stand-in server
+ * (ui/src/components/ui-cards/host/gates/serve-dist.mjs, under node --experimental-strip-types) load it alone.
+ */
+const DNS_HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+export type UiAssetOriginParse = { ok: true; origin: string } | { ok: false; reason: string };
+
+/**
+ * An origin only: `https://host[:port]`, nothing after it, not even a slash.
+ * The value goes into a CSP source list and into every asset URL of
+ * index.html, so anything that is not exactly its own origin is refused rather
+ * than tidied: a path would be dropped by the CSP and kept by the rewrite, and
+ * the two would disagree.
+ */
+export function parseUiAssetOrigin(raw: string): UiAssetOriginParse {
+  const value = raw.trim();
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return { ok: false, reason: "not a URL" };
+  }
+  if (url.protocol !== "https:") {
+    return { ok: false, reason: "not https" };
+  }
+  if (url.username || url.password) {
+    return { ok: false, reason: "carries credentials" };
+  }
+  // The URL parser takes `;`, `,` and quotes in a host (`https://a.com;x` is an origin to it), and each of those
+  // would end or split a CSP source list. Only a DNS name of letters, digits, hyphens and dots is an asset origin.
+  if (!DNS_HOSTNAME.test(url.hostname)) {
+    return { ok: false, reason: "host is not a plain DNS name" };
+  }
+  if (value !== url.origin) {
+    return { ok: false, reason: "not an origin alone (no path, query, trailing slash or upper case)" };
+  }
+  return { ok: true, origin: url.origin };
+}
+
 export function buildControlUiCspHeader(opts?: {
   inlineScriptHashes?: string[];
   frameAncestors?: readonly string[];
+  /**
+   * The origin the UI's `/assets/*` files are served from, when it is in use (control-ui-asset-origin.ts): an
+   * origin alone, already checked by `parseUiAssetOrigin`. It joins, as `<origin>/assets/` (a source ending in a
+   * slash matches that path and below, so nothing else on the host is allowed), every directive an asset file loads
+   * under:
+   * scripts and module chunks, stylesheets, fonts, `fetch`es of an asset (Plyr's icon sprite, a wasm or JSON
+   * file) and imported media. img-src already allows any https source. Workers are not listed: worker-src is
+   * unset, so it falls back to script-src, and a browser refuses a worker script from another origin anyway,
+   * which is why the UI starts one through a blob: shim (ui/src/lib/module-worker.ts) that blob: already allows.
+   */
+  assetOrigin?: string | null;
 }): string {
   const hashes = opts?.inlineScriptHashes;
   const scriptSrc = hashes?.length ? `script-src 'self' ${hashes.map((h) => `'${h}'`).join(" ")}` : "script-src 'self'";
   const frameAncestors = sanitizeFrameAncestors(opts?.frameAncestors);
+  // Parsed again here, the one place the value becomes policy: a source with a `;` or a space in it would end the
+  // directive and start another.
+  const asset = opts?.assetOrigin && parseUiAssetOrigin(opts.assetOrigin).ok ? ` ${opts.assetOrigin}/assets/` : "";
   return [
     "default-src 'self'",
     "base-uri 'none'",
@@ -141,12 +196,12 @@ export function buildControlUiCspHeader(opts?: {
     // from this origin under assets/3d/ (ui/src/components/workspace/viewers/
     // model/o3dv-libs.ts; operator, 2026-10-27). Its CAD parser also needs
     // eval, so it runs in a worker under buildWasmWorkerCspHeader instead.
-    `${scriptSrc} blob: 'wasm-unsafe-eval'`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    `${scriptSrc}${asset} blob: 'wasm-unsafe-eval'`,
+    `style-src 'self'${asset} 'unsafe-inline' https://fonts.googleapis.com`,
     "img-src 'self' data: https: blob:",
-    "font-src 'self' https://fonts.gstatic.com",
-    "connect-src 'self' ws: wss: blob:",
+    `font-src 'self'${asset} https://fonts.gstatic.com`,
+    `connect-src 'self'${asset} ws: wss: blob:`,
     // media-src: file viewer renders video/audio using blob URLs
-    "media-src 'self' blob:",
+    `media-src 'self'${asset} blob:`,
   ].join("; ");
 }

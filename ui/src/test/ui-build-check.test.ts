@@ -24,6 +24,10 @@ const REBRANDED_SAME_BUILD_HTML = SAME_BUILD_HTML
 
 const NEW_BUILD_HTML = SAME_BUILD_HTML.replaceAll("AbC123", "XyZ789");
 
+// The same build with its assets pointed at a UI asset origin, as the runtime serves it once the origin answers.
+// A change of host alone must NOT read as a new build, either way round.
+const ASSET_ORIGIN_SAME_BUILD_HTML = SAME_BUILD_HTML.replaceAll('"/assets/', '"https://assets.example.com/assets/');
+
 function setBootHead(html: string): void {
   document.head.innerHTML = html;
 }
@@ -74,6 +78,25 @@ describe("ui-build-check", () => {
     stubFetchHtml(REBRANDED_SAME_BUILD_HTML);
     const { probeUiBuild } = await importModule();
     await expect(probeUiBuild()).resolves.toBe("fresh");
+  });
+
+  it("ignores a switch to or from a UI asset origin on the same build", async () => {
+    setBootHead(BOOT_HEAD);
+    stubFetchHtml(ASSET_ORIGIN_SAME_BUILD_HTML);
+    let { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("fresh");
+
+    vi.resetModules();
+    setBootHead(BOOT_HEAD.replaceAll('"/assets/', '"https://assets.example.com/assets/'));
+    stubFetchHtml(SAME_BUILD_HTML);
+    ({ probeUiBuild } = await importModule());
+    await expect(probeUiBuild()).resolves.toBe("fresh");
+
+    vi.resetModules();
+    setBootHead(BOOT_HEAD.replaceAll('"/assets/', '"https://assets.example.com/assets/'));
+    stubFetchHtml(NEW_BUILD_HTML);
+    ({ probeUiBuild } = await importModule());
+    await expect(probeUiBuild()).resolves.toBe("stale");
   });
 
   it("reports stale when the served assets changed, and stays stale", async () => {

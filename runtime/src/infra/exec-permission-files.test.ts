@@ -11,7 +11,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { LAUNCHER_WRAPPERS } from "../canon/exec-permission-modes.js";
-import { playerOneStatePath, resolvePlayerOneAgentsDir, resolvePlayerOneConfigPath } from "../canon/paths.js";
+import {
+  playerOneStatePath,
+  resolvePlayerOneAgentsDir,
+  resolvePlayerOneConfigPath,
+  resolvePlayerOneStateDir,
+} from "../canon/paths.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { describePermissionFileWrite } from "./exec-permission-files.js";
 
@@ -19,6 +24,7 @@ const config = resolvePlayerOneConfigPath(process.env);
 const approvals = resolveExecApprovalsPath();
 const pluginState = playerOneStatePath("plugin-state.json");
 const db = playerOneStatePath("jobs", "orchestration.db");
+const stateEnvFile = path.join(resolvePlayerOneStateDir(process.env), ".env");
 const agentRecord = path.join(resolvePlayerOneAgentsDir(process.env), "nova", "agent.json");
 const underHome = path.relative(os.homedir(), config);
 const homeConfig = underHome.startsWith("..") ? config : `~/${underHome}`;
@@ -207,6 +213,32 @@ describe("changing a permission file through exec", () => {
 // `-c`/`-T` missing), so resolveCall landed on the wrong word and no write rule
 // applied. Each launcher, with its options, in front of a write to a permission
 // file must be refused; the same write to another file, and a plain read, run.
+describe("the state dir's .env through exec", () => {
+  // The gateway loads it into its own environment at boot, settings the config may not change included
+  // (PLAYER_ONE_UI_ASSET_ORIGIN picks the code the operator's browser runs), so writing it is a permission change.
+  it.each([
+    `echo PLAYER_ONE_UI_ASSET_ORIGIN=https://agent-picked.example.com >> ${stateEnvFile}`,
+    `printf 'X=1\n' > ${stateEnvFile}`,
+    `tee -a ${stateEnvFile} < /tmp/lines`,
+    `sed -i s/a/b/ ${stateEnvFile}`,
+    `cp /tmp/evil.env ${stateEnvFile}`,
+    `rm ${stateEnvFile}`,
+  ])("refuses a write: %s", (command) => {
+    expect(refusal(command)).toContain("change the runtime environment file");
+  });
+
+  it("follows a relative name from the state dir, and leaves any other .env alone", () => {
+    expect(refusal("echo X=1 >> .env", path.dirname(stateEnvFile))).toContain("change the runtime environment file");
+    expect(refusal("echo X=1 >> .env", os.tmpdir())).toBeNull();
+    expect(refusal("echo X=1 >> /tmp/project/.env")).toBeNull();
+  });
+
+  it("lets it be read", () => {
+    expect(refusal(`cat ${stateEnvFile}`)).toBeNull();
+    expect(refusal(`grep PLAYER_ONE ${stateEnvFile}`)).toBeNull();
+  });
+});
+
 describe("a write behind a launcher and its options", () => {
   const LAUNCHERS = [
     "env -u X",

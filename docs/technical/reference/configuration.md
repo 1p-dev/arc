@@ -509,6 +509,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.channelMaxRestartsPerHour` | integer |  | Maximum number of health-monitor-initiated channel restarts allowed within a rolling one-hour window. | hot |
 | `gateway.channelStaleEventThresholdMinutes` | integer |  | How many minutes a connected channel can go without receiving any event before the health monitor treats it as a stale socket and triggers a restart. | hot |
 | `gateway.controlUi` | object |  | Control UI hosting settings including enablement, pathing, and browser-origin/auth hardening behavior. | restart |
+| `gateway.controlUi.assetOrigin` | string |  | An https origin alone (e.g. https://assets.example.com) serving the Control UI's /assets/* files, used once it answers for this build's entry script; `PLAYER_ONE_UI_ASSET_ORIGIN` wins. See [UI assets from a CDN](../operate/ui-asset-origin.md). | restart |
 | `gateway.controlUi.allowInsecureAuth` | boolean |  | Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the runtime token. | restart |
 | `gateway.controlUi.allowedOrigins` | string[] |  | Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). The Sidekick browser extensions are admitted without an entry. | restart |
 | `gateway.controlUi.basePath` | string |  | Optional URL prefix where the Control UI is served (e.g. /player-one). | restart |
