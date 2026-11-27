@@ -12,22 +12,17 @@
  */
 
 import path from "node:path";
-import { checkHarnessComputer, type HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
+import type { HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { releaseRemoteHarnessKeyFiles } from "../../vault/harness-key-files-remote.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
-import {
-  findComputerCli,
-  forgetComputerCli,
-  harnessCliIsFoundOnComputer,
-  isComputerSpawnFailure,
-} from "./computer-cli.js";
 import type { HarnessConnection } from "./connection.js";
-import { REMOTE_HARNESSES_FOLDER, writeRemoteHarnessFolder } from "./remote-folder.js";
-import { ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
-import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "./remote-key-files.js";
+import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
+import { REMOTE_HARNESSES_FOLDER, type writeRemoteHarnessFolder } from "./remote-folder.js";
+import { type ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
+import type { RemoteKeyFileSink } from "./remote-key-files.js";
 import { harnessSessionTag, REMOTE_ENDPOINT_FOLDER } from "./session-facts.js";
 import type { AcpChannelKeyFiles, AcpTransport } from "./transport.js";
 
@@ -51,17 +46,18 @@ export type ComputerPlace = { cwd: string; processCwd: string; reach: "folder" |
 export class HarnessComputerSide {
   private home: string | undefined;
   private readonly keySink: RemoteKeyFileSink;
-  private readonly transportOf: AcpTransport;
+  /** The computer as a place (`place/`): its transport and Arc's helpers there. */
+  readonly where: SidekickPosixPlace;
 
   constructor(
     readonly computer: AcpRuntimeComputer,
     private readonly plan: SessionView,
-    private readonly deps: HarnessComputerDeps,
+    deps: HarnessComputerDeps,
     /** Opens the session's connection for a key written before the session opened, and answers its key verbs. */
     openForKeys: () => Promise<AcpChannelKeyFiles | null>,
   ) {
-    this.transportOf = deps.transport(computer.nodeId);
-    this.keySink = registerRemoteKeyFileSink({
+    this.where = new SidekickPosixPlace({ name: computer.name, nodeId: computer.nodeId }, deps);
+    this.keySink = this.where.keyFileSink({
       sessionKey: plan.sessionKey,
       recipient: resolveAgentIdFromSessionKey(plan.sessionKey),
       tag: harnessSessionTag(plan.sessionKey),
@@ -70,7 +66,7 @@ export class HarnessComputerSide {
   }
 
   get transport(): AcpTransport {
-    return this.transportOf;
+    return this.where.transport;
   }
 
   /** The agent's folder on the computer, once the session has first opened there. */
@@ -86,19 +82,14 @@ export class HarnessComputerSide {
   /** Checks that the session can run there with its reach, and finds (and makes, the first time) its folder. */
   async place(): Promise<ComputerPlace> {
     const { definition, sessionKey } = this.plan;
-    const verdict = checkHarnessComputer({
-      definition,
-      computer: this.computer,
-      facts: this.deps.facts(this.computer.nodeId),
+    const verdict = this.where.check(definition, {
       agentId: resolveAgentIdFromSessionKey(sessionKey),
+      reach: this.computer.reach,
     });
     if (!verdict.ok) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", verdict.error);
     }
-    this.home ??= await (this.deps.ensureHome ?? ensureRemoteAgentHome)({
-      transport: this.transportOf,
-      agentId: resolveAgentIdFromSessionKey(sessionKey),
-    });
+    this.home ??= await this.where.ensureAgentHome(resolveAgentIdFromSessionKey(sessionKey));
     // `<home>/.player-one/agents/<id>` less `agents/<id>`: `.player-one`, which every agent's folder there is under.
     const processCwd = this.home.split("/").slice(0, -REMOTE_AGENTS_FOLDER.length).join("/") || "/";
     return { cwd: this.home, processCwd, reach: verdict.reach };
@@ -114,11 +105,7 @@ export class HarnessComputerSide {
    * every other harness, which the computer resolves by name.
    */
   async cliPath(): Promise<string | undefined> {
-    const { definition } = this.plan;
-    if (!harnessCliIsFoundOnComputer(definition)) {
-      return undefined;
-    }
-    return await findComputerCli(definition, { transport: this.transportOf, computer: this.computer });
+    return await this.where.findCli(this.plan.definition);
   }
 
   /**
@@ -126,12 +113,7 @@ export class HarnessComputerSide {
    * next launch looks again; answers whether it was.
    */
   forgetCliAfter(error: unknown): boolean {
-    const { definition } = this.plan;
-    if (!harnessCliIsFoundOnComputer(definition) || !isComputerSpawnFailure(error)) {
-      return false;
-    }
-    forgetComputerCli(this.computer.nodeId, definition.install.binary);
-    return true;
+    return this.where.forgetCli(this.plan.definition, error);
   }
 
   /**
@@ -144,8 +126,7 @@ export class HarnessComputerSide {
     files: Record<string, string>;
     expected: string;
   }): Promise<void> {
-    const written = await (this.deps.writeFolder ?? writeRemoteHarnessFolder)({
-      transport: this.transportOf,
+    const written = await this.where.writeHarnessFolder({
       harness: params.harness,
       folder: [REMOTE_ENDPOINT_FOLDER, ...(params.part ? [params.part] : [])].join("/"),
       files: params.files,

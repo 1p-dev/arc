@@ -87,6 +87,9 @@
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
  * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`, at a session's open; and
  *   `acp/harness-client/runtime.ts`, at its `ensureSession`, so a start is refused before anything exists.
+ * - `acp/harness-client/place/sidekick-posix-place.ts`: `checkHarnessComputer` and `platformOf`, as a computer's
+ *   place check; `acp/harness-client/place/place-for.ts`: `platformOf` and `harnessWindowsRefusal`, as the place
+ *   resolver's refusal.
  * - `mcp-server/tools/session-agent-tools.ts`: `harnessSessionHasPolicy`,
  *   `harnessToolDoorLimits`, `harnessToolServed`.
  * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,
@@ -133,6 +136,8 @@ export {
   checkHarnessComputer,
   harnessFolderReachSettings,
   harnessReachModeApplies,
+  harnessWindowsRefusal,
+  platformOf,
   type HarnessComputerFacts,
   type HarnessComputerPlan,
   type HarnessComputerVerdict,
