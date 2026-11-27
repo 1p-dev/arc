@@ -180,11 +180,18 @@ describe("a harness send from an outside-labelled turn", () => {
     const OUTSIDE_HELPER = "agent:arc-manager:subagent:a2a-outside-helper";
     store.rows.set(INSIDE_HELPER, { sessionId: "s-ih", spawnedBy: LEAD, messageOrigin: "operator" });
     store.rows.set(OUTSIDE_HELPER, { sessionId: "s-oh", spawnedBy: LEAD, messageOrigin: "direct" });
+    // And a helper whose row records no origin, one whose row is gone, and an operator chat that records none.
+    const NO_ORIGIN_HELPER = "agent:arc-manager:subagent:a2a-no-origin-helper";
+    const GONE_HELPER = "agent:arc-manager:subagent:a2a-gone-helper";
+    const OPERATOR_CHAT = "agent:arc-manager:main";
+    store.rows.set(NO_ORIGIN_HELPER, { sessionId: "s-nh", spawnedBy: LEAD });
+    store.rows.set(OPERATOR_CHAT, { sessionId: "s-oc", ownerAuthority: true });
     const deps = {
       readTarget: () => ({ origin: "operator" as const }),
       scheduled: {
         readJob: async () => undefined,
-        makerIsOwnAgent: (sessionKey: string) => [MC, INSIDE_HELPER, OUTSIDE_HELPER].includes(sessionKey),
+        makerIsOwnAgent: (sessionKey: string) =>
+          [MC, INSIDE_HELPER, OUTSIDE_HELPER, NO_ORIGIN_HELPER, GONE_HELPER, OPERATOR_CHAT].includes(sessionKey),
         isSessionSandboxed: async (sessionKey: string) => sessionKey === "agent:jailed:main",
       },
       agentUse: { readFacts: async () => ({ kind: "untouched" as const }) },
@@ -206,6 +213,11 @@ describe("a harness send from an outside-labelled turn", () => {
     // (851009eb's review of #572).
     expect(await available(withJob({ "job-1": { makerSessionKey: INSIDE_HELPER } }))).toBe(true);
     expect(await available(withJob({ "job-1": { makerSessionKey: OUTSIDE_HELPER } }))).toBe(false);
+    // A helper with no recorded origin is never the operator's, and a gone row shows nothing; an operator chat that
+    // records none is the operator's (851009eb's re-read of #572).
+    expect(await available(withJob({ "job-1": { makerSessionKey: NO_ORIGIN_HELPER } }))).toBe(false);
+    expect(await available(withJob({ "job-1": { makerSessionKey: GONE_HELPER } }))).toBe(false);
+    expect(await available(withJob({ "job-1": { makerSessionKey: OPERATOR_CHAT, timer: true } }))).toBe(true);
     // The rule alone allows it for a harness send, never for a device call.
     expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: ownAgents })).toBe(true);
     expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: ownAgents })).toBe(false);

@@ -170,7 +170,8 @@ beforeEach(() => {
     projectId: "test-project",
     agentIds: new Set([requesterAgentId, ...(cfg.agents?.list ?? []).map((entry) => entry.id)]),
   }));
-  hoisted.rows.set(LAUNCHER, { sessionId: "s-launcher", ownerAuthority: true, messageOrigin: "operator" });
+  // As the live launcher's row: an operator chat records no origin of its own (only helper and harness rows can).
+  hoisted.rows.set(LAUNCHER, { sessionId: "s-launcher", ownerAuthority: true });
   hoisted.rows.set(DM, { sessionId: "s-dm" });
   // The coding harnesses' sessions, which the launcher started: rows with their harness meta, as the ACP manager writes.
   hoisted.rows.set(CODER, {
@@ -564,6 +565,32 @@ describe("every other relayed turn is refused as before, with no confirm and no 
     // Refused as a channel stranger's message, as it was before take-on: the job's turn holds the contact's origin.
     await expectRefused(LAUNCHER, fired, CHANNEL_STRANGER);
   });
+
+  // 851009eb's re-read of #572: a helper's row that records no origin is never the operator's (`originOfSessionRow`),
+  // and a maker whose row is gone shows nothing of how it started. A spawn from a turn with no origin writes the first;
+  // a purge or the reaper leaves the second while a recurring job of the session still fires. Each made its job in a
+  // turn the contact's relayed message woke.
+  const unknownMakers = {
+    "a helper whose row records no origin": { sessionId: "s-no-origin", spawnedBy: "agent:main:main" },
+    "a helper whose row is gone": undefined,
+  } as const;
+  for (const [name, row] of Object.entries(unknownMakers)) {
+    it(`a job made by ${name}, fired in the operator's own chat`, async () => {
+      const maker = `agent:take-on-relay:subagent:a2a-${row ? "no-origin" : "gone"}`;
+      if (row) {
+        hoisted.rows.set(maker, row);
+      }
+      const JOB = "6a1f0c2e-1111-4111-8111-000000000005";
+      const fired = readTurnOrigin({
+        sessionKey: LAUNCHER,
+        inputProvenance: scheduledEventProvenance([
+          { origin: "direct", contextKey: `cron:${JOB}`, scheduledJobMakers: { [JOB]: { makerSessionKey: maker } } },
+        ]),
+      } as Parameters<typeof readTurnOrigin>[0]);
+      expect(fired).toMatchObject({ origin: "direct", scheduledJobs: [JOB] });
+      await expectRefused(LAUNCHER, fired, CHANNEL_STRANGER);
+    });
+  }
 
   it("a hostile chain: the DM, then agent A whose session an outside-made job started, then agent B", async () => {
     // A: started in a turn carrying a job the contact's chat made. B: started by the operator's agent with no job.
