@@ -21,22 +21,25 @@ export async function readHarnessAgentUseFacts(agentId: string): Promise<Harness
     return { kind: "untouched" };
   }
   const signIn = harnessSignIn(row.harness);
-  const store = loadAuthProfileStore();
   if (signIn) {
     if (!signIn.agentUseSwitch) {
       return { kind: "untouched" };
     }
-    const machine = row.machine ? readMachine(row.machine) : undefined;
-    const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
-    // Not found reads as off (`agent-use.ts` says why).
-    const state = nodeId ? accountAgentUse(store, machineSignInProfileId(nodeId, signIn.provider)) : undefined;
-    return {
-      kind: "fixed",
-      accountWords: signIn.accountWords,
-      computer: machine?.name ?? row.machine ?? agentId,
-      allowed: state?.allowed ?? false,
-    };
+    const fixed = { kind: "fixed" as const, accountWords: signIn.accountWords, computer: row.machine ?? agentId };
+    try {
+      const machine = row.machine ? readMachine(row.machine) : undefined;
+      const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
+      // Not found reads as off (`agent-use.ts` says why).
+      const state = nodeId
+        ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider))
+        : undefined;
+      return { ...fixed, computer: machine?.name ?? fixed.computer, allowed: state?.allowed ?? false };
+    } catch {
+      // Known to be a harness agent on one account, and that account unread: off, since no pool stands behind it.
+      return { ...fixed, allowed: false };
+    }
   }
+  const store = loadAuthProfileStore();
   let listed: string[];
   try {
     listed = readHarnessPoolList({ harness: row.harness, store, cfg: loadConfig() })

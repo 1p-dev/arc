@@ -8,12 +8,20 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 const world = vi.hoisted(() => ({
   row: undefined as undefined | { harness: string; machine: string | null },
   store: { version: 1, profiles: {} } as AuthProfileStore,
+  storeFails: false,
   list: [] as Array<{ profileId: string; needsOk?: true }>,
   hook: undefined as undefined | Record<string, unknown>,
 }));
 
 vi.mock("../agent-harness/store.js", () => ({ getAgentHarness: () => world.row }));
-vi.mock("../auth-profiles/store.js", () => ({ loadAuthProfileStore: () => world.store }));
+vi.mock("../auth-profiles/store.js", () => ({
+  loadAuthProfileStore: () => {
+    if (world.storeFails) {
+      throw new Error("store fault");
+    }
+    return world.store;
+  },
+}));
 vi.mock("../harnesses/sign-in.js", () => ({
   harnessSignIn: (harness: string) => (harness === "own-sign-in" ? world.hook : undefined),
   harnessSignIns: () => (world.hook ? [["own-sign-in", world.hook]] : []),
@@ -46,6 +54,18 @@ describe("readHarnessAgentUseFacts", () => {
     world.store = { version: 1, profiles: {} };
     world.list = [];
     world.hook = HOOK;
+    world.storeFails = false;
+  });
+
+  it("reads a harness agent's own account it cannot read as off: no pool stands behind it", async () => {
+    world.row = { harness: "own-sign-in", machine: "Studio" };
+    world.storeFails = true;
+    expect(await readHarnessAgentUseFacts("gem")).toEqual({
+      kind: "fixed",
+      accountWords: "Google Antigravity account",
+      computer: "Studio",
+      allowed: false,
+    });
   });
 
   it("is untouched for an agent that is no harness agent", async () => {
