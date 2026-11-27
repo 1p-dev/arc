@@ -109,6 +109,7 @@ export function withHarnessTurnOrigin(
   let release: (() => void) | undefined;
   return {
     ...input,
+    ...(facts.personsOwnChat ? { ownChatTurn: true } : {}),
     onTurnStart: async () => {
       release?.();
       release = holdHarnessTurnOrigin({

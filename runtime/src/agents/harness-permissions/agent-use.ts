@@ -18,8 +18,9 @@
  * AN ACCOUNT THAT CANNOT BE FOUND reads as off (fail-closed), as the other rules on the account held on a computer read
  * a computer they cannot place: a start on a computer that cannot be checked is
  * refused (`checkHarnessComputer`). A person's own chat is never refused by this rule, account or none, because it is
- * judged before the account is read. A fault reading the agent's row or its pool refuses nobody here (below), so a
- * broken store never turns every agent into a refused one; the pool still skips each account that is off.
+ * judged before the account is read. A fault reading the account once the agent's row shows it is a harness agent is
+ * refused too; a fault before that (its row unread) refuses nobody, so a broken store never turns every agent into a
+ * refused one, and the pool still skips each account that is off.
  */
 
 import { AGENT_USE_SWITCH_LABEL } from "../../canon/agent-use.js";
@@ -35,6 +36,11 @@ export type HarnessTurnEntry = {
   inputProvenance?: Pick<InputProvenance, "kind" | "scheduledJobs">;
   /** The runtime's own entries the turn delivers (a notice, a timer's callback), when it is one. */
   systemEntries?: readonly unknown[];
+  /**
+   * The entries only resume, after a restart, a turn the session's row records as a person's own chat
+   * (`SessionAcpMeta.ownChatTurn`): the resume keeps that turn's verdict.
+   */
+  resumesOwnChatTurn?: true;
 };
 
 /** The kinds of input a person's own message never is: another session's, the runtime's own, another instance's. */
@@ -48,14 +54,18 @@ const NOT_A_PERSONS_MESSAGE = new Set<string>(["inter_session", "internal_system
  */
 export function isPersonsOwnChatTurn(origin: TurnOrigin, entry: HarnessTurnEntry = {}): boolean {
   const provenance = entry.inputProvenance;
+  // An operator's own app's send is the operator's own (`chat.app-sender.test.ts`): an install's own apps are its
+  // owner's and trusted like his own hand (Frank, 26 Nov 2026), so it counts as a person's own chat here too.
+  const typed =
+    entry.resumesOwnChatTurn === true ||
+    ((entry.systemEntries?.length ?? 0) === 0 && !(provenance?.kind && NOT_A_PERSONS_MESSAGE.has(provenance.kind)));
   return (
     turnIsInside(origin) &&
     origin.passedOn === false &&
     origin.sessionRefused !== true &&
     (origin.scheduledJobs?.length ?? 0) === 0 &&
     (origin.receivedScheduledJobs?.length ?? 0) === 0 &&
-    (entry.systemEntries?.length ?? 0) === 0 &&
-    !(provenance?.kind && NOT_A_PERSONS_MESSAGE.has(provenance.kind)) &&
+    typed &&
     (provenance?.scheduledJobs?.length ?? 0) === 0
   );
 }
@@ -107,8 +117,8 @@ export async function harnessAgentUseRefusal(
   try {
     facts = await deps.readFacts(agentId);
   } catch (error) {
-    // A fault reading the agent's row or its pool refuses nobody here, as a fault never makes every agent a harness
-    // agent (`agent-reading.ts`): the pool still skips each account that is off, at every request.
+    // Its row unread, nothing shows it is a harness agent: a fault never makes every agent one (`agent-reading.ts`).
+    // A fault reading its account once the row is read is the facts' own to answer: off, for a fixed account.
     log.warn(`evt=harness-agent-use-unread agent=${agentId} error=${error instanceof Error ? error.name : "Error"}`);
     return undefined;
   }

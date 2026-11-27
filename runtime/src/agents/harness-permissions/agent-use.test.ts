@@ -168,3 +168,30 @@ describe("a teammate start of a harness agent whose account is off", () => {
     expect(await start(true)).toBeNull();
   });
 });
+
+describe("a restart's resume of a cut-off turn", () => {
+  const RESUME = { systemEntries: [{ type: "gateway-restart" }] } as const;
+  // A resume continues the cut-off turn: its origin is that turn's, and it is the runtime's own entry.
+  const resumed: TurnOrigin = { origin: "operator", passedOn: false };
+
+  it("keeps a person's own chat's verdict, recorded on the row as that turn started", async () => {
+    const off = deps(fixed(false));
+    expect(
+      await harnessAgentUseRefusal({ sessionKey: SESSION, origin: resumed, ...RESUME, resumesOwnChatTurn: true }, off),
+    ).toBeUndefined();
+    expect(off.readFacts).not.toHaveBeenCalled();
+  });
+
+  it("is refused while off when the cut-off turn was not a person's own chat", async () => {
+    expect(await harnessAgentUseRefusal({ sessionKey: SESSION, origin: resumed, ...RESUME }, deps(fixed(false)))).toBe(
+      OFF_SENTENCE,
+    );
+  });
+
+  it("never lends the verdict to a turn from outside or one a job started", () => {
+    expect(isPersonsOwnChatTurn({ passedOn: true }, { ...RESUME, resumesOwnChatTurn: true })).toBe(false);
+    expect(
+      isPersonsOwnChatTurn({ ...resumed, scheduledJobs: ["job-1"] }, { ...RESUME, resumesOwnChatTurn: true }),
+    ).toBe(false);
+  });
+});
