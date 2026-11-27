@@ -436,7 +436,9 @@ function folderHolds(absolute: string, scan: Scan): string | null {
   if (within(resolvePlayerOneAgentsDir(scan.env))) {
     return "an agent's record";
   }
-  return within(path.join(resolvePlayerOneStateDir(scan.env), PROJECT_CONTENT_DIRNAME)) ? PROJECT_AGENTS_FILENAME : null;
+  return within(path.join(resolvePlayerOneStateDir(scan.env), PROJECT_CONTENT_DIRNAME))
+    ? PROJECT_AGENTS_FILENAME
+    : null;
 }
 
 /** A hidden folder word (`$d`, `{}`) holds what the folder before its hidden part holds, if that folder holds a protected file. */
@@ -845,7 +847,9 @@ function operandsBefore(args: ShellWord[]): ShellWord[] {
 function copiesTrees(args: ShellWord[]): boolean {
   return args.some(
     (arg) =>
-      arg.text === "--recursive" || arg.text === "--archive" || (/^-[A-Za-z]+$/u.test(arg.text) && /[rRa]/u.test(arg.text)),
+      arg.text === "--recursive" ||
+      arg.text === "--archive" ||
+      (/^-[A-Za-z]+$/u.test(arg.text) && /[rRa]/u.test(arg.text)),
   );
 }
 
@@ -865,12 +869,14 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
   const here = word(".");
   if (program === "tar" || program === "bsdtar" || program === "gtar") {
     const first = args[0]?.text ?? "";
-    const extracting = args.some(
-      (arg) =>
-        arg.text === "--extract" ||
-        arg.text === "--get" ||
-        (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("x")),
-    ) || (!first.startsWith("-") && first.includes("x"));
+    const extracting =
+      args.some(
+        (arg) =>
+          arg.text === "--extract" ||
+          arg.text === "--get" ||
+          (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("x")),
+      ) ||
+      (!first.startsWith("-") && first.includes("x"));
     if (!extracting || args.some((arg) => arg.text === "--to-stdout" || arg.text === "-O")) {
       return null;
     }
@@ -1067,7 +1073,8 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
   }
   const { program } = call;
   // A name xargs reads, after a `cd` into a folder that holds a protected file, may be that file.
-  const stdinHeld = call.stdin && scan.cwds ? (scan.cwds.map((cwd) => folderHolds(cwd, scan)).find(Boolean) ?? null) : null;
+  const stdinHeld =
+    call.stdin && scan.cwds ? (scan.cwds.map((cwd) => folderHolds(cwd, scan)).find(Boolean) ?? null) : null;
   const args = stdinHeld
     ? call.args.map((arg) =>
         arg === OPAQUE || (call.stdin?.replace && arg.text.includes(call.stdin.replace))
@@ -1274,7 +1281,9 @@ function launcherChdir(words: ShellWord[]): ShellWord | null {
 function linkMaker(call: Call): "symbolic" | "hard" | null {
   const flags = call.args.filter((arg) => isOption(arg)).map((arg) => arg.text);
   const has = (short: string, long: string) =>
-    flags.some((flag) => flag === long || flag.startsWith(`${long}=`) || (/^-[A-Za-z]+$/u.test(flag) && flag.includes(short)));
+    flags.some(
+      (flag) => flag === long || flag.startsWith(`${long}=`) || (/^-[A-Za-z]+$/u.test(flag) && flag.includes(short)),
+    );
   if (call.program === "ln") {
     return has("s", "--symbolic") ? "symbolic" : "hard";
   }
