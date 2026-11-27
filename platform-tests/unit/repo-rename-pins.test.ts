@@ -68,7 +68,8 @@ describe("the build box's minter addresses each repository by id too", () => {
       .filter((line) => !/^\s*#/.test(line))
       .join("\n");
     expect(code).toContain("/repositories/$id/actions/runners");
-    expect(code).not.toMatch(/\/repos\//);
+    // No GitHub call by name (the NAS checkout's own path, ~/repos/1p, is not one).
+    expect(code).not.toMatch(/(api\.github\.com|API_ROOT)\/repos\//);
     const conf = read("ops/ci-runner/box.conf.example")
       .split("\n")
       .filter((line) => line.trim() && !/^\s*#/.test(line));
