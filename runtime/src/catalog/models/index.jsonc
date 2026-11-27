@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 225,
+  "revision": 226,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -102,6 +102,9 @@
     "exa",
     "tavily",
     "firecrawl",
+    // No models: only its account block (the agent-use default and note), so last, where it changes no chain.
+    // Revision 226.
+    "google-antigravity",
   ],
   // The public sources the grades are derived from, with the credit each licence asks for (the model card shows
   // them). Epoch AI's data grades the families (below); Artificial Analysis's measurements grade each row's power

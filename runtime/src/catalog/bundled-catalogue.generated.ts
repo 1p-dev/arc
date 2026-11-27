@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 225,
+  "revision": 226,
   "news": null,
   "newsHistory": [
     {
@@ -251,6 +251,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "firecrawl",
       "sha256": "ad29449922b71ebfaf6010a36de39c9048675b60bcdba2137373646463b8c769",
       "url": "firecrawl.ad29449922b71ebf.json"
+    },
+    {
+      "id": "google-antigravity",
+      "sha256": "db07f6293bc1483c9fcd12eb5c3ec3e9b8c11ae8fe2bec92acc342f73da641e4",
+      "url": "google-antigravity.db07f6293bc1483c.json"
     }
   ],
   "rankingSources": [
@@ -15689,6 +15694,26 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "removed": [],
     "disabled": []
   }
+}
+`,
+  "google-antigravity": `{
+  "provider": "google-antigravity",
+  "account": {
+    "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
+    "agentUseDefault": "off",
+    "agentUseNote": "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
+    "agentUseNoteLinks": {
+      "label": "Google's answers",
+      "urls": [
+        "https://discuss.ai.google.dev/t/197826",
+        "https://discuss.ai.google.dev/t/200697"
+      ]
+    }
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": []
 }
 `,
 };

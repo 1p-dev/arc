@@ -39,6 +39,23 @@ describe("agentUseProviderFacts merges field by field", () => {
     });
   });
 
+  it("takes the catalogue's links with the catalogue's note, as a copy", () => {
+    const links = { label: "Their answers", urls: ["https://example.com/b"] };
+    world.account = { agentUseDefault: "off", agentUseNote: "The catalogue's note.", agentUseNoteLinks: links };
+    const facts = agentUseProviderFacts("own-sign-in");
+    expect(facts).toEqual({ default: "off", note: "The catalogue's note.", noteLinks: links });
+    expect(facts?.noteLinks?.urls).not.toBe(links.urls);
+  });
+
+  it("drops catalogue links that come without a catalogue note, keeping the hook's note and links", () => {
+    world.account = { agentUseNoteLinks: { label: "Stray", urls: ["https://example.com/c"] } };
+    expect(agentUseProviderFacts("own-sign-in")).toEqual({
+      default: "off",
+      note: "The hook's note.",
+      noteLinks: { label: "Its answers", urls: ["https://example.com/a"] },
+    });
+  });
+
   it("is nothing for a provider neither speaks for", () => {
     world.account = undefined;
     expect(agentUseProviderFacts("someone-else")).toBeUndefined();

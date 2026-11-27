@@ -972,7 +972,21 @@ export interface ProviderAccount {
   agentUseDefault?: CatalogueAgentUseDefault;
   /** Plain text shown beside that switch: why a provider's terms matter for it. */
   agentUseNote?: string;
+  /**
+   * Links shown after `agentUseNote`, under one label (the provider's own answers, say). Only with the note. An older
+   * runtime drops the field and shows the note without them.
+   */
+  agentUseNoteLinks?: CatalogueAgentUseNoteLinks;
 }
+
+/** `account.agentUseNoteLinks`: the canon's `AgentUseNoteLinks`, restated as `CATALOGUE_AGENT_USE_DEFAULTS` is. */
+export interface CatalogueAgentUseNoteLinks {
+  label: string;
+  urls: string[];
+}
+
+/** The most links `account.agentUseNoteLinks` may carry. */
+const AGENT_USE_NOTE_LINKS_MAX = 5;
 
 /**
  * How a provider's models endpoint is authorized: `none` (anyone can list it),
@@ -1592,7 +1606,9 @@ const ACCOUNT_FIELDS = [
   "unattended",
   "agentUseDefault",
   "agentUseNote",
+  "agentUseNoteLinks",
 ] as const;
+const AGENT_USE_NOTE_LINKS_FIELDS = ["label", "urls"] as const;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
 const MODELS_ENDPOINT_FIELDS = ["url", "auth"] as const;
 /** The longest link a provider file may carry. */
@@ -2721,6 +2737,31 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   if (value.agentUseDefault !== undefined) {
     checkOneOf(value.agentUseDefault, CATALOGUE_AGENT_USE_DEFAULTS, `${at}.agentUseDefault`, errors);
   }
+  if (value.agentUseNoteLinks !== undefined) {
+    checkAgentUseNoteLinks(value.agentUseNoteLinks, `${at}.agentUseNoteLinks`, errors);
+    if (value.agentUseNote === undefined) {
+      errors.push(`${at}.agentUseNoteLinks follow agentUseNote, and there is none`);
+    }
+  }
+}
+
+function checkAgentUseNoteLinks(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object of label and urls`);
+    return;
+  }
+  checkKeys(value, AGENT_USE_NOTE_LINKS_FIELDS, AGENT_USE_NOTE_LINKS_FIELDS, at, errors);
+  if (value.label !== undefined && !isNonEmptyString(value.label)) {
+    errors.push(`${at}.label must be non-empty plain text`);
+  }
+  if (value.urls === undefined) {
+    return;
+  }
+  if (!Array.isArray(value.urls) || value.urls.length === 0 || value.urls.length > AGENT_USE_NOTE_LINKS_MAX) {
+    errors.push(`${at}.urls must be a list of 1 to ${AGENT_USE_NOTE_LINKS_MAX} links`);
+    return;
+  }
+  value.urls.forEach((url, index) => checkLink(url, `${at}.urls[${index}]`, errors));
 }
 
 function checkLinks(value: unknown, at: string, errors: string[]): void {

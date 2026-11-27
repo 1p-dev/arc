@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { ANTIGRAVITY_AGENT_USE_NOTE } from "../../acp/harness-client/antigravity/sign-in.js";
+import { ANTIGRAVITY_SIGN_IN } from "../../acp/harness-client/antigravity/sign-in.js";
+import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountAgentUse, agentsMayUseAccount, setAccountAgentUse } from "./agent-use.js";
 import { coerceAgentUse } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 // Each sign-in account's "Let my agents use it" switch (A-1127-11): missing means the provider's own default (its
 // catalogue file, else its harness's sign-in hook, else on), and a setting records who set it and when.
+
+// Frank's wording, 27 Nov 2026, 14:38.
+const ANTIGRAVITY_NOTE =
+  "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.";
 
 const AT = Date.parse("2026-11-27T10:00:00.000Z");
 
@@ -29,7 +34,7 @@ function store(): AuthProfileStore {
 }
 
 describe("an account's agent-use switch, as the store holds it", () => {
-  it("missing means the provider's default: the bundled catalogue's for Kimi and Claude, the hook's for Antigravity", () => {
+  it("missing means the provider's default: the bundled catalogue's for Kimi, Claude and Antigravity", () => {
     const held = store();
     expect(accountAgentUse(held, "kimi:plan")).toEqual({
       allowed: false,
@@ -40,7 +45,7 @@ describe("an account's agent-use switch, as the store holds it", () => {
     expect(accountAgentUse(held, "google-antigravity:node-1")).toEqual({
       allowed: false,
       default: "off",
-      note: ANTIGRAVITY_AGENT_USE_NOTE,
+      note: ANTIGRAVITY_NOTE,
       noteLinks: {
         label: "Google's answers",
         urls: ["https://discuss.ai.google.dev/t/197826", "https://discuss.ai.google.dev/t/200697"],
@@ -50,10 +55,13 @@ describe("an account's agent-use switch, as the store holds it", () => {
     expect(accountAgentUse(held, "someone-new:plan")).toEqual({ allowed: true, default: "on" });
   });
 
-  it("Antigravity's note is the approved one, word for word", () => {
-    expect(ANTIGRAVITY_AGENT_USE_NOTE).toBe(
-      "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
-    );
+  it("Antigravity's note is the approved one, word for word, and comes from the catalogue", () => {
+    expect(curatedProviderAccount("google-antigravity")?.agentUseNote).toBe(ANTIGRAVITY_NOTE);
+  });
+
+  it("Antigravity's sign-in hook is only the fail-safe: off, with no note", () => {
+    // What applies when the catalogue in hand says nothing of the switch (agent-use.merge.test.ts merges the two).
+    expect(ANTIGRAVITY_SIGN_IN.agentUseSwitch).toEqual({ default: "off" });
   });
 
   it("a key has no switch, and agents may use it", () => {

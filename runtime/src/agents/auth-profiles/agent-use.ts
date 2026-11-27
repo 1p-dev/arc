@@ -30,8 +30,8 @@ export function carriesAgentUseSwitch(entry: AuthProfileCredential | undefined):
 
 /**
  * What `provider`'s own source says of its accounts' switch, field by field: the default from its catalogue file, else
- * its harness's sign-in hook; the note (and the hook's links with the hook's note) the same way. Undefined when neither
- * says anything, so the default is on.
+ * its harness's sign-in hook; the note, with the links that follow it, the same way. Undefined when neither says
+ * anything, so the default is on.
  */
 export function agentUseProviderFacts(provider: string): AgentUseProviderFacts | undefined {
   const account = curatedProviderAccount(provider);
@@ -40,7 +40,11 @@ export function agentUseProviderFacts(provider: string): AgentUseProviderFacts |
     .agentUseSwitch;
   const byDefault = account?.agentUseDefault ?? hook?.default;
   const note = account?.agentUseNote ?? hook?.note;
-  const noteLinks = account?.agentUseNote ? undefined : hook?.noteLinks;
+  // The links go with the note they follow, from the same source.
+  const catalogueLinks = account?.agentUseNoteLinks;
+  const noteLinks = account?.agentUseNote
+    ? catalogueLinks && { label: catalogueLinks.label, urls: [...catalogueLinks.urls] }
+    : hook?.noteLinks;
   if (!byDefault && !note) {
     return undefined;
   }
