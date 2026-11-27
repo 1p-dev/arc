@@ -4,6 +4,7 @@ import type { HarnessSignInChange } from "../../../agents/harnesses/types.js";
 import {
   AGY_LIMIT_REST_FALLBACK_MS,
   AgyQuotaWatch,
+  agyLimitResetMs,
   agyPlanNameOf,
   agySignInFailureOf,
   agySignInFailureOfError,
@@ -47,6 +48,30 @@ describe("a Google limit failure", () => {
   });
 });
 
+/** Google's refusal for a spent plan quota, as agy reported it on 27 Nov 2026 at 01:47. */
+const REACHED = "Individual quota reached for Gemini Models. Resets in 2h54m.";
+
+describe("Google's named reset", () => {
+  it("is a limit, by Google's fixed sentence", () => {
+    expect(isAgyLimitFailure(new Error(REACHED))).toBe(true);
+    expect(isAgyLimitFailure({ rpcCode: -32603, message: REACHED })).toBe(true);
+  });
+
+  it("reads Google's 'Resets in' wait in days, hours, minutes and seconds", () => {
+    expect(agyLimitResetMs(new Error(REACHED))).toBe((2 * 60 + 54) * 60_000);
+    expect(agyLimitResetMs(new Error("Individual quota reached. Resets in 1d 3h."))).toBe((24 + 3) * 3_600_000);
+    expect(agyLimitResetMs(new Error("Individual quota reached. Resets in 45m"))).toBe(45 * 60_000);
+    expect(agyLimitResetMs(new Error("Individual quota reached. Resets in 30s"))).toBe(30_000);
+  });
+
+  it("reads no wait when Google names none or an implausible one, so the fallback holds", () => {
+    expect(agyLimitResetMs(new Error("You have exhausted your quota on this model."))).toBeUndefined();
+    expect(agyLimitResetMs(new Error("Individual quota reached. Resets in 9d"))).toBeUndefined();
+    expect(agyLimitResetMs(undefined)).toBeUndefined();
+    expect(agyLimitResetMs({ rpcCode: 429 })).toBeUndefined();
+  });
+});
+
 describe("a session's view of its sign-in", () => {
   function watched() {
     const told: HarnessSignInChange[] = [];
@@ -57,7 +82,15 @@ describe("a session's view of its sign-in", () => {
     return { watch, told };
   }
 
-  it("a turn's Google limit rests the account for the fallback, since Google does not say when it resets", () => {
+  it("a turn's Google limit rests the account until the reset Google names", () => {
+    const { watch, told } = watched();
+    watch.afterFailure(true, agyLimitResetMs(new Error(REACHED)));
+    expect(told).toEqual([
+      { kind: "resting", rest: { until: NOW + (2 * 60 + 54) * 60_000, reason: "limit" } },
+    ]);
+  });
+
+  it("a turn's Google limit rests the account for the fallback when Google names no reset", () => {
     const { watch, told } = watched();
     watch.afterFailure(false);
     expect(told).toEqual([]);

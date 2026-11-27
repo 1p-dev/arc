@@ -5,8 +5,8 @@
  * and Arc never runs agy's headless mode (`agy -p`; Google's staff answer of 2 Nov 2026 names "wrapping CLI headless mode
  * (agy -p) inside third-party coding agents on consumer plans" as unsupported). So Arc reads no quota. What it has is
  * what each turn reports it used, and Google's own limit errors: a turn that fails on one rests the sign-in's account
- * (`account.ts`, its usage cooldown, the one store of that state, which Accounts and the harness pool read) for
- * `AGY_LIMIT_REST_FALLBACK_MS`, and the next turn after that tries again.
+ * (`account.ts`, its usage cooldown, the one store of that state, which Accounts and the harness pool read) until the
+ * reset Google's refusal names ("Resets in 2h54m"), or for `AGY_LIMIT_REST_FALLBACK_MS` when it names none.
  */
 
 import type { HarnessSignInChange, HarnessSignInRest } from "../../../agents/harnesses/types.js";
@@ -16,8 +16,8 @@ import { createSubsystemLogger } from "../../../logging/subsystem.js";
 const log = createSubsystemLogger("acp/antigravity-quota");
 
 /**
- * How long a Google limit rests the sign-in: Google does not say when it resets, so the next turn after this tries
- * again, and a limit then rests it again.
+ * How long a Google limit rests the sign-in when Google's refusal names no reset: the next turn after this tries again,
+ * and a limit then rests it again.
  */
 export const AGY_LIMIT_REST_FALLBACK_MS = 15 * 60_000;
 
@@ -33,6 +33,15 @@ function isFields(value: unknown): value is Fields {
 const AGY_LIMIT_CODES = /\b(?:MODEL_)?QUOTA_EXHAUSTED\b|\bRESOURCE_EXHAUSTED\b/u;
 /** The sentence agy ends a turn with when the model's quota is spent (agy 1.5.18; the lead, 27 Nov 2026). */
 const AGY_LIMIT_SENTENCE = "You have exhausted your quota on this model.";
+/**
+ * Google's own refusal when a plan's quota for a model group is spent (agy 1.5.18, seen 27 Nov 2026 01:47: "Individual
+ * quota reached … Resets in 2h54m"). Google's fixed wording, never a person's.
+ */
+const AGY_QUOTA_REACHED_SENTENCE = "Individual quota reached";
+/** Google's "Resets in 2h54m" in that refusal: the wait it names, in its own fixed form. */
+const AGY_RESETS_IN = /\bResets in ((?:\s*\d+\s*[dhms])+)\b/u;
+/** The longest wait read from Google's text: Google's longest window is a week. */
+const AGY_MAX_RESET_MS = 7 * 24 * 60 * 60_000;
 /** How much of a message is looked at: agy's own is a line or two. */
 const MAX_LIMIT_TEXT = 4096;
 
@@ -49,10 +58,12 @@ export function isAgyLimitFailure(error: unknown): boolean {
   if (error.rpcCode === 429) {
     return true;
   }
-  const message = (
-    error instanceof Error ? error.message : typeof error.message === "string" ? error.message : ""
-  ).slice(0, MAX_LIMIT_TEXT);
-  if (message.includes(AGY_LIMIT_SENTENCE) || AGY_LIMIT_CODES.test(message)) {
+  const message = messageOf(error);
+  if (
+    message.includes(AGY_LIMIT_SENTENCE) ||
+    message.includes(AGY_QUOTA_REACHED_SENTENCE) ||
+    AGY_LIMIT_CODES.test(message)
+  ) {
     return true;
   }
   const data = [error.rpcData, error.data].find(isFields);
@@ -63,6 +74,33 @@ export function isAgyLimitFailure(error: unknown): boolean {
   return [data.status, data.code, data.reason, inner?.status, inner?.code, inner?.reason].some(
     (value) => value === "RESOURCE_EXHAUSTED" || value === 429,
   );
+}
+
+function messageOf(error: unknown): string {
+  if (!isFields(error)) {
+    return "";
+  }
+  return (error instanceof Error ? error.message : typeof error.message === "string" ? error.message : "").slice(
+    0,
+    MAX_LIMIT_TEXT,
+  );
+}
+
+/**
+ * How long Google says its limit lasts, from its refusal's "Resets in 2h54m" (days, hours, minutes and seconds), or
+ * none when it names no wait or an implausible one. This reads Google's fixed text, never a person's words.
+ */
+export function agyLimitResetMs(error: unknown): number | undefined {
+  const found = AGY_RESETS_IN.exec(messageOf(error));
+  if (!found?.[1]) {
+    return undefined;
+  }
+  const unit: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 };
+  let total = 0;
+  for (const part of found[1].matchAll(/(\d+)\s*([dhms])/gu)) {
+    total += Number(part[1]) * (unit[part[2] ?? ""] ?? 0);
+  }
+  return total > 0 && total <= AGY_MAX_RESET_MS ? total : undefined;
 }
 
 /** A sign-in failure the account records: `expired` (signed out) or `needs-verifying` (Google refused it as not eligible). */
@@ -157,7 +195,7 @@ export type AgyQuotaWatchDeps = {
 
 /**
  * One session's view of its sign-in. It runs nothing on the computer and keeps nothing itself: a turn that fails on a
- * Google limit rests the account for `AGY_LIMIT_REST_FALLBACK_MS`, a turn that ends well says the sign-in works, and a
+ * Google limit rests the account until the reset Google names (or `AGY_LIMIT_REST_FALLBACK_MS`), a turn that ends well says the sign-in works, and a
  * failure of the sign-in itself is the account's status.
  */
 export class AgyQuotaWatch {
@@ -166,12 +204,15 @@ export class AgyQuotaWatch {
     private readonly deps: AgyQuotaWatchDeps,
   ) {}
 
-  /** A turn failed: a Google limit rests the sign-in's account; any other failure changes nothing. */
-  afterFailure(limitHit: boolean): void {
+  /**
+   * A turn failed: a Google limit rests the sign-in's account until the reset Google names, or for
+   * `AGY_LIMIT_REST_FALLBACK_MS` when it names none; any other failure changes nothing.
+   */
+  afterFailure(limitHit: boolean, resetInMs?: number): void {
     if (!limitHit) {
       return;
     }
-    const rest = { until: this.deps.now() + AGY_LIMIT_REST_FALLBACK_MS, reason: "limit" };
+    const rest = { until: this.deps.now() + (resetInMs ?? AGY_LIMIT_REST_FALLBACK_MS), reason: "limit" };
     log.info(
       `evt=agy-quota-resting session=${this.where.sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
     );
