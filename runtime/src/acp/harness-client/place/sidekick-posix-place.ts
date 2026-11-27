@@ -4,13 +4,10 @@
  * `computer-cli.ts`, `computer-node-script.ts`), each called as before. Its paths are POSIX paths.
  */
 
-import {
-  checkHarnessComputer,
-  type HarnessComputerVerdict,
-  platformOf,
-} from "../../../agents/harness-permissions/index.js";
+import { checkHarnessComputer, type HarnessComputerVerdict } from "../../../agents/harness-permissions/index.js";
 import { harnessAgentHomeFolders } from "../../../agents/harnesses/agent-home-folders.js";
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
+import { platformOf } from "../../../machines/platform.js";
 import {
   COMPUTER_CLI_SHELL,
   findComputerCli,
