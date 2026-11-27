@@ -28,6 +28,7 @@ import { operatorToolsGrantedInRun } from "../agents/tools/policy/operator-tool-
 import type { PlayerOneConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
 import { dropToolsTakingOperatorNames } from "../plugins/operator-extensions/tool-names.js";
+import { dropPluginToolsShadowingCore } from "../plugins/tool-shadowing.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
@@ -275,12 +276,13 @@ function buildDoorTools(input: AgentToolDoorInput, policy: EffectivePolicy): Any
     ...(input.turn?.senderIsOwner !== undefined ? { senderIsOwner: input.turn.senderIsOwner } : {}),
     ...(input.turn?.teamChatChain ? { teamChatChain: input.turn.teamChatChain } : {}),
   });
-  // An operator tool's name is its claimant's here as in a run (agents/pi-tools.ts).
+  // Core names stay the core's (#74) and operator tool names their claimant's,
+  // here as in a run (agents/pi-tools.ts).
   // A caller the door knows is not the owner (a harness's session MCP) loses
   // the owner-only tools as a run's non-owner sender does; `/tools/invoke`
   // states no turn and keeps them, as it always has.
   const notOwner = input.turn?.senderIsOwner === false;
-  const named = dropToolsTakingOperatorNames(builtTools);
+  const named = dropToolsTakingOperatorNames(dropPluginToolsShadowingCore(builtTools));
   const allTools = notOwner ? applyOwnerOnlyToolPolicy(named, false) : named;
 
   // The operator-tool grant joins the profile step here as it does in a run

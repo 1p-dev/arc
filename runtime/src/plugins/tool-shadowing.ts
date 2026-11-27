@@ -13,8 +13,11 @@
  * built beside it.
  */
 
+import { isKnownCoreToolId } from "../agents/tool-catalog.js";
+import { normalizeToolName } from "../agents/tool-policy-shared.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isCoreToolFactoryName } from "./core-registrations.js";
 import { getPluginToolMeta } from "./tool-provenance.js";
 
 /** The provenance id resolvePluginTools gives the runtime's own tool factories. */
@@ -28,12 +31,31 @@ function pluginIdOf(tool: AnyAgentTool): string | undefined {
   return pluginId === CORE_TOOLS_PROVENANCE_ID ? undefined : pluginId;
 }
 
-/** Drop every plugin tool whose name a core tool in the list holds. Logged once per plugin and name. */
+/**
+ * Drop every plugin tool whose name (or policy spelling/alias, such as `bash`
+ * for `exec`, `judge` for `decide`, `host_site` for `hosting`, or `oc_read`
+ * for `read`) a core tool holds. Logged once per plugin and name.
+ */
 export function dropPluginToolsShadowingCore(tools: AnyAgentTool[]): AnyAgentTool[] {
-  const coreNames = new Set(tools.filter((tool) => pluginIdOf(tool) === undefined).map((tool) => tool.name));
+  const coreNames = new Set(
+    tools
+      .filter((tool) => pluginIdOf(tool) === undefined)
+      .map((tool) => normalizeToolName(tool.name))
+      .filter(Boolean),
+  );
   return tools.filter((tool) => {
     const pluginId = pluginIdOf(tool);
-    if (pluginId === undefined || !coreNames.has(tool.name)) {
+    if (pluginId === undefined) {
+      return true;
+    }
+    const normalized = normalizeToolName(tool.name);
+    const shadowsCore =
+      Boolean(normalized) &&
+      (coreNames.has(normalized) ||
+        isKnownCoreToolId(normalized) ||
+        isCoreToolFactoryName(normalized) ||
+        isCoreToolFactoryName(`oc_${normalized}`));
+    if (!shadowsCore) {
       return true;
     }
     const key = `${pluginId}:${tool.name}`;
