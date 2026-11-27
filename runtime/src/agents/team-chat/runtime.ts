@@ -502,6 +502,8 @@ export function createAgentChatRuntime(
           sessionKey: context.requesterSessionKey,
           sandboxed: context.requesterSandboxed,
           origin: senderOrigin,
+          // A phone call never reaches a coding harness, whoever placed it: never taken over.
+          ...(options.operatorDeviceTurn?.telephonyTurn ? { telephonyTurn: true } : {}),
         };
         // Only a send the inside rule refuses for the turn's outside label alone may be taken over (Frank, 27 Nov).
         if (options.takeOverTool && harnessTakeOverOffered(sender)) {

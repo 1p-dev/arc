@@ -94,6 +94,19 @@ function tokenOf(message: string): string {
 }
 
 describe("a harness send from an outside-labelled turn", () => {
+  // With the offer switched off, a lead's send from an outside-labelled turn reads exactly as before #460.
+  it("refuses with the same words as before #460 while the offer is off", async () => {
+    const refusal = await harnessTargetRefusal({
+      cfg,
+      targetSessionKey: HARNESS,
+      sender: { sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET },
+    });
+    expect(refusal).toBe(
+      "This session may not message a coding harness, because this work was passed on from a turn that may not use them. Nothing was sent.",
+    );
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+  });
+
   it("is refused by the inside rule as it stands (the rule is unchanged)", async () => {
     const refusal = await harnessTargetRefusal({
       cfg,
@@ -103,8 +116,9 @@ describe("a harness send from an outside-labelled turn", () => {
     expect(refusal).toContain("may not message a coding harness");
   });
 
-  it("is offered as a take-over to an inside agent, never to a contact's chat or a sandboxed agent", () => {
-    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(true);
+  it("is not offered while switched off, and never to a contact's chat or a sandboxed agent", () => {
+    // Switched off until Frank answers (`TAKE_OVER_OFFER_ENABLED`): not even the ticket case is offered tonight.
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
 
     store.rows.set(CONTACT_DM, { sessionId: "s-dm", messageOrigin: "contact" });
     expect(harnessTakeOverOffered({ sessionKey: CONTACT_DM, sandboxed: false, origin: FROM_TICKET })).toBe(false);
@@ -132,6 +146,34 @@ describe("a harness send from an outside-labelled turn", () => {
     ] as TurnOrigin[]) {
       expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: marked })).toBe(false);
     }
+  });
+
+  // Narrowed after #460 (check-landing's trust routes, 27 Nov): none of these is an inside agent's own judgement on
+  // outside words it received, so the refusal stands as it was.
+  it("is never offered for a phone turn, an unknown origin or a turn carrying a scheduled job", () => {
+    expect(
+      harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET, telephonyTurn: true }),
+    ).toBe(false);
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: { passedOn: true } })).toBe(false);
+    expect(
+      harnessTakeOverOffered({
+        sessionKey: LEAD,
+        sandboxed: false,
+        origin: { ...FROM_TICKET, scheduledJobs: ["job-1"] },
+      }),
+    ).toBe(false);
+  });
+
+  it("is never offered in a session an outside turn started, or one descended from a group or contact chat", () => {
+    const STRANGERS_HELPER = "agent:arc-manager:subagent:a2a-strangers-helper";
+    store.rows.set(STRANGERS_HELPER, { sessionId: "s-sh", spawnedBy: MC, messageOrigin: "contact" });
+    expect(harnessTakeOverOffered({ sessionKey: STRANGERS_HELPER, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+
+    const GROUP = "agent:arc-manager:telegram:group:-1001";
+    const GROUPS_HELPER = "agent:arc-manager:subagent:a2a-groups-helper";
+    store.rows.set(GROUP, { sessionId: "s-g" });
+    store.rows.set(GROUPS_HELPER, { sessionId: "s-gh", spawnedBy: GROUP, messageOrigin: "operator" });
+    expect(harnessTakeOverOffered({ sessionKey: GROUPS_HELPER, sandboxed: false, origin: FROM_TICKET })).toBe(false);
   });
 
   it("without a token, answers confirm_required with a token for this one call, and sends nothing", async () => {
