@@ -264,15 +264,24 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
   it("runs the heavy lanes on the NAS and the light ones on GitHub, the boot matrix in a guest of their Ubuntu", () => {
     // Operator, 2026-10-31: "use the NAS for 3 heavy lanes, and run the light
     // stuff on gh". Each lane's pool is the matrix's call, not an input.
+    // Which FLEET runs it is one dispatch input, `runners` (Frank, 27 Nov:
+    // "as much CI as possible should run on the build server"): nas, the
+    // default and what this test describes, or box, where every job goes to
+    // the build box's labels. A lane's pool is still the matrix's call.
     const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).not.toContain("inputs.runner");
+    expect(yaml).toMatch(/\n {6}runners:\n(?: {8}.*\n)*? {8}type: choice\n {8}default: 'nas'\n {8}options: \['nas', 'box'\]\n/);
+    const box = (label: string) => `inputs.runners == 'box' && fromJSON('["self-hosted", "${label}"]')`;
     const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
     expect(Object.fromEntries(runsOn)).toEqual({
-      lanes: "[self-hosted, mai-battery]",
-      lane: `\${{ matrix.entry.pool == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "mai-battery"]') }}`,
-      boot_matrix: "[self-hosted, mai-battery-docker]",
-      summary: "[self-hosted, mai-battery]",
+      lanes: `\${{ ${box("runner-host")} || fromJSON('["self-hosted", "mai-battery"]') }}`,
+      lane: `\${{ ${box("runner-host")} || matrix.entry.pool == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "mai-battery"]') }}`,
+      boot_matrix: `\${{ ${box("runner-host")} || fromJSON('["self-hosted", "mai-battery-docker"]') }}`,
+      summary: `\${{ ${box("runner-host")} || fromJSON('["self-hosted", "mai-battery"]') }}`,
     });
+    // The box's labels are the minter's config, the NAS's the NAS service's.
+    const boxConf = readFileSync(join(ROOT, "ops/ci-runner/box.conf.example"), "utf8");
+    expect(boxConf).toMatch(/^1409502364 \S+ runner-host +lane /m);
+    expect(boxConf).toMatch(/^1409502364 \S+ runner-host +vm /m);
     // Every entry names its pool. The light lanes are a named list, so a lane
     // added later runs on the NAS until someone decides otherwise, and the
     // lanes that boot gateways or type-check the runtime never leave it.
@@ -1649,13 +1658,13 @@ describe("a boot-only dispatch starts no GitHub-hosted job", () => {
   it("leaves only self-hosted jobs to run: lanes, then the boot rehearsal on the VM slot", () => {
     const all = jobs();
     expect(Object.keys(all).sort()).toEqual(["boot_matrix", "lane", "lanes", "summary"]);
-    const hosted = Object.entries(all).filter(([, job]) => !job.runsOn?.startsWith("[self-hosted,"));
+    const hosted = Object.entries(all).filter(([, job]) => job.runsOn?.includes("ubuntu-"));
     // The lane job is the only one that can be hosted, and it never starts on
     // an empty matrix, which is what a boot-only run derives.
     expect(hosted.map(([name]) => name)).toEqual(["lane"]);
     expect(all.lane!.if).toBe("${{ needs.lanes.outputs.matrix != '[]' }}");
-    expect(all.lanes!.runsOn).toBe("[self-hosted, mai-battery]");
-    expect(all.boot_matrix!.runsOn).toBe("[self-hosted, mai-battery-docker]");
+    expect(all.lanes!.runsOn).toContain(`fromJSON('["self-hosted", "mai-battery"]')`);
+    expect(all.boot_matrix!.runsOn).toContain(`fromJSON('["self-hosted", "mai-battery-docker"]')`);
     expect(all.boot_matrix!.if).toBe("${{ inputs.boot_matrix != 'no' }}");
     // No lane table to fold, so no summary job: the boot_matrix job is the result.
     expect(all.summary!.if).toBe("${{ always() && needs.lanes.result == 'success' && inputs.only != 'boot' }}");
