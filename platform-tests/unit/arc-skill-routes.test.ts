@@ -21,7 +21,7 @@ function pins(skill: string, ...sentences: string[]) {
 // sessions reach it, and the lines code relies on, not the wording.
 const ROUTER = "skill-data/arc-router";
 const ROLES = ["arc-operator-chat", "arc-lead", "arc-worker"] as const;
-const SET = ["arc-router", "arc-setup", ...ROLES, "arc-team-room", "arc-coding"] as const;
+const SET = ["arc-router", "arc-setup", ...ROLES, "arc-team-room", "arc-coding", "arc-coding-setup"] as const;
 // Parked, left as it was by the redesign: it ships, and is neither named by the set nor checked here.
 const PARKED = "arc-review";
 const RETIRED: Record<string, string> = {
@@ -157,6 +157,21 @@ describe("arc skill routes", () => {
 
     it("has the coding pack say a repository's space holds only what its code doesn't", () => {
       pins("skill-data/arc-coding", "A repository is usually indexed by itself, so its code needs no saving;");
+    });
+
+    // Frank, 27 Nov 2026: no autonomous coding on a repo until it is ready, and setup, the coding pack and leads say so.
+    it("gates coding on a ready repo, from setup, the coding pack and the lead", () => {
+      pins(
+        "skill-data/arc-coding-setup",
+        "Arc does not do autonomous coding on a repo until it is ready",
+        "A session that did not do the setup checks it and confirms the pass.",
+        "Training starts from that report.",
+        "It works: a fresh agent given only the repo finds where to start and names the important rules",
+        "testing it or coding in it before the index is finished and healthy is forbidden.",
+      );
+      pins("skill-data/arc-setup", "get each repo ready first (`arc-coding-setup`)");
+      pins("skill-data/arc-coding", "Each repository ready before any coding division starts: `arc-coding-setup`");
+      pins("skill-data/arc-lead", "A coding division only sends autonomous work to a repo marked ready");
     });
   });
 

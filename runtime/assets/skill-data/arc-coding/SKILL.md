@@ -31,6 +31,7 @@ Checking a coder's check-in, beside the lead's own list
 - **Search memory the whole way through, not only at the start.** Whenever you move to another part of the code, or need anything from a repository (where something lives, how it works, what calls it, why it is so), search its memory first and rely on it: that is what the index is for. If you find yourself grepping or reading around for code, take that as the cue to search memory, then use grep to confirm what it found.
 - **Start from up to date:** fetch and pull the repository, and start or rebase your branch on the latest of its base, before any work and again before you push.
 - **Your worktree is your own,** and you keep it from job to job. Work on your round's branch; where others share the round in the same repository, work on a short branch off it and merge into it when done. Change files only in your worktree. A push, a shared branch, an install or anything outside it only where your job or the operator's rules say so.
+- **A repo without its ready note:** stop and tell your lead.
 - **The repository's rules win** over yours where they differ, except where the operator's rules say otherwise.
 - **Check your work the way the repository says,** on the machines the operator's rules name, and attack it: how could it break or be abused?
 - **Commit as you go,** with the item in each message, and push when your work should be seen or kept. No secret in a file, a commit or a message.
@@ -44,6 +45,7 @@ Checking in, beside the worker's own list
 
 ## For setup
 
+- [ ] Each repository ready before any coding division starts: `arc-coding-setup`
 - [ ] Each repository the arc works in found or cloned once, in one place the operator's rules name
 - [ ] Each indexed for search, and its memory space on the memory list of every division that works in it
 - [ ] The operator's rules for coders: where worktrees go, which machines run checks, who reviews and merges, what deploys need
