@@ -41,6 +41,8 @@ export type PlaceFacts = {
 
 /** How a place's paths are made: its own separators and rules, never the gateway's. */
 export type PlacePaths = {
+  /** The place's separator: `/` on POSIX. */
+  sep: string;
   join(...parts: string[]): string;
   isAbsolute(value: string): boolean;
   /** The agent's own folder there, when it is known without asking the place. */
@@ -66,13 +68,17 @@ export type PlaceCommand = { script: string; args: readonly string[] } | { argv:
 
 export type PlaceRunOptions = {
   input?: Uint8Array;
-  /** Where it runs; the place's own default when left out. */
+  /** Where it runs; the place's own default when left out (`/` on a POSIX computer). */
   cwd?: string;
   maxAnswerBytes: number;
   timeoutMs?: number;
 };
 
+/** Its exit and its output, decoded as UTF-8 with every `\r\n` made `\n` by the place, so no caller does it. */
 export type PlaceRunResult = ComputerNodeScriptResult;
+
+/** What Arc's helpers on a computer (`remote-home.ts`, `remote-folder.ts`, ...) need of its place. */
+export type PlaceHelperHost = Pick<HarnessPlace, "run" | "paths">;
 
 export type PlaceKeyFileSinkParams = {
   sessionKey: string;
@@ -90,6 +96,13 @@ export interface HarnessPlace extends AcpTransport {
   /** Starts the adapter there. The relay's address, when the launch asked for one, rides on the channel. */
   open(launch: AcpLaunch): Promise<AcpChannel>;
   run(command: PlaceCommand, options: PlaceRunOptions): Promise<PlaceRunResult>;
+  /** The Node that `run`'s scripts and Arc's MCP bridge there are started with. */
+  findNode(): Promise<string>;
+  /**
+   * The account's home there: learnt by the first ask, then kept until the place's connection changes. `facts.home`
+   * says it once known.
+   */
+  home(): Promise<string>;
   /** The harness's CLI there by absolute path, for a harness Arc finds; none where it is resolved by name. */
   findCli(definition: HarnessDefinition): Promise<string | undefined>;
   /** After a launch failed: forgets the CLI's path when it could not be started by it; answers whether it did. */

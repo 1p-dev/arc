@@ -4,7 +4,6 @@
  * `computer-cli.ts`, `computer-node-script.ts`), each called as before. Its paths are POSIX paths.
  */
 
-import path from "node:path";
 import {
   checkHarnessComputer,
   type HarnessComputerVerdict,
@@ -19,13 +18,12 @@ import {
   harnessCliIsFoundOnComputer,
   isComputerSpawnFailure,
 } from "../computer-cli.js";
-import { runComputerCommand, runComputerNodeScript } from "../computer-node-script.js";
+import { HarnessRequestError } from "../connection.js";
 import type { HarnessComputerDeps } from "../computer-session.js";
 import { removeRemoteHarnessAgentHomes } from "../remote-agent-homes.js";
 import { writeRemoteHarnessFolder } from "../remote-folder.js";
 import { ensureRemoteAgentHome } from "../remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "../remote-key-files.js";
-import { remoteEndpointRoot } from "../session-facts.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
 import type {
   HarnessPlace,
@@ -33,33 +31,25 @@ import type {
   PlaceCommand,
   PlaceFacts,
   PlaceKeyFileSinkParams,
-  PlacePaths,
   PlaceRunOptions,
   PlaceRunResult,
 } from "./types.js";
+import { POSIX_DEFAULT_CWD, POSIX_NODE, POSIX_PATHS } from "./posix.js";
+import { runOverTransport } from "./run.js";
 
 /** What the place needs from the gateway: the computer deps a harness session on a computer already had. */
 export type SidekickPlaceDeps = Pick<HarnessComputerDeps, "transport" | "facts" | "ensureHome" | "writeFolder">;
 
-const POSIX_PATHS: PlacePaths = {
-  join: (...parts) => path.posix.join(...parts),
-  isAbsolute: (value) => path.posix.isAbsolute(value),
-  // The folder is the answer of the helper that makes it (`remote-home.ts`): it is not known before.
-  agentHome: () => undefined,
-  endpointHome: (harness, root) => {
-    if (root === undefined) {
-      throw new Error(
-        "A computer's settings homes are under its own folder of Arc's for harnesses, which was not given.",
-      );
-    }
-    return remoteEndpointRoot(root, harness);
-  },
-};
+/** Prints the account's home there, and nothing else. */
+const HOME_SCRIPT = "process.stdout.write(require('node:os').homedir());";
+const HOME_ANSWER_BYTES = 4096;
 
 export class SidekickPosixPlace implements HarnessPlace {
   readonly kind = "sidekick" as const;
   readonly paths = POSIX_PATHS;
   readonly transport: AcpTransport;
+  /** The home learnt there, and the connection it was learnt on. */
+  private learnt: { connection: string | undefined; home: string } | undefined;
 
   constructor(
     readonly computer: { name: string; nodeId: string },
@@ -75,13 +65,40 @@ export class SidekickPosixPlace implements HarnessPlace {
 
   get facts(): PlaceFacts {
     const facts = this.deps.facts(this.computer.nodeId);
+    const home = this.learnt?.connection === facts.connection && facts.connected ? this.learnt?.home : undefined;
     return {
       os: platformOf(facts.platform),
       wsl: false,
       shell: COMPUTER_CLI_SHELL,
+      ...(home !== undefined ? { home } : {}),
       connected: facts.connected,
       relay: facts.relay === true ? "unix" : "none",
     };
+  }
+
+  async findNode(): Promise<string> {
+    return POSIX_NODE;
+  }
+
+  /** The account's home: asked once per connection of its Sidekick, since a reconnect may be another account's. */
+  async home(): Promise<string> {
+    const { connection } = this.deps.facts(this.computer.nodeId);
+    if (this.learnt && this.learnt.connection === connection) {
+      return this.learnt.home;
+    }
+    const { code, answer, stderr } = await this.run(
+      { script: HOME_SCRIPT, args: [] },
+      { maxAnswerBytes: HOME_ANSWER_BYTES },
+    );
+    const home = answer.trim();
+    if (code !== 0 || !this.paths.isAbsolute(home)) {
+      throw new HarnessRequestError(
+        `The account's home on ${this.computer.name} could not be read (exit ${code ?? "none"}). Is Node.js installed there for the account Sidekick runs as?`,
+        { cause: undefined, ...(stderr ? { stderr } : {}) },
+      );
+    }
+    this.learnt = { connection, home };
+    return home;
   }
 
   async open(launch: AcpLaunch): Promise<AcpChannel> {
@@ -89,18 +106,20 @@ export class SidekickPosixPlace implements HarnessPlace {
   }
 
   async run(command: PlaceCommand, options: PlaceRunOptions): Promise<PlaceRunResult> {
-    if ("script" in command) {
-      return await runComputerNodeScript({ transport: this.transport, ...command, ...options });
-    }
-    const [name, ...args] = command.argv;
-    return await runComputerCommand({ transport: this.transport, command: name, args, ...options });
+    return await runOverTransport({
+      transport: this.transport,
+      node: await this.findNode(),
+      defaultCwd: POSIX_DEFAULT_CWD,
+      command,
+      options,
+    });
   }
 
   async findCli(definition: HarnessDefinition): Promise<string | undefined> {
     if (!harnessCliIsFoundOnComputer(definition)) {
       return undefined;
     }
-    return await findComputerCli(definition, { transport: this.transport, computer: this.computer });
+    return await findComputerCli(definition, { transport: this.transport, place: this, computer: this.computer });
   }
 
   forgetCli(definition: HarnessDefinition, error: unknown): boolean {
@@ -112,7 +131,7 @@ export class SidekickPosixPlace implements HarnessPlace {
   }
 
   async ensureAgentHome(agentId: string): Promise<string> {
-    return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({ transport: this.transport, agentId });
+    return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({ transport: this.transport, place: this, agentId });
   }
 
   async writeHarnessFolder(params: {
@@ -120,11 +139,19 @@ export class SidekickPosixPlace implements HarnessPlace {
     folder: string;
     files: Readonly<Record<string, string>>;
   }): Promise<string> {
-    return await (this.deps.writeFolder ?? writeRemoteHarnessFolder)({ transport: this.transport, ...params });
+    return await (this.deps.writeFolder ?? writeRemoteHarnessFolder)({
+      transport: this.transport,
+      place: this,
+      ...params,
+    });
   }
 
   async removeAgentHomes(agentId: string): Promise<string[]> {
-    return await removeRemoteHarnessAgentHomes({ transport: this.transport, homes: harnessAgentHomeFolders(agentId) });
+    return await removeRemoteHarnessAgentHomes({
+      transport: this.transport,
+      place: this,
+      homes: harnessAgentHomeFolders(agentId),
+    });
   }
 
   keyFileSink(params: PlaceKeyFileSinkParams): RemoteKeyFileSink {

@@ -15,8 +15,9 @@
  * `checkHarnessComputer` covers.
  */
 
-import { runComputerNodeScript } from "./computer-node-script.js";
 import { HarnessRequestError } from "./connection.js";
+import { posixHostOver } from "./place/posix.js";
+import type { PlaceHelperHost } from "./place/types.js";
 import type { AcpTransport } from "./transport.js";
 
 /** Where, under the account's home, Arc's folders for harnesses are. */
@@ -63,6 +64,8 @@ const SCRIPT = [
 /** Writes `files` into Arc's folder `folder` for `harness` on the computer `transport` reaches; answers its path there. */
 export async function writeRemoteHarnessFolder(params: {
   transport: AcpTransport;
+  /** The computer's place, whose run and paths are used; a POSIX one over `transport` when left out. */
+  place?: PlaceHelperHost;
   harness: string;
   folder: string;
   files: Readonly<Record<string, string>>;
@@ -79,17 +82,20 @@ export async function writeRemoteHarnessFolder(params: {
   if (input.byteLength > MAX_INPUT_BYTES) {
     throw new Error("The files Arc writes on a computer are at most 4 MiB together.");
   }
-  const { code, answer, stderr } = await runComputerNodeScript({
-    transport: params.transport,
-    script: SCRIPT,
-    args: [params.harness, params.folder],
-    input,
-    maxAnswerBytes: MAX_ANSWER_BYTES,
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-  });
+  const place = params.place ?? posixHostOver(params.transport);
+  const { code, answer, stderr } = await place.run(
+    { script: SCRIPT, args: [params.harness, params.folder] },
+    {
+      input,
+      maxAnswerBytes: MAX_ANSWER_BYTES,
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+    },
+  );
   const written = answer.trim();
-  const expected = `/${[...REMOTE_HARNESSES_FOLDER, params.harness, params.folder].join("/")}`;
-  if (code !== 0 || !written.startsWith("/") || !written.endsWith(expected)) {
+  const { sep } = place.paths;
+  // The folder is named with `/` on the wire, whatever the computer's separator.
+  const expected = `${sep}${[...REMOTE_HARNESSES_FOLDER, params.harness, ...params.folder.split("/")].join(sep)}`;
+  if (code !== 0 || !place.paths.isAbsolute(written) || !written.endsWith(expected)) {
     throw new HarnessRequestError(
       `Arc's files for ${params.harness} could not be written on that computer (exit ${code ?? "none"}).`,
       { cause: undefined, ...(stderr ? { stderr } : {}) },

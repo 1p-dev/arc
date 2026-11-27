@@ -22,6 +22,8 @@ export type HarnessComputerFacts = {
   displayName?: string;
   /** Its Sidekick carries a relay socket beside a process stream (`sidekick.process:relay`), which Arc's bridge needs. */
   relay?: boolean;
+  /** Which connection of its Sidekick this is: what a place keeps what it learnt there for (`acp/harness-client/place/`). */
+  connection?: string;
 };
 
 export type HarnessComputerVerdict = { ok: true; reach: "folder" | "computer" } | { ok: false; error: string };
