@@ -10,7 +10,6 @@
  */
 
 import { checkHarnessComputer, harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
-import { harnessAgentHomeFolders } from "../../agents/harnesses/agent-home-folders.js";
 import {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,
@@ -47,13 +46,13 @@ import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
-import { removeRemoteHarnessAgentHomes } from "./remote-agent-homes.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { steerTextWithCutNote } from "./steer-cut-note.js";
 import { adapterOffersSteering, HARNESS_STEER_METHOD, readSteerOutcome, steerRequestParams } from "./steering.js";
-import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
+import { GatewayPlace } from "./place/gateway-place.js";
+import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
 
@@ -131,7 +130,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
   constructor(private readonly deps: ArcHarnessRuntimeDeps = {}) {
     this.definitionOf = deps.definitionOf ?? harnessDefinitionOf;
     this.pool = new HarnessConnectionPool({
-      transport: deps.transport ?? new LocalProcessTransport(),
+      // This installation as a place (`place/gateway-place.ts`): the local transport, or the one a test gives.
+      transport: new GatewayPlace(deps.transport ? { transport: deps.transport } : {}),
       ...(deps.idleMs !== undefined ? { idleMs: deps.idleMs } : {}),
     });
     this.mcp = {
@@ -531,10 +531,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (!computer.facts(input.computer.nodeId).connected) {
       throw new Error(`${input.computer.name} is not connected`);
     }
-    return await removeRemoteHarnessAgentHomes({
-      transport: computer.transport(input.computer.nodeId),
-      homes: harnessAgentHomeFolders(input.agentId),
-    });
+    return await new SidekickPosixPlace(input.computer, computer).removeAgentHomes(input.agentId);
   }
 
   deliversSystemPrompt(input: { agent: string }): boolean {

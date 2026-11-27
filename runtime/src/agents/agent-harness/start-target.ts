@@ -26,6 +26,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { placeFor } from "../../acp/harness-client/place/place-for.js";
 import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
 import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { readMachine } from "../../machines/store.js";
@@ -104,10 +105,12 @@ export function resolveHarnessAgentTarget(params: {
       unavailable: true,
     };
   }
-  const machine = row.machine === null ? null : pairedComputerOf(row, params.readMachine ?? readMachine);
-  if (machine !== null && "refused" in machine) {
-    return { kind: "refused", error: machine.refused };
+  const place = placeFor({ row, readMachine: params.readMachine ?? readMachine });
+  if (!place.ok) {
+    return { kind: "refused", error: place.error };
   }
+  const machine: HarnessAgentMachine | null =
+    place.ref.kind === "sidekick" ? { name: place.ref.name, nodeId: place.ref.nodeId } : null;
   if (machine !== null && params.folder?.trim()) {
     return {
       kind: "refused",
@@ -127,21 +130,6 @@ export function resolveHarnessAgentTarget(params: {
     return { kind: "refused", error: cwd.error };
   }
   return { kind: "target", target: { agentId: row.agentId, harness: row.harness, row, home, cwd: cwd.path, machine } };
-}
-
-/** The row's machine as the list holds it now, or why it cannot be started there. */
-function pairedComputerOf(
-  row: AgentHarnessRow,
-  read: (name: string) => MachineRecord | undefined,
-): HarnessAgentMachine | { refused: string } {
-  const name = row.machine ?? "";
-  const record = read(name);
-  if (record?.kind !== "sidekick") {
-    return {
-      refused: `${row.agentId} runs ${harnessDefinition(row.harness).displayName} on ${name}, which is no longer a computer paired through Sidekick in the machines list. The operator can choose another, or this installation, on the agent's page. Nothing was started.`,
-    };
-  }
-  return { name: record.name, nodeId: record.nodeId };
 }
 
 /**
