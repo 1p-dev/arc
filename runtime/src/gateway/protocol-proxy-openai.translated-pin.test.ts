@@ -34,7 +34,7 @@ const world = vi.hoisted(() => ({
   clearedPins: [] as Array<{ sessionKey: string; provider: string; profileId: string }>,
   resolve: vi.fn(),
   run: vi.fn(),
-  clearSessionWaiting: vi.fn(async () => {}),
+  clearSessionWaiting: vi.fn(async (..._args: unknown[]) => {}),
 }));
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({

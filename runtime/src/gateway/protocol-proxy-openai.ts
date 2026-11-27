@@ -779,9 +779,10 @@ export async function handleProtocolProxyChatRequest(
         startedAt,
         prompt,
       });
-      await servingPool?.served(resolved.profileId).catch((err) => {
+      const servedProfileId = resolved.profileId;
+      await servingPool?.served(servedProfileId).catch((err) => {
         log.warn("harness pool served bookkeeping failed", {
-          profileId: resolved.profileId,
+          profileId: servedProfileId,
           error: err instanceof Error ? err.message : String(err),
         });
       });
@@ -871,9 +872,10 @@ export async function handleProtocolProxyChatRequest(
           startedAt,
           prompt,
         });
-        await servingPool?.served(resolved.profileId).catch((err) => {
+        const servedProfileId = resolved.profileId;
+        await servingPool?.served(servedProfileId).catch((err) => {
           log.warn("harness pool served bookkeeping failed", {
-            profileId: resolved.profileId,
+            profileId: servedProfileId,
             error: err instanceof Error ? err.message : String(err),
           });
         });
@@ -1125,9 +1127,10 @@ export async function handleProtocolProxyResponsesRequest(
         startedAt,
         prompt,
       });
-      await servingPool?.served(resolved.profileId).catch((err) => {
+      const servedProfileId = resolved.profileId;
+      await servingPool?.served(servedProfileId).catch((err) => {
         log.warn("harness pool served bookkeeping failed", {
-          profileId: resolved.profileId,
+          profileId: servedProfileId,
           error: err instanceof Error ? err.message : String(err),
         });
       });
@@ -1258,9 +1261,10 @@ export async function handleProtocolProxyResponsesRequest(
       startedAt,
       prompt,
     });
-    await servingPool?.served(resolved.profileId).catch((err) => {
+    const servedProfileId = resolved.profileId;
+    await servingPool?.served(servedProfileId).catch((err) => {
       log.warn("harness pool served bookkeeping failed", {
-        profileId: resolved.profileId,
+        profileId: servedProfileId,
         error: err instanceof Error ? err.message : String(err),
       });
     });
