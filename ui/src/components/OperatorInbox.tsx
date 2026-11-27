@@ -38,6 +38,7 @@ import {
 } from "@/gateway/execApprovals";
 import { describeAlwaysChoice, describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { CommandSeenGate } from "@/components/chat/useCommandSeen";
+import { TAKE_ON_TEXT_CLASS, withMutedEscapes } from "@/components/chat/takeOnText";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
@@ -354,6 +355,26 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     resolvingId: resolvingExecApprovalId,
     resolve: resolveExecApproval,
   } = useExecApprovals();
+  // A take-on card (`openCommand`) is grouped apart from command approvals and headed as the card is (A-1127-14).
+  const approvalGroups = useMemo(() => {
+    const takeOn = (approval: { request: { openCommand?: boolean | null } }) => approval.request.openCommand === true;
+    return [
+      {
+        key: "take-on",
+        title: "Work to take on",
+        Icon: ShieldCheck,
+        pending: execApprovals.filter(takeOn),
+        expired: expiredExecApprovals.filter(takeOn),
+      },
+      {
+        key: "commands",
+        title: "Command approvals",
+        Icon: Terminal,
+        pending: execApprovals.filter((approval) => !takeOn(approval)),
+        expired: expiredExecApprovals.filter((approval) => !takeOn(approval)),
+      },
+    ];
+  }, [execApprovals, expiredExecApprovals]);
   const { data: agentsState } = useAgentsMonitor();
   const agentNameOf = useCallback(
     (agentId: string | null | undefined): string | undefined => {
@@ -1022,18 +1043,20 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
           navigate(chatPathForSessionKey(sessionKey));
         }}
       />
-      {execApprovals.length > 0 || expiredExecApprovals.length > 0 ? (
-        <section className="border-b border-border">
+      {/* Take-on cards (A-1127-14) ask about work, not a command: their own group, headed as the card is. */}
+      {approvalGroups.map((group) =>
+        group.pending.length > 0 || group.expired.length > 0 ? (
+        <section key={group.key} className="border-b border-border" data-exec-approval-group={group.key}>
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
-            <Terminal className="h-3.5 w-3.5 text-destructive" />
+            <group.Icon aria-hidden className="h-3.5 w-3.5 text-destructive" />
             <span className="flex-1 text-xs font-semibold text-foreground">
-              Command approvals
+              {group.title}
             </span>
             <span className="text-[10px] tabular-nums text-muted-foreground">
-              {execApprovals.length}
+              {group.pending.length}
             </span>
           </div>
-          {execApprovals.map((approval) => {
+          {group.pending.map((approval) => {
             const command =
               approval.request.commandPreview?.trim() || approval.request.command.trim();
             const resolving = resolvingExecApprovalId === approval.id;
@@ -1081,9 +1104,13 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                       ref={seen.boxRef}
                       onScroll={seen.onScroll}
                       data-exec-approval-command={approval.id}
-                      className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
+                      className={cn(
+                        "mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1",
+                        // A take-on card's text is drawn as the chat's card draws it (`takeOnText.tsx`).
+                        approval.request.openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-[11px] text-foreground/80",
+                      )}
                     >
-                      {command}
+                      {approval.request.openCommand ? withMutedEscapes(command) : command}
                     </p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {timeAgo(new Date(approval.createdAtMs).toISOString())}
@@ -1152,7 +1179,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
               without actions. They carry no badge -- nothing needs doing --
               but they are the only answer to "the agent said it asked me
               and I never saw a prompt". */}
-          {expiredExecApprovals.map((approval) => {
+          {group.expired.map((approval) => {
             const command =
               approval.request.commandPreview?.trim() || approval.request.command.trim();
             const sessionKey = approval.request.sessionKey?.trim();
@@ -1170,9 +1197,12 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                     </p>
                     <p
                       data-exec-approval-command={approval.id}
-                      className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                      className={cn(
+                        "mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 text-muted-foreground",
+                        approval.request.openCommand ? "text-xs leading-relaxed" : "font-mono text-[11px]",
+                      )}
                     >
-                      {command}
+                      {approval.request.openCommand ? withMutedEscapes(command) : command}
                     </p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
@@ -1198,7 +1228,8 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
             );
           })}
         </section>
-      ) : null}
+        ) : null,
+      )}
       {notificationGroups.length === 0 &&
       execApprovals.length === 0 &&
       expiredExecApprovals.length === 0 &&

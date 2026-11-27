@@ -47,10 +47,11 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeIcon, ProgramIcon } from "@/components/permissions/PermissionModeBadge";
 import { useCommandSeen } from "@/components/chat/useCommandSeen";
+import { TAKE_ON_TEXT_CLASS, withMutedEscapes } from "@/components/chat/takeOnText";
 import {
   APPROVAL_EXPIRES_SOON_MS,
   approvalProgramsOf,
@@ -113,31 +114,6 @@ function useNowAt(instants: ReadonlyArray<number | undefined>): number {
   return now;
 }
 
-/**
- * The escapes the runtime writes into a take-on card's text for what outside
- * content carried: a line break as `\n`, a tab as `\t`, a backslash as `\\`,
- * any other invisible character as `\u{XXXX}`. Real line breaks are the
- * text's own structure and stay breaks.
- */
-const TAKE_ON_ESCAPE = /\\(?:n|t|\\|u\{[0-9A-F]{1,6}\})/g;
-
-/** A take-on card's text with each escape drawn muted, the rest as it is. */
-function withMutedEscapes(command: string): ReactNode[] {
-  const parts: ReactNode[] = [];
-  let last = 0;
-  for (const match of command.matchAll(TAKE_ON_ESCAPE)) {
-    const at = match.index ?? 0;
-    if (at > last) parts.push(command.slice(last, at));
-    parts.push(
-      <span key={at} data-exec-approval-escape className="text-muted-foreground">
-        {match[0]}
-      </span>,
-    );
-    last = at + match[0].length;
-  }
-  if (last < command.length) parts.push(command.slice(last));
-  return parts;
-}
 
 export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const gateway = useGateway();
@@ -291,7 +267,11 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
               onScroll={commandSeen.onScroll}
               data-exec-approval-command
               data-exec-approval-open-command={openCommand || undefined}
-              className="mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75"
+              className={cn(
+                "mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1",
+                // A take-on card's text is sentences, not a command: proportional, one line per part.
+                openCommand ? TAKE_ON_TEXT_CLASS : "font-mono text-[11px] text-foreground/75",
+              )}
             >
               {openCommand ? withMutedEscapes(command) : command}
             </p>
