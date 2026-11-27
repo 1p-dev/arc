@@ -51,14 +51,14 @@ describe("providers agent_use", () => {
       d as never,
     );
     expect(answer).toMatchObject({ status: "error", error: "confirm_required" });
-    expect(String((answer as { message: string }).message)).toMatch(/confirm: "confirm-[^"]+"/);
+    expect(String((answer as unknown as { message: string }).message)).toMatch(/confirm: "confirm-[^"]+"/);
     expect(d.write).not.toHaveBeenCalled();
   });
 
   it("sets it with the token and a reason, recording the confirming session and its why", async () => {
     const d = deps();
     const call = { action: "agent_use", profileId: "google-antigravity:node-1", allowed: true };
-    const first = (await executeAgentUse(call, CTX, d as never)) as { message: string };
+    const first = (await executeAgentUse(call, CTX, d as never)) as unknown as { message: string };
     const token = /confirm: "([^"]+)"/.exec(first.message)?.[1];
     expect(token).toBeDefined();
     const second = await executeAgentUse(
@@ -85,7 +85,7 @@ describe("providers agent_use", () => {
   it("asks for a reason when the token comes without one, and keeps the token", async () => {
     const d = deps();
     const call = { action: "agent_use", profileId: "google-antigravity:node-1", allowed: true };
-    const first = (await executeAgentUse(call, CTX, d as never)) as { message: string };
+    const first = (await executeAgentUse(call, CTX, d as never)) as unknown as { message: string };
     const token = /confirm: "([^"]+)"/.exec(first.message)?.[1];
     expect(await executeAgentUse({ ...call, confirm: token }, CTX, d as never)).toMatchObject({
       error: "confirm_reason_required",
@@ -98,7 +98,7 @@ describe("providers agent_use", () => {
   it("never takes a token for one change as another: on is not off", async () => {
     const d = deps();
     const on = { action: "agent_use", profileId: "google-antigravity:node-1", allowed: true };
-    const first = (await executeAgentUse(on, CTX, d as never)) as { message: string };
+    const first = (await executeAgentUse(on, CTX, d as never)) as unknown as { message: string };
     const token = /confirm: "([^"]+)"/.exec(first.message)?.[1];
     const answer = await executeAgentUse(
       { ...on, allowed: false, confirm: token, reason: "Asked to." },

@@ -88,7 +88,9 @@ describe("an account's agent-use switch, as the store holds it", () => {
 describe("setting an account's switch", () => {
   const fakeUpdate = (held: AuthProfileStore) =>
     (async ({ updater }: { updater: (store: AuthProfileStore) => boolean | Promise<boolean> }) =>
-      (await updater(held)) ? held : null) as unknown as Parameters<typeof setAccountAgentUse>[1]["update"];
+      (await updater(held)) ? held : null) as unknown as NonNullable<
+      Parameters<typeof setAccountAgentUse>[1]
+    >["update"];
 
   it("records who set it and when", async () => {
     const held = store();
