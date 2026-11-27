@@ -19,7 +19,7 @@ import {
   turnProvenanceStamp,
 } from "../sessions/message-origin.js";
 import { FLOW_SOURCE_CHANNEL } from "../sessions/remote-author.js";
-import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
+import { deriveSessionChatType, isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import {
   readSessionAgentCreated,
   readSessionCreatorOrigin,
@@ -128,6 +128,7 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     ownerAuthoritySource: run.ownerAuthoritySource,
     telephonyTurn: run.telephonyTurn,
     externalChannel: isExternalMessagingChannel(run.messageChannel ?? run.messageProvider),
+    ...(sessionKey ? { chatType: deriveSessionChatType(sessionKey) } : {}),
   };
   const turn = resolveTurnOrigin({
     sessionOrigin,

@@ -56,15 +56,13 @@ describe("the origin of a Fast voice request", () => {
     expect(await askedOrigin(callOf("c-none", {}))).toBe("api");
   });
 
-  it("a phone leg is a contact's, whoever started the call", async () => {
-    expect(await askedOrigin(callOf("c-phone", { startedByOrigin: "operator", transport: "telephony" }))).toBe(
-      "contact",
-    );
+  it("a phone leg is a caller's, whoever started the call", async () => {
+    expect(await askedOrigin(callOf("c-phone", { startedByOrigin: "operator", transport: "telephony" }))).toBe("phone");
   });
 
   it("is the more outside of starter and speaker", () => {
     expect(voiceAskOrigin({ startedByOrigin: "operator", transport: "browser" })).toBe("operator");
-    expect(voiceAskOrigin({ startedByOrigin: "api", transport: "telephony" })).toBe("contact");
+    expect(voiceAskOrigin({ startedByOrigin: "api", transport: "telephony" })).toBe("phone");
     expect(voiceAskOrigin({ startedByOrigin: "remote", transport: "browser" })).toBe("remote");
   });
 });

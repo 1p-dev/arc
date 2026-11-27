@@ -12,10 +12,10 @@ import { buildTelephonyCallInstructions } from "./entries.js";
 const operatorCall = { senderIsOwner: true, telephonyTurn: true } as const;
 
 describe("a call from the operator's own number", () => {
-  it("is a contact's turn at the door, whatever owner-authority source it is given", () => {
-    expect(resolveEntryOrigin(operatorCall)).toBe("contact");
+  it("is a caller's turn at the door, whatever owner-authority source it is given", () => {
+    expect(resolveEntryOrigin(operatorCall)).toBe("phone");
     for (const ownerAuthoritySource of ["connection", "channel-owner", "telephony-line", "delegated"]) {
-      expect(resolveEntryOrigin({ ...operatorCall, ownerAuthoritySource })).toBe("contact");
+      expect(resolveEntryOrigin({ ...operatorCall, ownerAuthoritySource })).toBe("phone");
     }
   });
 

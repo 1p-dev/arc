@@ -19,7 +19,12 @@ import type {
 import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
 import { linkEntity } from "../../../projects/store.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
-import { originToRecord, type TurnOrigin, turnProvenanceStamp } from "../../../sessions/message-origin.js";
+import {
+  narrowStatedOrigin,
+  originToRecord,
+  type TurnOrigin,
+  turnProvenanceStamp,
+} from "../../../sessions/message-origin.js";
 import { scheduledJobsStamp } from "../../../sessions/turn-scheduled-jobs.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
@@ -175,6 +180,22 @@ export type StartJobCoordinator = (params: {
     sourceTool: "job_create";
   } & ReturnType<typeof turnProvenanceStamp>;
 }) => Promise<{ runId: string; childSessionKey: string }>;
+
+/**
+ * The turn creating a job, by the spawn's own rule (`agents/subagent-spawn.ts`, `task-spawn-worker.ts`): the origin
+ * its run holds, an origin the runtime stated for it narrowed by that, never widened, so a stated `direct` cannot
+ * stand for a run that holds a group's or a caller's (A-1127-14 review). A call with neither is a turn nothing
+ * stamped, outside.
+ */
+export function jobCreatingTurnOrigin(callerDeviceTurn: OperatorDeviceTurn | undefined): TurnOrigin {
+  const runId = callerDeviceTurn?.runId?.trim();
+  const stated = callerDeviceTurn?.origin;
+  if (!runId) {
+    return stated ?? { passedOn: true };
+  }
+  const held = readRunTurnOrigin(runId);
+  return stated ? narrowStatedOrigin(stated, held) : held;
+}
 
 /**
  * Pure. What the coordinator's first task carries: the creating turn's origin, the one the job keeps, so an outside
@@ -709,7 +730,7 @@ export function createJobCreateTool(
 
       // Where the creating turn came from: the job keeps it for good, and when
       // it is outside, so do its coordinator and workers, whoever runs it later.
-      const creatingTurnOrigin = callerDeviceTurn?.origin ?? readRunTurnOrigin(callerDeviceTurn?.runId ?? undefined);
+      const creatingTurnOrigin = jobCreatingTurnOrigin(callerDeviceTurn);
       const job: Job = {
         id,
         slug: metadata.slug,

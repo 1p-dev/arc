@@ -46,7 +46,12 @@ import { isHarnessSessionRow, readAcpSessionEntry } from "../../acp/runtime/sess
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
-import { type MessageOrigin, type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-origin.js";
+import {
+  heldOutsideOrigin,
+  type MessageOrigin,
+  type TurnOrigin,
+  turnProvenanceStamp,
+} from "../../sessions/message-origin.js";
 import { readSessionOrigin, readSessionScheduledJobs } from "../../sessions/session-origin.js";
 import { mergeScheduledJobsCarriers, type ScheduledJobsCarrier } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
@@ -203,7 +208,7 @@ export async function harnessTargetRefusal(
     "unreadable" in target
       ? { passedOn: true }
       : target.origin !== undefined && target.origin !== "operator"
-        ? { origin: target.origin, passedOn: true }
+        ? { origin: heldOutsideOrigin(target.origin, stamp.origin), passedOn: true }
         : {
             ...(stamp.origin ? { origin: stamp.origin } : {}),
             passedOn: true,

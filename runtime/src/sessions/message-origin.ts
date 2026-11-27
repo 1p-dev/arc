@@ -32,6 +32,7 @@
  * and the inside rule refuses a turn so marked.
  */
 
+import type { SessionKeyChatType } from "./session-key-utils.js";
 import {
   mergeScheduledJobsCarriers,
   type ScheduledJobMakers,
@@ -39,7 +40,24 @@ import {
   scheduledJobsStamp,
 } from "./turn-scheduled-jobs.js";
 
-export const MESSAGE_ORIGINS = ["operator", "contact", "hook", "cron", "api", "remote"] as const;
+/**
+ * Every origin a message can carry. A person outside who wrote on a channel or called is one of four (A-1127-14,
+ * Frank 27 Nov 12:15): `direct`, a contact in their own direct chat with this installation; `group`, a member of a
+ * group or channel chat; `phone`, a caller; and `contact`, one of those whose kind is not known (every record written
+ * before the kind was kept, and a channel chat whose type its key does not say). The kind is the origin itself, so it
+ * travels through every hand-on that copies an origin. Only `direct` is ever a direct contact: an unknown kind never is.
+ */
+export const MESSAGE_ORIGINS = [
+  "operator",
+  "contact",
+  "direct",
+  "group",
+  "phone",
+  "hook",
+  "cron",
+  "api",
+  "remote",
+] as const;
 
 export type MessageOrigin = (typeof MESSAGE_ORIGINS)[number];
 
@@ -50,6 +68,11 @@ export function isMessageOrigin(value: unknown): value is MessageOrigin {
 /** The `origin` field a message's provenance carries, or nothing for an unstamped one. */
 export function originStamp(origin: MessageOrigin | undefined): { origin?: MessageOrigin } {
   return origin ? { origin } : {};
+}
+
+/** A person outside who wrote on a channel or called, of any kind (`MESSAGE_ORIGINS`). */
+export function isContactOrigin(origin: MessageOrigin | undefined): boolean {
+  return origin === "contact" || origin === "direct" || origin === "group" || origin === "phone";
 }
 
 /** A turn from inside this installation: the operator's, and nothing else. An unstamped turn is outside. */
@@ -86,6 +109,11 @@ export type MessageEntryFacts = {
   telephonyTurn?: boolean;
   /** The channel is an external messaging channel (not the dashboard, not internal). */
   externalChannel?: boolean;
+  /**
+   * The chat's kind as its session key says it (`deriveSessionChatType`): a channel message is a `direct` contact only
+   * in a chat the key names direct, a `group` one in a group or channel chat, and of unknown kind (`contact`) otherwise.
+   */
+  chatType?: SessionKeyChatType;
 };
 
 /**
@@ -108,15 +136,23 @@ export function resolveEntryOrigin(facts: MessageEntryFacts): MessageOrigin {
   // ID routes a call, it does not authenticate. The call's owner authority (`senderIsOwner`) still gates owner-only
   // tools.
   if (facts.telephonyTurn) {
-    return "contact";
+    return "phone";
   }
   if (facts.senderIsOwner === true && facts.ownerAuthoritySource && facts.ownerAuthoritySource !== "none") {
     return "operator";
   }
   if (facts.externalChannel) {
-    return "contact";
+    return channelContactOrigin(facts.chatType);
   }
   return "api";
+}
+
+/** A channel message's contact, by its chat's kind: a direct contact only where the key names the chat direct. */
+function channelContactOrigin(chatType: SessionKeyChatType | undefined): MessageOrigin {
+  if (chatType === "direct") {
+    return "direct";
+  }
+  return chatType === "group" || chatType === "channel" ? "group" : "contact";
 }
 
 /**
@@ -127,8 +163,13 @@ export function resolveEntryOrigin(facts: MessageEntryFacts): MessageOrigin {
  * (`TurnOrigin.doorDefault`).
  */
 function systemEntryOrigin(facts: MessageEntryFacts): MessageOrigin {
-  const stranger = facts.senderIsOwner !== true && (facts.telephonyTurn === true || facts.externalChannel === true);
-  return stranger ? "contact" : "operator";
+  if (facts.senderIsOwner === true) {
+    return "operator";
+  }
+  if (facts.telephonyTurn === true) {
+    return "phone";
+  }
+  return facts.externalChannel === true ? channelContactOrigin(facts.chatType) : "operator";
 }
 
 /** What a run knows about where its turn came from. */
@@ -233,10 +274,23 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
   if (facts.unreadable) {
     return { passedOn: true };
   }
-  for (const inherited of [facts.sessionOrigin, facts.jobOrigin]) {
-    if (inherited !== undefined && inherited !== "operator") {
-      return { origin: inherited, passedOn: true };
-    }
+  const inherited = [facts.sessionOrigin, facts.jobOrigin].filter(
+    (origin): origin is MessageOrigin => origin !== undefined && origin !== "operator",
+  );
+  if (inherited.length > 0) {
+    const held = inherited.reduce((a, b) => moreOutsideOrigin(a, b) ?? "contact");
+    // A direct contact's work stays direct only while what reaches it is theirs or the operator's: a group member's
+    // message relayed into it is not (A-1127-14 review F1).
+    return {
+      origin:
+        held === "direct"
+          ? heldOutsideOrigin(
+              held,
+              resolveTurnOrigin({ ...facts, sessionOrigin: undefined, jobOrigin: undefined }).origin,
+            )
+          : held,
+      passedOn: true,
+    };
   }
   if (facts.messageOrigin !== undefined) {
     return { origin: facts.messageOrigin, passedOn: facts.fromAnotherSession };
@@ -269,26 +323,61 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
 }
 
 /**
- * How far outside an origin is, for choosing between two: the operator's,
- * then this instance's own hooks, scheduled jobs and API clients, then a
- * contact or another instance, then no origin at all.
+ * How far outside an origin is, for choosing between two: the operator's, then this instance's own hooks, scheduled
+ * jobs and API clients, then a direct contact, then another instance, a group member, a contact of unknown kind and
+ * a caller, then no origin at all. Every step is its own rank, so a merge never depends on which side came first: a
+ * group, a contact or a caller merged with another instance stays theirs, never `remote` (which the share rule reads as
+ * the operator's own when it is exact and not passed on, A-1127-14 review F3).
  */
+const OUTSIDE_RANK: Record<MessageOrigin, number> = {
+  operator: 0,
+  hook: 1,
+  cron: 1,
+  api: 1,
+  // A direct contact is the one outside person a relay may be taken over for (A-1127-14), so every other person
+  // outside ranks further out: merging the two keeps theirs.
+  direct: 2,
+  remote: 3,
+  group: 4,
+  contact: 5,
+  phone: 6,
+};
+
 function outsideRank(origin: MessageOrigin | undefined): number {
-  if (origin === "operator") {
-    return 0;
-  }
-  if (origin === "hook" || origin === "cron" || origin === "api") {
-    return 1;
-  }
-  return origin === undefined ? 3 : 2;
+  return origin === undefined ? 7 : OUTSIDE_RANK[origin];
 }
 
-/** Pure. The more outside of two origins; the first when they rank alike. */
+/**
+ * Pure. The more outside of two origins; the first when they rank alike. A direct contact merged with anything else
+ * that is not the operator's and not direct (a hook, a job, an API client, another instance) is a contact of unknown
+ * kind: still outside, and never `direct`, since a direct contact's own message was not all the work held (A-1127-14
+ * review F1). Ranking direct below those instead would make them further out than a contact, which the share rule,
+ * reading hook, cron and api as inside, would not keep.
+ */
 export function moreOutsideOrigin(
   first: MessageOrigin | undefined,
   second: MessageOrigin | undefined,
 ): MessageOrigin | undefined {
+  const other = first === "direct" ? second : second === "direct" ? first : undefined;
+  // Those that rank at or below a direct contact, or would leave the merge on `remote`: a group, an unknown kind or a
+  // caller already ranks further out and is kept as it is.
+  if (other === "hook" || other === "cron" || other === "api" || other === "remote") {
+    return "contact";
+  }
   return outsideRank(second) > outsideRank(first) ? second : first;
+}
+
+/**
+ * Pure. The origin of outside work `held` (a session's, a job's, a flow's maker) when more work reaches it: `held`,
+ * except that a direct contact's stays `direct` only while what reaches it is a direct contact's or the operator's.
+ * Anything else (a group, a caller, a hook, no origin at all) leaves it outside and never direct: the more outside of
+ * the two, or a contact of unknown kind (A-1127-14 review F1).
+ */
+export function heldOutsideOrigin(held: MessageOrigin, added: MessageOrigin | null | undefined): MessageOrigin {
+  if (held !== "direct") {
+    return held;
+  }
+  return added === undefined || added === null ? "contact" : (moreOutsideOrigin(held, added) ?? "contact");
 }
 
 /**

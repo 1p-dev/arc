@@ -178,6 +178,6 @@ describe("another runtime entry with no stamp", () => {
         senderIsOwner: false,
         messageChannel: "telegram",
       }).origin,
-    ).toBe("contact");
+    ).toBe("direct");
   });
 });

@@ -19,13 +19,13 @@ afterEach(() => {
 });
 
 describe("a phone call's follow-up steer (item 38)", () => {
-  it("is stamped contact, even from the operator's own number with owner authority", () => {
+  it("is stamped phone, even from the operator's own number with owner authority", () => {
     const stamped = stampSteerProvenance({
       senderIsOwner: true,
       ownerAuthoritySource: "connection",
       telephonyTurn: true,
     });
-    expect(stamped.origin).toBe("contact");
+    expect(stamped.origin).toBe("phone");
   });
 
   it("and does not join an inside turn", () => {

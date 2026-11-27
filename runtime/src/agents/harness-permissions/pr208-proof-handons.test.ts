@@ -214,7 +214,7 @@ describe("two hops from a channel contact, stamped by the real senders", () => {
       senderIsOwner: false,
       messageChannel: "telegram",
     });
-    expect(contact.turn.origin).toBe("contact");
+    expect(contact.turn.origin).toBe("direct");
     await expectRefused(CONTACT_DM, contact);
 
     // A and B are teammates the operator started: their rows say "operator". The message's stamp must still win.
@@ -233,7 +233,7 @@ describe("two hops from a channel contact, stamped by the real senders", () => {
     const a = startTurn(LYRA, teammateMessageFrom(CONTACT_DM, contact.runId));
     // A sends to B with a run id this process does not hold (ended and evicted): read as unstamped.
     const b = startTurn(BRAM, teammateMessageFrom(LYRA, "run:unknown"));
-    expect(a.turn.origin).toBe("contact");
+    expect(a.turn.origin).toBe("direct");
     await expectRefused(BRAM, b);
   });
 });
@@ -247,7 +247,7 @@ describe("restart hand-ons: a row's operator origin must not stand in for an out
       messageChannel: "telegram",
     });
     const b = startTurn(BRAM, teammateMessageFrom(CONTACT_DM, contact.runId));
-    expect(b.turn.origin).toBe("contact");
+    expect(b.turn.origin).toBe("direct");
     // As the run wrote it on its row as it started (`persistSessionTurnStart`), and the restart aborted it.
     store.rows.set(BRAM, {
       sessionId: "s-bram",

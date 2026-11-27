@@ -330,7 +330,7 @@ export async function resolveTelephonyTurn(params: {
         callId,
         transport: TELEPHONY_TRANSPORT,
         // A phone line is outside, the operator's own number included (T-inside-rule, item 26).
-        startedByOrigin: "contact",
+        startedByOrigin: "phone",
         metadata: {
           lineId: line.lineId,
           direction,
