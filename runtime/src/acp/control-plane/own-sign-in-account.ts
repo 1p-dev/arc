@@ -4,7 +4,7 @@
  * account adds the operator's say (park it, take it out of the harness's list) and what the last read or turn found.
  *
  * - No account yet on that computer: the session starts. Its first read creates the account
- *   (`acp/harness-client/antigravity-account.ts`), so a first session ever is never refused for lacking one.
+ *   (`acp/harness-client/antigravity/account.ts`), so a first session ever is never refused for lacking one.
  * - Parked on Accounts, taken out of the harness's list, or expired: refused, with a sentence that says where to fix it.
  * - Resting (`usageCooldownUntil`, set only when every bucket group is out): refused until the reset.
  * - `needs-verifying` alone does not refuse: Google says so itself at the turn, and a turn that runs clears it.

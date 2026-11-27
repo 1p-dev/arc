@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { recordAgyQuota } from "./antigravity-quota-store.js";
+import { recordAgyQuota } from "./quota-store.js";
 import {
   AGY_LIMIT_REST_FALLBACK_MS,
   AGY_QUOTA_MAX_BYTES,
@@ -13,7 +13,7 @@ import {
   isAgyLimitFailure,
   parseAgyUsage,
   resetAntigravityRestingForTests,
-} from "./antigravity-quota.js";
+} from "./quota.js";
 
 /**
  * Antigravity CLI's quota as agy's `/usage` answer says it (the last stored read), and the resting state a turn's
@@ -248,8 +248,8 @@ describe("a session's limits, with no read of its own", () => {
   });
 
   it("never runs agy's headless mode: the module has no `-p` command and nothing that runs one", () => {
-    const source = readFileSync(new URL("./antigravity-quota.ts", import.meta.url), "utf8");
-    const runtime = readFileSync(new URL("./runtime.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("./quota.ts", import.meta.url), "utf8");
+    const runtime = readFileSync(new URL("../runtime.ts", import.meta.url), "utf8");
     for (const text of [source, runtime]) {
       expect(text).not.toMatch(/["']-p["']/u);
       expect(text).not.toMatch(/runComputerCommand|runAgyUsage/u);

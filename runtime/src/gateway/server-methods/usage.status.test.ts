@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   antigravityUsageEntries: vi.fn(),
 }));
 
-vi.mock("../antigravity-usage.js", () => ({
+vi.mock("../../acp/harness-client/antigravity/usage.js", () => ({
   antigravityUsageEntries: mocks.antigravityUsageEntries,
 }));
 

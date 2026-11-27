@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANTIGRAVITY_HARNESS, CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { recordAgyQuota, setAntigravityResting } from "./antigravity-quota-store.js";
-import { parseAgyUsage, resetAntigravityRestingForTests } from "./antigravity-quota.js";
+import { recordAgyQuota, setAntigravityResting } from "./antigravity/quota-store.js";
+import { parseAgyUsage, resetAntigravityRestingForTests } from "./antigravity/quota.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpTransport } from "./transport.js";
 

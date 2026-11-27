@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { AgySignInRecord } from "../acp/harness-client/antigravity-quota-store.js";
-import type { AgyQuota, AgyResting } from "../acp/harness-client/antigravity-quota.js";
-import type { MachineSignInCredential } from "../agents/auth-profiles/types.js";
-import type { MachineRecord } from "../machines/types.js";
+import type { MachineSignInCredential } from "../../../agents/auth-profiles/types.js";
+import type { MachineRecord } from "../../../machines/types.js";
+import type { AgySignInRecord } from "./quota-store.js";
+import type { AgyQuota, AgyResting } from "./quota.js";
 import {
   ANTIGRAVITY_PLAN_HIGH,
   ANTIGRAVITY_PLAN_LOW,
   antigravityUsageEntries,
   type AntigravityUsageDeps,
-} from "./antigravity-usage.js";
+} from "./usage.js";
 
 /**
  * The status corner's tile for each Antigravity CLI sign-in: one entry per harness agent on Antigravity CLI with a

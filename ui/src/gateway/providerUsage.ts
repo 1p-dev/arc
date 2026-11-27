@@ -106,7 +106,7 @@ export type ProviderUsageSnapshot = {
   extraUsage?: ProviderUsageExtraUsage;
   /** A harness's own sign-in on a paired computer (Antigravity CLI: one per computer, shared by the agents there),
    *  not an account of Arc's: it has no profileId, so no Used for answer and no cooldown of Arc's to clear (runtime
-   *  `gateway/antigravity-usage.ts`). */
+   *  `runtime/src/acp/harness-client/antigravity/usage.ts`). */
   signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
   /** The sign-in is at its limit until `until` (its own resting state, not Arc's cooldown). */
   resting?: { until: number; reason: string };

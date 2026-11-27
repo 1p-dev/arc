@@ -1,26 +1,20 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkOnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
-import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
-import { resolvePlayerOneStateDir } from "../../canon/paths.js";
-import { ANTIGRAVITY_PLAN_HIGH } from "../../gateway/antigravity-usage.js";
-import {
-  type AgyAccountDeps,
-  agySignInAccountOf,
-  applyAgySignIn,
-  recordAgySignIn,
-  toldEmail,
-} from "./antigravity-account.js";
-import { recordAgyQuota } from "./antigravity-quota-store.js";
+import { checkOnboardStatus } from "../../../agents/auth-profiles/onboard-status.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../../agents/auth-profiles/types.js";
+import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../../canon/machine-sign-in.js";
+import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
+import { type AgyAccountDeps, agySignInAccountOf, applyAgySignIn, recordAgySignIn, toldEmail } from "./account.js";
+import { recordAgyQuota } from "./quota-store.js";
 import {
   type AgyQuota,
   AgyQuotaWatch,
   type AgySignInEvent,
   parseAgyUsage,
   resetAntigravityRestingForTests,
-} from "./antigravity-quota.js";
+} from "./quota.js";
+import { ANTIGRAVITY_PLAN_HIGH } from "./usage.js";
 
 /**
  * The account Arc keeps for the Google sign-in the user's own Antigravity CLI holds on their computer (plan A-1126-42,
@@ -295,13 +289,13 @@ describe("through the real store", () => {
 describe("no read on the computer", () => {
   it("no file of the account's, the setup's or the session start's launches a command on the computer", () => {
     const files = [
-      "./antigravity-account.ts",
-      "../control-plane/own-sign-in-account.ts",
-      "../control-plane/harness-endpoint.runtime.ts",
-      "../../agents/harnesses/setup-own-sign-in.ts",
-      "../../agents/harnesses/setup-account-check.ts",
-      "../../agents/harnesses/setup-report.ts",
-      "../../agents/tools/harness-setup.ts",
+      "./account.ts",
+      "../../control-plane/own-sign-in-account.ts",
+      "../../control-plane/harness-endpoint.runtime.ts",
+      "../../../agents/harnesses/setup-own-sign-in.ts",
+      "../../../agents/harnesses/setup-account-check.ts",
+      "../../../agents/harnesses/setup-report.ts",
+      "../../../agents/tools/harness-setup.ts",
     ];
     for (const file of files) {
       const text = readFileSync(new URL(file, import.meta.url), "utf8");

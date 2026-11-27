@@ -18,20 +18,20 @@
  * store's locked update path; a failed write is logged and changes nothing else.
  */
 
-import { isMachineSignInCredential } from "../../agents/auth-profiles/machine-sign-in-credential.js";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
-import type { AuthProfileStore, MachineSignInCredential } from "../../agents/auth-profiles/types.js";
-import { markProfileUsageCooldown } from "../../agents/auth-profiles/usage.js";
+import { isMachineSignInCredential } from "../../../agents/auth-profiles/machine-sign-in-credential.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
+import type { AuthProfileStore, MachineSignInCredential } from "../../../agents/auth-profiles/types.js";
+import { markProfileUsageCooldown } from "../../../agents/auth-profiles/usage.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   MACHINE_SIGN_IN_METADATA,
   type MachineSignInStatus,
   machineSignInProfileId,
-} from "../../canon/machine-sign-in.js";
-import { antigravityInferredPlan } from "../../gateway/antigravity-usage.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readAgySignIn } from "./antigravity-quota-store.js";
-import type { AgySignInEvent } from "./antigravity-quota.js";
+} from "../../../canon/machine-sign-in.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import { readAgySignIn } from "./quota-store.js";
+import type { AgySignInEvent } from "./quota.js";
+import { antigravityInferredPlan } from "./usage.js";
 
 const log = createSubsystemLogger("acp/antigravity-account");
 

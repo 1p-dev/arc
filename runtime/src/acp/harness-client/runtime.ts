@@ -42,7 +42,7 @@ import type {
   AcpSteerOutcome,
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
-import { type AgySignInChange, recordAgySignIn } from "./antigravity-account.js";
+import { type AgySignInChange, recordAgySignIn } from "./antigravity/account.js";
 import {
   AgyQuotaWatch,
   agyQuotaSummary,
@@ -50,7 +50,7 @@ import {
   antigravityRestingRefusal,
   agySignInFailureOfError,
   isAgyLimitFailure,
-} from "./antigravity-quota.js";
+} from "./antigravity/quota.js";
 import { ArcMcpRelaySockets } from "./arc-mcp-relay-socket.js";
 import type { ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
@@ -113,8 +113,8 @@ export type ArcHarnessRuntimeDeps = {
   /** Where a harness's own subagents are kept as sessions (`subagent-sessions.ts`, the gateway's `harness-subagent-session.ts`). */
   subagents?: LiveSessionDeps["subagents"];
   /**
-   * The clock for Antigravity CLI's resting state (`antigravity-quota.ts`), and where what its turns find of the sign-in
-   * is kept (its account, `antigravity-account.ts`); tests give their own.
+   * The clock for Antigravity CLI's resting state (`acp/harness-client/antigravity/quota.ts`), and where what its turns find of the sign-in
+   * is kept (its account, `acp/harness-client/antigravity/account.ts`); tests give their own.
    */
   agyQuota?: {
     now?: () => number;
@@ -138,7 +138,7 @@ function bareModel(value: string): string {
 
 export class ArcHarnessRuntime implements AcpRuntime {
   private readonly sessions = new Map<string, HarnessLiveSession>();
-  /** Each Antigravity CLI session's view of its sign-in's limits (`antigravity-quota.ts`); it reads nothing itself. */
+  /** Each Antigravity CLI session's view of its sign-in's limits (`acp/harness-client/antigravity/quota.ts`); it reads nothing itself. */
   private readonly quotaWatches = new Map<string, AgyQuotaWatch>();
   private readonly pool: HarnessConnectionPool;
   private readonly mcp: ArcMcpHolders;
@@ -196,7 +196,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw initError("ACP session key is required.");
     }
     const definition = this.definitionOrThrow(input.agent);
-    // A sign-in of the person's own resting at its Google limit starts nothing until it resets (`antigravity-quota.ts`).
+    // A sign-in of the person's own resting at its Google limit starts nothing until it resets (`acp/harness-client/antigravity/quota.ts`).
     const restingRefusal = this.agyRestingRefusal(sessionKey, definition, input.computer, "start");
     if (restingRefusal) {
       throw initError(restingRefusal);

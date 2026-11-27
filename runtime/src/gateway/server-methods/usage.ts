@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { antigravityUsageEntries, type AntigravityUsageEntry } from "../../acp/harness-client/antigravity/usage.js";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
 import { loadConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
@@ -22,7 +23,6 @@ import {
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "../../shared/usage-aggregates.js";
 import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
-import { antigravityUsageEntries, type AntigravityUsageEntry } from "../antigravity-usage.js";
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
@@ -593,7 +593,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       context.logGateway.warn(`provider cooldown reconciliation failed: ${String(error)}`);
     }
     // Each Antigravity CLI sign-in's tile, from its stored reads only, added after the reconciler so it never takes
-    // them for an account of Arc's (`antigravity-usage.ts`).
+    // them for an account of Arc's (`acp/harness-client/antigravity/usage.ts`).
     let signIns: AntigravityUsageEntry[] = [];
     try {
       signIns = antigravityUsageEntries();

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
-import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
-import { machineSignInProfileId } from "../../canon/machine-sign-in.js";
-import { ownSignInAccountRefusal } from "../control-plane/own-sign-in-account.js";
-import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { agySignInAccountOf, recordAgySignIn } from "./antigravity-account.js";
-import { resetAntigravityRestingForTests } from "./antigravity-quota.js";
-import { ArcHarnessRuntime } from "./runtime.js";
-import type { AcpTransport } from "./transport.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
+import { ANTIGRAVITY_HARNESS } from "../../../canon/harnesses/index.js";
+import { machineSignInProfileId } from "../../../canon/machine-sign-in.js";
+import { ownSignInAccountRefusal } from "../../control-plane/own-sign-in-account.js";
+import type { AcpRuntimeComputer } from "../../runtime/types.js";
+import { ArcHarnessRuntime } from "../runtime.js";
+import type { AcpTransport } from "../transport.js";
+import { agySignInAccountOf, recordAgySignIn } from "./account.js";
+import { resetAntigravityRestingForTests } from "./quota.js";
 
 /**
  * The account's round trip through the real store (plan A-1126-42): the setup tells it signed in, a turn then fails on

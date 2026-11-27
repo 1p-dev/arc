@@ -14,17 +14,17 @@
  * When the bucket group that serves the session's model is at or near empty, or a turn failed on a Google limit, that
  * sign-in rests until the bucket resets: a new session refuses to start, and a turn of a running one is refused, saying
  * so. The resting state and each sign-in's last read are kept in a small file in the state dir, so a gateway restart
- * keeps both (`antigravity-quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
+ * keeps both (`acp/harness-client/antigravity/quota-store.ts`); the status corner's usage tile for the sign-in is drawn from them.
  */
 
-import type { MachineSignInStatus } from "../../canon/machine-sign-in.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { MachineSignInStatus } from "../../../canon/machine-sign-in.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import {
   antigravityResting,
   readAgySignIn,
   resetAntigravityRestingForTests,
   setAntigravityResting,
-} from "./antigravity-quota-store.js";
+} from "./quota-store.js";
 
 const log = createSubsystemLogger("acp/antigravity-quota");
 
@@ -232,7 +232,7 @@ export function agyQuotaSummary(quota: AgyQuota): string {
     .join(" | ");
 }
 
-// ---- Resting state, by harness agent and computer: kept in the state dir (`antigravity-quota-store.ts`) ----
+// ---- Resting state, by harness agent and computer: kept in the state dir (`acp/harness-client/antigravity/quota-store.ts`) ----
 
 export { antigravityResting, resetAntigravityRestingForTests, setAntigravityResting };
 
@@ -328,7 +328,7 @@ export function agySignInFailureOfError(error: unknown): AgySignInFailure | unde
 }
 
 /**
- * What a session's turns found out about the sign-in, for the account Arc keeps for it (`antigravity-account.ts`): a
+ * What a session's turns found out about the sign-in, for the account Arc keeps for it (`acp/harness-client/antigravity/account.ts`): a
  * failure of the sign-in itself, a turn that ended well, or a Google limit that rests the whole account.
  */
 export type AgySignInEvent =
@@ -361,7 +361,7 @@ export type AgyQuotaWatchDeps = {
   /** The session's model now, by the harness's own id, when it has said. */
   model: () => string | undefined;
   /**
-   * What the session's turns found out about the sign-in, for its account (`antigravity-account.ts`); none keeps no
+   * What the session's turns found out about the sign-in, for its account (`acp/harness-client/antigravity/account.ts`); none keeps no
    * account. Called without waiting, and never throws into the watch.
    */
   onSignIn?: (event: AgySignInEvent) => unknown;

@@ -6,7 +6,7 @@
  * status the setup saw (Google's "not eligible ... Verify your account" is `needs-verifying`).
  */
 
-import { agySignInAccountOf, recordAgySignIn, toldEmail } from "../../acp/harness-client/antigravity-account.js";
+import { agySignInAccountOf, recordAgySignIn, toldEmail } from "../../acp/harness-client/antigravity/account.js";
 import { type HarnessDefinition, ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import {
   isMachineSignInProvider,

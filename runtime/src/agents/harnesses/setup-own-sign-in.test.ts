@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { agySignInAccountOf, applyAgySignIn } from "../../acp/harness-client/antigravity-account.js";
+import { agySignInAccountOf, applyAgySignIn } from "../../acp/harness-client/antigravity/account.js";
 import { HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";

@@ -35,8 +35,8 @@ import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notic
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
-import { recordAgyPlan } from "./antigravity-quota-store.js";
-import { agyPlanNameOf } from "./antigravity-quota.js";
+import { recordAgyPlan } from "./antigravity/quota-store.js";
+import { agyPlanNameOf } from "./antigravity/quota.js";
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
@@ -655,7 +655,7 @@ export class HarnessLiveSession {
 
   /**
    * For a harness on its own sign-in on a paired computer, the plan its answer names (agy's tier), kept with that
-   * computer's sign-in for its usage tile (`gateway/antigravity-usage.ts`). Best effort: a failed write changes nothing
+   * computer's sign-in for its usage tile (`acp/harness-client/antigravity/usage.ts`). Best effort: a failed write changes nothing
    * of the session.
    */
   private rememberPlanName(answer: unknown): void {
