@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveStateDir } from "../canon/config-path.js";
+import { braceExpansions, globExpansions, resolveAsKernel } from "./exec-permission-targets.js";
 import { DIAGNOSTICS_DIRNAME, resolveDiagnosticsDir } from "./heap-snapshot-paths.js";
 import { resolveRequiredHomeDir } from "./home-dir.js";
 import { isPathInside } from "./path-guards.js";
@@ -284,16 +285,307 @@ function buildProtectedDiagnosticsRoots(params: { env: NodeJS.ProcessEnv; homedi
 }
 
 function isInsideAnyProtectedRoot(candidate: string, protectedRoots: readonly string[]): boolean {
-  const resolved = path.resolve(candidate);
-  for (const root of protectedRoots) {
-    if (isPathInside(root, resolved)) {
+  const lexical = path.resolve(candidate);
+  const kernel = resolveAsKernel(candidate);
+  const canonical = resolveRealPathFollowingDanglingSymlinks(lexical);
+  const canonicalKernel = kernel === lexical ? canonical : resolveRealPathFollowingDanglingSymlinks(kernel);
+  const forms = [lexical, kernel, canonical, canonicalKernel];
+  for (const form of forms) {
+    for (const root of protectedRoots) {
+      if (isPathInside(root, form)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function globComponentToRegex(component: string): RegExp {
+  let source = "";
+  for (let i = 0; i < component.length; i += 1) {
+    const ch = component[i] ?? "";
+    if (ch === "*") {
+      source += "[^/]*";
+      continue;
+    }
+    if (ch === "?") {
+      source += "[^/]";
+      continue;
+    }
+    if (ch === "[") {
+      const close = component.indexOf("]", component[i + 1] === "!" || component[i + 1] === "]" ? i + 2 : i + 1);
+      if (close !== -1 && !component.slice(i + 1, close).includes("/")) {
+        const body = component.slice(i + 1, close).replace(/^!/u, "^");
+        source += `[${body.replace(/\\/gu, "\\\\")}]`;
+        i = close;
+        continue;
+      }
+    }
+    source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
+  }
+  return new RegExp(`^${source}$`, "u");
+}
+
+function globPathToRegex(patternPath: string): RegExp {
+  let source = "";
+  for (let i = 0; i < patternPath.length; i += 1) {
+    const ch = patternPath[i] ?? "";
+    if (ch === "*" && patternPath[i + 1] === "*") {
+      // Globstar `**` matches zero or more path segments.
+      if (patternPath[i + 2] === "/") {
+        source += "(?:.*/)?";
+        i += 2;
+      } else {
+        source += ".*";
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "*") {
+      source += "[^/]*";
+      continue;
+    }
+    if (ch === "?") {
+      source += "[^/]";
+      continue;
+    }
+    if (ch === "[") {
+      const close = patternPath.indexOf("]", patternPath[i + 1] === "!" || patternPath[i + 1] === "]" ? i + 2 : i + 1);
+      if (close !== -1 && !patternPath.slice(i + 1, close).includes("/")) {
+        const body = patternPath.slice(i + 1, close).replace(/^!/u, "^");
+        source += `[${body.replace(/\\/gu, "\\\\")}]`;
+        i = close;
+        continue;
+      }
+    }
+    source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
+  }
+  return new RegExp(`^${source}$`, "u");
+}
+
+function hasGlobOrBraceSyntax(value: string): boolean {
+  return /[*?[]/u.test(value) || /\{[^{}]*(?:,|\.\.)[^{}]*\}/u.test(value);
+}
+
+/**
+ * Resolves the literal (non-glob) directory prefix of a glob path through
+ * symlinks so a glob after a symlink (e.g. `state-link/d*\/h*\/*`) normalizes
+ * to `<stateDir>/d*\/h*\/*` before pattern matching.
+ */
+function normalizeGlobPatternPrefix(patternPath: string): string[] {
+  const firstWildcard = patternPath.search(/[*?[]/u);
+  if (firstWildcard < 0) {
+    return [path.resolve(patternPath)];
+  }
+  const before = patternPath.slice(0, firstWildcard);
+  const lastSlash = before.lastIndexOf("/");
+  if (lastSlash <= 0) {
+    return [patternPath];
+  }
+  const literalPrefix = before.slice(0, lastSlash);
+  const globTail = patternPath.slice(lastSlash + 1);
+  const lexicalPrefix = path.resolve(literalPrefix);
+  const kernelPrefix = resolveAsKernel(literalPrefix);
+  const realPrefix = resolveRealPathFollowingDanglingSymlinks(kernelPrefix);
+  const prefixes = [...new Set([lexicalPrefix, kernelPrefix, realPrefix])];
+  return prefixes.map((prefix) => (prefix === "/" ? `/${globTail}` : `${prefix}/${globTail}`));
+}
+
+/**
+ * Checks whether an unexpanded glob pattern can match `<stateDir>/diagnostics`
+ * or any file beneath it (at any depth), even before files exist on disk.
+ */
+function globPatternCanReachProtectedRoot(patternPath: string, protectedRoots: readonly string[]): boolean {
+  const normalizedPatterns = normalizeGlobPatternPrefix(patternPath);
+  for (const normalized of normalizedPatterns) {
+    const patParts = normalized.split("/").filter(Boolean);
+    const hasGlobstar = patParts.includes("**");
+    const fullRegex = globPathToRegex(normalized);
+
+    for (const root of protectedRoots) {
+      const probePaths = [
+        root,
+        path.join(root, "heapsnapshots"),
+        path.join(root, "heapsnapshots", "heap-sample.heapsnapshot"),
+        path.join(root, "heapsnapshots", "latest.json"),
+      ];
+      if (probePaths.some((probe) => fullRegex.test(probe))) {
+        return true;
+      }
+
+      if (hasGlobstar) {
+        continue;
+      }
+
+      const rootParts = root.split("/").filter(Boolean);
+      if (patParts.length < rootParts.length) {
+        continue;
+      }
+      let allRootPartsMatch = true;
+      for (let i = 0; i < rootParts.length; i += 1) {
+        const patPart = patParts[i] ?? "";
+        const rootPart = rootParts[i] ?? "";
+        if (!globComponentToRegex(patPart).test(rootPart)) {
+          allRootPartsMatch = false;
+          break;
+        }
+      }
+      if (allRootPartsMatch) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Checks whether a glob/brace token reaches `<stateDir>/diagnostics` either by
+ * pattern matching against the protected tree OR by expanding against the live
+ * filesystem (which catches globs over symlinks like `diag-l*\/*` or `snap-*`).
+ */
+function globTokenReachesProtectedDiagnostics(
+  rawJoined: string,
+  protectedRoots: readonly string[],
+  stateDirs: readonly string[],
+): boolean {
+  const expandedBraces = braceExpansions(rawJoined);
+  if (expandedBraces === null) {
+    // Fail closed if brace expansion overflows on a path prefixed by stateDir or an ancestor of diagnostics.
+    const prefix = stripGlobTail(rawJoined.replace(/\{.*/u, "*"));
+    if (prefix) {
+      const resolvedPrefix = path.resolve(prefix);
+      if (
+        isSamePathAsStateDir(resolvedPrefix, stateDirs) ||
+        protectedRoots.some((root) => isPathInside(resolvedPrefix, root))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (const patternPath of expandedBraces) {
+    if (isInsideAnyProtectedRoot(patternPath, protectedRoots)) {
+      return true;
+    }
+    if (!/[*?[]/u.test(patternPath)) {
+      continue;
+    }
+    if (globPatternCanReachProtectedRoot(patternPath, protectedRoots)) {
+      return true;
+    }
+    const fsMatches = globExpansions(patternPath, globComponentToRegex);
+    if (fsMatches === null) {
+      // Expansion exceeded cap: fail closed when rooted at stateDir or an ancestor of diagnostics.
+      const prefix = stripGlobTail(patternPath);
+      if (prefix) {
+        const resolvedPrefix = path.resolve(prefix);
+        if (
+          isSamePathAsStateDir(resolvedPrefix, stateDirs) ||
+          protectedRoots.some((root) => isPathInside(resolvedPrefix, root))
+        ) {
+          return true;
+        }
+      }
+      continue;
+    }
+    for (const match of fsMatches) {
+      if (isInsideAnyProtectedRoot(match, protectedRoots)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * True when `command` contains a shell command substitution (`$(...)` or
+ * backticks) outside single quotes.
+ */
+function hasCommandSubstitution(command: string): boolean {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i] ?? "";
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (!inSingle && ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (!inDouble && ch === "'") {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (!inSingle && ch === '"') {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (inSingle) {
+      continue;
+    }
+    if (ch === "`") {
+      return true;
+    }
+    if (ch === "$" && command[i + 1] === "(") {
       return true;
     }
   }
-  const canonical = resolveRealPathFollowingDanglingSymlinks(resolved);
-  for (const root of protectedRoots) {
-    if (isPathInside(root, canonical)) {
-      return true;
+  return false;
+}
+
+/**
+ * Checks whether `command` references the gateway state directory itself
+ * (outside strictly safe workspace subpaths with no `..` and no embedded
+ * command substitution). Used together with `hasCommandSubstitution` so an
+ * opaque read target like `cat $(find ~/.1p -name '*.heapsnapshot')` or
+ * `cat ~/.1p/$(echo diagnostics)/...` cannot hide a diagnostics read.
+ */
+function matchesRawStateDirLexical(command: string, stateDirs: readonly string[]): boolean {
+  const isSafeWorkspaceSuffix = (tail: string): boolean => {
+    if (!tail.startsWith("/")) {
+      return false;
+    }
+    if (tail.includes("..") || tail.includes("$(") || tail.includes("`")) {
+      return false;
+    }
+    return /^\/(?:workspaces\/[^/\s"'`;|&)]+|agents\/[^/\s"'`;|&)]+\/workspace)(?:\/|$)/u.test(tail);
+  };
+
+  const patterns: RegExp[] = [
+    /(?:^|[\s"'`=:(,<])(?:~(?=[/\s"'`;|&)>?*\\]|$)|~[A-Za-z0-9._-]+\/|\$\{?HOME\}?\/)(?:\.1p|\.player-one)([^\s"'`;|&)]*)/gu,
+    /(?:^|[\s"'`=:(,<])\$\{?PLAYER_ONE_STATE_DIR\}?([^\s"'`;|&)]*)/gu,
+  ];
+  for (const dir of stateDirs) {
+    const normalized = dir.replace(/[/\\]+$/u, "");
+    if (!normalized) {
+      continue;
+    }
+    patterns.push(
+      new RegExp(
+        String.raw`(?:^|[\s"'` +
+          "`" +
+          String.raw`=:(,<])${escapeRegexLiteral(normalized)}([^\s"'` +
+          "`" +
+          String.raw`;|&)]*)`,
+        "gu",
+      ),
+    );
+  }
+
+  for (const regex of patterns) {
+    for (const match of command.matchAll(regex)) {
+      const tail = match[1] ?? "";
+      // Ignore longer unrelated sibling names like `~/.1p-backup`.
+      if (tail.length > 0 && !tail.startsWith("/")) {
+        continue;
+      }
+      if (!isSafeWorkspaceSuffix(tail)) {
+        return true;
+      }
     }
   }
   return false;
@@ -498,12 +790,13 @@ function resolveCandidateFromBase(rawCandidate: string, baseDir: string | undefi
     return null;
   }
   if (path.isAbsolute(rawCandidate)) {
-    return path.resolve(rawCandidate);
+    return rawCandidate;
   }
   if (!baseDir) {
     return null;
   }
-  return path.resolve(baseDir, rawCandidate);
+  const normalizedBase = baseDir.endsWith("/") ? baseDir.slice(0, -1) : baseDir;
+  return `${normalizedBase}/${rawCandidate}`;
 }
 
 function extractTokenPathCandidates(token: string): string[] {
@@ -665,6 +958,16 @@ export function detectGatewayDiagnosticsAccess(
     return detectedResult();
   }
 
+  const commandHasSubstitution = hasCommandSubstitution(command);
+  if (
+    commandHasSubstitution &&
+    (matchesRawStateDirLexical(command, stateDirs) ||
+      (params.workdir !== undefined && isSamePathAsStateDir(params.workdir, stateDirs)) ||
+      /\.heapsnapshot\b/u.test(command))
+  ) {
+    return detectedResult();
+  }
+
   let currentWorkdir = params.workdir ? path.resolve(params.workdir) : undefined;
   const segments = tokenizeShellSegments(command);
 
@@ -708,12 +1011,19 @@ export function detectGatewayDiagnosticsAccess(
         ? expandKnownPathPrefixes(targetArg, stateDir, homeDir, currentWorkdir)
         : (homeDir ?? undefined);
       if (rawTarget) {
-        const resolvedCd = resolveCandidateFromBase(rawTarget, currentWorkdir);
-        if (resolvedCd) {
-          if (isInsideAnyProtectedRoot(resolvedCd, protectedRoots)) {
+        const joinedCd = resolveCandidateFromBase(rawTarget, currentWorkdir);
+        if (joinedCd) {
+          if (
+            isInsideAnyProtectedRoot(joinedCd, protectedRoots) ||
+            (hasGlobOrBraceSyntax(joinedCd) &&
+              globTokenReachesProtectedDiagnostics(joinedCd, protectedRoots, stateDirs))
+          ) {
             return detectedResult();
           }
-          currentWorkdir = resolvedCd;
+          if (commandHasSubstitution && isSamePathAsStateDir(joinedCd, stateDirs)) {
+            return detectedResult();
+          }
+          currentWorkdir = resolveAsKernel(joinedCd);
         }
       }
       continue;
@@ -724,15 +1034,17 @@ export function detectGatewayDiagnosticsAccess(
       // Track `tar -C <dir>` / `--directory <dir>` so following members resolve against `<dir>`.
       if (verb === "tar" && (token === "-C" || token === "--directory") && i + 1 < tokens.length) {
         const nextRaw = expandKnownPathPrefixes(tokens[i + 1] ?? "", stateDir, homeDir, segmentWorkdir);
-        const resolvedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
-        if (resolvedDir) {
+        const joinedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
+        if (joinedDir) {
           if (
-            isInsideAnyProtectedRoot(resolvedDir, protectedRoots) ||
-            directoryContainsDiagnosticsSymlink(resolvedDir, protectedRoots)
+            isInsideAnyProtectedRoot(joinedDir, protectedRoots) ||
+            (hasGlobOrBraceSyntax(joinedDir) &&
+              globTokenReachesProtectedDiagnostics(joinedDir, protectedRoots, stateDirs)) ||
+            directoryContainsDiagnosticsSymlink(resolveAsKernel(joinedDir), protectedRoots)
           ) {
             return detectedResult();
           }
-          segmentWorkdir = resolvedDir;
+          segmentWorkdir = resolveAsKernel(joinedDir);
         }
         continue;
       }
@@ -740,20 +1052,29 @@ export function detectGatewayDiagnosticsAccess(
       const candidates = extractTokenPathCandidates(token);
       for (const raw of candidates) {
         const expanded = expandKnownPathPrefixes(raw, stateDir, homeDir, segmentWorkdir);
-        const pathsToCheck = [expanded];
-        const globParent = stripGlobTail(expanded);
+        const joined = resolveCandidateFromBase(expanded, segmentWorkdir);
+        if (!joined) {
+          continue;
+        }
+
+        if (hasGlobOrBraceSyntax(joined) && globTokenReachesProtectedDiagnostics(joined, protectedRoots, stateDirs)) {
+          return detectedResult();
+        }
+
+        const pathsToCheck = [joined];
+        const globParent = stripGlobTail(joined);
         if (globParent) {
           pathsToCheck.push(globParent);
         }
 
         for (const item of pathsToCheck) {
-          const resolved = resolveCandidateFromBase(item, segmentWorkdir);
-          if (!resolved) {
-            continue;
-          }
-          if (isInsideAnyProtectedRoot(resolved, protectedRoots)) {
+          if (isInsideAnyProtectedRoot(item, protectedRoots)) {
             return detectedResult();
           }
+          if (commandHasSubstitution && isSamePathAsStateDir(item, stateDirs)) {
+            return detectedResult();
+          }
+          const resolved = resolveAsKernel(item);
           if (verb === "tar" && (token.startsWith("-C") || token.startsWith("--directory="))) {
             segmentWorkdir = resolved;
           }

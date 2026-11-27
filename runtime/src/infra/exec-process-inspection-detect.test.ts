@@ -139,6 +139,8 @@ describe("detectGatewayDiagnosticsAccess", () => {
     await fs.symlink(path.join(snapshotsDir, "future.heapsnapshot"), path.join(workdir, "dangling-link"));
     await fs.symlink(diagnosticsDir, path.join(workdir, "nested", "inner-diag-link"));
     await fs.symlink(stateDir, path.join(workdir, "state-link"));
+    await fs.mkdir(path.join(stateDir, "workspaces", "proj"), { recursive: true });
+    await fs.symlink(path.join(stateDir, "workspaces", "proj"), path.join(workdir, "ws-link"));
 
     env = { ...process.env, HOME: homeDir, PLAYER_ONE_STATE_DIR: stateDir };
   });
@@ -183,6 +185,29 @@ describe("detectGatewayDiagnosticsAccess", () => {
       "cd ~/.1p && cat diagnostics/heapsnapshots/heap-1.heapsnapshot",
       "sh -c 'cat diag-link/heapsnapshots/heap-1.heapsnapshot'",
       `python3 -c "print(open('${snapshotFile}').read())"`,
+      // Globs & brace expansions walking toward diagnostics (direct, state-dir, symlinked)
+      "cat ~/.1p/d*/h*/*",
+      "cat ~/.1p/*/*/*.heapsnapshot",
+      "cp ~/.1p/d*/h*/* /tmp/stolen",
+      "ln -s ~/.1p/d*/h*/* /tmp/stolen-link",
+      "cat $PLAYER_ONE_STATE_DIR/d*/h*/*",
+      "cat ~/.1p/d?agnostics/heapsnapshots/*",
+      "cat ~/.1p/[d]iagnostics/h*/*",
+      "cat ~/.*/*/*/*.heapsnapshot",
+      "cat ~/.1p/{diagnostics,other}/h*/*",
+      "cat ~/.1p/**/*.heapsnapshot",
+      "cat diag-l*/h*/*",
+      "cat snap-*",
+      "cat state-link/d*/h*/*",
+      "cat ws-link/../../diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      // Opaque read targets (command substitution) on lines touching stateDir
+      "cat $(find ~/.1p -name '*.heapsnapshot')",
+      "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-1.heapsnapshot",
+      "cp $(find $PLAYER_ONE_STATE_DIR -name '*.heapsnapshot') /tmp/stolen",
+      "DIR=~/.1p; cat $(printf '%s/diagnostics/heapsnapshots/heap-1.heapsnapshot' \"$DIR\")",
+      "cd ~/.1p && cat $(ls d*/h*/*)",
+      "cat $(readlink -f state-link)/d*/h*/*",
+      "cat `find ~/.1p -name '*.heapsnapshot'`",
     ];
 
     for (const command of caught) {
@@ -199,19 +224,24 @@ describe("detectGatewayDiagnosticsAccess", () => {
     expect(viaSymlink.detected).toBe(true);
   });
 
-  it("allows unrelated cat, cp, tar, and workspace diagnostics paths", () => {
+  it("allows unrelated cat, cp, tar, globs, command substitutions, and workspace paths", () => {
+    const projectWorkspace = path.join(stateDir, "workspaces", "proj");
     const allowed = [
       "cat src/diagnostics/notes.txt",
+      "cat src/diagnostics/*.txt",
       "cp src/diagnostics/notes.txt /tmp/notes.txt",
       "tar czf /tmp/src.tgz src/diagnostics",
       "ls -la src",
       'echo "diagnostics check passed"',
       "cat /proc/self/environ",
       "git status",
+      "cat ~/.1p/workspaces/proj/*.txt",
+      "echo $(date) > ~/.1p/workspaces/proj/log.txt",
+      "cat $(echo src/diagnostics/notes.txt)",
     ];
 
     for (const command of allowed) {
-      const res = check(command);
+      const res = check(command, projectWorkspace);
       expect(res.detected, `expected to allow: ${command}`).toBe(false);
     }
   });

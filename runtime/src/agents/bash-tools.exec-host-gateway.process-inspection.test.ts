@@ -190,6 +190,16 @@ describe("enforceProcessInspectionGrant for gateway diagnostics", () => {
     ["cp via symlink into diagnostics dir", "cp -L diag-link/heapsnapshots/heap-2026-11-27.heapsnapshot /tmp/out.snap"],
     ["tar via symlink into diagnostics dir", "tar czhf /tmp/out.tgz diag-link"],
     ["tar archiving workdir containing diagnostics symlink", "tar czhf /tmp/out.tgz ."],
+    ["glob cat ~/.1p/d*/h*/*", "cat ~/.1p/d*/h*/*"],
+    ["glob cat ~/.1p/*/*/*.heapsnapshot", "cat ~/.1p/*/*/*.heapsnapshot"],
+    ["glob cp ~/.1p/d*/h*/*", "cp ~/.1p/d*/h*/* /tmp/out.snap"],
+    ["glob ln -s ~/.1p/d*/h*/*", "ln -s ~/.1p/d*/h*/* /tmp/out-link"],
+    ["glob over symlink into diagnostics", "cat diag-l*/h*/*"],
+    ["command substitution on state dir", "cat $(find ~/.1p -name '*.heapsnapshot')"],
+    [
+      "command substitution inside diagnostics path",
+      "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-2026-11-27.heapsnapshot",
+    ],
   ])("refuses %s unless the operator granted Process inspection", async (_label, commandOrFn) => {
     const command = typeof commandOrFn === "function" ? commandOrFn() : commandOrFn;
     const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));
