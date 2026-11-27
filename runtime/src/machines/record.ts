@@ -86,6 +86,14 @@ export function applyMachineUpdate(
       error: `${current.name} is a paired computer, reached through Sidekick: it has no host, port, user or key to change`,
     };
   }
+  if (input.nodeId !== undefined && current.kind !== "sidekick") {
+    return {
+      error:
+        current.kind === "local"
+          ? `${current.name} is this installation's own machine and has no paired computer node to change`
+          : `${current.name} is an ssh server, not a paired computer: only a sidekick machine has a node to change`,
+    };
+  }
   const setup = input.setup ? mergeSetup(current.setup, input.setup, stamp) : current.setup;
   if ("error" in setup) {
     return setup;
@@ -106,7 +114,7 @@ export function applyMachineUpdate(
     return { ...common, kind: "local" };
   }
   return current.kind === "sidekick"
-    ? { ...common, kind: "sidekick", nodeId: current.nodeId }
+    ? { ...common, kind: "sidekick", nodeId: input.nodeId ?? current.nodeId }
     : { ...common, kind: "ssh", address: { ...current.address, ...input.address } };
 }
 
@@ -114,6 +122,7 @@ export function applyMachineUpdate(
 export function changedFields(input: MachineUpdateInput): string[] {
   return [
     ...Object.keys(input.address),
+    ...(input.nodeId === undefined ? [] : ["node"]),
     ...(input.setup ? ["setup"] : []),
     ...(input.room ? ["room"] : []),
     ...(input.notes === undefined ? [] : ["notes"]),

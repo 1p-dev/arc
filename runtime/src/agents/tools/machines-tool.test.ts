@@ -519,6 +519,107 @@ describe("the actions", () => {
     await claimLock({ sessionKey: "agent:main:a", agentId: "main" }, claim, { queue: false });
     expect(await call({ action: "remove", name: "runner-host" })).toMatchObject({ activeSeats: 1 });
   });
+
+  it("update can re-point a sidekick machine's node after reinstall while enforcing uniqueness, kind, and device checks", async () => {
+    const oldNode = {
+      nodeId: "node-old-1",
+      displayName: "host.example.com",
+      label: "host.example.com (1)",
+      paired: true,
+      connected: false,
+      commands: [],
+      hardware: "PC, CPU, 32 GB",
+      caps: [],
+    };
+    const newNode = {
+      nodeId: "node-new-2",
+      displayName: "host.example.com",
+      label: "host.example.com (2)",
+      paired: true,
+      connected: true,
+      commands: ["shell.run", "shell.close"],
+      caps: [],
+    };
+    const otherNode = {
+      nodeId: "node-other-3",
+      displayName: "studio-mac",
+      label: "Studio Mac",
+      paired: true,
+      connected: true,
+      commands: ["shell.run", "shell.close"],
+      caps: [],
+    };
+    const sidekickTool = (deviceRefusal?: () => string | undefined) =>
+      createMachinesTool({
+        sessionKey: "agent:main:main",
+        sandboxed: false,
+        senderIsOwner: true,
+        deps: {
+          now: () => Date.parse("2026-11-12T09:00:00Z"),
+          listNodes: async () => [oldNode, newNode, otherNode],
+        },
+        deviceRefusal: deviceRefusal ?? (() => undefined),
+      });
+    const runSidekick = async (args: Record<string, unknown>, deviceRefusal?: () => string | undefined) => {
+      const result = await sidekickTool(deviceRefusal).execute("t", args);
+      return (result as { details: Record<string, unknown> }).details;
+    };
+
+    const addedPc = await runSidekick({
+      action: "add",
+      kind: "sidekick",
+      name: "pc",
+      node: "host.example.com (1)",
+      notes: "keep me",
+    });
+    expect(addedPc.status).toBe("ok");
+    const addedMac = await runSidekick({ action: "add", kind: "sidekick", name: "mac", node: "Studio Mac" });
+    expect(addedMac.status).toBe("ok");
+    expect((await runSidekick({ action: "add", ...SERVER })).status).toBe("ok");
+
+    // Re-point pc to the reinstalled Sidekick node by its Sidekick label; notes stay intact.
+    const moved = await runSidekick({ action: "update", name: "pc", node: "host.example.com (2)" });
+    expect(moved).toMatchObject({
+      status: "ok",
+      changed: ["node"],
+      machine: { name: "pc", kind: "sidekick", node: "node-new-2", notes: "keep me" },
+    });
+    expect((await runSidekick({ action: "get", name: "pc" })).machine).toMatchObject({
+      node: "node-new-2",
+      notes: "keep me",
+    });
+
+    // Cannot re-point to a node already owned by another machine record.
+    expect(await runSidekick({ action: "update", name: "pc", node: "Studio Mac" })).toMatchObject({
+      status: "error",
+      error: "machine_exists",
+    });
+
+    // Unknown node is refused and leaves the record unchanged.
+    expect(await runSidekick({ action: "update", name: "pc", node: "ghost-pc" })).toMatchObject({
+      status: "error",
+      error: "computer_not_found",
+    });
+
+    // A turn that cannot access operator devices is refused before resolving nodes.
+    expect(
+      await runSidekick({ action: "update", name: "pc", node: "node-old-1" }, () => "not allowed to reach devices"),
+    ).toMatchObject({
+      status: "error",
+      error: "operator_devices_only",
+    });
+
+    // Non-sidekick records (local and ssh) cannot be given a node.
+    await expect(sidekickTool().execute("t", { action: "update", name: "local", node: "node-old-1" })).rejects.toThrow(
+      /sidekick|paired computer|own machine/,
+    );
+    await expect(
+      sidekickTool().execute("t", { action: "update", name: "runner-host", node: "node-old-1" }),
+    ).rejects.toThrow(/sidekick|paired computer|ssh/);
+
+    // Original re-pointed record is still intact.
+    expect((await runSidekick({ action: "get", name: "pc" })).machine).toMatchObject({ node: "node-new-2" });
+  });
 });
 
 describe("a hostile request stores nothing", () => {

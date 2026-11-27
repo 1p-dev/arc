@@ -190,16 +190,31 @@ export async function updateMachine(
   deps: MachineDeps,
 ): Promise<MachineResult<{ machine: MachineRecord; changed: string[] }>> {
   const stamp: Stamp = { by, at: deps.now() };
-  return changeMachine<MachineResult<{ machine: MachineRecord; changed: string[] }>>(input.name, (current) => {
-    if (!current) {
-      return { result: NOT_FOUND(input.name) };
-    }
-    const next = applyMachineUpdate(current, input, stamp);
-    if ("error" in next) {
-      return { result: { ok: false, code: "refused", message: next.error } };
-    }
-    return { write: next, result: { ok: true, machine: next, changed: changedFields(input) } };
-  });
+  return changeMachine<MachineResult<{ machine: MachineRecord; changed: string[] }>>(
+    input.name,
+    (current, { nodeOwner }) => {
+      if (!current) {
+        return { result: NOT_FOUND(input.name) };
+      }
+      const next = applyMachineUpdate(current, input, stamp);
+      if ("error" in next) {
+        return { result: { ok: false, code: "refused", message: next.error } };
+      }
+      if (input.nodeId !== undefined) {
+        const owner = nodeOwner(input.nodeId);
+        if (owner && owner !== current.name) {
+          return {
+            result: {
+              ok: false,
+              code: "exists",
+              message: `That computer is already in the list as ${owner}. Use that name, or remove it first to give the computer another.`,
+            },
+          };
+        }
+      }
+      return { write: next, result: { ok: true, machine: next, changed: changedFields(input) } };
+    },
+  );
 }
 
 export async function removeMachine(
