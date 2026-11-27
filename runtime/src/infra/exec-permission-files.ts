@@ -887,7 +887,10 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
       local = { ...local, cwds: null };
     }
   }
-  return sqlFileWrite(sql.join("\n"), sqlKnown, local) ?? (SQL_WRITES.some((pattern) => pattern.test(sql.join("\n"))) ? databaseHit() : null);
+  return (
+    sqlFileWrite(sql.join("\n"), sqlKnown, local) ??
+    (SQL_WRITES.some((pattern) => pattern.test(sql.join("\n"))) ? databaseHit() : null)
+  );
 }
 
 /** A write through a script or extension sqlite runs, which can reach any file. */
