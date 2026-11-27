@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { applyCompactionSettingsPatch, type CompactionSettings } from "../../config/compaction-settings.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import {
   COMPACTION_SETTING_ARGS,
   compactionSettingsFields,
@@ -12,6 +13,7 @@ import {
   OUTSIDE_TURN_WHO,
   readInsideTurnRefusal,
 } from "./inside-turn.js";
+import { insideSessionMayDrive } from "./policy/inside-session.js";
 import { readObjectArgument } from "./tool-argument-coercion.js";
 
 // The compaction settings a tool that creates a session takes for it
@@ -57,7 +59,7 @@ export function compactionSettingsTurnRefusal(
   turn: InsideTurnCaller | undefined,
 ): { reason: InsideTurnRefusal; message: string } | undefined {
   const reason: InsideTurnRefusal | undefined = turn?.sessionKey?.trim() ? readInsideTurnRefusal(turn) : "reach";
-  if (!reason) {
+  if (!reason || (reason === "outside" && turn && passedOnToInsideSession(turn))) {
     return undefined;
   }
   return {
@@ -67,6 +69,29 @@ export function compactionSettingsTurnRefusal(
         ? "compaction is not available to this turn: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot set compaction settings. Remove compaction. No session was created."
         : `${OUTSIDE_TURN_WHO}, so it cannot set compaction settings. Remove compaction. No session was created.`,
   };
+}
+
+/**
+ * Whether a turn refused as outside only carries an outside label another session passed on to it, into a session the
+ * inside rule lets drive (T-7b765b4d77f5). A teammate message stamps the sending turn's origin, so a lead woken from a
+ * chain that began outside (a customer ticket relayed by the operator's chat) holds the outside label, and could not
+ * set a helper's compaction. What a helper costs follows whoever may start it (the Arc lead, 27 Nov 2026): this
+ * installation's own agents, from any turn. The outside party's own turn (its origin entered this session itself), a
+ * turn with no origin or with marks, and a contact's, group's, hosted, sandboxed or public session stay refused. The
+ * harness and paired-computer reach keep the outside label as Frank's rule says: this reads it only here.
+ */
+function passedOnToInsideSession(turn: InsideTurnCaller): boolean {
+  const origin = readRunTurnOrigin(turn.runId);
+  if (
+    !origin.passedOn ||
+    origin.origin === undefined ||
+    origin.unreadable ||
+    origin.doorDefault ||
+    origin.sessionRefused
+  ) {
+    return false;
+  }
+  return insideSessionMayDrive(turn.sessionKey);
 }
 
 /**
