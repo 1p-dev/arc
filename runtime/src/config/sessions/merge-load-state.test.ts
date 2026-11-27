@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { SessionStore } from "./session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
 import { upsertSessionStoreEntry } from "./store.js";
-import type { SessionEntry } from "./types.js";
+import { resetSessionConversationAccounting, type SessionEntry } from "./types.js";
 
 describe("mergeSessionEntryPreservingLoadState", () => {
   it("keeps the live loadedTools when a stale snapshot would shrink it", () => {
@@ -28,6 +28,37 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(
       mergeSessionEntryPreservingLoadState({ sessionId: "s1", updatedAt: 2 } as SessionEntry, snapshot),
     ).not.toHaveProperty("harnessAccounts");
+  });
+
+  it("keeps the live harness account pin when a compaction rotation changes sessionId and a stale snapshot lands", () => {
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    const afterCompaction = {
+      sessionId: "s2",
+      updatedAt: 3,
+      harnessKeys: keys,
+      harnessAccounts: pin,
+    } as SessionEntry;
+    const stalePreCompaction = {
+      sessionId: "s1",
+      updatedAt: 2,
+    } as SessionEntry;
+    const merged = mergeSessionEntryPreservingLoadState(afterCompaction, stalePreCompaction);
+    expect(merged.harnessAccounts).toEqual(pin);
+    expect(merged.harnessKeys).toEqual(keys);
+
+    // Reverse direction: a stale pre-reset snapshot carrying an old pin must not resurrect it after a reset cleared it.
+    const afterReset = {
+      sessionId: "s3",
+      updatedAt: 4,
+      harnessKeys: keys,
+    } as SessionEntry;
+    const staleWithOldPin = {
+      sessionId: "s2",
+      updatedAt: 3,
+      harnessAccounts: pin,
+    } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(afterReset, staleWithOldPin)).not.toHaveProperty("harnessAccounts");
   });
 
   it("keeps the live loadedSkills too", () => {
@@ -316,6 +347,86 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: undefined, updatedAt: 6 }));
     await SessionStore.mutate(storePath, KEY, () => ({ ...current, updatedAt: 7 }) as SessionEntry);
     expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
+  });
+
+  it("keeps the live harness account pin when a compaction rotates sessionId and a stale full snapshot lands", async () => {
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessKeys: keys,
+    } as SessionEntry);
+    const preCompactionSnapshot = SessionStore.get(storePath, KEY)!;
+
+    // Compaction rotates sessionId mid-conversation, and the harness pool pins an account.
+    await SessionStore.update(storePath, KEY, async () => ({
+      sessionId: "s2",
+      compactionCount: 1,
+      harnessAccounts: pin,
+      updatedAt: 2,
+    }));
+
+    // A stale full-value write carrying the old sessionId (without preserveLoadState: false) must keep the live pin.
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...preCompactionSnapshot, updatedAt: 3 },
+    });
+    const afterStaleUpsert = SessionStore.get(storePath, KEY);
+    expect(afterStaleUpsert?.harnessAccounts).toEqual(pin);
+    expect(afterStaleUpsert?.harnessKeys).toEqual(keys);
+
+    // Same across SessionStore.mutate with a stale snapshot carrying an older pin.
+    await SessionStore.mutate(storePath, KEY, () => ({
+      ...preCompactionSnapshot,
+      harnessAccounts: { anthropic: { profileId: "anthropic:d1", at: 1 } },
+      updatedAt: 4,
+    }));
+    const afterStaleMutate = SessionStore.get(storePath, KEY);
+    expect(afterStaleMutate?.harnessAccounts).toEqual(pin);
+    expect(afterStaleMutate?.harnessKeys).toEqual(keys);
+  });
+
+  it("drops harnessAccounts silently on an explicit reset full write (preserveLoadState: false) while keeping harnessKeys", async () => {
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessKeys: keys,
+      harnessAccounts: pin,
+    } as SessionEntry);
+    const prevEntry = SessionStore.get(storePath, KEY)!;
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: {
+          ...resetSessionConversationAccounting(prevEntry),
+          sessionId: "s2",
+          updatedAt: 2,
+        },
+        preserveLoadState: false,
+      });
+      const afterReset = SessionStore.get(storePath, KEY);
+      expect(afterReset?.sessionId).toBe("s2");
+      expect(afterReset?.harnessAccounts).toBeUndefined();
+      expect(afterReset?.harnessKeys).toEqual(keys);
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // An old run-end snapshot from s1 carrying the old pin must not resurrect it after the reset.
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { ...prevEntry, updatedAt: 3 },
+      });
+      expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("keeps the operator's withdrawal of an arc's go-ahead, and their approval, against the arc chat's run-end snapshot", async () => {

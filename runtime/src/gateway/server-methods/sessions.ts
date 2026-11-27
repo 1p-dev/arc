@@ -76,6 +76,7 @@ import {
   type PermanentChatDeletePlanResult,
 } from "../chat-trash-permanent-delete.js";
 import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
+import { forgetSessionStickyAccounts } from "../harness-pool/session-pin.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { rearmIdleCompactionCheck } from "../idle-compaction-running.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -2059,6 +2060,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         parentSessionKey: typeof p.parentSessionKey === "string" ? p.parentSessionKey : undefined,
       }) ?? undefined;
     const childKey = target.canonicalKey ?? key;
+    if (repointedConversationChanged) {
+      forgetSessionStickyAccounts(childKey);
+    }
     const projectedTokens = resolveSessionProjectedInputTokens(entryAfter);
     const conversationChanged = created || repointedConversationChanged;
     updateChat(childKey, {

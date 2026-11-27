@@ -33,6 +33,7 @@ import { leadKeyOf, storedPlaceOf } from "../sessions/session-lineage.js";
 import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
+import { forgetSessionStickyAccounts } from "./harness-pool/session-pin.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
   archiveSessionTranscripts,
@@ -676,6 +677,7 @@ export async function performGatewaySessionReset(params: {
       reason: "reset",
     });
   }
+  forgetSessionStickyAccounts(resetSessionKey);
   if (hadExistingEntry) {
     await emitSessionUnboundLifecycleEvent({
       targetSessionKey: target.canonicalKey ?? params.key,
