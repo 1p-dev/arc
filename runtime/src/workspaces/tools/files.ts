@@ -40,7 +40,7 @@ import {
   formatPayloadBytes as formatBytes,
   recordFullRewrite,
 } from "../../plugin-sdk/tool-payload-bounds.js";
-import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "../access.js";
+import { requireWorkspaceFileAccess, workspaceAccessRefusal, type WorkspaceCallerContext } from "../access.js";
 import {
   deleteWorkspaceFile,
   deleteWorkspaceTree,
@@ -105,6 +105,10 @@ export function createWorkspaceListFilesTool(baseContext: WorkspaceCallerContext
         const confirmAnswer = confirmAnswerOf(error);
         if (confirmAnswer) {
           return confirmAnswer;
+        }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
         }
         return err("workspace_list_files_failed", workspaceFailureMessage(error, relPath));
       }
@@ -261,6 +265,10 @@ export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext 
         const confirmAnswer = confirmAnswerOf(error);
         if (confirmAnswer) {
           return confirmAnswer;
+        }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
         }
         return err("workspace_read_file_failed", workspaceFailureMessage(error, relPath));
       }
@@ -592,6 +600,10 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
         if (confirmAnswer) {
           return confirmAnswer;
         }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
+        }
         return err("workspace_write_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
@@ -682,6 +694,10 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
         const confirmAnswer = confirmAnswerOf(error);
         if (confirmAnswer) {
           return confirmAnswer;
+        }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
         }
         return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
       }
@@ -781,6 +797,10 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
           if (confirmAnswer) {
             return confirmAnswer;
           }
+          const accessRefusal = workspaceAccessRefusal(error);
+          if (accessRefusal) {
+            return refuse(accessRefusal.code, accessRefusal.message);
+          }
           return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
         }
       });
@@ -878,6 +898,10 @@ export function createWorkspaceMoveFileTool(baseContext: WorkspaceCallerContext 
         if (confirmAnswer) {
           return confirmAnswer;
         }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
+        }
         return err("workspace_move_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
@@ -955,6 +979,10 @@ export function createWorkspaceDeleteFileTool(baseContext: WorkspaceCallerContex
         const confirmAnswer = confirmAnswerOf(error);
         if (confirmAnswer) {
           return confirmAnswer;
+        }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
         }
         const message = (error as Error).message;
         if (message === "workspace_directory_root_forbidden") {
@@ -1109,6 +1137,10 @@ export function createWorkspaceSearchTool(baseContext: WorkspaceCallerContext = 
         const confirmAnswer = confirmAnswerOf(error);
         if (confirmAnswer) {
           return confirmAnswer;
+        }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
         }
         return err("workspace_search_failed", workspaceFailureMessage(error));
       }

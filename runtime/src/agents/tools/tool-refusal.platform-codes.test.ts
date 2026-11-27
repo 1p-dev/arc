@@ -39,6 +39,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { WORKSPACE_ACCESS_REFUSAL_CODES } from "../../workspaces/access.js";
 import { detectToolFailure } from "../memory/turn-failures.js";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
 import { isToolResultError } from "../pi-tool-result-error.js";
@@ -195,6 +196,8 @@ describe("guard B: the producers are found by reading the tree", () => {
   const RESOLVED_INDIRECT: Record<string, string> = {
     // `structuralPathRefusal`, the Workspace structural guard.
     "structural.code": "workspaces/tools/shared.ts",
+    // `workspaceAccessRefusal`, the Workspace access boundary (`WORKSPACE_ACCESS_REFUSAL_CODES`).
+    "accessRefusal.code": "workspaces/access.ts",
     // `resolveToolWorkspaceId`, the one rule for which workspace a file tool
     // acts on (0.3.245): `missing_workspace_id`, registered above.
     "chosen.code": "workspaces/tools/shared.ts",
@@ -281,6 +284,16 @@ describe("guard B: the producers are found by reading the tree", () => {
       expect(isPlatformRefusalCode(code) || isPlatformFaultCode(code), `${code} is neither refusal nor fault`).toBe(
         true,
       );
+    }
+  });
+
+  it("classifies every workspace access refusal code as a platform refusal", () => {
+    expect(WORKSPACE_ACCESS_REFUSAL_CODES.size).toBeGreaterThan(0);
+    for (const code of WORKSPACE_ACCESS_REFUSAL_CODES) {
+      expect(
+        isPlatformRefusalCode(code),
+        `${code} is a workspace access refusal and must be in PLATFORM_REFUSAL_CODES`,
+      ).toBe(true);
     }
   });
 

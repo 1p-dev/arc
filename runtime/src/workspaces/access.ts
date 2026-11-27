@@ -1,5 +1,5 @@
 import path from "node:path";
-import { assertNotImportedAgent } from "../agents/policy/imported-agents.js";
+import { assertNotImportedAgent, IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL } from "../agents/policy/imported-agents.js";
 import {
   agentHasLocalResourcePrincipal,
   resolveAgentLocalResourcePrincipal,
@@ -329,6 +329,77 @@ export function splitWorkspaceRefusal(error: unknown): { code: string; message: 
   return { code: "workspace_access_failed", message };
 }
 
+/**
+ * Every deliberate access or scope refusal raised by this module.
+ *
+ * Workspace tools return these through `toolRefusalResult` (`refuse(...)`) so
+ * an access denial or mistyped workspace id is classified as a refusal rather
+ * than a subsystem fault (`workspace_*_failed`) that triggers the save-memory
+ * nudge. `tool-refusal.platform-codes.test.ts` pins this set against
+ * `PLATFORM_REFUSAL_CODES` so the two never drift.
+ */
+export const WORKSPACE_ACCESS_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL,
+  "workspace_not_found_or_inaccessible",
+  "workspace_owned_by_another_agent",
+  "workspace_holds_memory_spaces",
+  "workspace_in_another_project",
+  "workspace_manage_access_required",
+  "protected_system_agent",
+  "memory_read_access_required",
+  "memory_write_access_required",
+  "invalid_workspace_base_path",
+]);
+
+/**
+ * If `error` is a deliberate workspace access refusal from this module, return
+ * its `{ code, message }` pair; otherwise `null` so the caller treats genuine
+ * filesystem or subsystem errors as faults.
+ */
+export function workspaceAccessRefusal(error: unknown): { code: string; message: string } | null {
+  const split = splitWorkspaceRefusal(error);
+  return WORKSPACE_ACCESS_REFUSAL_CODES.has(split.code) ? split : null;
+}
+
+const MAX_REACHABLE_WORKSPACES_IN_REFUSAL = 10;
+
+/**
+ * Explain a missing-workspace refusal with the id the caller passed and, when
+ * cheap and permission-safe, the workspaces this caller can actually reach.
+ *
+ * Uses `listAccessibleWorkspaces(context)` — the same permission boundary as
+ * `workspace_list` — so it never reveals another agent's private workspace,
+ * another project's workspace, or the Memory Spaces container.
+ */
+async function describeMissingWorkspace(workspaceIdOrSlug: string, context: WorkspaceCallerContext): Promise<string> {
+  const requested = workspaceIdOrSlug.trim();
+  const lead = requested
+    ? `No workspace '${requested}' you can reach; check the id.`
+    : "No workspace id was given; check the id.";
+  let reachable: AccessibleWorkspace[] = [];
+  try {
+    const listed = await listAccessibleWorkspaces(context);
+    if (Array.isArray(listed)) {
+      reachable = listed;
+    }
+  } catch {
+    // Callers or unit tests that cannot enumerate workspaces still get the
+    // requested id in the refusal.
+  }
+  if (reachable.length === 0) {
+    return `workspace_not_found_or_inaccessible: ${lead}`;
+  }
+  const shown = reachable.slice(0, MAX_REACHABLE_WORKSPACES_IN_REFUSAL).map(({ workspace }) => {
+    const label = workspace.name || workspace.slug;
+    return label && label !== workspace.id ? `${label} (${workspace.id})` : workspace.id;
+  });
+  const overflow =
+    reachable.length > MAX_REACHABLE_WORKSPACES_IN_REFUSAL
+      ? `, and ${reachable.length - MAX_REACHABLE_WORKSPACES_IN_REFUSAL} more (use workspace_list)`
+      : "";
+  return `workspace_not_found_or_inaccessible: ${lead} Workspaces you can reach: ${shown.join(", ")}${overflow}.`;
+}
+
 export async function requireWorkspaceAccess(
   workspaceIdOrSlug: string,
   context: WorkspaceCallerContext,
@@ -337,7 +408,7 @@ export async function requireWorkspaceAccess(
   assertNotImportedAgent(context.agentId);
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) {
-    throw new Error("workspace_not_found_or_inaccessible");
+    throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context));
   }
   if (requirement === "manage" && workspace.agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent: Engram's agent workspace is fixed");
@@ -503,7 +574,10 @@ export async function requireWorkspaceBasePathAccess(
     }
     const workspace = await workspaceGet(workspaceIdOrSlug.trim());
     if (!workspace) {
-      throw new Error("workspace_not_found_or_inaccessible", { cause: workspaceError });
+      if (splitWorkspaceRefusal(workspaceError).code === "workspace_not_found_or_inaccessible") {
+        throw workspaceError;
+      }
+      throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context), { cause: workspaceError });
     }
     const jobConnection = jobBasePathConnection({ workspace, basePath, context });
     if (!jobConnection) {
@@ -601,7 +675,7 @@ export async function requireWorkspaceFileAccess(
   assertNotImportedAgent(context.agentId);
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) {
-    throw new Error("workspace_not_found_or_inaccessible");
+    throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context));
   }
   const basePath = normaliseBasePath(basePathValue);
   const root = basePath ? path.resolve(workspace.localPath, basePath) : path.resolve(workspace.localPath);

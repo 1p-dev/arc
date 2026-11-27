@@ -304,7 +304,19 @@ describe("Workspace project access", () => {
       "direct membership",
     );
 
-    for (const workspace of [hidden, privateWorkspace, memoryWorkspace]) {
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: hidden.id,
+          path: "blocked.txt",
+          content: "blocked",
+        }),
+      ),
+    ).toMatchObject({ error: "confirm_required" });
+    for (const [workspace, expectedError] of [
+      [privateWorkspace, "workspace_owned_by_another_agent"],
+      [memoryWorkspace, "workspace_holds_memory_spaces"],
+    ] as const) {
       expect(
         payload(
           await createWorkspaceWriteFileTool(context).execute("call", {
@@ -313,10 +325,7 @@ describe("Workspace project access", () => {
             content: "blocked",
           }),
         ),
-      ).toMatchObject({
-        error: "workspace_write_file_failed",
-        message: expect.stringMatching(/^workspace_(in_another_project|owned_by_another_agent|holds_memory_spaces)\b/),
-      });
+      ).toMatchObject({ error: expectedError });
     }
     await expect(
       requireWorkspaceAccess(
@@ -646,7 +655,7 @@ describe("Workspace project access", () => {
           content: "child write",
         }),
       ),
-    ).toMatchObject({ error: "workspace_write_file_failed", message: "workspace_manage_access_required" });
+    ).toMatchObject({ error: "workspace_manage_access_required", message: "workspace_manage_access_required" });
     expect(
       payload(
         await createWorkspaceWriteFileTool(context).execute("call", {
@@ -725,8 +734,8 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_read_file_failed",
-      message: expect.stringContaining("workspace_in_another_project"),
+      error: "workspace_in_another_project",
+      message: expect.stringContaining("Parent jobs"),
     });
   });
 
@@ -827,8 +836,8 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_get_failed",
-      message: expect.stringContaining("workspace_in_another_project"),
+      error: "workspace_in_another_project",
+      message: expect.stringContaining("Hidden"),
     });
     expect(
       payload(
@@ -839,7 +848,7 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_write_file_failed",
+      error: "workspace_manage_access_required",
       message: "workspace_manage_access_required",
     });
     expect(
@@ -916,8 +925,8 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_read_file_failed",
-      message: expect.stringContaining("workspace_in_another_project"),
+      error: "workspace_in_another_project",
+      message: expect.stringContaining("Shared jobs"),
     });
     expect(
       payload(
@@ -928,8 +937,8 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_read_file_failed",
-      message: expect.stringContaining("workspace_in_another_project"),
+      error: "workspace_in_another_project",
+      message: expect.stringContaining("Shared jobs"),
     });
   });
 
@@ -990,7 +999,7 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_read_file_failed",
+      error: "memory_read_access_required",
       message: "memory_read_access_required",
     });
     expect(
@@ -1002,7 +1011,7 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_write_file_failed",
+      error: "memory_write_access_required",
       message: "memory_write_access_required",
     });
     expect(
@@ -1015,7 +1024,7 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_edit_file_failed",
+      error: "memory_write_access_required",
       message: "memory_write_access_required",
     });
 
@@ -1088,7 +1097,7 @@ describe("Workspace project access", () => {
         }),
       ),
     ).toMatchObject({
-      error: "workspace_read_file_failed",
+      error: "memory_read_access_required",
       message: "memory_read_access_required",
     });
     expect(
@@ -1141,7 +1150,7 @@ describe("Workspace project access", () => {
           path: "inherited-memory/existing.md",
         }),
       ),
-    ).toMatchObject({ error: "workspace_read_file_failed", message: "memory_read_access_required" });
+    ).toMatchObject({ error: "memory_read_access_required", message: "memory_read_access_required" });
   });
 
   it("blocks indirect Flowdown reads and writes to an unrelated Workspace", async () => {
@@ -1377,8 +1386,8 @@ describe("Workspace refusal messages", () => {
           content: "outside every Space root",
         }),
       );
-      expect(missed).toMatchObject({ error: "workspace_write_file_failed" });
-      expect(missed.message).toMatch(/^workspace_holds_memory_spaces: 'Memory systems' holds Memory Spaces/u);
+      expect(missed).toMatchObject({ error: "workspace_holds_memory_spaces" });
+      expect(missed.message).toMatch(/^'Memory systems' holds Memory Spaces/u);
       expect(missed.message).toMatch(/workspaceId and basePath it returns/u);
       expect(missed.message).not.toMatch(/linked to no project|belongs to project/u);
 
@@ -1399,6 +1408,67 @@ describe("Workspace refusal messages", () => {
     await expect(
       requireWorkspaceAccess("11111111-2222-3333-4444-555555555555", { agentId: "main" }, "use"),
     ).rejects.toThrow("workspace_not_found_or_inaccessible");
+  });
+
+  it("names the missing workspaceId and lists only permission-safe reachable workspaces", async () => {
+    const current = createProject({ name: "Missing id current" });
+    const other = createProject({ name: "Missing id other" });
+    const empty = createProject({ name: "Missing id empty" });
+    const reachable = await createWorkspace({ name: "Alpha", projectIds: [current.id] });
+    const hidden = await createWorkspace({ name: "Hidden Other", projectIds: [other.id] });
+    const wanda = await createWorkspace({
+      name: "Wanda Private",
+      agentId: "wanda",
+      projectIds: [],
+    });
+    const container = await createWorkspace({ name: "Memory systems", projectIds: [] });
+    const memoryRoot = join(container.localPath, "ops-space");
+    mkdirSync(join(memoryRoot, "memory", "inbox"), { recursive: true });
+    insertSharedMemory({
+      slug: "ops-space",
+      workspacePath: container.localPath,
+      systemRoot: memoryRoot,
+    });
+    setProjectLink({
+      projectId: current.id,
+      entityType: "workspace",
+      entityId: reachable.id,
+      access: "manage",
+    });
+
+    const mistypedId = "69780ccc-348e-49f4-8e66-7ed5ec5c71";
+    const result = await createWorkspaceWriteFileTool({
+      agentId: "worker-a",
+      projectId: current.id,
+    }).execute("call", {
+      workspaceId: mistypedId,
+      path: "memory/inbox/note.md",
+      content: "hello\n",
+    });
+    const body = payload(result);
+    expect(body.error).toBe("workspace_not_found_or_inaccessible");
+    expect((result as { details?: Record<string, unknown> }).details?.refusal).toBe(true);
+    expect(body.message).toContain(`No workspace '${mistypedId}' you can reach; check the id.`);
+    expect(body.message).toContain(`Workspaces you can reach: Alpha (${reachable.id}).`);
+    expect(body.message).not.toContain("Hidden Other");
+    expect(body.message).not.toContain(hidden.id);
+    expect(body.message).not.toContain("Wanda Private");
+    expect(body.message).not.toContain(wanda.id);
+    expect(body.message).not.toContain("Memory systems");
+    expect(body.message).not.toContain(container.id);
+
+    const noReachableResult = await createWorkspaceWriteFileTool({
+      agentId: "worker-a",
+      projectId: empty.id,
+    }).execute("call", {
+      workspaceId: mistypedId,
+      path: "note.md",
+      content: "hello\n",
+    });
+    const noReachableBody = payload(noReachableResult);
+    expect(noReachableBody.error).toBe("workspace_not_found_or_inaccessible");
+    expect((noReachableResult as { details?: Record<string, unknown> }).details?.refusal).toBe(true);
+    expect(noReachableBody.message).toBe(`No workspace '${mistypedId}' you can reach; check the id.`);
   });
 
   /**

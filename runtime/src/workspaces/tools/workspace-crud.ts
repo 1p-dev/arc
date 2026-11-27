@@ -4,13 +4,18 @@
  * consumer and no seam entry changed.
  */
 
-import { jsonToolResult as ok, toolErrorResult as err } from "../../agents/tools/registry/tool-result.js";
+import {
+  jsonToolResult as ok,
+  toolErrorResult as err,
+  toolRefusalResult as refuse,
+} from "../../agents/tools/registry/tool-result.js";
 import { CALL_CONFIRM_PROPERTIES } from "../../agents/tools/registry/tool-schemas.js";
 import { listProjectsForEntity } from "../../projects/store.js";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
   resolveWorkspaceCallerProjectId,
+  workspaceAccessRefusal,
   type WorkspaceCallerContext,
 } from "../access.js";
 import { workspaceDelete, workspaceUpdate } from "../manager.js";
@@ -102,6 +107,10 @@ export function createWorkspaceGetTool(baseContext: WorkspaceCallerContext = {})
         if (confirmAnswer) {
           return confirmAnswer;
         }
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
+        }
         return err("workspace_get_failed", (error as Error).message);
       }
     },
@@ -131,6 +140,10 @@ export function createWorkspaceDeleteTool(context: WorkspaceCallerContext = {}) 
         const result = await workspaceDelete(workspace.id);
         return ok({ deleted: true, id: result.id, message: "Workspace deleted." });
       } catch (error) {
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
+        }
         return err("workspace_delete_failed", (error as Error).message);
       }
     },
@@ -162,6 +175,10 @@ export function createWorkspaceUpdateTool(context: WorkspaceCallerContext = {}) 
         const ws = await workspaceUpdate(workspace.id, { name, description });
         return ok({ id: ws.id, name: ws.name, description: ws.description, message: "Workspace updated." });
       } catch (error) {
+        const accessRefusal = workspaceAccessRefusal(error);
+        if (accessRefusal) {
+          return refuse(accessRefusal.code, accessRefusal.message);
+        }
         return err("workspace_update_failed", (error as Error).message);
       }
     },
