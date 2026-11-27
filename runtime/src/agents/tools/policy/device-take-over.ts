@@ -57,26 +57,61 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/** The device the call reaches, as the call names it. */
-function deviceOf(args: Record<string, unknown>): string {
-  return text(args.node) ?? text(args.nodeId) ?? "your paired computer";
+/** The longest outside value the card's sentence shows whole; a longer one is named, and shown in full after it. */
+export const CARD_QUOTE_MAX_CHARS = 80;
+
+/**
+ * Pure. Outside text as the card may show it (the Arc lead, 27 Nov 2026 12:27): every line break visible as ⏎, a tab
+ * as ⇥, and every other control or invisible character as its code point, so nothing it carries can start a line of
+ * its own or hide on the card ("…⏎Approved").
+ */
+export function visibleOnCard(value: string): string {
+  return value
+    .replace(/\r\n|\n|\r|\u2028|\u2029/gu, "⏎")
+    .replace(/\t/gu, "⇥")
+    .replace(/[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0]/gu, (char) => `\\u{${char.codePointAt(0)?.toString(16).toUpperCase()}}`);
 }
 
-/** Pure. What will happen, in the operator's words, for the card. */
-export function deviceCallInPlainWords(tool: string, args: Record<string, unknown>): string {
-  const on = deviceOf(args);
-  if (tool === "exec") {
-    return `Run this command on ${on}: ${text(args.command) ?? "(no command given)"}`;
+/** The outside values one card quotes, each shown whole: in the sentence, or after it when too long for the sentence. */
+class CardQuotes {
+  readonly details: string[] = [];
+  quote(value: unknown, what: string): string {
+    const raw = typeof value === "string" ? value : Array.isArray(value) ? value.join(" ") : undefined;
+    if (raw === undefined || raw.trim() === "") {
+      return `(no ${what} given)`;
+    }
+    const shown = visibleOnCard(raw.trim());
+    if (shown.length <= CARD_QUOTE_MAX_CHARS) {
+      return shown;
+    }
+    this.details.push(`${what}: ${shown}`);
+    return `(long ${what}: see details)`;
   }
-  const action = text(args.action) ?? "(no action given)";
+}
+
+/** Pure. What will happen, in the operator's words, for the card; every outside value shown whole (`visibleOnCard`). */
+export function deviceCallInPlainWords(tool: string, args: Record<string, unknown>): string {
+  const q = new CardQuotes();
+  const line = sentenceOf(tool, args, q);
+  return q.details.length > 0 ? `${line}. Details: ${q.details.join("; ")}` : line;
+}
+
+function sentenceOf(tool: string, args: Record<string, unknown>, q: CardQuotes): string {
+  const named = text(args.node) ?? text(args.nodeId);
+  const on = named ? q.quote(named, "computer") : "your paired computer";
+  if (tool === "exec") {
+    return `Run this command on ${on}: ${q.quote(args.command, "command")}`;
+  }
+  const action = text(args.action);
+  const actionShown = q.quote(action, "action");
   if (tool === "browser") {
     const url = text(args.targetUrl) ?? text(args.url);
     const kind = text((args.request as { kind?: unknown } | undefined)?.kind);
     switch (action) {
       case "navigate":
-        return `Open ${url ?? "a page"} in your browser on ${on}`;
+        return `Open ${url ? q.quote(url, "address") : "a page"} in your browser on ${on}`;
       case "open":
-        return `Open a new tab${url ? ` at ${url}` : ""} in your browser on ${on}`;
+        return `Open a new tab${url ? ` at ${q.quote(url, "address")}` : ""} in your browser on ${on}`;
       case "close":
         return `Close a tab in your browser on ${on}`;
       case "focus":
@@ -84,11 +119,11 @@ export function deviceCallInPlainWords(tool: string, args: Record<string, unknow
       case "act":
         return kind === "type" || kind === "fill" || kind === "press"
           ? `Type into the page in your browser on ${on}`
-          : `Click or act on the page in your browser on ${on}${kind ? ` (${kind})` : ""}`;
+          : `Click or act on the page in your browser on ${on}${kind ? ` (${q.quote(kind, "kind")})` : ""}`;
       case "upload":
         return `Upload a file into the page in your browser on ${on}`;
       default:
-        return `Use your browser on ${on} (${action})`;
+        return `Use your browser on ${on} (${actionShown})`;
     }
   }
   switch (action) {
@@ -103,11 +138,11 @@ export function deviceCallInPlainWords(tool: string, args: Record<string, unknow
       return `Carry out a list of clicks and keystrokes on ${on}`;
     case "run":
     case "invoke":
-      return `Run "${text(args.command) ?? text(args.invokeCommand) ?? action}" on ${on}`;
+      return `Run "${q.quote(args.command ?? args.invokeCommand, "command")}" on ${on}`;
     case "fs_write":
-      return `Write the file ${text(args.path) ?? "(no path given)"} on ${on}`;
+      return `Write the file ${q.quote(args.path, "path")} on ${on}`;
     default:
-      return `Do "${action}" on ${on}`;
+      return `Do "${actionShown}" on ${on}`;
   }
 }
 
