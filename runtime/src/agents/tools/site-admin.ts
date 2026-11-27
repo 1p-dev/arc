@@ -33,6 +33,10 @@ import { resolveMainSessionKeyFromConfig } from "../../config/sessions/main-sess
 import { ArcSchema } from "../../config/zod-schema.arc.js";
 import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH } from "../../cron/store-move-guard.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
+import {
+  CONTROL_UI_AGENT_WRITE_REFUSAL,
+  changedOperatorOnlyControlUiPaths,
+} from "../../gateway/control-ui-agent-write-guard.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
@@ -1096,6 +1100,8 @@ export function applyConfigOp(
   const channelsBefore = section === "channels" ? structuredClone(config.channels) : undefined;
   // Nor an MCP server bound to a signed-request destination.
   const mcpBefore = section === "mcp" ? structuredClone(config.mcp) : undefined;
+  // Nor which code runs in the operator's browser (`gateway/control-ui-agent-write-guard.ts`).
+  const gatewayBefore = section === "gateway" ? structuredClone(config.gateway) : undefined;
 
   const updated: string[] = [];
   const unchanged: string[] = [];
@@ -1211,6 +1217,22 @@ export function applyConfigOp(
         ok: false,
         error: "operator_only",
         message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
+      };
+    }
+  }
+
+  if (section === "gateway") {
+    const changed = changedOperatorOnlyControlUiPaths({ gateway: gatewayBefore }, { gateway: config.gateway });
+    if (changed.length > 0) {
+      if (gatewayBefore === undefined) {
+        delete config.gateway;
+      } else {
+        config.gateway = gatewayBefore;
+      }
+      return {
+        ok: false,
+        error: "operator_only",
+        message: `Refusing update_config: ${CONTROL_UI_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
       };
     }
   }

@@ -15,6 +15,8 @@ Set either of these to an origin:
 
 The environment wins when both are set. A change takes effect when the gateway restarts.
 
+Both are the operator's alone. The asset origin decides which code runs in the operator's own browser, as `gateway.controlUi.root` does, so an agent's config write (`site_admin`, or the config methods) that sets, changes or removes either key is refused under every mode, with no confirm step that could allow it.
+
 The value is an origin alone: `https://`, a host name and an optional port, with nothing after it, not even a trailing slash, and in lower case. `https://assets.example.com` and `https://assets.example.com:8443` are accepted. `http://assets.example.com`, `https://assets.example.com/`, `https://assets.example.com/assets` and `https://Assets.example.com` are not. A value that is not accepted is ignored, and the gateway log says so once at start (`evt=ui-asset-origin-invalid`, naming where the value came from). An invalid environment value turns the feature off: the gateway does not fall back to the config's value.
 
 Unset, the UI is served exactly as before: the same `index.html`, the same Content-Security-Policy and the same ETag.

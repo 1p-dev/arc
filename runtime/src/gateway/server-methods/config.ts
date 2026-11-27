@@ -43,6 +43,7 @@ import { liveTranscriptionRefusals } from "../../voice/voice-models.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
 import { formatControlPlaneActor, resolveControlPlaneActor, summarizeChangedPaths } from "../control-plane-audit.js";
+import { CONTROL_UI_AGENT_WRITE_REFUSAL, changedOperatorOnlyControlUiPaths } from "../control-ui-agent-write-guard.js";
 import {
   ErrorCodes,
   errorShape,
@@ -208,8 +209,10 @@ function requireAgentLeavesChannelExecApprovals(params: {
 /**
  * Signed-request destinations, and the MCP servers bound to them, are the
  * operator's (`signed-requests/agent-write-guard.ts`), and so is the `arc`
- * section that names the pretend projects (`arc-live/pretend-guard.ts`). An
- * agent's write that changes any of them is refused; the operator's is not.
+ * section that names the pretend projects (`arc-live/pretend-guard.ts`), and
+ * the two keys that decide which code the operator's browser runs
+ * (`gateway/control-ui-agent-write-guard.ts`). An agent's write that changes
+ * any of them is refused; the operator's is not.
  */
 function requireAgentLeavesOperatorOnlyConfig(params: {
   client: GatewayClient | null | undefined;
@@ -223,16 +226,22 @@ function requireAgentLeavesOperatorOnlyConfig(params: {
   }
   const signed = changedOperatorOnlySignedRequestPaths(params.currentSource, params.next);
   const arc = changedOperatorOnlyArcPaths(params.currentSource, params.next);
-  if (signed.length === 0 && arc.length === 0) {
+  const controlUi = changedOperatorOnlyControlUiPaths(params.currentSource, params.next);
+  if (signed.length === 0 && arc.length === 0 && controlUi.length === 0) {
     return true;
   }
-  const refusal = signed.length > 0 ? SIGNED_REQUESTS_AGENT_WRITE_REFUSAL : ARC_AGENT_WRITE_REFUSAL;
+  const refusal =
+    signed.length > 0
+      ? SIGNED_REQUESTS_AGENT_WRITE_REFUSAL
+      : arc.length > 0
+        ? ARC_AGENT_WRITE_REFUSAL
+        : CONTROL_UI_AGENT_WRITE_REFUSAL;
   params.respond(
     false,
     undefined,
     errorShape(
       ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${refusal} (${[...signed, ...arc].join(", ")}).`,
+      `${params.methodName} refused: ${refusal} (${[...signed, ...arc, ...controlUi].join(", ")}).`,
     ),
   );
   return false;
