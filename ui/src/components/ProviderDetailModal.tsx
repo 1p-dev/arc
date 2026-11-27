@@ -20,7 +20,9 @@ import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
-import { FactSection } from "@/components/provider-detail/DetailSection";
+import { DETAIL_CARD, FactSection } from "@/components/provider-detail/DetailSection";
+import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
+import type { AgentUseView } from "@/lib/agentUse";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 
@@ -101,6 +103,9 @@ export function ProviderDetailModal({
   accountKind,
   uses,
   onlyHarness,
+  agentUse,
+  onSetAgentUse,
+  settingAgentUse,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -137,6 +142,10 @@ export function ProviderDetailModal({
   uses?: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">>;
   /** The one harness the account serves, when its Used for answer names one (a sign-in held on a computer). */
   onlyHarness?: string;
+  /** Its "Let my agents use it" switch, on an account a coding harness can use; with `onSetAgentUse` it can change. */
+  agentUse?: AgentUseView;
+  onSetAgentUse?: (allowed: boolean) => void;
+  settingAgentUse?: boolean;
 }) {
   const [editingName, setEditingName] = useState(false);
   const resolvedCustomName = customName ?? account?.customName;
@@ -164,7 +173,7 @@ export function ProviderDetailModal({
   const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const twoColumns = Boolean(usage) || hasBilling;
+    const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId);
     const noDetails = nothingToSay && !twoColumns;
     const factsColumn =
       facts.groups.length > 0 || noDetails ? (
@@ -247,6 +256,17 @@ export function ProviderDetailModal({
                   facts={facts.billing}
                 />
                 <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
+                {agentUse && profileId ? (
+                  <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>
+                    <AccountAgentUse
+                      profileId={profileId}
+                      accountName={resolvedCustomName ?? defaultName ?? title}
+                      agentUse={agentUse}
+                      busy={settingAgentUse}
+                      {...(onSetAgentUse ? { onChange: onSetAgentUse } : {})}
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {factsColumn}
