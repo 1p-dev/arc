@@ -236,6 +236,8 @@ type Scan = {
   depth: number;
   /** The links the line makes, as each command runs: one map for the whole line, nested readings included. */
   links: PendingLinks;
+  /** A protected file a find or ls on the line lists, for an xargs that reads the names (`listedHeld`). */
+  listed?: string | null;
 };
 
 const MAX_DEPTH = 6;
@@ -406,6 +408,13 @@ function wordHolds(word: ShellWord, scan: Scan): string | null {
   }
   if (read === "unknown") {
     return protectedNameAlone(word.text, scan.env);
+  }
+  // A glob that may match a protected file itself (`~/.1p/jobs/*`).
+  for (const pattern of read.patterns) {
+    const hit = permissionFileByGlob(pattern, scan);
+    if (hit) {
+      return hit;
+    }
   }
   for (const absolute of read.paths) {
     const hit = folderHolds(absolute, scan);
@@ -793,6 +802,9 @@ function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | nul
     return null;
   }
   const sources = targets[0] ? positional : positional.slice(0, -1);
+  const noTargetDirectory = args.some(
+    (arg) => arg.text === "--no-target-directory" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("T")),
+  );
   const direct = wordHits(destination, scan);
   if (direct) {
     return direct;
@@ -803,8 +815,12 @@ function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | nul
   }
   for (const source of sources) {
     // By string, not `path.join`, so a `..` in the destination is left for the kernel to take.
-    const into = word(`${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`);
-    const hit = source.opaque ? null : wordNames(into, scan);
+    // A glob source keeps its glob: `cp /tmp/*.json ~/.1p/` may write `~/.1p/1p.json`.
+    const into: ShellWord = {
+      ...word(`${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`),
+      glob: source.glob,
+    };
+    const hit = source.opaque ? null : noTargetDirectory ? null : wordNames(into, scan);
     if (hit) {
       return hit;
     }
@@ -813,7 +829,8 @@ function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | nul
     }
     // A tree copied onto a folder that holds a protected file may bring its own copy of it:
     // `cp -r evil/. ~/.1p`, `rsync -a evil/ ~/.1p/`, `cp -r .1p ~/`.
-    const contents = source.text === "." || /\/\.?$/u.test(source.text);
+    // `-T` copies the source as the destination itself, and a glob source copies each match into it.
+    const contents = noTargetDirectory || source.glob || source.text === "." || /\/\.?$/u.test(source.text);
     const held = source.opaque ? wordHolds(destination, scan) : wordHolds(contents ? destination : into, scan);
     if (held) {
       return held;
@@ -854,7 +871,7 @@ function copiesTrees(args: ShellWord[]): boolean {
 }
 
 /** Programs that unpack an archive into a folder. */
-const EXTRACTORS = new Set(["tar", "bsdtar", "gtar", "unzip", "cpio", "7z", "7za", "7zr"]);
+const EXTRACTORS = new Set(["tar", "bsdtar", "gtar", "unzip", "cpio", "7z", "7za", "7zr", "ar"]);
 
 /**
  * Where an archive is unpacked, judged as a write to that whole folder
@@ -910,6 +927,10 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
     }
     const folders = optionValues(args, ["-D"], ["--directory"]);
     return firstHold(folders.length > 0 ? folders : [here], scan);
+  }
+  if (program === "ar") {
+    // `ar x lib.a` (or `-x`, `xv`) unpacks its members here.
+    return /^-?[a-zA-Z]*x/u.test(args[0]?.text ?? "") ? wordHolds(here, scan) : null;
   }
   // 7z: `x` or `e` unpacks, into `-o<folder>` or here.
   if (!["x", "e"].includes(args[0]?.text ?? "")) {
@@ -1026,12 +1047,76 @@ function playerOneCliWrite(args: ShellWord[]): string | null {
   return null;
 }
 
-function findWrite(args: ShellWord[], scan: Scan): string | null {
+/**
+ * The protected file a `find` may match: one its start folders hold, unless
+ * its `-name`/`-iname` tests rule out every protected name (`find ~ -name
+ * '*.tmp' -delete`). Any `-o`, `!` or `-not` may widen the match, so then no
+ * name rules anything out.
+ */
+function findMatchesHeld(args: ShellWord[], scan: Scan): string | null {
   // The folders find starts from: the words before its first expression (`.` when none).
   const firstExpression = args.findIndex((arg) => /^[-(!,]/u.test(arg.text));
   const starts = args.slice(0, firstExpression === -1 ? args.length : firstExpression);
-  // Each match is any file under a start folder: one that holds a protected file may hand it on.
   const held = (starts.length > 0 ? starts : [word(".")]).map((start) => wordHolds(start, scan)).find(Boolean) ?? null;
+  if (!held) {
+    return null;
+  }
+  const expression = args.slice(starts.length);
+  if (expression.some((arg) => ["-o", "-or", "!", "-not"].includes(arg.text))) {
+    return held;
+  }
+  const names: RegExp[] = [];
+  expression.forEach((arg, index) => {
+    const value = expression[index + 1]?.text;
+    if ((arg.text === "-name" || arg.text === "-iname") && value !== undefined) {
+      const pattern = globPattern(value);
+      names.push(arg.text === "-iname" ? new RegExp(pattern.source, "iu") : pattern);
+    }
+  });
+  if (names.length === 0) {
+    return held;
+  }
+  const protectedNames = [
+    ...new Set(protectedFiles(scan).map(([file]) => path.basename(file))),
+    "orchestration.db-wal",
+    "orchestration.db-shm",
+    "orchestration.db-journal",
+  ];
+  // Every -name test must match for a file to be found: one protected name passing them all is enough.
+  return protectedNames.some((name) => names.every((pattern) => pattern.test(name))) ? held : null;
+}
+
+/**
+ * The protected file a command on the line lists from a folder that holds it,
+ * for an `xargs` that reads those names (`find ~ -name 1p.json | xargs rm`):
+ * `find` (by its start folders and names) or `ls` (by its operands, or here).
+ */
+function listedHeld(reading: ShellReading, scan: Scan): string | null {
+  for (const simple of reading.commands) {
+    const call = resolveCall(simple.words);
+    if (!call || call.stdin) {
+      continue;
+    }
+    if (call.program === "find") {
+      const held = findMatchesHeld(call.args, scan);
+      if (held) {
+        return held;
+      }
+    }
+    if (call.program === "ls" || call.program === "fd" || call.program === "fdfind" || call.program === "locate") {
+      const listed = operands(call.args);
+      const held = firstHold(listed.length > 0 || call.program === "locate" ? listed : [word(".")], scan);
+      if (held) {
+        return held;
+      }
+    }
+  }
+  return null;
+}
+
+function findWrite(args: ShellWord[], scan: Scan): string | null {
+  // Each match is any file under a start folder: one that holds a protected file may hand it on.
+  const held = findMatchesHeld(args, scan);
   for (const flag of ["-fprint", "-fprint0", "-fprintf", "-fls"]) {
     const index = args.findIndex((arg) => arg.text === flag);
     const target = index === -1 ? undefined : args[index + 1];
@@ -1073,8 +1158,10 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
   }
   const { program } = call;
   // A name xargs reads, after a `cd` into a folder that holds a protected file, may be that file.
-  const stdinHeld =
-    call.stdin && scan.cwds ? (scan.cwds.map((cwd) => folderHolds(cwd, scan)).find(Boolean) ?? null) : null;
+  // A name xargs reads may also come from a find or ls on the line over a folder that holds one.
+  const stdinHeld = call.stdin
+    ? ((scan.cwds ? (scan.cwds.map((cwd) => folderHolds(cwd, scan)).find(Boolean) ?? null) : null) ?? scan.listed)
+    : null;
   const args = stdinHeld
     ? call.args.map((arg) =>
         arg === OPAQUE || (call.stdin?.replace && arg.text.includes(call.stdin.replace))
@@ -1203,14 +1290,15 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
 
 const OUTPUT_REDIRECTS = new Set([">", ">>", ">|", "&>", "&>>", "<>"]);
 
-function writesIn(command: string, scan: Scan): string | null {
-  if (scan.depth > MAX_DEPTH) {
-    return scan.named;
+function writesIn(command: string, given: Scan): string | null {
+  if (given.depth > MAX_DEPTH) {
+    return given.named;
   }
   const reading = readShellCommand(command);
-  if (!reading.complete && scan.named) {
-    return scan.named;
+  if (!reading.complete && given.named) {
+    return given.named;
   }
+  const scan: Scan = { ...given, listed: given.listed ?? listedHeld(reading, given) };
   for (const nested of reading.nested) {
     const hit = writesIn(nested, { ...scan, depth: scan.depth + 1 });
     if (hit) {
