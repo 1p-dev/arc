@@ -39,6 +39,49 @@ describe("the session's account", () => {
     });
   });
 
+  it("ignores an override that belongs to another provider when a provider is requested", () => {
+    const entry = {
+      authProfileOverride: "anthropic:d2",
+      authProfileOverrideSource: "user",
+      harnessAccounts: {
+        "openai-codex": { profileId: "openai-codex:a", at: 9 },
+      },
+      lastTurn: lastTurn("anthropic:d4"),
+    };
+    // Matching provider (case-insensitive and alias-normalised) keeps the override.
+    expect(resolveSessionAccount(entry, "Anthropic")).toEqual({
+      profileId: "anthropic:d2",
+      source: "override-user",
+    });
+    expect(resolveSessionAccount({ authProfileOverride: "z-ai:work" }, "zai")).toEqual({
+      profileId: "z-ai:work",
+      source: "override-auto",
+    });
+    // Another provider skips the override and falls through to harness-pin / last-turn / undefined.
+    expect(resolveSessionAccount(entry, "openai-codex")).toEqual({
+      profileId: "openai-codex:a",
+      source: "harness-pin",
+    });
+    expect(
+      resolveSessionAccount(
+        {
+          authProfileOverride: "openai-codex:a",
+          lastTurn: lastTurn("anthropic:d4"),
+        },
+        "anthropic",
+      ),
+    ).toEqual({
+      profileId: "anthropic:d4",
+      source: "last-turn",
+    });
+    expect(resolveSessionAccount(entry, "google")).toBeUndefined();
+    // A legacy override id with no provider prefix stays untouched.
+    expect(resolveSessionAccount({ authProfileOverride: "custom-profile" }, "openai-codex")).toEqual({
+      profileId: "custom-profile",
+      source: "override-auto",
+    });
+  });
+
   it("is the account the last request went out on, for a spawned session with no override", () => {
     expect(resolveSessionAccount({ lastTurn: lastTurn("anthropic:d2") })).toEqual({
       profileId: "anthropic:d2",

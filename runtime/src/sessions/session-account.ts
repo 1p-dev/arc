@@ -3,7 +3,7 @@
  *
  * Account placement (part 3) puts every session's account on record. In order:
  *   1. the row's override (`authProfileOverride`): the operator's pick (source `user`), or the runtime's (`auto`,
- *      which is also what an override with no source is);
+ *      which is also what an override with no source is); with a provider named, only an override for that provider;
  *   2. a harness session's pin for the provider (`harnessAccounts`, written by the harness pool), which outlives a
  *      restart and a key renewal;
  *   3. the account the session's last measured request went out on (`lastTurn.request.authProfileId`), which every
@@ -13,6 +13,7 @@
  * the row it is given, and values of the wrong shape (an older build's, a hand edit) count as absent.
  */
 
+import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import type { SessionHarnessAccount } from "../config/sessions/types.js";
 
 export type SessionAccountSource = "override-user" | "override-auto" | "harness-pin" | "last-turn";
@@ -116,6 +117,21 @@ function lastRequestAccount(row: SessionAccountRow, provider: string | undefined
   return text(turn.request.authProfileId);
 }
 
+/**
+ * Whether an `authProfileOverride` id belongs to `provider`. Profile ids written
+ * by the runtime carry a `<provider>:<slug>` prefix; compare the prefix with
+ * `normalizeProviderIdForAuth` so aliases (`z-ai`/`zai`, `kimi-coding`/`kimi`)
+ * match. A legacy id with no colon names no provider in the row alone, so keep
+ * it rather than dropping a custom profile name.
+ */
+function overrideMatchesProvider(profileId: string, provider: string): boolean {
+  const colon = profileId.indexOf(":");
+  if (colon <= 0) {
+    return true;
+  }
+  return normalizeProviderIdForAuth(profileId.slice(0, colon)) === normalizeProviderIdForAuth(provider);
+}
+
 /** The account the session is on, and where the row says so; undefined when the row records none. */
 export function resolveSessionAccount(
   row: SessionAccountRow | undefined,
@@ -124,18 +140,19 @@ export function resolveSessionAccount(
   if (!row) {
     return undefined;
   }
+  const requestedProvider = text(provider);
   const override = text(row.authProfileOverride);
-  if (override) {
+  if (override && (!requestedProvider || overrideMatchesProvider(override, requestedProvider))) {
     return {
       profileId: override,
       source: row.authProfileOverrideSource === "user" ? "override-user" : "override-auto",
     };
   }
-  const pinned = harnessPin(row, provider ?? undefined);
+  const pinned = harnessPin(row, requestedProvider);
   if (pinned) {
     return { profileId: pinned, source: "harness-pin" };
   }
-  const last = lastRequestAccount(row, provider ?? undefined);
+  const last = lastRequestAccount(row, requestedProvider);
   return last ? { profileId: last, source: "last-turn" } : undefined;
 }
 
