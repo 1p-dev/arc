@@ -90,6 +90,8 @@ beforeEach(() => {
   gw.request.mockImplementation(async (method: string, params: { sessionKey?: string }) => {
     if (method === "apps.get") return res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "", places: ["page"] } } });
     if (method === "apps.session.mint") return res(SESSION);
+    // Live arc opened bare asks which arc the project opens on (`arc.target`, #505): a real project with no arc chat.
+    if (method === "arc.target") return res({ ok: true, pretend: false });
     if (method === "session_index.get") {
       const key = params?.sessionKey;
       return res({ session: { sessionKey: key, projectId: key === Q_CHAT ? "Q" : "P" } });
