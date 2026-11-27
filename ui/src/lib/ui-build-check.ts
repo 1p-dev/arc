@@ -14,11 +14,17 @@
  * inert and never offers a reload.
  */
 
+/**
+ * Each reference from its `/assets/` on, without the host: the runtime may point the same build's files at a UI
+ * asset origin or back at itself between two loads (runtime/src/gateway/control-ui-asset-origin-check.ts), and a
+ * change of host alone is not a new build.
+ */
 function collectAssetRefs(doc: Document): string[] {
   const refs = new Set<string>();
   for (const el of Array.from(doc.querySelectorAll("script[src], link[href]"))) {
     const value = el.getAttribute("src") ?? el.getAttribute("href") ?? "";
-    if (value.includes("/assets/")) refs.add(value);
+    const at = value.indexOf("/assets/");
+    if (at >= 0) refs.add(value.slice(at));
   }
   return Array.from(refs).sort();
 }
