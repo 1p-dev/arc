@@ -6,6 +6,8 @@
 
 export type PinnedKind = "file" | "text" | "skill" | "tool";
 
+export type PinnedTrigger = "pre-compaction";
+
 /** Who put an item there, as the runtime says it to the operator: the operator, a session (the agent or its manager), or the agent loading a skill or tool for itself. */
 export type PinnedBy = { by: "you" } | { by: "loaded" } | { by: "session"; sessionKey: string; label: string | null };
 
@@ -14,6 +16,8 @@ export type PinnedItem = {
   kind: PinnedKind;
   /** A file's path in the session's workspace, a text's first 200 characters, a skill's or a tool's name. */
   value: string;
+  /** Lifecycle reminders set on this item (e.g. "pre-compaction"); always empty for tools. */
+  triggers: PinnedTrigger[];
   /** Its size as the runtime counts it, in bytes; null for a tool, which counts towards nothing. */
   bytes: number | null;
   /** Why a file could not be read the last time it was weighed ("missing", "too-large", ...), or null. */
@@ -52,11 +56,22 @@ export type PinsChangeAnswer = { ok: true; state: PinnedState; alreadyPinned: bo
 type Raw = Record<string, unknown>;
 
 const KINDS: readonly PinnedKind[] = ["file", "text", "skill", "tool"];
+const TRIGGERS: readonly PinnedTrigger[] = ["pre-compaction"];
 
 const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
 const count = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+
+function readTriggers(raw: unknown, kind: PinnedKind): PinnedTrigger[] {
+  if (kind === "tool" || !Array.isArray(raw)) return [];
+  const next: PinnedTrigger[] = [];
+  for (const item of raw) {
+    const match = TRIGGERS.find((candidate) => candidate === item);
+    if (match && !next.includes(match)) next.push(match);
+  }
+  return next;
+}
 
 function readPinnedBy(raw: unknown): PinnedBy | null {
   if (raw === "you" || raw === "operator") return { by: "you" };
@@ -78,6 +93,7 @@ function readItem(raw: unknown): PinnedItem | null {
     id,
     kind,
     value,
+    triggers: readTriggers(raw.triggers, kind),
     bytes: kind === "tool" ? null : (count(raw.bytes) ?? 0),
     unreadable: text(raw.unreadable),
     pinnedBy,

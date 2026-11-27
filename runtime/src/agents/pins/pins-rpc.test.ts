@@ -90,14 +90,51 @@ describe("the scopes", () => {
   // Review of pins, re-check must-fix 2: a write-scoped client is every
   // internal re-entry and backend caller, so changing a session's pins as the
   // operator is ADMIN, like sessions.patch and chat.inject.
-  it("pins.list is READ; pins.add and pins.remove are ADMIN", () => {
+  it("pins.list is READ; pins.add, pins.update and pins.remove are ADMIN", () => {
     expect(resolveRequiredOperatorScopeForMethod(M.list)).toBe("operator.read");
     expect(resolveRequiredOperatorScopeForMethod(M.add)).toBe("operator.admin");
+    expect(resolveRequiredOperatorScopeForMethod(M.update)).toBe("operator.admin");
     expect(resolveRequiredOperatorScopeForMethod(M.remove)).toBe("operator.admin");
   });
 });
 
-describe("pins.add, pins.list and pins.remove", () => {
+describe("pins.add, pins.update, pins.list and pins.remove", () => {
+  it("supports pre-compaction triggers on pins.add and pins.update, and refuses them on tools", async () => {
+    const added = await call(M.add, {
+      sessionKey: WORKER,
+      kind: "file",
+      value: "arc/DIRECTIVE.md",
+      triggers: ["pre-compaction"],
+    });
+    expect(added.result).toMatchObject({
+      ok: true,
+      pin: { kind: "file", value: "arc/DIRECTIVE.md", triggers: ["pre-compaction"] },
+    });
+
+    const cleared = await call(M.update, {
+      sessionKey: WORKER,
+      id: added.result?.pin.id,
+      triggers: [],
+    });
+    expect(cleared.result).toMatchObject({ ok: true, pin: { id: added.result?.pin.id } });
+    expect(cleared.result?.pin.triggers).toBeUndefined();
+
+    const reenabled = await call(M.update, {
+      sessionKey: WORKER,
+      id: added.result?.pin.id,
+      triggers: ["pre-compaction"],
+    });
+    expect(reenabled.result).toMatchObject({ ok: true, pin: { triggers: ["pre-compaction"] } });
+
+    const refusedTool = await call(M.add, {
+      sessionKey: WORKER,
+      kind: "tool",
+      value: "journal",
+      triggers: ["pre-compaction"],
+    });
+    expect(refusedTool.ok).toBe(false);
+    expect(refusedTool.error?.message).toContain("Tools cannot carry triggers");
+  });
   it("the operator pins, lists and removes through the one implementation, recorded as the operator's", async () => {
     const added = await call(M.add, { sessionKey: WORKER, kind: "file", value: "arc/DIRECTIVE.md" });
     expect(added.result).toMatchObject({ ok: true, pin: { kind: "file", value: "arc/DIRECTIVE.md", pinnedBy: "you" } });

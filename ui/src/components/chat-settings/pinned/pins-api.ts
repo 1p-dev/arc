@@ -2,6 +2,7 @@ import type { GatewayClient } from "@/gateway/client";
 import {
   readPinsChangeAnswer,
   readPinsListAnswer,
+  type PinnedTrigger,
   type PinsChangeAnswer,
   type PinsListAnswer,
 } from "./pins-answer";
@@ -41,14 +42,30 @@ async function change(gateway: GatewayClient, method: string, params: Record<str
   }
 }
 
-/** Add a file, by its path in the chat's workspace, or a text. */
+/** Add a file, by its path in the chat's workspace, or a text, with optional reminders. */
 export function addPinned(
   gateway: GatewayClient,
   sessionKey: string,
   kind: "file" | "text",
   value: string,
+  triggers?: readonly PinnedTrigger[],
 ): Promise<PinsChangeAnswer> {
-  return change(gateway, "pins.add", { sessionKey, kind, value });
+  return change(gateway, "pins.add", {
+    sessionKey,
+    kind,
+    value,
+    ...(triggers && triggers.length > 0 ? { triggers: [...triggers] } : {}),
+  });
+}
+
+/** Update the reminders on an existing file, text or skill item. */
+export function updatePinnedTriggers(
+  gateway: GatewayClient,
+  sessionKey: string,
+  id: string,
+  triggers: readonly PinnedTrigger[],
+): Promise<PinsChangeAnswer> {
+  return change(gateway, "pins.update", { sessionKey, id, triggers: [...triggers] });
 }
 
 /** Remove the item `id` names, whoever added it. */

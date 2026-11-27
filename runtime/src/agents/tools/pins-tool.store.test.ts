@@ -204,6 +204,49 @@ describe("who and when are recorded", () => {
     const listed = (await call(WORKER, { action: "list" }, TIMER)).details.pins;
     expect(listed).toEqual([expect.objectContaining({ id: "tool:web_search", pinnedBy: "loaded", pinnedAt: null })]);
   });
+
+  it("supports pre-compaction triggers via pins tool add/update and teammate start hand-over", async () => {
+    const applied = await applySessionHandOver({
+      cfg,
+      sessionKey: WORKER,
+      handOver: {
+        pinnedFiles: ["arc/DIRECTIVE.md"],
+        pinnedText: ["Update the journal before compacting."],
+        skills: ["delegate"],
+        pinTriggers: { "pre-compaction": ["arc/DIRECTIVE.md", "delegate"] },
+      },
+      pinnedBy: MANAGER,
+      caller: "test",
+    });
+    expect(applied.ok).toBe(true);
+
+    const listed = (await call(WORKER, { action: "list" }, TIMER)).details.pins as Array<{
+      id: string;
+      kind: string;
+      value: string;
+      triggers?: string[];
+    }>;
+    expect(listed.find((pin) => pin.kind === "file")?.triggers).toEqual(["pre-compaction"]);
+    expect(listed.find((pin) => pin.kind === "skill")?.triggers).toEqual(["pre-compaction"]);
+    expect(listed.find((pin) => pin.kind === "text")?.triggers).toBeUndefined();
+
+    const textId = listed.find((pin) => pin.kind === "text")!.id;
+    const updated = await call(WORKER, { action: "update", id: textId, triggers: ["pre-compaction"] }, TIMER);
+    expect(updated.details).toMatchObject({ status: "ok", pin: { id: textId, triggers: ["pre-compaction"] } });
+
+    const cleared = await call(WORKER, { action: "update", id: textId, triggers: [] }, TIMER);
+    expect(cleared.details.pin.triggers).toBeUndefined();
+
+    const refusedTool = await call(
+      WORKER,
+      { action: "add", kind: "tool", value: "journal", triggers: ["pre-compaction"] },
+      TIMER,
+    );
+    expect(refusedTool.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("Tools cannot carry triggers"),
+    });
+  });
 });
 
 describe("add and remove leave other pins alone", () => {
@@ -497,6 +540,7 @@ describe("who may pin", () => {
       "action",
       "kind",
       "value",
+      "triggers",
       "id",
     ]);
   });

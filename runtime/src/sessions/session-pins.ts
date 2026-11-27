@@ -6,12 +6,70 @@
  * pinned it and when. The writes and the loaders are `agents/pins/`'s.
  */
 import { randomUUID } from "node:crypto";
-import type { SessionEntry, SessionPin } from "../config/sessions/types.js";
+import type { PinTrigger, SessionEntry, SessionPin } from "../config/sessions/types.js";
 import { MAX_PINS } from "./pinned-files.js";
 
-export type { SessionPin };
+export type { PinTrigger, SessionPin };
 export type PinKind = SessionPin["kind"];
 export type PinnedBy = SessionPin["by"];
+
+/** Lifecycle triggers a file, text or skill pin may carry; tools carry none. */
+export const PIN_TRIGGERS: readonly PinTrigger[] = ["pre-compaction"];
+
+export function isPinTrigger(value: unknown): value is PinTrigger {
+  return typeof value === "string" && PIN_TRIGGERS.includes(value as PinTrigger);
+}
+
+export type PinTriggersRead =
+  | { ok: true; specified: false; triggers?: undefined }
+  | { ok: true; specified: true; triggers: PinTrigger[] }
+  | { ok: false; message: string };
+
+/**
+ * Validate a pin's optional `triggers` list at the boundary. Absent or null
+ * means "leave unspecified"; an explicit array (including `[]`) sets or clears
+ * the triggers on files, texts and skills and refuses non-empty triggers on
+ * tools.
+ */
+export function readPinTriggers(raw: unknown, kind?: PinKind): PinTriggersRead {
+  if (raw === undefined || raw === null) {
+    return { ok: true, specified: false };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: `triggers must be an array of trigger names (${PIN_TRIGGERS.join(", ")}).` };
+  }
+  const triggers: PinTrigger[] = [];
+  for (const item of raw) {
+    if (!isPinTrigger(item)) {
+      return {
+        ok: false,
+        message: `Unknown pin trigger ${JSON.stringify(item)}; supported triggers: ${PIN_TRIGGERS.join(", ")}.`,
+      };
+    }
+    if (!triggers.includes(item)) {
+      triggers.push(item);
+    }
+  }
+  if (kind === "tool" && triggers.length > 0) {
+    return { ok: false, message: "Tools cannot carry triggers: only files, texts and skills can have triggers." };
+  }
+  return { ok: true, specified: true, triggers };
+}
+
+/** Whether two optional trigger lists hold the same triggers. */
+export function samePinTriggers(a: readonly PinTrigger[] | undefined, b: readonly PinTrigger[] | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((trigger) => right.includes(trigger));
+}
+
+function withNormalizedTriggers(pin: SessionPin, triggers: readonly PinTrigger[] | undefined): SessionPin {
+  if (!triggers || triggers.length === 0) {
+    const { triggers: _dropped, ...rest } = pin;
+    return rest;
+  }
+  return { ...pin, triggers: [...triggers] };
+}
 
 /** The operator as a pinner: a pin made through the gateway's `pins.*` methods. */
 export const OPERATOR_PINNER: PinnedBy = { operator: true };
@@ -63,10 +121,16 @@ function isStoredPin(value: unknown): value is SessionPin {
     !!by &&
     (by.operator === true ||
       (typeof by.sessionKey === "string" && (by.label === undefined || typeof by.label === "string")));
+  const triggersValid =
+    pin.triggers === undefined ||
+    (Array.isArray(pin.triggers) &&
+      pin.triggers.every(isPinTrigger) &&
+      (pin.kind !== "tool" || pin.triggers.length === 0));
   return (
     typeof pin.id === "string" &&
     PIN_KINDS.includes(pin.kind as PinKind) &&
     typeof pin.value === "string" &&
+    triggersValid &&
     pinner &&
     typeof pin.at === "number" &&
     Number.isFinite(pin.at)
@@ -78,6 +142,27 @@ export function readSessionPins(entry: Pick<SessionEntry, "pins"> | undefined): 
   return Array.isArray(entry?.pins) ? entry.pins.filter(isStoredPin) : [];
 }
 
+/**
+ * The session's active pins carrying `trigger`, in delivery order (files and
+ * texts first, then currently loaded skills). Unloaded skill records and tools
+ * never trigger.
+ */
+export function readTriggeredPins(
+  entry: Pick<SessionEntry, "pins" | "loadedSkills"> | undefined,
+  trigger: PinTrigger,
+): SessionPin[] {
+  const pins = readSessionPins(entry).filter((pin) => pin.kind !== "tool" && pin.triggers?.includes(trigger));
+  const delivered = pins.filter(isDeliveredPin);
+  const loadedSkills = new Set(entry?.loadedSkills ?? []);
+  const skills = (entry?.loadedSkills ?? [])
+    .filter((name) => loadedSkills.has(name))
+    .flatMap((name) => {
+      const match = pins.find((pin) => pin.kind === "skill" && pin.value === name);
+      return match ? [match] : [];
+    });
+  return [...delivered, ...skills];
+}
+
 /** Whether two pins are the same file, the same text, or the same skill or tool. */
 export function samePin(a: Pick<SessionPin, "kind" | "value">, b: Pick<SessionPin, "kind" | "value">): boolean {
   return a.kind === b.kind && a.value === b.value;
@@ -85,12 +170,47 @@ export function samePin(a: Pick<SessionPin, "kind" | "value">, b: Pick<SessionPi
 
 /**
  * The pins with `pin` added. The same file, the same text, or the same skill
- * or tool already there is `existing`, and nothing changes, so a repeated
- * call is harmless and the first pinner is kept.
+ * or tool already there is `existing`, and nothing changes unless
+ * `updateTriggers` is set and the trigger list changed, in which case the
+ * pin's triggers are updated in place while keeping its id and first pinner.
  */
-export function withPin(pins: readonly SessionPin[], pin: SessionPin): { pins: SessionPin[]; existing?: SessionPin } {
-  const existing = pins.find((held) => samePin(held, pin));
-  return existing ? { pins: [...pins], existing } : { pins: [...pins, pin] };
+export function withPin(
+  pins: readonly SessionPin[],
+  pin: SessionPin,
+  opts?: { updateTriggers?: boolean },
+): { pins: SessionPin[]; existing?: SessionPin; updated?: boolean } {
+  const index = pins.findIndex((held) => samePin(held, pin));
+  if (index < 0) {
+    return { pins: [...pins, withNormalizedTriggers(pin, pin.triggers)] };
+  }
+  const existing = pins[index];
+  if (opts?.updateTriggers && !samePinTriggers(existing.triggers, pin.triggers)) {
+    const nextPin = withNormalizedTriggers(existing, pin.triggers);
+    const next = [...pins];
+    next[index] = nextPin;
+    return { pins: next, existing: nextPin, updated: true };
+  }
+  return { pins: [...pins], existing };
+}
+
+/** Replace the triggers on the pin `id` names, keeping its id, value and pinner. */
+export function withPinTriggers(
+  pins: readonly SessionPin[],
+  id: string,
+  triggers: readonly PinTrigger[],
+): { pins: SessionPin[]; target?: SessionPin; changed: boolean } {
+  const index = pins.findIndex((pin) => pin.id === id);
+  if (index < 0) {
+    return { pins: [...pins], changed: false };
+  }
+  const existing = pins[index];
+  if (samePinTriggers(existing.triggers, triggers)) {
+    return { pins: [...pins], target: existing, changed: false };
+  }
+  const updated = withNormalizedTriggers(existing, triggers);
+  const next = [...pins];
+  next[index] = updated;
+  return { pins: next, target: updated, changed: true };
 }
 
 /** The pins without the one `id` names, and which that was. */

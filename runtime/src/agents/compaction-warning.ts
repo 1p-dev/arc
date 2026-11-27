@@ -1,9 +1,11 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { SessionPin } from "../sessions/session-pins.js";
 import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compaction-boundaries.js";
 import { type CompactionGenerationScan, scanCompactionGeneration } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
+import { formatPreCompactionPinsReminder } from "./pins/pre-compaction-pins.js";
 import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
 
 const log = createSubsystemLogger("compaction-warning");
@@ -141,7 +143,9 @@ export function buildCompactionWarningText(params: {
   projectedTokens: number;
   boundaries: FillBoundaries;
   remainingTokens: number;
+  triggeredPins?: readonly SessionPin[];
 }): string {
+  const reminder = formatPreCompactionPinsReminder(params.triggeredPins);
   return `[Pre-compaction notice]
 Automatic context compaction is near: your ${describeContextFill(params.projectedTokens, params.boundaries)}, and about ${formatTokens(params.remainingTokens)} remain before the platform compacts it. It cannot be deferred or cancelled.
 
@@ -149,7 +153,7 @@ Compaction is coming, so this is a good moment for quick housekeeping: save what
 
 If work is active, continue it and leave it in a state that can be resumed from a checkpoint before the trigger is reached. If no work is active, do not start or repeat work solely because of this notice.
 
-Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`;
+Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.${reminder ? `\n\n${reminder}` : ""}`;
 }
 
 /**
@@ -170,6 +174,7 @@ export function emitCompactionWarning(params: {
   model: string;
   projectedTokens: number;
   boundaries: CompactionBoundaries;
+  triggeredPins?: readonly SessionPin[];
   /** Another model call follows in this turn, so the entry can join it. */
   callFollows: boolean;
   deps?: PassiveEntryDeps & { readMarker?: (transcriptPath: string) => string };
@@ -189,7 +194,12 @@ export function emitCompactionWarning(params: {
         sessionKey: params.sessionKey,
         idempotencyKey: `compaction-warning:${params.sessionKey}:${params.generation}`,
         type: "compaction-warning",
-        text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
+        text: buildCompactionWarningText({
+          projectedTokens,
+          boundaries: params.boundaries,
+          remainingTokens,
+          triggeredPins: params.triggeredPins,
+        }),
         severity: "warn",
         rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
         modelContextLimit: 1,
@@ -207,6 +217,9 @@ export function emitCompactionWarning(params: {
           model: `${params.provider}/${params.model}`,
           mechanism: COMPACTION_WARNING_MECHANISM,
           generation: params.generation,
+          ...(params.triggeredPins && params.triggeredPins.length > 0
+            ? { triggeredPins: params.triggeredPins.map((pin) => pin.id) }
+            : {}),
         },
       },
       {

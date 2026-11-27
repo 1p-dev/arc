@@ -234,6 +234,45 @@ Tell the user only if compaction may interrupt a sensitive operation, requires t
 
     expect(passive.steered[0]?.data).toMatchObject({ estimatedImmutablePromptTokens: 25_000 });
   });
+
+  it("appends pre-compaction triggered pins to the warning text and records only their ids in data", async () => {
+    const passive = passiveDeps();
+    emitCompactionWarning({
+      ...WARNING_AT,
+      generation: "op-2:test/model-a",
+      compactionMarker: "op-2",
+      projectedTokens: 171_500,
+      boundaries,
+      triggeredPins: [
+        {
+          id: "file:a1b2c3d4",
+          kind: "file",
+          value: "arc/checklist.md",
+          triggers: ["pre-compaction"],
+          by: { operator: true },
+          at: 1,
+        },
+        {
+          id: "text:e5f60718",
+          kind: "text",
+          value: "Flush journal before compacting.",
+          triggers: ["pre-compaction"],
+          by: { operator: true },
+          at: 2,
+        },
+      ],
+      callFollows: true,
+      deps: passive.deps,
+    });
+    await vi.waitFor(() => expect(passive.steered).toHaveLength(1), { timeout: 10_000 });
+
+    expect(passive.steered[0]?.text).toContain("Confirm these pinned directives before compaction");
+    expect(passive.steered[0]?.text).toContain("- file:arc/checklist.md (id file:a1b2c3d4)");
+    expect(passive.steered[0]?.text).toContain('- text:e5f60718: "Flush journal before compacting."');
+    expect(passive.steered[0]?.data).toMatchObject({
+      triggeredPins: ["file:a1b2c3d4", "text:e5f60718"],
+    });
+  });
 });
 
 describe("the warning is written only when a reply's own growth crosses its point", () => {

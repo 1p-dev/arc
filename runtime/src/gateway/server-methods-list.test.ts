@@ -356,6 +356,7 @@ const ADVERTISED = [
   "pins.add",
   "pins.list",
   "pins.remove",
+  "pins.update",
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   "shares.create",
   "shares.end",

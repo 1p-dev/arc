@@ -148,6 +148,30 @@ test("a read-only chat sees the list and has no way to add or remove", async ({ 
   await expect(dialog.getByRole("combobox")).toHaveCount(0);
 });
 
+test("shows the Before compaction badge, toggles it on existing items, and sets it when adding", async ({ page }) => {
+  const dialog = await openTab(page);
+  const directive = dialog.locator('[data-pinned-item="file:3fa1c2d0"]');
+  await expect(directive.locator('[data-pinned-trigger-badge="pre-compaction"]')).toHaveText("Before compaction");
+  const directiveSwitch = directive.getByRole("switch", { name: "Remind before compaction for arc/DIRECTIVE.md" });
+  await expect(directiveSwitch).toHaveAttribute("aria-checked", "true");
+  await directiveSwitch.click();
+  await expect(directiveSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(directive.locator('[data-pinned-trigger-badge="pre-compaction"]')).toHaveCount(0);
+
+  await goTo(dialog, "add");
+  await dialog.getByRole("combobox", { name: "File path" }).fill("docs/glossary.md");
+  const addToggle = dialog.getByRole("switch", { name: "Remind before compaction" });
+  await addToggle.click();
+  await expect(addToggle).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("button", { name: "Add file" }).click();
+  await expect(dialog.locator("[data-pinned-status]")).toHaveText(/^Added\./);
+  await expect(addToggle).toHaveAttribute("aria-checked", "false");
+
+  await goTo(dialog, "pinned");
+  const glossary = dialog.locator("[data-pinned-item]").filter({ hasText: "docs/glossary.md" });
+  await expect(glossary.locator('[data-pinned-trigger-badge="pre-compaction"]')).toHaveText("Before compaction");
+});
+
 test.describe("on a 390px phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

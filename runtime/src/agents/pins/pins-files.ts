@@ -15,18 +15,25 @@ import { pinnedFilesRootRefusal } from "../../sessions/session-hand-over.js";
 import {
   isDeliveredPin,
   newPinId,
+  type PinTrigger,
   pinSizeLabel,
   readSessionPins,
   type SessionPin,
   withoutPin,
   withPin,
+  withPinTriggers,
 } from "../../sessions/session-pins.js";
 import { isCliProvider } from "../model-selection.js";
 import { preparePinnedFiles } from "../pi-embedded-runner/pinned-files-context.js";
 import type { PinContext, PinsRefusal } from "./pins-service.js";
 import { writeSessionPins } from "./pins-store.js";
 
-export type DeliveredItem = { kind: "file" | "text"; value: string };
+export type DeliveredItem = {
+  kind: "file" | "text";
+  value: string;
+  triggers?: PinTrigger[];
+  updateTriggers?: boolean;
+};
 export type PinSize = { id: string; label: string; bytes: number; unreadable?: string };
 
 /**
@@ -101,7 +108,7 @@ export function placeFilePins(
     if (file && !file.ok) {
       return { ok: false, message: `${JSON.stringify(item.value.slice(0, 80))} ${file.refusal}.` };
     }
-    const stored: DeliveredItem = file ? { kind: "file", value: file.pin } : item;
+    const stored: DeliveredItem = file ? { ...item, kind: "file", value: file.pin } : item;
     // One file named both ways is one pin, and weighed once.
     if (!placed.some((held) => held.kind === stored.kind && held.value === stored.value)) {
       placed.push(stored);
@@ -130,32 +137,65 @@ export async function deliveredSizes(
 export async function writeDeliveredPins(
   ctx: PinContext,
   items: readonly DeliveredItem[],
-): Promise<{ ok: true; added: SessionPin[]; existing: SessionPin[] } | PinsRefusal> {
+): Promise<{ ok: true; added: SessionPin[]; existing: SessionPin[]; updated: SessionPin[] } | PinsRefusal> {
   const added: SessionPin[] = [];
   const existing: SessionPin[] = [];
+  const updated: SessionPin[] = [];
   const written = await writeSessionPins({
     cfg: ctx.cfg,
     sessionKey: ctx.sessionKey,
     change: (pins) => {
       added.length = 0;
       existing.length = 0;
+      updated.length = 0;
       let next = pins;
       for (const item of items) {
         const pin: SessionPin = {
           id: newPinId(item.kind),
           kind: item.kind,
           value: item.value,
+          ...(item.triggers && item.triggers.length > 0 ? { triggers: item.triggers } : {}),
           by: ctx.pinnedBy,
           at: ctx.now,
         };
-        const result = withPin(next, pin);
+        const result = withPin(next, pin, { updateTriggers: item.updateTriggers });
         next = result.pins;
-        (result.existing ? existing : added).push(result.existing ?? pin);
+        if (result.updated && result.existing) {
+          updated.push(result.existing);
+        } else if (result.existing) {
+          existing.push(result.existing);
+        } else {
+          added.push(next[next.length - 1]);
+        }
       }
-      return added.length === 0 ? null : next;
+      return added.length === 0 && updated.length === 0 ? null : next;
     },
   });
-  return written.ok ? { ok: true, added, existing } : written;
+  return written.ok ? { ok: true, added, existing, updated } : written;
+}
+
+/** Replace the triggers on an existing file or text pin by id. */
+export async function updateDeliveredPinTriggers(
+  ctx: PinContext,
+  id: string,
+  triggers: readonly PinTrigger[],
+): Promise<{ pin: SessionPin; changed: boolean } | undefined | PinsRefusal> {
+  let target: SessionPin | undefined;
+  let changed = false;
+  const written = await writeSessionPins({
+    cfg: ctx.cfg,
+    sessionKey: ctx.sessionKey,
+    change: (pins) => {
+      const result = withPinTriggers(pins, id, triggers);
+      target = result.target;
+      changed = result.changed;
+      return result.changed ? result.pins : null;
+    },
+  });
+  if (!written.ok) {
+    return written;
+  }
+  return target ? { pin: target, changed } : undefined;
 }
 
 /** Take the file or text `id` names out of the session's pins. */

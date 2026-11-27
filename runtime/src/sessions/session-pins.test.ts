@@ -5,12 +5,15 @@ import {
   newPinId,
   PINS_REFUSE_BYTES,
   pinsSizeVerdict,
+  readPinTriggers,
   readSessionPins,
   readTextPin,
+  readTriggeredPins,
   type SessionPin,
   withoutPin,
   withoutStaleLoaded,
   withPin,
+  withPinTriggers,
 } from "./session-pins.js";
 
 const by = { sessionKey: "agent:main:main" };
@@ -171,5 +174,70 @@ describe("the size check's advice to the operator", () => {
     for (const verdict of [tooMany, tooBig]) {
       expect(!verdict.ok && verdict.message).not.toMatch(/\bpins?\b|action=/i);
     }
+  });
+});
+
+describe("pin triggers (pre-compaction)", () => {
+  it("validates triggers at the boundary and refuses unknown triggers or triggers on tools", () => {
+    expect(readPinTriggers(undefined, "file")).toEqual({ ok: true, specified: false });
+    expect(readPinTriggers(["pre-compaction", "pre-compaction"], "file")).toEqual({
+      ok: true,
+      specified: true,
+      triggers: ["pre-compaction"],
+    });
+    expect(readPinTriggers([], "file")).toEqual({ ok: true, specified: true, triggers: [] });
+    expect(readPinTriggers(["pre-compaction"], "tool")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Tools cannot carry triggers"),
+    });
+    expect(readPinTriggers(["unknown-event"], "file")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Unknown pin trigger"),
+    });
+  });
+
+  it("updates triggers in place without changing pin id or first pinner, and reads active triggered pins in order", () => {
+    const filePin: SessionPin = { id: "file:11111111", kind: "file", value: "arc/check.md", by, at: 1 };
+    const skillPin: SessionPin = {
+      id: "skill:arc-worker",
+      kind: "skill",
+      value: "arc-worker",
+      triggers: ["pre-compaction"],
+      by,
+      at: 2,
+    };
+    const unloadedSkillPin: SessionPin = {
+      id: "skill:old-skill",
+      kind: "skill",
+      value: "old-skill",
+      triggers: ["pre-compaction"],
+      by,
+      at: 3,
+    };
+    const added = withPin(
+      [filePin, skillPin, unloadedSkillPin],
+      {
+        id: "file:22222222",
+        kind: "file",
+        value: "arc/check.md",
+        triggers: ["pre-compaction"],
+        by: { operator: true },
+        at: 9,
+      },
+      { updateTriggers: true },
+    );
+    expect(added.updated).toBe(true);
+    expect(added.existing).toEqual({ ...filePin, triggers: ["pre-compaction"] });
+
+    expect(
+      readTriggeredPins({ pins: added.pins, loadedSkills: ["arc-worker"] }, "pre-compaction").map((pin) => pin.id),
+    ).toEqual(["file:11111111", "skill:arc-worker"]);
+
+    const cleared = withPinTriggers(added.pins, "file:11111111", []);
+    expect(cleared.changed).toBe(true);
+    expect(cleared.target?.triggers).toBeUndefined();
+    expect(
+      readTriggeredPins({ pins: cleared.pins, loadedSkills: ["arc-worker"] }, "pre-compaction").map((pin) => pin.id),
+    ).toEqual(["skill:arc-worker"]);
   });
 });

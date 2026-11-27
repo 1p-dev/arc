@@ -88,6 +88,16 @@ export function addedStatus(kind: "file" | "text", alreadyPinned: boolean): stri
   return "Added. The agent gets it in full at its next turn, and again after every compaction.";
 }
 
+/** What the tab says when an update was refused: the item may have gone already, and the list is read again. */
+export const UPDATE_REFUSED = "It could not be updated: it may have gone already. The list has been read again.";
+
+/** What the tab says after toggling the pre-compaction reminder on an item. */
+export function triggerUpdatedStatus(item: PinnedItem, remindBeforeCompaction: boolean): string {
+  return remindBeforeCompaction
+    ? `Pre-compaction reminder turned on for ${itemName(item)}.`
+    : `Pre-compaction reminder turned off for ${itemName(item)}.`;
+}
+
 /**
  * What the tab says after a remove, by what was removed (runtime: pins-service.ts `removedNote`). The system announces
  * no removal (operator, 2026-11-10), so the tab says the agent is not told: the operator tells it when it should know.

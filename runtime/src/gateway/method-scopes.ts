@@ -1023,6 +1023,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // operator's after every compaction, and tools loaded by the session's own
     // stamp, so ADMIN like `sessions.patch` and `chat.inject` (review of pins).
     "pins.add",
+    "pins.update",
     "pins.remove",
     // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from an operator connection,
     // which the handler checks, so ADMIN like `routing.agentsMayAsk.set`.

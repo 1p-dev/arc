@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { lastSeen } from "../last-seen";
-import type { PinnedList, PinsChangeAnswer } from "./pins-answer";
-import { addPinned, listPinned, removePinned } from "./pins-api";
+import type { PinnedList, PinnedTrigger, PinsChangeAnswer } from "./pins-answer";
+import { addPinned, listPinned, removePinned, updatePinnedTriggers } from "./pins-api";
 
 export type PinnedLoad =
   | { status: "loading" }
@@ -83,7 +83,14 @@ export function usePinnedItems(sessionKey: string) {
   );
 
   const add = useCallback(
-    (kind: "file" | "text", value: string) => apply(() => addPinned(gateway, sessionKey, kind, value)),
+    (kind: "file" | "text", value: string, triggers?: readonly PinnedTrigger[]) =>
+      apply(() => addPinned(gateway, sessionKey, kind, value, triggers)),
+    [apply, gateway, sessionKey],
+  );
+
+  const setTriggers = useCallback(
+    (id: string, triggers: readonly PinnedTrigger[]) =>
+      apply(() => updatePinnedTriggers(gateway, sessionKey, id, triggers)),
     [apply, gateway, sessionKey],
   );
 
@@ -92,5 +99,5 @@ export function usePinnedItems(sessionKey: string) {
     [apply, gateway, sessionKey],
   );
 
-  return { load, busy, retry, add, remove };
+  return { load, busy, retry, add, setTriggers, remove };
 }

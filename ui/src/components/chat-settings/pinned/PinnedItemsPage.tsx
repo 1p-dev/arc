@@ -4,7 +4,7 @@ import type { ChatSettingsPageProps } from "../contract";
 import type { PinnedItem } from "./pins-answer";
 import { PinnedIntro } from "./PinnedIntro";
 import { PinnedItemsSection } from "./PinnedItemsSection";
-import { REMOVE_REFUSED, removedStatus } from "./pinned-words";
+import { REMOVE_REFUSED, removedStatus, triggerUpdatedStatus, UPDATE_REFUSED } from "./pinned-words";
 import { usePinnedItems } from "./usePinnedItems";
 
 const isDelivered = (item: PinnedItem) => item.kind === "file" || item.kind === "text";
@@ -23,7 +23,7 @@ const NO_ITEMS: readonly PinnedItem[] = [];
  * to change, so there is no reordering: the files and texts reach the model in the order they were added.
  */
 export default function PinnedItemsPage({ sessionKey, readOnly }: ChatSettingsPageProps) {
-  const { load, busy, retry, remove } = usePinnedItems(sessionKey);
+  const { load, busy, retry, setTriggers, remove } = usePinnedItems(sessionKey);
   const [status, setStatus] = useState<string | null>(null);
   const [removeProblem, setRemoveProblem] = useState<string | null>(null);
   const filesListRef = useRef<HTMLUListElement>(null);
@@ -40,16 +40,30 @@ export default function PinnedItemsPage({ sessionKey, readOnly }: ChatSettingsPa
     if (target === null) return;
     focusAfterRemove.current = null;
     const buttons = target.list?.isConnected
-      ? Array.from(target.list.querySelectorAll<HTMLButtonElement>("[data-pinned-item] button"))
+      ? Array.from(target.list.querySelectorAll<HTMLButtonElement>("[data-pinned-item] button[data-pinned-remove]"))
       : [];
     const next =
       buttons[Math.min(target.index, buttons.length - 1)] ??
-      pageRef.current?.querySelector<HTMLElement>("[data-pinned-item] button, [data-pinned-empty]");
+      pageRef.current?.querySelector<HTMLElement>("[data-pinned-item] button[data-pinned-remove], [data-pinned-empty]");
     next?.focus();
   }, [items]);
 
   const delivered = items.filter(isDelivered);
   const loaded = items.filter((item) => !isDelivered(item));
+
+  const onTogglePreCompaction = async (item: PinnedItem, enabled: boolean) => {
+    setStatus(null);
+    setRemoveProblem(null);
+    const nextTriggers = enabled
+      ? [...item.triggers.filter((trigger) => trigger !== "pre-compaction"), "pre-compaction" as const]
+      : item.triggers.filter((trigger) => trigger !== "pre-compaction");
+    const answer = await setTriggers(item.id, nextTriggers);
+    if (answer.ok === false) {
+      setRemoveProblem(answer.code === "refused" ? UPDATE_REFUSED : answer.message);
+      return;
+    }
+    setStatus(triggerUpdatedStatus(item, enabled));
+  };
 
   const onRemove = async (item: PinnedItem) => {
     setStatus(null);
@@ -88,6 +102,7 @@ export default function PinnedItemsPage({ sessionKey, readOnly }: ChatSettingsPa
               readOnly={readOnly}
               busy={busy}
               listRef={filesListRef}
+              onTogglePreCompaction={(item, enabled) => void onTogglePreCompaction(item, enabled)}
               onRemove={(item) => void onRemove(item)}
             >
               {/* Always on the page, so a change of its words is announced; it takes no room while it is empty. */}
@@ -114,6 +129,7 @@ export default function PinnedItemsPage({ sessionKey, readOnly }: ChatSettingsPa
                 readOnly={readOnly}
                 busy={busy}
                 listRef={loadedListRef}
+                onTogglePreCompaction={(item, enabled) => void onTogglePreCompaction(item, enabled)}
                 onRemove={(item) => void onRemove(item)}
               />
             ) : null}

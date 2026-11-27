@@ -832,6 +832,56 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
     },
     CASE_BUDGET_MS,
   );
+
+  it(
+    "adding or toggling pre-compaction triggers on a pin adds nothing to the cached prompt prefix",
+    async () => {
+      const chat = session("triggered-pin", 2);
+      const storePath = resolveStorePath(config.session?.store, { agentId: AGENT_ID });
+      fs.writeFileSync(path.join(workspaceDir, "CHECKLIST.md"), "Before compacting, update working-note.md.\n");
+      const basePin = {
+        id: "file:aa11bb22",
+        kind: "file" as const,
+        value: "CHECKLIST.md",
+        by: { operator: true as const },
+        at: Date.now(),
+      };
+      await mutateSessionStoreEntry({
+        storePath,
+        sessionKey: chat.sessionKey,
+        mutate: (entry) => ({
+          ...entry,
+          sessionId: chat.sessionId,
+          updatedAt: Date.now(),
+          pins: [basePin],
+        }),
+      });
+
+      const [before] = await turn(chat, "triggered-pin-1", { prompt: "first question" });
+      await mutateSessionStoreEntry({
+        storePath,
+        sessionKey: chat.sessionKey,
+        mutate: (entry) => ({
+          ...entry,
+          sessionId: entry?.sessionId ?? chat.sessionId,
+          updatedAt: Date.now(),
+          pins: [{ ...basePin, triggers: ["pre-compaction" as const] }],
+        }),
+      });
+      const [after] = await turn(chat, "triggered-pin-2", { prompt: "second question" });
+
+      expect(
+        JSON.stringify(after?.system ?? "").includes("pre-compaction"),
+        `the cached system prompt never carries trigger metadata${evidence(chat)}`,
+      ).toBe(false);
+      expect(
+        before && after ? systemDiff(before, after) : "a request is missing",
+        `toggling pre-compaction leaves the system prompt byte-identical${evidence(chat)}`,
+      ).toBeUndefined();
+      expectPrefixKept(chat, "triggered-pin-2 after triggered-pin-1", before, after);
+    },
+    CASE_BUDGET_MS,
+  );
 });
 
 function tool(body: AnthropicBody | undefined, name: string): AnthropicTool | undefined {

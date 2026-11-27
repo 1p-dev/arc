@@ -160,6 +160,51 @@ Compaction is due: it starts in about 18,000 more. If you have not yet, save to 
     expect(buildContextNoticeText(at(122_400), ALL)).not.toContain("ompaction");
   });
 
+  it("lists pre-compaction triggered pins on 80% and 90% notices, never on 60%, and never re-sends full bodies", () => {
+    const window = boundariesFor(200_000);
+    const at = (tokens: number) => monitorFor(window).observe(tokens)!;
+    const longNote = `Before compacting, save every open step cleanly. ${"extra-detail ".repeat(20)}SECRET_TAIL_MARKER`;
+    const triggeredPins = [
+      {
+        id: "file:a1b2c3d4",
+        kind: "file" as const,
+        value: "arc/checklist.md",
+        triggers: ["pre-compaction" as const],
+        by: { operator: true as const },
+        at: 1,
+      },
+      {
+        id: "text:e5f60718",
+        kind: "text" as const,
+        value: longNote,
+        triggers: ["pre-compaction" as const],
+        by: { operator: true as const },
+        at: 2,
+      },
+      {
+        id: "skill:arc-operator-chat",
+        kind: "skill" as const,
+        value: "arc-operator-chat",
+        triggers: ["pre-compaction" as const],
+        by: { operator: true as const },
+        at: 3,
+      },
+    ];
+
+    const at60 = buildContextNoticeText(at(122_400), ALL, triggeredPins);
+    expect(at60).not.toContain("Confirm these pinned directives");
+    expect(at60).not.toContain("arc/checklist.md");
+
+    for (const tokens of [162_000, 182_000]) {
+      const text = buildContextNoticeText(at(tokens), ALL, triggeredPins);
+      expect(text).toContain("Confirm these pinned directives before compaction");
+      expect(text).toContain("- file:arc/checklist.md (id file:a1b2c3d4)");
+      expect(text).toContain("- skill:arc-operator-chat (id skill:arc-operator-chat)");
+      expect(text).toContain('- text:e5f60718: "Before compacting, save every open step cleanly.');
+      expect(text).not.toContain("SECRET_TAIL_MARKER");
+    }
+  });
+
   it("a session that jumps straight past 60% and 80% to 90% gets one notice, with the housekeeping", () => {
     // A large file read takes a session from 55% to 91% in one step: only the
     // highest mark is given, so the 90% text must carry the saves itself.

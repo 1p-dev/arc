@@ -83,6 +83,47 @@ describe("readSessionHandOver", () => {
     });
     expect(readSessionHandOver({ pinnedFiles, skills: ["delegate"], tools: ["journal", "timer"] }).ok).toBe(true);
   });
+
+  it("validates pinTriggers against pinnedFiles, pinnedText and skills, and refuses unknown triggers or unmatched items", () => {
+    expect(
+      readSessionHandOver({
+        pinnedFiles: ["DIRECTIVE.md"],
+        pinnedText: ["Check journal before compacting."],
+        skills: ["delegate"],
+        tools: ["journal"],
+        pinTriggers: {
+          "pre-compaction": ["DIRECTIVE.md", "skill:delegate", "Check journal before compacting."],
+        },
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        pinnedFiles: ["DIRECTIVE.md"],
+        pinnedText: ["Check journal before compacting."],
+        skills: ["delegate"],
+        tools: ["journal"],
+        pinTriggers: {
+          "pre-compaction": ["DIRECTIVE.md", "skill:delegate", "Check journal before compacting."],
+        },
+      },
+    });
+    expect(
+      readSessionHandOver({
+        pinnedFiles: ["DIRECTIVE.md"],
+        tools: ["journal"],
+        pinTriggers: { "pre-compaction": ["journal"] },
+      }),
+    ).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("must match one of pinnedFiles, pinnedText or skills"),
+    });
+    expect(
+      readSessionHandOver({
+        pinnedFiles: ["DIRECTIVE.md"],
+        pinTriggers: { "on-reply": ["DIRECTIVE.md"] },
+      }),
+    ).toMatchObject({ ok: false, message: expect.stringContaining("unknown trigger") });
+  });
 });
 
 describe("checkPinnedFiles: a file that cannot be read is refused visibly", () => {

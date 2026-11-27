@@ -18,6 +18,7 @@ export function PinnedItemsSection({
   readOnly,
   busy,
   listRef,
+  onTogglePreCompaction,
   onRemove,
   children,
 }: {
@@ -29,6 +30,7 @@ export function PinnedItemsSection({
   readOnly: boolean;
   busy: boolean;
   listRef?: Ref<HTMLUListElement>;
+  onTogglePreCompaction: (item: PinnedItem, enabled: boolean) => void;
   onRemove: (item: PinnedItem) => void;
   /** What follows the rows inside the section, with no gap of its own: the status of the last change. */
   children?: ReactNode;
@@ -51,6 +53,7 @@ export function PinnedItemsSection({
               sessionKey={sessionKey}
               readOnly={readOnly}
               busy={busy}
+              onTogglePreCompaction={onTogglePreCompaction}
               onRemove={onRemove}
             />
           ))}
