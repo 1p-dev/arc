@@ -17,6 +17,7 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { withAgentUse } from "./onboard-agent-use.js";
 import { copilotSignInStarter, readCopilotDeviceSignIn, startCopilotDeviceSignIn } from "./onboard-copilot-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -312,7 +313,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withLastSignInAttempts(withCatalogueAccounts(result)));
+      respond(true, withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result))));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

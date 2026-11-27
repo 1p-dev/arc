@@ -258,6 +258,7 @@ describe("an Arc app's connection at the method gate", () => {
       "config.apply",
       "providers.confirmPlaces",
       "providers.setAccountPlace",
+      "providers.setAgentUse",
       "arc.approve",
       "arc.move",
     ]) {

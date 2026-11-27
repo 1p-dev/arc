@@ -673,6 +673,18 @@ export const ProvidersUsedForResultSchema = Type.Object(
 );
 
 /**
+ * Sets one sign-in account's "Let my agents use it" switch from Accounts (A-1127-11, canon `agent-use.ts`): the
+ * operator's own connection alone, recorded as set by the operator.
+ */
+export const ProvidersSetAgentUseParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    allowed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
  * Confirms the last step of adding an account: the places the person set for
  * the kinds it serves are stored, a held use not switched on stays off, and the
  * step closes. The operator's alone: an account an agent connected stays held,

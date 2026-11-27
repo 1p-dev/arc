@@ -1,0 +1,60 @@
+/**
+ * `providers` action=agent_use: the agent equivalent of an account's "Let my agents use it" switch on Accounts
+ * (A-1127-11, canon `agent-use.ts`). An agent sets it only through the confirm step (`harness:agent-use`,
+ * `harness-permissions/agent-use-confirm.ts`): the first call is answered `confirm_required` with a token, and the same
+ * call with `confirm` and `reason` sets it, recording the confirming session and its why as who set it. The operator's
+ * own switch is `providers.setAgentUse`, which no agent's tool calls.
+ */
+
+import { carriesAgentUseSwitch, setAccountAgentUse } from "../auth-profiles/agent-use.js";
+import { loadAuthProfileStore } from "../auth-profiles/store.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { harnessAgentUseConfirmRefusal } from "../harness-permissions/index.js";
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+export async function executeAgentUse(
+  params: Record<string, unknown>,
+  ctx: { sessionKey: string; runId: string },
+  deps: { read: typeof loadAuthProfileStore; write: typeof setAccountAgentUse } = {
+    read: loadAuthProfileStore,
+    write: setAccountAgentUse,
+  },
+) {
+  const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+  if (!profileId || typeof params.allowed !== "boolean") {
+    return err(
+      "invalid_params",
+      "agent_use needs `profileId` (an account from action=list) and `allowed` (true or false).",
+    );
+  }
+  const allowed = params.allowed;
+  const entry = deps.read().profiles[profileId];
+  if (!entry) {
+    return err("unknown_account", `No account "${profileId}". Use action=list to see the account ids.`);
+  }
+  if (!carriesAgentUseSwitch(entry)) {
+    return err("no_switch", `${profileId} is a key, not a sign-in, so it has no agent-use switch: agents may use it.`);
+  }
+  const verdict = harnessAgentUseConfirmRefusal({
+    confirm: toolCallConfirmOf("providers", params),
+    sessionKey: ctx.sessionKey,
+    runId: ctx.runId,
+    profileId,
+    account: profileId,
+    allowed,
+  });
+  if (!verdict.ok) {
+    return err(verdict.error, verdict.message);
+  }
+  const written = await deps.write({ profileId, allowed, by: verdict.by });
+  if (!written.ok) {
+    return err(written.error, `${profileId}'s agent-use switch was not changed (${written.error}).`);
+  }
+  return ok({ profileId, agentUse: written.setting });
+}
