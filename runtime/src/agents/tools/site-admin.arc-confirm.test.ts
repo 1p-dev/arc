@@ -27,6 +27,11 @@ const SESSION = "agent:ops:aa:1";
 const RUN = "run-1";
 const TEST_PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
 const OTHER_PROJECT = "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f";
+const DEFAULT_PROJECT = "00000000-0000-0000-0000-000000000000";
+/** The project that holds the operator's own chat with Mai. */
+const OPERATOR_PROJECT = "00000000-0000-4000-8000-000000000000";
+/** A chat filed in a pretend project: a test. */
+const PRETEND_CHAT = "agent:main:aa:harness-testing";
 
 let envSnapshot: ReturnType<typeof captureEnv>;
 let root: string;
@@ -40,8 +45,13 @@ function json(result: unknown): Record<string, any> {
   return JSON.parse((result as { content: Array<{ text: string }> }).content[0]?.text ?? "{}");
 }
 
-/** The projects this instance holds, for the tool's check of an id: the test project only. */
-const held = { projectHeld: (projectId: string) => projectId === TEST_PROJECT || projectId === OTHER_PROJECT };
+/** The stores the tool asks: the projects this instance holds, the one chat that is a test's, and the two that are never pretend. */
+const held = {
+  projectHeld: (projectId: string) =>
+    [TEST_PROJECT, OTHER_PROJECT, DEFAULT_PROJECT, OPERATOR_PROJECT].includes(projectId),
+  chatInPretendProject: (sessionKey: string) => sessionKey === PRETEND_CHAT,
+  neverPretend: () => new Set([DEFAULT_PROJECT, OPERATOR_PROJECT]),
+};
 
 const tool = (sessionKey: string | undefined = SESSION, runId: string | undefined = RUN) =>
   createSiteAdminTool(sessionKey, runId, held);
@@ -149,7 +159,7 @@ describe("an agent sets the pretend projects through the confirm step", () => {
   it("does not ask the store again about an id already on the list, so a project that has gone can be taken off", async () => {
     const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
     await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "set it" }));
-    const gone = { projectHeld: () => false };
+    const gone = { ...held, projectHeld: () => false };
     const clear = json(await createSiteAdminTool(SESSION, RUN, gone).execute("c", setArc([])));
     expect(clear.error).toBe("confirm_required");
   });
@@ -160,6 +170,61 @@ describe("an agent sets the pretend projects through the confirm step", () => {
       expect(answer.error, JSON.stringify(updates)).not.toBe("confirm_required");
       expect(persisted().arc).toBeUndefined();
     }
+  });
+});
+
+describe("a test cannot take its own fence off, and no chat can name a project that is never pretend", () => {
+  it("refuses any change from a chat filed in a pretend project, the confirm step included, and writes nothing", async () => {
+    const first = json(await tool(PRETEND_CHAT).execute("a", setArc([TEST_PROJECT])));
+    expect(first.error).toBe("operator_only");
+    expect(first.message).toContain("pretend project");
+    expect(first.message).not.toContain("confirm-");
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("refuses a token another chat was given, when presented from a chat in a pretend project", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    const stolen = json(
+      await tool(PRETEND_CHAT).execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "why" })),
+    );
+    expect(stolen.error).toBe("operator_only");
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("refuses to empty the list from a chat in a pretend project, once the list is set", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "set it" }));
+    const empty = json(await tool(PRETEND_CHAT).execute("c", setArc([])));
+    expect(empty.error).toBe("operator_only");
+    expect(persisted().arc).toEqual({ pretendProjectIds: [TEST_PROJECT] });
+  });
+
+  it("refuses to name the Default Project, or the project that holds the operator's own chat, before any token", async () => {
+    for (const id of [DEFAULT_PROJECT, OPERATOR_PROJECT]) {
+      const answer = json(await tool().execute("a", setArc([TEST_PROJECT, id])));
+      expect(answer.error, id).toBe("invalid_param");
+      expect(answer.message).toContain("cannot be a pretend project");
+    }
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("refuses when the stores cannot be read: a chat or a project it cannot place is not trusted", async () => {
+    const broken = {
+      ...held,
+      chatInPretendProject: () => {
+        throw new Error("the project store is unavailable");
+      },
+    };
+    const answer = json(await createSiteAdminTool(SESSION, RUN, broken).execute("a", setArc([TEST_PROJECT])));
+    expect(answer.error).toBe("operator_only");
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("still lets any other chat set it, through the confirm step (the Ops lead)", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    const done = json(await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "after the roll" })));
+    expect(done.error).toBeUndefined();
+    expect(persisted().arc).toEqual({ pretendProjectIds: [TEST_PROJECT] });
   });
 });
 

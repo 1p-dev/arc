@@ -3,6 +3,7 @@ import { ArcSchema, PRETEND_PROJECT_IDS_MAX } from "../config/zod-schema.arc.js"
 import {
   isArcConfigPath,
   isPretendProject,
+  newPretendIds,
   newPretendIdsNotHeld,
   pretendProjectIdsOf,
   pretendSettingNotSetUp,
@@ -97,5 +98,15 @@ describe("a pretend setting dropped at boot", () => {
       false,
     );
     expect(pretendSettingNotSetUp({ entries: [{ code: "CONFIG_SANITIZED" }] }, {})).toBe(false);
+  });
+});
+
+describe("the ids a change would newly make pretend", () => {
+  it("names those on the list after it and not before, sorted", () => {
+    expect(
+      newPretendIds({ arc: { pretendProjectIds: ["p-2"] } }, { arc: { pretendProjectIds: ["p-3", "p-1", "p-2"] } }),
+    ).toEqual(["p-1", "p-3"]);
+    expect(newPretendIds({}, { arc: { pretendProjectIds: [] } })).toEqual([]);
+    expect(newPretendIds({ arc: { pretendProjectIds: ["p-1"] } }, {})).toEqual([]);
   });
 });

@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import * as path from "path";
 import { arcChangeRefusal } from "../../arc-live/pretend-confirm.js";
 import { ARC_AGENT_WRITE_REFUSAL } from "../../arc-live/pretend-guard.js";
-import { newPretendIdsNotHeld } from "../../arc-live/pretend.js";
+import { newPretendIds, newPretendIdsNotHeld, pretendProjectIdsOf } from "../../arc-live/pretend.js";
 // The config path is resolved lazily through the runtime canon so it honours
 // PLAYER_ONE_CONFIG_PATH and PLAYER_ONE_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/1p.json`, NOT `~/.1p/1p.json`). Use the getter
@@ -26,16 +26,18 @@ import {
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
-import type { PlayerOneConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { isBlockedObjectKey } from "../../config/prototype-keys.js";
+import { resolveMainSessionKeyFromConfig } from "../../config/sessions/main-session.runtime.js";
 import { ArcSchema } from "../../config/zod-schema.arc.js";
 import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH } from "../../cron/store-move-guard.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
-import { getProject } from "../../projects/store.js";
+import { getProject, getSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -1324,8 +1326,15 @@ function writeErr(error: unknown) {
   return err(code, message, details);
 }
 
-/** What the tool asks of the stores beyond the config file: whether a project id is one this instance holds. */
-export type SiteAdminDeps = { projectHeld: (projectId: string) => boolean };
+/** What the tool asks of the stores beyond the config file, for a change to the pretend projects. */
+export type SiteAdminDeps = {
+  /** Whether a project id is one this instance holds. */
+  projectHeld: (projectId: string) => boolean;
+  /** Whether this chat is filed in a project the config names as pretend. Throws when that cannot be told. */
+  chatInPretendProject: (sessionKey: string) => boolean;
+  /** The projects that may never be named pretend: the Default Project, and the one that holds the operator's own chat. */
+  neverPretend: () => ReadonlySet<string>;
+};
 
 function projectHeldInStore(projectId: string): boolean {
   try {
@@ -1335,11 +1344,13 @@ function projectHeldInStore(projectId: string): boolean {
   }
 }
 
-export function createSiteAdminTool(
-  sessionKey?: string,
-  runId?: string,
-  deps: SiteAdminDeps = { projectHeld: projectHeldInStore },
-) {
+const SITE_ADMIN_STORES: SiteAdminDeps = {
+  projectHeld: projectHeldInStore,
+  chatInPretendProject: (sessionKey) => pretendProjectIdsOf(loadConfig()).has(getSessionProjectId(sessionKey)),
+  neverPretend: () => new Set([DEFAULT_PROJECT_ID, getSessionProjectId(resolveMainSessionKeyFromConfig())]),
+};
+
+export function createSiteAdminTool(sessionKey?: string, runId?: string, deps: SiteAdminDeps = SITE_ADMIN_STORES) {
   return {
     name: "site_admin",
     label: "Site Administration",
@@ -1495,6 +1506,27 @@ export function createSiteAdminTool(
             // A token is bound to a chat and a run: with either missing it could be used in another run.
             if (!sessionKey || !runId) {
               return err("operator_only", `Refusing update_config: ${ARC_AGENT_WRITE_REFUSAL}.`);
+            }
+            // A chat of a pretend project is a test, and a test cannot take its own fence off or put a real project
+            // under one; and no chat may name the Default Project or the project of the operator's own chat. Decided
+            // here, from the stores, never from what the call says; a store that cannot be read refuses.
+            try {
+              if (deps.chatInPretendProject(sessionKey)) {
+                return err(
+                  "operator_only",
+                  "Refusing update_config: a chat filed in a pretend project cannot change which projects are pretend.",
+                );
+              }
+              const never = deps.neverPretend();
+              const named = newPretendIds(config, trial).filter((id) => never.has(id));
+              if (named.length > 0) {
+                return err(
+                  "invalid_param",
+                  `arc: ${named.join(", ")} cannot be a pretend project (it is the Default Project or the project that holds the operator's own chat).`,
+                );
+              }
+            } catch {
+              return err("operator_only", "Refusing update_config: the projects could not be checked.");
             }
             const refused = arcChangeRefusal({
               before: config,

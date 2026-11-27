@@ -26,17 +26,22 @@ export function isPretendProject(projectId: string, config: ConfigShape = loadCo
   return pretendProjectIdsOf(config).has(projectId.trim());
 }
 
+/** The project ids a change would newly make pretend, sorted: those on the list after it and not before. */
+export function newPretendIds(before: ConfigShape, after: ConfigShape): string[] {
+  const was = pretendProjectIdsOf(before);
+  return [...pretendProjectIdsOf(after)].filter((id) => !was.has(id)).toSorted();
+}
+
 /**
- * The project ids a change would newly make pretend that no project holds: a typo, a project's name, or another case
- * reads as success otherwise and fences nothing. Ids already on the list are left alone.
+ * The ids a change would newly make pretend that no project holds: a typo, a project's name, or another case reads as
+ * success otherwise and fences nothing. Ids already on the list are left alone.
  */
 export function newPretendIdsNotHeld(
   before: ConfigShape,
   after: ConfigShape,
   held: (projectId: string) => boolean,
 ): string[] {
-  const was = pretendProjectIdsOf(before);
-  return [...pretendProjectIdsOf(after)].filter((id) => !was.has(id) && !held(id)).toSorted();
+  return newPretendIds(before, after).filter((id) => !held(id));
 }
 
 /** Whether a path the boot sanitizer dropped is the `arc` section or one of its keys. */
