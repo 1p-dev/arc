@@ -125,6 +125,8 @@ type FakeNode = {
   refuseAttach(code: string, message: string): void;
   /** Refuse every `browser.proxy` call with a code of the extension's own. */
   refuseProxy(code: string, message: string): void;
+  /** Stop refusing `browser.proxy` calls. */
+  clearProxyRefusal(): void;
   /** Run this before the next relay dispatch answers. */
   beforeRelayDispatch(hook: () => void | Promise<void>): void;
   /** The next attach answers with this tab's protocol id instead of the usual one. */
@@ -248,6 +250,9 @@ function installFakeNode(
     },
     refuseProxy: (code, message) => {
       proxyRefusal = { code, message };
+    },
+    clearProxyRefusal: () => {
+      proxyRefusal = null;
     },
     beforeRelayDispatch: (hook) => {
       relayHooks.push(hook);
@@ -925,5 +930,141 @@ describe("two chats working in one person's browser at once", () => {
     ]);
 
     expect(node.mostProxyCallsAtOnce()).toBe(2);
+  });
+});
+
+// T-b9f0005e4819 (A-1126-32): a selector-scoped snapshot escalates to the CDP relay, whose Playwright mints the
+// returned aria refs. Sending follow-up ref actions back to `browser.proxy` made the extension re-attach and
+// refuse them immediately with `SIDEKICK_STALE_ELEMENT`.
+describe("element refs from a partial-page snapshot that escalated to the relay", () => {
+  const SCOPED =
+    "A snapshot of part of the page by CSS selector is served over the whole DevTools protocol, not by the extension itself.";
+  const EXTENSION_REATTACHED =
+    "Sidekick has attached to this tab again since that snapshot was taken, so its refs no longer point anywhere. Take a new snapshot and use its refs.";
+
+  it("routes follow-up ref clicks to the live relay that took the partial snapshot instead of browser.proxy", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await tool.execute?.("call-1", { node: BROWSER, action: "snapshot", targetId: "1234", selector: "#main" });
+    node.refuseProxy("SIDEKICK_STALE_ELEMENT", EXTENSION_REATTACHED);
+
+    const acted = await tool.execute?.("call-2", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1234",
+      request: { kind: "click", ref: "e7" },
+    });
+
+    expect(acted?.details).toMatchObject({ ok: true, via: "relay" });
+    expect(node.proxyRoutes, "the ref click stays on the relay rather than stealing the tab back").toEqual([
+      "GET /snapshot",
+    ]);
+    expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(1);
+    expect(node.relayRoutes.map((route) => route.path)).toEqual(["/snapshot", "/act"]);
+  });
+
+  it("keeps fill, batch-with-refs and omitted-targetId actions on the live relay", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await tool.execute?.("call-1", { node: BROWSER, action: "snapshot", selector: "#form" });
+    node.refuseProxy("SIDEKICK_STALE_ELEMENT", EXTENSION_REATTACHED);
+
+    await tool.execute?.("call-2", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "fill", fields: [{ ref: "e2", type: "text", value: "ada" }] },
+    });
+    await tool.execute?.("call-3", {
+      node: BROWSER,
+      action: "act",
+      request: {
+        kind: "batch",
+        actions: [
+          { kind: "click", ref: "e3" },
+          { kind: "press", key: "Enter" },
+        ],
+      },
+    });
+
+    expect(node.proxyRoutes).toEqual(["GET /snapshot"]);
+    expect(node.relayRoutes.map((route) => route.path)).toEqual(["/snapshot", "/act", "/act"]);
+  });
+
+  it("returns ref actions to browser.proxy after a full-page snapshot reclaims the tab", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await tool.execute?.("call-1", { node: BROWSER, action: "snapshot", selector: "#main" });
+    node.clearProxyRefusal();
+
+    await tool.execute?.("call-2", { node: BROWSER, action: "snapshot" });
+    const acted = await tool.execute?.("call-3", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "click", ref: "e3" },
+    });
+
+    expect(acted?.details).toMatchObject({ ok: true, via: "proxy" });
+    expect(node.proxyRoutes).toEqual(["GET /snapshot", "GET /snapshot", "POST /act"]);
+  });
+
+  it("preserves relay ref ownership across non-attaching tabs reads, and clears it on proxy navigate or stop", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await tool.execute?.("call-1", { node: BROWSER, action: "snapshot", targetId: "1234", selector: "#main" });
+    node.clearProxyRefusal();
+
+    // Listing tabs attaches nothing, so the relay still holds the tab and its refs.
+    await tool.execute?.("call-2", { node: BROWSER, action: "tabs" });
+    const acted = await tool.execute?.("call-3", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1234",
+      request: { kind: "click", ref: "e7" },
+    });
+    expect(acted?.details).toMatchObject({ ok: true, via: "relay" });
+
+    // A proxy navigate takes the debugger back, so subsequent ref calls go to the proxy.
+    await tool.execute?.("call-4", { node: BROWSER, action: "navigate", url: "https://other.test/" });
+    const afterNav = await tool.execute?.("call-5", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1234",
+      request: { kind: "click", ref: "e7" },
+    });
+    expect(afterNav?.details).toMatchObject({ ok: true, via: "proxy" });
+  });
+
+  it("does not route another chat's or another tab's ref action onto this relay snapshot", async () => {
+    const node = installFakeNode();
+    const first = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-one" });
+    const second = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-two" });
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", SCOPED);
+
+    await first.execute?.("call-1", { node: BROWSER, action: "snapshot", targetId: "1234", selector: "#main" });
+    node.clearProxyRefusal();
+
+    const otherChat = await second.execute?.("call-2", {
+      node: BROWSER,
+      action: "act",
+      targetId: "1234",
+      request: { kind: "click", ref: "e7" },
+    });
+    const otherTab = await first.execute?.("call-3", {
+      node: BROWSER,
+      action: "act",
+      targetId: "5678",
+      request: { kind: "click", ref: "e7" },
+    });
+
+    expect(otherChat?.details).toMatchObject({ ok: true, via: "proxy" });
+    expect(otherTab?.details).toMatchObject({ ok: true, via: "proxy" });
   });
 });
