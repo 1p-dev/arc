@@ -1123,19 +1123,33 @@ function reachedByName(call: Call, words: ShellWord[]): boolean {
  * `--` (`--target --notes x` sets the target to `--notes`), so a text option is
  * trusted only when every other option in the call is one of these flags: any
  * other option (a valued one, an unknown one, a short cluster) means no word is
- * read as text (the review of #521 at e585abdf5f).
+ * read as text (the review of #521 at e585abdf5f). The text-mentions test runs
+ * `gh <command> --help` and fails if a flag here has become valued or gone.
  */
-const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[], readonly string[]]> = [
-  [
-    /^(?:pr|issue) comment$/u,
-    ["-b", "--body"],
-    ["--create-if-none", "--delete-last", "--edit-last", "-e", "--editor", "-w", "--web", "--yes"],
-  ],
-  [/^pr review$/u, ["-b", "--body"], ["-a", "--approve", "-c", "--comment", "-r", "--request-changes"]],
-  [
-    /^pr create$/u,
-    ["-t", "--title", "-b", "--body"],
-    [
+export type GhTextCommands = {
+  /** The commands, as `gh` takes them: `"pr comment"`. */
+  readonly commands: readonly string[];
+  /** The options whose value is text posted to GitHub. */
+  readonly text: readonly string[];
+  /** Every flag of these commands that takes no value. */
+  readonly flags: readonly string[];
+};
+
+export const GH_TEXT_OPTIONS: readonly GhTextCommands[] = [
+  {
+    commands: ["pr comment", "issue comment"],
+    text: ["-b", "--body"],
+    flags: ["--create-if-none", "--delete-last", "--edit-last", "-e", "--editor", "-w", "--web", "--yes"],
+  },
+  {
+    commands: ["pr review"],
+    text: ["-b", "--body"],
+    flags: ["-a", "--approve", "-c", "--comment", "-r", "--request-changes"],
+  },
+  {
+    commands: ["pr create"],
+    text: ["-t", "--title", "-b", "--body"],
+    flags: [
       "-d",
       "--draft",
       "--dry-run",
@@ -1149,14 +1163,18 @@ const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[], readonly string
       "-w",
       "--web",
     ],
-  ],
-  [/^issue create$/u, ["-t", "--title", "-b", "--body"], ["-e", "--editor", "-w", "--web"]],
-  [/^pr edit$/u, ["-t", "--title", "-b", "--body"], ["--remove-milestone"]],
-  [/^issue edit$/u, ["-t", "--title", "-b", "--body"], ["--remove-milestone", "--remove-parent", "--remove-type"]],
-  [
-    /^pr merge$/u,
-    ["-t", "--subject", "-b", "--body"],
-    [
+  },
+  { commands: ["issue create"], text: ["-t", "--title", "-b", "--body"], flags: ["-e", "--editor", "-w", "--web"] },
+  { commands: ["pr edit"], text: ["-t", "--title", "-b", "--body"], flags: ["--remove-milestone"] },
+  {
+    commands: ["issue edit"],
+    text: ["-t", "--title", "-b", "--body"],
+    flags: ["--remove-milestone", "--remove-parent", "--remove-type"],
+  },
+  {
+    commands: ["pr merge"],
+    text: ["-t", "--subject", "-b", "--body"],
+    flags: [
       "--admin",
       "--auto",
       "-d",
@@ -1169,13 +1187,13 @@ const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[], readonly string
       "-s",
       "--squash",
     ],
-  ],
-  [/^pr close$/u, ["-c", "--comment"], ["-d", "--delete-branch"]],
-  [/^(?:issue close|(?:pr|issue) reopen)$/u, ["-c", "--comment"], []],
-  [
-    /^release create$/u,
-    ["-t", "--title", "-n", "--notes"],
-    [
+  },
+  { commands: ["pr close"], text: ["-c", "--comment"], flags: ["-d", "--delete-branch"] },
+  { commands: ["issue close", "pr reopen", "issue reopen"], text: ["-c", "--comment"], flags: [] },
+  {
+    commands: ["release create"],
+    text: ["-t", "--title", "-n", "--notes"],
+    flags: [
       "-d",
       "--draft",
       "--fail-on-no-commits",
@@ -1186,8 +1204,12 @@ const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[], readonly string
       "--prerelease",
       "--verify-tag",
     ],
-  ],
-  [/^release edit$/u, ["-t", "--title", "-n", "--notes"], ["--draft", "--latest", "--prerelease", "--verify-tag"]],
+  },
+  {
+    commands: ["release edit"],
+    text: ["-t", "--title", "-n", "--notes"],
+    flags: ["--draft", "--latest", "--prerelease", "--verify-tag"],
+  },
 ];
 
 /** `git commit`'s long options: those that take the next word, and those that take none. */
@@ -1260,11 +1282,11 @@ function ghTextWords(args: ShellWord[]): ShellWord[] {
     }
   }
   const command = `${args[i]?.text} ${args[i + 1]?.text}`;
-  const entry = GH_TEXT_OPTIONS.find(([pattern]) => pattern.test(command));
+  const entry = GH_TEXT_OPTIONS.find(({ commands }) => commands.includes(command));
   if (!entry) {
     return [];
   }
-  const [, options, flags] = entry;
+  const { text: options, flags } = entry;
   const found: ShellWord[] = [];
   for (let j = i + 2; j < args.length && args[j].text !== "--"; j += 1) {
     const text = args[j].text;
