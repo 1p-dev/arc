@@ -41,8 +41,9 @@ export type TakeOnSender = {
 };
 
 /**
- * Whether a harness send refused for the turn's outside label alone is offered the take-over: on, for a harness send,
- * where `outsideLabelTakeOnAllowed` holds.
+ * Whether a harness send refused for the turn's outside label alone may be offered the take-over: on, for a harness
+ * send, where `outsideLabelTakeOnAllowed` holds. Not the whole answer: `harnessTakeOverAvailable` adds the harness
+ * door's own rules, the job rule among them, and is what a send asks.
  */
 export function outsideLabelTakeOverOffered(sender: TakeOnSender): boolean {
   return TAKE_OVER_OFFER_ENABLED && sender.harnessMessage === true && outsideLabelTakeOnAllowed(sender);
@@ -54,9 +55,15 @@ export function outsideLabelTakeOverOffered(sender: TakeOnSender): boolean {
  * turn's work came from a contact's own direct message (`direct`) and is refused for its outside label alone, in a
  * session the inside rule lets drive. Never for a sandboxed or public agent, a turn whose records do not show its
  * origin (`unreadable`, `doorDefault`, `sessionRefused`), a hosted chat, a phone turn, or a contact's or group chat;
- * nor for a turn with no origin, or one that carries a scheduled job (the job rule decides those, unchanged); nor in a
- * session an outside turn started, one working for a job an outside turn made, or one descended from a group's,
- * contact's or hosted chat (`insideSessionPassesOn`): the whole session is that party's work.
+ * nor for a turn with no origin; nor in a session an outside turn started, one working for a job an outside turn made,
+ * or one descended from a group's, contact's or hosted chat (`insideSessionPassesOn`): the whole session is that
+ * party's work.
+ *
+ * A turn that carries a scheduled job is never offered a device call. A harness send from one is allowed here, and
+ * `harnessTakeOverAvailable` (`harness-permissions/take-over.ts`) offers it only when the one message it would send as
+ * the agent's passes the harness door, whose job rule judges each job by its maker. A session started in an inside
+ * timer's turn carries that job on every later turn (the review of lane G, G1), the contact's relayed direct message
+ * included, so the blanket refusal never let one be taken on (A-1127-14, live 27 Nov 2026).
  */
 export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
   const { origin } = sender;
@@ -72,7 +79,8 @@ export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
     origin.sessionRefused ||
     // An unknown origin is not an outside label passed on: nothing shows where the turn came from.
     origin.origin === undefined ||
-    (origin.scheduledJobs?.length ?? 0) > 0
+    // A scheduled job: a device call has no job rule of its own here; a harness send's is asked by its caller (above).
+    (!sender.harnessMessage && (origin.scheduledJobs?.length ?? 0) > 0)
   ) {
     return false;
   }

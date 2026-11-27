@@ -26,7 +26,7 @@ vi.mock("../harness-permissions/index.js", async (importOriginal) => {
   return {
     ...actual,
     isHarnessSession: () => true,
-    harnessTakeOverOffered: () => true,
+    harnessTakeOverAvailable: async () => true,
     harnessTakeOnTarget: () => hoisted.target,
     decideHarnessTakeOver: async (params: { brief: string; quoted?: string }) => ({
       kind: "confirmed" as const,

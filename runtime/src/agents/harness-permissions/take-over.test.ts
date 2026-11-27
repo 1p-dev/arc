@@ -33,7 +33,7 @@ vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
 }));
 
 const { harnessTargetRefusal } = await import("./index.js");
-const { decideHarnessTakeOver, harnessTakeOverOffered, HARNESS_TAKE_OVER_CONFIRM_KIND } =
+const { decideHarnessTakeOver, harnessTakeOverAvailable, harnessTakeOverOffered, HARNESS_TAKE_OVER_CONFIRM_KIND } =
   await import("./take-over.js");
 const { toolCallConfirmOf } = await import("../confirm/call.js");
 const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
@@ -162,17 +162,51 @@ describe("a harness send from an outside-labelled turn", () => {
 
   // Narrowed after #460 (check-landing's trust routes, 27 Nov): none of these is an inside agent's own judgement on
   // outside words it received, so the refusal stands as it was.
-  it("is never offered for a phone turn, an unknown origin or a turn carrying a scheduled job", () => {
+  it("is never offered for a phone turn or an unknown origin", () => {
     expect(
       harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET, telephonyTurn: true }),
     ).toBe(false);
     expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: { passedOn: true } })).toBe(false);
+  });
+
+  // A-1127-14, live 27 Nov 2026: a session an inside timer's turn started carries that job on every turn (G1), so the
+  // blanket refusal never let a relayed direct message be taken on there. The harness door's job rule judges it now,
+  // before anything is offered; a device call keeps the refusal.
+  it("for a turn carrying a scheduled job, is offered only when the job rule passes the taken-over send", async () => {
+    const withJob = (makers: Record<string, unknown> | undefined): TurnOrigin =>
+      ({ ...FROM_TICKET, scheduledJobs: ["job-1"], ...(makers ? { scheduledJobMakers: makers } : {}) }) as TurnOrigin;
+    const deps = {
+      readTarget: () => ({ origin: "operator" as const }),
+      scheduled: {
+        readJob: async () => undefined,
+        makerIsOwnAgent: (sessionKey: string) => sessionKey === MC,
+        isSessionSandboxed: async (sessionKey: string) => sessionKey === "agent:jailed:main",
+      },
+      agentUse: { readFacts: async () => ({ kind: "untouched" as const }) },
+    };
+    const available = (origin: TurnOrigin) =>
+      harnessTakeOverAvailable(
+        { cfg, targetSessionKey: HARNESS, sender: { sessionKey: LEAD, sandboxed: false, origin } },
+        deps,
+      );
+    const operators = withJob({ "job-1": { writtenBy: "operator" } });
+    const ownAgents = withJob({ "job-1": { makerSessionKey: MC, timer: true } });
+    expect(await available(operators)).toBe(true);
+    expect(await available(ownAgents)).toBe(true);
+    // A job an outside party or a jailed agent made, or one with no maker on record: never offered.
+    expect(await available(withJob({ "job-1": { makerSessionKey: CONTACT_DM, timer: true } }))).toBe(false);
+    expect(await available(withJob({ "job-1": { makerSessionKey: "agent:jailed:main" } }))).toBe(false);
+    expect(await available(withJob(undefined))).toBe(false);
+    // The rule alone allows it for a harness send, never for a device call.
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: ownAgents })).toBe(true);
+    expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: ownAgents })).toBe(false);
+    // And with no job, the door's other rules still decide: an outside-started harness session is not offered.
+    const outsideTarget = { ...deps, readTarget: () => ({ origin: "direct" as const }) };
     expect(
-      harnessTakeOverOffered({
-        sessionKey: LEAD,
-        sandboxed: false,
-        origin: { ...FROM_TICKET, scheduledJobs: ["job-1"] },
-      }),
+      await harnessTakeOverAvailable(
+        { cfg, targetSessionKey: HARNESS, sender: { sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET } },
+        outsideTarget,
+      ),
     ).toBe(false);
   });
 
