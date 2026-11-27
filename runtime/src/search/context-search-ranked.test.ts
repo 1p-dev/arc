@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HelperChoice } from "../agents/routing/helper-model.js";
+import { TimeoutError } from "../infra/timeout.js";
 import type { FanOutRan } from "./context-search-fanout.js";
 import type { KeyedCandidate, RankedSearchLog } from "./context-search-rankers.js";
 
@@ -1809,5 +1810,56 @@ describe("`limit` in a ranked search (2026-09-29)", () => {
         .filter((line) => /^\d\.\d\d {2}/.test(line))
         .map((line) => line.slice(0, 4)),
     ).toEqual(["0.45", "0.40"]);
+  });
+});
+
+describe("when a source times out during a ranked search (T-1c5286818262)", () => {
+  const call = { brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" };
+
+  it("drops only a timed-out Fold source and still ranks and returns the other sources' rows", async () => {
+    const { recorded } = fakeDeps();
+    const gateTimeout = Object.assign(new Error('timed out (3000ms after admission by gate "fold")'), {
+      name: "GateTimeoutError",
+    });
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async (project: string) => {
+        if (project === "project-team-notes") {
+          throw gateTimeout;
+        }
+        return { results: foldAnswer(project) };
+      },
+    }));
+
+    const out = await search(call);
+
+    expect(out.split("\n")[0]).toBe("Ranked by jev-1.13.0: 8 of 13 shown.");
+    expect(out).toContain("0.94  skill                   telegram-connect");
+    expect(out).toContain("0.93  file, via read          fold:player-one planning/models/remote.md:1-112");
+    expect(out).toContain(
+      "0.77  file                    /data/workspaces/docs/runtime/extensions/telegram/src/channel.ts:292-677",
+    );
+    expect(out).not.toContain("/data/memory/team-notes/decisions/telegram.md");
+    expect(out).toContain("Searched: fold:player-one-docs 2, fold:player-one 1, full-text 3, catalogues 4.");
+    expect(out).toMatch(/Not searched: .*\[fold:team-notes\] timed out \(\d+ms\)/);
+    expect(recorded.keyed?.some(({ candidate }) => candidate.id.includes("team-notes"))).toBe(false);
+    expect(recorded.keyed).toHaveLength(13);
+  });
+
+  it("drops only a timed-out in-process source and still ranks and returns Fold and catalogue rows", async () => {
+    const { recorded } = fakeDeps();
+    stubs.querySearchIndex.mockRejectedValue(new TimeoutError("search fts5", 1500));
+
+    const out = await search(call);
+
+    expect(out.split("\n")[0]).toBe("Ranked by jev-1.13.0: 7 of 12 shown.");
+    expect(out).toContain("0.94  skill                   telegram-connect");
+    expect(out).toContain("0.93  file, via read          fold:player-one planning/models/remote.md:1-112");
+    expect(out).toContain("0.66  memory                  /data/memory/team-notes/decisions/telegram.md:1-30");
+    expect(out).not.toContain("job:job-17");
+    expect(out).toContain("Searched: fold:player-one-docs 2, fold:player-one 1, fold:team-notes 1, catalogues 4.");
+    expect(out).not.toContain("full-text");
+    expect(out).toMatch(/Not searched: .*\[fts5\] timed out \(\d+ms\)/);
+    expect(recorded.keyed?.some(({ candidate }) => candidate.kind === "job")).toBe(false);
+    expect(recorded.keyed).toHaveLength(12);
   });
 });
