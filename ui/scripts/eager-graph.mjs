@@ -16,7 +16,7 @@
  * (src/test/eager-graph.test.ts).
  */
 import { build } from "esbuild";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const uiRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,6 +47,19 @@ const result = await build({
       // Vite's ?raw and ?url imports name an asset, not a module.
       name: "vite-asset-queries",
       setup(pluginBuild) {
+        // A worker's built URL (`./x.worker.ts?worker&url`, src/lib/module-worker.ts) is a string the page holds,
+        // not code it loads: a module whose default export is that string. The worker runs in its own thread from
+        // its own fetch, so it is in no page's closure, as it was not when the page started it with
+        // `new Worker(new URL(...))`, which esbuild does not follow. Not external either, which would count it
+        // as an npm package.
+        pluginBuild.onResolve({ filter: /\?worker&url$/ }, (args) => ({
+          path: relative(uiRoot, join(args.resolveDir, args.path.replace(/\?worker&url$/, ""))),
+          namespace: "vite-worker-url",
+        }));
+        pluginBuild.onLoad({ filter: /.*/, namespace: "vite-worker-url" }, (args) => ({
+          contents: `export default ${JSON.stringify(args.path)};`,
+          loader: "js",
+        }));
         pluginBuild.onResolve({ filter: /\?(raw|url)$/ }, (args) => ({ path: args.path, external: true }));
       },
     },
