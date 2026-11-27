@@ -1,0 +1,58 @@
+# UI assets from a CDN
+
+The web UI's build files under `/assets/` can be served from another host, such as a CDN shared by several installations. Only the host changes; the path stays the same. With the asset origin `https://assets.example.com`, `https://arc.example.com/assets/vendor-react-d3XmftN4.js` becomes `https://assets.example.com/assets/vendor-react-d3XmftN4.js`.
+
+Every file under `/assets/` has a content hash in its name, so one cache can serve every installation on the same build, and a new build brings new names instead of stale copies. The page itself (`index.html`), the service worker, the web manifest, the branding icons and everything the runtime answers stay on the installation.
+
+## Setting it
+
+Set either of these to an origin:
+
+| Where | Name |
+| --- | --- |
+| Environment | `PLAYER_ONE_UI_ASSET_ORIGIN` |
+| `1p.json` | `gateway.controlUi.assetOrigin` |
+
+The environment wins when both are set. A change takes effect when the gateway restarts.
+
+The value is an origin alone: `https://`, a host name and an optional port, with nothing after it, not even a trailing slash, and in lower case. `https://assets.example.com` and `https://assets.example.com:8443` are accepted. `http://assets.example.com`, `https://assets.example.com/`, `https://assets.example.com/assets` and `https://Assets.example.com` are not. A value that is not accepted is ignored, and the gateway log says so once at start (`evt=ui-asset-origin-invalid`, naming where the value came from). An invalid environment value turns the feature off: the gateway does not fall back to the config's value.
+
+Unset, the UI is served exactly as before: the same `index.html`, the same Content-Security-Policy and the same ETag.
+
+## The check
+
+The gateway uses the origin only once the origin serves this build. At start, and every five minutes after, it sends one `HEAD` request for the build's entry script (the `/assets/index-<hash>.js` named in `index.html`) with an `Origin` header. The origin passes when the answer is:
+
+- `200` (a redirect is not followed);
+- a JavaScript `Content-Type`;
+- `Access-Control-Allow-Origin: *`, or the request's own `Origin` echoed back.
+
+Until the first check passes, and whenever a later one fails, the gateway serves the UI's files itself and logs why (`evt=ui-asset-origin-fallback`, with the reason). When a check passes again it says so (`evt=ui-asset-origin-active`). Each state is logged once when it changes, not on every check. A CDN that is down, holds another build or answers without CORS therefore never breaks the UI; it only loses the speed it would have added.
+
+## What changes in the page
+
+When the origin is in use, the gateway changes the page as it sends it:
+
+- Every `src="/assets/…"` and `href="/assets/…"` in `index.html`'s tags points at the origin. Inline scripts, style blocks and comments are left as they are, so the inline-script hashes in the policy do not move.
+- The Content-Security-Policy lists the origin in `script-src`, `style-src`, `font-src`, `connect-src` and `media-src`. `img-src` already allows any `https:` source.
+- The ETag differs from the unchanged page's, so a browser never revalidates a copy that points at the origin under a policy that does not list it, or the other way round.
+
+The build resolves every other URL for its own files from the file that asks for it, so lazy-loaded chunks, stylesheets, fonts and images all follow the entry script to the origin. A browser refuses to start a worker from another origin, so the UI starts its workers through a small `blob:` module that imports the script from the origin. The 3D viewer's libraries load from the installation itself.
+
+## What the CDN must send
+
+The CDN serves the same files as the installation's own `/assets/`, by the same paths, with these headers on every file, fonts included:
+
+| Header | Value | Why |
+| --- | --- | --- |
+| `Access-Control-Allow-Origin` | `*` | The page loads its scripts and stylesheets with `crossorigin`, and fonts are always fetched with CORS. The files are public and the same for everyone. |
+| `Cache-Control` | `public, max-age=31536000, immutable` | Every name holds a content hash, so a file never changes under its name. |
+| `Content-Type` | the file's own (`text/javascript` for `.js`, `text/css`, `font/woff2` and so on) | A browser refuses a module script served with any other type. |
+
+The CDN sets no cookies and needs no credentials: the browser sends none to it.
+
+## Related
+
+- [Self-hosting](self-hosting.md)
+- [Environment variables](../reference/environment.md)
+- [Configuration reference](../reference/configuration.md)

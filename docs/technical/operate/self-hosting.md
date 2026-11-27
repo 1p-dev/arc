@@ -99,3 +99,4 @@ The runtime restarts, which drops any reply in flight and any flow run mid-step;
 - [Services](../services/README.md), for each service in depth
 - [Configuration](../runtime/configuration.md) and [Environment variables](../reference/environment.md)
 - [Building and releasing](../develop/build.md), for the images
+- [UI assets from a CDN](ui-asset-origin.md), to serve the web UI's build files from another host
