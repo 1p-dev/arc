@@ -236,6 +236,10 @@ export class HarnessSubagentSessions {
    * The parent's turn ended. A `prefixed-steps` child never says it ended, and the parent's turn waits for its report,
    * so each child still running ends with it: done when the turn did, stopped when it was stopped, failed when it
    * failed. A child whose steps come again after that is running again. Other forms say their own end.
+   *
+   * Antigravity CLI holds its prompt open while it waits for a subagent: its "Waiting for the Word Counter subagent to
+   * reply." and the reply it then read came in one Arc turn, and the child ended done after its reply (agy 1.5.18, a
+   * live chat's rows, 27 Nov 2026). So the turn's end is the child's, and a parent's text that it waits is no end.
    */
   turnEnded(status: Exclude<HarnessSubagentStatus, "running">): void {
     if (!this.steps) {

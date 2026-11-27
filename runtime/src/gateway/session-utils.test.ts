@@ -659,6 +659,59 @@ describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", 
   });
 });
 
+describe("the sessions list names no route default for a coding harness's own subagent (A-1127)", () => {
+  // On mai an Antigravity CLI subagent on its research role (not `self`) was listed on the instance default, Claude
+  // Sonnet 5.5: its row has no model, and the reader fell through to the agent's route.
+  const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-5" });
+  const parentKey = "agent:agy:acp:98901e1e";
+  const helper = (key: string, model?: { modelProvider: string; model: string }): SessionEntry => ({
+    sessionId: `sess-${key}`,
+    updatedAt: Date.now(),
+    spawnedBy: parentKey,
+    harnessSubagent: { harness: ANTIGRAVITY_HARNESS.id, parentSessionKey: parentKey },
+    status: "done",
+    ...model,
+  });
+  const ownRef = harnessOwnModelRef(ANTIGRAVITY_HARNESS, "gemini-4-neon");
+  const slash = ownRef.indexOf("/");
+  const store: Record<string, SessionEntry> = {
+    "agent:agy:subagent:harness-research": helper("research"),
+    "agent:agy:subagent:harness-self": helper("self", {
+      modelProvider: ownRef.slice(0, slash),
+      model: ownRef.slice(slash + 1),
+    }),
+    "agent:agy:main": { sessionId: "sess-main", updatedAt: Date.now() },
+  };
+  // The route default comes from the routing store, not the config: seeded, so that a row falling through to it shows.
+  beforeEach(() => {
+    seedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
+  });
+  afterEach(() => {
+    resetModelFallbackFixture();
+  });
+  const rowOf = (key: string) =>
+    listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} }).sessions.find(
+      (row) => row.key === key,
+    );
+
+  test("a subagent with no recorded model lists none, never the route default", () => {
+    const row = rowOf("agent:agy:subagent:harness-research");
+    expect(row).toBeDefined();
+    expect(row?.model).toBeUndefined();
+    expect(row?.modelProvider).toBeUndefined();
+  });
+
+  test("a subagent on its parent's model (`self`) lists that model", () => {
+    const row = rowOf("agent:agy:subagent:harness-self");
+    expect(`${row?.modelProvider}/${row?.model}`).toBe(ownRef);
+  });
+
+  test("an ordinary session with no model still lists the route default", () => {
+    const row = rowOf("agent:agy:main");
+    expect(`${row?.modelProvider}/${row?.model}`).toBe("anthropic/claude-sonnet-5-5");
+  });
+});
+
 describe("deriveSessionTitle", () => {
   test("returns undefined for undefined entry", () => {
     expect(deriveSessionTitle(undefined)).toBeUndefined();

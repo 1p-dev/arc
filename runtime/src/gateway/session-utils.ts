@@ -747,7 +747,9 @@ export function resolveSessionThinkingState(params: {
 
 export function resolveSessionModelIdentityRef(
   cfg: PlayerOneConfig,
-  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride" | "acp">,
+  entry?:
+    | SessionEntry
+    | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride" | "acp" | "harnessSubagent">,
   agentId?: string,
   fallbackModelRef?: string,
 ): { provider?: string; model?: string } {
@@ -779,6 +781,12 @@ export function resolveSessionModelIdentityRef(
   if (harnessRef) {
     const slash = harnessRef.indexOf("/");
     return { provider: harnessRef.slice(0, slash), model: harnessRef.slice(slash + 1) };
+  }
+  // A coding harness's own subagent runs where its harness puts it, not on Arc's route: one that runs on its parent's
+  // model has it written on its row (`harness-subagent-session.ts`, read above), and any other names none. The route
+  // default is a model it never ran, so it lists no model; its row still names its harness (`harnessSubagent`).
+  if (entry?.harnessSubagent) {
+    return {};
   }
   const fallbackRef = fallbackModelRef?.trim();
   if (fallbackRef) {
