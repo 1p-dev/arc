@@ -259,6 +259,13 @@ type ResolveApiKeyForProfileParams = {
   /** Operator-interactive resolution (a Test button, a doctor command): force
    * one real exchange through any active backoff instead of deferring. */
   force?: boolean;
+  /**
+   * Passive display-only resolution (e.g. secondary agent stores during usage
+   * enumeration): never adopt credentials from the main agent's store and never
+   * refresh or rotate an expired OAuth chain. Returns `null` when an OAuth
+   * token is expired rather than mutating disk.
+   */
+  readOnly?: boolean;
 };
 
 type SecretDefaults = NonNullable<PlayerOneConfig["secrets"]>["defaults"];
@@ -1003,12 +1010,14 @@ export async function resolveApiKeyForProfile(
   }
 
   const storedOAuthCred =
-    (await adoptNewerMainOAuthCredential({
-      store,
-      profileId,
-      agentDir: params.agentDir,
-      cred,
-    })) ?? cred;
+    params.readOnly === true
+      ? cred
+      : ((await adoptNewerMainOAuthCredential({
+          store,
+          profileId,
+          agentDir: params.agentDir,
+          cred,
+        })) ?? cred);
   const oauthCred = await resolveOAuthCredential({
     profileId,
     credential: storedOAuthCred, // secret-scan-ok
@@ -1020,6 +1029,10 @@ export async function resolveApiKeyForProfile(
       credentials: oauthCred,
       email: oauthCred.email,
     });
+  }
+
+  if (params.readOnly === true) {
+    return null;
   }
 
   try {

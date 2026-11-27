@@ -12,8 +12,9 @@
  * reason), and plugins are cached per provider, so a tool's refresh reads only
  * providers a finished load has already covered (the header's usage panel,
  * session_status, a cooldown check). A tool never compiles a provider cold;
- * an account of a cold provider says it is not read yet. The cooldown comes
- * from the auth store, the same bounded read `cooldowns.list` makes.
+ * an account of a cold provider says it is not read yet. Cooldowns come from
+ * the auth store (or every agent's auth store in per-agent mode), loaded
+ * read-only and without external CLI sync.
  */
 
 import path from "node:path";

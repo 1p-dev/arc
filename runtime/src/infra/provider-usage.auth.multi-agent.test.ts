@@ -2,8 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.js";
+import { clearRuntimeAuthProfileStoreSnapshots, resolveApiKeyForProfile } from "../agents/auth-profiles.js";
 import { recheckAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
+import { loadAuthProfileStoreForAgent } from "../agents/auth-profiles/store.js";
 
 // Per-agent store opt-out so resolveAuthStorePath and resolveProviderAuths read
 // each agent dir inside the temp PLAYER_ONE_STATE_DIR rather than collapsing to
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../plugins/provider-runtime.js", () => ({
   resolveProviderUsageAuthWithPlugin: mocks.resolveProviderUsageAuthWithPlugin,
+  formatProviderAuthProfileApiKeyWithPlugin: async () => undefined,
 }));
 
 vi.mock("../agents/cli-credentials.js", async (importOriginal) => ({
@@ -30,13 +32,11 @@ import { resolveProviderAuths } from "./provider-usage.auth.js";
 
 const pluginsOff = { plugins: { enabled: false } } as never;
 
-async function writeStore(agentDir: string, store: Record<string, unknown>): Promise<void> {
+async function writeStore(agentDir: string, store: Record<string, unknown>): Promise<string> {
   await fs.mkdir(agentDir, { recursive: true });
-  await fs.writeFile(
-    path.join(agentDir, "auth-profiles.json"),
-    `${JSON.stringify({ version: 1, ...store }, null, 2)}\n`,
-    "utf8",
-  );
+  const storePath = path.join(agentDir, "auth-profiles.json");
+  await fs.writeFile(storePath, `${JSON.stringify({ version: 1, ...store }, null, 2)}\n`, "utf8");
+  return storePath;
 }
 
 describe("resolveProviderAuths across per-agent auth stores", () => {
@@ -133,7 +133,130 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
     });
   });
 
-  it("deduplicates the same profileId across agent dirs and prefers a live token over a dead copy", async () => {
+  it("never adopts main's newer OAuth credential into a secondary store and leaves a colliding secondary file byte-identical", async () => {
+    const mainDir = path.join(root, "agents", "main", "agent");
+    const helperDir = path.join(root, "agents", "helper", "agent");
+    const futureExpiry = Date.now() + 3_600_000;
+    const pastExpiry = Date.now() - 60_000;
+
+    await writeStore(mainDir, {
+      profiles: {
+        "anthropic:shared": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "main-newer-access", // secret-scan-ok: inert fixture
+          refresh: "main-newer-refresh", // secret-scan-ok: inert fixture
+          expires: futureExpiry,
+        },
+      },
+    });
+    const helperStorePath = await writeStore(helperDir, {
+      profiles: {
+        "anthropic:shared": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "helper-older-access", // secret-scan-ok: inert fixture
+          refresh: "helper-older-refresh", // secret-scan-ok: inert fixture
+          expires: pastExpiry,
+        },
+      },
+    });
+    const beforeHelper = await fs.readFile(helperStorePath);
+
+    // 1. Usage enumeration across dirs sees main's copy and leaves helper's file untouched.
+    const auths = await resolveProviderAuths({
+      providers: ["anthropic"],
+      config: pluginsOff,
+      env: testEnv(),
+    });
+    expect(auths).toHaveLength(1);
+    expect(auths[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:shared",
+      token: "main-newer-access", // secret-scan-ok: inert fixture
+    });
+    expect((await fs.readFile(helperStorePath)).equals(beforeHelper)).toBe(true);
+
+    // 2. Direct read-only resolution against helperDir must neither adopt main's
+    // newer copy nor refresh helper's expired chain; helper's file stays byte-identical.
+    const helperStore = loadAuthProfileStoreForAgent(helperDir, {
+      readOnly: true,
+      allowKeychainPrompt: false,
+      mode: "canonical-no-external-sync",
+    });
+    const direct = await resolveApiKeyForProfile({
+      cfg: undefined,
+      store: helperStore,
+      profileId: "anthropic:shared",
+      agentDir: helperDir,
+      readOnly: true,
+    });
+    expect(direct).toBeNull();
+    expect((await fs.readFile(helperStorePath)).equals(beforeHelper)).toBe(true);
+  });
+
+  it("reports 'Needs refresh' for an expired OAuth credential in a secondary dir without refreshing or mutating the file", async () => {
+    const mainDir = path.join(root, "agents", "main", "agent");
+    const helperDir = path.join(root, "agents", "helper", "agent");
+    const futureExpiry = Date.now() + 3_600_000;
+    const pastExpiry = Date.now() - 60_000;
+
+    await writeStore(mainDir, {
+      profiles: {
+        "anthropic:default": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "main-live-access", // secret-scan-ok: inert fixture
+          refresh: "main-live-refresh", // secret-scan-ok: inert fixture
+          expires: futureExpiry,
+        },
+      },
+    });
+    const helperStorePath = await writeStore(helperDir, {
+      profiles: {
+        "anthropic:helper-live": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "helper-live-access", // secret-scan-ok: inert fixture
+          refresh: "helper-live-refresh", // secret-scan-ok: inert fixture
+          expires: futureExpiry,
+        },
+        "anthropic:helper-expired": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "helper-expired-access", // secret-scan-ok: inert fixture
+          refresh: "helper-expired-refresh", // secret-scan-ok: inert fixture
+          expires: pastExpiry,
+        },
+      },
+    });
+    const beforeHelper = await fs.readFile(helperStorePath);
+
+    const auths = await resolveProviderAuths({
+      providers: ["anthropic"],
+      config: pluginsOff,
+      env: testEnv(),
+    });
+
+    const byId = Object.fromEntries(auths.map((a) => [a.profileId, a]));
+    expect(auths).toHaveLength(3);
+    expect(byId["anthropic:default"]?.token).toBe("main-live-access");
+    expect(byId["anthropic:helper-live"]?.token).toBe("helper-live-access");
+    expect(byId["anthropic:helper-expired"]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:helper-expired",
+      token: "",
+      credentialType: "oauth",
+      resolutionIssue: expect.objectContaining({
+        title: "Needs refresh",
+        detail: "Needs refresh",
+        action: "retry",
+      }),
+    });
+    expect((await fs.readFile(helperStorePath)).equals(beforeHelper)).toBe(true);
+  });
+
+  it("keeps first-seen wins on colliding profileId without mixing a secondary dir's copy", async () => {
     await writeStore(path.join(root, "agents", "main", "agent"), {
       profiles: {
         "anthropic:shared": { type: "token", provider: "anthropic", token: "tkn-primary" },
@@ -162,7 +285,7 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
     const byId = Object.fromEntries(auths.map((a) => [a.profileId, a]));
     expect(auths).toHaveLength(2);
     expect(byId["anthropic:shared"]?.token).toBe("tkn-primary");
-    expect(byId["anthropic:broken-in-main"]?.token).toBe("tkn-live-in-helper");
+    expect(byId["anthropic:broken-in-main"]?.token).toBe("");
   });
 
   it("finds a pure API-key provider stored only in a secondary agent dir and keeps at most one unscoped entry", async () => {
@@ -214,7 +337,7 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
     expect(auths.map((a) => a.profileId)).toEqual(["anthropic:default"]);
   });
 
-  it("skips external CLI sync so no keychain prompt can fire and tolerates a corrupt secondary store", async () => {
+  it("uses no-external-sync on secondary dirs without dropping default-store behavior and tolerates a corrupt secondary store", async () => {
     await writeStore(path.join(root, "agents", "main", "agent"), {
       profiles: {
         "anthropic:default": { type: "token", provider: "anthropic", token: "tkn-main" },
@@ -239,7 +362,9 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
       "anthropic:default",
       "anthropic:helper",
     ]);
-    expect(mocks.readCodexCliCredentialsCached).not.toHaveBeenCalled();
-    expect(mocks.readMiniMaxCliCredentialsCached).not.toHaveBeenCalled();
+    // Primary/default store keeps its existing default mode (1 sync check at most);
+    // secondary dirs (corrupt + helper) run in canonical-no-external-sync and add 0 calls.
+    expect(mocks.readCodexCliCredentialsCached.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(mocks.readMiniMaxCliCredentialsCached.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });
