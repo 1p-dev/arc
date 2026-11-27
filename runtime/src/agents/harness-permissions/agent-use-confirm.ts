@@ -17,8 +17,12 @@ import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type Confi
 export const HARNESS_AGENT_USE_CONFIRM_KIND = "harness:agent-use";
 
 export type AgentUseConfirmVerdict =
-  /** Go ahead: `by` is what the account records as who set it, the confirming session and its why. */
-  { ok: true; by: string } | { ok: false; error: "confirm_required" | "confirm_reason_required"; message: string };
+  /**
+   * Go ahead: `by` is what the account records as who set it, the confirming session and its why. `recordConfirmed`
+   * writes the Confirmed notice and its log line: called once the switch is stored, so a failed write leaves none.
+   */
+  | { ok: true; by: string; recordConfirmed: () => void }
+  | { ok: false; error: "confirm_required" | "confirm_reason_required"; message: string };
 
 /**
  * Whether the agent's call to set `profileId`'s switch to `allowed` goes ahead, or the answer that asks it to confirm.
@@ -57,16 +61,17 @@ export function harnessAgentUseConfirmRefusal(
     const spent = consumeConfirmToken(confirm.presented.token, binding, now);
     if (spent.ok) {
       confirm.state.confirmed = true;
-      void recordConfirmedCall({
-        kind: HARNESS_AGENT_USE_CONFIRM_KIND,
-        tool: confirm.tool,
-        summary: `that this would ${does} ${params.account}`,
-        reason,
-        sessionKey,
-        runId: params.runId,
-        data: { profileId, allowed },
-      });
-      return { ok: true, by: `${sessionKey || "an agent"}: ${reason}` };
+      const recordConfirmed = () =>
+        void recordConfirmedCall({
+          kind: HARNESS_AGENT_USE_CONFIRM_KIND,
+          tool: confirm.tool,
+          summary: `that this would ${does} ${params.account}`,
+          reason,
+          sessionKey,
+          runId: params.runId,
+          data: { profileId, allowed },
+        });
+      return { ok: true, by: `${sessionKey || "an agent"}: ${reason}`, recordConfirmed };
     }
     const { ok: _ok, ...why } = spent;
     refused = why;

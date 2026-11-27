@@ -90,8 +90,24 @@ describe("providers agent_use", () => {
     ]);
     // And a log line with who, in which chat, from which turn, and the value.
     expect(recorded.logs).toContain(
-      "evt=agent-use-set-by-agent agent=main session=agent:main:main origin=operator passedOn=false profile=google-antigravity:node-1 allowed=true",
+      "evt=agent-use-set-by-agent agent=main session=agent:main:main origin=operator passedOn=false scheduledJobs=0 profile=google-antigravity:node-1 allowed=true",
     );
+  });
+
+  it("leaves no Confirmed notice and no log line when the store write fails", async () => {
+    const d = {
+      ...deps(),
+      write: vi.fn(async () => ({ ok: false as const, error: "unwritten" as const })),
+    };
+    const call = { action: "agent_use", profileId: "google-antigravity:node-1", allowed: true };
+    const first = (await executeAgentUse(call, CTX, d as never)) as unknown as { message: string };
+    const token = /confirm: "([^"]+)"/.exec(first.message)?.[1];
+    expect(await executeAgentUse({ ...call, confirm: token, reason: "Asked to." }, CTX, d as never)).toMatchObject({
+      status: "error",
+      error: "unwritten",
+    });
+    expect(recorded.calls).toEqual([]);
+    expect(recorded.logs).toEqual([]);
   });
 
   it("asks for a reason when the token comes without one, and keeps the token", async () => {

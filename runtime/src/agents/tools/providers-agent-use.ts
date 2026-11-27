@@ -65,10 +65,11 @@ export async function executeAgentUse(
   if (!written.ok) {
     return err(written.error, `${profileId}'s agent-use switch was not changed (${written.error}).`);
   }
+  verdict.recordConfirmed();
   // Every switch an agent sets leaves a log line beside its Confirmed notice: who, in which chat, from which turn.
   const turn = (deps.turnOrigin ?? readRunTurnOrigin)(ctx.runId);
   log.info(
-    `evt=agent-use-set-by-agent agent=${ctx.agentId} session=${ctx.sessionKey} origin=${turn.origin ?? "none"} passedOn=${turn.passedOn} profile=${profileId} allowed=${allowed}`,
+    `evt=agent-use-set-by-agent agent=${ctx.agentId} session=${ctx.sessionKey} origin=${turn.origin ?? "none"} passedOn=${turn.passedOn} scheduledJobs=${turn.scheduledJobs?.length ?? 0} profile=${profileId} allowed=${allowed}`,
   );
   return ok({ profileId, agentUse: written.setting });
 }
