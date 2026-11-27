@@ -76,11 +76,10 @@ describe("workspace_update is the only one of the four that needs manage", () =>
         name: "Renamed by a caller who may only use it",
       }),
     );
-    // The error payload is flat -- `error` is the code and `message` carries the
-    // decider's own word -- so a caller cannot tell manage-refused from
-    // not-found without reading the message.
+    // Access refusals carry the access boundary's own code and refusal mark
+    // rather than wrapping them as a generic subsystem fault.
     expect(refused.status).toBe("error");
-    expect(refused.error).toBe("workspace_update_failed");
+    expect(refused.error).toBe("workspace_manage_access_required");
     expect(refused.message).toBe("workspace_manage_access_required");
 
     const listed = payload<Array<{ name: string }>>(

@@ -211,6 +211,19 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_a_member",
   "flowdown_compile_plan_locked",
   "workspace_delete_confirm_required",
+  // Workspace access refusals (`workspaces/access.ts`, returned via `refuse(...)`
+  // by `workspaces/tools/files.ts` and `workspaces/tools/workspace-crud.ts`).
+  // A mistyped workspace id or scope denial is a deliberate refusal, not a
+  // subsystem fault, so it must never trigger the save_memory nudge.
+  "imported_agent_no_local_resources",
+  "workspace_not_found_or_inaccessible",
+  "workspace_owned_by_another_agent",
+  "workspace_holds_memory_spaces",
+  "workspace_in_another_project",
+  "workspace_manage_access_required",
+  "memory_read_access_required",
+  "memory_write_access_required",
+  "invalid_workspace_base_path",
   "cloud_sync_folder_shadowed",
   "workspace_mount_capacity_blocked",
   "workspace_mount_capacity_confirmation_required",
