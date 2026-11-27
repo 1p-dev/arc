@@ -140,7 +140,7 @@ describe("a trusted agent confirming a harness agent's settings", () => {
     const issued = tokenOf(((await update(params, rows)).result as { message: string }).message);
     await update({ ...params, confirm: issued, reason: "Needed on the build box." }, rows);
     // Moved back by the operator, and the agent tries the old token again.
-    rows.robin = { ...rows.robin, machine: null } as AgentHarnessRow;
+    rows.robin = { ...rows.robin, machine: null };
     const again = await update({ ...params, confirm: issued, reason: "Needed on the build box." }, rows);
     expect(again.result).toMatchObject({ ok: false, error: "confirm_required" });
     expect((again.result as { message: string }).message).toContain(
@@ -199,7 +199,7 @@ describe("a trusted agent confirming a harness agent's settings", () => {
   });
 
   it("asks the same of agent_create's harness block, and makes it with the token", async () => {
-    const params = { agentId: "wren", name: "Wren", harness: { name: "claude", machine: "runner-host" } };
+    const params = { agentId: "wren", name: "Wren", harness: { name: "claude", machine: "runner-host", model: "anthropic/claude-opus-4-7" } };
     const editor = (extra: Record<string, unknown> = {}): HarnessCreator => ({
       kind: "agent",
       sessionKey: "agent:main:main",
