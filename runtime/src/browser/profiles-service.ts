@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { BrowserProfileConfig, PlayerOneConfig } from "../config/config.js";
-import { loadConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { deriveDefaultBrowserCdpPortRange } from "../config/port-defaults.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveUserPath } from "../utils.js";
 import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import { parseHttpUrl, resolveProfile } from "./config.js";
@@ -40,8 +41,11 @@ export type DeleteProfileResult = {
   ok: true;
   profile: string;
   deleted: boolean;
+  /** Present when the profile was removed from config and memory, but its local data folder could not be moved to Trash. */
+  leftBehindDir?: string;
 };
 
+const log = createSubsystemLogger("browser").child("profiles");
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 const cdpPortRange = (resolved: {
@@ -97,30 +101,6 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       throw new BrowserConflictError(`profile "${name}" already exists`);
     }
 
-    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
-    // during boot and carries no read provenance -- so spreading it into a
-    // candidate preserves nothing, and `writeConfigFile` refuses the result
-    // (#664). The browser control server runs in the runtime process, so this
-    // is that runtime's `loadConfig()`. Take the baseline from the file itself.
-    //
-    // BEFORE the `loadConfig()` the candidate is built from, never after: a
-    // baseline read afterwards would name a file state newer than the config
-    // the candidate came from, so an edit landing in between would be
-    // overwritten by a write that believes it is current -- the
-    // compare-and-swap turned off rather than satisfied.
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: PROFILES_CREATE_WRITER_LABEL,
-    });
-    const cfg = loadConfig();
-    const rawProfiles = cfg.browser?.profiles ?? {};
-    if (name in rawProfiles) {
-      throw new BrowserConflictError(`profile "${name}" already exists`);
-    }
-
-    const usedColors = getUsedColors(resolvedProfiles);
-    const profileColor = params.color && HEX_COLOR_RE.test(params.color) ? params.color : allocateColor(usedColors);
-
-    let profileConfig: BrowserProfileConfig;
     if (normalizedUserDataDir && driver !== "existing-session") {
       throw new BrowserValidationError("driver=existing-session is required when userDataDir is provided");
     }
@@ -128,10 +108,10 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       throw new BrowserValidationError(`browser user data directory not found: ${normalizedUserDataDir}`);
     }
 
+    let parsedCdpUrl: ReturnType<typeof parseHttpUrl> | undefined;
     if (rawCdpUrl) {
-      let parsed: ReturnType<typeof parseHttpUrl>;
       try {
-        parsed = parseHttpUrl(rawCdpUrl, "browser.profiles.cdpUrl");
+        parsedCdpUrl = parseHttpUrl(rawCdpUrl, "browser.profiles.cdpUrl");
       } catch (err) {
         throw new BrowserValidationError(String(err));
       }
@@ -140,49 +120,89 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
           "driver=existing-session does not accept cdpUrl; it attaches via the Chrome MCP auto-connect flow",
         );
       }
-      profileConfig = {
-        cdpUrl: parsed.normalized,
-        ...(driver ? { driver } : {}),
-        color: profileColor,
-      };
-    } else {
-      if (driver === "existing-session") {
-        // existing-session uses Chrome MCP auto-connect; no CDP port needed
-        profileConfig = {
-          driver,
-          attachOnly: true,
-          ...(normalizedUserDataDir ? { userDataDir: normalizedUserDataDir } : {}),
-          color: profileColor,
-        };
-      } else {
-        const usedPorts = getUsedPorts(resolvedProfiles);
-        const range = cdpPortRange(state.resolved);
-        const cdpPort = allocateCdpPort(usedPorts, range);
-        if (cdpPort === null) {
-          throw new BrowserResourceExhaustedError("no available CDP ports in range");
-        }
-        profileConfig = {
-          cdpPort,
-          ...(driver ? { driver } : {}),
-          color: profileColor,
-        };
+    }
+
+    // Refuse creating a local managed profile over an existing user-data folder
+    // (for example one left behind by a failed Trash move) so a new profile with
+    // the same name cannot silently inherit old cookies or sign-ins.
+    if (!rawCdpUrl && driver !== "existing-session") {
+      const userDataDir = resolvePlayerOneUserDataDir(name);
+      const profileDir = path.dirname(userDataDir);
+      if (fs.existsSync(userDataDir) || fs.existsSync(profileDir)) {
+        const existingDir = fs.existsSync(userDataDir) ? userDataDir : profileDir;
+        throw new BrowserConflictError(
+          `browser profile data directory already exists for "${name}" (${existingDir}); remove or move it before reusing this profile name`,
+        );
       }
     }
 
-    const nextConfig: PlayerOneConfig = {
-      ...cfg,
-      browser: {
-        ...cfg.browser,
-        profiles: {
-          ...rawProfiles,
-          [name]: profileConfig,
-        },
+    // Mutate the fresh config under the config lock so concurrent writers are
+    // preserved even during a held runtime snapshot refresh.
+    let refusal: Error | null = null;
+    const created = await mutateConfigFile<BrowserProfileConfig>(
+      (config) => {
+        refusal = null;
+        const fresh = config as PlayerOneConfig;
+        const rawProfiles = fresh.browser?.profiles ?? {};
+        if (name in rawProfiles) {
+          refusal = new BrowserConflictError(`profile "${name}" already exists`);
+          return SKIP_WRITE;
+        }
+
+        const combinedProfiles = { ...resolvedProfiles, ...rawProfiles };
+        const usedColors = getUsedColors(combinedProfiles);
+        const profileColor = params.color && HEX_COLOR_RE.test(params.color) ? params.color : allocateColor(usedColors);
+
+        let profileConfig: BrowserProfileConfig;
+        if (parsedCdpUrl) {
+          profileConfig = {
+            cdpUrl: parsedCdpUrl.normalized,
+            ...(driver ? { driver } : {}),
+            color: profileColor,
+          };
+        } else if (driver === "existing-session") {
+          // existing-session uses Chrome MCP auto-connect; no CDP port needed
+          profileConfig = {
+            driver,
+            attachOnly: true,
+            ...(normalizedUserDataDir ? { userDataDir: normalizedUserDataDir } : {}),
+            color: profileColor,
+          };
+        } else {
+          const usedPorts = getUsedPorts(combinedProfiles);
+          const range = cdpPortRange(state.resolved);
+          const cdpPort = allocateCdpPort(usedPorts, range);
+          if (cdpPort === null) {
+            refusal = new BrowserResourceExhaustedError("no available CDP ports in range");
+            return SKIP_WRITE;
+          }
+          profileConfig = {
+            cdpPort,
+            ...(driver ? { driver } : {}),
+            color: profileColor,
+          };
+        }
+
+        config.browser = {
+          ...fresh.browser,
+          profiles: {
+            ...rawProfiles,
+            [name]: profileConfig,
+          },
+        };
+        return profileConfig;
       },
-    };
+      { label: PROFILES_CREATE_WRITER_LABEL },
+    );
 
-    await writeConfigFile(nextConfig, writeOptions);
+    if (refusal) {
+      throw refusal;
+    }
+    if (created === SKIP_WRITE) {
+      throw new BrowserConflictError(`profile "${name}" already exists`);
+    }
 
-    state.resolved.profiles[name] = profileConfig;
+    state.resolved.profiles[name] = created;
     const resolved = resolveProfile(state.resolved, name);
     if (!resolved) {
       throw new BrowserProfileNotFoundError(`profile "${name}" not found after creation`);
@@ -211,57 +231,74 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     }
 
     const state = ctx.state();
-    // Same missing baseline the create had, and it refused the same way (#664).
-    // Read before the `loadConfig()` the candidate is built from, for the reason
-    // on the create above.
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: PROFILES_DELETE_WRITER_LABEL,
-    });
-    const cfg = loadConfig();
-    const profiles = cfg.browser?.profiles ?? {};
-    const defaultProfile = cfg.browser?.defaultProfile ?? state.resolved.defaultProfile;
-    if (name === defaultProfile) {
-      throw new BrowserValidationError(
-        `cannot delete the default profile "${name}"; change browser.defaultProfile first`,
-      );
-    }
-    if (!(name in profiles)) {
-      throw new BrowserProfileNotFoundError(`profile "${name}" not found`);
+    let refusal: Error | null = null;
+    await mutateConfigFile(
+      (config) => {
+        refusal = null;
+        const fresh = config as PlayerOneConfig;
+        const profiles = fresh.browser?.profiles ?? {};
+        const defaultProfile = fresh.browser?.defaultProfile ?? state.resolved.defaultProfile;
+        if (name === defaultProfile) {
+          refusal = new BrowserValidationError(
+            `cannot delete the default profile "${name}"; change browser.defaultProfile first`,
+          );
+          return SKIP_WRITE;
+        }
+        if (!(name in profiles)) {
+          refusal = new BrowserProfileNotFoundError(`profile "${name}" not found`);
+          return SKIP_WRITE;
+        }
+        const { [name]: _removed, ...remainingProfiles } = profiles;
+        config.browser = {
+          ...fresh.browser,
+          profiles: remainingProfiles,
+        };
+        return true;
+      },
+      { label: PROFILES_DELETE_WRITER_LABEL },
+    );
+
+    if (refusal) {
+      throw refusal;
     }
 
     let deleted = false;
+    let leftBehindDir: string | undefined;
     const resolved = resolveProfile(state.resolved, name);
 
-    if (resolved?.cdpIsLoopback && resolved.driver === "player-one") {
-      try {
-        await ctx.forProfile(name).stopRunningBrowser();
-      } catch {
-        // ignore
-      }
+    try {
+      if (resolved?.cdpIsLoopback && resolved.driver === "player-one") {
+        try {
+          await ctx.forProfile(name).stopRunningBrowser();
+        } catch {
+          // ignore
+        }
 
-      const userDataDir = resolvePlayerOneUserDataDir(name, resolved.userDataDir);
-      const profileDir = path.dirname(userDataDir);
-      if (fs.existsSync(profileDir)) {
-        await movePathToTrash(profileDir);
-        deleted = true;
+        const userDataDir = resolvePlayerOneUserDataDir(name, resolved.userDataDir);
+        const profileDir = path.dirname(userDataDir);
+        if (fs.existsSync(profileDir)) {
+          try {
+            await movePathToTrash(profileDir);
+            deleted = true;
+          } catch (err) {
+            leftBehindDir = profileDir;
+            log.warn(
+              `deleted browser profile "${name}" from config, but could not move its data folder to Trash (${profileDir}): ${String(err)}`,
+            );
+          }
+        }
       }
+    } finally {
+      delete state.resolved.profiles[name];
+      state.profiles.delete(name);
     }
 
-    const { [name]: _removed, ...remainingProfiles } = profiles;
-    const nextConfig: PlayerOneConfig = {
-      ...cfg,
-      browser: {
-        ...cfg.browser,
-        profiles: remainingProfiles,
-      },
+    return {
+      ok: true,
+      profile: name,
+      deleted,
+      ...(leftBehindDir ? { leftBehindDir } : {}),
     };
-
-    await writeConfigFile(nextConfig, writeOptions);
-
-    delete state.resolved.profiles[name];
-    state.profiles.delete(name);
-
-    return { ok: true, profile: name, deleted };
   };
 
   return {

@@ -1,10 +1,6 @@
 import { listDeliveryBindings } from "../config/bindings.js";
-import {
-  type PlayerOneConfig,
-  isConfigWriteConflictError,
-  readConfigFileSnapshotForWrite,
-  writeConfigFile,
-} from "../config/config.js";
+import { type PlayerOneConfig, isConfigWriteConflictError, readConfigFileSnapshotForWrite } from "../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import type { AgentBinding, AgentDeliveryBinding } from "../config/types.js";
@@ -97,6 +93,8 @@ export function planDeliveryRepin(
   return { unlinks, relinks: [next] };
 }
 
+const UNPIN_DELIVERY_WRITER_LABEL = "routing/main-chat-unlink";
+
 /**
  * Removes `sessionKey`'s delivery bindings and records the senders that leaves
  * unlinked from a main chat. The unlink is recorded before the config write, so no
@@ -111,29 +109,62 @@ export async function unpinDelivery(params: {
   afterUnlink?: (cfg: PlayerOneConfig, unlinked: MainChatLink[]) => Promise<void>;
 }): Promise<DeliveryUnpinOutcome> {
   const sessionKey = normalizeSessionKey(params.sessionKey);
-  const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
-  if (!snapshot.valid) {
+  // Pre-check validity before taking the lock so an unparseable or schema-invalid
+  // config answers `invalid-config` without writing or touching the unlink ledger.
+  // The actual read and write happen on the fresh locked config inside `mutateConfigFile`.
+  const precheck = await readConfigFileSnapshotForWrite();
+  if (!precheck.snapshot.valid) {
     return { status: "invalid-config" };
   }
-  const cfg = structuredClone(snapshot.resolved);
-  const plan = planDeliveryUnpin(cfg, sessionKey);
-  if (plan.removed.length === 0 && plan.unlinks.length === 0) {
+
+  let recordedUnlinks: MainChatLink[] = [];
+  let committed: { cfg: PlayerOneConfig; removed: AgentDeliveryBinding[]; unlinked: MainChatLink[] } | null = null;
+  try {
+    await mutateConfigFile(
+      (config) => {
+        if (recordedUnlinks.length > 0) {
+          // A prior attempt lost an out-of-lock CAS and is retrying against a fresh read;
+          // revert its tentative unlink entries before re-planning against the fresh config.
+          forgetMainChatUnlinks(recordedUnlinks);
+          recordedUnlinks = [];
+        }
+        const freshCfg = config as PlayerOneConfig;
+        const plan = planDeliveryUnpin(freshCfg, sessionKey);
+        if (plan.removed.length === 0 && plan.unlinks.length === 0) {
+          committed = null;
+          return SKIP_WRITE;
+        }
+        recordedUnlinks = recordMainChatUnlinks(plan.unlinks, params.now);
+        if (plan.removed.length === 0) {
+          committed = { cfg: structuredClone(freshCfg), removed: [], unlinked: plan.unlinks };
+          return SKIP_WRITE;
+        }
+        config.bindings = plan.remaining;
+        committed = { cfg: structuredClone(freshCfg), removed: plan.removed, unlinked: plan.unlinks };
+        return true;
+      },
+      { label: UNPIN_DELIVERY_WRITER_LABEL },
+    );
+  } catch (error) {
+    if ((error as { persisted?: unknown } | null)?.persisted !== true) {
+      forgetMainChatUnlinks(recordedUnlinks);
+    }
+    if (isConfigWriteConflictError(error)) {
+      return { status: "conflict", sessionKey };
+    }
+    throw error;
+  }
+
+  const outcome = committed as {
+    cfg: PlayerOneConfig;
+    removed: AgentDeliveryBinding[];
+    unlinked: MainChatLink[];
+  } | null;
+  if (!outcome) {
     return { status: "none", sessionKey };
   }
-  const added = recordMainChatUnlinks(plan.unlinks, params.now);
-  if (plan.removed.length > 0) {
-    try {
-      await writeConfigFile({ ...cfg, bindings: plan.remaining }, writeOptions);
-    } catch (error) {
-      forgetMainChatUnlinks(added);
-      if (isConfigWriteConflictError(error)) {
-        return { status: "conflict", sessionKey };
-      }
-      throw error;
-    }
+  if (params.afterUnlink && outcome.unlinked.length > 0) {
+    await params.afterUnlink(outcome.cfg, outcome.unlinked);
   }
-  if (params.afterUnlink && plan.unlinks.length > 0) {
-    await params.afterUnlink(cfg, plan.unlinks);
-  }
-  return { status: "unpinned", sessionKey, removed: plan.removed, unlinked: plan.unlinks };
+  return { status: "unpinned", sessionKey, removed: outcome.removed, unlinked: outcome.unlinked };
 }
