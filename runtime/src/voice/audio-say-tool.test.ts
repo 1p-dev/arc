@@ -166,15 +166,9 @@ describe("what audio_say refuses before it spends anything", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps no_supported_provider for a provider list with no voice provider in it", async () => {
-    // `no_supported_provider` is unreachable while the connected list holds only
-    // voice providers (connectedVoiceProviders filters to the canon's); recorded
-    // rather than deleted, as before.
-    // The refusal is the voice resolver's, which the tool returns as it answers.
-    const source = await import("node:fs").then((fs) =>
-      fs.readFileSync(new URL("./resolver/audio-say.ts", import.meta.url), "utf8"),
-    );
-    expect(source).toContain("no_supported_provider");
+  it("refuses an explicit provider audio_say cannot render on, and picks a supported connected provider when none is named", async () => {
+    // Note: `no_supported_provider` is live when the Spoken replies list excludes OpenAI and ElevenLabs
+    // (covered under the Spoken replies list suite below); here only the explicit vs omitted provider choice is tested.
     credentials.connectedVoiceProviders.mockReturnValue(["deepgram", "openai"]);
     // A provider the call names is chosen on purpose: one this tool cannot render on is refused, never swapped for the
     // list's choice.
