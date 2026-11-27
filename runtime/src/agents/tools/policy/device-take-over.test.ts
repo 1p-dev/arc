@@ -310,7 +310,14 @@ describe("the card says what will happen (the review of #511)", () => {
     ],
     [
       "nodes",
-      { action: "input_drag", dragPath: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }] },
+      {
+        action: "input_drag",
+        dragPath: [
+          { x: 1, y: 2 },
+          { x: 3, y: 4 },
+          { x: 5, y: 6 },
+        ],
+      },
       "Drag along 1,2 to 3,4 to 5,6 in the focused window on host.example.com",
     ],
     [
