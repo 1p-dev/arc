@@ -7,8 +7,11 @@ import {
   parseModelRef,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
+import { resolveConfigHome } from "../../canon/config-path.js";
+import { normalizeLegacyConfig } from "../../canon/legacy-names.js";
 import { formatCliCommand } from "../../cli/command-format.js";
 import { type PlayerOneConfig, readConfigFileSnapshot } from "../../config/config.js";
+import { applyModelDefaults } from "../../config/defaults.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
 import { mutateConfigFile } from "../../config/mutate.js";
@@ -75,7 +78,13 @@ export async function updateConfig(mutator: (cfg: PlayerOneConfig) => PlayerOneC
   let updated: PlayerOneConfig | undefined;
   await mutateConfigFile(
     (config) => {
-      const next = mutator(config as PlayerOneConfig);
+      // Normalize legacy spellings and model/alias defaults on the locked fresh
+      // view so mutators see the same config shape loadValidConfigOrThrow()
+      // returns, without injecting unrelated runtime defaults into other sections.
+      const normalized = applyModelDefaults(
+        normalizeLegacyConfig(config as PlayerOneConfig, { configHome: resolveConfigHome() }),
+      );
+      const next = mutator(normalized);
       for (const key of Object.keys(config)) {
         if (!(key in next)) {
           delete config[key];

@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { PlayerOneConfig } from "../config/config.js";
+import { isConfigWriteConflictError, type PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/io.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { buildWorkspaceHookStatus, type HookStatusEntry, type HookStatusReport } from "../hooks/hooks-status.js";
@@ -407,11 +407,26 @@ export function formatHooksCheck(report: HookStatusReport, opts: HooksCheckOptio
 const HOOKS_ENABLE_WRITER_LABEL = "cli/hooks.enable";
 const HOOKS_DISABLE_WRITER_LABEL = "cli/hooks.disable";
 
+async function mutateHookConfig(params: {
+  label: string;
+  mutator: (config: Record<string, unknown>) => true | typeof SKIP_WRITE;
+}): Promise<void> {
+  try {
+    await mutateConfigFile((config) => params.mutator(config), { label: params.label });
+  } catch (error) {
+    if (isConfigWriteConflictError(error)) {
+      throw new Error("Config changed while updating hooks. Reload the config and retry.", { cause: error });
+    }
+    throw error;
+  }
+}
+
 export async function enableHook(hookName: string): Promise<void> {
   let refusal: unknown = null;
   let resolvedHook: HookStatusEntry | null = null;
-  await mutateConfigFile(
-    (config) => {
+  await mutateHookConfig({
+    label: HOOKS_ENABLE_WRITER_LABEL,
+    mutator: (config) => {
       refusal = null;
       resolvedHook = null;
       const fresh = config as PlayerOneConfig;
@@ -430,8 +445,7 @@ export async function enableHook(hookName: string): Promise<void> {
       config.hooks = nextConfig.hooks;
       return true;
     },
-    { label: HOOKS_ENABLE_WRITER_LABEL },
-  );
+  });
   if (refusal !== null) {
     throw refusal;
   }
@@ -442,8 +456,9 @@ export async function enableHook(hookName: string): Promise<void> {
 export async function disableHook(hookName: string): Promise<void> {
   let refusal: unknown = null;
   let resolvedHook: HookStatusEntry | null = null;
-  await mutateConfigFile(
-    (config) => {
+  await mutateHookConfig({
+    label: HOOKS_DISABLE_WRITER_LABEL,
+    mutator: (config) => {
       refusal = null;
       resolvedHook = null;
       const fresh = config as PlayerOneConfig;
@@ -457,8 +472,7 @@ export async function disableHook(hookName: string): Promise<void> {
       config.hooks = nextConfig.hooks;
       return true;
     },
-    { label: HOOKS_DISABLE_WRITER_LABEL },
-  );
+  });
   if (refusal !== null) {
     throw refusal;
   }
