@@ -1160,7 +1160,8 @@ function gitMessageWords(args: ShellWord[]): ShellWord[] {
       continue;
     }
     // A cluster of short options; the first that takes a value ends it.
-    for (const [j, letter] of [...text.slice(1)].entries()) {
+    for (let j = 1; j < text.length; j += 1) {
+      const letter = text.charAt(j);
       if ("apsneiovqz".includes(letter)) {
         continue;
       }
@@ -1171,7 +1172,7 @@ function gitMessageWords(args: ShellWord[]): ShellWord[] {
       if (!"mCcFt".includes(letter)) {
         return [];
       }
-      const attached = j + 2 < text.length;
+      const attached = j + 1 < text.length;
       if (letter === "m") {
         found.push(attached ? args[i] : args[i + 1]);
       }
