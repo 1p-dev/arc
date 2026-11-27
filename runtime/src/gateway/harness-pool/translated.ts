@@ -1,9 +1,13 @@
 /**
  * A harness's key on a route that translates its request (chat completions, the Responses route for a provider with no
- * forward of its own, `/proxy/anthropic-any`) is served from its harness's own list too (`list.ts`): the account the
- * model's resolution found when the list holds it, else the list's first that can serve, as the walk chooses
- * (`protocol-proxy-account-walk.ts`), and never one from outside it, the environment's key included. Any other key is
- * served as it resolved.
+ * forward of its own, `/proxy/anthropic-any`) is served from its harness's own list too (`list.ts`): the session's
+ * pinned or placed account (`pool.walkOptions.preferredProfile` / `restrictTo`) when the list holds one, else the
+ * account the model's resolution found when the list holds it, else the list's first that can serve, as the walk
+ * chooses (`protocol-proxy-account-walk.ts`), and never one from outside it (the environment's key or an account
+ * excluded by the "Let my agents use it" switch included). Any other key is served as it resolved.
+ *
+ * The winning `HarnessPool` is handed back via `onPool` so the route records the serving account (`pool.served`) once
+ * the provider answers, keeping the session/conversation pin aligned with the forwarding routes (`T-cfaebc89adb2`).
  *
  * These routes make one attempt, with no walk on to the next account; the forwarding routes are where a harness's pool
  * walks, rests and waits. What this adds is the boundary: a key that bills and is not in the list, with the operator's
@@ -24,6 +28,8 @@ import { createAccountWalk } from "../protocol-proxy-account-walk.js";
 import { carriesNonApiKeyCredential } from "../protocol-proxy-carried-credentials.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
+import type { HarnessCaller } from "./caller.js";
+import type { HarnessRequestView } from "./conversation.js";
 import { openHarnessPool, type HarnessPool } from "./pool.js";
 import { profiledSessionOfKey } from "./session-serving.js";
 
@@ -33,21 +39,38 @@ export async function servedFromHarnessList(params: {
   resolved: ProtocolProxyModel;
   apiKeyId: string | undefined;
   cfg?: PlayerOneConfig;
+  /** The resolved harness caller, when the route has already read it. */
+  caller?: HarnessCaller;
+  /** The request's headers and parsed body, where its harness names its own conversation (`conversation.ts`). */
+  request?: HarnessRequestView;
   /** The pool already opened for the resolved model's provider, when the route has one. */
   pool?: HarnessPool;
+  /** Receives the pool that chose the serving account (including after `nextInProfile`), so the route calls `served`. */
+  onPool?: (pool: HarnessPool) => void;
   /** Resolves another `provider/model` of the session's profile, to fall along it; absent: no move. */
   resolveModel?: (ref: string) => Promise<ProtocolProxyModel>;
   /** Opens the key's pool for a provider; the harness pool by default. */
   openPool?: (provider: string) => HarnessPool;
 }): Promise<ProtocolProxyModel> {
   const { resolved, cfg } = params;
-  const pool =
-    params.pool ??
-    (params.openPool ?? ((provider) => openHarnessPool({ apiKeyId: params.apiKeyId, provider, cfg })))(
-      resolved.model.provider,
-    );
+  const open =
+    params.openPool ??
+    ((provider: string) =>
+      openHarnessPool({
+        apiKeyId: params.apiKeyId,
+        provider,
+        cfg,
+        ...(params.caller ? { caller: params.caller } : {}),
+        ...(params.request ? { request: params.request } : {}),
+      }));
+  const pool = params.pool ?? open(resolved.model.provider);
   const listed = pool.walkOptions.listed;
-  if (!listed || (resolved.profileId !== undefined && listed.includes(resolved.profileId))) {
+  if (!listed) {
+    return resolved;
+  }
+  const pinned = pool.walkOptions.restrictTo ?? pool.walkOptions.preferredProfile;
+  if (!pinned && resolved.profileId !== undefined && listed.includes(resolved.profileId)) {
+    params.onPool?.(pool);
     return resolved;
   }
   const walk = createAccountWalk({
@@ -87,6 +110,7 @@ export async function servedFromHarnessList(params: {
       `The ${resolved.model.provider} account this harness's list chose was refused by the provider. Connect it again on Admin, Accounts.`,
     );
   }
+  params.onPool?.(pool);
   return { ...resolved, apiKey: account.apiKey, profileId: account.profileId }; // secret-scan-ok -- the walk's credential going into the call, never logged
 }
 
@@ -96,6 +120,9 @@ async function nextInProfile(
     resolved: ProtocolProxyModel;
     apiKeyId: string | undefined;
     cfg?: PlayerOneConfig;
+    caller?: HarnessCaller;
+    request?: HarnessRequestView;
+    onPool?: (pool: HarnessPool) => void;
     openPool?: (provider: string) => HarnessPool;
   },
   resolveModel: (ref: string) => Promise<ProtocolProxyModel>,
@@ -114,6 +141,9 @@ async function nextInProfile(
         resolved: candidate,
         apiKeyId: params.apiKeyId,
         ...(params.cfg ? { cfg: params.cfg } : {}),
+        ...(params.caller ? { caller: params.caller } : {}),
+        ...(params.request ? { request: params.request } : {}),
+        ...(params.onPool ? { onPool: params.onPool } : {}),
         ...(params.openPool ? { openPool: params.openPool } : {}),
       });
       log.info(`evt=harness-profile-fallover key=${params.apiKeyId ?? ""} from=${asked} to=${ref}`);
