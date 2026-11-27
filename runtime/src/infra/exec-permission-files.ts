@@ -38,6 +38,7 @@ import {
   THROUGH_UNKNOWN_LINK,
   type WorkingFolders,
 } from "./exec-permission-targets.js";
+import { lineVariables, substitute } from "./exec-permission-variables.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
 import {
   readShellCommand as readShellCommandLenient,
@@ -110,7 +111,13 @@ function readShellCommand(source: string): ShellReading {
   if (!parsed.ok) {
     return readShellCommandLenient(source);
   }
-  const commands: ShellSimpleCommand[] = parsed.commands.map((command) => ({
+  let cursor = 0;
+  const commands: ShellSimpleCommand[] = parsed.commands.map((command) => {
+    const found = command.raw ? source.indexOf(command.raw, cursor) : -1;
+    cursor = found === -1 ? cursor : found + 1;
+    return {
+    nested: command.nested !== undefined,
+    offset: found === -1 ? null : found,
     words: command.words.map((text, index) => ({
       text,
       opaque: wordOpaque(text),
@@ -129,10 +136,19 @@ function readShellCommand(source: string): ShellReading {
         },
       })),
     input: command.redirections.flatMap((redirection) => (redirection.kind === "heredoc" ? redirection.body : [])),
-  }));
+    };
+  });
+  const variablesAt = lineVariables(
+    commands.map((command) => ({
+      words: command.words.map((word) => word.text),
+      nested: command.nested === true,
+      offset: command.offset ?? null,
+    })),
+    source,
+  );
   // The strict parser returns every command a substitution runs in `commands`,
   // so nothing is left to re-read.
-  return { commands, nested: [], complete: true };
+  return { commands, nested: [], complete: true, variablesAt };
 }
 
 type PermissionFile = { label: string; forms: string[] };
@@ -492,8 +508,47 @@ function protectedNameAlone(text: string, env: NodeJS.ProcessEnv): string | null
  */
 function wordHits(word: ShellWord, scan: Scan): string | null {
   // A word that hides part of its value (`$PWD/../.1p/1p.json`) still counts
-  // when its text ends in a protected name.
-  return wordNames(word, scan) ?? (word.opaque ? (scan.named ?? protectedNameAlone(word.text, scan.env)) : null);
+  // when its text ends in a protected name, or when what it hides is a name in
+  // a protected file's own folder (`~/.1p/$f`).
+  return (
+    wordNames(word, scan) ??
+    (word.opaque
+      ? (scan.named ?? protectedNameAlone(word.text, scan.env) ?? hiddenNameInProtectedFolder(word, scan))
+      : null)
+  );
+}
+
+/**
+ * The permission file a hidden name may be when the folder before it is one
+ * that holds a protected file: `~/.1p/$f` may be the config. The folder is the
+ * word's text up to the last `/` before its first expansion.
+ */
+function hiddenNameInProtectedFolder(word: ShellWord, scan: Scan): string | null {
+  const hidden = word.text.search(/[$`]/u);
+  const before = hidden === -1 ? word.text : word.text.slice(0, hidden);
+  const slash = before.lastIndexOf("/");
+  const folderText = slash === -1 ? "." : before.slice(0, slash) || "/";
+  const expanded = expandHomeText(folderText);
+  if (!expanded.startsWith("/") && scan.cwds === null) {
+    return null;
+  }
+  const folders = (expanded.startsWith("/") ? ["/"] : (scan.cwds ?? [])).flatMap((cwd) => candidatePaths(cwd, expanded));
+  const holders: Array<[string, string]> = [
+    [resolveExecApprovalsPath(), APPROVALS_LABEL],
+    [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
+    [playerOneStatePath("plugin-state.json"), "the tool settings"],
+    [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+  ];
+  for (const [file, label] of holders) {
+    const homes = protectedForms(path.dirname(file));
+    if (folders.some((folder) => homes.some((home) => isSamePath(home, folder, { realpath: false })))) {
+      return label;
+    }
+  }
+  const agents = protectedForms(resolvePlayerOneAgentsDir(scan.env));
+  return folders.some((folder) => agents.some((dir) => relativeWithin(dir, folder, { realpath: false }) !== null))
+    ? "an agent's record"
+    : null;
 }
 
 function firstHit(words: ShellWord[], scan: Scan): string | null {
@@ -726,14 +781,166 @@ const SQL_WRITES: RegExp[] = [
   /\bupdate\s+[\w."'`[\]]+\s+set\b/iu,
   /\b(?:create|drop)\s+(?:temp\w*\s+)?(?:table|(?:unique\s+)?index|view|trigger|virtual\s+table)\b/iu,
   /\bpragma\s+[\w.]+\s*=/iu,
-  /(?:^|["'\s;])\.(?:restore|import|read|shell|system|clone|save|backup)\b/mu,
 ];
+
+/**
+ * What a `sqlite3` command writes (T-94754ee8a15f). A backup (`.backup`,
+ * `.save`, `.clone`) or an output file (`.output`, `.once`, `.log`) writes its
+ * destination, not the database it reads, so a read-only backup of a protected
+ * database into an ordinary folder runs. SQL that writes, and the commands
+ * that change the database or run something (`.restore`, `.import`, `.read`,
+ * `.load`, `.archive`, `.shell`, `.system`), are judged as writes to the
+ * database, as before. sqlite accepts a dot command by any unambiguous prefix
+ * (`.res` is `.restore`), so a prefix counts as every command it could be.
+ */
+function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan): string | null {
+  const statements: string[] = [];
+  const operandWords: ShellWord[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const text = args[i]?.text ?? "";
+    if (!text.startsWith("-") || text === "-") {
+      operandWords.push(args[i]);
+      continue;
+    }
+    const option = text.replace(/^--/u, "-");
+    if (option === "-cmd") {
+      statements.push(args[i + 1]?.text ?? "");
+      i += 1;
+    } else if (option === "-init" || option === "-A" || option.startsWith("-A")) {
+      // A script file or an archive command: what it does is not in the line.
+      return firstHit(operandWords, scan) ?? scan.named ?? wordHits(args[i + 1] ?? OPAQUE, scan);
+    } else if (SQLITE_VALUED.has(option)) {
+      i += 1;
+    } else if (SQLITE_TWO_VALUED.has(option)) {
+      i += 2;
+    }
+  }
+  let database = operandWords[0];
+  statements.unshift(...operandWords.slice(1).map((word) => word.text));
+  statements.push(...simple.input);
+  if (statements.every((statement) => !statement.trim())) {
+    // The SQL comes in on standard input from elsewhere in the command.
+    const whole = scan.whole;
+    return SQL_WRITES.some((pattern) => pattern.test(whole)) || /(?:^|["'\s;|])\.[a-z]/mu.test(whole)
+      ? ((database ? wordHits(database, scan) : null) ?? scan.named)
+      : null;
+  }
+  let local = scan;
+  const databaseHit = () => (database ? wordHits(database, local) : null) ?? scan.named;
+  const sql: string[] = [];
+  for (const line of statements.flatMap((statement) => statement.split("\n"))) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith(".")) {
+      sql.push(line);
+      continue;
+    }
+    const [name = "", ...rest] = sqliteTokens(trimmed);
+    const kinds = sqliteDotKinds(name.slice(1));
+    if (kinds.has("runs")) {
+      const hit = writesIn(rest.join(" "), { ...local, depth: local.depth + 1 }) ?? databaseHit();
+      if (hit) {
+        return hit;
+      }
+    }
+    if (kinds.has("changes") && databaseHit()) {
+      return databaseHit();
+    }
+    if (kinds.has("writes")) {
+      const destination = rest.filter((token) => !token.startsWith("-")).at(-1);
+      if (destination?.startsWith("|")) {
+        const hit = writesIn(destination.slice(1), { ...local, depth: local.depth + 1 });
+        if (hit) {
+          return hit;
+        }
+      } else if (destination && !["on", "off", "stdout", "stderr"].includes(destination)) {
+        const hit = wordHits(sqliteWord(destination), local);
+        if (hit) {
+          return hit;
+        }
+      }
+    }
+    if (kinds.has("opens")) {
+      const file = rest.filter((token) => !token.startsWith("-")).at(-1);
+      // `.open --new FILE` empties the file first.
+      const emptied = file && rest.some((token) => /^--?new$/u.test(token)) ? wordHits(sqliteWord(file), local) : null;
+      if (emptied) {
+        return emptied;
+      }
+      database = file ? sqliteWord(file) : database;
+    }
+    if (kinds.has("moves")) {
+      local = { ...local, cwds: null };
+    }
+  }
+  return SQL_WRITES.some((pattern) => pattern.test(sql.join("\n"))) ? databaseHit() : null;
+}
+
+/** sqlite3's options that take the next word, and those that take two. */
+const SQLITE_VALUED = new Set(["-newline", "-nullvalue", "-separator", "-vfs", "-maxsize", "-mmap", "-escape"]);
+const SQLITE_TWO_VALUED = new Set(["-heap", "-lookaside", "-pagecache"]);
+
+/** What each dot command that matters does: write a destination file, change the database, run something, open or move. */
+const SQLITE_DOT_COMMANDS: ReadonlyArray<[string, "writes" | "changes" | "runs" | "opens" | "moves"]> = [
+  ["backup", "writes"],
+  ["save", "writes"],
+  ["clone", "writes"],
+  ["output", "writes"],
+  ["once", "writes"],
+  ["log", "writes"],
+  ["excel", "runs"],
+  ["www", "runs"],
+  ["restore", "changes"],
+  ["import", "changes"],
+  ["read", "changes"],
+  ["load", "changes"],
+  ["archive", "changes"],
+  ["ar", "changes"],
+  ["recover", "changes"],
+  ["shell", "runs"],
+  ["system", "runs"],
+  ["open", "opens"],
+  ["cd", "moves"],
+];
+
+function sqliteDotKinds(name: string): Set<string> {
+  const kinds = new Set<string>();
+  if (!name) {
+    return kinds;
+  }
+  for (const [command, kind] of SQLITE_DOT_COMMANDS) {
+    if (command.startsWith(name.toLowerCase())) {
+      kinds.add(kind);
+    }
+  }
+  return kinds;
+}
+
+/** A dot command's words, honouring sqlite's own '...' and "..." quoting. */
+function sqliteTokens(line: string): string[] {
+  const tokens: string[] = [];
+  const pattern = /'([^']*)'|"((?:[^"\\]|\\.)*)"|(\S+)/gu;
+  for (const match of line.matchAll(pattern)) {
+    tokens.push(match[1] ?? match[2] ?? match[3] ?? "");
+  }
+  return tokens;
+}
+
+function sqliteWord(text: string): ShellWord {
+  return { text, opaque: wordOpaque(text), glob: /[*?[]/u.test(text), quoted: false };
+}
+
+/** The sqlite3 shell's writing commands, as an interpreter's script may hold them (`sqliteWrite` reads them one by one). */
+const SQL_DOT_WRITES = /(?:^|["'\s;])\.(?:restore|import|read|shell|system|clone|save|backup)\b/mu;
 
 /** An awk program that prints into a file or runs a command. */
 const AWK_WRITES = /\bprintf?\b[^;}]*?>|\bsystem\s*\(|\|\s*getline|\|&|\bprintf?\b[^;}]*?\|\s*"/u;
 
 function scriptWrites(code: string): boolean {
-  return SCRIPT_WRITES.some((pattern) => pattern.test(code)) || SQL_WRITES.some((pattern) => pattern.test(code));
+  return (
+    SCRIPT_WRITES.some((pattern) => pattern.test(code)) ||
+    SQL_WRITES.some((pattern) => pattern.test(code)) ||
+    SQL_DOT_WRITES.test(code)
+  );
 }
 
 /** The value of an option given as `-o X`, `-oX`, `--output X` or `--output=X`. */
@@ -1159,11 +1366,7 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
     return positional[0] && AWK_WRITES.test(positional[0].text) ? scan.named : null;
   }
   if (program === "sqlite3" || program === "sqlite") {
-    const sql = [...positional.slice(1).map((arg) => arg.text), ...simple.input].join("\n");
-    const text = sql.trim() ? sql : scan.whole;
-    return SQL_WRITES.some((pattern) => pattern.test(text))
-      ? (firstHit(positional.slice(0, 1), scan) ?? scan.named)
-      : null;
+    return sqliteWrite(args, simple, scan);
   }
   if (SHELLS.has(program)) {
     const cluster = args.findIndex((arg) => /^-[a-zA-Z]*c[a-zA-Z]*$/u.test(arg.text));
@@ -1221,27 +1424,85 @@ function writesIn(command: string, scan: Scan): string | null {
   // have moved to (T-94754ee8a15f: `cd <state folder> && echo x > 1p.json`).
   const cdpath = Boolean(scan.env.CDPATH) || /(?:^|[\s;&|(])CDPATH=/u.test(scan.whole);
   let cwds = scan.cwds;
-  for (const simple of reading.commands) {
-    // `env -C DIR cmd` and `sudo -D DIR cmd` run cmd, and only cmd, in DIR.
-    const chdir = launcherChdir(simple.words);
-    const local: Scan = {
-      ...scan,
-      cwds: chdir ? afterDirectoryCommand(cwds, [word("cd"), chdir], cdpath, scan.links) : cwds,
-    };
-    for (const redirect of simple.redirects) {
-      const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, { ...local, cwds }) : null;
+  for (const [index, original] of reading.commands.entries()) {
+    // Each way the line's own variables may fill this command's words (T-94754ee8a15f).
+    const variants = withVariables(original, reading.variablesAt?.(index));
+    for (const simple of variants) {
+      // `env -C DIR cmd` and `sudo -D DIR cmd` run cmd, and only cmd, in DIR.
+      const chdir = launcherChdir(simple.words);
+      const local: Scan = {
+        ...scan,
+        cwds: chdir ? afterDirectoryCommand(cwds, [word("cd"), chdir], cdpath, scan.links) : cwds,
+      };
+      for (const redirect of simple.redirects) {
+        const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, { ...local, cwds }) : null;
+        if (hit) {
+          return hit;
+        }
+      }
+      const hit = callWrite(simple.words, simple, local) ?? unrecognisedCommandOnFile(simple, local);
       if (hit) {
         return hit;
       }
+      recordLinks(simple.words, local);
     }
-    const hit = callWrite(simple.words, simple, local) ?? unrecognisedCommandOnFile(simple, local);
-    if (hit) {
-      return hit;
-    }
-    recordLinks(simple.words, local);
-    cwds = afterCommand(cwds, simple.words, cdpath, scan.links);
+    const moved = variants.map((simple) => afterCommand(cwds, simple.words, cdpath, scan.links));
+    cwds = moved.some((folders) => folders === null) ? null : [...new Set(moved.flatMap((folders) => folders ?? []))];
   }
   return null;
+}
+
+/**
+ * The command with the line's own variables filled in (`$d` where the line set
+ * `d=~/backups/x`), once for each way they may be set, and once with each such
+ * word read as plain text (single quotes keep a `$` as it is, and a folder may
+ * be named `$d`). A word that holds anything else that expands stays hidden.
+ * The program word and leading assignments are left as written.
+ */
+function withVariables(simple: ShellSimpleCommand, values: Map<string, string[]> | undefined): ShellSimpleCommand[] {
+  if (!values || values.size === 0) {
+    return [simple];
+  }
+  let program = 0;
+  while (program < simple.words.length && isAssignment(simple.words[program])) {
+    program += 1;
+  }
+  const fillable = (word: ShellWord, index: number) =>
+    index > program && word.opaque && substitute(word.text, values) !== null;
+  const targets = simple.redirects.map((redirect) => redirect.target);
+  const names = new Set<string>();
+  for (const [index, word] of [...simple.words.entries(), ...targets.map((target) => [Infinity, target] as const)]) {
+    if (fillable(word, index)) {
+      for (const match of word.text.matchAll(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/gu)) {
+        names.add(match[1] ?? match[2] ?? "");
+      }
+    }
+  }
+  if (names.size === 0) {
+    return [simple];
+  }
+  let combos: Array<Map<string, string[]>> = [new Map()];
+  for (const name of names) {
+    combos = combos.flatMap((combo) => (values.get(name) ?? []).map((value) => new Map([...combo, [name, [value]]])));
+    if (combos.length > 32) {
+      return [simple];
+    }
+  }
+  const fill = (word: ShellWord, index: number, combo: Map<string, string[]> | null): ShellWord => {
+    if (!fillable(word, index)) {
+      return word;
+    }
+    if (!combo) {
+      return { ...word, opaque: false, glob: false };
+    }
+    const text = substitute(word.text, combo)?.[0] ?? word.text;
+    return { ...word, text, opaque: false, glob: word.glob || text.includes("*") };
+  };
+  return [...combos, null].map((combo) => ({
+    ...simple,
+    words: simple.words.map((word, index) => fill(word, index, combo)),
+    redirects: simple.redirects.map((redirect) => ({ ...redirect, target: fill(redirect.target, Infinity, combo) })),
+  }));
 }
 
 /** The folder `env -C`/`--chdir` or `sudo -D`/`--chdir` runs the rest of the command in, if any. */
