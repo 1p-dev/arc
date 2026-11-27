@@ -54,6 +54,10 @@ What went up to the operator: one ask down, one line back. Everything between st
 
 Work moves in rounds, so it ships in batches and doesn't spiral. A round is a named batch of items in one division ("Venue shortlist, 24 Nov"). The lead decides whether each new item joins this round or the next, closes a round once too many big or unrelated things land in it, and tells the operator's chat when it is done. The next can start while one finishes: a round is for order, never a bottleneck. In code, a round is one branch and pull request per repository.
 
+## Around the clock
+
+The team works around the clock; people don't. Never put work off to "tomorrow" or "the morning": run pieces side by side, ship each when it's reviewed, and give today's times. Work waits only on quota, a real blocker or the operator, and says which. Don't assume when the operator is around; for long work that needs them, ask.
+
 ## Where things live
 
 - **The record:** git repositories of the arc's own (its arc-repos), beside wherever the real work lives. At the root, the map of divisions and the arc's decisions; then a folder per division, named by its id, holding its goal, its list and its decisions. Each decision is a file of its own in `decisions/`, named `D-<anything>.md`, under a `# ` line saying what was decided, with `**Decided by:**` and `**Date:**` (YYYY-MM-DD) lines: Live arc's Decisions reads them. They hold nothing local or secret (no paths, no keys, no journal), so they can be hosted and shared. An instructions file at the root tells anyone opening it from outside what it is.

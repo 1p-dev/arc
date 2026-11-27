@@ -44,6 +44,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 - **As an item comes in, decide: this round or the next.** A round can grow a little, but close it to new work once too many big or unrelated things land in it.
 - **A round closes when its work is done and checked;** tell the operator's chat in a line. The next can start while one finishes: a round is for order, never a bottleneck.
 - The operator may set a round's size; otherwise you judge it.
+- Rounds run around the clock (arc-router): split pieces across workers and ship each when reviewed.
 
 ## Memory
 
