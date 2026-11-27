@@ -15,6 +15,7 @@ import type { ShareDocumentPick } from "../../../canon/permission-requests-share
 import { getAgentRunContext } from "../../../infra/agent-events.js";
 import { readPanels } from "../../../panels/store.js";
 import type { PermissionRequestPromptedBy } from "../../../permission-requests/registry.js";
+import { isContactOrigin } from "../../../sessions/message-origin.js";
 import { shareableTabFile } from "../../../sharing/documents.js";
 import { readShareChatChain } from "../../../sharing/files/budget-store.js";
 import { shareMemberAuthorName } from "../../../sharing/labels.js";
@@ -142,7 +143,7 @@ export function chainForSend(
   // another instance, or a turn with no origin to name (`sessions/message-origin.ts`).
   const origin = (ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? ctx.runId))
     .origin;
-  const fromOutside = origin === undefined || origin === "contact" || origin === "remote";
+  const fromOutside = origin === undefined || isContactOrigin(origin) || origin === "remote";
   const prompted = promptedByOfRun(ctx.runId) !== null || fromOutside;
   if (!prompted) {
     return { ok: true, chain: { id: randomUUID(), hop: 0 } };

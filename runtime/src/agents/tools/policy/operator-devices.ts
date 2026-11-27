@@ -141,7 +141,7 @@ export function deviceDenialForOrigin(turn: TurnOrigin, telephonyTurn?: boolean)
   if (turn.origin === "hook" || turn.origin === "cron" || turn.origin === "api") {
     return "outside-entry";
   }
-  return telephonyTurn ? "phone-caller" : "channel-stranger";
+  return telephonyTurn || turn.origin === "phone" ? "phone-caller" : "channel-stranger";
 }
 
 /**

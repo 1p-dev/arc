@@ -174,7 +174,7 @@ type AskParams = { call: VoiceSessionRecord; toolCallId: string; request: string
  */
 export function voiceAskOrigin(call: Pick<VoiceSessionRecord, "startedByOrigin" | "transport">): MessageOrigin {
   const starter = call.startedByOrigin ?? "api";
-  const speaker: MessageOrigin = call.transport === TELEPHONY_TRANSPORT ? "contact" : starter;
+  const speaker: MessageOrigin = call.transport === TELEPHONY_TRANSPORT ? "phone" : starter;
   return moreOutsideOrigin(starter, speaker) ?? "api";
 }
 

@@ -11,6 +11,7 @@
 
 import { type InputProvenance, readHttpApiSourceChannel } from "../../sessions/input-provenance.js";
 import { resolveEntryOrigin } from "../../sessions/message-origin.js";
+import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../../utils/message-channel.js";
 
 /** What the queued run knows of the message's sender and door. */
@@ -24,6 +25,8 @@ export type SteerSenderFacts = {
    * reach a run through `agentCommandFromIngress`, which does not steer; this keeps any path that does from widening.
    */
   telephonyTurn?: boolean;
+  /** The run's session, whose key says the chat's kind (a direct chat, a group): the kind of contact a steer is. */
+  sessionKey?: string;
 };
 
 /** Pure. The steer's provenance, with the origin its door gives it. */
@@ -47,6 +50,7 @@ export function stampSteerProvenance(run: SteerSenderFacts): InputProvenance {
     ownerAuthoritySource: run.ownerAuthoritySource,
     ...(run.telephonyTurn ? { telephonyTurn: true } : {}),
     externalChannel: Boolean(channel && isDeliverableMessageChannel(channel)),
+    ...(run.sessionKey ? { chatType: deriveSessionChatType(run.sessionKey) } : {}),
   });
   return { ...provenance, origin };
 }
