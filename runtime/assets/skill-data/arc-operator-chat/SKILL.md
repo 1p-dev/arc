@@ -37,6 +37,7 @@ When the operator says they are going to sleep or can't be disturbed, say in a l
 - **What waits on the operator:** one list, current, with nothing answered left on it.
 - **Memory:** the arc's memory list (the company's or project's spaces, the arc's, each division's), each with what it is for. Pass a new space to the leads it concerns.
 - **The journal:** what you decide and send on. Read it when you need to know where work stands, not to watch it.
+- **Important:** whenever you make a change to an arc, consider how future agents will read and retrieve it: from the repo, a directive, memory, or a combination.
 
 ## Keeping light
 

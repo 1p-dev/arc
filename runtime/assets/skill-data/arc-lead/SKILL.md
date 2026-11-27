@@ -35,6 +35,7 @@ You hold one division's intent. Intent is what people want and why, in their own
 - **Where other teams share the arc's repos,** load `arc-team-room` and write what applies to your division into its directive.
 - **Workers write the record** (their task's status and outcome, decisions they were given). You check, and you write what only you know: new items and the goal.
 - **Never in the arc's repo:** secrets, local paths, the journal, scratch work.
+- **Important:** whenever you make a change to an arc, consider how future agents will read and retrieve it: from the repo, a directive, memory, or a combination.
 
 ## Rounds
 
