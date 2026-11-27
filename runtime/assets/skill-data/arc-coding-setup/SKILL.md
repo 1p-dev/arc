@@ -42,6 +42,6 @@ Propose a trimmed set: which agents stay, merge or go, and each rule kept, moved
 - [ ] Each harness the arc uses gets it: a started harness names a rule only `AGENTS.md` holds
 - [ ] Dev skills for build, test and check, with the exact commands and where they run
 - [ ] They run without a person: a fresh worker runs them from the dev skills alone, and CI runs the checks on every pull request
-- [ ] Medium and large repos (over 100 code files, unless decided otherwise once): a repository memory space on every coding division's list, found by a search, offered by `save_memory`
+- [ ] Medium and large repos (more than 100 code files, counting what the team wrote; size is decided once and written into the file): a repository memory space on every coding division's list, found by a search, offered by `save_memory`
 - [ ] Small repos: the division's own space takes their lessons
 - [ ] Nothing of ours in the repo; one pull request; a note that setup is done
