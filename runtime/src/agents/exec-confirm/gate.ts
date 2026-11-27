@@ -59,6 +59,37 @@ export type ExecConfirmGateDeps = {
   anchors?: () => Promise<HardStopAnchor[]>;
 };
 
+function hardStopMessage(classLabel: string, hardStop: string): string {
+  return (
+    `exec refused: this ${classLabel} would remove something no confirmation unlocks: ${hardStop}. ` +
+    "Name a narrower target inside your workspace, or ask the operator to do it themselves."
+  );
+}
+
+/**
+ * The hard-stop refusal alone, with no token issued or spent: for a refusal
+ * that answers before this gate (the permission-file guard, which since #526
+ * also refuses `rm -rf ~`), so the hard stop's own words still answer a hard
+ * stop. Null when the command is of no confirm class or hits no hard stop.
+ */
+export async function execHardStopRefusal(
+  input: Pick<ExecConfirmGateInput, "line" | "context" | "workspaceRoots">,
+  deps: Pick<ExecConfirmGateDeps, "anchors"> = {},
+): Promise<string | null> {
+  const cls = findExecConfirmClass(input.line);
+  if (!cls) {
+    return null;
+  }
+  const facts = await gatherConfirmFacts({
+    cls,
+    line: input.line,
+    context: input.context,
+    workspaceRoots: input.workspaceRoots,
+    anchors: await (deps.anchors ?? resolveHardStopAnchors)(),
+  });
+  return facts.hardStop ? hardStopMessage(cls.label, facts.hardStop) : null;
+}
+
 export async function runExecConfirmGate(
   input: ExecConfirmGateInput,
   deps: ExecConfirmGateDeps = {},
@@ -78,13 +109,7 @@ export async function runExecConfirmGate(
     });
   const facts = await gather();
   if (facts.hardStop) {
-    return {
-      kind: "refused",
-      classId: cls.id,
-      message:
-        `exec refused: this ${cls.label} would remove something no confirmation unlocks: ${facts.hardStop}. ` +
-        "Name a narrower target inside your workspace, or ask the operator to do it themselves.",
-    };
+    return { kind: "refused", classId: cls.id, message: hardStopMessage(cls.label, facts.hardStop) };
   }
   const binding = {
     classId: cls.id,

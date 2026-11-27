@@ -26,6 +26,7 @@ import {
   resolveExecMemoryClass,
   resolveExplicitExecMemoryMiB,
 } from "../infra/exec-memory-class.js";
+import { analyzeCompleteShellCommand } from "../infra/exec-approvals-allowlist.js";
 import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
@@ -105,6 +106,7 @@ import {
   truncateMiddle,
 } from "./bash-tools.shared.js";
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
+import { execHardStopRefusal } from "./exec-confirm/gate.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
 import { policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
@@ -908,7 +910,25 @@ export function createExecTool(
       if (permission && !sandbox) {
         const permissionFileRefusal = describePermissionFileWrite(params.command, { cwd: workdir, env });
         if (permissionFileRefusal) {
-          throw new PlatformRefusalError(permissionFileRefusal);
+          // A hard stop answers in its own words (`rm -rf ~` removes a home, which
+          // also holds a permission file): either way nothing, a confirm token
+          // included, unlocks the command, and it is refused here before any token is read.
+          const hardStop = await execHardStopRefusal({
+            line: {
+              command: params.command,
+              segments: analyzeCompleteShellCommand({
+                command: params.command,
+                cwd: workdir,
+                env,
+                platform: process.platform,
+              }),
+            },
+            context: { cwd: workdir, env, platform: process.platform },
+            workspaceRoots: [projectWorkspace?.workspaceDir, trustedWorkspaceRoot].filter(
+              (root): root is string => typeof root === "string" && root.trim() !== "",
+            ),
+          });
+          throw new PlatformRefusalError(hardStop ?? permissionFileRefusal);
         }
       }
 
