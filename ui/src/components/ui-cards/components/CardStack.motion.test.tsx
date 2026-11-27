@@ -13,12 +13,28 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import CardStack from "./CardStack";
 import { host } from "./test-host-b";
 
 type Started = { element: Element; properties: string[]; from: unknown; delay: number; duration: number; easing: string; animation: FakeAnimation; blurred: boolean };
+
+/**
+ * Moves held in flight while a test acts on them, or null when every move lands by itself. A move lands 15 ms after it
+ * starts, which can be before a `waitFor` looks again: a test that presses something while a card is still opening
+ * holds the moves, so the card is still opening when it looks (`holdMoves`, `releaseMoves`).
+ */
+let held: FakeAnimation[] | null = null;
+function holdMoves() {
+  held = [];
+}
+/** Lets every held move land, as it would have by itself, and stops holding new ones. */
+function releaseMoves() {
+  const moves = held ?? [];
+  held = null;
+  for (const move of moves) move.land();
+}
 
 /** A Web Animation as far as Motion uses one: it reports its timing, finishes on its own, and can be stopped. */
 class FakeAnimation {
@@ -30,11 +46,15 @@ class FakeAnimation {
   finished: Promise<void>;
   effect: { getComputedTiming: () => { duration: number }; updateTiming: () => void };
   private done!: () => void;
-  private timer: ReturnType<typeof setTimeout>;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(duration: number) {
     this.finished = new Promise((resolve) => (this.done = resolve));
     this.effect = { getComputedTiming: () => ({ duration }), updateTiming: () => undefined };
-    // A move lands in a few milliseconds here; what is checked is what was handed over, not how long it ran.
+    if (held) held.push(this);
+    else this.land();
+  }
+  /** A move lands in a few milliseconds here; what is checked is what was handed over, not how long it ran. */
+  land() {
     this.timer = setTimeout(() => this.finish(), 15);
   }
   finish() {
@@ -102,6 +122,9 @@ beforeAll(() => {
     },
   });
 });
+
+// A test that fails while it holds moves leaves none held for the next.
+afterEach(() => releaseMoves());
 
 afterAll(() => {
   if (!hadAnimate) delete (Element.prototype as { animate?: unknown }).animate;
@@ -342,6 +365,9 @@ describe("CardStack's motion (DECISIONS 83)", () => {
     await waitFor(() => expect(scrim).toHaveAttribute("data-blur"));
     const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[3];
     const opening = started.length;
+    // The card's opening move is held in flight until Choose is pressed: left to land by itself, it could land before
+    // the look below (once in ten runs of this file alone, 27 Nov 2026).
+    holdMoves();
     fireEvent.click(card);
     await waitFor(() => expect(fanMoves(opening).some((m) => m.element === card)).toBe(true));
     const blur = watchBlur(scrim);
@@ -351,6 +377,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
     expect(moving().length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     expect(scrim).toHaveAttribute("data-blur");
+    releaseMoves();
     await waitFor(() => expect(scrim).not.toHaveAttribute("data-blur"));
     await new Promise((resolve) => setTimeout(resolve, 60));
     // Still opened, and nothing has moved: putting it back first would move it under a blur that is leaving.
