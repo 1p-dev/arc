@@ -48,8 +48,40 @@ export const UI_ASSET_ORIGIN_EVENTS = {
 
 export type UiAssetOriginCheckResult = { ok: true } | { ok: false; reason: string };
 
-/** The largest entry script the check reads; a larger answer is not this build's. */
-export const UI_ASSET_ORIGIN_CHECK_MAX_BYTES = 32 * 1024 * 1024;
+/**
+ * The most the check reads of the entry script: past it the answer is not this build's, and reading stops there,
+ * whatever the origin says its length is. The UI image's start script reads no more (40-player-one-ui-asset-origin.sh).
+ */
+export const UI_ASSET_ORIGIN_CHECK_MAX_BYTES = 16 * 1024 * 1024;
+
+/** The body, read until it ends or passes `max` bytes; null when it passes, with the rest left unread. */
+async function readBodyUpTo(res: Response, max: number): Promise<Uint8Array | null> {
+  if (!res.body) {
+    return new Uint8Array(0);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes;
+}
 
 /**
  * One GET for the entry script. It must be a 200 (a redirect is not followed:
@@ -94,14 +126,17 @@ export async function checkUiAssetOrigin(params: {
   if (declared > UI_ASSET_ORIGIN_CHECK_MAX_BYTES) {
     return { ok: false, reason: `${params.entryPath} is ${declared} bytes, more than any entry script` };
   }
-  let bytes: Uint8Array;
+  let bytes: Uint8Array | null;
   try {
-    bytes = new Uint8Array(await res.arrayBuffer());
+    bytes = await readBodyUpTo(res, UI_ASSET_ORIGIN_CHECK_MAX_BYTES);
   } catch (error) {
     return { ok: false, reason: `${params.entryPath} could not be read: ${formatErrorMessage(error)}` };
   }
-  if (bytes.byteLength > UI_ASSET_ORIGIN_CHECK_MAX_BYTES) {
-    return { ok: false, reason: `${params.entryPath} is ${bytes.byteLength} bytes, more than any entry script` };
+  if (!bytes) {
+    return {
+      ok: false,
+      reason: `${params.entryPath} is more than ${UI_ASSET_ORIGIN_CHECK_MAX_BYTES} bytes, more than any entry script`,
+    };
   }
   if (integrityOf(bytes) !== params.expectedIntegrity) {
     return { ok: false, reason: `${params.entryPath} differs from this build's copy` };

@@ -8,6 +8,7 @@ import {
   attachUiAssetOrigin,
   checkUiAssetOrigin,
   createUiAssetOriginMonitor,
+  UI_ASSET_ORIGIN_CHECK_MAX_BYTES,
   UI_ASSET_ORIGIN_CHECK_REQUEST_ORIGIN,
   UI_ASSET_ORIGIN_EVENTS,
 } from "./control-ui-asset-origin-check.js";
@@ -82,7 +83,7 @@ describe("checkUiAssetOrigin", () => {
     ],
     [
       "it says it is larger than any entry script",
-      answer(200, { ...GOOD_HEADERS, "content-length": String(64 * 1024 * 1024) }),
+      answer(200, { ...GOOD_HEADERS, "content-length": String(UI_ASSET_ORIGIN_CHECK_MAX_BYTES + 1) }),
       "more than any entry script",
     ],
   ])("fails when %s", async (_label, response, reason) => {
@@ -94,6 +95,27 @@ describe("checkUiAssetOrigin", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.reason).toContain(reason);
+  });
+
+  it("stops reading past the cap and fails, when the origin sends an oversized body with no length", async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    // An endless body: the check must stop reading on its own, not wait for the end.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const result = await checkUiAssetOrigin({
+      origin: ORIGIN,
+      entryPath: ENTRY,
+      expectedIntegrity: ENTRY_INTEGRITY,
+      fetchImpl: async () => new Response(body, { status: 200, headers: GOOD_HEADERS }),
+    });
+    expect(result).toMatchObject({ ok: false });
+    expect(result.ok ? "" : result.reason).toContain("more than any entry script");
+    expect(pulled * chunk.byteLength).toBeLessThanOrEqual(UI_ASSET_ORIGIN_CHECK_MAX_BYTES + 4 * chunk.byteLength);
   });
 
   it("fails, never throws, when the origin does not answer", async () => {
