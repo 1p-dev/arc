@@ -66,6 +66,9 @@ export async function deliverShareSystemWake(params: {
   reason: Extract<ShareWakeReason, "wake_now" | "joined">;
   idempotencyKey: string;
 }): Promise<boolean> {
+  if (shareFilesDeps().isChatPaused(params.sessionKey)) {
+    return false;
+  }
   const state = readShareChatWakeState(params.sessionKey);
   const cards = textCards(params.sessionKey, state?.cards ?? []);
   if (params.reason === "wake_now" && cards.length === 0) {
