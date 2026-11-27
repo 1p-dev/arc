@@ -94,10 +94,19 @@ type EntryInput = {
   data: Record<string, unknown>;
 };
 
+export type PermissionRequestCheckContext = {
+  /** The chat raising the request, when raised from one. */
+  sessionKey?: string;
+};
+
 export type PermissionRequestHost = {
   describeAgent: (agentId: string) => Promise<PermissionRequestAgent | null>;
-  /** Why a change cannot be asked for (an unknown tool or workspace), or null. Asked before the card is raised. */
-  checkChange?: (target: PermissionRequestAgent, change: PermissionRequestChange) => Promise<string | null>;
+  /** Why a change cannot be asked for (an unknown tool or workspace, or another chat's share), or null. Asked before the card is raised. */
+  checkChange?: (
+    target: PermissionRequestAgent,
+    change: PermissionRequestChange,
+    context?: PermissionRequestCheckContext,
+  ) => Promise<string | null>;
   /** Apply an approved change as one step. Throws, with words for the operator, when it cannot. */
   apply: (record: PermissionRequestRecord) => Promise<PermissionRequestApplied>;
   /** Record the card in the asking chat without starting a turn. */
@@ -258,7 +267,8 @@ export async function raisePermissionRequest(
   if (target.sandboxed && target.ownerId && target.ownerId !== requester.id) {
     return { ok: false, reason: `only ${target.name}'s owner (${target.ownerId}) can ask for it` };
   }
-  const problem = await host.checkChange?.(target, change);
+  const sessionKey = input.sessionKey?.trim() || undefined;
+  const problem = await host.checkChange?.(target, change, { sessionKey });
   if (problem) {
     return { ok: false, reason: problem };
   }
@@ -295,7 +305,7 @@ export async function raisePermissionRequest(
     question: describePermissionRequest(partiesNow, change),
     asked: partiesNow.self ? asked : `let ${target.name} ${asked}`,
     ...(input.reason?.trim() ? { reason: input.reason.trim().slice(0, 500) } : {}),
-    ...(input.sessionKey?.trim() ? { sessionKey: input.sessionKey.trim() } : {}),
+    ...(sessionKey ? { sessionKey } : {}),
     ...(input.promptedBy ? { promptedBy: input.promptedBy } : {}),
     status: "pending",
     createdAtMs: now,
