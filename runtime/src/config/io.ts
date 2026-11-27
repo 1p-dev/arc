@@ -63,9 +63,9 @@ import {
   isConfigRecoveryEnabled,
   recoverConfigFromBackupRing,
 } from "./io-recovery.js";
-import { migrateLegacyConfig } from "./legacy-migrate.js";
+import { pendingLegacyConfigMigration } from "./legacy-migrate.js";
 import { aimPatchAtLegacyKeys } from "./legacy-patch-target.js";
-import { findLegacyConfigIssues } from "./legacy.js";
+import { applyLegacyMigrations, findLegacyConfigIssues } from "./legacy.js";
 import { applyMergePatch } from "./merge-patch.js";
 import { normalizeExecSafeBinProfilesInConfig } from "./normalize-exec-safe-bin.js";
 import { normalizeConfigPaths } from "./normalize-paths.js";
@@ -1988,7 +1988,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     // written since (an Anthropic sign-in's registration, so no model; seen on
     // a 4.0.25 tenant whose config held the retired `skills.entries.sag`). A
     // config the migration cannot make valid is broken as well, and recovers.
-    const migratesCleanly = snapshot.legacyIssues.length > 0 && migrateLegacyConfig(snapshot.parsed).config !== null;
+    const migratesCleanly =
+      pendingLegacyConfigMigration({
+        parsed: snapshot.parsed,
+        resolved: snapshot.resolved,
+        legacyIssues: snapshot.legacyIssues,
+        env: deps.env,
+      }) !== null;
     if (!snapshot.valid && snapshot.exists && !migratesCleanly && isConfigRecoveryEnabled(deps.env)) {
       try {
         snapshot = await withConfigWriteLease(
@@ -2099,6 +2105,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // memory and repairs it on disk LATER in the same boot, so demanding
           // validity here deferred the migration to "next boot" for ever.
           let preexistingIssues: readonly ConfigValidationIssue[] = [];
+          let pendingLegacy = false;
           if (!snapshot.valid) {
             // The runtime already owns a definition of "invalid but safe to run
             // on" -- the boot sanitizer -- so reuse it rather than invent a
@@ -2122,12 +2129,21 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               );
             }
             preexistingIssues = snapshot.issues;
-            deps.logger.warn(
-              `Config structural migration "${options.label}" is running on a config that already fails validation ` +
-                `(${preexistingIssues.length} pre-existing issue(s), first: ` +
-                `${preexistingIssues[0]?.path || "<root>"}: ${preexistingIssues[0]?.message ?? "invalid"}). ` +
-                "The migration preserves the offending keys verbatim and refuses any issue of its own making.",
-            );
+            pendingLegacy =
+              pendingLegacyConfigMigration({
+                parsed: snapshot.parsed,
+                resolved: snapshot.resolved,
+                legacyIssues: snapshot.legacyIssues,
+                env: deps.env,
+              }) !== null;
+            if (!pendingLegacy) {
+              deps.logger.warn(
+                `Config structural migration "${options.label}" is running on a config that already fails validation ` +
+                  `(${preexistingIssues.length} pre-existing issue(s), first: ` +
+                  `${preexistingIssues[0]?.path || "<root>"}: ${preexistingIssues[0]?.message ?? "invalid"}). ` +
+                  "The migration preserves the offending keys verbatim and refuses any issue of its own making.",
+              );
+            }
           }
           const expectedIdentity = currentRead.sourceIdentity;
           const plan = await options.mutate(snapshot, { sourceIdentity: expectedIdentity });
@@ -2162,6 +2178,17 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           });
           if (!candidateValidated.ok) {
             assertStructuralMigrationIntroducedNoIssue(candidateValidated.issues, preexistingIssues, "config root");
+            if (pendingLegacy) {
+              // Refused legacy rules return before Zod runs, so validate the
+              // migrated candidate too to ensure no schema issue was introduced.
+              const migratedCandidate = applyLegacyMigrations(candidateReadResolution.resolvedConfigRaw).next;
+              if (migratedCandidate) {
+                const migratedValidated = validateConfigObjectWithPlugins(migratedCandidate, { env: candidateEnv });
+                if (!migratedValidated.ok) {
+                  assertStructuralMigrationIntroducedNoIssue(migratedValidated.issues, [], "config root");
+                }
+              }
+            }
           }
           if (candidateValidated.warnings.length > 0) {
             deps.logger.warn(formatConfigWarningsLine(candidateValidated.warnings));
@@ -2182,6 +2209,17 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               preexistingIssues,
               "agent roster",
             );
+            if (pendingLegacy) {
+              const migratedAgentCandidate = applyLegacyMigrations(agentCandidateInput).next;
+              if (migratedAgentCandidate) {
+                const migratedValidated = validateConfigObjectWithPlugins(migratedAgentCandidate, {
+                  env: candidateEnv,
+                });
+                if (!migratedValidated.ok) {
+                  assertStructuralMigrationIntroducedNoIssue(migratedValidated.issues, [], "agent roster");
+                }
+              }
+            }
           }
           const agentCandidate = agentCandidateValidated.ok
             ? agentCandidateValidated.config

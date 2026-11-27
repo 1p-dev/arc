@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateLegacyConfig } from "./legacy-migrate.js";
+import { migrateLegacyConfig, pendingLegacyConfigMigration } from "./legacy-migrate.js";
 import { WHISPER_BASE_AUDIO_MODEL } from "./legacy-migrate.test-helpers.js";
 import { findLegacyConfigIssues, legacyIssuesForValidation } from "./legacy.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS } from "./retired-web-search-keys.js";
@@ -649,5 +649,75 @@ describe("legacy migrate the deleted acpx plugin", () => {
   it("changes nothing for a config that never named it", () => {
     const res = migrateLegacyConfig({ plugins: { allow: ["telegram"], entries: { telegram: { enabled: true } } } });
     expect(res.changes.filter((change) => change.includes("acpx"))).toEqual([]);
+  });
+});
+
+describe("pendingLegacyConfigMigration", () => {
+  const contextPruningConfig = {
+    agents: { defaults: { contextPruning: { mode: "cache-ttl", ttl: "1h" } } },
+  };
+  const contextPruningIssues = findLegacyConfigIssues(contextPruningConfig);
+
+  it("returns pending changes when an auto-migrated legacy key is the only fault", () => {
+    const pending = pendingLegacyConfigMigration({
+      parsed: contextPruningConfig,
+      resolved: contextPruningConfig,
+      legacyIssues: contextPruningIssues,
+      env: {},
+    });
+    expect(pending?.changes).toContain("Removed agents.defaults.contextPruning, which no longer exists.");
+  });
+
+  it("returns null in Nix mode, when no legacy issues exist, or for an unmigratable legacy key", () => {
+    expect(
+      pendingLegacyConfigMigration({
+        parsed: contextPruningConfig,
+        legacyIssues: contextPruningIssues,
+        env: { PLAYER_ONE_NIX_MODE: "1" },
+      }),
+    ).toBeNull();
+    expect(
+      pendingLegacyConfigMigration({
+        parsed: contextPruningConfig,
+        legacyIssues: [],
+        env: {},
+      }),
+    ).toBeNull();
+    const unmigratableHeartbeat = { heartbeat: "30m" };
+    expect(
+      pendingLegacyConfigMigration({
+        parsed: unmigratableHeartbeat,
+        legacyIssues: findLegacyConfigIssues(unmigratableHeartbeat),
+        env: {},
+      }),
+    ).toBeNull();
+    expect(
+      pendingLegacyConfigMigration({
+        parsed: { $include: "./legacy.json" },
+        resolved: contextPruningConfig,
+        legacyIssues: contextPruningIssues,
+        env: {},
+      }),
+    ).toBeNull();
+  });
+
+  it("returns null when another invalid key is present in parsed or resolved", () => {
+    const mixedParsed = { ...contextPruningConfig, unknownUnmigratedKey: true };
+    expect(
+      pendingLegacyConfigMigration({
+        parsed: mixedParsed,
+        resolved: mixedParsed,
+        legacyIssues: contextPruningIssues,
+        env: {},
+      }),
+    ).toBeNull();
+    expect(
+      pendingLegacyConfigMigration({
+        parsed: contextPruningConfig,
+        resolved: { ...contextPruningConfig, unknownFromInclude: true },
+        legacyIssues: contextPruningIssues,
+        env: {},
+      }),
+    ).toBeNull();
   });
 });
