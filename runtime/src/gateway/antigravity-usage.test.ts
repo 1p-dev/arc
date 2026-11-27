@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgySignInRecord } from "../acp/harness-client/antigravity-quota-store.js";
 import type { AgyQuota, AgyResting } from "../acp/harness-client/antigravity-quota.js";
+import type { MachineSignInCredential } from "../agents/auth-profiles/types.js";
 import type { MachineRecord } from "../machines/types.js";
 import {
   ANTIGRAVITY_PLAN_HIGH,
@@ -51,12 +52,14 @@ function deps(params: {
   agents: Array<{ agentId: string; harness: string; machine: string | null }>;
   records?: Record<string, AgySignInRecord>;
   resting?: Record<string, AgyResting>;
+  accounts?: Record<string, MachineSignInCredential>;
 }): AntigravityUsageDeps {
   return {
     agents: () => params.agents as ReturnType<AntigravityUsageDeps["agents"]>,
     readMachine: (name) => MACHINES[name],
     readSignIn: ({ nodeId }) => params.records?.[nodeId],
     resting: ({ nodeId }) => params.resting?.[nodeId],
+    account: (nodeId) => params.accounts?.[nodeId],
     now: () => NOW,
   };
 }
@@ -80,7 +83,11 @@ describe("Antigravity CLI usage entries", () => {
       { harness: "antigravity", nodeId: "node-pc", computerName: "pc", agentIds: ["agy-pc", "agy-pc-2"] },
       { harness: "antigravity", nodeId: "node-mac", computerName: "mac", agentIds: ["agy-mac"] },
     ]);
-    expect(entries[0]).not.toHaveProperty("profileId");
+    // Keyed by the account Arc keeps for the sign-in on each computer, so a screen matches it to the account's row.
+    expect(entries.map((entry) => entry.profileId)).toEqual([
+      "google-antigravity:node-pc",
+      "google-antigravity:node-mac",
+    ]);
   });
 
   it("names the tile by the computer and says the sign-in was not read yet, with no windows and no read time", () => {
@@ -91,6 +98,7 @@ describe("Antigravity CLI usage entries", () => {
       provider: "antigravity",
       displayName: "Google · pc",
       windows: [],
+      profileId: "google-antigravity:node-pc",
       signIn: { harness: "antigravity", nodeId: "node-pc", computerName: "pc", agentIds: ["agy-pc"] },
     });
   });
@@ -157,5 +165,36 @@ describe("Antigravity CLI usage entries", () => {
       }),
     );
     expect(entry.resting).toEqual(resting);
+  });
+
+  it("carries its account's status and email, marked when the email was only told, and reads no agy", () => {
+    const account = (status: MachineSignInCredential["status"], told: boolean): MachineSignInCredential => ({
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId: "node-pc",
+      status,
+      statusAt: NOW,
+      email: "sam@example.com",
+      ...(told ? { metadata: { emailTold: "1" } } : {}),
+    });
+    const told = antigravityUsageEntries(
+      deps({
+        agents: [{ agentId: "agy-pc", harness: "antigravity", machine: "pc" }],
+        records: { "node-pc": { nodeId: "node-pc", quota: QUOTA } },
+        accounts: { "node-pc": account("expired", true) },
+      }),
+    )[0];
+    expect(told.profileId).toBe("google-antigravity:node-pc");
+    expect(told.signIn).toMatchObject({ status: "expired", email: "sam@example.com", emailTold: true });
+    // The last stored read and its age stay on the tile.
+    expect(told.lastSuccessAt).toBe(READ_AT);
+    const checked = antigravityUsageEntries(
+      deps({
+        agents: [{ agentId: "agy-pc", harness: "antigravity", machine: "pc" }],
+        accounts: { "node-pc": account("signed-in", false) },
+      }),
+    )[0];
+    expect(checked.signIn).toMatchObject({ status: "signed-in", email: "sam@example.com" });
+    expect(checked.signIn).not.toHaveProperty("emailTold");
   });
 });

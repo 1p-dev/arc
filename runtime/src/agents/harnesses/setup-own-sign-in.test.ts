@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { agySignInAccountOf, applyAgySignIn } from "../../acp/harness-client/antigravity-account.js";
 import { HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
@@ -135,5 +136,30 @@ describe("harness_setup for Antigravity CLI", () => {
     const claude = setup(row("claude", "studio"));
     expect((await claude.run()).ownSignIn).toBeUndefined();
     expect(claude.ownSignIn.account).not.toHaveBeenCalled();
+  });
+});
+
+describe("the antigravity-setup skill's facts on the account", () => {
+  const skill = readFileSync(new URL("../../../assets/skills/antigravity-setup/SKILL.md", import.meta.url), "utf8");
+
+  it("names the account's three statuses and what each means for the person", () => {
+    expect(skill).toContain("- `signed-in`: its chats run on that computer.");
+    expect(skill).toMatch(/- `needs-verifying`: Google asked the person to verify the account/u);
+    expect(skill).toMatch(/- `expired`: agy is signed out on that computer, and its chats are refused/u);
+  });
+
+  it("says the email is kept as told and never checked, and that the last check reports the account", () => {
+    expect(skill).toContain("Arc keeps it as told and never checks it");
+    expect(skill).toMatch(/Its last check, the `account` row with the answer's `signIn`, reports the account/u);
+  });
+});
+
+describe("the antigravity-setup skill's sign-in lines", () => {
+  const skill = readFileSync(new URL("../../../assets/skills/antigravity-setup/SKILL.md", import.meta.url), "utf8");
+
+  it("says, in order, the browser opens by itself and the code has a copy-to-clipboard button", () => {
+    expect(skill).toContain(
+      "   - On a computer with a desktop, agy opens Google's sign-in page in the default browser by itself, which may be signed in to a different Google account. Tell the person which account to choose.\n   - After sign-in, Google's page shows the code with a copy-to-clipboard button. The person copies it and pastes it back into the chat.",
+    );
   });
 });

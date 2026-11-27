@@ -34,7 +34,9 @@ Arc finds agy on the computer at `~/.local/bin/agy` (where Google's installer pu
 ## 2. Sign it in
 
 1. Run `agy acp --login` on the computer. It prints a Google sign-in link.
-2. Send the link to the person in chat. They open it, sign in with their own Google account and get a code.
+   - On a computer with a desktop, agy opens Google's sign-in page in the default browser by itself, which may be signed in to a different Google account. Tell the person which account to choose.
+   - After sign-in, Google's page shows the code with a copy-to-clipboard button. The person copies it and pastes it back into the chat.
+2. Send the link to the person in chat if the page did not open by itself. They open it, sign in with their own Google account and get a code.
 3. They send the code back; type it into the waiting `agy acp --login`, which then exits.
 4. If Google answers that the account is not eligible for Antigravity and asks them to verify their account, ask the person to open a fresh verify link on their computer, in a private window signed in only as the account agy signs in with, then run `agy acp --login` again. A phone opens the link in the YouTube app and verifies its default account instead.
 
@@ -55,3 +57,13 @@ Its models and thinking levels are the ones its sign-in serves, listed by its se
 ## 4. Check
 
 `harness_setup({ agent: "antigravity", agentId: "agy-<computer>" })`: `agent` is the harness by its routing name, and `agentId` is the harness agent to check. It installs nothing; it says whether that agent is set to a computer. Then start a one-line session of the agent with teammate. An error that says it runs only on its paired computer means the agent has no computer set.
+
+Its last check, the `account` row with the answer's `signIn`, reports the account Arc keeps for this sign-in, `google-antigravity:<node id>`, as Accounts shows it: the computer, the status, the plan once known, and the email once told. There is no account until the first chat runs on that computer; the check then says it signs in when its first chat runs.
+
+The account's statuses, and what each means for the person:
+
+- `signed-in`: its chats run on that computer.
+- `needs-verifying`: Google asked the person to verify the account (step 2, point 4). Its next chat that runs well marks it signed in.
+- `expired`: agy is signed out on that computer, and its chats are refused until it is signed in again. Sign it in again (step 2), then run `harness_setup` with `status: "signed-in"`.
+
+`harness_setup` also takes `email`, the Google account's address as the person tells it: Arc keeps it as told and never checks it, and Accounts marks it so. It takes `status` for what you saw during setup, such as `needs-verifying` when Google answers as in step 2, point 4.
