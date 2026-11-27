@@ -48,6 +48,7 @@ import {
   shouldFallbackToLoopbackSubagent,
   type SubagentBackend,
 } from "../../gateway/loopback/subagent-backend.js";
+import { resolvePublicOrigin } from "../../gateway/public-url.js";
 import {
   AgentProtectedPathError,
   dropKeptAgentProtectedPathPolicy,
@@ -1292,6 +1293,13 @@ export const HOSTED_SANDBOX_NOTE =
   "or in the workspace. The operator gets them back by giving the install a content address (PLAYER_ONE_CONTENT_URL, " +
   "beside its PLAYER_ONE_PUBLIC_URL).";
 
+/** The full address a hosted mount is served from when a content or public origin is configured, else its path. */
+function hostedMountUrl(id: string, contentOrigin: string | undefined = resolveContentOrigin()): string {
+  const mountPath = `/__files__/${id}/`;
+  const origin = contentOrigin ?? resolvePublicOrigin();
+  return origin ? contentOriginLocation(origin, mountPath) : mountPath;
+}
+
 export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
   const ownerSessionKey = ctx?.sessionKey;
   const ownerAgentId = ctx?.agentId;
@@ -1399,10 +1407,11 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
             // No content address: the page runs sandboxed, with no storage
             // of its own (gateway/content-origin.ts). The agent hears it here.
-            const sandboxed = resolveContentOrigin() === undefined;
+            const contentOrigin = resolveContentOrigin();
+            const sandboxed = contentOrigin === undefined;
             return ok({
               id,
-              url: `/__files__/${id}/`,
+              url: hostedMountUrl(id, contentOrigin),
               notice: HOSTED_LINK_PRIVACY_NOTICE,
               ...(sandboxed ? { sandboxed: true, sandboxNote: HOSTED_SANDBOX_NOTE } : {}),
               workspaceId: ws.id,
@@ -1429,6 +1438,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
           case "list": {
             const map = await loadMounts();
             const liveBindings = await liveBindingsFor(map.values());
+            const contentOrigin = resolveContentOrigin();
             const now = Date.now();
             const items: unknown[] = [];
             let pruned = false;
@@ -1448,7 +1458,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               const rt = isApp ? appRuntime(id) : undefined;
               items.push({
                 id: mount.id,
-                url: `/__files__/${mount.id}/`,
+                url: hostedMountUrl(mount.id, contentOrigin),
                 kind: mount.kind ?? "static",
                 permanent: mount.permanent ?? false,
                 workspaceId: mount.workspaceId,
