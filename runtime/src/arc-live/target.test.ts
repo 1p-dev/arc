@@ -13,7 +13,9 @@ const PRETEND = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
 const REAL = "00000000-0000-4000-8000-000000000000";
 const PRETEND_CHAT = "agent:main:aa:a8a053d2";
 
-async function handlers(options: { pretend?: string[]; newestChats?: Record<string, string> } = {}) {
+async function handlers(
+  options: { pretend?: string[]; newestChats?: Record<string, string>; notSetUp?: boolean } = {},
+) {
   const { deps } = await liveDeps([], {
     pretend: [PRETEND],
     newestChats: { [PRETEND]: PRETEND_CHAT, [REAL]: "agent:main:aa:real" },
@@ -30,17 +32,17 @@ describe("which arc a project opens on", () => {
 
   it("is pretend with no chat when the pretend project has none", async () => {
     const answer = await call(await handlers({ newestChats: {} }), ARC_TARGET_METHOD, { projectId: PRETEND });
-    expect(answer.payload).toEqual({ ok: true, pretend: true, chat: null });
+    expect(answer.payload).toEqual({ ok: true, pretend: true, chat: null, notSetUp: false });
   });
 
   it("is nothing for a project that is not pretend, whatever chats it has: the page does as before", async () => {
     const answer = await call(await handlers(), ARC_TARGET_METHOD, { projectId: REAL });
-    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null });
+    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null, notSetUp: false });
   });
 
   it("is nothing when no project is pretend", async () => {
     const answer = await call(await handlers({ pretend: [] }), ARC_TARGET_METHOD, { projectId: PRETEND });
-    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null });
+    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null, notSetUp: false });
   });
 
   it("reads the project's id trimmed, and by its whole value", async () => {
@@ -120,5 +122,25 @@ describe("the decision itself", () => {
     expect(arcTargetOf(REAL, deps)).toEqual({ pretend: false, chat: null });
     expect(asked).toEqual([]);
     expect(arcTargetOf(PRETEND, deps)).toEqual({ pretend: true, chat: "k" });
+  });
+});
+
+describe("a pretend setting that was dropped at boot", () => {
+  it("is said, so a bare Live arc opens nothing by itself and never the real arc from a test project", async () => {
+    const answer = await call(await handlers({ pretend: [], notSetUp: true }), ARC_TARGET_METHOD, {
+      projectId: PRETEND,
+    });
+    expect(answer.payload).toEqual({ ok: true, pretend: false, chat: null, notSetUp: true });
+  });
+
+  it("is not said for a project the config names, or when the setting is there", async () => {
+    expect((await call(await handlers(), ARC_TARGET_METHOD, { projectId: PRETEND })).payload).toMatchObject({
+      pretend: true,
+      notSetUp: false,
+    });
+    expect((await call(await handlers(), ARC_TARGET_METHOD, { projectId: REAL })).payload).toMatchObject({
+      pretend: false,
+      notSetUp: false,
+    });
   });
 });

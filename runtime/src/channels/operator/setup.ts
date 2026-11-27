@@ -53,6 +53,7 @@ import {
   parseOperatorExplainValue,
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
+import { pretendOriginOf } from "./pretend-origin.js";
 import {
   explainOperatorRequest as opExplainRequest,
   getOperatorChannelAdapter as opGetAdapter,
@@ -64,6 +65,7 @@ import {
   respondToOperatorRequest as opRespondToRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  setOperatorPretendOrigin,
   settledOperatorRequestMessage,
   startOperatorDeadlineTimer,
   stopOperatorDeadlineTimer,
@@ -84,6 +86,11 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
       routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
     };
   });
+
+  // -- requests raised in a pretend project ---------------------------------
+  // A question a chat of a pretend project asks stays in that project: no channel, and off the operator's own lists
+  // (`pretend-origin.ts`, D-1127).
+  setOperatorPretendOrigin(pretendOriginOf);
 
   // -- outbound sender --------------------------------------------------
   // Route every configured operator target through Player One's standard

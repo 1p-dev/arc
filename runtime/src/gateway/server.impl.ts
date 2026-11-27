@@ -24,6 +24,7 @@ import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
+import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
@@ -766,6 +767,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         message: `Config at ${configSnapshot.path} was invalid; dropped ${dropped.length} offending path(s) and booted on the valid remainder. Fix and re-save the config to clear this.`,
         detail: dropped,
       });
+      // Live arc's pretend projects are the `arc` section (D-1127): a malformed one dropped here leaves the list empty,
+      // so the fence is off until it is fixed. Say so by name, apart from the general line above.
+      if (dropped.some(isArcConfigPath)) {
+        log.warn(
+          "gateway: the arc section of the config (the projects whose Live arc is a pretend one) was invalid and was dropped at boot: no project is held as pretend, and a bare Live arc opens nothing, until it is fixed and saved again",
+        );
+      }
     }
     assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true });
   }

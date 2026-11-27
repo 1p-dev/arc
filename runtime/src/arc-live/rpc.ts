@@ -161,7 +161,8 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
         if (tree.rows.length === 0) {
           return unknownSession(respond);
         }
-        const pending = live.pendingRequests(NEEDS_SCAN_ROWS + 1);
+        // The pretend arc's Now lists the requests of its own chats, and no other arc's does.
+        const pending = live.pendingRequests(NEEDS_SCAN_ROWS + 1, live.isPretendChat(sessionKey));
         const needs = buildNeedItems({
           rows: tree.rows,
           requests: pending.slice(0, NEEDS_SCAN_ROWS),

@@ -330,6 +330,8 @@ type OperatorRegistryState = {
   openChatAgentExists: ((agentId: string) => boolean) | null;
   /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
   inlineWaits: Set<string>;
+  /** Whether a request's source is a chat of a pretend project (`pretend-origin.ts`); none until setup wires it. */
+  pretendOrigin?: ((source: OperatorRequestSource) => boolean) | null;
 };
 
 /**
@@ -423,6 +425,18 @@ export function setOperatorOutboundSender(sender: OperatorOutboundSender | null)
 
 export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): void {
   state.configReader = reader;
+}
+
+/**
+ * How the registry tells a request raised by a chat of a pretend project (`pretend-origin.ts`, D-1127). Such a
+ * request is stored for the app only, and the operator's own lists leave it out. Without it nothing is pretend.
+ */
+export function setOperatorPretendOrigin(check: ((source: OperatorRequestSource) => boolean) | null): void {
+  state.pretendOrigin = check;
+}
+
+function raisedInPretendProject(source: OperatorRequestSource): boolean {
+  return state.pretendOrigin?.(source) === true;
 }
 
 export function registerOperatorSourceCallback(kind: OperatorRequestSource["kind"], cb: OperatorSourceCallback): void {
@@ -859,7 +873,10 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // Enforced here, where the row is made, so no caller can keep an urgent question off the channels.
     throw new Error("quiet_refused_for_critical: a critical question goes to the operator's channels");
   }
-  const channels = quiet ? ["in-app"] : resolveChannelList(urgency, params.channels);
+  // A question raised by a chat of a pretend project stays in that project: no channel, whatever its urgency, and no
+  // reminder to push it later (`pretend-origin.ts`).
+  const pretend = raisedInPretendProject(params.source);
+  const channels = quiet || pretend ? ["in-app"] : resolveChannelList(urgency, params.channels);
   const now = new Date();
   const createdAt = now.toISOString();
   // An agent's question gets a deadline even when it names none, so the
@@ -867,9 +884,10 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const timeoutMs =
     params.timeoutMs ?? (expectReply && params.source.kind === "agent" ? AGENT_ASK_DEFAULT_TTL_MS : undefined);
   const deadline = timeoutMs ? new Date(now.getTime() + timeoutMs).toISOString() : null;
-  const remindAt = quiet
-    ? new Date(now.getTime() + quietReminderDelayMs(quiet.remindAfterMs, timeoutMs)).toISOString()
-    : null;
+  const remindAt =
+    quiet && !pretend
+      ? new Date(now.getTime() + quietReminderDelayMs(quiet.remindAfterMs, timeoutMs)).toISOString()
+      : null;
 
   const id = generateRequestId();
   const token = generateToken();
@@ -1943,10 +1961,33 @@ export function listOperatorRequests(
     after?: OperatorRequestCursor;
     /** Only the notices the bell still shows, newest first (#880). */
     unreadNotices?: boolean;
+    /**
+     * Also the requests raised by chats of a pretend project. Left out unless asked for: every list is the
+     * operator's own (Alerts, the bell, Activity, a harness's decisions), and only the pretend arc's Now and a
+     * chat's own questions ask for them (`pretend-origin.ts`).
+     */
+    includePretend?: boolean;
   } = {},
 ): OperatorRequest[] {
-  const db = getDb();
   const limit = params.limit ?? 100;
+  const leaveOut = !params.includePretend && state.pretendOrigin ? state.pretendOrigin : null;
+  if (!leaveOut) {
+    return readOperatorRequests(params, limit);
+  }
+  // The pretend ones are not in the SQL, so read past them: a page of the operator's own is still a page.
+  const rows = readOperatorRequests(params, Math.min(limit * 4 + 200, 2_000));
+  return rows.filter((request) => !leaveOut(request.source)).slice(0, limit);
+}
+
+function readOperatorRequests(
+  params: {
+    status?: OperatorRequestStatus;
+    after?: OperatorRequestCursor;
+    unreadNotices?: boolean;
+  },
+  limit: number,
+): OperatorRequest[] {
+  const db = getDb();
   if (params.unreadNotices) {
     return (
       db

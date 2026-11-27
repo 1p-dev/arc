@@ -38,3 +38,23 @@ export function newPretendIdsNotHeld(
   const was = pretendProjectIdsOf(before);
   return [...pretendProjectIdsOf(after)].filter((id) => !was.has(id) && !held(id)).toSorted();
 }
+
+/** Whether a path the boot sanitizer dropped is the `arc` section or one of its keys. */
+export function isArcConfigPath(path: string): boolean {
+  return path === "arc" || path.startsWith("arc.");
+}
+
+/**
+ * Whether the pretend setting was dropped at boot (a malformed `arc` section in a hand-edited config, which the boot
+ * sanitizer removes to keep the gateway up) and has not been set again since. The list is then empty and no project is
+ * held as pretend, so a bare Live arc says so and opens nothing, rather than opening the real arc from a test project.
+ */
+export function pretendSettingNotSetUp(
+  degraded: { entries: ReadonlyArray<{ code: string; detail?: readonly string[] }> },
+  config: ConfigShape,
+): boolean {
+  const dropped = degraded.entries.some(
+    (entry) => entry.code === "CONFIG_SANITIZED" && (entry.detail ?? []).some(isArcConfigPath),
+  );
+  return dropped && pretendProjectIdsOf(config).size === 0;
+}

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { resolveRequiredOperatorScopeForMethod } from "../gateway/method-scopes.js";
 import { NEEDS_SCAN_ROWS } from "./deps.js";
 import { ARC_LIVE_METHODS, createArcLiveHandlers } from "./rpc.js";
-import { backendTool, call, DIVISION, inboxRequest, KEYS, liveDeps } from "./rpc.test-helpers.js";
+import { backendTool, call, DIVISION, inboxRequest, KEYS, liveDeps, teamRow } from "./rpc.test-helpers.js";
 
 /**
  * `arc.needs`: the questions in the arc that wait for the operator, read from
@@ -260,5 +260,52 @@ describe("arc.needs", () => {
     expect(resolveRequiredOperatorScopeForMethod(NEEDS)).toBe("operator.write");
     expect(resolveRequiredOperatorScopeForMethod("operator.listRequests")).toBe("operator.write");
     expect(resolveRequiredOperatorScopeForMethod(ARC_LIVE_METHODS.waiting)).toBe("operator.read");
+  });
+});
+
+describe("arc.needs and the requests a pretend project raised (D-1127)", () => {
+  const PRETEND_KEY = "agent:main:aa:pretend";
+  const FOR_REAL = inboxRequest({ question: "Real?", source: { kind: "agent", agentId: "main", sessionKey: KEYS.w1 } });
+  const FOR_PRETEND = inboxRequest({
+    question: "Pretend?",
+    source: { kind: "agent", agentId: "main", sessionKey: PRETEND_KEY },
+  });
+  const PRETEND_ROWS = [teamRow(PRETEND_KEY, { rootKey: PRETEND_KEY, displayName: "Harness Testing" })];
+
+  /** The real arc's tree for its chats, and the pretend project's own tree for its chat. */
+  async function handlers(asked: boolean[] = []) {
+    const { deps } = await liveDeps([], {
+      requests: [FOR_REAL, FOR_PRETEND],
+      pretendChats: [PRETEND_KEY],
+      pretendRequests: [FOR_PRETEND.id],
+    });
+    return createArcLiveHandlers(() => ({
+      ...deps,
+      readTree: (key, limit) =>
+        key === PRETEND_KEY
+          ? { rootKey: PRETEND_KEY, rows: PRETEND_ROWS, truncated: false }
+          : deps.readTree(key, limit),
+      pendingRequests: (limit, includePretend) => {
+        asked.push(includePretend);
+        return deps.pendingRequests(limit, includePretend);
+      },
+    }));
+  }
+
+  const idsOf = (answer: { payload: Record<string, unknown> }) =>
+    (answer.payload.items as Array<{ id: string }>).map((item) => item.id);
+
+  it("lists them in the pretend arc's Now, and the real arc's lists none of them", async () => {
+    const h = await handlers();
+    expect(idsOf(await call(h, "arc.needs", { sessionKey: KEYS.main }))).toEqual([FOR_REAL.id]);
+    expect(idsOf(await call(h, "arc.needs", { sessionKey: PRETEND_KEY }))).toEqual([FOR_PRETEND.id]);
+  });
+
+  it("reads the inbox with the pretend ones in only for a chat of a pretend project", async () => {
+    const asked: boolean[] = [];
+    const h = await handlers(asked);
+    await call(h, "arc.needs", { sessionKey: KEYS.main });
+    await call(h, "arc.needs", { sessionKey: PRETEND_KEY });
+    expect(asked).toEqual([false, true]);
   });
 });

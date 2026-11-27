@@ -8,19 +8,20 @@ const CHAT_KEY_MAX = 512;
 /**
  * Which arc a bare Live arc opens on for the selected project, as the runtime decides it (`arc.target`, D-1127). Not
  * settled while the project or the answer is still being read. `pretend` says the project shows a pretend arc, and
- * `chat` is the chat to open it from (null when the project has none). `failed` is an answer the page could not read:
- * the page then opens nothing, never the arc that wrote to the journal last, which may be the real one.
+ * `chat` is the chat to open it from (null when the project has none). `failed` is an answer the page could not read,
+ * and `notSetUp` says the pretend setting was dropped at boot: either way the page opens nothing, never the arc that
+ * wrote to the journal last, which may be the real one.
  */
-export type ArcTargetState = { settled: boolean; failed: boolean; pretend: boolean; chat: string | null };
+export type ArcTargetState = { settled: boolean; failed: boolean; notSetUp: boolean; pretend: boolean; chat: string | null };
 
-const WAITING: ArcTargetState = { settled: false, failed: false, pretend: false, chat: null };
-const FAILED: ArcTargetState = { settled: true, failed: true, pretend: false, chat: null };
+const WAITING: ArcTargetState = { settled: false, failed: false, notSetUp: false, pretend: false, chat: null };
+const FAILED: ArcTargetState = { settled: true, failed: true, notSetUp: false, pretend: false, chat: null };
 
 function targetOf(payload: unknown): ArcTargetState {
-  const answer = payload as { ok?: unknown; pretend?: unknown; chat?: unknown } | null | undefined;
+  const answer = payload as { ok?: unknown; pretend?: unknown; chat?: unknown; notSetUp?: unknown } | null | undefined;
   if (!answer || answer.ok !== true || typeof answer.pretend !== "boolean") return FAILED;
   const chat = typeof answer.chat === "string" && answer.chat.trim() && answer.chat.length <= CHAT_KEY_MAX ? answer.chat : null;
-  return { settled: true, failed: false, pretend: answer.pretend, chat: answer.pretend ? chat : null };
+  return { settled: true, failed: false, notSetUp: answer.notSetUp === true, pretend: answer.pretend, chat: answer.pretend ? chat : null };
 }
 
 /** Asks the runtime which arc the selected project opens on, once the project is known (`useAppProject`). */

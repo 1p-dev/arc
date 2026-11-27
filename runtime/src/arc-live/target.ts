@@ -20,16 +20,21 @@ export const ARC_TARGET_METHOD = "arc.target";
 const PARAMS: ReadonlySet<string> = new Set(["projectId"]);
 const PROJECT_ID_MAX_CHARS = 100;
 
-export type ArcTarget = { pretend: boolean; chat: string | null };
+export type ArcTarget = { pretend: boolean; chat: string | null; notSetUp: boolean };
 
-/** The arc to open for a project: its own newest lead chat when it is pretend, else nothing decided here. */
+/**
+ * The arc to open for a project: its own newest lead chat when it is pretend, else nothing decided here. When the
+ * pretend setting was dropped at boot and not set again, no project can be told pretend: `notSetUp` says so, and the
+ * page opens nothing by itself rather than open the real arc from what may be a test project.
+ */
 export function arcTargetOf(
   projectId: string,
-  deps: Pick<ArcLiveDeps, "isPretendProject" | "newestChatOf">,
+  deps: Pick<ArcLiveDeps, "isPretendProject" | "newestChatOf" | "pretendSettingNotSetUp">,
 ): ArcTarget {
-  return deps.isPretendProject(projectId)
-    ? { pretend: true, chat: deps.newestChatOf(projectId) }
-    : { pretend: false, chat: null };
+  if (deps.isPretendProject(projectId)) {
+    return { pretend: true, chat: deps.newestChatOf(projectId), notSetUp: false };
+  }
+  return { pretend: false, chat: null, notSetUp: deps.pretendSettingNotSetUp() };
 }
 
 export function createArcTargetHandler(deps: () => ArcLiveDeps): GatewayRequestHandlers[string] {

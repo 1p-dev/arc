@@ -26,6 +26,7 @@ const envKeys = [
 const SESSION = "agent:ops:aa:1";
 const RUN = "run-1";
 const TEST_PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
+const OTHER_PROJECT = "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f";
 
 let envSnapshot: ReturnType<typeof captureEnv>;
 let root: string;
@@ -40,7 +41,7 @@ function json(result: unknown): Record<string, any> {
 }
 
 /** The projects this instance holds, for the tool's check of an id: the test project only. */
-const held = { projectHeld: (projectId: string) => projectId === TEST_PROJECT };
+const held = { projectHeld: (projectId: string) => projectId === TEST_PROJECT || projectId === OTHER_PROJECT };
 
 const tool = (sessionKey: string | undefined = SESSION, runId: string | undefined = RUN) =>
   createSiteAdminTool(sessionKey, runId, held);
@@ -102,7 +103,7 @@ describe("an agent sets the pretend projects through the confirm step", () => {
   it("asks again for any other list than the one the token was shown for, and writes nothing", async () => {
     const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
     const other = json(
-      await tool().execute("b", setArc([TEST_PROJECT, "another"], { confirm: ticket, reason: "why" })),
+      await tool().execute("b", setArc([TEST_PROJECT, OTHER_PROJECT], { confirm: ticket, reason: "why" })),
     );
     expect(other.error).toBe("confirm_required");
     expect(persisted().arc).toBeUndefined();

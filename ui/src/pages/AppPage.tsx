@@ -101,6 +101,14 @@ function NewestLiveArc({ name, search }: { name: string; search: string }) {
 function BareLiveArc({ name, search }: { name: string; search: string }) {
   const target = useArcTarget();
   if (!target.settled) return null;
+  if (target.notSetUp) {
+    return (
+      <p className="p-6 text-sm text-muted-foreground" role="status">
+        Live arc's settings could not be read (see the gateway log), so it will not pick an arc by itself. To see the real
+        arc, open Live arc from one of its chats.
+      </p>
+    );
+  }
   if (target.failed) {
     return (
       <p className="p-6 text-sm text-muted-foreground" role="status">

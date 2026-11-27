@@ -159,6 +159,19 @@ describe("an answer the page cannot use opens nothing, never the real arc", () =
   });
 });
 
+describe("a pretend setting dropped at boot", () => {
+  it("says so and why, opens nothing, and never falls back to the arc that wrote last", async () => {
+    target = () => res({ ok: true, pretend: false, chat: null, notSetUp: true });
+    render(page());
+    expect(await screen.findByRole("status")).toHaveTextContent("settings could not be read (see the gateway log)");
+    expect(screen.getByRole("status")).toHaveTextContent("open Live arc from one of its chats");
+    await settle();
+    expect(screen.queryByTestId("app-frame")).toBeNull();
+    expect(callsOf("journal.query")).toEqual([]);
+    expect(callsOf("apps.session.mint")).toEqual([]);
+  });
+});
+
 describe("Live arc opened from a chat", () => {
   it("opens in that chat's project and asks the runtime nothing", async () => {
     render(page("/apps/arc/arc-live?chat=agent%3Amain%3Aaa%3Areal-explicit"));

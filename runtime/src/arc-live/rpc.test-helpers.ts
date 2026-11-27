@@ -93,6 +93,11 @@ export async function liveDeps(
     /** The project ids the config names as pretend, and each project's newest lead chat. */
     pretend?: string[];
     newestChats?: Record<string, string>;
+    /** The chats filed in a pretend project, and the request ids raised from them. */
+    pretendChats?: string[];
+    pretendRequests?: string[];
+    /** The pretend setting was dropped at boot and not set again. */
+    notSetUp?: boolean;
   } = {},
 ) {
   const { db, store } = memoryJournal();
@@ -112,11 +117,15 @@ export async function liveDeps(
     chatKnown: (sessionKey) => rows.some((row) => row.key === sessionKey),
     journalDb: () => db,
     records: () => Promise.reject(new Error("this test reads no record repo")),
-    pendingRequests: (limit) => {
+    pendingRequests: (limit, includePretend) => {
       inboxReads.push(limit);
-      return (options.requests ?? []).slice(0, limit);
+      return (options.requests ?? [])
+        .filter((request) => includePretend || !(options.pretendRequests ?? []).includes(request.id))
+        .slice(0, limit);
     },
+    isPretendChat: (sessionKey) => (options.pretendChats ?? []).includes(sessionKey),
     isPretendProject: (projectId) => (options.pretend ?? []).includes(projectId),
+    pretendSettingNotSetUp: () => options.notSetUp === true,
     newestChatOf: (projectId) => options.newestChats?.[projectId] ?? null,
   };
   return { deps, asked, inboxReads };

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ArcSchema, PRETEND_PROJECT_IDS_MAX } from "../config/zod-schema.arc.js";
-import { isPretendProject, newPretendIdsNotHeld, pretendProjectIdsOf } from "./pretend.js";
+import {
+  isArcConfigPath,
+  isPretendProject,
+  newPretendIdsNotHeld,
+  pretendProjectIdsOf,
+  pretendSettingNotSetUp,
+} from "./pretend.js";
 
 describe("which projects the config names as pretend", () => {
   it("reads the listed project ids, trimmed", () => {
@@ -59,5 +65,37 @@ describe("the ids a change would make pretend that no project holds", () => {
     const before = { arc: { pretendProjectIds: ["p-gone"] } };
     expect(newPretendIdsNotHeld(before, { arc: { pretendProjectIds: ["p-gone", "p-1"] } }, held)).toEqual([]);
     expect(newPretendIdsNotHeld(before, { arc: { pretendProjectIds: [] } }, held)).toEqual([]);
+  });
+});
+
+describe("a pretend setting dropped at boot", () => {
+  const DROPPED = { entries: [{ code: "CONFIG_SANITIZED", detail: ["arc.pretendProjectIds"] }] };
+  const CLEAN = { entries: [] };
+
+  it("knows the arc section and its keys, and nothing that only starts with the letters", () => {
+    expect(["arc", "arc.pretendProjectIds", "arc.other"].every(isArcConfigPath)).toBe(true);
+    expect(["archive", "arcade.x", "agents.arc", "", "mcp.arc"].some(isArcConfigPath)).toBe(false);
+  });
+
+  it("is not set up when the sanitizer dropped the arc section and the list is still empty", () => {
+    expect(pretendSettingNotSetUp(DROPPED, {})).toBe(true);
+    expect(pretendSettingNotSetUp({ entries: [{ code: "CONFIG_SANITIZED", detail: ["arc"] }] }, { arc: {} })).toBe(
+      true,
+    );
+  });
+
+  it("clears itself when the list is set again, with no restart", () => {
+    expect(pretendSettingNotSetUp(DROPPED, { arc: { pretendProjectIds: ["p-1"] } })).toBe(false);
+  });
+
+  it("is not said for a clean boot, another dropped path, or another kind of degraded boot", () => {
+    expect(pretendSettingNotSetUp(CLEAN, {})).toBe(false);
+    expect(
+      pretendSettingNotSetUp({ entries: [{ code: "CONFIG_SANITIZED", detail: ["agents.list.0.model"] }] }, {}),
+    ).toBe(false);
+    expect(pretendSettingNotSetUp({ entries: [{ code: "CHANNEL_SECRET_UNRESOLVED", detail: ["arc"] }] }, {})).toBe(
+      false,
+    );
+    expect(pretendSettingNotSetUp({ entries: [{ code: "CONFIG_SANITIZED" }] }, {})).toBe(false);
   });
 });
