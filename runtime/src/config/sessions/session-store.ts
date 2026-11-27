@@ -153,8 +153,14 @@ export const SessionStore = {
     storePath: string,
     sessionKey: string,
     mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined,
+    options?: { preserveLoadState?: boolean },
   ): Promise<SessionEntry | null> {
-    return mutateSessionStoreEntry({ storePath, sessionKey, mutate });
+    return mutateSessionStoreEntry({
+      storePath,
+      sessionKey,
+      mutate,
+      ...(options?.preserveLoadState !== undefined ? { preserveLoadState: options.preserveLoadState } : {}),
+    });
   },
 
   /**

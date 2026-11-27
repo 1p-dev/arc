@@ -106,6 +106,7 @@ import {
   validateSessionsResolveParams,
   validateSessionsSendParams,
 } from "../protocol/index.js";
+import { addChildBacklink, removeChildBacklink } from "../session-child-backlinks.js";
 import { sessionExistsRefusal } from "../session-create-only.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
@@ -289,84 +290,6 @@ function rejectUnregisteredAgentSession(params: {
     errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unknown agent id "${agentId}"`),
   );
   return true;
-}
-
-async function removeChildBacklink(params: { parentKey: string | undefined; childKeys: string[] }): Promise<boolean> {
-  const parentKey = params.parentKey?.trim();
-  if (!parentKey) {
-    return true;
-  }
-  const childKeys = new Set(params.childKeys.map((key) => key.trim()).filter(Boolean));
-  const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
-  // Bounded, not whole-map (#735). Multi-key: the migrate-and-prune moves the
-  // survivor onto the canonical key and deletes the other spellings, so the
-  // write stays multi-key and reads only the spellings it can touch.
-  await updateSessionStoreKeys({
-    storePath,
-    caller: "gateway:sessions-rpc",
-    sessionKeys: target.storeKeys,
-    mutate: (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg,
-        key: parentKey,
-        store,
-      });
-      const parent = store[primaryKey];
-      if (!parent || !Array.isArray(parent.childSessionKeys)) {
-        return;
-      }
-      const childSessionKeys = parent.childSessionKeys.filter((key) => !childKeys.has(key));
-      if (childSessionKeys.length === parent.childSessionKeys.length) {
-        return;
-      }
-      store[primaryKey] = { ...parent, childSessionKeys, updatedAt: Date.now() };
-    },
-  });
-  return target.storeKeys.every((storeKey) => {
-    const entry = SessionStore.get(storePath, storeKey);
-    return !entry?.childSessionKeys?.some((childKey) => childKeys.has(childKey));
-  });
-}
-
-async function addChildBacklink(params: { parentKey: string | undefined; childKey: string }): Promise<boolean> {
-  const parentKey = params.parentKey?.trim();
-  const childKey = params.childKey.trim();
-  if (!parentKey) {
-    return true;
-  }
-  if (!childKey) {
-    return false;
-  }
-  const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
-  // Bounded, not whole-map (#735). Same multi-key migrate-and-prune shape.
-  await updateSessionStoreKeys({
-    storePath,
-    caller: "gateway:sessions-rpc",
-    sessionKeys: target.storeKeys,
-    mutate: (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg,
-        key: parentKey,
-        store,
-      });
-      const parent = store[primaryKey];
-      if (!parent) {
-        return;
-      }
-      const childSessionKeys = Array.isArray(parent.childSessionKeys) ? parent.childSessionKeys : [];
-      if (childSessionKeys.includes(childKey)) {
-        return;
-      }
-      store[primaryKey] = {
-        ...parent,
-        childSessionKeys: [...childSessionKeys, childKey],
-        updatedAt: Date.now(),
-      };
-    },
-  });
-  return target.storeKeys.some(
-    (storeKey) => SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(childKey) === true,
-  );
 }
 
 function resolveOptionalInitialSessionMessage(params: { task?: unknown; message?: unknown }): string | undefined {

@@ -31,15 +31,58 @@
  * the auth path identical and avoids reinventing the device-key dance.
  */
 
-import { sessionIndexBulkUpsert } from "../../../chat-catalog/session-index.js";
-import { resolveStorePath, SAFE_SESSION_ID_RE, SessionStore } from "../../../config/sessions.js";
+import fs from "node:fs";
+import { isSamePath } from "../../../canon/paths.js";
+import { sessionIndexGetProjectId } from "../../../chat-catalog/session-index.js";
+import { getChat } from "../../../chat-catalog/store.js";
+import { createChatUsageResetPatch } from "../../../chat-catalog/types.js";
+import { loadConfig } from "../../../config/config.js";
+import {
+  createConservativeSessionTokenUsage,
+  resetSessionConversationAccounting,
+  resolveSessionProjectedInputTokens,
+  resolveSessionTranscriptPath,
+  resolveStorePath,
+  SAFE_SESSION_ID_RE,
+  type SessionEntry,
+  SessionStore,
+} from "../../../config/sessions.js";
+import { dropIndexBestEffort } from "../../../gateway/chat-history-index.js";
+import { forgetSessionStickyAccounts } from "../../../gateway/harness-pool/session-pin.js";
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../../../gateway/loopback/client.js";
-import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
-import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
+import {
+  ENGRAM_SESSION_READ_ONLY_ERROR,
+  isReservedEngramSession,
+} from "../../../gateway/server-methods/reserved-engram-session.js";
+import { addChildBacklink, removeChildBacklink } from "../../../gateway/session-child-backlinks.js";
+import { clearSessionTranscriptKeyCache } from "../../../gateway/session-transcript-key.js";
+import {
+  readFirstUserMessageFromTranscript,
+  readLastMessagePreviewFromTranscript,
+} from "../../../gateway/session-utils.fs.js";
+import {
+  classifySessionKey,
+  deriveSessionTitle,
+  resolveGatewaySessionStoreTarget,
+  resolveSessionTranscriptCandidates,
+} from "../../../gateway/session-utils.js";
+import { DEFAULT_PROJECT_ID } from "../../../projects/types.js";
+import {
+  isAcpSessionKey,
+  isValidAgentId,
+  normalizeAgentId,
+  parseAgentSessionKey,
+} from "../../../routing/session-key.js";
+import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
+import { leadKeyOf } from "../../../sessions/session-lineage.js";
+import { adoptChatSession, type RestoreChatLineage } from "../../../sessions/session-restore.js";
 import { isTypedSystemEntry } from "../../../sessions/system-entry-reader.js";
+import { openTranscriptSync } from "../../../sessions/transcript-file.js";
 import { readTranscript } from "../../../sessions/transcript-read.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { getTrashItem } from "../../../trash/store.js";
+import { resolveDefaultAgentId } from "../../agent-scope.js";
+import { isAuthorizedSessionAgent } from "../../session-agent-authority.js";
 import { runDeleteOp, runRestoreFromTrashOp, sessionDeleteMode, type SessionDeleteMode } from "./trash-ops.js";
 import { trashTurnRefusal, type TrashTurnContext } from "./trash-turn-gate.js";
 
@@ -73,22 +116,12 @@ interface SessionsRepointPayload {
   entry?: Record<string, unknown>;
 }
 
-interface SessionsListRow {
-  key?: string;
-  sessionId?: string;
-  kind?: string;
-  label?: string;
-  derivedTitle?: string;
-  lastMessagePreview?: string;
-  model?: string;
-  updatedAt?: number | string | null;
-}
-
-interface SessionsListPayload {
-  sessions?: SessionsListRow[];
-}
-
-interface AdoptedSessionIndexResult {
+interface AdoptedSessionResult {
+  key: string;
+  sessionId: string;
+  created: boolean;
+  previousSessionId?: string;
+  linksVerified: boolean;
   messageCount: number;
   title?: string;
   kind?: string;
@@ -103,109 +136,308 @@ interface SessionsReloadPayload {
 /** Loopback rationale + lifecycle live in runtime/src/gateway/loopback/client.ts. */
 const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> => withLoopbackGateway(fn);
 
-/**
- * Populate the runtime-owned chat catalogue immediately after a transcript is
- * adopted into the authoritative runtime store. The normal
- * session_start/message hooks do not run for an imported transcript, so
- * without this step the chat exists but remains invisible to catalogue
- * consumers. sessions.list supplies the
- * runtime's canonical classification/title fields; the transcript read gives
- * us the real message count required by the sidebar's minMessages=1 filter.
- */
-async function indexAdoptedSession(
-  c: LoopbackGatewayClient,
-  key: string,
-  sessionId: string,
-): Promise<AdoptedSessionIndexResult> {
-  const listed = await c.request<SessionsListPayload>("sessions.list", {
-    search: key,
-    limit: 10,
-    includeDerivedTitles: true,
-    includeLastMessage: true,
-  });
-  const row = listed?.sessions?.find((candidate) => candidate.key === key && candidate.sessionId === sessionId);
-  if (!row) {
-    throw new Error(`adopted session was not returned by sessions.list: ${key}`);
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
   }
-
-  const meta = await loadSessionMeta(key);
-  const transcriptPath = meta ? await resolveSessionFile(meta, key) : null;
-  if (!transcriptPath) {
-    throw new Error(`adopted transcript could not be resolved: ${key}`);
-  }
-  const transcript = await readTranscript(transcriptPath, {
-    messagesOnly: true,
-    // readTranscript still counts every matching line while collecting no
-    // message bodies, so large imports do not duplicate the transcript in RAM.
-    limit: 0,
-  });
-
-  const label = typeof row.label === "string" && row.label.trim() ? row.label.trim() : undefined;
-  const derivedTitle =
-    typeof row.derivedTitle === "string" && row.derivedTitle.trim() ? row.derivedTitle.trim() : undefined;
-  const title = label ?? derivedTitle;
-  const updatedAtRaw = row.updatedAt;
-  const updatedAt =
-    typeof updatedAtRaw === "number" || typeof updatedAtRaw === "string"
-      ? new Date(updatedAtRaw).toISOString()
-      : undefined;
-
-  sessionIndexBulkUpsert([
-    {
-      sessionKey: key,
-      sessionId,
-      agentId: parseAgentIdFromKey(key),
-      title,
-      titleSource: label ? "user" : title ? "derived" : undefined,
-      kind: typeof row.kind === "string" ? row.kind : undefined,
-      model: typeof row.model === "string" ? row.model : undefined,
-      updatedAt,
-      firstText: derivedTitle,
-      lastText: typeof row.lastMessagePreview === "string" ? row.lastMessagePreview : undefined,
-      messageCount: transcript.total,
-    },
-  ]);
-  emitSessionIndexUpdated(key, {
-    action: "adopt",
-    agentId: parseAgentIdFromKey(key),
-    sessionId,
-    messageCount: transcript.total,
-  });
-  return {
-    messageCount: transcript.total,
-    title,
-    kind: typeof row.kind === "string" ? row.kind : undefined,
-  };
 }
 
-async function adoptSession(
-  c: LoopbackGatewayClient,
-  params: {
-    key: string;
-    sessionId: string;
-    skipExistenceCheck?: boolean;
-  },
-): Promise<{
-  payload: SessionsRepointPayload & { created?: boolean };
-  indexed: AdoptedSessionIndexResult;
-}> {
-  const payload = await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
-    key: params.key,
-    sessionId: params.sessionId,
-    create: true,
-    ...(params.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-  });
-  const canonicalKey = payload?.key ?? params.key;
-  const canonicalSessionId = payload?.sessionId ?? params.sessionId;
-  try {
-    const indexed = await indexAdoptedSession(c, canonicalKey, canonicalSessionId);
-    return { payload, indexed };
-  } catch (error) {
-    throw new Error(
-      `session was adopted but 1p.db chat-catalogue import failed: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+function readTranscriptHeaderInfo(transcriptPath: string | undefined): {
+  playerOneSessionVersion?: number;
+  parentSession?: string;
+} {
+  if (!transcriptPath) {
+    return {};
   }
+  let fd: number | undefined;
+  try {
+    fd = openTranscriptSync(transcriptPath);
+    const buffer = Buffer.alloc(16 * 1024);
+    const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const text = buffer.toString("utf-8", 0, bytesRead);
+    const line = text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length).trim();
+    if (!line) {
+      return {};
+    }
+    const header = JSON.parse(line) as Record<string, unknown>;
+    if (header.type !== "session") {
+      return {};
+    }
+    const version = header.playerOneSessionVersion;
+    const playerOneSessionVersion =
+      typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : undefined;
+    const parentRaw = typeof header.parentSession === "string" ? header.parentSession.trim() : undefined;
+    // Forked pi transcripts may put a file path in header.parentSession; only
+    // treat it as a parent chat link when it is a valid agent session key.
+    const parentSession = parentRaw && parseAgentSessionKey(parentRaw) ? parentRaw : undefined;
+    return { playerOneSessionVersion, parentSession };
+  } catch {
+    return {};
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+  }
+}
+
+/**
+ * Adopt an already-on-disk transcript through the sanctioned session-restore
+ * seam (`runtime/src/sessions/session-restore.ts`), keeping what adopt owns
+ * beyond the seam: refusing a generation conflict, maintaining parent
+ * backlinks, clearing the in-process binding cache, and emitting
+ * `sessions.changed` without routing through the loopback gateway.
+ */
+async function adoptSession(params: {
+  key: string;
+  sessionId: string;
+  skipExistenceCheck?: boolean;
+  transcriptPath?: string;
+  spawnedBy?: string;
+  parentSessionKey?: string;
+}): Promise<AdoptedSessionResult> {
+  const key = params.key.trim();
+  const sessionId = params.sessionId.trim();
+  if (!SAFE_SESSION_ID_RE.test(sessionId)) {
+    throw new Error(`invalid_session_id: sessionId must be a session id (the JSONL filename), not '${sessionId}'.`);
+  }
+
+  const cfg = loadConfig();
+  if (isReservedEngramSession({ sessionKey: key, config: cfg })) {
+    throw new Error(ENGRAM_SESSION_READ_ONLY_ERROR);
+  }
+
+  const target = resolveGatewaySessionStoreTarget({ cfg, key });
+  const canonicalKey = target.canonicalKey;
+  const storePath = target.storePath;
+
+  const existingByKey = SessionStore.getMany(storePath, target.storeKeys);
+  for (const [storeKey, candidate] of existingByKey) {
+    if (candidate.sessionId && candidate.sessionId !== sessionId) {
+      throw new Error(
+        `entry_exists_with_different_sessionId: ${storeKey} -> ${candidate.sessionId} (refusing adopt to ${sessionId})`,
+      );
+    }
+  }
+  const existingEntry = existingByKey.get(canonicalKey) ?? existingByKey.values().next().value;
+
+  const parsedRaw = parseAgentSessionKey(key);
+  if ((key.toLowerCase().startsWith("agent:") && !parsedRaw) || (parsedRaw && !isValidAgentId(parsedRaw.agentId))) {
+    throw new Error("sessions.repoint invalid session agent id");
+  }
+  const parsedCanonical = parseAgentSessionKey(canonicalKey);
+  const agentId = normalizeAgentId(parsedCanonical?.agentId ?? resolveDefaultAgentId(cfg));
+  if (isAcpSessionKey(canonicalKey)) {
+    if (!isAuthorizedSessionAgent({ cfg, sessionKey: key, entry: existingEntry })) {
+      throw new Error("sessions.repoint unavailable ACP session");
+    }
+  } else if (!isAuthorizedSessionAgent({ cfg, sessionKey: key, entry: existingEntry })) {
+    throw new Error(`sessions.repoint unknown agent id "${agentId}"`);
+  }
+
+  const explicitPath = params.transcriptPath?.trim();
+  const candidates = [
+    ...(explicitPath ? [explicitPath] : []),
+    ...resolveSessionTranscriptCandidates(sessionId, storePath, undefined, agentId),
+  ];
+  const existingTranscriptPath = candidates.find(isRegularFile);
+  if (!params.skipExistenceCheck && !existingTranscriptPath) {
+    throw new Error(`target JSONL not found for sessionId=${sessionId} (pass skipExistenceCheck=true to override)`);
+  }
+  const effectiveTranscriptPath =
+    existingTranscriptPath ?? explicitPath ?? resolveSessionTranscriptPath(sessionId, agentId);
+
+  const headerInfo = readTranscriptHeaderInfo(existingTranscriptPath);
+  let targetTranscriptBytes = Number.MAX_SAFE_INTEGER;
+  if (existingTranscriptPath) {
+    try {
+      targetTranscriptBytes = fs.statSync(existingTranscriptPath).size;
+    } catch {
+      // Keep the admission bound closed until a turn measures the file.
+    }
+  }
+
+  const transcript = existingTranscriptPath
+    ? await readTranscript(existingTranscriptPath, {
+        messagesOnly: true,
+        // Count every matching line without buffering message bodies in RAM.
+        limit: 0,
+      })
+    : { entries: [], total: 0, fileBytes: 0 };
+  const firstUserMessage = existingTranscriptPath
+    ? readFirstUserMessageFromTranscript(sessionId, storePath, existingTranscriptPath, agentId)
+    : null;
+  const lastMessagePreview = existingTranscriptPath
+    ? readLastMessagePreviewFromTranscript(sessionId, storePath, existingTranscriptPath, agentId)
+    : null;
+
+  const explicitSpawnedBy = params.spawnedBy?.trim() || undefined;
+  const explicitParentSessionKey = params.parentSessionKey?.trim() || undefined;
+  let lineage: RestoreChatLineage | undefined;
+  if (explicitSpawnedBy) {
+    lineage = {
+      spawnedBy: explicitSpawnedBy,
+      reportsTo: explicitSpawnedBy,
+      ...(existingEntry?.childSessionKeys ? { childSessionKeys: existingEntry.childSessionKeys } : {}),
+    };
+  } else if (explicitParentSessionKey) {
+    lineage = {
+      parentSessionKey: explicitParentSessionKey,
+      reportsTo: explicitParentSessionKey,
+      ...(existingEntry?.childSessionKeys ? { childSessionKeys: existingEntry.childSessionKeys } : {}),
+    };
+  } else if (!existingEntry && headerInfo.parentSession && headerInfo.parentSession !== canonicalKey) {
+    lineage = {
+      parentSessionKey: headerInfo.parentSession,
+      reportsTo: headerInfo.parentSession,
+    };
+  }
+
+  const sourceTranscriptPath = existingEntry
+    ? resolveSessionTranscriptCandidates(existingEntry.sessionId, storePath, existingEntry.sessionFile, agentId).find(
+        isRegularFile,
+      )
+    : undefined;
+  const transcriptIdentityChanged =
+    existingEntry !== undefined &&
+    (sourceTranscriptPath === undefined || !isSamePath(sourceTranscriptPath, effectiveTranscriptPath));
+  const conversationChanged = !existingEntry || existingEntry.sessionId !== sessionId || transcriptIdentityChanged;
+
+  const buildNextEntry = (lockedExisting: SessionEntry | undefined, now: number): SessionEntry => {
+    const base = lockedExisting ?? existingEntry;
+    const lockedChanged = !base || base.sessionId !== sessionId || transcriptIdentityChanged;
+    const transcriptUsage = !lockedChanged
+      ? {}
+      : createConservativeSessionTokenUsage(base ?? {}, targetTranscriptBytes);
+    const next: SessionEntry = {
+      ...(lockedChanged ? resetSessionConversationAccounting(base ?? {}) : base),
+      ...transcriptUsage,
+      sessionId,
+      updatedAt: now,
+    };
+    if (headerInfo.playerOneSessionVersion !== undefined) {
+      next.playerOneSessionVersion = headerInfo.playerOneSessionVersion;
+    } else {
+      delete next.playerOneSessionVersion;
+    }
+    delete next.sessionFile;
+    if (lockedChanged) {
+      delete next.contextTokens;
+    }
+    return next;
+  };
+
+  const previewEntry = buildNextEntry(existingEntry, Date.now());
+  const projectedTokens = resolveSessionProjectedInputTokens(previewEntry); // secret-scan-ok -- numeric token projection
+  const existingChat = getChat(canonicalKey);
+  const kind = classifySessionKey(canonicalKey, existingEntry);
+  const label = existingEntry?.label?.trim() || undefined;
+  const existingTitle = existingEntry?.title?.trim() || undefined;
+  const derivedTitle = deriveSessionTitle(previewEntry, firstUserMessage);
+  const title = label ?? existingTitle ?? derivedTitle;
+  const titleSource = label
+    ? ("user" as const)
+    : existingTitle
+      ? (existingEntry?.titleSource ?? undefined)
+      : title
+        ? ("derived" as const)
+        : undefined;
+  const projectId = sessionIndexGetProjectId(canonicalKey) || DEFAULT_PROJECT_ID;
+
+  const adopted = await adoptChatSession({
+    agentId,
+    sessionKey: canonicalKey,
+    sessionId,
+    transcriptPath: effectiveTranscriptPath,
+    skipExistenceCheck: params.skipExistenceCheck,
+    storePath,
+    projectId,
+    buildRuntimeEntry: buildNextEntry,
+    ...(lineage ? { lineage } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(titleSource ? { titleSource } : {}),
+    messageCount: transcript.total,
+    catalogue: {
+      ...(existingChat
+        ? {
+            createdAt: existingChat.createdAt,
+            isPinned: existingChat.isPinned,
+            pinLabel: existingChat.pinLabel,
+            isArchived: existingChat.isArchived,
+          }
+        : {}),
+      kind,
+      model: existingEntry?.model ?? existingChat?.model ?? null,
+      firstText: derivedTitle ?? existingChat?.firstText ?? null,
+      lastText: lastMessagePreview ?? existingChat?.lastText ?? null,
+      messageCount: transcript.total,
+      usageSchemaVersion: headerInfo.playerOneSessionVersion ?? 0,
+      ...(conversationChanged ? createChatUsageResetPatch() : {}),
+      lastTurnPromptTokens: projectedTokens, // secret-scan-ok -- numeric token projection
+      contextProjectionSource: null,
+    },
+  });
+
+  // Prune any legacy non-canonical key spellings now that the canonical row is persisted.
+  const legacyKeys = target.storeKeys.filter((storeKey) => storeKey !== canonicalKey && existingByKey.has(storeKey));
+  if (legacyKeys.length > 0) {
+    await SessionStore.delete(storePath, legacyKeys);
+  }
+
+  // Drop the in-process binding cache so the next transcript lookup re-derives.
+  clearSessionTranscriptKeyCache();
+  if (conversationChanged && adopted.previousSessionId) {
+    dropIndexBestEffort(adopted.previousSessionId);
+  }
+  if (adopted.created || conversationChanged) {
+    forgetSessionStickyAccounts(canonicalKey);
+  }
+
+  // Maintain two-sided parent backlinks (`childSessionKeys`) beyond the seam.
+  const restoredParentKey = leadKeyOf(adopted.entry) ?? undefined;
+  const explicitParentRequested = Boolean(explicitSpawnedBy || explicitParentSessionKey);
+  if (adopted.previousParentKey && adopted.previousParentKey !== restoredParentKey) {
+    const removed = await removeChildBacklink({
+      parentKey: adopted.previousParentKey,
+      childKeys: [key, canonicalKey],
+    });
+    if (!removed) {
+      await adopted.undo();
+      throw new Error("The previous parent chat link could not be removed.");
+    }
+  }
+  let linksVerified = true;
+  if (restoredParentKey) {
+    linksVerified = await addChildBacklink({
+      parentKey: restoredParentKey,
+      childKey: canonicalKey,
+    });
+    if (!linksVerified && explicitParentRequested) {
+      await adopted.undo();
+      throw new Error("The parent chat link could not be restored or verified.");
+    }
+  }
+
+  // Broadcast `sessions.changed` through the in-process session lifecycle bus.
+  emitSessionLifecycleEvent({
+    sessionKey: canonicalKey,
+    reason: adopted.created ? "adopt" : "repoint",
+    ...(restoredParentKey ? { parentSessionKey: restoredParentKey } : {}),
+    ...(adopted.entry.label ? { label: adopted.entry.label } : {}),
+    ...(adopted.entry.displayName ? { displayName: adopted.entry.displayName } : {}),
+  });
+
+  return {
+    key: canonicalKey,
+    sessionId: adopted.sessionId,
+    created: adopted.created,
+    previousSessionId: adopted.previousSessionId,
+    linksVerified,
+    messageCount: transcript.total,
+    title,
+    kind,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -377,7 +609,8 @@ export function createSessionsBatchTool(ctx: TrashTurnContext) {
         return err("too_many_ops", `Batch size cap is ${BATCH_MAX_OPS}; split into chunks (got ${ops.length}).`);
       }
       try {
-        const results = await withGateway(async (c) => {
+        const needsGateway = ops.some((op) => op.do === "repoint" || op.do === "delete");
+        const runOps = async (c?: LoopbackGatewayClient): Promise<BatchOpResult[]> => {
           const out: BatchOpResult[] = [];
           for (const op of ops) {
             const key = typeof op.key === "string" ? op.key.trim() : "";
@@ -386,7 +619,7 @@ export function createSessionsBatchTool(ctx: TrashTurnContext) {
               continue;
             }
             try {
-              if (op.do === "repoint" || op.do === "adopt") {
+              if (op.do === "adopt") {
                 const sessionId = typeof op.sessionId === "string" ? op.sessionId.trim() : "";
                 if (!sessionId) {
                   out.push({
@@ -397,20 +630,38 @@ export function createSessionsBatchTool(ctx: TrashTurnContext) {
                   });
                   continue;
                 }
-                const r =
-                  op.do === "adopt"
-                    ? (
-                        await adoptSession(c, {
-                          key,
-                          sessionId,
-                          skipExistenceCheck: op.skipExistenceCheck,
-                        })
-                      ).payload
-                    : await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
-                        key,
-                        sessionId,
-                        ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-                      });
+                const adopted = await adoptSession({
+                  key,
+                  sessionId,
+                  skipExistenceCheck: op.skipExistenceCheck,
+                });
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: true,
+                  sessionId: adopted.sessionId,
+                  previousSessionId: adopted.previousSessionId,
+                  created: adopted.created,
+                });
+              } else if (op.do === "repoint") {
+                const sessionId = typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                if (!sessionId) {
+                  out.push({
+                    key,
+                    do: op.do,
+                    ok: false,
+                    error: "missing sessionId",
+                  });
+                  continue;
+                }
+                if (!c) {
+                  throw new Error("loopback gateway client unavailable for repoint");
+                }
+                const r = await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+                  key,
+                  sessionId,
+                  ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+                });
                 out.push({
                   key,
                   do: op.do,
@@ -420,6 +671,9 @@ export function createSessionsBatchTool(ctx: TrashTurnContext) {
                   created: r?.created === true,
                 });
               } else if (op.do === "delete") {
+                if (!c) {
+                  throw new Error("loopback gateway client unavailable for delete");
+                }
                 const { storeDeleted, indexDeleted, alreadyAbsent } = await runDeleteOp(
                   c,
                   key,
@@ -452,7 +706,8 @@ export function createSessionsBatchTool(ctx: TrashTurnContext) {
             }
           }
           return out;
-        });
+        };
+        const results = needsGateway ? await withGateway((c) => runOps(c)) : await runOps();
         const okCount = results.filter((r) => r.ok).length;
         const failedCount = results.length - okCount;
         return ok({
@@ -583,7 +838,8 @@ export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
       }
 
       try {
-        const allResults = await withGateway(async (c) => {
+        const needsGateway = ops.some((op) => op.do === "repoint" || op.do === "delete");
+        const runAll = async (c?: LoopbackGatewayClient): Promise<BatchOpResult[]> => {
           const out: BatchOpResult[] = [];
           for (let i = 0; i < ops.length; i += BATCH_MAX_OPS) {
             const chunk = ops.slice(i, i + BATCH_MAX_OPS);
@@ -594,7 +850,7 @@ export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
                 continue;
               }
               try {
-                if (op.do === "repoint" || op.do === "adopt") {
+                if (op.do === "adopt") {
                   const sessionId = typeof op.sessionId === "string" ? op.sessionId.trim() : "";
                   if (!sessionId) {
                     out.push({
@@ -605,20 +861,38 @@ export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
                     });
                     continue;
                   }
-                  const r =
-                    op.do === "adopt"
-                      ? (
-                          await adoptSession(c, {
-                            key,
-                            sessionId,
-                            skipExistenceCheck: op.skipExistenceCheck,
-                          })
-                        ).payload
-                      : await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
-                          key,
-                          sessionId,
-                          ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-                        });
+                  const adopted = await adoptSession({
+                    key,
+                    sessionId,
+                    skipExistenceCheck: op.skipExistenceCheck,
+                  });
+                  out.push({
+                    key,
+                    do: op.do,
+                    ok: true,
+                    sessionId: adopted.sessionId,
+                    previousSessionId: adopted.previousSessionId,
+                    created: adopted.created,
+                  });
+                } else if (op.do === "repoint") {
+                  const sessionId = typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                  if (!sessionId) {
+                    out.push({
+                      key,
+                      do: op.do,
+                      ok: false,
+                      error: "missing sessionId",
+                    });
+                    continue;
+                  }
+                  if (!c) {
+                    throw new Error("loopback gateway client unavailable for repoint");
+                  }
+                  const r = await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+                    key,
+                    sessionId,
+                    ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+                  });
                   out.push({
                     key,
                     do: op.do,
@@ -628,6 +902,9 @@ export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
                     created: r?.created === true,
                   });
                 } else if (op.do === "delete") {
+                  if (!c) {
+                    throw new Error("loopback gateway client unavailable for delete");
+                  }
                   const { storeDeleted, indexDeleted, alreadyAbsent } = await runDeleteOp(
                     c,
                     key,
@@ -654,7 +931,8 @@ export function createSessionsRecoverAllTool(ctx: TrashTurnContext) {
             }
           }
           return out;
-        });
+        };
+        const allResults = needsGateway ? await withGateway((c) => runAll(c)) : await runAll();
 
         const okCount = allResults.filter((r) => r.ok).length;
         const failedCount = allResults.length - okCount;
@@ -706,6 +984,15 @@ export function createSessionsAdoptTool(ctx: TrashTurnContext) {
           description:
             "Skip the on-disk existence check for the target JSONL. Use only when an archive was just renamed and the FS may race the call.",
         },
+        parentSessionKey: {
+          type: "string",
+          description: "Optional parent sessionKey to link on the adopted entry and update on the parent's child list.",
+        },
+        spawnedBy: {
+          type: "string",
+          description:
+            "Optional spawning parent sessionKey to link on the adopted entry and update on the parent's child list.",
+        },
       },
       required: ["key", "sessionId"],
     },
@@ -717,6 +1004,8 @@ export function createSessionsAdoptTool(ctx: TrashTurnContext) {
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
+      const parentSessionKey = typeof params.parentSessionKey === "string" ? params.parentSessionKey.trim() : undefined;
+      const spawnedBy = typeof params.spawnedBy === "string" ? params.spawnedBy.trim() : undefined;
       if (!key) {
         return err("missing_argument", "Pass `key` (the sessionKey to adopt).");
       }
@@ -724,22 +1013,22 @@ export function createSessionsAdoptTool(ctx: TrashTurnContext) {
         return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
       }
       try {
-        const { payload, indexed } = await withGateway((c) =>
-          adoptSession(c, {
-            key,
-            sessionId,
-            skipExistenceCheck,
-          }),
-        );
+        const adopted = await adoptSession({
+          key,
+          sessionId,
+          skipExistenceCheck,
+          ...(parentSessionKey ? { parentSessionKey } : {}),
+          ...(spawnedBy ? { spawnedBy } : {}),
+        });
         return ok({
-          key: payload?.key ?? key,
-          sessionId: payload?.sessionId ?? sessionId,
-          created: payload?.created === true,
-          previousSessionId: payload?.previousSessionId,
+          key: adopted.key,
+          sessionId: adopted.sessionId,
+          created: adopted.created,
+          previousSessionId: adopted.previousSessionId,
           indexed: true,
-          messageCount: indexed.messageCount,
-          title: indexed.title,
-          kind: indexed.kind,
+          messageCount: adopted.messageCount,
+          title: adopted.title,
+          kind: adopted.kind,
         });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
@@ -802,7 +1091,6 @@ export function createSessionsRestoreFromArchiveTool() {
         );
       }
 
-      const fs = await import("node:fs");
       const path = await import("node:path");
 
       try {
@@ -868,19 +1156,27 @@ export function createSessionsRestoreFromArchiveTool() {
         return err("rename_failed", e instanceof Error ? e.message : String(e));
       }
 
-      // Now adopt via sessions.repoint with create:true. If that runtime write
-      // fails, roll back the rename so the operator can investigate. Once the
-      // store write succeeds the file must stay in place, even if the separate
-      // chat-catalogue import fails.
-      let payload: SessionsRepointPayload & { created?: boolean };
+      // Adopt through the sanctioned session-restore seam. If adoption fails,
+      // roll back the rename so we do not leave the filesystem changed while
+      // the session store is unchanged.
       try {
-        payload = await withGateway((c) =>
-          c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
-            key,
-            sessionId,
-            create: true,
-          }),
-        );
+        const adopted = await adoptSession({
+          key,
+          sessionId,
+          transcriptPath: derivedPath,
+        });
+        return ok({
+          key: adopted.key,
+          sessionId: adopted.sessionId,
+          created: adopted.created,
+          previousSessionId: adopted.previousSessionId,
+          renamedFrom: archive,
+          renamedTo: derivedPath,
+          indexed: true,
+          messageCount: adopted.messageCount,
+          title: adopted.title,
+          kind: adopted.kind,
+        });
       } catch (e) {
         // Roll back the rename so we don't leave the FS in an unexpected
         // state (archive gone, session store unchanged).
@@ -891,28 +1187,6 @@ export function createSessionsRestoreFromArchiveTool() {
           // change the error we surface to the caller.
         }
         return err("adopt_failed", e instanceof Error ? e.message : String(e));
-      }
-
-      try {
-        const canonicalKey = payload?.key ?? key;
-        const indexed = await withGateway((c) => indexAdoptedSession(c, canonicalKey, payload?.sessionId ?? sessionId));
-        return ok({
-          key: canonicalKey,
-          sessionId,
-          created: payload?.created === true,
-          previousSessionId: payload?.previousSessionId,
-          renamedFrom: archive,
-          renamedTo: derivedPath,
-          indexed: true,
-          messageCount: indexed.messageCount,
-          title: indexed.title,
-          kind: indexed.kind,
-        });
-      } catch (e) {
-        return err(
-          "chat_catalogue_error",
-          `Session was restored and adopted, but the 1p.db chat catalogue could not be updated: ${e instanceof Error ? e.message : String(e)}`,
-        );
       }
     },
   };
@@ -1141,7 +1415,6 @@ export function createSessionsFindResetStubsTool() {
       const agentId = typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : "main";
       const keyPrefix = typeof params.sessionKeyPrefix === "string" ? params.sessionKeyPrefix.trim() : "";
 
-      const fs = await import("node:fs");
       const path = await import("node:path");
 
       // The per-agent session entries now live in the shared SQLite store (the

@@ -2379,15 +2379,21 @@ export async function mutateSessionStoreEntry(params: {
   storePath: string;
   sessionKey: string;
   mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+  preserveLoadState?: boolean;
 }): Promise<SessionEntry | null> {
-  const { storePath, sessionKey, mutate } = params;
+  const { storePath, sessionKey, mutate, preserveLoadState } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
     const next = mutate(resolved.existing);
     if (!next) {
       return resolved.existing ?? null;
     }
-    return await persistResolvedSessionEntry({ storePath, resolved, next });
+    return await persistResolvedSessionEntry({
+      storePath,
+      resolved,
+      next,
+      allowLoadStateShrink: preserveLoadState === false,
+    });
   });
 }
 

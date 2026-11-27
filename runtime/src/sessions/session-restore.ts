@@ -25,7 +25,7 @@
 
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, statSync } from "node:fs";
 import { mkdir, open, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
@@ -33,13 +33,13 @@ import { sessionIndexSetProjectIdsAsync } from "../chat-catalog/session-index.js
 import { deleteChats, importChats } from "../chat-catalog/store.js";
 import type { ChatImportEntry } from "../chat-catalog/types.js";
 import { loadConfig } from "../config/config.js";
-import { resolveSessionTranscriptPath, resolveStorePath } from "../config/sessions/paths.js";
+import { resolveSessionTranscriptPath, resolveStorePath, SAFE_SESSION_ID_RE } from "../config/sessions/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import type { SessionTranscriptHeader } from "../config/sessions/transcript-header.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { projectSessionLineage, stampEntryLineage } from "./session-lineage-stamp.js";
-import { leadKeyOf } from "./session-lineage.js";
+import { leadKeyOf, type SessionLineage } from "./session-lineage.js";
 import { createTranscriptReadStream } from "./transcript-file.js";
 
 export type ChatTranscriptCopyResult = {
@@ -108,6 +108,47 @@ export type RestoreChatSessionResult = {
   entryLines: number;
   /** True when the archive's generation id was already taken here. */
   mintedNewSessionId: boolean;
+  undo: () => Promise<void>;
+};
+
+export type AdoptChatSessionInput = {
+  agentId: string;
+  sessionKey: string;
+  /** Generation id of the transcript already on disk. Never minted or overwritten. */
+  sessionId: string;
+  /** Path to the existing transcript JSONL; defaults to `resolveSessionTranscriptPath(sessionId, agentId)`. */
+  transcriptPath?: string;
+  /** Skip checking that `transcriptPath` exists as a regular file on disk. */
+  skipExistenceCheck?: boolean;
+  /** Runtime fields merged onto the adopted row when `buildRuntimeEntry` is not provided. */
+  runtime?: Partial<SessionEntry>;
+  /**
+   * Optional custom builder for the persisted `SessionEntry`, given the locked
+   * `existing` row after generation-conflict refusal has passed.
+   */
+  buildRuntimeEntry?: (existing: SessionEntry | undefined, now: number) => SessionEntry;
+  /** Explicit lineage override. When omitted, any existing row lineage is kept and stamped. */
+  lineage?: RestoreChatLineage;
+  /** Catalogue row fields, minus the identity fields this function owns. */
+  catalogue?: Partial<Omit<ChatImportEntry, "sessionKey" | "sessionId" | "agentId">>;
+  projectId: string;
+  title?: string | null;
+  titleSource?: "user" | "auto" | "derived" | "system";
+  /** Message count reported in `emitSessionIndexUpdated`. */
+  messageCount?: number;
+  /** Override the session store path. Tests and non-default stores only. */
+  storePath?: string;
+};
+
+export type AdoptChatSessionResult = {
+  sessionKey: string;
+  sessionId: string;
+  transcriptPath: string;
+  created: boolean;
+  previousSessionId?: string;
+  previousParentKey?: string;
+  entry: SessionEntry;
+  lineage: SessionLineage | null;
   undo: () => Promise<void>;
 };
 
@@ -253,6 +294,65 @@ function applyLineage(sessionKey: string, entry: SessionEntry, lineage: RestoreC
   return stampEntryLineage({ sessionKey, entry });
 }
 
+async function commitRestoredChatAuthorities(params: {
+  storePath: string;
+  agentId: string;
+  sessionKey: string;
+  sessionId: string;
+  projectId: string;
+  now: number;
+  title?: string | null;
+  titleSource?: "user" | "auto" | "derived" | "system";
+  catalogue?: Partial<Omit<ChatImportEntry, "sessionKey" | "sessionId" | "agentId">>;
+  lineage: SessionLineage | null;
+  messageCount: number;
+}): Promise<void> {
+  const { storePath, agentId, sessionKey, sessionId, projectId, now, title, titleSource, catalogue, lineage } = params;
+  if (title !== undefined) {
+    if (titleSource) {
+      await SessionStore.setTitle(storePath, sessionKey, title, titleSource, {
+        publish: false,
+      });
+    } else if (title) {
+      // No recorded source: keep none, which is protected, rather than
+      // `system`, which the auto-titler may replace (#825).
+      await SessionStore.importTitleWithoutSource(storePath, sessionKey, title);
+    }
+  }
+
+  // Membership first, then the catalogue row: `importChats` mirrors whatever
+  // `session_projects` says, so stamping afterwards would leave the row's
+  // mirror on Default until the next reconcile.
+  await sessionIndexSetProjectIdsAsync([sessionKey], projectId);
+
+  const timestamp = new Date(now).toISOString();
+  importChats([
+    {
+      ...catalogue,
+      sessionKey,
+      sessionId,
+      agentId,
+      ...(title !== undefined ? { title } : {}),
+      ...(titleSource ? { titleSource } : {}),
+      createdAt: catalogue?.createdAt ?? timestamp,
+      updatedAt: catalogue?.updatedAt ?? timestamp,
+    },
+  ]);
+
+  // The team view reads the lead, the root and the depth off the catalogue
+  // row, projected once that row exists (the stamp rule, 2026-09-15).
+  projectSessionLineage(sessionKey, lineage);
+
+  // The sidebar, the search indexer and the history index all learn about a
+  // chat from this event; without it a restored chat exists but is invisible.
+  emitSessionIndexUpdated(sessionKey, {
+    action: "adopt",
+    agentId,
+    sessionId,
+    messageCount: params.messageCount,
+  });
+}
+
 /**
  * Restore one chat into this instance: transcript, runtime row, title,
  * catalogue row and Project membership, in that order.
@@ -323,47 +423,17 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   // and it brings its own place.
   await SessionStore.replace(storePath, sessionKey, entry);
 
-  if (input.title !== undefined) {
-    if (input.titleSource) {
-      await SessionStore.setTitle(storePath, sessionKey, input.title, input.titleSource, {
-        publish: false,
-      });
-    } else if (input.title) {
-      // No recorded source: keep none, which is protected, rather than
-      // `system`, which the auto-titler may replace (#825).
-      await SessionStore.importTitleWithoutSource(storePath, sessionKey, input.title);
-    }
-  }
-
-  // Membership first, then the catalogue row: `importChats` mirrors whatever
-  // `session_projects` says, so stamping afterwards would leave the row's
-  // mirror on Default until the next reconcile.
-  await sessionIndexSetProjectIdsAsync([sessionKey], input.projectId);
-
-  const timestamp = new Date(now).toISOString();
-  importChats([
-    {
-      ...input.catalogue,
-      sessionKey,
-      sessionId,
-      agentId,
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.titleSource ? { titleSource: input.titleSource } : {}),
-      createdAt: input.catalogue?.createdAt ?? timestamp,
-      updatedAt: input.catalogue?.updatedAt ?? timestamp,
-    },
-  ]);
-
-  // The team view reads the lead, the root and the depth off the catalogue
-  // row, projected once that row exists (the stamp rule, 2026-09-15).
-  projectSessionLineage(sessionKey, lineage);
-
-  // The sidebar, the search indexer and the history index all learn about a
-  // chat from this event; without it a restored chat exists but is invisible.
-  emitSessionIndexUpdated(sessionKey, {
-    action: "adopt",
+  await commitRestoredChatAuthorities({
+    storePath,
     agentId,
+    sessionKey,
     sessionId,
+    projectId: input.projectId,
+    now,
+    title: input.title,
+    titleSource: input.titleSource,
+    catalogue: input.catalogue,
+    lineage,
     messageCount: input.catalogue?.messageCount ?? entryLines,
   });
 
@@ -380,6 +450,133 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
       await SessionStore.deleteIfSessionId(storePath, sessionKey, sessionId);
       deleteChats([sessionKey]);
       emitSessionIndexUpdated(sessionKey, { action: "delete", agentId, sessionId });
+    },
+  };
+}
+
+/**
+ * Adopt a transcript that is ALREADY on disk into every authority at once,
+ * sharing the sanctioned restore seam's title, Project, catalogue, lineage,
+ * and domain-event commit order.
+ *
+ * Unlike `restoreChatSession`, this never copies or overwrites the transcript
+ * file and never mints a new generation id. Instead it atomically refuses a
+ * generation conflict when `sessionKey` already points at a different
+ * `sessionId` (old tracker #66 recovery safety).
+ */
+export async function adoptChatSession(input: AdoptChatSessionInput): Promise<AdoptChatSessionResult> {
+  const agentId = input.agentId.trim();
+  const sessionKey = input.sessionKey.trim();
+  const sessionId = input.sessionId.trim();
+  if (!agentId) {
+    throw new Error("restore_agent_id_required");
+  }
+  if (!sessionKey) {
+    throw new Error("restore_session_key_required");
+  }
+  if (!sessionId || !SAFE_SESSION_ID_RE.test(sessionId)) {
+    throw new Error(`invalid_session_id: ${sessionId}`);
+  }
+
+  const transcriptPath = input.transcriptPath?.trim() || resolveSessionTranscriptPath(sessionId, agentId);
+  if (!input.skipExistenceCheck) {
+    let isRegularFile = false;
+    try {
+      isRegularFile = statSync(transcriptPath).isFile();
+    } catch {
+      isRegularFile = false;
+    }
+    if (!isRegularFile) {
+      throw new Error(`target JSONL not found for sessionId=${sessionId} (pass skipExistenceCheck=true to override)`);
+    }
+  }
+
+  const storePath = input.storePath ?? sessionStorePathForAgent(agentId);
+  const now = Date.now();
+  let created = false;
+  let previousSessionId: string | undefined;
+  let previousParentKey: string | undefined;
+  let lineage: SessionLineage | null = null;
+  let writtenEntry: SessionEntry | undefined;
+
+  await SessionStore.mutate(
+    storePath,
+    sessionKey,
+    (existing) => {
+      // Race safety: refuse rather than overwrite a live entry that already
+      // points at a different generation.
+      if (existing?.sessionId && existing.sessionId !== sessionId) {
+        throw new Error(
+          `entry_exists_with_different_sessionId: ${sessionKey} -> ${existing.sessionId} (refusing adopt to ${sessionId})`,
+        );
+      }
+      created = !existing;
+      previousSessionId = existing?.sessionId;
+      previousParentKey = leadKeyOf(existing) ?? undefined;
+
+      const next: SessionEntry = input.buildRuntimeEntry
+        ? { ...input.buildRuntimeEntry(existing, now), sessionId, updatedAt: now }
+        : {
+            ...existing,
+            ...input.runtime,
+            sessionId,
+            updatedAt: now,
+          };
+      // Drop redundant sessionFile so the canon resolver derives the path from sessionId.
+      delete next.sessionFile;
+      // Clear any stale deletedAt marker left from a prior soft-delete.
+      delete (next as Record<string, unknown>).deletedAt;
+
+      if (input.lineage !== undefined) {
+        for (const key of LINEAGE_ENTRY_KEYS) {
+          delete next[key];
+        }
+        lineage = applyLineage(sessionKey, next, input.lineage);
+      } else {
+        lineage = stampEntryLineage({ sessionKey, entry: next });
+      }
+      writtenEntry = next;
+      return next;
+    },
+    // An explicit lineage change (reparenting) intentionally rewrites reportsTo / rootSessionKey.
+    input.lineage !== undefined ? { preserveLoadState: false } : undefined,
+  );
+
+  if (!writtenEntry) {
+    throw new Error(`failed to persist adopted session entry: ${sessionKey}`);
+  }
+
+  await commitRestoredChatAuthorities({
+    storePath,
+    agentId,
+    sessionKey,
+    sessionId,
+    projectId: input.projectId,
+    now,
+    title: input.title,
+    titleSource: input.titleSource,
+    catalogue: input.catalogue,
+    lineage,
+    messageCount: input.messageCount ?? input.catalogue?.messageCount ?? 0,
+  });
+
+  return {
+    sessionKey,
+    sessionId,
+    transcriptPath,
+    created,
+    previousSessionId,
+    previousParentKey,
+    entry: writtenEntry,
+    lineage,
+    undo: async () => {
+      // Never remove the pre-existing transcript file on disk; only roll back
+      // the store and catalogue row we created.
+      if (created) {
+        await SessionStore.deleteIfSessionId(storePath, sessionKey, sessionId);
+        deleteChats([sessionKey]);
+        emitSessionIndexUpdated(sessionKey, { action: "delete", agentId, sessionId });
+      }
     },
   };
 }
