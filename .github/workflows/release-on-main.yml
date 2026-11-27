@@ -14,7 +14,7 @@ permissions:
 jobs:
   on_main:
     name: tag is on main
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, runner-host]
     steps:
       - name: Not a tag push
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
