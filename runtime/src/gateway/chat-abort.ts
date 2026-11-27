@@ -55,7 +55,7 @@ export type ChatAbortOps = {
   nodeSendToSession: (sessionKey: string, event: string, payload: unknown) => void;
 };
 
-function broadcastChatAborted(
+export function broadcastChatAborted(
   ops: ChatAbortOps,
   params: {
     runId: string;

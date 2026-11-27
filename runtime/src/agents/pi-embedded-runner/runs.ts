@@ -539,6 +539,23 @@ export function abortEmbeddedPiRunFor(
   return stopped;
 }
 
+/**
+ * The run going in the chat named by any of `sessionKeys`, whoever started it (T-c205449d02e8: a scheduled task's run
+ * in a chat, which no client registered for Stop). Undefined when that chat has no run going.
+ */
+export function findActiveEmbeddedRunForChat(
+  sessionKeys: readonly string[],
+): { sessionId: string; runId?: string; sessionKey: string } | undefined {
+  const keys = new Set(sessionKeys.map((key) => key.trim()).filter(Boolean));
+  for (const [sessionId, handle] of ACTIVE_EMBEDDED_RUNS) {
+    const sessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
+    if (sessionKey && keys.has(sessionKey)) {
+      return { sessionId, ...(handle.runId ? { runId: handle.runId } : {}), sessionKey };
+    }
+  }
+  return undefined;
+}
+
 export function abortEmbeddedPiRun(sessionId: string): boolean;
 export function abortEmbeddedPiRun(sessionId: undefined, opts: { mode: "all" | "compacting" }): boolean;
 export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "compacting" }): boolean {
