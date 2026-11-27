@@ -27,7 +27,7 @@ const NOW = Date.now();
 const PLAN = "in_your_plan";
 
 const GOOGLE_NOTE =
-  "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account.";
+  "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.";
 const GOOGLE_LINKS = {
   label: "Google's answers",
   urls: ["https://discuss.ai.google.dev/t/197826", "https://discuss.ai.google.dev/t/200697"],
