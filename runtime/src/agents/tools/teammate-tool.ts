@@ -128,7 +128,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "start only. OMIT by default (routing or harness default decides); pass only if the operator or your instructions name a model (provider/model-id, bare id or alias). Unknown models fail start; unavailable ones fall back. See models(action=list).",
+        "start only. OMIT by default (routing or harness default decides); pass only if the operator or your instructions name a model, never because the task feels hard or a dearer model might do better (provider/model-id, bare id or alias). Unknown models fail start; unavailable ones fall back. See models(action=list).",
     }),
   ),
   auto: Type.Optional(
