@@ -712,7 +712,8 @@ describe("runReplyAgent deferred webchat steering", () => {
       vi.mocked(enqueueFollowupRun).mockClear();
 
       // Explicit cap=1, dropPolicy="summarize": third outside steer evicts first from pi's queue;
-      // first is requeued as its own turn (never cancelled, never lost) before folding summary into third.
+      // first is requeued as its own turn (never cancelled, never lost), and no "dropped" summary
+      // is folded into third so the model does not read the requeued steer twice or out of order.
       const third = createDeferredRun(
         {},
         {
@@ -728,6 +729,10 @@ describe("runReplyAgent deferred webchat steering", () => {
       expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
       expect(third.onAccepted).toHaveBeenCalledTimes(1);
       expect(queue).toHaveLength(1);
+      const keptContent = (queue[0] as { content?: string }).content;
+      expect(typeof keptContent).toBe("string");
+      expect(keptContent).not.toContain("Queue overflow");
+      expect(keptContent).not.toContain("Dropped");
 
       flushPendingMidTurnSteersForSession(sessionId, () => true, "ended");
       await thirdPromise;

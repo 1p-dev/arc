@@ -73,6 +73,8 @@ export type PendingMidTurnSteer = {
   overflowSummary?: PendingMidTurnSteerOverflowSummary;
   /** Inside operator steers are never dropped or evicted by queue `cap`. */
   exemptFromCap?: boolean;
+  /** When true, eviction requeues this steer as its own turn instead of dropping it, so summarize skips folding it. */
+  requeueOnEvict?: boolean;
   onDrained?: () => void | Promise<void>;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   /** The steer was taken back before pi read it: nothing of it reached the model or the transcript. */

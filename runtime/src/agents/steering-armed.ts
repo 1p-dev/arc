@@ -91,6 +91,8 @@ export type ArmedSteer = {
   overflowSummary?: { droppedCount: number; summaryLines: string[] };
   /** Inside operator steers are never dropped or evicted by queue `cap`. */
   exemptFromCap?: boolean;
+  /** When true, eviction requeues this armed steer as its own turn instead of dropping it, so summarize skips folding it. */
+  requeueOnEvict?: boolean;
   /** Evicted before entering a run due to the queue `cap` / `drop` policy. */
   onDropped?: () => void | Promise<void>;
   armedAt: number;

@@ -217,6 +217,12 @@ export type SteerQueuePolicy = {
   /** Inside operator steers are never dropped or evicted by queue `cap`. */
   exemptFromCap?: boolean;
   /**
+   * When true, an evicted steer is requeued as its own turn rather than dropped,
+   * so `dropPolicy: "summarize"` skips folding a "dropped" summary into the
+   * newer steer (which would otherwise let the model read it twice and out of order).
+   */
+  requeueOnEvict?: boolean;
+  /**
    * Called when this steer is dropped due to `cap` / `drop`:
    * - `"dropped_new"`: refused before pushing under `"new"` (or when unsteer is unavailable).
    * - `"evicted"`: previously queued steer evicted from pi's queue under `"old"` / `"summarize"` before drain.
@@ -261,15 +267,28 @@ function runDroppedCallback(
   }
 }
 
+function carryForwardOverflow(
+  target: PendingMidTurnSteerOverflowSummary,
+  dropped: { overflowSummary?: PendingMidTurnSteerOverflowSummary },
+  summaryLimit: number,
+): void {
+  if (!dropped.overflowSummary) {
+    return;
+  }
+  target.droppedCount += dropped.overflowSummary.droppedCount;
+  target.summaryLines.push(...dropped.overflowSummary.summaryLines);
+  const limit = Math.max(0, summaryLimit);
+  while (target.summaryLines.length > limit) {
+    target.summaryLines.shift();
+  }
+}
+
 function mergeDroppedOverflow(
   target: PendingMidTurnSteerOverflowSummary,
   dropped: { summaryLine?: string; overflowSummary?: PendingMidTurnSteerOverflowSummary },
   summaryLimit: number,
 ): void {
-  if (dropped.overflowSummary) {
-    target.droppedCount += dropped.overflowSummary.droppedCount;
-    target.summaryLines.push(...dropped.overflowSummary.summaryLines);
-  }
+  carryForwardOverflow(target, dropped, summaryLimit);
   target.droppedCount += 1;
   const line = dropped.summaryLine?.trim();
   if (line) {
@@ -313,6 +332,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   const buildMessages = (overflowSummary?: string): readonly EmbeddedSteerMessage[] =>
     typeof messages === "function" ? messages(overflowSummary) : messages;
   const exemptFromCap = queuePolicy?.exemptFromCap === true;
+  const requeueOnEvict = queuePolicy?.requeueOnEvict === true;
   const cap =
     !exemptFromCap && typeof queuePolicy?.cap === "number" && Number.isFinite(queuePolicy.cap) && queuePolicy.cap > 0
       ? Math.floor(queuePolicy.cap)
@@ -384,7 +404,11 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
                   if (eviction.outcome === "evicted") {
                     remaining -= 1;
                     if (dropPolicy === "summarize") {
-                      mergeDroppedOverflow(summaryState, eviction.entry, cap);
+                      if (eviction.entry.requeueOnEvict === true) {
+                        carryForwardOverflow(summaryState, eviction.entry, cap);
+                      } else {
+                        mergeDroppedOverflow(summaryState, eviction.entry, cap);
+                      }
                     }
                     continue;
                   }
@@ -440,6 +464,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
         ...(foldedOverflow ? { overflowSummary: foldedOverflow } : {}),
         ...(exemptFromCap ? { exemptFromCap: true } : {}),
+        ...(requeueOnEvict ? { requeueOnEvict: true } : {}),
         onDrained: params.onDrained,
         onLost: params.onLost,
         ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
@@ -489,7 +514,11 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         armedWithdrawHooks.delete(evicted.steerId);
         armedCount -= 1;
         if (dropPolicy === "summarize") {
-          mergeDroppedOverflow(overflow, evicted, cap);
+          if (evicted.requeueOnEvict === true) {
+            carryForwardOverflow(overflow, evicted, cap);
+          } else {
+            mergeDroppedOverflow(overflow, evicted, cap);
+          }
         }
       }
       if (overflow.droppedCount > 0) {
@@ -525,6 +554,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
     ...(armedOverflow ? { overflowSummary: armedOverflow } : {}),
     ...(exemptFromCap ? { exemptFromCap: true } : {}),
+    ...(requeueOnEvict ? { requeueOnEvict: true } : {}),
     ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
     armedAt: Date.now(),
   });
