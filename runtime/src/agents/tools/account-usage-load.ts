@@ -16,6 +16,8 @@
  * from the auth store, the same bounded read `cooldowns.list` makes.
  */
 
+import path from "node:path";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
   loadProviderUsageSummary,
   peekProviderUsageSummary,
@@ -23,7 +25,10 @@ import {
 } from "../../infra/provider-usage.js";
 import type { ProviderUsageSnapshot, UsageProviderId } from "../../infra/provider-usage.types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { listAgentDirs } from "../auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
+import { isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { type AccountCooldown, type AccountUsageView, accountUsageView } from "./account-usage-view.js";
 
 const log = createSubsystemLogger("agents/tools/account-usage");
@@ -31,22 +36,62 @@ const log = createSubsystemLogger("agents/tools/account-usage");
 /** The same bound session_status gives its usage line. */
 const USAGE_READ_TIMEOUT_MS = 3500;
 
+/**
+ * Cooldown display reads only `usageStats` from disk: read-only, no external
+ * CLI sync, and no OS keychain prompt can fire.
+ */
+const COOLDOWN_STORE_READ_OPTIONS = {
+  readOnly: true,
+  allowKeychainPrompt: false,
+  mode: "canonical-no-external-sync",
+} as const;
+
 export type AccountUsageEntry = ({ reported: true } & AccountUsageView) | { reported: false; reason: string };
 
 export type AccountUsageLookup = (account: { id?: unknown; provider?: unknown }) => AccountUsageEntry;
 
+function resolveCooldownAgentDirs(): Array<string | undefined> {
+  if (isAuthSingleStore()) {
+    return [undefined];
+  }
+  const seen = new Set<string>();
+  const dirs: string[] = [];
+  const add = (dir: string | undefined) => {
+    const trimmed = dir?.trim();
+    if (!trimmed) {
+      return;
+    }
+    const key = path.resolve(trimmed);
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    dirs.push(trimmed);
+  };
+  add(resolvePlayerOneCodingAgentDir());
+  for (const dir of listAgentDirs(resolvePlayerOneStateDir())) {
+    add(dir);
+  }
+  return dirs;
+}
+
 function cooldownsByProfile(): Map<string, AccountCooldown> {
   const cooldowns = new Map<string, AccountCooldown>();
-  try {
-    const store = loadAuthProfileStoreForRuntime();
-    for (const [profileId, stats] of Object.entries(store.usageStats ?? {})) {
-      const until = stats?.usageCooldownUntil;
-      if (typeof until === "number" && Number.isFinite(until)) {
-        cooldowns.set(profileId, { until, reason: stats?.usageCooldownReason });
+  for (const agentDir of resolveCooldownAgentDirs()) {
+    try {
+      const store = loadAuthProfileStoreForRuntime(agentDir, COOLDOWN_STORE_READ_OPTIONS);
+      for (const [profileId, stats] of Object.entries(store.usageStats ?? {})) {
+        const until = stats?.usageCooldownUntil;
+        if (typeof until === "number" && Number.isFinite(until)) {
+          const existing = cooldowns.get(profileId);
+          if (!existing || until > existing.until) {
+            cooldowns.set(profileId, { until, reason: stats?.usageCooldownReason });
+          }
+        }
       }
+    } catch {
+      // No cooldown shown for an unreadable store rather than a failed tool.
     }
-  } catch {
-    // No cooldown shown rather than a failed tool.
   }
   return cooldowns;
 }
