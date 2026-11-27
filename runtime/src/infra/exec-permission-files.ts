@@ -839,6 +839,17 @@ function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | nul
   return null;
 }
 
+/** The protected file a folder the command may be working in holds, if any. */
+function cwdHolds(scan: Scan): string | null {
+  for (const cwd of scan.cwds ?? []) {
+    const held = folderHolds(cwd, scan);
+    if (held) {
+      return held;
+    }
+  }
+  return null;
+}
+
 /** Programs that change a folder and everything in it (`rm -r`, `chmod -R`): one that holds a protected file changes it. */
 const FOLDER_CHANGERS = new Set(["rm", "rmdir", "shred", "chmod", "chown", "chgrp", "chattr", "setfacl"]);
 
@@ -1159,9 +1170,7 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
   const { program } = call;
   // A name xargs reads, after a `cd` into a folder that holds a protected file, may be that file.
   // A name xargs reads may also come from a find or ls on the line over a folder that holds one.
-  const stdinHeld = call.stdin
-    ? ((scan.cwds ? (scan.cwds.map((cwd) => folderHolds(cwd, scan)).find(Boolean) ?? null) : null) ?? scan.listed)
-    : null;
+  const stdinHeld = call.stdin ? (cwdHolds(scan) ?? scan.listed ?? null) : null;
   const args = stdinHeld
     ? call.args.map((arg) =>
         arg === OPAQUE || (call.stdin?.replace && arg.text.includes(call.stdin.replace))
