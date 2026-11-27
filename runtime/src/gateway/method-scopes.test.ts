@@ -420,35 +420,54 @@ describe("operator diagnostics scope split", () => {
     "debug.session.tokenUsage",
   ] as const;
 
-  const SIDE_EFFECTING_DEBUG = ["debug.heapsnapshot", "debug.profile.start", "debug.profile.stop"] as const;
+  const WRITE_DEBUG = ["debug.profile.start", "debug.profile.stop"] as const;
+  const ADMIN_DEBUG = ["debug.heapsnapshot"] as const;
 
   it.each(READ_ONLY_DEBUG)("allows %s with only operator.read", (method) => {
     expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({ allowed: true });
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
   });
 
-  it.each(SIDE_EFFECTING_DEBUG)("still requires write for %s", (method) => {
+  it.each(WRITE_DEBUG)("still requires write for %s", (method) => {
     expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
       allowed: false,
       missingScope: "operator.write",
     });
   });
 
-  it("keeps a heap snapshot from riding along with the memory read", () => {
-    // The reason the split is explicit: shared-token CLI auth grants read, and
-    // writing a multi-GB snapshot on an instance already near its limit can
-    // itself trigger the OOM kill it was meant to diagnose.
+  it.each(ADMIN_DEBUG)("requires operator.admin for %s", (method) => {
+    expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod(method, ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod(method, ["operator.admin"])).toEqual({
+      allowed: true,
+    });
+  });
+
+  it("keeps a heap snapshot from riding along with memory reads or ordinary writes", () => {
+    // A heap snapshot dumps the gateway's entire JS heap (tokens, secrets,
+    // session state) and freezes the event loop while writing, so it requires
+    // operator.admin rather than operator.read or operator.write.
     expect(authorizeOperatorScopesForMethod("debug.meminfo", ["operator.read"])).toEqual({
       allowed: true,
     });
     expect(authorizeOperatorScopesForMethod("debug.heapsnapshot", ["operator.read"])).toEqual({
       allowed: false,
-      missingScope: "operator.write",
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod("debug.heapsnapshot", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
     });
   });
 
   it("classifies every debug gateway method explicitly", () => {
-    for (const method of [...READ_ONLY_DEBUG, ...SIDE_EFFECTING_DEBUG]) {
+    for (const method of [...READ_ONLY_DEBUG, ...WRITE_DEBUG, ...ADMIN_DEBUG]) {
       expect(isGatewayMethodClassified(method)).toBe(true);
     }
   });

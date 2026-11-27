@@ -31,6 +31,7 @@ import {
   resolveOpenedFileRealPathForHandle,
   type SafeOpenResult,
 } from "./fs-safe.js";
+import { resolveDiagnosticsDir } from "./heap-snapshot-paths.js";
 import { resolveManagedPlayerOneTmpDir } from "./managed-temp.js";
 import { isNotFoundPathError, isPathInside } from "./path-guards.js";
 import { gatewayToolConfigPaths } from "./tool-config-paths.js";
@@ -427,6 +428,9 @@ function buildDefaultProtectedPathSpecs(params: {
       : []),
     ...resolveAwsSharedFileSpecs(params),
     ...resolveToolConfigSpecs(params),
+    // Gateway diagnostics and V8 heap snapshots: heap dumps contain live
+    // tokens and secrets from the gateway's memory and are operator-only.
+    treePathSpec(resolveDiagnosticsDir(params.env, params.homedir), "gateway diagnostics and heap snapshots"),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
     // A backup's parts and manifest before download or move, a restore's
     // uploaded parts and the files read from them, and the working copies an

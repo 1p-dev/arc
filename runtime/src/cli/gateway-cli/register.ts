@@ -46,13 +46,18 @@ function parseDaysOption(raw: unknown, fallback = 30): number {
   return fallback;
 }
 
-function resolveGatewayRpcOptions<T extends { token?: string; password?: string }>(opts: T, command?: Command): T {
+function resolveGatewayRpcOptions<T extends { token?: string; password?: string; timeoutExplicit?: boolean }>(
+  opts: T,
+  command?: Command,
+): T {
   const parentToken = inheritOptionFromParent<string>(command, "token");
   const parentPassword = inheritOptionFromParent<string>(command, "password");
+  const timeoutSource = command?.getOptionValueSource?.("timeout");
   return {
     ...opts,
     token: opts.token ?? parentToken,
     password: opts.password ?? parentPassword,
+    ...(timeoutSource !== undefined ? { timeoutExplicit: timeoutSource === "cli" } : {}),
   };
 }
 

@@ -847,8 +847,12 @@ describe("readiness waits for the boot steps to close (#878)", () => {
 });
 
 describe("heapSnapshotPath", () => {
-  it("resolves through the OS temp directory rather than a literal", () => {
-    expect(heapSnapshotPath(1600)).toBe(path.join(os.tmpdir(), "heap-peak-1600MB.heapsnapshot"));
+  it("resolves inside <stateDir>/diagnostics/heapsnapshots rather than /tmp", () => {
+    const fakeStateDir = path.join(os.tmpdir(), "boot-profiler-state-test");
+    const env = { ...process.env, PLAYER_ONE_STATE_DIR: fakeStateDir };
+    expect(heapSnapshotPath(1600, env)).toBe(
+      path.join(fakeStateDir, "diagnostics", "heapsnapshots", "heap-peak-1600MB.heapsnapshot"),
+    );
   });
 
   it("rounds the reading, so the name is a file name and not a float", () => {

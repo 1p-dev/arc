@@ -411,3 +411,35 @@ describe("the profiler pair", () => {
     rmSync(again.payload.path, { force: true });
   });
 });
+
+describe("debug.heapsnapshot", () => {
+  it("supports statusOnly without starting a snapshot and reports retention policy", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "debug-heapsnapshot-rpc-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tmp;
+    try {
+      const r = await call("debug.heapsnapshot", { statusOnly: true });
+      expect(r.ok).toBe(true);
+      expect(r.payload).toMatchObject({
+        status: "idle",
+        snapshots: [],
+        retention: {
+          maxCount: 2,
+          maxAgeDays: 7,
+          maxTotalMB: 2048,
+        },
+      });
+      expect(r.payload.retention.summary).toContain("7 days");
+    } finally {
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+});

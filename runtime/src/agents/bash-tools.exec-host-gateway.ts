@@ -25,7 +25,7 @@ import {
 } from "../infra/exec-approvals.js";
 import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
-import { detectProcessInspection } from "../infra/exec-process-inspection-detect.js";
+import { detectGatewayDiagnosticsAccess, detectProcessInspection } from "../infra/exec-process-inspection-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
@@ -165,14 +165,21 @@ export async function enforceProcessInspectionGrant(params: {
   workdir: string;
   agentId?: string;
   sessionKey?: string;
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
 }): Promise<void> {
   const inspection = detectProcessInspection(params.command);
-  if (!inspection.detected) {
+  const diagnostics = detectGatewayDiagnosticsAccess({
+    command: params.command,
+    workdir: params.workdir,
+    env: params.env,
+    homedir: params.homedir,
+  });
+  const reasons = [...inspection.reasons, ...diagnostics.reasons];
+  if (reasons.length === 0) {
     return;
   }
-  logInfo(
-    `exec: process inspection detected (gateway): ${inspection.reasons.join(", ")}: ${params.command.slice(0, 200)}`,
-  );
+  logInfo(`exec: process inspection detected (gateway): ${reasons.join(", ")}: ${params.command.slice(0, 200)}`);
   // A locked or unreachable Vault cannot answer, and the agent must still get
   // the one sentence rather than a second, differently worded error about a
   // subsystem it can do nothing about.
@@ -184,7 +191,7 @@ export async function enforceProcessInspectionGrant(params: {
         agentId: params.agentId,
         sessionKey: params.sessionKey,
         workspaceDir: params.workdir,
-        reason: inspection.reasons.join("; "),
+        reason: reasons.join("; "),
       });
       granted = check.granted;
       requested = check.requested;

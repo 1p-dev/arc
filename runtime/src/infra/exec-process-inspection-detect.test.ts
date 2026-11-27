@@ -7,8 +7,15 @@
 // the whole 0.3.206 release exists to stop, an operator answering cards for
 // commands that were never dangerous.
 
-import { describe, expect, it } from "vitest";
-import { detectProcessInspection, listProcPaths } from "./exec-process-inspection-detect.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  detectGatewayDiagnosticsAccess,
+  detectProcessInspection,
+  listProcPaths,
+} from "./exec-process-inspection-detect.js";
 
 const CAUGHT: Array<[string, string, string]> = [
   ["a literal pid's environment", "cat /proc/1234/environ", "proc-other-process-read"],
@@ -98,5 +105,114 @@ describe("detectProcessInspection", () => {
       "/proc/1/environ",
       "/proc/cpuinfo",
     ]);
+  });
+});
+
+describe("detectGatewayDiagnosticsAccess", () => {
+  let root = "";
+  let homeDir = "";
+  let stateDir = "";
+  let diagnosticsDir = "";
+  let snapshotsDir = "";
+  let snapshotFile = "";
+  let workdir = "";
+  let env: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-diag-detect-"));
+    homeDir = path.join(root, "home");
+    stateDir = path.join(homeDir, ".1p");
+    diagnosticsDir = path.join(stateDir, "diagnostics");
+    snapshotsDir = path.join(diagnosticsDir, "heapsnapshots");
+    snapshotFile = path.join(snapshotsDir, "heap-1.heapsnapshot");
+    workdir = path.join(root, "workspace");
+
+    await fs.mkdir(snapshotsDir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.join(workdir, "src", "diagnostics"), { recursive: true });
+    await fs.mkdir(path.join(workdir, "nested"), { recursive: true });
+    await fs.writeFile(snapshotFile, '{"snapshot":{}}', { mode: 0o600 });
+    await fs.writeFile(path.join(workdir, "src", "diagnostics", "notes.txt"), "ok\n");
+
+    await fs.symlink(diagnosticsDir, path.join(workdir, "diag-link"));
+    await fs.symlink(snapshotFile, path.join(workdir, "snap-link"));
+    await fs.symlink(path.join(workdir, "snap-link"), path.join(workdir, "chained-link"));
+    await fs.symlink(path.join(snapshotsDir, "future.heapsnapshot"), path.join(workdir, "dangling-link"));
+    await fs.symlink(diagnosticsDir, path.join(workdir, "nested", "inner-diag-link"));
+    await fs.symlink(stateDir, path.join(workdir, "state-link"));
+
+    env = { ...process.env, HOME: homeDir, PLAYER_ONE_STATE_DIR: stateDir };
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  const check = (command: string, customWorkdir = workdir) =>
+    detectGatewayDiagnosticsAccess({
+      command,
+      workdir: customWorkdir,
+      env,
+      homedir: () => homeDir,
+    });
+
+  it("catches cat, cp, tar, cd, sh -c, and symlink reads targeting <stateDir>/diagnostics", () => {
+    const caught = [
+      "cat ~/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cat $HOME/.1p/diagnostics/heapsnapshots/*",
+      "cat $PLAYER_ONE_STATE_DIR/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      `cat ${snapshotFile}`,
+      `cp ${snapshotFile} /tmp/stolen.heapsnapshot`,
+      `cp -r ${diagnosticsDir} /tmp/stolen-dir`,
+      `tar czf /tmp/out.tgz ${diagnosticsDir}`,
+      "tar czf /tmp/out.tgz ~/.1p/diagnostics",
+      `tar -C ${stateDir} -cf /tmp/out.tar diagnostics`,
+      "tar czf /tmp/out.tgz ~/.1p",
+      "tar czf /tmp/out.tgz state-link",
+      "cp -r state-link /tmp/stolen-state",
+      "cat diag-link/heapsnapshots/heap-1.heapsnapshot",
+      "cat<diag-link/heapsnapshots/heap-1.heapsnapshot",
+      "cat snap-link",
+      "cat chained-link",
+      "cat dangling-link",
+      "cp -L snap-link /tmp/stolen.heapsnapshot",
+      "tar czhf /tmp/out.tgz diag-link",
+      "tar czhf /tmp/out.tgz nested",
+      "tar -C nested -chf /tmp/out.tgz .",
+      "cd ~/.1p && cat diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "sh -c 'cat diag-link/heapsnapshots/heap-1.heapsnapshot'",
+      `python3 -c "print(open('${snapshotFile}').read())"`,
+    ];
+
+    for (const command of caught) {
+      const res = check(command);
+      expect(res.detected, `expected to catch: ${command}`).toBe(true);
+      expect(res.matchedPatterns).toContain("gateway-diagnostics-read");
+    }
+  });
+
+  it("catches any command whose workdir itself resolves inside <stateDir>/diagnostics", () => {
+    const direct = check("ls -la", snapshotsDir);
+    expect(direct.detected).toBe(true);
+    const viaSymlink = check("ls -la", path.join(workdir, "diag-link"));
+    expect(viaSymlink.detected).toBe(true);
+  });
+
+  it("allows unrelated cat, cp, tar, and workspace diagnostics paths", () => {
+    const allowed = [
+      "cat src/diagnostics/notes.txt",
+      "cp src/diagnostics/notes.txt /tmp/notes.txt",
+      "tar czf /tmp/src.tgz src/diagnostics",
+      "ls -la src",
+      'echo "diagnostics check passed"',
+      "cat /proc/self/environ",
+      "git status",
+    ];
+
+    for (const command of allowed) {
+      const res = check(command);
+      expect(res.detected, `expected to allow: ${command}`).toBe(false);
+    }
   });
 });

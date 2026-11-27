@@ -343,7 +343,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 |---|---|---|---|---|
 | `debug.eventloop` | `operator.read` |  | `gateway/server-methods/debug.ts` | Event loop health probe. |
 | `debug.forge_search` | `operator.read` |  | `gateway/server-methods/debug.ts` | Forge template search debug (trigger from ws-rpc). |
-| `debug.heapsnapshot` | `operator.write` |  | `gateway/server-methods/debug.ts` | Heap snapshot (writes a .heapsnapshot to /tmp for attribution). |
+| `debug.heapsnapshot` | `operator.admin` |  | `gateway/server-methods/debug.ts` | Heap snapshot (writes a protected .heapsnapshot under `<stateDir>/diagnostics/heapsnapshots`). |
 | `debug.meminfo` | `operator.read` |  | `gateway/server-methods/debug.ts` | Memory breakdown (cheap; tells us where RSS lives). |
 | `debug.profile.start` | `operator.write` |  | `gateway/server-methods/debug.ts` | CPU profiler (on-demand via inspector protocol). |
 | `debug.profile.stop` | `operator.write` |  | `gateway/server-methods/debug.ts` |  |

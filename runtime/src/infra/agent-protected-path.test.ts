@@ -142,6 +142,12 @@ describe("agent protected path policy", () => {
     // Sharing's state (D15, finding 15): a send's snapshot and the link secret.
     ["share outbox snapshot", () => path.join(stateDir, "sharing", "outbox", "0123456789abcdef", "snapshot")],
     ["share link secret", () => path.join(stateDir, "sharing", "link-secret")],
+    // Gateway diagnostics and V8 heap snapshots (operator-only memory dumps).
+    [
+      "gateway heap snapshot",
+      () => path.join(stateDir, "diagnostics", "heapsnapshots", "heap-2026-11-27.heapsnapshot"),
+    ],
+    ["gateway diagnostics status", () => path.join(stateDir, "diagnostics", "heapsnapshots", "latest.json")],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
     const target = resolveTarget();
@@ -155,6 +161,7 @@ describe("agent protected path policy", () => {
   it.each([
     ["the share outbox snapshot", ["sharing", "outbox", "0123456789abcdef", "snapshot"]],
     ["the share link secret", ["sharing", "link-secret"]],
+    ["gateway heap snapshots", ["diagnostics", "heapsnapshots", "heap-2026-11-27.heapsnapshot"]],
   ])("an agent's file tools can neither read nor write %s (D15, finding 15)", async (_label, segments) => {
     const target = path.join(stateDir, ...segments);
     await fs.mkdir(path.dirname(target), { recursive: true });

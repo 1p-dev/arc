@@ -1,3 +1,11 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { resolveStateDir } from "../canon/config-path.js";
+import { DIAGNOSTICS_DIRNAME, resolveDiagnosticsDir } from "./heap-snapshot-paths.js";
+import { resolveRequiredHomeDir } from "./home-dir.js";
+import { isPathInside } from "./path-guards.js";
+
 /**
  * Detects commands that read another process's environment, memory or maps on
  * the gateway host, or that attach a debugger or tracer to one.
@@ -9,8 +17,11 @@
  * exists so that an unsandboxed agent needs an operator's Vault grant before it
  * can read a sibling process, and so that the attempt is visible when it does.
  *
- * Beside `exec-obfuscation-detect.ts`, and deliberately the same shape: a pure
- * function of the command text with no configuration and no I/O.
+ * Beside `exec-obfuscation-detect.ts`, and deliberately the same shape:
+ * `detectProcessInspection` is a pure function of the command text with no
+ * configuration and no I/O, while `detectGatewayDiagnosticsAccess` adds the
+ * host-side check for `<stateDir>/diagnostics` (including symlinks from
+ * `workdir`), since gateway heap snapshots are the gateway process's memory.
  */
 
 export type ProcessInspectionDetection = {
@@ -143,4 +154,619 @@ export function detectProcessInspection(command: string): ProcessInspectionDetec
     reasons,
     matchedPatterns,
   };
+}
+
+export type GatewayDiagnosticsAccessParams = {
+  command: string;
+  workdir?: string;
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+};
+
+const GATEWAY_DIAGNOSTICS_PATTERN_ID = "gateway-diagnostics-read";
+const GATEWAY_DIAGNOSTICS_REASON = "Reads gateway diagnostics or heap snapshots (gateway memory)";
+
+const COMMAND_WRAPPERS = new Set([
+  "sudo",
+  "doas",
+  "nohup",
+  "time",
+  "command",
+  "builtin",
+  "exec",
+  "nice",
+  "ionice",
+  "setsid",
+  "stdbuf",
+  "xargs",
+  "env",
+]);
+
+const ARCHIVE_OR_RECURSIVE_TOOLS = new Set([
+  "tar",
+  "cp",
+  "rsync",
+  "zip",
+  "7z",
+  "7za",
+  "pax",
+  "cpio",
+  "find",
+  "grep",
+  "rg",
+  "egrep",
+  "fgrep",
+]);
+
+const MAX_SYMLINK_HOPS = 16;
+const MAX_DIR_SCAN_DEPTH = 3;
+const MAX_DIR_SCAN_ENTRIES = 256;
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+function tryRealpathSync(target: string): string | null {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves `target` through symlinks even when the leaf or a symlink target
+ * does not exist yet (e.g. a dangling symlink pointing into `<stateDir>/diagnostics`
+ * or `symlink/nonexistent.heapsnapshot`).
+ */
+function resolveRealPathFollowingDanglingSymlinks(target: string, depth = 0): string {
+  const resolved = path.resolve(target);
+  if (depth >= MAX_SYMLINK_HOPS) {
+    return resolved;
+  }
+  const direct = tryRealpathSync(resolved);
+  if (direct) {
+    return direct;
+  }
+
+  // Walk up to the nearest path component that exists as a file, directory, or symlink.
+  const trailing: string[] = [];
+  let cursor = resolved;
+  while (true) {
+    try {
+      const stat = fs.lstatSync(cursor);
+      if (stat.isSymbolicLink()) {
+        const linkTarget = fs.readlinkSync(cursor);
+        const nextBase = path.isAbsolute(linkTarget) ? linkTarget : path.resolve(path.dirname(cursor), linkTarget);
+        const combined = trailing.length > 0 ? path.join(nextBase, ...trailing) : nextBase;
+        return resolveRealPathFollowingDanglingSymlinks(combined, depth + 1);
+      }
+      const realCursor = tryRealpathSync(cursor) ?? cursor;
+      return trailing.length > 0 ? path.join(realCursor, ...trailing) : realCursor;
+    } catch {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) {
+        return resolved;
+      }
+      trailing.unshift(path.basename(cursor));
+      cursor = parent;
+    }
+  }
+}
+
+function buildProtectedDiagnosticsRoots(params: { env: NodeJS.ProcessEnv; homedir?: () => string }): {
+  stateDir: string;
+  homeDir: string | null;
+  roots: string[];
+} {
+  const stateDir = resolveStateDir(params.env, params.homedir);
+  let homeDir: string | null = null;
+  try {
+    homeDir = resolveRequiredHomeDir(params.env, params.homedir ?? os.homedir);
+  } catch {
+    homeDir = null;
+  }
+
+  const rawRoots = new Set<string>([resolveDiagnosticsDir(params.env, params.homedir)]);
+  if (homeDir) {
+    rawRoots.add(path.join(homeDir, ".1p", DIAGNOSTICS_DIRNAME));
+    rawRoots.add(path.join(homeDir, ".player-one", DIAGNOSTICS_DIRNAME));
+  }
+
+  const roots = new Set<string>();
+  for (const candidate of rawRoots) {
+    const lexical = path.resolve(candidate);
+    roots.add(lexical);
+    const canonical = resolveRealPathFollowingDanglingSymlinks(lexical);
+    roots.add(canonical);
+  }
+  return { stateDir, homeDir, roots: [...roots] };
+}
+
+function isInsideAnyProtectedRoot(candidate: string, protectedRoots: readonly string[]): boolean {
+  const resolved = path.resolve(candidate);
+  for (const root of protectedRoots) {
+    if (isPathInside(root, resolved)) {
+      return true;
+    }
+  }
+  const canonical = resolveRealPathFollowingDanglingSymlinks(resolved);
+  for (const root of protectedRoots) {
+    if (isPathInside(root, canonical)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesRawDiagnosticsLexical(command: string, protectedRoots: readonly string[]): boolean {
+  // Catch home-shorthand and env-var spellings even inside quotes, scripts, or
+  // unparseable shell lines (e.g. `cat ~/.1p/diagnostics/...`, `python3 -c ...`).
+  const envOrHomePatterns = [
+    /(?:^|[\s"'`=:(,<])(?:~(?=[/\s"'`;|&)>?*\\]|$)|~[A-Za-z0-9._-]+\/|\$\{?HOME\}?\/)(?:\.1p|\.player-one)\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
+    /(?:^|[\s"'`=:(,<])\$\{?PLAYER_ONE_STATE_DIR\}?\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
+  ];
+  for (const pattern of envOrHomePatterns) {
+    if (pattern.test(command)) {
+      return true;
+    }
+  }
+
+  for (const root of protectedRoots) {
+    const normalized = root.replace(/[/\\]+$/u, "");
+    if (!normalized) {
+      continue;
+    }
+    const escaped = escapeRegexLiteral(normalized);
+    const pattern = new RegExp(
+      String.raw`(?:^|[\s"'` + "`" + String.raw`=:(,<])${escaped}(?=$|[\s/"'` + "`" + String.raw`;|&)>?*[\\])`,
+      "u",
+    );
+    if (pattern.test(command)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Splits a shell command into command segments and tokens without bailing out
+ * on unclosed quotes. Redirections (`<file`, `0<file`) yield their file target
+ * as a token so `cat<link` is inspected identically to `cat link`.
+ */
+function tokenizeShellSegments(command: string): string[][] {
+  const segments: string[][] = [];
+  let current: string[] = [];
+  let buf = "";
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+
+  const pushWord = () => {
+    if (buf.length > 0) {
+      current.push(buf);
+      buf = "";
+    }
+  };
+  const pushSegment = () => {
+    pushWord();
+    if (current.length > 0) {
+      segments.push(current);
+      current = [];
+    }
+  };
+
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i] ?? "";
+    if (escaped) {
+      buf += ch;
+      escaped = false;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      } else {
+        buf += ch;
+      }
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+      } else if (ch === "\\" && i + 1 < command.length) {
+        buf += command[i + 1] ?? "";
+        i += 1;
+      } else {
+        buf += ch;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "#" && buf.length === 0) {
+      // Skip comment to end of line.
+      while (i < command.length && command[i] !== "\n") {
+        i += 1;
+      }
+      pushSegment();
+      continue;
+    }
+    if (
+      ch === ";" ||
+      ch === "|" ||
+      ch === "&" ||
+      ch === "\n" ||
+      ch === "\r" ||
+      ch === "(" ||
+      ch === ")" ||
+      ch === "`"
+    ) {
+      pushSegment();
+      continue;
+    }
+    if (ch === "<" || ch === ">") {
+      // Strip optional fd prefix like `0<` or `2>` when it sits alone before the redirect.
+      if (/^\d+$/u.test(buf)) {
+        buf = "";
+      } else {
+        pushWord();
+      }
+      continue;
+    }
+    if (/\s/u.test(ch)) {
+      pushWord();
+      continue;
+    }
+    buf += ch;
+  }
+  pushSegment();
+  return segments;
+}
+
+function expandKnownPathPrefixes(
+  token: string,
+  stateDir: string,
+  homeDir: string | null,
+  currentWorkdir?: string,
+): string {
+  if (homeDir) {
+    if (token === "~") {
+      return homeDir;
+    }
+    if (token.startsWith("~/")) {
+      return path.join(homeDir, token.slice(2));
+    }
+    if (token === "$HOME" || token === "${HOME}") {
+      return homeDir;
+    }
+    if (token.startsWith("$HOME/")) {
+      return path.join(homeDir, token.slice("$HOME/".length));
+    }
+    if (token.startsWith("${HOME}/")) {
+      return path.join(homeDir, token.slice("${HOME}/".length));
+    }
+  }
+  if (currentWorkdir) {
+    if (token === "$PWD" || token === "${PWD}") {
+      return currentWorkdir;
+    }
+    if (token.startsWith("$PWD/")) {
+      return path.join(currentWorkdir, token.slice("$PWD/".length));
+    }
+    if (token.startsWith("${PWD}/")) {
+      return path.join(currentWorkdir, token.slice("${PWD}/".length));
+    }
+  }
+  if (token === "$PLAYER_ONE_STATE_DIR" || token === "${PLAYER_ONE_STATE_DIR}") {
+    return stateDir;
+  }
+  if (token.startsWith("$PLAYER_ONE_STATE_DIR/")) {
+    return path.join(stateDir, token.slice("$PLAYER_ONE_STATE_DIR/".length));
+  }
+  if (token.startsWith("${PLAYER_ONE_STATE_DIR}/")) {
+    return path.join(stateDir, token.slice("${PLAYER_ONE_STATE_DIR}/".length));
+  }
+  return token;
+}
+
+function stripGlobTail(rawPath: string): string | null {
+  const globIndex = rawPath.search(/[*?[]/u);
+  if (globIndex < 0) {
+    return null;
+  }
+  const beforeGlob = rawPath.slice(0, globIndex);
+  const lastSlash = Math.max(beforeGlob.lastIndexOf("/"), beforeGlob.lastIndexOf("\\"));
+  if (lastSlash < 0) {
+    return ".";
+  }
+  return lastSlash === 0 ? "/" : beforeGlob.slice(0, lastSlash);
+}
+
+function resolveCandidateFromBase(rawCandidate: string, baseDir: string | undefined): string | null {
+  if (!rawCandidate || rawCandidate === "-") {
+    return null;
+  }
+  if (path.isAbsolute(rawCandidate)) {
+    return path.resolve(rawCandidate);
+  }
+  if (!baseDir) {
+    return null;
+  }
+  return path.resolve(baseDir, rawCandidate);
+}
+
+function extractTokenPathCandidates(token: string): string[] {
+  if (!token) {
+    return [];
+  }
+  const out: string[] = [];
+  if (!token.startsWith("-")) {
+    out.push(token);
+  } else if (token.length > 2 && (token.startsWith("-C") || token.startsWith("-f"))) {
+    // Handles `tar -C/path` or `tar -f/path` without separating space.
+    out.push(token.slice(2));
+  }
+  const eqIndex = token.indexOf("=");
+  if (eqIndex > 0 && eqIndex < token.length - 1) {
+    out.push(token.slice(eqIndex + 1));
+  }
+  return out;
+}
+
+function resolveSegmentCommandVerb(tokens: readonly string[]): { verb: string; argStart: number } {
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i] ?? "";
+    if (/^[A-Za-z_]\w*=/u.test(token)) {
+      i += 1;
+      continue;
+    }
+    const base = path.basename(token);
+    if (COMMAND_WRAPPERS.has(base)) {
+      i += 1;
+      while (i < tokens.length && ((tokens[i] ?? "").startsWith("-") || /^[A-Za-z_]\w*=/u.test(tokens[i] ?? ""))) {
+        i += 1;
+      }
+      continue;
+    }
+    return { verb: base, argStart: i + 1 };
+  }
+  return { verb: "", argStart: tokens.length };
+}
+
+/**
+ * Bounded directory scan for symlinks targeting `<stateDir>/diagnostics`, so
+ * commands like `tar czf out.tar .` or `cp -r subdir /tmp/out` cannot harvest
+ * a symlink planted inside the directory they archive or copy.
+ */
+function directoryContainsDiagnosticsSymlink(dirPath: string, protectedRoots: readonly string[]): boolean {
+  let rootStat: fs.Stats;
+  try {
+    rootStat = fs.statSync(dirPath);
+    if (!rootStat.isDirectory()) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  let visitedEntries = 0;
+  const queue: Array<{ currentDir: string; depth: number }> = [{ currentDir: dirPath, depth: 0 }];
+
+  while (queue.length > 0 && visitedEntries < MAX_DIR_SCAN_ENTRIES) {
+    const item = queue.shift();
+    if (!item) {
+      break;
+    }
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(item.currentDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      visitedEntries += 1;
+      if (visitedEntries > MAX_DIR_SCAN_ENTRIES) {
+        return false;
+      }
+      const entryPath = path.join(item.currentDir, entry.name);
+      if (entry.isSymbolicLink()) {
+        if (isInsideAnyProtectedRoot(entryPath, protectedRoots)) {
+          return true;
+        }
+        continue;
+      }
+      if (entry.isDirectory() && item.depth < MAX_DIR_SCAN_DEPTH) {
+        queue.push({ currentDir: entryPath, depth: item.depth + 1 });
+      }
+    }
+  }
+
+  return false;
+}
+
+const SHELL_INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ash", "ksh"]);
+
+function isSamePathAsStateDir(candidate: string, stateDirs: readonly string[]): boolean {
+  const lexical = path.resolve(candidate);
+  const canonical = resolveRealPathFollowingDanglingSymlinks(lexical);
+  for (const dir of stateDirs) {
+    if (lexical === dir || canonical === dir) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Detects exec commands that read, copy, archive, or traverse into
+ * `<stateDir>/diagnostics` (including via `cd`, relative paths, env/tilde
+ * expansion, `sh -c`, or symlinks from `workdir`).
+ *
+ * Gateway heap snapshots hold the gateway process's entire memory (tokens,
+ * secrets, session state), so unsandboxed exec access to `<stateDir>/diagnostics`
+ * is gated under the same Process inspection Vault grant as `/proc/<pid>/mem`.
+ */
+export function detectGatewayDiagnosticsAccess(
+  params: GatewayDiagnosticsAccessParams,
+  recursionDepth = 0,
+): ProcessInspectionDetection {
+  const { command } = params;
+  if (!command || !command.trim() || command.length > MAX_COMMAND_CHARS || recursionDepth > 2) {
+    return { detected: false, reasons: [], matchedPatterns: [] };
+  }
+
+  const env = params.env ?? process.env;
+  const {
+    stateDir,
+    homeDir,
+    roots: protectedRoots,
+  } = buildProtectedDiagnosticsRoots({
+    env,
+    homedir: params.homedir,
+  });
+  const stateDirs = [
+    ...new Set([
+      path.resolve(stateDir),
+      resolveRealPathFollowingDanglingSymlinks(stateDir),
+      ...(homeDir
+        ? [
+            path.resolve(path.join(homeDir, ".1p")),
+            resolveRealPathFollowingDanglingSymlinks(path.join(homeDir, ".1p")),
+            path.resolve(path.join(homeDir, ".player-one")),
+            resolveRealPathFollowingDanglingSymlinks(path.join(homeDir, ".player-one")),
+          ]
+        : []),
+    ]),
+  ];
+
+  const detectedResult = (): ProcessInspectionDetection => ({
+    detected: true,
+    reasons: [GATEWAY_DIAGNOSTICS_REASON],
+    matchedPatterns: [GATEWAY_DIAGNOSTICS_PATTERN_ID],
+  });
+
+  if (params.workdir && isInsideAnyProtectedRoot(params.workdir, protectedRoots)) {
+    return detectedResult();
+  }
+
+  if (matchesRawDiagnosticsLexical(command, protectedRoots)) {
+    return detectedResult();
+  }
+
+  let currentWorkdir = params.workdir ? path.resolve(params.workdir) : undefined;
+  const segments = tokenizeShellSegments(command);
+
+  for (const tokens of segments) {
+    const { verb, argStart } = resolveSegmentCommandVerb(tokens);
+    const isArchiveOrRecursive = ARCHIVE_OR_RECURSIVE_TOOLS.has(verb);
+    let segmentWorkdir = currentWorkdir;
+
+    if (SHELL_INTERPRETERS.has(verb)) {
+      for (let i = argStart; i < tokens.length; i += 1) {
+        const tok = tokens[i] ?? "";
+        if (/^-[A-Za-z]*c[A-Za-z]*$/u.test(tok) && i + 1 < tokens.length) {
+          const inner = detectGatewayDiagnosticsAccess(
+            {
+              command: tokens[i + 1] ?? "",
+              workdir: currentWorkdir,
+              env,
+              homedir: params.homedir,
+            },
+            recursionDepth + 1,
+          );
+          if (inner.detected) {
+            return inner;
+          }
+          break;
+        }
+      }
+    }
+
+    if (verb === "cd" || verb === "pushd") {
+      let targetArg: string | undefined;
+      for (let i = argStart; i < tokens.length; i += 1) {
+        const tok = tokens[i] ?? "";
+        if (tok === "--" || tok === "-L" || tok === "-P") {
+          continue;
+        }
+        targetArg = tok;
+        break;
+      }
+      const rawTarget = targetArg
+        ? expandKnownPathPrefixes(targetArg, stateDir, homeDir, currentWorkdir)
+        : (homeDir ?? undefined);
+      if (rawTarget) {
+        const resolvedCd = resolveCandidateFromBase(rawTarget, currentWorkdir);
+        if (resolvedCd) {
+          if (isInsideAnyProtectedRoot(resolvedCd, protectedRoots)) {
+            return detectedResult();
+          }
+          currentWorkdir = resolvedCd;
+        }
+      }
+      continue;
+    }
+
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i] ?? "";
+      // Track `tar -C <dir>` / `--directory <dir>` so following members resolve against `<dir>`.
+      if (verb === "tar" && (token === "-C" || token === "--directory") && i + 1 < tokens.length) {
+        const nextRaw = expandKnownPathPrefixes(tokens[i + 1] ?? "", stateDir, homeDir, segmentWorkdir);
+        const resolvedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
+        if (resolvedDir) {
+          if (
+            isInsideAnyProtectedRoot(resolvedDir, protectedRoots) ||
+            directoryContainsDiagnosticsSymlink(resolvedDir, protectedRoots)
+          ) {
+            return detectedResult();
+          }
+          segmentWorkdir = resolvedDir;
+        }
+        continue;
+      }
+
+      const candidates = extractTokenPathCandidates(token);
+      for (const raw of candidates) {
+        const expanded = expandKnownPathPrefixes(raw, stateDir, homeDir, segmentWorkdir);
+        const pathsToCheck = [expanded];
+        const globParent = stripGlobTail(expanded);
+        if (globParent) {
+          pathsToCheck.push(globParent);
+        }
+
+        for (const item of pathsToCheck) {
+          const resolved = resolveCandidateFromBase(item, segmentWorkdir);
+          if (!resolved) {
+            continue;
+          }
+          if (isInsideAnyProtectedRoot(resolved, protectedRoots)) {
+            return detectedResult();
+          }
+          if (verb === "tar" && (token.startsWith("-C") || token.startsWith("--directory="))) {
+            segmentWorkdir = resolved;
+          }
+          if (
+            isArchiveOrRecursive &&
+            (isSamePathAsStateDir(resolved, stateDirs) || directoryContainsDiagnosticsSymlink(resolved, protectedRoots))
+          ) {
+            return detectedResult();
+          }
+        }
+      }
+    }
+  }
+
+  return { detected: false, reasons: [], matchedPatterns: [] };
 }

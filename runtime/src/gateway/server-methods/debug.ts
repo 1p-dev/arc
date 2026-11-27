@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../../chat-catalog/session-index.js";
+import { captureHeapSnapshot, readHeapSnapshotStatus } from "../../infra/heap-snapshot.js";
 import {
   findDeletedTranscriptById,
   listSessionKeys,
@@ -44,9 +45,9 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  *     system prompt + token breakdown
  *
  * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/debug.ts`); the
- * bodies are the plugin's and every method keeps the scope it already had --
- * the six reads at `operator.read`, and heapsnapshot and the profiler pair at
- * `operator.write`, a split that is deliberate (#269). `api.logger.info` became
+ * six reads stay at `operator.read`, the profiler pair at `operator.write`, and
+ * `debug.heapsnapshot` at `operator.admin` because a V8 heap snapshot contains
+ * live tokens and secrets from the gateway's memory. `api.logger.info` became
  * `context.logGateway.info`, which is the same sink.
  *
  * The profiler stores its inspector Session on `globalThis.__cpuProfileSession`
@@ -182,22 +183,51 @@ export const debugHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // --- Heap snapshot (writes a .heapsnapshot to /tmp for attribution) ---
-  // Synchronous serialize -- briefly blocks the loop while it writes (seconds
-  // for a multi-GB heap). Copy out with kubectl cp / scp and open in Chrome
-  // DevTools (Memory tab), or summarise top retainers by constructor offline.
-  "debug.heapsnapshot": async ({ respond, context }) => {
+  // --- Heap snapshot (writes a protected .heapsnapshot under <stateDir>/diagnostics/heapsnapshots) ---
+  // Synchronous V8 serialize -- blocks the event loop while it writes (seconds
+  // to minutes for a large heap). Protected with 0o700/0o600 permissions,
+  // single-flight lock, fail-closed disk admission, atomic write, latest.json
+  // status record, and retention pruning (max 2 snapshots, max 7 days, max 2 GiB).
+  // Pass `{ statusOnly: true }` to inspect status without starting a capture.
+  "debug.heapsnapshot": async ({ params, respond, context }) => {
     try {
-      const v8 = await import("node:v8");
-      const fsSync = await import("node:fs");
-      const outPath = `/tmp/heap-${Date.now()}.heapsnapshot`;
-      const t0 = Date.now();
-      v8.writeHeapSnapshot(outPath);
-      const sizeMB = Math.round(fsSync.statSync(outPath).size / 1048576);
-      context.logGateway.info(`[debug] heap snapshot saved: ${outPath} (${sizeMB}MB, ${Date.now() - t0}ms)`);
-      respond(true, { path: outPath, sizeMB, elapsedMs: Date.now() - t0 });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to write heap snapshot" });
+      const { statusOnly } = (params ?? {}) as { statusOnly?: boolean };
+      if (statusOnly === true) {
+        respond(true, readHeapSnapshotStatus());
+        return;
+      }
+      context.logGateway.info("[debug] heap snapshot requested");
+      const result = await captureHeapSnapshot();
+      if (!result.ok) {
+        context.logGateway.warn(`[debug] heap snapshot refused/failed (${result.code}): ${result.message}`);
+        respond(false, {
+          code: result.code,
+          message: result.message,
+          ...(result.startedAt !== undefined ? { startedAt: result.startedAt } : {}),
+          ...(result.elapsedMs !== undefined ? { elapsedMs: result.elapsedMs } : {}),
+          ...(result.estimatedBytes !== undefined ? { estimatedBytes: result.estimatedBytes } : {}),
+          retention: result.retention,
+        });
+        return;
+      }
+      context.logGateway.info(
+        `[debug] heap snapshot saved: ${result.path} (${result.sizeMB}MB, ${result.elapsedMs}ms, pruned=${result.prunedCount})`,
+      );
+      respond(true, {
+        path: result.path,
+        filename: result.filename,
+        sizeBytes: result.sizeBytes,
+        sizeMB: result.sizeMB,
+        elapsedMs: result.elapsedMs,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        prunedCount: result.prunedCount,
+        retention: result.retention,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error && err.message ? err.message : "Failed to write heap snapshot";
+      context.logGateway.warn(`[debug] heap snapshot failed: ${message}`);
+      respond(false, { message });
     }
   },
 

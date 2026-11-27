@@ -48,7 +48,7 @@ const CHUNK_14_METHOD_SCOPES = {
   "debug.session.list": "operator.read",
   "debug.session.read": "operator.read",
   "debug.session.tokenUsage": "operator.read",
-  "debug.heapsnapshot": "operator.write",
+  "debug.heapsnapshot": "operator.admin",
   "debug.profile.start": "operator.write",
   "debug.profile.stop": "operator.write",
   // server-methods/platform-status.ts -- core handlers since chunk 23; the
@@ -105,16 +105,16 @@ describe("chunk 14 gateway RPC scopes", () => {
         allowed: true,
       });
     }
-    for (const method of [
-      "debug.heapsnapshot",
-      "debug.profile.start",
-      "debug.profile.stop",
-    ] as const) {
+    for (const method of ["debug.profile.start", "debug.profile.stop"] as const) {
       expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
         allowed: false,
         missingScope: "operator.write",
       });
     }
+    expect(authorizeOperatorScopesForMethod("debug.heapsnapshot", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
   });
 
   it("gates the whole update family on admin through the prefix rule", () => {

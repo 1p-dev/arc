@@ -851,13 +851,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "observe.session.get",
     "site.settings.get",
     "site.settings.set",
-    // The side-effecting half of the debug family. These already resolved to
-    // WRITE via the unclassified default; classify them so the split within
-    // `debug.*` is deliberate and cannot be widened by accident alongside the
-    // reads above. heapsnapshot writes a file and blocks the event loop for
-    // seconds on a large heap; the profiler pair mutates process-wide inspector
-    // state and writes a profile.
-    "debug.heapsnapshot",
+    // The side-effecting half of the debug family. The profiler pair mutates
+    // process-wide inspector state and writes a profile (WRITE); heap snapshots
+    // hold live tokens and secrets from the gateway's memory and gate on ADMIN
+    // below.
     "debug.profile.start",
     "debug.profile.stop",
 
@@ -1018,6 +1015,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // Gateway heap snapshots dump the gateway process's full JS heap, including
+    // live tokens and secrets in memory, and block the event loop while writing.
+    // Operator-admin only.
+    "debug.heapsnapshot",
     // "Search chats by meaning": the switch and the confirmed rebuild onto another model. Each embeds every chat's
     // title and summaries on the operator's embedding account, so ADMIN like the kind lists' writes.
     "chatMeaning.set",
