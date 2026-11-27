@@ -1,3 +1,6 @@
+// Node's own types: this script sits outside runtime/tsconfig.json's program (it includes src/, not scripts/),
+// so the type-aware lint types it on its own, and without this it knows no `node:` module, `process` or `Buffer`.
+/// <reference types="node" />
 /**
  * Generate the UI image's security-header policy for nginx.
  *
