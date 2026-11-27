@@ -337,6 +337,57 @@ for (const theme of ["light", "dark"]) {
 }
 
 {
+  // Filed decisions in Activity (A-1125-47, Frank 25 Nov 2026: Arc adds a short Activity line by itself when a decision
+  // file is added, so nobody writes a decision twice). The tab reads the decision files through the records feed and
+  // draws a line for each in the day its file is dated, ahead of that day's entries; a line is the way to that decision
+  // on the Decisions page, which opens it. EXPECT_ACTIVITY_DECISIONS=0 records an older copy's facts without failing the run.
+  const init = () => {
+    const { gw } = window.__arcLive;
+    const read = gw.request;
+    const day = (back) => {
+      const d = new Date();
+      d.setDate(d.getDate() - back);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const filed = [
+      { id: "D-3a7c1e5b", kind: "decision", title: "Cards are checked in a real browser before anyone shows them", status: "decided", owner: "Frank (09:30, through the Arc lead)", division: "ui-0f868447db37", date: day(0), summary: "A screenshot goes with every UI change.", file: "ui/decisions/D-3a7c1e5b.md", url: "", replaces: [], replacedBy: [] },
+      { id: "D-5b2e9c4d", kind: "decision", title: "Questions for the operator go on Now at once", status: "decided", owner: null, division: "arc-2b7c91d4", date: day(0), summary: "", file: "arc/decisions/D-5b2e9c4d.md", url: "", replaces: [], replacedBy: [] },
+      { id: "D-7d4f2a6e", kind: "decision", title: "Which host serves the launch site", status: "open", owner: null, division: "platform-7a3b91c2", date: day(1), summary: "", file: "platform/decisions/D-7d4f2a6e.md", url: "", replaces: [], replacedBy: [] },
+    ];
+    gw.request = (method, params) => (method === "arc.records.list" ? window.__feed(params.kind === "decision" ? filed : [], params) : read(method, params));
+  };
+  for (const [width, theme] of [[1440, "light"], [420, "light"]]) {
+    const { context, page } = await open({ width, height: 900, theme, calm: false, query: "tab=activity", init: { fn: init, arg: null } });
+    const found = await page.evaluate(async () => {
+      const lines = () => [...document.querySelectorAll("#panel-activity .act-line")];
+      const t0 = performance.now();
+      while (lines().length < 3 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 400));
+      const list = [...document.querySelectorAll("#panel-activity .act-list > li")].map((li) => (li.classList.contains("act-day") ? `# ${li.textContent}` : `${li.classList.contains("act-line") ? "decision" : "entry"}: ${li.querySelector(".act-t")?.textContent}`));
+      const first = lines()[0];
+      return {
+        lines: lines().map((row) => ({ title: row.querySelector(".act-t")?.textContent, who: row.querySelector(".act-who")?.textContent, division: row.querySelector(".act-dv")?.textContent, status: row.querySelector(".act-w")?.textContent, glyph: !!row.querySelector(".act-glyph svg") })),
+        order: list.slice(0, 7),
+        ledByDecisions: list[0]?.startsWith("# ") && list[1]?.startsWith("decision:"),
+        glyphBox: first ? Math.round(first.querySelector(".act-glyph").getBoundingClientRect().width) : 0,
+      };
+    });
+    await page.screenshot({ path: path.join(out, `arc-live-activity-decisions-${width}-${theme}.png`), fullPage: false });
+    const opened = await page.evaluate(async () => {
+      document.querySelector("#panel-activity .act-line .act-t")?.click();
+      await new Promise((r) => setTimeout(r, 900));
+      const row = [...document.querySelectorAll("#panel-decisions .rc")].find((r) => r.querySelector(".rc-title")?.textContent === "Cards are checked in a real browser before anyone shows them");
+      return { decisionsShown: document.getElementById("tab-decisions")?.getAttribute("aria-selected") === "true", rowOpen: row?.querySelector(".xr-more")?.getAttribute("aria-expanded") === "true" };
+    });
+    await page.screenshot({ path: path.join(out, `arc-live-activity-decisions-opened-${width}-${theme}.png`), fullPage: false });
+    const ok = found.lines.length === 3 && found.lines.every((line) => line.glyph && line.who === "Decision filed") && found.ledByDecisions && found.glyphBox === 28 && opened.decisionsShown && opened.rowOpen;
+    console.log(JSON.stringify({ check: `activity-decisions-${width}-${theme}`, ...found, ...opened, ok }));
+    if (!ok && process.env.EXPECT_ACTIVITY_DECISIONS !== "0") errors.push(`activity decisions at ${width}/${theme}: ${JSON.stringify({ found, opened })}`);
+    await context.close();
+  }
+}
+
+{
   // A running card swaps while the page is open (Frank, 25 Nov 2026 17:17: "the 'blocked and hold' list below jumps up
   // and down"). One of the six cards' chats stops and an idle chat starts and speaks now: it takes the leaving card's
   // slot. Blocked and on hold's heading is read on every frame from the read before until the cross-fade has ended, and

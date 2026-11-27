@@ -6,6 +6,10 @@
  * of filter; "Show older" reads the page after. When the arc changes it reads the first page again with the same
  * filters and adds what is new, held while the person is on the list (`dom.held`). What it decides is
  * `activity-model.js`; a row, and how it opens in place, is `activity-rows.js`.
+ *
+ * The arc's filed decisions stand in the list as lines of their own (A-1125-47), read through the records feed as the
+ * Decisions page reads them, so a decision filed in the record shows here without anyone writing it in the journal as
+ * well. A tab with no records feed (refused, or not there) is the journal alone, as before.
  */
 (function () {
   "use strict";
@@ -90,6 +94,39 @@
     var again = false;
     /** Whether "Show older" is reading. */
     var readingOlder = false;
+    /** The arc's filed decisions, read as Decisions reads them (all of them, newest first); nothing where the page has no reader. */
+    var filed = window.ArcLiveRecordsRead
+      ? window.ArcLiveRecordsRead.reader(
+          ctx,
+          "decision",
+          function () {
+            return !el.hidden;
+          },
+          function () {
+            if (wanted) {
+              show(listNow(), false);
+              render();
+            }
+          },
+          {
+            params: function () {
+              return { order: "newest" };
+            },
+          },
+        )
+      : null;
+
+    /** The list as drawn: the journal's entries and, from the filed decisions the feed answered, a line for each. */
+    function listNow() {
+      var read = filed ? filed.state() : null;
+      var records = window.ArcLiveRecordsModel;
+      if (!read || read.phase !== "ok" || !records || !tree) return entries;
+      var rows = records.decisionRows(tree, [], read.items, true);
+      var pairs = rows.map(function (row, i) {
+        return { row: row, record: read.items[i] };
+      });
+      return act.merged(entries, act.decisionLines(pairs, filters, act.decisionsFrom(entries, !!next, now)));
+    }
 
     // The status choices: one tab stop, the arrows move and choose (a radio group).
     var chips = act.STATUSES.map(function (choice) {
@@ -218,7 +255,7 @@
 
     /** The line that says what the list is, and the paging under it. The rows are `show`'s. */
     function render() {
-      var line = act.stateWords({ phase: phase, failure: failure, count: entries.length, more: !!next, filtered: act.filtered(filters) });
+      var line = act.stateWords({ phase: phase, failure: failure, count: listNow().length, more: !!next, filtered: act.filtered(filters) });
       state.textContent = line;
       list.setAttribute("aria-busy", phase === "reading" ? "true" : "false");
       olderButton.hidden = !next || phase !== "ready";
@@ -283,7 +320,7 @@
         entries = got.ok ? act.sorted(got.kept) : [];
         next = got.ok ? got.next : null;
         topId = got.ok ? got.top : 0;
-        show(entries, true);
+        show(listNow(), true);
         render();
         if (again) {
           again = false;
@@ -308,7 +345,7 @@
         if (mine === generation) {
           failure = got.ok ? "" : got.message;
           if (got.ok) join(got);
-          show(entries, false);
+          show(listNow(), false);
           render();
         }
         if (again) {
@@ -347,7 +384,7 @@
           entries = act.union(entries, got.kept);
           next = got.next;
           topId = Math.max(topId, got.top);
-          show(entries, true);
+          show(listNow(), true);
         }
         render();
       });
@@ -403,22 +440,30 @@
         olderFailure = "";
         loaded = false;
         phase = "idle";
-        show(entries, true);
+        if (filed) filed.forArc(root);
+        show(listNow(), true);
         drawFilters();
       }
       if (root) arc = root;
+      if (filed && root) filed.forArc(root);
       division.set(act.divisionChoices(tree), filters.division);
       person.set(act.personChoices(tree), filters.who);
       if (!wanted) return;
       if (!loaded) {
-        if (!el.hidden) readFresh();
+        if (!el.hidden) {
+          readFresh();
+          if (filed) filed.read(false);
+        }
         return;
       }
       // Names and divisions as the tree has them now.
-      show(entries, false);
+      show(listNow(), false);
       render();
       if (el.hidden) stale = true;
-      else refresh();
+      else {
+        refresh();
+        if (filed) filed.read(false);
+      }
     }
 
     /** The tab was shown: the first time, the list's first read; after, a read the arc's changes left waiting. */
@@ -426,6 +471,7 @@
       wanted = true;
       if (!loaded) readFresh();
       else if (stale) refresh();
+      if (filed) filed.read(false);
     }
 
     render();
