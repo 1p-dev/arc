@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { listOwnQuestions } from "./own-questions.js";
+import { anyPretendProject, pretendOriginOf } from "./pretend-origin.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -52,7 +53,7 @@ beforeEach(() => {
     channels: { telegram: [{ chat_id: "c-1" }] },
     routing: { default: ["telegram"], normal: ["telegram"], critical: ["telegram"], fyi: ["in-app"] },
   }));
-  setOperatorPretendOrigin(fromPretendChat);
+  setOperatorPretendOrigin({ any: () => true, of: fromPretendChat });
 });
 
 afterEach(() => {
@@ -209,5 +210,75 @@ describe("the operator's own lists leave out what a pretend project raised", () 
         .map((entry) => entry.id)
         .toSorted(),
     ).toEqual([real, pretend].toSorted());
+  });
+});
+
+describe("with no pretend project, the operator's lists are the single read they always were", () => {
+  it("never asks which request is a pretend one's, however many rows it reads", async () => {
+    const asked: string[] = [];
+    setOperatorPretendOrigin({
+      any: () => false,
+      of: (source) => {
+        asked.push(JSON.stringify(source));
+        return fromPretendChat(source);
+      },
+    });
+    for (let i = 0; i < 5; i += 1) {
+      await askOperator({ question: `Q${i}?`, source: REAL });
+    }
+    asked.length = 0;
+    expect(listOperatorRequests({ status: "pending", limit: 3 })).toHaveLength(3);
+    expect(listOperatorRequests()).toHaveLength(5);
+    expect(await listedByTheRpc({ status: "pending" })).toHaveLength(5);
+    expect(asked).toEqual([]);
+  });
+
+  it("asks only once a project is pretend", async () => {
+    let any = false;
+    const asked: string[] = [];
+    setOperatorPretendOrigin({
+      any: () => any,
+      of: (source) => {
+        asked.push(JSON.stringify(source));
+        return fromPretendChat(source);
+      },
+    });
+    await askOperator({ question: "Q?", source: REAL });
+    asked.length = 0;
+    listOperatorRequests({ status: "pending" });
+    expect(asked).toEqual([]);
+    any = true;
+    listOperatorRequests({ status: "pending" });
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe("when the config cannot be read, the operator's own asks and lists go on", () => {
+  const broken = {
+    config: () => {
+      throw new Error("the config is unreadable");
+    },
+    projectOfChat: () => PRETEND_CHAT,
+  };
+
+  beforeEach(() => {
+    setOperatorPretendOrigin({ any: () => anyPretendProject(broken), of: (source) => pretendOriginOf(source, broken) });
+  });
+
+  it("raises a real question, to the channels its urgency routes to", async () => {
+    const asked = await askOperator({ question: "Ship it?", source: REAL });
+    expect(sends).toHaveLength(1);
+    expect(getOperatorRequest(asked.requestId)).toMatchObject({ status: "pending", channels: ["telegram"] });
+  });
+
+  it("lists every request, as it would with nothing pretend", async () => {
+    const real = await askOperator({ question: "Real?", source: REAL });
+    const other = await askOperator({ question: "Other?", source: PRETEND });
+    expect(
+      listOperatorRequests({ status: "pending" })
+        .map((entry) => entry.id)
+        .toSorted(),
+    ).toEqual([real.requestId, other.requestId].toSorted());
+    expect(await listedByTheRpc({ status: "pending" })).toHaveLength(2);
   });
 });

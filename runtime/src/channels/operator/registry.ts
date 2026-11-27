@@ -330,8 +330,8 @@ type OperatorRegistryState = {
   openChatAgentExists: ((agentId: string) => boolean) | null;
   /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
   inlineWaits: Set<string>;
-  /** Whether a request's source is a chat of a pretend project (`pretend-origin.ts`); none until setup wires it. */
-  pretendOrigin?: ((source: OperatorRequestSource) => boolean) | null;
+  /** How a request is told to be a pretend project's (`pretend-origin.ts`); none until setup wires it. */
+  pretendOrigin?: OperatorPretendOrigin | null;
 };
 
 /**
@@ -427,16 +427,19 @@ export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): 
   state.configReader = reader;
 }
 
+/** `any`: does the config name a pretend project at all (cheap, no store). `of`: was this request raised by one's chat. */
+export type OperatorPretendOrigin = { any: () => boolean; of: (source: OperatorRequestSource) => boolean };
+
 /**
  * How the registry tells a request raised by a chat of a pretend project (`pretend-origin.ts`, D-1127). Such a
  * request is stored for the app only, and the operator's own lists leave it out. Without it nothing is pretend.
  */
-export function setOperatorPretendOrigin(check: ((source: OperatorRequestSource) => boolean) | null): void {
+export function setOperatorPretendOrigin(check: OperatorPretendOrigin | null): void {
   state.pretendOrigin = check;
 }
 
 function raisedInPretendProject(source: OperatorRequestSource): boolean {
-  return state.pretendOrigin?.(source) === true;
+  return state.pretendOrigin?.of(source) === true;
 }
 
 export function registerOperatorSourceCallback(kind: OperatorRequestSource["kind"], cb: OperatorSourceCallback): void {
@@ -1970,7 +1973,9 @@ export function listOperatorRequests(
   } = {},
 ): OperatorRequest[] {
   const limit = params.limit ?? 100;
-  const leaveOut = !params.includePretend && state.pretendOrigin ? state.pretendOrigin : null;
+  // Only when a project is pretend: with none (the usual) a list is the single read it always was.
+  const pretendOrigin = state.pretendOrigin;
+  const leaveOut = !params.includePretend && pretendOrigin?.any() ? pretendOrigin.of : null;
   if (!leaveOut) {
     return readOperatorRequests(params, limit);
   }
