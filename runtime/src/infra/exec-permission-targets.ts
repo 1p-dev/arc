@@ -201,9 +201,7 @@ export function braceExpansions(text: string): string[] | null {
   return out;
 }
 
-function firstBraceGroup(
-  text: string,
-): { start: number; end: number; choices: string[]; sequence: boolean } | null {
+function firstBraceGroup(text: string): { start: number; end: number; choices: string[]; sequence: boolean } | null {
   for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
     let depth = 0;
     const commas: number[] = [];

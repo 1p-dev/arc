@@ -338,7 +338,10 @@ function wordNames(word: ShellWord, scan: Scan): string | null {
   }
   const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
   if (!word.glob) {
-    return firstFileAt(folders.flatMap((folder) => candidatePaths(folder, expanded)), scan);
+    return firstFileAt(
+      folders.flatMap((folder) => candidatePaths(folder, expanded)),
+      scan,
+    );
   }
   // A glob or brace word: the pattern itself against the files (what the guard
   // always read), and each path the shell would expand it to, walked by the kernel.
