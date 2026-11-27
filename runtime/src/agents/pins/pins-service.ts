@@ -407,12 +407,11 @@ function handOverTriggersFor(
   kind: "file" | "text" | "skill",
   value: string,
 ): PinTrigger[] | undefined {
-  const triggers: PinTrigger[] = [];
-  const entries = handOver.pinTriggers?.["pre-compaction"];
+  const entries = handOver.preCompactionPins;
   if (entries?.some((target) => target === value || target === `${kind}:${value}`)) {
-    triggers.push("pre-compaction");
+    return ["pre-compaction"];
   }
-  return triggers.length > 0 ? triggers : undefined;
+  return undefined;
 }
 
 /**

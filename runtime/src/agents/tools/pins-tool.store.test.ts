@@ -213,7 +213,7 @@ describe("who and when are recorded", () => {
         pinnedFiles: ["arc/DIRECTIVE.md"],
         pinnedText: ["Update the journal before compacting."],
         skills: ["delegate"],
-        pinTriggers: { "pre-compaction": ["arc/DIRECTIVE.md", "delegate"] },
+        preCompactionPins: ["arc/DIRECTIVE.md", "delegate"],
       },
       pinnedBy: MANAGER,
       caller: "test",

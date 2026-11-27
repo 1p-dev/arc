@@ -84,16 +84,14 @@ describe("readSessionHandOver", () => {
     expect(readSessionHandOver({ pinnedFiles, skills: ["delegate"], tools: ["journal", "timer"] }).ok).toBe(true);
   });
 
-  it("validates pinTriggers against pinnedFiles, pinnedText and skills, and refuses unknown triggers or unmatched items", () => {
+  it("validates preCompactionPins against pinnedFiles, pinnedText and skills, and refuses non-arrays or unmatched items", () => {
     expect(
       readSessionHandOver({
         pinnedFiles: ["DIRECTIVE.md"],
         pinnedText: ["Check journal before compacting."],
         skills: ["delegate"],
         tools: ["journal"],
-        pinTriggers: {
-          "pre-compaction": ["DIRECTIVE.md", "skill:delegate", "Check journal before compacting."],
-        },
+        preCompactionPins: ["DIRECTIVE.md", "skill:delegate", "Check journal before compacting."],
       }),
     ).toEqual({
       ok: true,
@@ -102,16 +100,14 @@ describe("readSessionHandOver", () => {
         pinnedText: ["Check journal before compacting."],
         skills: ["delegate"],
         tools: ["journal"],
-        pinTriggers: {
-          "pre-compaction": ["DIRECTIVE.md", "skill:delegate", "Check journal before compacting."],
-        },
+        preCompactionPins: ["DIRECTIVE.md", "skill:delegate", "Check journal before compacting."],
       },
     });
     expect(
       readSessionHandOver({
         pinnedFiles: ["DIRECTIVE.md"],
         tools: ["journal"],
-        pinTriggers: { "pre-compaction": ["journal"] },
+        preCompactionPins: ["journal"],
       }),
     ).toMatchObject({
       ok: false,
@@ -120,9 +116,9 @@ describe("readSessionHandOver", () => {
     expect(
       readSessionHandOver({
         pinnedFiles: ["DIRECTIVE.md"],
-        pinTriggers: { "on-reply": ["DIRECTIVE.md"] },
+        preCompactionPins: "DIRECTIVE.md",
       }),
-    ).toMatchObject({ ok: false, message: expect.stringContaining("unknown trigger") });
+    ).toMatchObject({ ok: false, message: expect.stringContaining("preCompactionPins must be an array") });
   });
 });
 

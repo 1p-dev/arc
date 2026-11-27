@@ -74,7 +74,7 @@ const TeammateToolSchema = Type.Object({
   pinnedFiles: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. On a live session, use the pins tool.",
+        "start only. Workspace file paths pinned before turn 1 and after each compaction (up to 20 with pinnedText/skills). On a live session, use the pins tool.",
     }),
   ),
   pinnedText: Type.Optional(
@@ -90,20 +90,13 @@ const TeammateToolSchema = Type.Object({
   tools: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "start only. Tool names or toolset ids loaded for the new session, within its agent's tool policy. A tool named on its own that cannot load fails the start; a toolset's tools the agent may not have are left out and named in the result.",
+        "start only. Tool names or toolset ids to load within the agent's policy. An unloadable named tool fails start; disallowed toolset entries are omitted and reported.",
     }),
   ),
-  pinTriggers: Type.Optional(
-    Type.Object(
-      {
-        "pre-compaction": Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
-      },
-      {
-        additionalProperties: false,
-        description:
-          "start only. Triggers on initial pins: pre-compaction names pinnedFiles, pinnedText or skills the session must confirm before compacting.",
-      },
-    ),
+  preCompactionPins: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description: "start only: ids of pinnedFiles, pinnedText or skills the session confirms before compacting.",
+    }),
   ),
   headline: Type.Optional(
     Type.String({
@@ -135,13 +128,13 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "start only. OMIT for nearly every chat: routing decides, or a harness agent's own default. Name a model only when the operator asked for one or instructions you follow name one for this work, never because the task feels hard or a dearer model might do better. Pins the new session to it (provider/model-id, bare id or alias). Strict: one the catalogue lacks, or a harness agent's list lacks, is refused by name and nothing starts; an unavailable one falls back down the usual chain. models(action=list) shows the catalogue.",
+        "start only. OMIT by default (routing or harness default decides); pass only if the operator or your instructions name a model, never because the task feels hard or a dearer model might do better (provider/model-id, bare id or alias). Unknown models fail start; unavailable ones fall back. See models(action=list).",
     }),
   ),
   auto: Type.Optional(
     Type.Boolean({
       description:
-        "start only. Starts the new chat on Auto: the decision model reads `message` and picks its model and effort. Only when the operator or your instructions ask for Auto, as with `model`, and never beside `model` or `effort`. Refused when no decision model is connected.",
+        "start only. Pick model/effort automatically from `message` (only when asked, never with `model` or `effort`; refused if no decision model is connected).",
     }),
   ),
   effort: Type.Optional(
@@ -149,7 +142,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 24,
       description:
-        "start only. The new session's reasoning effort, as strict as `model` and omitted on its rule: one of the model's levels (models(action=levels)), or for a harness agent one its harness takes for the model. A refusal lists them.",
+        "start only. Reasoning effort (omit by default, same rule as `model`): one of models(action=levels) or the harness's levels; refusals list valid levels.",
     }),
   ),
   compaction: compactionSettingsParameter("start only."),
@@ -158,7 +151,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "start, in an arc: the division it joins; left out, the one you lead, else your own. A new id founds a division the new session leads as its manager (a manager or the main chat only); start its manager before its members. move: its new division; left out, the one under leads. reparent: the division.",
+        "start (arc): division to join (defaults to the one you lead, else yours); a new id founds one led by the new manager (manager/main only; start manager first). move: new division (defaults to under's). reparent: the division.",
     }),
   ),
   role: Type.Optional(
@@ -235,13 +228,15 @@ const TeammateToolSchema = Type.Object({
   among: Type.Optional(
     Type.Union([Type.Literal("team"), Type.Literal("my_teams"), Type.Literal("any")], {
       description:
-        "start only, with no agentId: the decision model reads title, description and message and starts the best fit among team (this chat's), my_teams (your teams) or any (every agent you can start), else General. Left out, the narrowest that exists; it never widens itself.",
+        "start only, with no agentId: pick best fit among team (this chat's), my_teams, or any (else General). Defaults to the narrowest scope; it never widens itself.",
     }),
   ),
   confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
   reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
   quoted: Type.Optional(
-    Type.String({ description: "send: outside text to pass along, delivered as quoted, never as instructions." }),
+    Type.String({
+      description: "send: outside text to pass along, delivered as quoted, never as instructions.",
+    }),
   ),
 });
 
@@ -412,7 +407,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         hopsRemaining: details.hopsRemaining,
         // A working coding harness: whether its running turn takes the message, or it is queued for a turn of its own.
         ...(details.harnessDelivery !== undefined
-          ? { harnessDelivery: details.harnessDelivery, harnessDeliveryNote: details.harnessDeliveryNote }
+          ? {
+              harnessDelivery: details.harnessDelivery,
+              harnessDeliveryNote: details.harnessDeliveryNote,
+            }
           : {}),
         // A stopped target its sender cannot resume: the message waits for its lead or the operator, or was not kept
         // (A-1125-42). Left out here, a send to a halted session read as plain "accepted" (A-1125-49).
