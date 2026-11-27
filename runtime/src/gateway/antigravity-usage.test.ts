@@ -129,6 +129,24 @@ describe("Antigravity CLI usage entries", () => {
     expect(plans).toEqual([ANTIGRAVITY_PLAN_LOW, undefined]);
   });
 
+  it("names the plan a session of the sign-in named, in place of the inferred pair, read or not", () => {
+    const plan = { name: "Google AI Ultra", seenAt: READ_AT };
+    const entries = [
+      { nodeId: "node-pc", quota: QUOTA, plan },
+      { nodeId: "node-pc", plan },
+    ].map(
+      (record) =>
+        antigravityUsageEntries(
+          deps({
+            agents: [{ agentId: "agy-pc", harness: "antigravity", machine: "pc" }],
+            records: { "node-pc": record },
+          }),
+        )[0],
+    );
+    expect(entries.map((entry) => entry.plan)).toEqual(["Google AI Ultra", "Google AI Ultra"]);
+    expect(entries[1].windows).toEqual([]);
+  });
+
   it("carries the resting state, for the tile's Paused and the time it is back", () => {
     const resting = { until: FIVE_H_RESET, reason: "5h-limit" };
     const [entry] = antigravityUsageEntries(

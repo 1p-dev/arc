@@ -41,6 +41,13 @@ export interface HarnessChatModels {
   effort?: string;
   /** What a chat with no effort of its own starts on, where its model takes it. */
   agentDefaultEffort?: string;
+  /**
+   * The level each model starts on where neither the chat nor the agent names one: a harness on its own sign-in
+   * (Antigravity CLI), each model's catalogue default, else its harness's own. Its session runs the model at it too.
+   */
+  defaultEfforts?: Record<string, string>;
+  /** One plain line the picker shows for a model in place of its tagline, where the harness says one. */
+  notes?: Record<string, string>;
   /** The harness's own name for a model, shown where the catalogue has no row for it. */
   names?: Record<string, string>;
   /** The catalogue row a model is shown as (name, grades, badges), where its harness matches it to one: display only. */
@@ -73,6 +80,8 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   const efforts = readEfforts(raw.efforts);
   const names = readNames(raw.names);
   const catalogue = readNames(raw.catalogue);
+  const defaultEfforts = readNames(raw.defaultEfforts);
+  const notes = readNames(raw.notes);
   const billing = billingPhraseFromWire(raw.billing);
   const source = ["agent", "arc", "harness", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
@@ -90,32 +99,46 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
     ...(efforts && typeof raw.agentDefaultEffort === "string" && raw.agentDefaultEffort
       ? { agentDefaultEffort: raw.agentDefaultEffort }
       : {}),
+    ...(efforts && defaultEfforts ? { defaultEfforts } : {}),
     ...(names ? { names } : {}),
     ...(catalogue ? { catalogue } : {}),
+    ...(notes ? { notes } : {}),
     ...(billing ? { billing } : {}),
   };
 }
 
+/** The level a model starts on where the runtime names one for it (`defaultEfforts`), else null. */
+function startingEffort(models: HarnessChatModels | null | undefined, ref: string | null): string | null {
+  const model = ref ?? harnessFallbackModel(models);
+  return (model ? models?.defaultEfforts?.[model] : undefined) ?? null;
+}
+
 /**
  * The effort control's spec for a model of a harness chat (the chat's own model when `ref` is null): its levels in
- * the harness's words, none recommended, since the harness's own default is its own. Undefined when the harness takes
- * no effort, or the model takes no level there, so the control is hidden.
+ * the harness's words, the level it starts on recommended where the runtime names one, else none, since the harness's
+ * own default is its own. Undefined when the harness takes no effort, or the model takes no level there, so the
+ * control is hidden.
  */
 export function harnessEffortSpec(models: HarnessChatModels | null | undefined, ref: string | null): ModelEffortSpec | undefined {
   if (!models?.efforts) return undefined;
   const levels = (ref ? models.efforts[ref] : undefined) ?? models.effortLevels ?? [];
-  return levels.length > 0 ? { levels, native: "default", default: "" } : undefined;
+  const start = startingEffort(models, ref);
+  return levels.length > 0
+    ? { levels, native: "default", default: start && levels.includes(start) ? start : "" }
+    : undefined;
 }
 
 /**
  * The level a harness chat shows for a model: the chat's own when that model takes it, else the agent's default when
- * it does, else none.
+ * it does, else the level the model starts on (`defaultEfforts`), else none.
  */
 export function harnessEffortOn(models: HarnessChatModels | null | undefined, ref: string | null, own: string | null): string | null {
   const levels = harnessEffortSpec(models, ref)?.levels ?? [];
   if (own && levels.includes(own)) return own;
   const fallback = models?.agentDefaultEffort;
-  return fallback && levels.includes(fallback) ? fallback : null;
+  if (fallback && levels.includes(fallback)) return fallback;
+  const start = startingEffort(models, ref);
+  return start && levels.includes(start) ? start : null;
 }
 
 /**

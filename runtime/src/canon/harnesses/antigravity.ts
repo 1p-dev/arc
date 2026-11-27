@@ -105,7 +105,8 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * older `models` list names each base model with each level it takes (`gemini-3.8-flash-high`). Its models are the
  * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
  * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`), and its
- * Google quota is read from `agy -p /usage` on the same computer (`acp/harness-client/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and
+ * Google quota is what its turns report and the last stored `/usage` read for that computer's sign-in
+ * (`acp/harness-client/antigravity-quota.ts`); Arc runs no `agy -p`. `--disable-telemetry` turns its reports to Google off, and
  * Arc always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {
@@ -113,6 +114,10 @@ export const ANTIGRAVITY_HARNESS = {
   displayName: "Antigravity CLI",
   description:
     "Google's agent for the terminal, the successor to Gemini CLI for personal Google accounts and Google AI Pro and Ultra, with a plan mode and an auto mode.",
+  // A neutral mark in Arc's own style, a letter on a tint, not Google's: Google asks for its approval form before a
+  // product icon is used (Brand Resource Center, "Product icons", read 27 Nov 2026).
+  logo: "/harness-logos/antigravity.svg",
+  avatarTint: "#E4ECEA",
   setupSkill: "antigravity-setup",
   install: {
     binary: "agy",
@@ -175,7 +180,19 @@ export const ANTIGRAVITY_HARNESS = {
   login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
-  models: { control: { kind: "bare" }, own: { known: OWN_MODELS, defaults: DEFAULT_MODELS } },
+  models: {
+    control: { kind: "bare" },
+    own: {
+      known: OWN_MODELS,
+      defaults: DEFAULT_MODELS,
+      // Google scopes ACP clients other than its own to the Gemini models of the person's plan (its staff answer of
+      // 2 Nov 2026), yet agy 1.5.18 still serves Claude and GPT-OSS to Arc: offered, and marked (the lead, 27 Nov 2026).
+      outside: {
+        keep: ["gemini-"],
+        note: "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.",
+      },
+    },
+  },
   // Its thinking level: Arc's effort names are agy's own (`low`, `medium`, `high`, `xhigh`), so no level is renamed.
   // High, the platform's resting effort for coding agents (as Codex's), unless the chat, the agent or its route names one.
   effort: {

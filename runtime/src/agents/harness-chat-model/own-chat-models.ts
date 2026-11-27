@@ -15,6 +15,8 @@ import {
   type HarnessDefinition,
   harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
+  harnessOwnModelDefaultEffort,
+  harnessOwnModelNote,
   harnessOwnModelOf,
   harnessOwnModelRef,
   harnessOwnModelValue,
@@ -51,6 +53,8 @@ export function ownHarnessChatModels(params: {
   reported?: ReportedSessionModels;
   /** What a session of the same agent last listed, for a chat with no open session (`own-offered-models.ts`). */
   lastOffered?: OwnOfferedModels;
+  /** The default effort of a catalogue row (`provider/model`), for the effort each model starts on. */
+  catalogueDefaultEffort?: (catalogueRef: string) => string | undefined;
 }): HarnessChatModels {
   const { definition, row, entry, reported } = params;
   const known = definition.models.own?.known ?? [];
@@ -66,6 +70,9 @@ export function ownHarnessChatModels(params: {
   const listedNames = listed?.names;
   const names: Record<string, string> = {};
   const levelsByRef: Record<string, string[]> = {};
+  const defaultByRef: Record<string, string> = {};
+  const notes: Record<string, string> = {};
+  const catalogueDefault = params.catalogueDefaultEffort ?? (() => undefined);
   const runningValue = reported?.current;
   const offered: string[] = [];
   for (const value of values) {
@@ -76,6 +83,10 @@ export function ownHarnessChatModels(params: {
     offered.push(ref);
     const own = harnessOwnModelOf(definition, value);
     names[ref] = listedNames?.[value] ?? own?.name ?? value;
+    const note = harnessOwnModelNote(definition, value);
+    if (note) {
+      notes[ref] = note;
+    }
     // The session lists the levels of the model it runs now; any other takes the levels the definition knows for it.
     const reportedLevels = value === runningValue ? reported?.efforts?.available : undefined;
     const knownLevels = own ? [...own.levels] : undefined;
@@ -83,6 +94,11 @@ export function ownHarnessChatModels(params: {
       reportedLevels && knownLevels
         ? knownLevels.filter((level) => reportedLevels.includes(level))
         : (reportedLevels ?? knownLevels ?? []);
+    // The level a pick of the model starts on: its catalogue row's default, else the harness's own (agy's high).
+    const start = harnessOwnModelDefaultEffort(definition, value, catalogueDefault);
+    if (start && levelsByRef[ref].includes(start)) {
+      defaultByRef[ref] = start;
+    }
   }
   const narrowed = row !== undefined && row.models.length > 0;
   const models = narrowed ? offered.filter((ref) => row.models.includes(ref)) : offered;
@@ -107,6 +123,8 @@ export function ownHarnessChatModels(params: {
     effortLevels: current ? (levelsByRef[current] ?? []) : [],
     ...(effort ? { effort } : {}),
     ...(row?.effort ? { agentDefaultEffort: row.effort } : {}),
+    defaultEfforts: Object.fromEntries(models.flatMap((ref) => (defaultByRef[ref] ? [[ref, defaultByRef[ref]]] : []))),
+    notes: Object.fromEntries(models.flatMap((ref) => (notes[ref] ? [[ref, notes[ref]]] : []))),
     names: Object.fromEntries(models.map((ref) => [ref, names[ref] ?? ref])),
     catalogue: Object.fromEntries(
       models.flatMap((ref) => {

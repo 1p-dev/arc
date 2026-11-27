@@ -50,3 +50,39 @@ export function harnessOwnDefaultModel(definition: OwnFacts, offered: readonly s
   const listed = new Set(offered.map((value) => value.trim()));
   return definition.models.own?.defaults?.find((value) => listed.has(value));
 }
+
+/**
+ * The line its chats' picker shows for a model the harness's maker may stop serving to Arc (`models.own.outside`), or
+ * undefined for any other model.
+ */
+export function harnessOwnModelNote(definition: OwnFacts, value: string): string | undefined {
+  const outside = definition.models.own?.outside;
+  return outside && !outside.keep.some((prefix) => value.startsWith(prefix)) ? outside.note : undefined;
+}
+
+/**
+ * The effort a model of the harness starts on when nothing names one, in the harness's words: the default of the
+ * catalogue row the model is shown as (`catalogueDefault`, read by the caller), where the model takes that level; else
+ * the harness's own default (`effort.default`), where the model takes it. A model the definition does not know runs at
+ * the harness's own default, as its session does. Undefined for a harness that takes no effort, or a model that takes
+ * no level.
+ */
+export function harnessOwnModelDefaultEffort(
+  definition: Pick<HarnessDefinition, "models" | "effort">,
+  value: string,
+  catalogueDefault: (catalogueRef: string) => string | undefined,
+): string | undefined {
+  const effort = definition.effort;
+  if (effort.via !== "acp-option" || !definition.models.own) {
+    return undefined;
+  }
+  const own = definition.models.own.known.find((model) => model.value === value);
+  if (!own) {
+    return effort.default;
+  }
+  const fromRow = own.catalogue ? catalogueDefault(own.catalogue) : undefined;
+  if (fromRow && own.levels.includes(fromRow)) {
+    return fromRow;
+  }
+  return effort.default && own.levels.includes(effort.default) ? effort.default : undefined;
+}

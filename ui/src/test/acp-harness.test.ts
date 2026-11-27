@@ -49,6 +49,7 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessAvatarUrl("gemini")).toBe("/harness-logos/gemini.svg");
     expect(acpHarnessAvatarUrl("copilot")).toBe("/harness-logos/copilot.svg");
     expect(acpHarnessAvatarUrl("kimi")).toBe("/provider-logos/kimi.svg");
+    expect(acpHarnessAvatarUrl("antigravity")).toBe("/harness-logos/antigravity.svg");
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
   });
 
@@ -63,6 +64,7 @@ describe("avatar fallback harness mapping", () => {
     expect(getAgentAvatarFallback({ id: "claude" })).toBe("/harness-logos/claude.svg");
     expect(getAgentAvatarFallback({ id: "codex" })).toBe("/harness-logos/codex.svg");
     expect(getAgentAvatarFallback({ id: "kimi" })).toBe("/provider-logos/kimi.svg");
+    expect(getAgentAvatarFallback({ id: "antigravity" })).toBe("/harness-logos/antigravity.svg");
   });
 
   it("keeps the generated fallback for harnesses without a bundled asset", () => {

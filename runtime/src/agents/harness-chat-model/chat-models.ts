@@ -19,7 +19,7 @@
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { curatedEffortSpec } from "../../catalog/curated-models.js";
+import { curatedEffortDefaultOf, curatedEffortSpec } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -71,6 +71,14 @@ export type HarnessChatModels = {
   effort?: string;
   /** What a chat with no effort of its own starts on, where its model takes it: the agent's default effort. */
   agentDefaultEffort?: string;
+  /**
+   * The level each model starts on where neither the chat nor the agent names one, for a harness on its own sign-in:
+   * its catalogue row's default, else its harness's own (`harnessOwnModelDefaultEffort`). It is also what the session
+   * runs the model at then (`manager.runtime-controls.ts`).
+   */
+  defaultEfforts?: Record<string, string>;
+  /** One plain line its picker shows for a model, where its harness says one (`harnessOwnModelNote`). */
+  notes?: Record<string, string>;
   /** The harness's own name for each model of `models`, for one the catalogue has no row for: a harness on its own sign-in. */
   names?: Record<string, string>;
   /**
@@ -105,6 +113,8 @@ export type HarnessChatModelsDeps = {
   lastOffered?: (agentId: string) => OwnOfferedModels | undefined;
   /** The catalogue's effort levels for a model (`curatedEffortSpec`). */
   catalogueEfforts?: (provider: string, model: string) => readonly string[] | undefined;
+  /** The catalogue's default effort for a `provider/model` ref (`curatedEffortDefaultOf`). */
+  catalogueDefaultEffort?: (ref: string) => string | undefined;
 };
 
 const loadRuntime = async () => await import("./chat-models.runtime.js");
@@ -118,6 +128,7 @@ export const DEFAULT_HARNESS_CHAT_MODELS_DEPS: HarnessChatModelsDeps = {
   reported: async (sessionKey) => await (await loadRuntime()).getAcpSessionManager().reportedSessionModels(sessionKey),
   lastOffered: lastOwnOfferedModels,
   catalogueEfforts: (provider, model) => curatedEffortSpec(provider, model)?.levels,
+  catalogueDefaultEffort: curatedEffortDefaultOf,
 };
 
 /** The served models as `provider/model`, each by its own provider (a profile may span several). */
@@ -213,6 +224,7 @@ export async function harnessChatModels(
       ...(entry ? { entry } : {}),
       ...(reported ? { reported } : {}),
       ...(lastOffered ? { lastOffered } : {}),
+      catalogueDefaultEffort: deps.catalogueDefaultEffort ?? curatedEffortDefaultOf,
     });
   }
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);

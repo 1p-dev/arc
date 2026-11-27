@@ -42,6 +42,7 @@ import {
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
 import { isCoreAgentId } from "./agent-entry-canon.js";
+import { domainFaceAsset } from "./domain-faces.js";
 import { persistPreloadSkills } from "./preload-skills.js";
 const execFile = promisify(execFileCb);
 const log = createSubsystemLogger("agent-create");
@@ -139,15 +140,6 @@ import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "../.
 import { bootstrapAgentWorkspace } from "./agent-workspace-bootstrap.js";
 import { WORKER_PLUGIN_TOOLS } from "./provision.js";
 
-/** Map domain to a bundled avatar asset filename. Falls back to general.webp. */
-const DOMAIN_AVATAR: Record<string, string> = {
-  code: "coder.webp",
-  research: "researcher.webp",
-  creative: "creative.webp",
-  sysadmin: "sysadmin.webp",
-  writing: "writer.webp",
-};
-
 const DOMAIN_EMOJI: Record<string, string> = {
   code: "💻",
   research: "🔍",
@@ -176,7 +168,7 @@ async function setFirstPicture(agentId: string, domain: string, harness?: Harnes
       });
       return;
     }
-    const asset = await fs.readFile(path.join(resolveAvatarAssetsDir(), DOMAIN_AVATAR[domain] || "general.webp"));
+    const asset = await fs.readFile(path.join(resolveAvatarAssetsDir(), domainFaceAsset(domain)));
     await setAgentCardPicture({ agentId, bytes: asset, source: "platform", unlessOperator: true });
   } catch {
     // The asset is missing from this build: the agent keeps a generated face.

@@ -1714,5 +1714,47 @@ describe("a chat with a coding harness", () => {
       await openPicker();
       expect(effortArea()).toBeNull();
     });
+
+    // Frank, 27 Nov 2026, on a new Antigravity CLI chat: "effort isnt shown here, and when i get to the model picker
+    // and choose neon it doesnt start at a default model effort". The runtime names each model's starting level.
+    describe("on a harness that names each model's starting level", () => {
+      const agy = (over: Partial<HarnessChatModels> = {}) =>
+        withEfforts({
+          harness: "antigravity",
+          source: "harness",
+          running: undefined,
+          agentDefault: ref(MINI),
+          efforts: { [ref(MINI)]: ["low", "medium", "high", "xhigh"], [ref(FLAGSHIP)]: ["low", "medium", "high"] },
+          effortLevels: ["low", "medium", "high", "xhigh"],
+          effort: undefined,
+          defaultEfforts: { [ref(MINI)]: "high", [ref(FLAGSHIP)]: "medium" },
+          ...over,
+        });
+
+      it("names a new chat's model and the level it starts on, on the trigger", () => {
+        mocks.ctx = chatModel({ isChatStarted: () => false });
+        renderPicker({ harness: agy() });
+        expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe(MINI.name);
+        expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("High");
+      });
+
+      it("starts the effort of a picked model on its own level", async () => {
+        renderPicker({ harness: agy() });
+        await openPicker();
+        // The level a model starts on is its recommended one, which the radio's name says.
+        expect(within(effortArea()!).getByRole("radio", { name: /^High/ })).toHaveAttribute("aria-checked", "true");
+        fireEvent.click(pickButton(FLAGSHIP));
+        expect(within(effortArea()!).getByRole("radio", { name: /^Medium/ })).toHaveAttribute("aria-checked", "true");
+        expect(within(effortArea()!).getByRole("radio", { name: /^Medium/ })).toHaveAccessibleName(/recommended/i);
+      });
+
+      it("starts another model on its own level, not the level the chat runs its model at", async () => {
+        renderPicker({ harness: agy({ running: ref(MINI), effort: "low" }) });
+        expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("Low");
+        await openPicker();
+        fireEvent.click(pickButton(FLAGSHIP));
+        expect(within(effortArea()!).getByRole("radio", { name: /^Medium/ })).toHaveAttribute("aria-checked", "true");
+      });
+    });
   });
 });

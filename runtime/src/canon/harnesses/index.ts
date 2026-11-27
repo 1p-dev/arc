@@ -24,6 +24,8 @@ export { OPENCODE_HARNESS } from "./opencode.js";
 export {
   harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
+  harnessOwnModelDefaultEffort,
+  harnessOwnModelNote,
   harnessOwnModelOf,
   harnessOwnModelRef,
   harnessOwnModelValue,

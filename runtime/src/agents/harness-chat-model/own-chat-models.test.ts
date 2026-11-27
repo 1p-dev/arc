@@ -292,3 +292,51 @@ describe("the Google API rows of agy's models", () => {
     }
   });
 });
+
+/**
+ * Frank, 27 Nov 2026: "when i get to the model picker and choose neon it doesnt start at a default model effort". Each
+ * model an agy chat offers says the level it starts on where neither the chat nor the agent names one.
+ */
+// The lead, 27 Nov 2026: Google scopes ACP clients to Gemini; agy's other models stay offered, each with one line.
+describe("agy's models outside Gemini", () => {
+  it("are offered with one plain line each, and the Gemini ones with none, Neon still the default", async () => {
+    const models = (await harnessChatModels({ cfg, sessionKey: KEY }, deps({ lastOffered: () => undefined })))!;
+    const note = "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.";
+    for (const value of ["claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b-medium"]) {
+      expect(models.models, value).toContain(refOf(value));
+      expect(models.notes?.[refOf(value)], value).toBe(note);
+    }
+    for (const value of ["gemini-4-neon", "gemini-4-hydrogen", "gemini-pro-orchestrator", "gemini-3.8-flash"]) {
+      expect(models.notes?.[refOf(value)], value).toBeUndefined();
+    }
+    expect(models.agentDefault).toBe(refOf("gemini-4-neon"));
+  });
+});
+
+describe("the level each of agy's models starts on", () => {
+  const value = (name: string) => known.find((model) => model.value === name)!;
+
+  it("is the catalogue row's default where the model takes it, else agy's high", async () => {
+    const models = (await harnessChatModels({ cfg, sessionKey: KEY }, deps({ lastOffered: () => undefined })))!;
+    expect(models.effort).toBeUndefined();
+    expect(models.defaultEfforts?.[refOf("gemini-4-neon")]).toBe("high");
+    expect(models.defaultEfforts?.[refOf("gemini-4-hydrogen")]).toBe("high");
+    expect(models.defaultEfforts?.[refOf("gemini-4-carbon")]).toBe("medium");
+    // A Claude model under agy takes low to high only, and starts on a level it takes.
+    const claude = refOf("claude-opus-5-5");
+    expect(models.efforts?.[claude]).toEqual(["low", "medium", "high"]);
+    expect(value("claude-opus-5-5").levels).toContain(models.defaultEfforts?.[claude]);
+    // A model that takes no level starts on none.
+    expect(models.defaultEfforts?.[refOf(bare.value)]).toBeUndefined();
+  });
+
+  it("reads the catalogue's default through its dependency, kept to the model's levels", async () => {
+    const models = (await harnessChatModels(
+      { cfg, sessionKey: KEY },
+      deps({ lastOffered: () => undefined, catalogueDefaultEffort: (row) => (row.endsWith("neon") ? "xhigh" : "max") }),
+    ))!;
+    expect(models.defaultEfforts?.[refOf("gemini-4-neon")]).toBe("xhigh");
+    // `max` is no level agy's Carbon takes, so it starts on agy's own high.
+    expect(models.defaultEfforts?.[refOf("gemini-4-carbon")]).toBe("high");
+  });
+});

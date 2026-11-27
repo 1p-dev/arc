@@ -108,6 +108,22 @@ describe("a harness chat's picker rows", () => {
     expect(ref(rows[0])).toBe("someharness/mini");
   });
 
+  // The lead, 27 Nov 2026: agy's Claude models are marked, not hidden, with one plain line in place of the tagline.
+  it("show a harness's line for a model in place of its tagline, and leave the others as they are", () => {
+    const note = "Served now; Google says ACP clients get Gemini only, so it may be withdrawn.";
+    const rows = harnessPickerRows(
+      ["someharness/mini", "someharness/flagship", "someharness/new"],
+      [flagship, mini],
+      {},
+      { "someharness/mini": ref(mini), "someharness/flagship": ref(flagship) },
+      { "someharness/mini": note, "someharness/new": note },
+    );
+    expect(rows.map((row) => row.tagline)).toEqual([note, flagship.tagline, note]);
+    expect(readHarnessChatModels({ ...models(), notes: { [ref(mini)]: note, [ref(flagship)]: 4 } })?.notes).toEqual({
+      [ref(mini)]: note,
+    });
+  });
+
   it("tick the model the session runs, and pin or star none", () => {
     const facts = (m: ModelChoice) =>
       modelRowFacts(m, {
@@ -188,5 +204,48 @@ describe("a harness chat's effort, as the runtime answers", () => {
     expect(harnessEffortOn(chat, ref(flagship), "low")).toBe("low");
     expect(harnessEffortOn(chat, ref(flagship), "max")).toBe("high");
     expect(harnessEffortOn(chat, ref(mini), null)).toBeNull();
+  });
+
+  // Frank, 27 Nov 2026, on an Antigravity CLI chat: "effort isnt shown here", and a pick of Neon "doesnt start at a
+  // default model effort". A harness on its own sign-in names the level each model starts on.
+  describe("on a harness that names each model's starting level", () => {
+    const neon = "antigravity/gemini-4-neon";
+    const carbon = "antigravity/gemini-4-carbon";
+    const opus = "antigravity/claude-opus-5-5";
+    const agy = (over: Partial<HarnessChatModels> = {}) =>
+      models({
+        harness: "antigravity",
+        source: "harness",
+        models: [neon, carbon, opus],
+        agentDefault: neon,
+        running: undefined,
+        efforts: { [neon]: ["low", "medium", "high", "xhigh"], [carbon]: ["low", "medium", "high"], [opus]: ["low", "medium", "high"] },
+        effortLevels: ["low", "medium", "high", "xhigh"],
+        defaultEfforts: { [neon]: "high", [carbon]: "medium", [opus]: "high" },
+        ...over,
+      });
+
+    it("reads the starting levels only beside the levels", () => {
+      const raw = { ...agy(), defaultEfforts: { [neon]: "high", [carbon]: 3 } };
+      expect(readHarnessChatModels(raw)?.defaultEfforts).toEqual({ [neon]: "high" });
+      const { efforts: _e, effortLevels: _l, ...noLevels } = agy();
+      expect(readHarnessChatModels(noLevels)?.defaultEfforts).toBeUndefined();
+    });
+
+    it("starts each model on its own level, recommended, where the chat and the agent name none", () => {
+      const chat = agy();
+      expect(harnessEffortOn(chat, neon, null)).toBe("high");
+      expect(harnessEffortOn(chat, carbon, null)).toBe("medium");
+      expect(harnessEffortOn(chat, null, null)).toBe("high");
+      expect(harnessEffortSpec(chat, carbon)?.default).toBe("medium");
+      expect(harnessEffortSpec(chat, opus)?.levels).toEqual(["low", "medium", "high"]);
+    });
+
+    it("keeps the chat's own level, then the agent's default, ahead of it", () => {
+      expect(harnessEffortOn(agy(), neon, "xhigh")).toBe("xhigh");
+      expect(harnessEffortOn(agy({ agentDefaultEffort: "low" }), carbon, null)).toBe("low");
+      // A level the model does not take falls to its own start: Opus under agy stops at high.
+      expect(harnessEffortOn(agy(), opus, "xhigh")).toBe("high");
+    });
   });
 });

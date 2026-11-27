@@ -36,6 +36,7 @@ import { migration as harnessAgentsPractices } from "./2026-11-21-harness-agents
 import { migration as harnessHomeDefaultInstructions } from "./2026-11-21-harness-home-default-instructions.js";
 import { migration as harnessHomeWorkspaceFiles } from "./2026-11-21-harness-home-workspace-files.js";
 import { migration as seededHarnessAgentsInProjects } from "./2026-11-21-seeded-harness-agents-in-projects.js";
+import { migration as harnessAgentMarks } from "./2026-11-27-harness-agent-marks.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -87,4 +88,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   harnessHomeWorkspaceFiles,
   harnessHomeDefaultInstructions,
   harnessAgentsPractices,
+  harnessAgentMarks,
 ];

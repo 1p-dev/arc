@@ -336,6 +336,24 @@ export type AgySignInEvent =
   | { kind: "turn-ok" }
   | { kind: "resting"; rest: AgyResting };
 
+/**
+ * The plan agy names for its sign-in in a `session/new` answer, `_meta.antigravity.tier.name` ("Google AI Ultra"; its
+ * `initialize` answer advertises it with `agentCapabilities._meta.antigravity.tier: true`, agy 1.5.18). None for an
+ * answer that names none, or a name that is not one short line.
+ */
+export function agyPlanNameOf(answer: unknown): string | undefined {
+  const at = (value: unknown, key: string): unknown =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)[key]
+      : undefined;
+  const name = at(at(at(at(answer, "_meta"), "antigravity"), "tier"), "name");
+  if (typeof name !== "string") {
+    return undefined;
+  }
+  const trimmed = name.trim();
+  return trimmed && trimmed.length <= 80 && !/[\r\n]/u.test(trimmed) ? trimmed : undefined;
+}
+
 // ---- One session's limits ----
 
 export type AgyQuotaWatchDeps = {

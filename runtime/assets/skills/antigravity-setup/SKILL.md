@@ -13,6 +13,13 @@ disable-model-invocation: true
 
 Antigravity CLI is the one harness that runs on the person's own sign-in: their Google account, signed in on **one paired computer** (Linux or macOS; Windows is not yet supported), and kept there by agy itself. Its sessions run only on that computer, over Sidekick, and never go through Arc's endpoint; on this installation it is refused. Arc never copies the sign-in, never puts it in the Vault and never signs in by itself: every step below is done by hand, on that computer, through `sidekick-use`.
 
+## What Google supports
+
+Google's staff answer of 2 Nov 2026 (https://discuss.ai.google.dev/t/conflicting-guidance-on-using-t3-code-with-personal-google-ai-subscriptions/197131/3) says that running Google's official, unmodified antigravity-acp binary inside an ACP client, signed in through its native `oauth-personal` sign-in, for single-user interactive development, is supported and permitted under Google's terms. Arc works that way: it starts agy's own ACP mode (`agy acp`) on the person's computer and sends it the person's instructions; the sign-in stays with agy.
+
+- Arc never reads or copies agy's sign-in, never runs agy's headless mode (`agy -p`) and signs in one account per computer, by hand.
+- In ACP clients other than Google's first-party integrations, Google scopes the models to the Gemini models in the person's plan.
+
 ## 1. Install agy, pinned
 
 Arc pins agy 1.5.18. On the computer, as the account Sidekick runs as:
@@ -43,7 +50,7 @@ When a turn later fails because the sign-in expired or was revoked, sign it in a
 
 Create the agent with `agent_create`, giving it an id of its own such as `agy-<computer>` (for example `agy-pc`), since the harness name `antigravity` is reserved and cannot be an agent id: `agentId: "agy-<computer>"` and `harness: { name: "antigravity" }` (no model: its models come from its own sign-in). Then the operator sets its computer on the agent's page to the one where agy is signed in; until then its sessions are refused. The computer is the operator's to give. An Antigravity agent runs only when the operator has set it, on the agent's page, to change anything on that computer; until then its chats are refused with that reason, since agy has no sandbox Arc can hold to a folder.
 
-Its models and thinking levels are the ones its sign-in serves, listed by its session, not by Arc.
+Its models and thinking levels are the ones its sign-in serves, listed by its session, not by Arc. Google scopes ACP clients such as Arc to the Gemini models in the person's plan.
 
 ## 4. Check
 

@@ -8,6 +8,7 @@ import { ANTIGRAVITY_HARNESS, HARNESSES, HARNESS_IDS } from "./index.js";
 import {
   harnessOwnDefaultModel,
   harnessOwnModelCatalogue,
+  harnessOwnModelDefaultEffort,
   harnessOwnModelOf,
   harnessOwnModelRef,
   harnessOwnModelValue,
@@ -158,5 +159,26 @@ describe("the model a new Antigravity CLI session runs", () => {
       expect(harnessOwnModelValue(definition, row!)).toBeUndefined();
       expect(isCuratedModel(provider, id)).toBe(true);
     }
+  });
+});
+
+describe("harnessOwnModelDefaultEffort", () => {
+  const definition = ANTIGRAVITY_HARNESS;
+  const rowDefault = (level: string | undefined) => () => level;
+
+  it("is the catalogue row's default where the model takes it", () => {
+    expect(harnessOwnModelDefaultEffort(definition, "gemini-4-carbon", rowDefault("medium"))).toBe("medium");
+    expect(harnessOwnModelDefaultEffort(definition, "gemini-4-neon", rowDefault("xhigh"))).toBe("xhigh");
+  });
+
+  it("is agy's own high where the row names none or one the model does not take", () => {
+    expect(harnessOwnModelDefaultEffort(definition, "gemini-4-neon", rowDefault(undefined))).toBe("high");
+    expect(harnessOwnModelDefaultEffort(definition, "claude-opus-5-5", rowDefault("xhigh"))).toBe("high");
+  });
+
+  it("is agy's own for a model it does not know, and none for one that takes no level or a harness with no own list", () => {
+    expect(harnessOwnModelDefaultEffort(definition, "gemini-9-later", rowDefault("low"))).toBe("high");
+    expect(harnessOwnModelDefaultEffort(definition, "gemini-pro-orchestrator", rowDefault("high"))).toBeUndefined();
+    expect(harnessOwnModelDefaultEffort(HARNESSES.codex, "gpt-6", rowDefault("high"))).toBeUndefined();
   });
 });
