@@ -18,7 +18,8 @@ vi.mock("./loader.js", () => ({
   loadPlayerOnePlugins: (...args: unknown[]) => loadPlayerOnePluginsMock(...args),
 }));
 
-vi.mock("../agents/agent-scope.js", () => ({
+vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
   resolveAgentWorkspaceDir: () => undefined,
   resolveDefaultAgentId: () => "default",
 }));

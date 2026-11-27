@@ -112,7 +112,8 @@ vi.mock("../../config/config.js", async () => {
   };
 });
 
-vi.mock("../../agents/agent-scope.js", () => ({
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   listAgentIds: (...args: unknown[]) => (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
   isRegisteredAgentId: (_cfg: unknown, agentId: string) => mocks.listAgentIds().includes(agentId),
   // `agent.identity.get` reaches both of these -- resolveAgentConfig through

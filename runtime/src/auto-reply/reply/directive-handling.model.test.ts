@@ -21,7 +21,8 @@ import { persistInlineDirectives } from "./directive-handling.persist.js";
 import { applyInlineDirectiveOverrides } from "./get-reply-directives-apply.js";
 
 // Mock dependencies for directive handling persistence.
-vi.mock("../../agents/agent-scope.js", () => ({
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   resolveAgentConfig: vi.fn(() => ({})),
   resolveAgentDir: vi.fn(() => "/tmp/agent"),
   resolveSessionAgentId: vi.fn(() => "main"),

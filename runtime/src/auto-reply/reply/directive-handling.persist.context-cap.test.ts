@@ -19,7 +19,8 @@ import { persistInlineDirectives } from "./directive-handling.persist.js";
  * These cases pin the PERSISTED number, not a helper's return, because the
  * persisted number is the property that was wrong in production.
  */
-vi.mock("../../agents/agent-scope.js", () => ({
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   resolveAgentConfig: vi.fn(() => ({})),
   resolveAgentDir: vi.fn(() => "/tmp/agent"),
   resolveSessionAgentId: vi.fn(() => "main"),

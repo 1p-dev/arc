@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   resolveModelForJob: vi.fn(),
 }));
 
-vi.mock("../agents/agent-scope.js", () => ({
+vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
   resolveDefaultAgentId: () => "main",
   resolveAgentWorkspaceDir: () => "workspace",
   resolveAgentDir: () => "agent",

@@ -19,7 +19,8 @@ function createMockLogger() {
 }
 
 vi.mock("../../../gateway/boot.js", () => ({ runBootOnce }));
-vi.mock("../../../agents/agent-scope.js", () => ({
+vi.mock("../../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../agents/agent-scope.js")>()),
   listAgentIds,
   resolveAgentWorkspaceDir,
 }));

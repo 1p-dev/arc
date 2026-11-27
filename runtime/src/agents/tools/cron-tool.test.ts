@@ -8,7 +8,8 @@ vi.mock("../../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
 }));
 
-vi.mock("../agent-scope.js", () => ({
+vi.mock("../agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agent-scope.js")>()),
   resolveSessionAgentId: () => "agent-123",
 }));
 

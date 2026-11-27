@@ -24,7 +24,10 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   loadConfig,
 }));
 vi.mock("../../agents/simple-completion.js", () => ({ completeSimpleText }));
-vi.mock("../../agents/agent-scope.js", () => ({ resolveAgentDir }));
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
+  resolveAgentDir,
+}));
 vi.mock("../../sessions/session-title-authority.js", () => ({ setAuthoritativeSessionTitle }));
 vi.mock("./session-row.js", () => ({ readAutoTitleSessionRow }));
 vi.mock("./transcript.js", () => ({ readAutoTitleMessages }));

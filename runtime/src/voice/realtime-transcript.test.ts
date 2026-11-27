@@ -18,7 +18,10 @@ vi.mock("./sessions.js", () => sessions);
 vi.mock("../gateway/session-utils.lookup.js", () => lookup);
 vi.mock("../gateway/server-methods/chat-transcript-append.js", () => append);
 vi.mock("../sessions/session-index-message.js", () => index);
-vi.mock("../agents/agent-scope.js", () => scope);
+vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
+  ...scope,
+}));
 vi.mock("../agents/prompt/operator-section.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   operatorTimeZoneForTurn: zone.operatorTimeZoneForTurn,

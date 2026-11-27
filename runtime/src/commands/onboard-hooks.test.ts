@@ -11,7 +11,8 @@ vi.mock("../hooks/hooks-status.js", () => ({
   buildWorkspaceHookStatus: vi.fn(),
 }));
 
-vi.mock("../agents/agent-scope.js", () => ({
+vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
   resolveAgentWorkspaceDir: vi.fn().mockReturnValue("/mock/workspace"),
   resolveDefaultAgentId: vi.fn().mockReturnValue("main"),
 }));

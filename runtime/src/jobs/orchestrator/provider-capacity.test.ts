@@ -20,7 +20,8 @@ vi.mock("../../agents/auth-profiles/availability.js", () => ({
   resolveProviderCapacity: (...args: unknown[]) => sdk.capacity(...(args as [])),
   resolveChainCapacity: (...args: unknown[]) => sdk.chainCapacity(...(args as [])),
 }));
-vi.mock("../../agents/agent-scope.js", () => ({
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   resolveRunModelChain: (...args: unknown[]) => sdk.chain(...(args as [])),
 }));
 vi.mock("../../config/io.js", () => ({
