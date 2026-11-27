@@ -45,6 +45,12 @@ When the origin is in use, the gateway changes the page as it sends it:
 
 The build resolves every other URL for its own files from the file that asks for it, so lazy-loaded chunks, stylesheets, fonts and images all follow the entry script to the origin. A browser refuses to start a worker from another origin, so the UI starts its workers through a small `blob:` module that imports the script from the origin. The 3D viewer's libraries load from the installation itself.
 
+## The UI image
+
+Where the web UI is served by the UI image's nginx rather than by the gateway, the image reads the same `PLAYER_ONE_UI_ASSET_ORIGIN` when its container starts. Nothing about an origin is built into the image, so one image serves every installation, each with its own origin or none.
+
+At start, a script in the image (`/docker-entrypoint.d/40-player-one-ui-asset-origin.sh`) checks the value and the origin as the gateway does: it fetches the entry script, reading at most 16 MB of it, and compares its SHA-256 with the one the build recorded, and the shell it writes carries the same `integrity` attributes. It asks once, at start: a restart or a roll asks again. When the check passes, it writes the rewritten `index.html` and two small switch files into `/tmp/player-one-ui`, and nginx serves the page and the policy from there. It writes nowhere else, so the image's own folders may be read-only. When the value is unset, invalid or the check fails, it writes nothing and nginx serves exactly what it served before. It logs one line, starting `player-one-ui-asset-origin:`, that says which and why. It never stops the container from starting.
+
 ## What the CDN must send
 
 The CDN serves the same files as the installation's own `/assets/`, by the same paths, with these headers on every file, fonts included:

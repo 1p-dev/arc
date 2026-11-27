@@ -29,6 +29,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { assetIntegrity } from "../src/gateway/control-ui-asset-integrity.js";
+import {
+  addAssetIntegrity,
+  findIndexHtmlEntryScript,
+  rewriteIndexHtmlAssetUrls,
+} from "../src/gateway/control-ui-asset-origin.js";
 import {
   buildControlUiCspHeader,
   buildWasmWorkerCspHeader,
@@ -69,6 +75,43 @@ const UI_FALLBACK_VAR = "$player_one_ui_fallback";
 const SPA_SHELL_URI = "/index.html";
 const UNKNOWN_ROUTE_URI = "/__player_one_ui/unknown-route";
 const MISSING_FILE_URI = "/__player_one_ui/missing-file";
+
+/**
+ * The UI asset origin (runtime/src/gateway/control-ui-asset-origin.ts) on this image. The origin is not known at
+ * build time: one image serves every installation, and each shared-UI Deployment names its own origin in
+ * PLAYER_ONE_UI_ASSET_ORIGIN. So the generator writes the on-state with a placeholder, and the start script
+ * (ui/nginx/40-player-one-ui-asset-origin.sh) fills it in, once the origin has answered for this build's entry.
+ *
+ *   ASSET_ORIGIN_PLACEHOLDER    an origin `parseUiAssetOrigin` accepts, so the gateway's own builders place it
+ *   ASSET_SOURCES_VAR           where it sits in the CSP: "" until the start script switches it on, then
+ *                               " <origin>/assets/" (path-scoped, as the gateway's), so the off policy is byte
+ *                               for byte today's
+ *   ASSET_ORIGIN_SHELL_URI      the internal location that serves the rewritten index.html from RUNTIME_DIR
+ *   RUNTIME_DIR                 the one place the start script writes, outside the image's own folders, so a
+ *                               read-only root still works; empty there means off
+ */
+const ASSET_ORIGIN_PLACEHOLDER = "https://player-one-ui-asset-origin.invalid";
+const ASSET_SOURCES_VAR = "$player_one_ui_asset_sources";
+const UI_SHELL_VAR = "$player_one_ui_shell";
+const ASSET_ORIGIN_SHELL_URI = "/__player_one_ui/asset-origin-shell";
+const RUNTIME_DIR = "/tmp/player-one-ui";
+/** In the image: the build-time half the start script reads (Dockerfile.ui copies the generator's asset-origin/). */
+const ASSET_ORIGIN_BUILD_DIR = "/etc/nginx/player-one/asset-origin";
+
+/** The CSP with the asset sources as an nginx variable: the gateway's own policy with the placeholder in place. */
+function cspWithAssetSources(opts: Parameters<typeof buildControlUiCspHeader>[0]): string {
+  const withPlaceholder = buildControlUiCspHeader({ ...opts, assetOrigin: ASSET_ORIGIN_PLACEHOLDER });
+  const spliced = withPlaceholder.split(` ${ASSET_ORIGIN_PLACEHOLDER}/assets/`).join(ASSET_SOURCES_VAR);
+  // Off, the variable is empty and the header must be exactly the policy without an asset origin. Checked here,
+  // at build time, so a change to the builder can never ship a policy nginx would send differently.
+  if (
+    spliced.split(ASSET_SOURCES_VAR).join("") !== buildControlUiCspHeader(opts) ||
+    spliced.includes(ASSET_ORIGIN_PLACEHOLDER)
+  ) {
+    throw new Error("the asset-origin CSP does not reduce to the gateway's policy when off");
+  }
+  return spliced;
+}
 
 /** A literal path as an anchored regex fragment. */
 function escapeRegex(literal: string): string {
@@ -134,7 +177,14 @@ function fileLikeRegex(extensions: readonly string[]): string {
   return `~*/[^/]+\\.(${extensions.map((e) => escapeRegex(e.slice(1))).join("|")})$`;
 }
 
-function generate(indexHtmlPath: string): { maps: string; headers: string } {
+function generate(indexHtmlPath: string): {
+  maps: string;
+  headers: string;
+  assetOriginIndexHtml: string;
+  entryScript: string;
+  /** The entry script's SHA-256 in hex, as busybox's sha256sum prints it, for the start script's compare. */
+  entrySha256Hex: string;
+} {
   const html = readFileSync(indexHtmlPath, "utf8");
   const inlineScriptHashes = computeInlineScriptHashes(html);
   if (inlineScriptHashes.length === 0) {
@@ -144,9 +194,30 @@ function generate(indexHtmlPath: string): { maps: string; headers: string } {
     throw new Error(`${indexHtmlPath} has no inline <script>: refusing to generate a CSP with nothing pinned`);
   }
 
-  const lockedCsp = buildControlUiCspHeader({ inlineScriptHashes });
+  const entryScript = findIndexHtmlEntryScript(html);
+  if (!entryScript) {
+    // The start script asks the asset origin for this file; without one it could never switch on.
+    throw new Error(`${indexHtmlPath} has no module entry script under /assets/`);
+  }
+  // The on-state shell pins every file a tag loads to this build's bytes, as the gateway's does: the built files sit
+  // beside index.html (Dockerfile.ui copies the whole dist into this stage).
+  const bundleDir = path.dirname(indexHtmlPath);
+  const withIntegrity = addAssetIntegrity(html, (assetPath) => assetIntegrity(bundleDir, assetPath));
+  if (!withIntegrity) {
+    throw new Error(`${indexHtmlPath} loads an /assets/ file that is not beside it: cannot pin its integrity`);
+  }
+  const entryIntegrity = assetIntegrity(bundleDir, entryScript);
+  if (!entryIntegrity) {
+    throw new Error(`${entryScript} is not beside ${indexHtmlPath}`);
+  }
+  const assetOriginIndexHtml = rewriteIndexHtmlAssetUrls(withIntegrity, ASSET_ORIGIN_PLACEHOLDER);
+  if (computeInlineScriptHashes(assetOriginIndexHtml).join(" ") !== inlineScriptHashes.join(" ")) {
+    throw new Error("rewriting index.html for an asset origin moved its inline-script hashes");
+  }
+
+  const lockedCsp = cspWithAssetSources({ inlineScriptHashes });
   const workerCsp = buildWasmWorkerCspHeader();
-  const sidekickCsp = buildControlUiCspHeader({
+  const sidekickCsp = cspWithAssetSources({
     inlineScriptHashes,
     frameAncestors: [...SIDEKICK_EXTENSION_ORIGINS, TENANT_ANCESTORS_VAR],
   });
@@ -200,6 +271,22 @@ map $request_uri $player_one_wasm_worker {
     "${wasmWorkerRegex()}"  1;
 }
 
+# The UI asset origin, when the start script has switched it on
+# (ui/nginx/40-player-one-ui-asset-origin.sh): " <origin>" in the CSP's asset
+# directives below, and the rewritten index.html as the app shell. Both files
+# live in ${RUNTIME_DIR}, which only that script writes, and only once the
+# origin has answered for this build's entry script. With no file there the
+# variables keep their defaults, and every header and body is today's. A glob
+# that matches nothing is not an error.
+map "on" ${ASSET_SOURCES_VAR} {
+    default  "";
+    include  ${RUNTIME_DIR}/asset-sources.conf*;
+}
+map "on" ${UI_SHELL_VAR} {
+    default  ${SPA_SHELL_URI};
+    include  ${RUNTIME_DIR}/shell.conf*;
+}
+
 # Keyed by both answers: the presentation route, then the worker. A worker
 # script is never a presentation route, so "01" is the only worker key.
 map "$sidekick_presentation$player_one_wasm_worker" $player_one_content_security_policy {
@@ -241,9 +328,9 @@ map $sidekick_presentation $player_one_x_frame_options {
 # classifyUiMiss decodes the path itself before reading it.
 map $uri ${UI_FALLBACK_VAR} {
     default  ${UNKNOWN_ROUTE_URI};
-    /        ${SPA_SHELL_URI};
+    /        ${UI_SHELL_VAR};
     "${fileLikeRegex(ASSET_FILE_EXTENSIONS)}"  ${MISSING_FILE_URI};
-    "${knownRouteRegex()}"  ${SPA_SHELL_URI};
+    "${knownRouteRegex()}"  ${UI_SHELL_VAR};
     "${fileLikeRegex(DOWNLOAD_FILE_EXTENSIONS)}"  ${MISSING_FILE_URI};
 }
 `;
@@ -270,7 +357,8 @@ add_header Referrer-Policy "no-referrer" always;
 add_header X-Robots-Tag "noindex, nofollow" always;
 `;
 
-  return { maps, headers };
+  const entrySha256Hex = Buffer.from(entryIntegrity.slice("sha256-".length), "base64").toString("hex");
+  return { maps, headers, assetOriginIndexHtml, entryScript, entrySha256Hex };
 }
 
 function main(): void {
@@ -279,11 +367,16 @@ function main(): void {
     console.error("usage: generate-ui-nginx-policy.js <built index.html> <out dir>");
     process.exit(2);
   }
-  const { maps, headers } = generate(indexHtmlPath);
-  mkdirSync(outDir, { recursive: true });
+  const { maps, headers, assetOriginIndexHtml, entryScript, entrySha256Hex } = generate(indexHtmlPath);
+  mkdirSync(path.join(outDir, "asset-origin"), { recursive: true });
   writeFileSync(path.join(outDir, "policy-maps.conf"), maps, "utf8");
   writeFileSync(path.join(outDir, "policy-headers.conf"), headers, "utf8");
-  console.log(`wrote policy-maps.conf and policy-headers.conf to ${outDir}`);
+  // What the start script fills in and asks for (ASSET_ORIGIN_BUILD_DIR in the image).
+  writeFileSync(path.join(outDir, "asset-origin", "index.html"), assetOriginIndexHtml, "utf8");
+  writeFileSync(path.join(outDir, "asset-origin", "entry"), `${entryScript}\n`, "utf8");
+  writeFileSync(path.join(outDir, "asset-origin", "placeholder"), `${ASSET_ORIGIN_PLACEHOLDER}\n`, "utf8");
+  writeFileSync(path.join(outDir, "asset-origin", "entry.sha256"), `${entrySha256Hex}\n`, "utf8");
+  console.log(`wrote policy-maps.conf, policy-headers.conf and asset-origin/ to ${outDir}`);
 }
 
 export {
@@ -298,6 +391,12 @@ export {
   SPA_SHELL_URI,
   UNKNOWN_ROUTE_URI,
   MISSING_FILE_URI,
+  ASSET_ORIGIN_PLACEHOLDER,
+  ASSET_SOURCES_VAR,
+  UI_SHELL_VAR,
+  ASSET_ORIGIN_SHELL_URI,
+  RUNTIME_DIR,
+  ASSET_ORIGIN_BUILD_DIR,
 };
 
 // Only when run as a program, so the tests can import generate() directly.

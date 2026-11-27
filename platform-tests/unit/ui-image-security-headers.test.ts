@@ -1,4 +1,4 @@
-import { readFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,11 +18,14 @@ import {
 } from "../../runtime/src/gateway/control-ui-routing.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../../runtime/src/gateway/sidekick-extension-origins.js";
 import {
+  ASSET_ORIGIN_SHELL_URI,
+  ASSET_SOURCES_VAR,
   generate,
   MISSING_FILE_URI,
   SPA_SHELL_URI,
   TENANT_ANCESTORS_VAR,
   UI_FALLBACK_VAR,
+  UI_SHELL_VAR,
   UNKNOWN_ROUTE_URI,
 } from "../../runtime/scripts/generate-ui-nginx-policy.js";
 
@@ -70,7 +73,7 @@ function directives(text: string): string {
 /** A built index.html with one inline boot script, as Vite emits. */
 const INDEX_HTML = `<!doctype html>
 <html><head><title>Player One</title>
-<script type="module" src="/assets/index-abc123.js"></script>
+<script type="module" src="/assets/index-abc12345.js"></script>
 <script>window.__PLAYER_ONE_BOOT__ = Date.now();</script>
 </head><body><div id="root"></div></body></html>`;
 
@@ -78,6 +81,9 @@ function generated(html = INDEX_HTML): { maps: string; headers: string } {
   const dir = mkdtempSync(path.join(tmpdir(), "player-one-ui-policy-"));
   const file = path.join(dir, "index.html");
   writeFileSync(file, html, "utf8");
+  // The entry beside it, as the policy stage has the whole bundle: the asset-origin shell pins its integrity.
+  mkdirSync(path.join(dir, "assets"));
+  writeFileSync(path.join(dir, "assets", "index-abc12345.js"), "export {};\n", "utf8");
   return generate(file);
 }
 
@@ -134,18 +140,27 @@ function parseMap(conf: string, variable: string): NginxMap {
   return { source: at[1].replace(/^"|"$/gu, ""), entries, fallback };
 }
 
+/**
+ * The app shell a map value names, with no UI asset origin switched on: the shell variable is its map's default
+ * then (/index.html), which is how every case below reads the image as it serves today. The on-state is
+ * ui-image-asset-origin.test.ts.
+ */
+function offState(value: string): string {
+  return value === UI_SHELL_VAR ? parseMap(OUT.maps, UI_SHELL_VAR.slice(1)).fallback : value;
+}
+
 function evaluate(map: NginxMap, input: string): string {
   for (const e of map.entries) {
     if (e.regex === null && e.key === input) {
-      return e.value;
+      return offState(e.value);
     }
   }
   for (const e of map.entries) {
     if (e.regex?.test(input)) {
-      return e.value;
+      return offState(e.value);
     }
   }
-  return map.fallback;
+  return offState(map.fallback);
 }
 
 const routeMap = parseMap(OUT.maps, "sidekick_presentation");
@@ -159,7 +174,11 @@ const fallbackMap = parseMap(OUT.maps, UI_FALLBACK_VAR.slice(1));
 function headersFor(requestUri: string): { csp: string; xfo: string | undefined } {
   const presentation = evaluate(routeMap, requestUri);
   const worker = evaluate(workerMap, requestUri);
-  const csp = evaluate(cspMap, `${presentation}${worker}`).replace(TENANT_ANCESTORS_VAR, "").replace(/ +;/gu, ";");
+  // Both variables as nginx expands them with no chart drop-in and no asset origin: empty.
+  const csp = evaluate(cspMap, `${presentation}${worker}`)
+    .replace(TENANT_ANCESTORS_VAR, "")
+    .replaceAll(ASSET_SOURCES_VAR, "")
+    .replace(/ +;/gu, ";");
   const xfo = evaluate(xfoMap, presentation);
   return { csp, xfo: xfo || undefined };
 }
@@ -503,8 +522,9 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
   it("answers an unknown route with the shell and the status kept at 404", () => {
     const block = exactLocation(UNKNOWN_ROUTE_URI);
     expect(block).toContain("internal;");
-    // Not `error_page 404 = /index.html`, which would turn the shell back into a 200.
-    expect(block).toContain(`error_page 404 ${SPA_SHELL_URI};`);
+    // Not `error_page 404 = /index.html`, which would turn the shell back into a 200. The shell is the variable
+    // the fallback map uses too: /index.html, or the copy on the UI asset origin once that is switched on.
+    expect(block).toContain(`error_page 404 ${UI_SHELL_VAR};`);
     expect(block).toMatch(/return 404;/u);
     expect(block).toContain(HEADERS_INCLUDE);
   });
@@ -528,7 +548,11 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
       const head = block.slice(0, block.indexOf("{")).trim();
       const body = directives(block.slice(0, block.indexOf("}")));
       const cache = body.split("\n").filter((l) => l.includes("add_header Cache-Control"));
-      const servesShellOr404 = head === "/" || head === `= ${UNKNOWN_ROUTE_URI}` || head === `= ${MISSING_FILE_URI}`;
+      const servesShellOr404 =
+        head === "/" ||
+        head === `= ${UNKNOWN_ROUTE_URI}` ||
+        head === `= ${MISSING_FILE_URI}` ||
+        head === `= ${ASSET_ORIGIN_SHELL_URI}`;
       for (const line of cache) {
         expect(line.trim().endsWith(" always;"), `${head}: ${line.trim()}`).toBe(servesShellOr404);
       }
@@ -537,7 +561,7 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
 
   it("names internal locations that are neither routes nor files", () => {
     // Otherwise a fallback could land on a URI the map sends somewhere else.
-    for (const uri of [UNKNOWN_ROUTE_URI, MISSING_FILE_URI]) {
+    for (const uri of [UNKNOWN_ROUTE_URI, MISSING_FILE_URI, ASSET_ORIGIN_SHELL_URI]) {
       expect(classifyUiMiss(uri), uri).toBe("unknown-route");
     }
   });
@@ -556,13 +580,13 @@ describe("the image is wired to use it", () => {
       "COPY --from=policy-generator /out/policy-headers.conf /etc/nginx/player-one/policy-headers.conf",
     );
     // The generator hashes the document the image actually serves.
-    expect(DOCKERFILE).toContain("COPY --from=builder /build/ui/dist/index.html ./index.html");
+    expect(DOCKERFILE).toContain("COPY --from=builder /build/ui/dist ./dist");
     // The bundle is ESM, so it must be .mjs: a .js file is ESM to node only
     // through the syntax detection added in 22.7, and this stage floats on
     // node:22. The generator's own main-module guard is module-identity based
     // for the same reason -- neither should rest on a name or a default.
     expect(DOCKERFILE).toContain("--outfile=generate-ui-nginx-policy.mjs");
-    expect(DOCKERFILE).toContain("RUN node generate-ui-nginx-policy.mjs index.html /out");
+    expect(DOCKERFILE).toContain("RUN node generate-ui-nginx-policy.mjs dist/index.html /out");
     expect(DOCKERFILE).not.toContain("generate-ui-nginx-policy.js");
     // Every module the bundle needs must be in the build context.
     for (const mod of ["control-ui-csp", "control-ui-routing", "control-ui-http-utils", "sidekick-extension-origins"]) {
