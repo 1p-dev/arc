@@ -68,12 +68,13 @@ export type HarnessSignInRest = { until: number; reason: string };
 
 /**
  * What changes the account Arc keeps for a sign-in held on a computer: a failure of the sign-in itself, a turn that
- * ended well, a limit that rests the account, or what the person told the setup.
+ * ended well, a limit that rests the account, the plan a session named, or what the person told the setup.
  */
 export type HarnessSignInChange =
   | { kind: "failed"; status: Extract<MachineSignInStatus, "expired" | "needs-verifying"> }
   | { kind: "turn-ok" }
   | { kind: "resting"; rest: HarnessSignInRest }
+  | { kind: "plan"; name: string }
   | { kind: "told"; status?: MachineSignInStatus; email?: string };
 
 /** Where a session's changes to the account go; tests give their own. */
@@ -118,7 +119,7 @@ export type HarnessSignInWatch = {
   turnFailed: (error: unknown) => void;
   /** A turn ended well: the sign-in works. */
   turnSucceeded: () => void;
-  /** What the session's status adds about the sign-in (its limits, its rest); nothing when there is nothing to say. */
+  /** What the session's status adds about the sign-in (its rest); nothing when there is nothing to say. */
   details: (now: number) => Record<string, unknown>;
 };
 
@@ -140,13 +141,12 @@ export type HarnessSignIn = {
     now: number;
     refused: "start" | "turn";
   }) => string | undefined;
-  /** One session's view of its sign-in. `model` is the session's model now, by the harness's own id. */
+  /** One session's view of its sign-in. */
   watch: (params: {
     sessionKey: string;
     agentId: string;
     computer: HarnessSignInComputer;
     now: () => number;
-    model: () => string | undefined;
     write?: HarnessSignInWrite;
   }) => HarnessSignInWatch;
   /** A session opened on `computer` with this `session/new` answer: what it says of the sign-in (its plan). */
@@ -155,6 +155,7 @@ export type HarnessSignIn = {
     computer: HarnessSignInComputer;
     answer: unknown;
     now: number;
+    write?: HarnessSignInWrite;
   }) => void;
   /** What a turn used, from its prompt answer's `usage`: Arc's endpoint never sees the harness's calls. */
   turnUsage: (usage: unknown) => HarnessTurnUsage | undefined;

@@ -7,7 +7,6 @@ import type { AcpRuntimeComputer } from "../../runtime/types.js";
 import { ArcHarnessRuntime } from "../runtime.js";
 import type { AcpTransport } from "../transport.js";
 import { agySignInAccountOf, recordAgySignIn } from "./account.js";
-import { resetAntigravityRestingForTests } from "./quota.js";
 
 /**
  * The account's round trip through the real store (plan A-1126-42): the setup tells it signed in, a turn then fails on
@@ -20,7 +19,6 @@ const COMPUTER: AcpRuntimeComputer = { name: "studio", nodeId: "node-round-trip"
 const ID = machineSignInProfileId(COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
 
 afterEach(async () => {
-  resetAntigravityRestingForTests();
   await updateAuthProfileStoreWithLock({
     updater: (store) => {
       delete store.profiles[ID];

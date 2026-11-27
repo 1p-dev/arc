@@ -289,10 +289,6 @@ export class ArcHarnessRuntime implements AcpRuntime {
       agentId: resolveAgentIdFromSessionKey(plan.sessionKey),
       computer: plan.computer,
       now: this.deps.ownSignIn?.now ?? Date.now,
-      model: () => {
-        const session = this.sessions.get(plan.sessionKey);
-        return session ? sessionModels(session.sessionState).current : undefined;
-      },
       ...(write ? { write } : {}),
     });
     this.signInWatches.set(plan.sessionKey, watch);

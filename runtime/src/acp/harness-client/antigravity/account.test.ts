@@ -1,80 +1,35 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { checkOnboardStatus } from "../../../agents/auth-profiles/onboard-status.js";
 import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../../agents/auth-profiles/types.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
 import { type AgyAccountDeps, agySignInAccountOf, applyAgySignIn, recordAgySignIn, toldEmail } from "./account.js";
-import { recordAgyQuota } from "./quota-store.js";
-import {
-  type AgyQuota,
-  AgyQuotaWatch,
-  type AgySignInEvent,
-  parseAgyUsage,
-  resetAntigravityRestingForTests,
-} from "./quota.js";
-import { ANTIGRAVITY_PLAN_HIGH } from "./usage.js";
+import { AgyQuotaWatch, type AgySignInEvent } from "./quota.js";
 
 /**
  * The account Arc keeps for the Google sign-in the user's own Antigravity CLI holds on their computer (plan A-1126-42,
  * part B), from what the sessions themselves see: a turn that ends well makes it signed in (creating it), a turn or open
- * that fails on the sign-in marks it expired or needs-verifying, the person's email is kept as told, and a Google limit
- * rests the whole account unless the stored read shows another group with room.
+ * that fails on the sign-in marks it expired or needs-verifying, the plan a session names is kept on it, the person's
+ * email is kept as told, and a Google limit rests the whole account: its usage cooldown is the one store of that rest.
  */
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
 const NODE = "node-7f3a";
 const ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER);
-const GEMINI_RESET = "2026-12-03T21:17:23Z";
-const CLAUDE_RESET = "2026-11-27T03:00:00Z";
-
-function quota(gemini: number, claude: number): AgyQuota {
-  const parsed = parseAgyUsage(
-    JSON.stringify({
-      status: "SUCCESS",
-      command: {
-        data: {
-          groups: [
-            {
-              name: "Gemini Models",
-              description: "Models within this group: Gemini 4 Hydrogen",
-              buckets: [
-                { id: "g-weekly", window: "weekly", remaining_fraction: gemini, reset_time: GEMINI_RESET },
-                { id: "g-5h", window: "5h", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" },
-              ],
-            },
-            {
-              name: "Claude and GPT models",
-              buckets: [{ id: "3p-5h", window: "5h", remaining_fraction: claude, reset_time: CLAUDE_RESET }],
-            },
-          ],
-        },
-      },
-    }),
-    NOW,
-  );
-  if (!parsed) {
-    throw new Error("fixture did not parse");
-  }
-  return parsed;
-}
+const PLAN = "Google AI Ultra";
 
 const empty = (): AuthProfileStore => ({ version: 1, profiles: {} });
 
-afterEach(() => {
-  resetAntigravityRestingForTests();
-});
-
 describe("the account from a session's turns", () => {
-  it("is created by the first turn that ends well, signed in, with the computer's name and the stored read's plan", () => {
+  it("is created by the first turn that ends well, signed in, with the computer's name", () => {
     const store = empty();
     expect(
       applyAgySignIn(store, {
         provider: GOOGLE_ANTIGRAVITY_PROVIDER,
         nodeId: NODE,
         computerName: "Studio",
-        plan: ANTIGRAVITY_PLAN_HIGH,
         now: NOW,
         change: { kind: "turn-ok" },
       }),
@@ -85,8 +40,30 @@ describe("the account from a session's turns", () => {
       nodeId: NODE,
       status: "signed-in",
       statusAt: NOW,
-      metadata: { computerName: "Studio", plan: ANTIGRAVITY_PLAN_HIGH },
+      metadata: { computerName: "Studio" },
     });
+  });
+
+  it("keeps the plan a session named in its metadata, creating the account signed in, and keeps a status it has", () => {
+    const store = empty();
+    const plan = (name: string, now: number) =>
+      applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        now,
+        change: { kind: "plan", name },
+      });
+    expect(plan(PLAN, NOW)).toBe(true);
+    expect(store.profiles[ID]).toMatchObject({ status: "signed-in", metadata: { plan: PLAN } });
+    expect(plan(PLAN, NOW + 1)).toBe(false);
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW + 2,
+      change: { kind: "failed", status: "expired" },
+    });
+    expect(plan("Google AI Pro", NOW + 3)).toBe(true);
+    expect(store.profiles[ID]).toMatchObject({ status: "expired", metadata: { plan: "Google AI Pro" } });
   });
 
   it("a later turn with nothing new writes nothing, and a new computer name is kept with the status time", () => {
@@ -185,8 +162,8 @@ describe("statuses from failures", () => {
   it("a session's failed turns and its good ones tell the account, without holding up the watch", () => {
     const events: AgySignInEvent[] = [];
     const watch = new AgyQuotaWatch(
-      { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId: NODE },
-      { now: () => NOW, model: () => undefined, onSignIn: (event) => void events.push(event) },
+      { sessionKey: "agent:agy:acp:1" },
+      { now: () => NOW, onSignIn: (event) => void events.push(event) },
     );
     watch.noteSignInFailure(
       Object.assign(new Error("Antigravity CLI prompt failed: Authentication required"), { rpcCode: -32000 }),
@@ -256,31 +233,12 @@ describe("what the person told", () => {
 });
 
 describe("whole-account resting, from a turn's Google limit", () => {
-  function watchOn(model: string | undefined) {
+  it("rests the whole account for the fallback, since Google does not say when its limit resets", () => {
     const events: AgySignInEvent[] = [];
     const watch = new AgyQuotaWatch(
-      { sessionKey: "agent:agy:acp:1", agentId: "agy", nodeId: NODE },
-      { now: () => NOW, model: () => model, onSignIn: (event) => void events.push(event) },
+      { sessionKey: "agent:agy:acp:1" },
+      { now: () => NOW, onSignIn: (event) => void events.push(event) },
     );
-    return { watch, events };
-  }
-
-  it("rests the whole account when the stored read shows every group out", () => {
-    recordAgyQuota({ nodeId: NODE, quota: quota(0, 0) });
-    const { watch, events } = watchOn("gemini-4-hydrogen");
-    watch.afterFailure(true);
-    expect(events).toEqual([{ kind: "resting", rest: { until: Date.parse(GEMINI_RESET), reason: "weekly-limit" } }]);
-  });
-
-  it("rests only the group's models when the stored read shows another group with room", () => {
-    recordAgyQuota({ nodeId: NODE, quota: quota(0, 1) });
-    const { watch, events } = watchOn("gemini-4-hydrogen");
-    watch.afterFailure(true);
-    expect(events).toEqual([]);
-  });
-
-  it("with no stored read, rests the whole account for the turn's fallback rest", () => {
-    const { watch, events } = watchOn("gemini-4-hydrogen");
     watch.afterFailure(true);
     expect(events).toEqual([{ kind: "resting", rest: { until: NOW + 15 * 60_000, reason: "limit" } }]);
     watch.afterFailure(false);
@@ -301,28 +259,20 @@ describe("whole-account resting, from a turn's Google limit", () => {
           [profileId]: { usageCooldownUntil: until, usageCooldownReason: reason },
         };
       }),
-      storedPlan: () => undefined,
     };
     return { store, deps };
   }
 
-  it("writes the rest with the usage cooldown's own writer, only on an account that exists", async () => {
-    const { deps } = fakeDeps();
-    const rest = { until: Date.parse(GEMINI_RESET), reason: "weekly-limit" };
+  it("writes the rest with the usage cooldown's own writer, creating the account signed in when it has none", async () => {
+    const { store, deps } = fakeDeps();
+    const rest = { until: NOW + 15 * 60_000, reason: "limit" };
     await recordAgySignIn(
       { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "resting", rest } },
       deps,
     );
-    expect(deps.markCooldown).not.toHaveBeenCalled();
-    await recordAgySignIn(
-      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "turn-ok" } },
-      deps,
-    );
-    await recordAgySignIn(
-      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "resting", rest } },
-      deps,
-    );
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("signed-in");
     expect(deps.markCooldown).toHaveBeenCalledWith(expect.objectContaining({ profileId: ID, ...rest }));
+    expect(store.usageStats?.[ID]?.usageCooldownUntil).toBe(rest.until);
   });
 
   it("a turn that ends well on a signed-in account takes no lock", async () => {
@@ -342,7 +292,12 @@ describe("whole-account resting, from a turn's Google limit", () => {
 
 describe("through the real store", () => {
   it("writes the account through the store's locked update, rests it, and the Accounts row shows the rest", async () => {
-    recordAgyQuota({ nodeId: NODE, quota: quota(0.5, 1) });
+    await recordAgySignIn({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "plan", name: PLAN },
+    });
     const account = await recordAgySignIn({
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
@@ -353,7 +308,7 @@ describe("through the real store", () => {
     expect(account).toMatchObject({
       type: "machine",
       status: "signed-in",
-      metadata: { computerName: "Studio", plan: ANTIGRAVITY_PLAN_HIGH },
+      metadata: { computerName: "Studio", plan: PLAN },
     });
     const until = Date.now() + 60 * 60_000;
     await recordAgySignIn({
