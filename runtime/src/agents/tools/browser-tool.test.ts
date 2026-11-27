@@ -204,7 +204,11 @@ vi.mock("./gateway.js", () => gatewayMocks);
 const configMocks = vi.hoisted(() => ({
   loadConfig: vi.fn(() => ({ browser: {} })),
 }));
-vi.mock("../../config/config.js", () => configMocks);
+// The device take-over check reaches the exec approval card, whose gateway call reads more of config: keep the rest real.
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  ...configMocks,
+}));
 
 const sessionTabRegistryMocks = vi.hoisted(() => ({
   claimTrackedTargetForSession: vi.fn(() => ({ previousOwner: "agent:main:other" })),
