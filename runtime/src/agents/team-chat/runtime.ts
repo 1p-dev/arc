@@ -37,7 +37,7 @@ import {
   harnessTakeOnCardLine,
   harnessTakeOnTarget,
   type HarnessTakeOnTarget,
-  harnessTakeOverOffered,
+  harnessTakeOverAvailable,
   isHarnessSession,
   readRecentInboundTexts,
   withQuotedText,
@@ -491,6 +491,8 @@ export function createAgentChatRuntime(
       deps,
       forceNew: action === "start",
       projectChecked: startProjectId !== undefined,
+      // A harness send refused for its outside label alone reaches the take-over step below, not a refusal here.
+      ...(action === "send" && options.takeOverTool ? { harnessTakeOver: true } : {}),
     });
     if (!resolved.ok) {
       return resolved.result;
@@ -528,7 +530,14 @@ export function createAgentChatRuntime(
           senderOrigin = approved.origin;
           context = { ...context, senderOrigin };
           takenOverMessage = approved.message;
-        } else if (options.takeOverTool && harnessTakeOverOffered(sender)) {
+        } else if (
+          options.takeOverTool &&
+          (await harnessTakeOverAvailable({
+            cfg: context.cfg,
+            targetSessionKey: oriented.recipientSessionKey,
+            sender,
+          }))
+        ) {
           // Rule 2 of D-1127: a harness that can change things waits for the operator's yes, one card at a time.
           const target = harnessTakeOnTarget(oriented.recipientSessionKey);
           if (!target.readOnly && takeOnCardWaiting(context.requesterSessionKey)) {

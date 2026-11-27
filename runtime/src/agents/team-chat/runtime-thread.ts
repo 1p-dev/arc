@@ -294,6 +294,11 @@ export async function resolveTeamChatThread(params: {
    * which the chat will not live in, is not asked again.
    */
   projectChecked?: boolean;
+  /**
+   * A send that offers a harness take-over: the target's harness refusal is left to the caller's take-over step
+   * (`checkAgentChatTargetAccess`), which asks the check again with the origin the message goes out with.
+   */
+  harnessTakeOver?: boolean;
 }): Promise<
   { ok: true; oriented: OrientedThread; created: boolean } | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
@@ -414,6 +419,7 @@ export async function resolveTeamChatThread(params: {
     label: typeof params.args.label === "string" ? params.args.label : undefined,
     agentId: typeof params.args.agentId === "string" ? params.args.agentId : undefined,
     callGateway: params.deps.callGateway,
+    ...(params.harnessTakeOver ? { harnessTakeOver: true } : {}),
   });
   if (!target.ok) {
     return {

@@ -28,7 +28,7 @@ vi.mock("../harness-permissions/index.js", async (importOriginal) => {
   return {
     ...actual,
     isHarnessSession: () => true,
-    harnessTakeOverOffered: () => true,
+    harnessTakeOverAvailable: async () => true,
     harnessTakeOnTarget: () => ({ agentId: "claude", readOnly: hoisted.readOnly, machine: undefined }),
     readRecentInboundTexts: async () => [],
   };

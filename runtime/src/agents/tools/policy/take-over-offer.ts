@@ -1,6 +1,6 @@
 import { readJobOriginForSession } from "../../../jobs/store/job-origin.js";
 import type { TurnOrigin } from "../../../sessions/message-origin.js";
-import { readSessionOrigin } from "../../../sessions/session-origin.js";
+import { readSessionStart } from "../../../sessions/session-origin.js";
 import { chatIsHosted, insideSessionPassesOn, isSharedChatKey } from "./inside-session.js";
 import { resolveOperatorDeviceDenial } from "./operator-devices.js";
 
@@ -25,6 +25,30 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
  */
 export const TAKE_OVER_OFFER_ENABLED = true;
 
+/**
+ * Whether a session started inside, as its row shows: not one an outside turn started, nor one working for a job an
+ * outside turn made. Either is that party's work, whatever it does later. Asked of the session taking work on, and of
+ * the session that made each job a harness send's turn carries (`harness-permissions/take-over.ts`). Throws as the
+ * stores throw.
+ *
+ * A session with no row shows nothing of how it started (a maker purged or reaped while its job still fires), and is
+ * not inside. One an agent created records the origin of the turn that started it, and only the operator's is inside:
+ * with none it is never the operator's (`originOfSessionRow`, PR #205 round 2; a spawn from a turn with no origin
+ * writes such a row). Only a chat the operator opened (a main or dashboard chat) records none and is inside
+ * (851009eb's re-read of #572).
+ */
+export function sessionStartedInside(sessionKey: string): boolean {
+  const start = readSessionStart(sessionKey);
+  if (!start.exists) {
+    return false;
+  }
+  if (start.agentCreated ? start.origin !== "operator" : start.origin !== undefined && start.origin !== "operator") {
+    return false;
+  }
+  const job = readJobOriginForSession(sessionKey);
+  return job === undefined || job === "operator";
+}
+
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
 const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger"]);
 
@@ -41,8 +65,9 @@ export type TakeOnSender = {
 };
 
 /**
- * Whether a harness send refused for the turn's outside label alone is offered the take-over: on, for a harness send,
- * where `outsideLabelTakeOnAllowed` holds.
+ * Whether a harness send refused for the turn's outside label alone may be offered the take-over: on, for a harness
+ * send, where `outsideLabelTakeOnAllowed` holds. Not the whole answer: `harnessTakeOverAvailable` adds the harness
+ * door's own rules, the job rule among them, and is what a send asks.
  */
 export function outsideLabelTakeOverOffered(sender: TakeOnSender): boolean {
   return TAKE_OVER_OFFER_ENABLED && sender.harnessMessage === true && outsideLabelTakeOnAllowed(sender);
@@ -54,9 +79,15 @@ export function outsideLabelTakeOverOffered(sender: TakeOnSender): boolean {
  * turn's work came from a contact's own direct message (`direct`) and is refused for its outside label alone, in a
  * session the inside rule lets drive. Never for a sandboxed or public agent, a turn whose records do not show its
  * origin (`unreadable`, `doorDefault`, `sessionRefused`), a hosted chat, a phone turn, or a contact's or group chat;
- * nor for a turn with no origin, or one that carries a scheduled job (the job rule decides those, unchanged); nor in a
- * session an outside turn started, one working for a job an outside turn made, or one descended from a group's,
- * contact's or hosted chat (`insideSessionPassesOn`): the whole session is that party's work.
+ * nor for a turn with no origin; nor in a session an outside turn started, one working for a job an outside turn made,
+ * or one descended from a group's, contact's or hosted chat (`insideSessionPassesOn`): the whole session is that
+ * party's work.
+ *
+ * A turn that carries a scheduled job is never offered a device call. A harness send from one is allowed here, and
+ * `harnessTakeOverAvailable` (`harness-permissions/take-over.ts`) offers it only when the one message it would send as
+ * the agent's passes the harness door, whose job rule judges each job by its maker. A session started in an inside
+ * timer's turn carries that job on every later turn (the review of lane G, G1), the contact's relayed direct message
+ * included, so the blanket refusal never let one be taken on (A-1127-14, live 27 Nov 2026).
  */
 export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
   const { origin } = sender;
@@ -72,7 +103,8 @@ export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
     origin.sessionRefused ||
     // An unknown origin is not an outside label passed on: nothing shows where the turn came from.
     origin.origin === undefined ||
-    (origin.scheduledJobs?.length ?? 0) > 0
+    // A scheduled job: a device call has no job rule of its own here; a harness send's is asked by its caller (above).
+    (!sender.harnessMessage && (origin.scheduledJobs?.length ?? 0) > 0)
   ) {
     return false;
   }
@@ -85,11 +117,8 @@ export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
     return false;
   }
   try {
-    // A session an outside turn started, or one working for a job an outside turn made, is that party's work.
-    for (const started of [readSessionOrigin(sender.sessionKey), readJobOriginForSession(sender.sessionKey)]) {
-      if (started !== undefined && started !== "operator") {
-        return false;
-      }
+    if (!sessionStartedInside(sender.sessionKey)) {
+      return false;
     }
   } catch {
     return false;

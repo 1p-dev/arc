@@ -94,7 +94,9 @@
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
  * - `agents/team-chat/runtime.ts`, `agents/team-chat/runtime-thread.ts`,
  *   `agents/subagent-control.ts`: `harnessDriverStamp`, on a teammate message or
- *   a steer to a harness, for the inside rule at the delivering door.
+ *   a steer to a harness, for the inside rule at the delivering door; and the
+ *   first, `harnessTakeOverAvailable`, for taking on a send refused for its
+ *   outside label alone.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
  * - `acp/harness-client/computer-session.ts`: the `HarnessComputerFacts` type (its place checks via
@@ -218,6 +220,7 @@ export {
   harnessTakeOnCardLine,
   harnessTakeOnTarget,
   type HarnessTakeOnTarget,
+  harnessTakeOverAvailable,
   harnessTakeOverOffered,
   HARNESS_TAKE_OVER_CONFIRM_KIND,
   withQuotedText,
