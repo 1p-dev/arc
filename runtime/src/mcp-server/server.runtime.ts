@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { getContact } from "../flowdown/runtime/contacts.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
@@ -13,8 +13,9 @@ import { readHarnessSkill } from "./harness-skill.js";
 import { harnessSessionInstructions, mcpServerInstructions } from "./instructions.js";
 import { calledToolNames, listsTools } from "./json-rpc-body.js";
 import { harnessSessionActor, type McpSessionActor } from "./session-actor.js";
-import type { McpConnection, McpSessionToolDefinition } from "./tool-definition.js";
-import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
+import { type McpCheckableTool, prepareCheckedMcpToolArguments } from "./tool-arguments.js";
+import { type McpConnection, type McpSessionToolDefinition, McpToolError } from "./tool-definition.js";
+import { type McpCallToolResult, mcpToolErrorResult, runMcpSessionTool, runMcpTool } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
 import { buildSessionAgentTools } from "./tools/session-agent-tools.js";
 import { SESSION_LOCK_TOOL } from "./tools/session-arc.js";
@@ -118,6 +119,47 @@ export async function serveHarnessSessionMessage(params: {
   }
 }
 
+/**
+ * Registers every tool on the MCP server for `tools/list` schema generation and
+ * replaces the SDK's default `tools/call` handler so raw arguments pass through
+ * `prepareCheckedMcpToolArguments` before Zod can silently strip undeclared keys.
+ */
+function registerCheckedTools<Tool extends McpCheckableTool & { description: string }>(
+  server: McpServer,
+  tools: readonly Tool[],
+  run: (tool: Tool, args: Record<string, unknown>) => Promise<McpCallToolResult>,
+): void {
+  const byName = new Map<string, Tool>();
+  for (const tool of tools) {
+    byName.set(tool.name, tool);
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: tool.inputSchema },
+      async (args: Record<string, unknown>) => await run(tool, args),
+    );
+  }
+  if (tools.length === 0) {
+    return;
+  }
+  server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const tool = byName.get(request.params.name);
+    if (!tool) {
+      return mcpToolErrorResult(new McpToolError("not_found", `Tool ${request.params.name} not found`));
+    }
+    let checked: Record<string, unknown>;
+    try {
+      checked = prepareCheckedMcpToolArguments(tool, request.params.arguments);
+    } catch (error) {
+      return mcpToolErrorResult(
+        error instanceof McpToolError
+          ? error
+          : new McpToolError("invalid_argument", error instanceof Error ? error.message : String(error)),
+      );
+    }
+    return await run(tool, checked);
+  });
+}
+
 function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
   const caller = buildApiKeyCaller(key, MCP_TOOLS);
   if (!caller) {
@@ -132,14 +174,11 @@ function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
     { name: "player-one", version: VERSION },
     { instructions: mcpServerInstructions(readHarnessSkill().version) },
   );
-  for (const tool of toolsForScopes(MCP_TOOLS, caller.scopes)) {
-    server.registerTool(
-      tool.name,
-      { description: tool.description, inputSchema: tool.inputSchema },
-      async (args: Record<string, unknown>) =>
-        await runMcpTool({ tool, caller, args, dispatch: dispatchGatewayMethodAs, connection }),
-    );
-  }
+  registerCheckedTools(
+    server,
+    toolsForScopes(MCP_TOOLS, caller.scopes),
+    async (tool, args) => await runMcpTool({ tool, caller, args, dispatch: dispatchGatewayMethodAs, connection }),
+  );
   return server;
 }
 
@@ -219,12 +258,6 @@ function buildSessionToolsServer(
   tools: readonly McpSessionToolDefinition[],
 ): McpServer {
   const server = new McpServer({ name: "player-one", version: VERSION }, { instructions });
-  for (const tool of tools) {
-    server.registerTool(
-      tool.name,
-      { description: tool.description, inputSchema: tool.inputSchema },
-      async (args: Record<string, unknown>) => await runMcpSessionTool({ tool, actor, args }),
-    );
-  }
+  registerCheckedTools(server, tools, async (tool, args) => await runMcpSessionTool({ tool, actor, args }));
   return server;
 }

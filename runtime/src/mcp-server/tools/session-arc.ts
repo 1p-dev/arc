@@ -7,6 +7,7 @@ import {
   JournalInput,
 } from "../../agents/tools/journal-tool.js";
 import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
+import { readOldParameterNames } from "../../agents/tools/old-parameter-names.js";
 import type { McpSessionToolDefinition } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
@@ -48,6 +49,8 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,
   description: JOURNAL_TOOL_DESCRIPTION,
   inputSchema: zodShapeOf(JournalInput),
+  // `team`, the name of `division` before an arc's parts were divisions, read as it (matches `journal-tool.ts`).
+  prepareArguments: (args) => readOldParameterNames(args, { team: "division" }),
   async run(ctx, args) {
     const { actor } = ctx;
     actor.requireStanding(STANDING_REFUSAL);

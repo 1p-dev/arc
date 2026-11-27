@@ -3,6 +3,7 @@ import { toolSummaryLine } from "../../agents/tools/policy/tools-load.js";
 import { getTool, searchTools, type ToolEntry } from "../../agents/tools/registry/catalog.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { McpSessionActor } from "../session-actor.js";
+import { prepareCheckedMcpToolArguments } from "../tool-arguments.js";
 import { defineMcpSessionTool, type McpSessionToolDefinition, McpToolError } from "../tool-definition.js";
 import {
   DEFAULT_SESSION_LISTED_TOOLS_DEPS,
@@ -200,15 +201,11 @@ export function buildSessionToolLoadingTools(params: SessionToolLoadingParams): 
       if (!tool) {
         throw new McpToolError("not_found", notServedSentence([args.name], universe));
       }
-      const parsed = z.object(tool.inputSchema).safeParse(args.arguments ?? {});
-      if (!parsed.success) {
-        throw new McpToolError(
-          "invalid_argument",
-          `Invalid arguments for ${tool.name}: ${z.prettifyError(parsed.error)}. tools_search with name "${tool.name}" gives its arguments.`,
-        );
-      }
+      const checked = prepareCheckedMcpToolArguments(tool, args.arguments ?? {}, {
+        schemaErrorSuffix: `tools_search with name "${tool.name}" gives its arguments.`,
+      });
       try {
-        return await tool.run(ctx, parsed.data);
+        return await tool.run(ctx, checked);
       } catch (error) {
         if (error instanceof McpToolError) {
           throw error;

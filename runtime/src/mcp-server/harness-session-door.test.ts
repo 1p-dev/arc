@@ -218,11 +218,19 @@ describe("a harness session's credential on /mcp", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it("sends to the starter it was bound to, whatever the call names", async () => {
+  it("refuses an undeclared chat argument and sends valid reports to the bound starter", async () => {
     const client = await connect();
-    const result = await client.callTool({
+    const smuggled = await client.callTool({
       name: "manager_respond",
       arguments: { message: "done", chat: "agent:main:aa:elsewhere" },
+    });
+    expect(smuggled.isError).toBe(true);
+    expect(JSON.stringify(smuggled.content)).toContain("`chat` is not a parameter of manager_respond");
+    expect(report).not.toHaveBeenCalled();
+
+    const result = await client.callTool({
+      name: "manager_respond",
+      arguments: { message: "done" },
     });
 
     expect(result.isError, JSON.stringify(result)).toBeFalsy();

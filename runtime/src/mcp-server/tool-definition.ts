@@ -17,6 +17,7 @@ export type McpToolDefinition = {
   scope: McpToolScope;
   methods: readonly string[];
   inputSchema: z.ZodRawShape;
+  prepareArguments?: (args: unknown) => unknown;
   run(ctx: McpToolContext, args: Record<string, unknown>): Promise<McpToolResult>;
 };
 
@@ -96,6 +97,7 @@ export type McpSessionToolDefinition = {
   name: string;
   description: string;
   inputSchema: z.ZodRawShape;
+  prepareArguments?: (args: unknown) => unknown;
   run(ctx: McpSessionToolContext, args: Record<string, unknown>): Promise<McpToolResult>;
 };
 

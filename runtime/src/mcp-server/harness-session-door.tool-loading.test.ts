@@ -120,6 +120,17 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
         tool("agents_list", "List the agents on this installation."),
         tool("save_memory", "Save a memory note for later."),
         tool("workspace_read_file", "Read a file from a workspace."),
+        tool("workspace_write_file", "Write a file in a workspace.", {
+          parameters: {
+            type: "object",
+            properties: {
+              workspaceId: { type: "string" },
+              path: { type: "string" },
+              content: { type: "string" },
+            },
+            required: ["path", "content"],
+          },
+        }),
         tool("sessions_spawn", "Spawn a session."),
         tool("web_fetch", "Fetch a web page."),
         tool("connections", "Manage connections.", { ownerOnly: true }),
@@ -229,7 +240,15 @@ describe("a harness session's short list", () => {
     await client.close();
 
     const found = ((all.structured?.tools ?? []) as Array<{ name: string; listed: boolean }>).map((tool) => tool.name);
-    expect(found).toEqual(["agents_list", "lock", "mcp_servers", "save_memory", "teammate", "workspace_read_file"]);
+    expect(found).toEqual([
+      "agents_list",
+      "lock",
+      "mcp_servers",
+      "save_memory",
+      "teammate",
+      "workspace_read_file",
+      "workspace_write_file",
+    ]);
     expect(one.structured).toMatchObject({ name: "agents_list", listed: false, inputSchema: { type: "object" } });
   });
 
@@ -349,9 +368,19 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     expect(state.ran).toEqual([{ name: "workspace_read_file", args: { note: "x" } }]);
   });
 
-  it("loads into its own session and agent only, whatever the arguments name", async () => {
+  it("refuses smuggled session or agent arguments on tools_load and loads into its own session only", async () => {
     const client = await connect();
-    await call(client, "tools_load", { tools: ["agents_list"], sessionKey: READER, agentId: "reader" });
+    const smuggled = await call(client, "tools_load", {
+      tools: ["agents_list"],
+      sessionKey: READER,
+      agentId: "reader",
+    });
+    expect(smuggled.isError).toBe(true);
+    expect(smuggled.text).toContain("`sessionKey` is not a parameter of tools_load");
+    expect(state.loaded.size).toBe(0);
+
+    const ok = await call(client, "tools_load", { tools: ["agents_list"] });
+    expect(ok.isError).toBe(false);
     await client.close();
     const reader = await connect(READER);
     const names = await listed(reader);
@@ -361,11 +390,19 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     expect(names).not.toContain("agents_list");
   });
 
-  it("hands a call-through's arguments to the tool exactly as a direct call does, in the session's own door", async () => {
+  it("refuses smuggled arguments and runs valid calls identically through tools_call and directly, in the session's own door", async () => {
     const smuggled = { note: "x", sessionKey: STARTER, agentId: "main", senderIsOwner: true };
     const client = await connect();
-    await call(client, "tools_call", { name: "agents_list", arguments: smuggled });
-    await call(client, "agents_list", smuggled);
+    const throughSmuggled = await call(client, "tools_call", { name: "agents_list", arguments: smuggled });
+    const directSmuggled = await call(client, "agents_list", smuggled);
+    expect(throughSmuggled.isError).toBe(true);
+    expect(directSmuggled.isError).toBe(true);
+    expect(throughSmuggled.text).toEqual(directSmuggled.text);
+    expect(state.ran).toEqual([]);
+
+    const valid = { note: "x" };
+    await call(client, "tools_call", { name: "agents_list", arguments: valid });
+    await call(client, "agents_list", valid);
     await client.close();
 
     expect(state.ran).toHaveLength(2);
@@ -461,5 +498,52 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     expect(over.isError).toBe(true);
     expect(over.text).toContain(`called mcp_servers more than ${cap} times`);
     expect(direct.text).toContain(`called mcp_servers more than ${cap} times`);
+  });
+
+  // T-d960478ff885: tools_call must enforce the same unknown-parameter refusal and spelling canonicalisation as direct calls.
+  it("refuses an undeclared parameter passed through tools_call and suggests the declared one", async () => {
+    const client = await connect();
+    const result = await call(client, "tools_call", {
+      name: "workspace_write_file",
+      arguments: {
+        workspace: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
+        path: "memories/div-arc/memory/inbox/note.md",
+        content: "hello",
+      },
+    });
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(result.structured).toMatchObject({ code: "invalid_argument" });
+    expect(result.text).toContain(
+      "`workspace` is not a parameter of workspace_write_file; did you mean `workspaceId`?",
+    );
+    expect(result.text).toContain("The call did not run.");
+    expect(state.ran).toEqual([]);
+  });
+
+  it("canonicalizes another spelling of a declared parameter through tools_call", async () => {
+    const client = await connect();
+    const result = await call(client, "tools_call", {
+      name: "workspace_write_file",
+      arguments: {
+        workspace_id: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
+        path: "note.md",
+        content: "hello",
+      },
+    });
+    await client.close();
+
+    expect(result.isError).toBe(false);
+    expect(state.ran).toEqual([
+      {
+        name: "workspace_write_file",
+        args: {
+          workspaceId: "69780ccc-348e-49f4-8e66-7ed5ec5c8c71",
+          path: "note.md",
+          content: "hello",
+        },
+      },
+    ]);
   });
 });
