@@ -177,3 +177,18 @@ describe("the antigravity-setup skill's sign-in lines", () => {
     );
   });
 });
+
+describe("the antigravity-setup skill's Windows install", () => {
+  const skill = readFileSync(new URL("../../../assets/skills/antigravity-setup/SKILL.md", import.meta.url), "utf8");
+
+  it("renames the download only when both the SHA-512 and Google's signature hold, and stops otherwise", () => {
+    expect(skill).toContain(
+      "3. Rename it to `agy.exe` only when both of these hold:\n   - `(Get-FileHash -Algorithm SHA512 <file>).Hash` equals `sha512` (PowerShell prints it in upper case);\n   - `Get-AuthenticodeSignature` reports `Valid` with the signer `Google LLC`.\n\n   On any mismatch, delete the `.part` file and stop, so the person runs only the build Arc checked, made by Google.",
+    );
+  });
+
+  it("says where Arc finds agy.exe on Windows, the path the canon names", () => {
+    expect(skill).toContain("Arc finds `%LOCALAPPDATA%\\agy\\bin\\agy.exe` and launches it by its full path.");
+    expect(skill).not.toContain("Windows is not yet supported");
+  });
+});
