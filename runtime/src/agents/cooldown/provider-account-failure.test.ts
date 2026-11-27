@@ -6,11 +6,13 @@ import {
   createProviderAccountFailureReporter,
   isAbortLikeError,
   providerAccountFailureTesting,
+  toDirectProviderError,
 } from "./provider-account-failure.js";
 
 const NOW = 1_700_000_000_000;
 const ensureAuthProfileStore = vi.fn((_agentDir?: string) => makeStore());
 const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const markProfileProbeFloor = vi.fn(async (_params: { profileId: string; until: number }) => {});
 const noteGenuineProviderRateLimitAsync = vi.fn(async (_params: { profileId: string }) => {});
 
 function makeStore(): AuthProfileStore {
@@ -38,10 +40,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   ensureAuthProfileStore.mockImplementation(() => makeStore());
   markAuthProfileFailure.mockResolvedValue(undefined);
+  markProfileProbeFloor.mockResolvedValue(undefined);
   noteGenuineProviderRateLimitAsync.mockResolvedValue(undefined);
   providerAccountFailureTesting.setDepsForTest({
     ensureAuthProfileStore,
     markAuthProfileFailure,
+    markProfileProbeFloor,
     noteGenuineProviderRateLimitAsync,
   } as unknown as Parameters<typeof providerAccountFailureTesting.setDepsForTest>[0]);
 });
@@ -228,5 +232,83 @@ describe("createDirectProviderAccountFailureReporter", () => {
     expect(isAbortLikeError(Object.assign(new Error("aborted"), { name: "APIUserAbortError" }))).toBe(true);
     expect(isAbortLikeError(new Error("429 rate limit exceeded"))).toBe(false);
     expect(isAbortLikeError(null)).toBe(false);
+  });
+
+  it.each([
+    [
+      "format 400",
+      Object.assign(new Error("400 invalid_request_error: thinking not supported"), { status: 400 }),
+      "format",
+    ],
+    ["unknown", new FailoverError("unexpected provider error", { reason: "unknown" }), "unknown"],
+    ["timeout", new FailoverError("request timed out", { reason: "timeout" }), "timeout"],
+    ["overloaded", new FailoverError("Overloaded", { reason: "overloaded", status: 529 }), "overloaded"],
+  ])("does not bench the account on %s", async (_label, error, expectedReason) => {
+    const reporter = createDirectProviderAccountFailureReporter({
+      provider: "anthropic",
+      profileId: "anthropic:one",
+      now: () => NOW,
+    });
+
+    const verdict = await reporter!.report(error);
+    expect(verdict.failoverReason).toBe(expectedReason);
+    expect(verdict.profileFailureReason).toBeNull();
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+    expect(markProfileProbeFloor).not.toHaveBeenCalled();
+    expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["rate_limit", new FailoverError("429 rate limit exceeded", { reason: "rate_limit", status: 429 }), "rate_limit"],
+    ["billing", new FailoverError("402 payment required", { reason: "billing", status: 402 }), "billing"],
+    ["auth", new FailoverError("401 unauthorized", { reason: "auth", status: 401 }), "auth"],
+    ["auth_permanent", new FailoverError("403 forbidden", { reason: "auth_permanent", status: 403 }), "auth_permanent"],
+    [
+      "session_expired",
+      new FailoverError("410 session expired", { reason: "session_expired", status: 410 }),
+      "session_expired",
+    ],
+  ])("benches the account on %s", async (_label, error, expectedReason) => {
+    const reporter = createDirectProviderAccountFailureReporter({
+      provider: "anthropic",
+      profileId: "anthropic:one",
+      now: () => NOW,
+    });
+
+    const verdict = await reporter!.report(error);
+    expect(verdict.profileFailureReason).toBe(expectedReason);
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailure.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "anthropic:one",
+      reason: expectedReason,
+    });
+  });
+
+  it("preserves status and retryAfterMs from provider error objects through toDirectProviderError", async () => {
+    const reporter = createDirectProviderAccountFailureReporter({
+      provider: "anthropic",
+      profileId: "anthropic:one",
+      now: () => NOW,
+    });
+
+    await reporter!.report(
+      toDirectProviderError(
+        {
+          stopReason: "error",
+          errorMessage: "Too many requests, rate limit exceeded",
+          status: 429,
+          retryAfterMs: 45_000,
+        },
+        "fallback",
+      ),
+    );
+
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloor).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloor.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "anthropic:one",
+      until: NOW + 45_000,
+    });
+    expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
 });

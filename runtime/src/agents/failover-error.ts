@@ -172,11 +172,27 @@ function readDirectErrorMessage(err: unknown): string | undefined {
   }
   if (err && typeof err === "object") {
     const message = (err as { message?: unknown }).message;
-    if (typeof message === "string") {
-      return message || undefined;
+    if (typeof message === "string" && message) {
+      return message;
+    }
+    const errorMessage = (err as { errorMessage?: unknown }).errorMessage;
+    if (typeof errorMessage === "string" && errorMessage) {
+      return errorMessage;
     }
   }
   return undefined;
+}
+
+function readDirectRetryAfterMs(err: unknown): number | undefined {
+  if (!err || typeof err !== "object") {
+    return undefined;
+  }
+  const value = (err as { retryAfterMs?: unknown }).retryAfterMs;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function getRetryAfterMs(err: unknown): number | undefined {
+  return findErrorProperty(err, readDirectRetryAfterMs);
 }
 
 function getErrorMessage(err: unknown): string {
@@ -340,11 +356,13 @@ export function describeFailoverError(err: unknown): {
     };
   }
   const message = getErrorMessage(err) || String(err);
+  const retryAfterMs = getRetryAfterMs(err);
   return {
     message,
     reason: resolveFailoverReasonFromError(err) ?? undefined,
     status: getStatusCode(err),
     code: getErrorCode(err),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
   };
 }
 

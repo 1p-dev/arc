@@ -26,6 +26,7 @@ import { completeSimpleText } from "./simple-completion.js";
 const OLLAMA_ROW = { provider: "cloud-ollama", id: "deepseek-v4.1-flash", api: "ollama" };
 const ANTHROPIC_ROW = { provider: "anthropic", id: "claude-haiku-4-5", api: "anthropic-messages" };
 const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const markProfileProbeFloor = vi.fn(async (_params: { profileId: string; until: number }) => {});
 const noteGenuineProviderRateLimitAsync = vi.fn(async (_params: { provider: string; profileId: string }) => {});
 
 function makeTwoAccountStore(): AuthProfileStore {
@@ -51,6 +52,7 @@ describe("completeSimpleText", () => {
       prepareModelForSimpleCompletion,
       ensureAuthProfileStore,
       markAuthProfileFailure,
+      markProfileProbeFloor,
       noteGenuineProviderRateLimitAsync,
     ]) {
       mock.mockReset();
@@ -61,9 +63,11 @@ describe("completeSimpleText", () => {
     requireApiKey.mockReturnValue("key");
     ensureAuthProfileStore.mockReturnValue(makeTwoAccountStore());
     markAuthProfileFailure.mockResolvedValue(undefined);
+    markProfileProbeFloor.mockResolvedValue(undefined);
     noteGenuineProviderRateLimitAsync.mockResolvedValue(undefined);
     providerAccountFailureTesting.setDepsForTest({
       markAuthProfileFailure,
+      markProfileProbeFloor,
       noteGenuineProviderRateLimitAsync,
     } as unknown as Parameters<typeof providerAccountFailureTesting.setDepsForTest>[0]);
     completeSimple.mockResolvedValue({ content: [{ type: "text", text: "ranked" }] });
@@ -292,5 +296,77 @@ describe("completeSimpleText", () => {
     expect(ensureAuthProfileStore).not.toHaveBeenCalled();
     expect(markAuthProfileFailure).not.toHaveBeenCalled();
     expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+  });
+
+  it("cools nothing on a format 400 from a title call, while a 429 with retryAfterMs still benches and sets the probe floor", async () => {
+    resolveModelAsync.mockResolvedValue({ model: ANTHROPIC_ROW });
+    getApiKeyForModel.mockResolvedValue({
+      apiKey: "key-a",
+      mode: "api-key",
+      profileId: "anthropic:acct-a",
+    });
+
+    // Thrown format 400 (e.g. parameter refused by a model)
+    completeSimple.mockRejectedValueOnce(
+      Object.assign(new Error("400 invalid_request_error: temperature is not supported"), { status: 400 }),
+    );
+    await expect(
+      completeSimpleText({
+        message: "title this",
+        cfg: {},
+        modelRef: { provider: "anthropic", model: "claude-haiku-4-5" },
+        maxTokens: 64,
+        timeoutMs: 1000,
+        logLabel: "auto-title",
+      }),
+    ).rejects.toThrow("400 invalid_request_error");
+
+    // Resolved stopReason error with format 400
+    completeSimple.mockResolvedValueOnce({
+      content: [],
+      stopReason: "error",
+      status: 400,
+      errorMessage: "400 invalid_request_error: thinking parameter not allowed",
+    });
+    await expect(
+      completeSimpleText({
+        message: "title this",
+        cfg: {},
+        modelRef: { provider: "anthropic", model: "claude-haiku-4-5" },
+        maxTokens: 64,
+        timeoutMs: 1000,
+        throwOnProviderError: true,
+        logLabel: "auto-title",
+      }),
+    ).rejects.toThrow("400 invalid_request_error");
+
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+    expect(markProfileProbeFloor).not.toHaveBeenCalled();
+    expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+
+    // Resolved stopReason error carrying status 429 + retryAfterMs still benches and sets probe floor
+    completeSimple.mockResolvedValueOnce({
+      content: [],
+      stopReason: "error",
+      status: 429,
+      retryAfterMs: 45_000,
+      errorMessage: "rate limit exceeded",
+    });
+    await expect(
+      completeSimpleText({
+        message: "title this",
+        cfg: {},
+        modelRef: { provider: "anthropic", model: "claude-haiku-4-5" },
+        maxTokens: 64,
+        timeoutMs: 1000,
+        throwOnProviderError: true,
+        logLabel: "auto-title",
+      }),
+    ).rejects.toThrow("rate limit exceeded");
+
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloor).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloor.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
+    expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
 });

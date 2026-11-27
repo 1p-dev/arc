@@ -4,6 +4,7 @@ import { EdgeTTS } from "node-edge-tts";
 import {
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
+  toDirectProviderError,
 } from "../agents/cooldown/provider-account-failure.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-auth.js";
 import {
@@ -583,7 +584,7 @@ export async function summarizeText(params: {
   }
 
   if (res.stopReason === "error" && !controller.signal.aborted) {
-    await accountFailureReporter?.report(new Error(res.errorMessage || "TTS summary failed"));
+    await accountFailureReporter?.report(toDirectProviderError(res, "TTS summary failed"));
   }
 
   const summary = res.content

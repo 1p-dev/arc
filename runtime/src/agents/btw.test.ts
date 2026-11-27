@@ -19,6 +19,7 @@ const getActiveEmbeddedRunSnapshotMock = vi.fn();
 const diagDebugMock = vi.fn();
 const ensureAuthProfileStoreMock = vi.fn();
 const markAuthProfileFailureMock = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const markProfileProbeFloorMock = vi.fn(async (_params: { profileId: string; until: number }) => {});
 const noteGenuineProviderRateLimitAsyncMock = vi.fn(async (_params: { provider: string; profileId: string }) => {});
 
 function makeTwoAccountStore(): AuthProfileStore {
@@ -131,6 +132,7 @@ describe("runBtwSideQuestion", () => {
     diagDebugMock.mockReset();
     ensureAuthProfileStoreMock.mockReset();
     markAuthProfileFailureMock.mockReset();
+    markProfileProbeFloorMock.mockReset();
     noteGenuineProviderRateLimitAsyncMock.mockReset();
 
     buildSessionContextMock.mockReturnValue({
@@ -148,9 +150,11 @@ describe("runBtwSideQuestion", () => {
     getActiveEmbeddedRunSnapshotMock.mockReturnValue(undefined);
     ensureAuthProfileStoreMock.mockReturnValue(makeTwoAccountStore());
     markAuthProfileFailureMock.mockResolvedValue(undefined);
+    markProfileProbeFloorMock.mockResolvedValue(undefined);
     noteGenuineProviderRateLimitAsyncMock.mockResolvedValue(undefined);
     providerAccountFailureTesting.setDepsForTest({
       markAuthProfileFailure: markAuthProfileFailureMock,
+      markProfileProbeFloor: markProfileProbeFloorMock,
       noteGenuineProviderRateLimitAsync: noteGenuineProviderRateLimitAsyncMock,
     } as unknown as Parameters<typeof providerAccountFailureTesting.setDepsForTest>[0]);
   });
@@ -973,5 +977,112 @@ describe("runBtwSideQuestion", () => {
 
     expect(markAuthProfileFailureMock).not.toHaveBeenCalled();
     expect(noteGenuineProviderRateLimitAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves status and retryAfterMs on stream error events and skips benching on format 400", async () => {
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockReturnValueOnce(
+      makeAsyncEvents([
+        {
+          type: "error",
+          reason: "error",
+          error: {
+            role: "assistant",
+            content: [],
+            provider: "anthropic",
+            api: "anthropic-messages",
+            model: "claude-sonnet-4-5",
+            stopReason: "error",
+            status: 400,
+            errorMessage: "400 invalid_request_error: thinking parameter not supported",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            timestamp: Date.now(),
+          },
+        },
+      ]),
+    );
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("400 invalid_request_error");
+
+    expect(markAuthProfileFailureMock).not.toHaveBeenCalled();
+    expect(markProfileProbeFloorMock).not.toHaveBeenCalled();
+
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockReturnValueOnce(
+      makeAsyncEvents([
+        {
+          type: "error",
+          reason: "error",
+          error: {
+            role: "assistant",
+            content: [],
+            provider: "anthropic",
+            api: "anthropic-messages",
+            model: "claude-sonnet-4-5",
+            stopReason: "error",
+            status: 429,
+            retryAfterMs: 45_000,
+            errorMessage: "rate limit exceeded",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            timestamp: Date.now(),
+          },
+        },
+      ]),
+    );
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("rate limit exceeded");
+
+    expect(markAuthProfileFailureMock).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloorMock).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloorMock.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
+    expect(noteGenuineProviderRateLimitAsyncMock).toHaveBeenCalledTimes(1);
   });
 });

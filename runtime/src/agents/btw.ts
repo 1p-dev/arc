@@ -13,7 +13,11 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntr
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
-import { createDirectProviderAccountFailureReporter, isAbortLikeError } from "./cooldown/provider-account-failure.js";
+import {
+  createDirectProviderAccountFailureReporter,
+  isAbortLikeError,
+  toDirectProviderError,
+} from "./cooldown/provider-account-failure.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { streamSimple } from "./pi-api-registry.js";
@@ -381,7 +385,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     const isAborted =
       params.opts?.abortSignal?.aborted || finalEvent.reason === "aborted" || finalEvent.error.stopReason === "aborted";
     if (!isAborted) {
-      await accountFailureReporter?.report(new Error(finalEvent.error.errorMessage || message || "BTW failed."));
+      await accountFailureReporter?.report(toDirectProviderError(finalEvent.error, message || "BTW failed."));
     }
     throw new Error(message || finalEvent.error.errorMessage || "BTW failed.");
   }

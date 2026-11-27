@@ -22,7 +22,11 @@ import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendi
 import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
-import { createDirectProviderAccountFailureReporter, isAbortLikeError } from "./cooldown/provider-account-failure.js";
+import {
+  createDirectProviderAccountFailureReporter,
+  isAbortLikeError,
+  toDirectProviderError,
+} from "./cooldown/provider-account-failure.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { BackgroundUseRefusedError } from "./model-picks.js";
 import {
@@ -195,9 +199,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
   }
 
   if (result.stopReason === "error" && !controller.signal.aborted) {
-    await accountFailureReporter?.report(
-      new Error(result.errorMessage || "the provider answered with error and no text"),
-    );
+    await accountFailureReporter?.report(toDirectProviderError(result, "the provider answered with error and no text"));
   }
 
   if (params.throwOnProviderError && (result.stopReason === "error" || result.stopReason === "aborted")) {
