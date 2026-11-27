@@ -7,6 +7,7 @@ import { resolveGatewayCliTimeoutMs } from "../cli/gateway-cli/call.js";
 import {
   captureHeapSnapshot,
   HEAP_SNAPSHOT_CLI_TIMEOUT_MS,
+  HEAP_SNAPSHOT_MAX_AGE_HOURS,
   HEAP_SNAPSHOT_MAX_AGE_MS,
   HEAP_SNAPSHOT_MAX_COUNT,
   HEAP_SNAPSHOT_STATUS_FILENAME,
@@ -15,6 +16,8 @@ import {
   resetHeapSnapshotInFlightForTests,
   resolveDiagnosticsDir,
   resolveHeapSnapshotsDir,
+  startHeapSnapshotRetentionTimer,
+  stopHeapSnapshotRetentionTimer,
 } from "./heap-snapshot.js";
 import type { StatfsFn } from "./resource-disk.js";
 import { resetStorageAdmissionForTests } from "./storage-admission.js";
@@ -40,6 +43,7 @@ describe("heap snapshot capture, protection, and retention", () => {
   });
 
   afterEach(async () => {
+    stopHeapSnapshotRetentionTimer();
     resetHeapSnapshotInFlightForTests();
     resetStorageAdmissionForTests();
     if (root) {
@@ -72,9 +76,9 @@ describe("heap snapshot capture, protection, and retention", () => {
     expect(result.elapsedMs).toBe(2_350);
     expect(result.sizeBytes).toBeGreaterThan(0);
     expect(result.retention.maxCount).toBe(HEAP_SNAPSHOT_MAX_COUNT);
-    expect(result.retention.maxAgeDays).toBe(7);
+    expect(result.retention.maxAgeHours).toBe(HEAP_SNAPSHOT_MAX_AGE_HOURS);
+    expect(result.retention.summary).toContain("kept for 1 hour");
     expect(result.retention.summary).toContain("at most 2 snapshots");
-    expect(result.retention.summary).toContain("7 days");
 
     if (process.platform !== "win32") {
       expect(fs.statSync(diagnosticsDir).mode & 0o777).toBe(0o700);
@@ -190,7 +194,7 @@ describe("heap snapshot capture, protection, and retention", () => {
     expect(status.error).toContain("simulated disk error");
   });
 
-  it("retains at most 2 snapshots and deletes snapshots older than 7 days on capture and at boot", async () => {
+  it("retains at most 2 snapshots and deletes snapshots older than 1 hour on capture, at boot, and on a timer", async () => {
     const snapshotsDir = resolveHeapSnapshotsDir(env);
     fs.mkdirSync(snapshotsDir, { recursive: true, mode: 0o700 });
 
@@ -204,15 +208,15 @@ describe("heap snapshot capture, protection, and retention", () => {
       fs.writeFileSync(file, "payload");
     }
 
-    // 8 days old (> 7 day retention), 2 days old, and 1 day old.
-    const eightDaysAgo = new Date(nowMs - HEAP_SNAPSHOT_MAX_AGE_MS - 24 * 3600 * 1000);
-    const twoDaysAgo = new Date(nowMs - 2 * 24 * 3600 * 1000);
-    const oneDayAgo = new Date(nowMs - 1 * 24 * 3600 * 1000);
-    fs.utimesSync(oldFile, eightDaysAgo, eightDaysAgo);
-    fs.utimesSync(midFile, twoDaysAgo, twoDaysAgo);
-    fs.utimesSync(recentFile, oneDayAgo, oneDayAgo);
+    // 70 minutes old (> 1 hour retention), 30 minutes old, and 10 minutes old.
+    const expired = new Date(nowMs - HEAP_SNAPSHOT_MAX_AGE_MS - 10 * 60 * 1000);
+    const thirtyMinAgo = new Date(nowMs - 30 * 60 * 1000);
+    const tenMinAgo = new Date(nowMs - 10 * 60 * 1000);
+    fs.utimesSync(oldFile, expired, expired);
+    fs.utimesSync(midFile, thirtyMinAgo, thirtyMinAgo);
+    fs.utimesSync(recentFile, tenMinAgo, tenMinAgo);
 
-    // Boot-time prune deletes the >7 day snapshot and orphan tmp, leaving the 2 recent ones.
+    // Boot-time prune deletes the >1 hour snapshot and orphan tmp, leaving the 2 recent ones.
     const bootPrune = await pruneHeapSnapshots({ env, nowMs });
     expect(bootPrune.prunedCount).toBe(2);
     expect(bootPrune.remainingCount).toBe(2);
@@ -242,6 +246,32 @@ describe("heap snapshot capture, protection, and retention", () => {
 
     const remaining = fs.readdirSync(snapshotsDir).filter((name) => name.endsWith(".heapsnapshot"));
     expect(remaining).toHaveLength(2);
+
+    // Periodic timer deletes expired snapshots without waiting for another capture.
+    const timerExpired = path.join(snapshotsDir, "heap-timer-expired.heapsnapshot");
+    fs.writeFileSync(timerExpired, "old-secret-payload");
+    const twoHoursAgo = new Date(Date.now() - 2 * HEAP_SNAPSHOT_MAX_AGE_MS);
+    fs.utimesSync(timerExpired, twoHoursAgo, twoHoursAgo);
+
+    const prunedByTimer = await new Promise<number>((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("retention timer did not fire")), 2_000);
+      startHeapSnapshotRetentionTimer({
+        env,
+        intervalMs: 25,
+        replace: true,
+        onPruned: (res) => {
+          clearTimeout(deadline);
+          resolve(res.prunedCount);
+        },
+        onError: (err) => {
+          clearTimeout(deadline);
+          reject(err instanceof Error ? err : new Error(String(err)));
+        },
+      });
+    });
+    stopHeapSnapshotRetentionTimer();
+    expect(prunedByTimer).toBeGreaterThanOrEqual(1);
+    expect(fs.existsSync(timerExpired)).toBe(false);
   });
 
   it("refuses to write through a symlinked diagnostics directory", async () => {

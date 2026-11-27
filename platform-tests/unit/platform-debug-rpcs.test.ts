@@ -428,11 +428,11 @@ describe("debug.heapsnapshot", () => {
         snapshots: [],
         retention: {
           maxCount: 2,
-          maxAgeDays: 7,
+          maxAgeHours: 1,
           maxTotalMB: 2048,
         },
       });
-      expect(r.payload.retention.summary).toContain("7 days");
+      expect(r.payload.retention.summary).toContain("kept for 1 hour");
     } finally {
       if (prevStateDir === undefined) {
         delete process.env.PLAYER_ONE_STATE_DIR;

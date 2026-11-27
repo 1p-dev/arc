@@ -208,6 +208,42 @@ describe("detectGatewayDiagnosticsAccess", () => {
       "cd ~/.1p && cat $(ls d*/h*/*)",
       "cat $(readlink -f state-link)/d*/h*/*",
       "cat `find ~/.1p -name '*.heapsnapshot'`",
+      // 1. Variable set in the same line from state dir or home
+      "H=~/.1p; cat $H/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "H=~/.1p; cat $H/d*/h*/*",
+      "H=~; cat $H/.1p/d*/h*/*",
+      'set -- ~/.1p; cat "$1/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
+      'read D <<< ~/.1p; cat "$D/d*/h*/*"',
+      'printf -v D "%s" ~/.1p; cat "$D/d*/h*/*"',
+      'printf -v H "%s" ~; cat "$H/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
+      // 2. Parameter expansion ${HOME:-...} and ~+/..
+      "cat ${HOME:-/tmp}/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cat ${HOME:-/tmp}/.1p/d*/h*/*",
+      "cat ${PLAYER_ONE_STATE_DIR:-/tmp}/d*/h*/*",
+      // 3. eval with quoted string, and source / . of script written in the same line
+      "eval 'cat ~/.1p/d*/h*/*'",
+      'eval "cat diag-link/heapsnapshots/heap-1.heapsnapshot"',
+      "echo 'cat ~/.1p/d*/h*/*' > /tmp/read.sh && source /tmp/read.sh",
+      "printf 'cat diag-link/heapsnapshots/heap-1.heapsnapshot\\n' > /tmp/read.sh && . /tmp/read.sh",
+      "cat <<'EOF' > /tmp/read.sh\ncat ~/.1p/d*/h*/*\nEOF\nsource /tmp/read.sh",
+      // 4. ln -s ~/.1p or ~ in the same line, then read through link
+      "ln -s ~/.1p ./s && cat ./s/d*/h*/*",
+      "ln -s ~ ./h && cat ./h/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "ln -s ~ ./h && cat ./h/.1p/d*/h*/*",
+      // 5. Quoted "$(... ~/.1p/d* ...)"
+      'cat "$(ls ~/.1p/d*/h*/*)"',
+      'echo "$(cat ~/.1p/d*/h*/*)"',
+      // 6. file:// URLs naming state dir
+      `curl file://${snapshotFile}`,
+      `curl file://${stateDir}/d*/h*/*`,
+      `curl file://${stateDir}/%64iagnostics/heapsnapshots/heap-1.heapsnapshot`,
+      "curl file://$HOME/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      // 7. Glob strings naming state dir inside python or perl code
+      `python3 -c "import glob; print(open(glob.glob('${stateDir}/d*/h*/*')[0]).read())"`,
+      `python3 -c "import glob, os; print(glob.glob(os.path.expanduser('~/.1p/d*/h*/*')))"`,
+      `python3 -c "import pathlib; print(list(pathlib.Path('${stateDir}').glob('d*/h*/*')))"`,
+      "perl -e 'print <~/.1p/d*/h*/*>'",
+      `perl -e 'for (glob("${stateDir}/d*/h*/*")) { print $_ }'`,
     ];
 
     for (const command of caught) {
@@ -215,6 +251,11 @@ describe("detectGatewayDiagnosticsAccess", () => {
       expect(res.detected, `expected to catch: ${command}`).toBe(true);
       expect(res.matchedPatterns).toContain("gateway-diagnostics-read");
     }
+
+    // ~+/.. from inside <stateDir>/workspaces/proj reaching diagnostics
+    const projectWorkspace = path.join(stateDir, "workspaces", "proj");
+    expect(check("cat ~+/../../diagnostics/heapsnapshots/heap-1.heapsnapshot", projectWorkspace).detected).toBe(true);
+    expect(check("cat ~+/../../d*/h*/*", projectWorkspace).detected).toBe(true);
   });
 
   it("catches any command whose workdir itself resolves inside <stateDir>/diagnostics", () => {
@@ -238,6 +279,12 @@ describe("detectGatewayDiagnosticsAccess", () => {
       "cat ~/.1p/workspaces/proj/*.txt",
       "echo $(date) > ~/.1p/workspaces/proj/log.txt",
       "cat $(echo src/diagnostics/notes.txt)",
+      "echo 'export FOO=bar' > /tmp/env.sh && source /tmp/env.sh",
+      "eval 'echo hello'",
+      "python3 -c \"import glob; print(glob.glob('src/diagnostics/*.txt'))\"",
+      `python3 -c "import glob; print(glob.glob('${stateDir}/workspaces/proj/*.txt'))"`,
+      "ln -s src/diagnostics/notes.txt /tmp/notes-link && cat /tmp/notes-link",
+      "H=src/diagnostics; cat $H/notes.txt",
     ];
 
     for (const command of allowed) {

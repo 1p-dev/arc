@@ -187,7 +187,7 @@ export const debugHandlers: GatewayRequestHandlers = {
   // Synchronous V8 serialize -- blocks the event loop while it writes (seconds
   // to minutes for a large heap). Protected with 0o700/0o600 permissions,
   // single-flight lock, fail-closed disk admission, atomic write, latest.json
-  // status record, and retention pruning (max 2 snapshots, max 7 days, max 2 GiB).
+  // status record, and retention pruning (kept for 1 hour, max 2 snapshots, max 2 GiB).
   // Pass `{ statusOnly: true }` to inspect status without starting a capture.
   "debug.heapsnapshot": async ({ params, respond, context }) => {
     try {

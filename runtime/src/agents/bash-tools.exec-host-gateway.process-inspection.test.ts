@@ -200,6 +200,17 @@ describe("enforceProcessInspectionGrant for gateway diagnostics", () => {
       "command substitution inside diagnostics path",
       "cat ~/.1p/$(echo diagnostics)/heapsnapshots/heap-2026-11-27.heapsnapshot",
     ],
+    ["quoted command substitution with state-dir glob", 'cat "$(ls ~/.1p/d*/h*/*)"'],
+    ["variable set from state dir on same line", "H=~/.1p; cat $H/d*/h*/*"],
+    ["parameter expansion ${HOME:-...} on state dir", "cat ${HOME:-/tmp}/.1p/d*/h*/*"],
+    ["eval with quoted state-dir glob", "eval 'cat ~/.1p/d*/h*/*'"],
+    ["source of script written in same line", "echo 'cat ~/.1p/d*/h*/*' > /tmp/s.sh && source /tmp/s.sh"],
+    ["ln -s ~ then read through link in same line", "ln -s ~ ./h && cat ./h/.1p/d*/h*/*"],
+    ["file:// URL targeting state dir", () => `curl file://${snapshotFile}`],
+    [
+      "python glob string targeting state dir",
+      () => `python3 -c "import glob; print(glob.glob('${stateDir}/d*/h*/*'))"`,
+    ],
   ])("refuses %s unless the operator granted Process inspection", async (_label, commandOrFn) => {
     const command = typeof commandOrFn === "function" ? commandOrFn() : commandOrFn;
     const handler = vi.fn<InspectionHandler>(async () => ({ granted: false, requested: true }));

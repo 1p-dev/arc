@@ -25,9 +25,12 @@ export {
 /** Maximum number of retained `.heapsnapshot` files in the diagnostics directory. */
 export const HEAP_SNAPSHOT_MAX_COUNT = 2;
 
-/** Maximum age of retained `.heapsnapshot` files (7 days). */
-export const HEAP_SNAPSHOT_MAX_AGE_DAYS = 7;
-export const HEAP_SNAPSHOT_MAX_AGE_MS = HEAP_SNAPSHOT_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+/** Maximum age of retained `.heapsnapshot` files (1 hour). */
+export const HEAP_SNAPSHOT_MAX_AGE_HOURS = 1;
+export const HEAP_SNAPSHOT_MAX_AGE_MS = HEAP_SNAPSHOT_MAX_AGE_HOURS * 60 * 60 * 1000;
+
+/** Periodic sweep interval for pruning expired heap snapshots (5 minutes). */
+export const HEAP_SNAPSHOT_PRUNE_INTERVAL_MS = 5 * 60 * 1000;
 
 /** Total size budget for retained `.heapsnapshot` files (2 GiB). */
 export const HEAP_SNAPSHOT_MAX_DIR_BYTES = 2 * 1024 * 1024 * 1024;
@@ -43,17 +46,17 @@ export const HEAP_SNAPSHOT_STATUS_FILENAME = "latest.json";
 
 export type HeapSnapshotRetentionPolicy = {
   maxCount: number;
-  maxAgeDays: number;
+  maxAgeHours: number;
   maxTotalMB: number;
   summary: string;
 };
 
 export const HEAP_SNAPSHOT_RETENTION_POLICY: HeapSnapshotRetentionPolicy = {
   maxCount: HEAP_SNAPSHOT_MAX_COUNT,
-  maxAgeDays: HEAP_SNAPSHOT_MAX_AGE_DAYS,
+  maxAgeHours: HEAP_SNAPSHOT_MAX_AGE_HOURS,
   maxTotalMB: Math.round(HEAP_SNAPSHOT_MAX_DIR_BYTES / (1024 * 1024)),
   summary:
-    "Keeps at most 2 snapshots (up to 2048 MB total) and deletes snapshots older than 7 days on each capture and at gateway boot.",
+    "Snapshots are kept for 1 hour (at most 2 snapshots, up to 2048 MB total) and pruned on a timer, on each capture, and at gateway boot.",
 };
 
 export type HeapSnapshotEntrySummary = {
@@ -155,9 +158,17 @@ type InFlightSnapshot = {
 };
 
 const IN_FLIGHT_KEY = Symbol.for("player-one.heap-snapshot.in-flight");
+const RETENTION_INTERVAL_KEY = Symbol.for("player-one.heap-snapshot.retention-interval");
+const EXPIRY_TIMEOUT_KEY = Symbol.for("player-one.heap-snapshot.expiry-timeout");
 
-function getGlobalSlot(): Record<symbol, InFlightSnapshot | null | undefined> {
-  return globalThis as unknown as Record<symbol, InFlightSnapshot | null | undefined>;
+type GlobalHeapSnapshotSlots = {
+  [IN_FLIGHT_KEY]?: InFlightSnapshot | null;
+  [RETENTION_INTERVAL_KEY]?: ReturnType<typeof setInterval> | null;
+  [EXPIRY_TIMEOUT_KEY]?: ReturnType<typeof setTimeout> | null;
+};
+
+function getGlobalSlot(): GlobalHeapSnapshotSlots {
+  return globalThis as unknown as GlobalHeapSnapshotSlots;
 }
 
 function getInFlight(): InFlightSnapshot | null {
@@ -171,6 +182,97 @@ function setInFlight(value: InFlightSnapshot | null): void {
 /** Test-only helper to clear the global single-flight slot. */
 export function resetHeapSnapshotInFlightForTests(): void {
   setInFlight(null);
+}
+
+export type HeapSnapshotRetentionTimerOptions = {
+  intervalMs?: number;
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+  maxAgeMs?: number;
+  maxCount?: number;
+  maxTotalBytes?: number;
+  replace?: boolean;
+  onPruned?: (result: PruneHeapSnapshotsResult) => void;
+  onError?: (err: unknown) => void;
+};
+
+/**
+ * Starts the single process-wide periodic timer that deletes expired
+ * (>1 hour) and excess heap snapshots without waiting for another capture.
+ *
+ * First-call-wins across SIGUSR1 reloads unless `replace: true` is passed.
+ */
+export function startHeapSnapshotRetentionTimer(opts: HeapSnapshotRetentionTimerOptions = {}): void {
+  const slots = getGlobalSlot();
+  if (slots[RETENTION_INTERVAL_KEY]) {
+    if (!opts.replace) {
+      return;
+    }
+    clearInterval(slots[RETENTION_INTERVAL_KEY]);
+    slots[RETENTION_INTERVAL_KEY] = null;
+  }
+  const intervalMs = Math.max(10, opts.intervalMs ?? HEAP_SNAPSHOT_PRUNE_INTERVAL_MS);
+  const timer = setInterval(() => {
+    void pruneHeapSnapshots({
+      env: opts.env,
+      homedir: opts.homedir,
+      maxAgeMs: opts.maxAgeMs,
+      maxCount: opts.maxCount,
+      maxTotalBytes: opts.maxTotalBytes,
+    })
+      .then((res) => {
+        if (res.prunedCount > 0) {
+          opts.onPruned?.(res);
+        }
+      })
+      .catch((err) => {
+        opts.onError?.(err);
+      });
+  }, intervalMs);
+  timer.unref?.();
+  slots[RETENTION_INTERVAL_KEY] = timer;
+}
+
+/** Stops the periodic retention timer and any pending post-capture expiry timer. */
+export function stopHeapSnapshotRetentionTimer(): void {
+  const slots = getGlobalSlot();
+  if (slots[RETENTION_INTERVAL_KEY]) {
+    clearInterval(slots[RETENTION_INTERVAL_KEY]);
+    slots[RETENTION_INTERVAL_KEY] = null;
+  }
+  if (slots[EXPIRY_TIMEOUT_KEY]) {
+    clearTimeout(slots[EXPIRY_TIMEOUT_KEY]);
+    slots[EXPIRY_TIMEOUT_KEY] = null;
+  }
+}
+
+function schedulePostCaptureExpiryPrune(opts: {
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+  maxAgeMs: number;
+  maxCount: number;
+  maxTotalBytes: number;
+}): void {
+  const slots = getGlobalSlot();
+  if (slots[EXPIRY_TIMEOUT_KEY]) {
+    clearTimeout(slots[EXPIRY_TIMEOUT_KEY]);
+    slots[EXPIRY_TIMEOUT_KEY] = null;
+  }
+  const delayMs = Math.max(10, opts.maxAgeMs + 1_000);
+  const timer = setTimeout(() => {
+    slots[EXPIRY_TIMEOUT_KEY] = null;
+    void pruneHeapSnapshots({
+      env: opts.env,
+      homedir: opts.homedir,
+      maxAgeMs: opts.maxAgeMs,
+      maxCount: opts.maxCount,
+      maxTotalBytes: opts.maxTotalBytes,
+    }).catch(() => {
+      // Best-effort post-capture expiry sweep; the periodic timer retries.
+    });
+  }, delayMs);
+  timer.unref?.();
+  slots[EXPIRY_TIMEOUT_KEY] = timer;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -684,6 +786,14 @@ export async function captureHeapSnapshot(opts: CaptureHeapSnapshotOptions = {})
       sizeMB,
       prunedCount,
       retention: HEAP_SNAPSHOT_RETENTION_POLICY,
+    });
+
+    schedulePostCaptureExpiryPrune({
+      env: opts.env,
+      homedir: opts.homedir,
+      maxAgeMs,
+      maxCount,
+      maxTotalBytes,
     });
 
     return {

@@ -71,7 +71,7 @@ import {
   setUpdateGateTarget,
 } from "../infra/boot-state.js";
 import { startEventLoopMonitor } from "../infra/event-loop-monitor.js";
-import { captureHeapSnapshot, pruneHeapSnapshots } from "../infra/heap-snapshot.js";
+import { captureHeapSnapshot, pruneHeapSnapshots, startHeapSnapshotRetentionTimer } from "../infra/heap-snapshot.js";
 import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { startComponentVersionRefresh } from "../platform/component-versions.js";
@@ -1009,9 +1009,10 @@ export function runPlayerOneBootSequence({
   void ensureGatewayWarmup({ logger: log, runtime: { process: { isGateway: true } } });
 
   // ── Diagnostics heap snapshot retention + headless boot capture ──────
-  // Wire the boot profiler's peak heap capture onto the protected pipeline and
-  // prune any expired (>7 days), excess (>2), or orphaned temporary snapshots
-  // on every boot so secrets from past diagnostics do not linger on disk.
+  // Wire the boot profiler's peak heap capture onto the protected pipeline,
+  // prune any expired (>1 hour), excess (>2), or orphaned temporary snapshots
+  // on every boot, and run the periodic retention timer so snapshots do not
+  // linger on disk past 1 hour even without another capture.
   setBootPeakHeapSnapshotCapture(async (filename) => await captureHeapSnapshot({ filename }));
   void pruneHeapSnapshots()
     .then((res) => {
@@ -1024,6 +1025,16 @@ export function runPlayerOneBootSequence({
     .catch((err) => {
       log.warn(`[heap] boot retention prune failed: ${err instanceof Error ? err.message : String(err)}`);
     });
+  startHeapSnapshotRetentionTimer({
+    onPruned: (res) => {
+      log.info(
+        `[heap] timer retention pruned ${res.prunedCount} snapshot file(s) (${Math.round(res.prunedBytes / 1048576)}MB)`,
+      );
+    },
+    onError: (err) => {
+      log.warn(`[heap] timer retention prune failed: ${err instanceof Error ? err.message : String(err)}`);
+    },
+  });
 
   // PLAYER_ONE_BOOT_HEAPSNAPSHOT=1 logs the memoryUsage breakdown and writes a heap
   // snapshot into <stateDir>/diagnostics/heapsnapshots ~60s after boot (steady state),

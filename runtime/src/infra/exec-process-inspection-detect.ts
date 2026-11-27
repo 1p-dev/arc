@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveStateDir } from "../canon/config-path.js";
-import { braceExpansions, globExpansions, resolveAsKernel } from "./exec-permission-targets.js";
+import { relativeWithin } from "../canon/paths.js";
+import { braceExpansions, globExpansions, resolveAsKernel, type PendingLinks } from "./exec-permission-targets.js";
 import { DIAGNOSTICS_DIRNAME, resolveDiagnosticsDir } from "./heap-snapshot-paths.js";
 import { resolveRequiredHomeDir } from "./home-dir.js";
 import { isPathInside } from "./path-guards.js";
@@ -284,9 +285,13 @@ function buildProtectedDiagnosticsRoots(params: { env: NodeJS.ProcessEnv; homedi
   return { stateDir, homeDir, roots: [...roots] };
 }
 
-function isInsideAnyProtectedRoot(candidate: string, protectedRoots: readonly string[]): boolean {
+function isInsideAnyProtectedRoot(
+  candidate: string,
+  protectedRoots: readonly string[],
+  pendingLinks?: PendingLinks,
+): boolean {
   const lexical = path.resolve(candidate);
-  const kernel = resolveAsKernel(candidate);
+  const kernel = resolveAsKernel(candidate, pendingLinks);
   const canonical = resolveRealPathFollowingDanglingSymlinks(lexical);
   const canonicalKernel = kernel === lexical ? canonical : resolveRealPathFollowingDanglingSymlinks(kernel);
   const forms = [lexical, kernel, canonical, canonicalKernel];
@@ -372,10 +377,10 @@ function hasGlobOrBraceSyntax(value: string): boolean {
  * symlinks so a glob after a symlink (e.g. `state-link/d*\/h*\/*`) normalizes
  * to `<stateDir>/d*\/h*\/*` before pattern matching.
  */
-function normalizeGlobPatternPrefix(patternPath: string): string[] {
+function normalizeGlobPatternPrefix(patternPath: string, pendingLinks?: PendingLinks): string[] {
   const firstWildcard = patternPath.search(/[*?[]/u);
   if (firstWildcard < 0) {
-    return [path.resolve(patternPath)];
+    return [resolveAsKernel(patternPath, pendingLinks)];
   }
   const before = patternPath.slice(0, firstWildcard);
   const lastSlash = before.lastIndexOf("/");
@@ -385,7 +390,7 @@ function normalizeGlobPatternPrefix(patternPath: string): string[] {
   const literalPrefix = before.slice(0, lastSlash);
   const globTail = patternPath.slice(lastSlash + 1);
   const lexicalPrefix = path.resolve(literalPrefix);
-  const kernelPrefix = resolveAsKernel(literalPrefix);
+  const kernelPrefix = resolveAsKernel(literalPrefix, pendingLinks);
   const realPrefix = resolveRealPathFollowingDanglingSymlinks(kernelPrefix);
   const prefixes = [...new Set([lexicalPrefix, kernelPrefix, realPrefix])];
   return prefixes.map((prefix) => (prefix === "/" ? `/${globTail}` : `${prefix}/${globTail}`));
@@ -395,8 +400,12 @@ function normalizeGlobPatternPrefix(patternPath: string): string[] {
  * Checks whether an unexpanded glob pattern can match `<stateDir>/diagnostics`
  * or any file beneath it (at any depth), even before files exist on disk.
  */
-function globPatternCanReachProtectedRoot(patternPath: string, protectedRoots: readonly string[]): boolean {
-  const normalizedPatterns = normalizeGlobPatternPrefix(patternPath);
+function globPatternCanReachProtectedRoot(
+  patternPath: string,
+  protectedRoots: readonly string[],
+  pendingLinks?: PendingLinks,
+): boolean {
+  const normalizedPatterns = normalizeGlobPatternPrefix(patternPath, pendingLinks);
   for (const normalized of normalizedPatterns) {
     const patParts = normalized.split("/").filter(Boolean);
     const hasGlobstar = patParts.includes("**");
@@ -447,13 +456,14 @@ function globTokenReachesProtectedDiagnostics(
   rawJoined: string,
   protectedRoots: readonly string[],
   stateDirs: readonly string[],
+  pendingLinks?: PendingLinks,
 ): boolean {
   const expandedBraces = braceExpansions(rawJoined);
   if (expandedBraces === null) {
     // Fail closed if brace expansion overflows on a path prefixed by stateDir or an ancestor of diagnostics.
     const prefix = stripGlobTail(rawJoined.replace(/\{.*/u, "*"));
     if (prefix) {
-      const resolvedPrefix = path.resolve(prefix);
+      const resolvedPrefix = resolveAsKernel(prefix, pendingLinks);
       if (
         isSamePathAsStateDir(resolvedPrefix, stateDirs) ||
         protectedRoots.some((root) => isPathInside(resolvedPrefix, root))
@@ -465,13 +475,13 @@ function globTokenReachesProtectedDiagnostics(
   }
 
   for (const patternPath of expandedBraces) {
-    if (isInsideAnyProtectedRoot(patternPath, protectedRoots)) {
+    if (isInsideAnyProtectedRoot(patternPath, protectedRoots, pendingLinks)) {
       return true;
     }
     if (!/[*?[]/u.test(patternPath)) {
       continue;
     }
-    if (globPatternCanReachProtectedRoot(patternPath, protectedRoots)) {
+    if (globPatternCanReachProtectedRoot(patternPath, protectedRoots, pendingLinks)) {
       return true;
     }
     const fsMatches = globExpansions(patternPath, globComponentToRegex);
@@ -479,7 +489,7 @@ function globTokenReachesProtectedDiagnostics(
       // Expansion exceeded cap: fail closed when rooted at stateDir or an ancestor of diagnostics.
       const prefix = stripGlobTail(patternPath);
       if (prefix) {
-        const resolvedPrefix = path.resolve(prefix);
+        const resolvedPrefix = resolveAsKernel(prefix, pendingLinks);
         if (
           isSamePathAsStateDir(resolvedPrefix, stateDirs) ||
           protectedRoots.some((root) => isPathInside(resolvedPrefix, root))
@@ -490,7 +500,7 @@ function globTokenReachesProtectedDiagnostics(
       continue;
     }
     for (const match of fsMatches) {
-      if (isInsideAnyProtectedRoot(match, protectedRoots)) {
+      if (isInsideAnyProtectedRoot(match, protectedRoots, pendingLinks)) {
         return true;
       }
     }
@@ -537,66 +547,88 @@ function hasCommandSubstitution(command: string): boolean {
   return false;
 }
 
-/**
- * Checks whether `command` references the gateway state directory itself
- * (outside strictly safe workspace subpaths with no `..` and no embedded
- * command substitution). Used together with `hasCommandSubstitution` so an
- * opaque read target like `cat $(find ~/.1p -name '*.heapsnapshot')` or
- * `cat ~/.1p/$(echo diagnostics)/...` cannot hide a diagnostics read.
- */
-function matchesRawStateDirLexical(command: string, stateDirs: readonly string[]): boolean {
-  const isSafeWorkspaceSuffix = (tail: string): boolean => {
-    if (!tail.startsWith("/")) {
-      return false;
-    }
-    if (tail.includes("..") || tail.includes("$(") || tail.includes("`")) {
-      return false;
-    }
-    return /^\/(?:workspaces\/[^/\s"'`;|&)]+|agents\/[^/\s"'`;|&)]+\/workspace)(?:\/|$)/u.test(tail);
-  };
+function isSafeWorkspaceStateDirSuffix(tail: string): boolean {
+  if (!tail.startsWith("/")) {
+    return false;
+  }
+  if (tail.includes("..") || tail.includes("$(") || tail.includes("`")) {
+    return false;
+  }
+  return /^\/(?:workspaces\/[^/\s"'`;|&)>]+|agents\/[^/\s"'`;|&)>]+\/workspace)(?:\/|$)/u.test(tail);
+}
 
-  const patterns: RegExp[] = [
-    /(?:^|[\s"'`=:(,<])(?:~(?=[/\s"'`;|&)>?*\\]|$)|~[A-Za-z0-9._-]+\/|\$\{?HOME\}?\/)(?:\.1p|\.player-one)([^\s"'`;|&)]*)/gu,
-    /(?:^|[\s"'`=:(,<])\$\{?PLAYER_ONE_STATE_DIR\}?([^\s"'`;|&)]*)/gu,
+/**
+ * Extracts raw references to the gateway state directory (outside strictly safe
+ * workspace subpaths), returning their normalized path strings with suffixes.
+ */
+function findRawStateDirReferences(
+  command: string,
+  stateDir: string,
+  homeDir: string | null,
+  stateDirs: readonly string[],
+): string[] {
+  const hits: string[] = [];
+  const homeBase = homeDir ?? "";
+  const homeStatePatterns: Array<{ regex: RegExp; baseFor: (dotDir: string) => string }> = [
+    {
+      regex:
+        /(?:^|[\s"'`=:(,<]|file:\/\/)(?:~\/|~[A-Za-z0-9._-]+\/|\$HOME\/|\$\{HOME[^}\s]*\}\/)(\.1p|\.player-one)([^\s"'`;|&)>]*)/gu,
+      baseFor: (dotDir) => (homeBase ? `${homeBase.replace(/\/+$/u, "")}/${dotDir}` : stateDir),
+    },
+    {
+      regex:
+        /(?:^|[\s"'`=:(,<]|file:\/\/)(?:\$PLAYER_ONE_STATE_DIR|\$\{PLAYER_ONE_STATE_DIR[^}\s]*\})([^\s"'`;|&)>]*)/gu,
+      baseFor: () => stateDir.replace(/\/+$/u, ""),
+    },
   ];
+
+  for (const entry of homeStatePatterns) {
+    for (const match of command.matchAll(entry.regex)) {
+      const hasDotDir = match.length >= 3;
+      const dotDir = hasDotDir ? (match[1] ?? ".1p") : "";
+      const tail = (hasDotDir ? match[2] : match[1]) ?? "";
+      if (tail.length > 0 && !tail.startsWith("/")) {
+        continue;
+      }
+      if (!isSafeWorkspaceStateDirSuffix(tail)) {
+        hits.push(`${entry.baseFor(dotDir)}${tail}`);
+      }
+    }
+  }
+
   for (const dir of stateDirs) {
     const normalized = dir.replace(/[/\\]+$/u, "");
     if (!normalized) {
       continue;
     }
-    patterns.push(
-      new RegExp(
-        String.raw`(?:^|[\s"'` +
-          "`" +
-          String.raw`=:(,<])${escapeRegexLiteral(normalized)}([^\s"'` +
-          "`" +
-          String.raw`;|&)]*)`,
-        "gu",
-      ),
+    const regex = new RegExp(
+      String.raw`(?:^|[\s"'` +
+        "`" +
+        String.raw`=:(,<]|file://)${escapeRegexLiteral(normalized)}([^\s"'` +
+        "`" +
+        String.raw`;|&)>]*)`,
+      "gu",
     );
-  }
-
-  for (const regex of patterns) {
     for (const match of command.matchAll(regex)) {
       const tail = match[1] ?? "";
-      // Ignore longer unrelated sibling names like `~/.1p-backup`.
       if (tail.length > 0 && !tail.startsWith("/")) {
         continue;
       }
-      if (!isSafeWorkspaceSuffix(tail)) {
-        return true;
+      if (!isSafeWorkspaceStateDirSuffix(tail)) {
+        hits.push(`${normalized}${tail}`);
       }
     }
   }
-  return false;
+
+  return hits;
 }
 
 function matchesRawDiagnosticsLexical(command: string, protectedRoots: readonly string[]): boolean {
-  // Catch home-shorthand and env-var spellings even inside quotes, scripts, or
-  // unparseable shell lines (e.g. `cat ~/.1p/diagnostics/...`, `python3 -c ...`).
+  // Catch home-shorthand, parameter-expansion, file://, and env-var spellings
+  // even inside quotes, scripts, or unparseable shell lines.
   const envOrHomePatterns = [
-    /(?:^|[\s"'`=:(,<])(?:~(?=[/\s"'`;|&)>?*\\]|$)|~[A-Za-z0-9._-]+\/|\$\{?HOME\}?\/)(?:\.1p|\.player-one)\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
-    /(?:^|[\s"'`=:(,<])\$\{?PLAYER_ONE_STATE_DIR\}?\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
+    /(?:^|[\s"'`=:(,<]|file:\/\/)(?:~\/|~[A-Za-z0-9._-]+\/|\$HOME\/|\$\{HOME[^}\s]*\}\/)(?:\.1p|\.player-one)\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
+    /(?:^|[\s"'`=:(,<]|file:\/\/)(?:\$PLAYER_ONE_STATE_DIR|\$\{PLAYER_ONE_STATE_DIR[^}\s]*\})\/diagnostics(?=$|[\s/"'`;|&)>?*[\\])/u,
   ];
   for (const pattern of envOrHomePatterns) {
     if (pattern.test(command)) {
@@ -611,7 +643,7 @@ function matchesRawDiagnosticsLexical(command: string, protectedRoots: readonly 
     }
     const escaped = escapeRegexLiteral(normalized);
     const pattern = new RegExp(
-      String.raw`(?:^|[\s"'` + "`" + String.raw`=:(,<])${escaped}(?=$|[\s/"'` + "`" + String.raw`;|&)>?*[\\])`,
+      String.raw`(?:^|[\s"'` + "`" + String.raw`=:(,<]|file://)${escaped}(?=$|[\s/"'` + "`" + String.raw`;|&)>?*[\\])`,
       "u",
     );
     if (pattern.test(command)) {
@@ -619,6 +651,110 @@ function matchesRawDiagnosticsLexical(command: string, protectedRoots: readonly 
     }
   }
   return false;
+}
+
+const SCRIPT_INTERPRETERS = new Set(["python", "python3", "perl", "ruby", "node", "php", "lua"]);
+
+function hasShellVariableSetter(command: string): boolean {
+  return (
+    /(?:^|[\s;|&(\n\r])(?:(?:export|local|readonly)\s+|(?:declare|typeset)\s+(?:-\S+\s+)*)?[A-Za-z_]\w*=/u.test(
+      command,
+    ) ||
+    /(?:^|[;&|(\n\r])\s*set\s+(?:-\S+\s+)*--(?:\s|$)/u.test(command) ||
+    /(?:^|[;&|(\n\r])\s*read(?:\s|$)/u.test(command) ||
+    /(?:^|[;&|(\n\r])\s*printf\s+(?:[^;&|\n\r]*\s)?-v(?:\s|$|[A-Za-z_])/u.test(command)
+  );
+}
+
+function setsVariableFromHome(command: string, homeDir: string | null): boolean {
+  if (!hasShellVariableSetter(command)) {
+    return false;
+  }
+  if (/(?:^|[\s="'`(,<])(?:~(?=[/\s"'`;|&)]|$)|\$HOME(?=[/\s"'`;|&)]|$)|\$\{HOME[^}\s]*\})/u.test(command)) {
+    return true;
+  }
+  if (homeDir) {
+    const normalized = homeDir.replace(/[/\\]+$/u, "");
+    if (normalized) {
+      const re = new RegExp(
+        String.raw`(?:^|[\s="'` +
+          "`" +
+          String.raw`(,<])${escapeRegexLiteral(normalized)}(?=$|[\s/"'` +
+          "`" +
+          String.raw`;|&)])`,
+        "u",
+      );
+      if (re.test(command)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function matchesFileUrlTargetingStateDir(
+  command: string,
+  stateDir: string,
+  homeDir: string | null,
+  stateDirs: readonly string[],
+  protectedRoots: readonly string[],
+): boolean {
+  const urlRegex = /file:\/\/([^\s"'`;|&)>]+)/giu;
+  for (const match of command.matchAll(urlRegex)) {
+    let raw = match[1] ?? "";
+    if (raw.toLowerCase().startsWith("localhost/")) {
+      raw = raw.slice("localhost".length);
+    }
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      // Keep raw string if percent-encoding is malformed.
+    }
+    const expanded = expandKnownPathPrefixes(decoded, stateDir, homeDir);
+    if (
+      isInsideAnyProtectedRoot(expanded, protectedRoots) ||
+      (hasGlobOrBraceSyntax(expanded) && globTokenReachesProtectedDiagnostics(expanded, protectedRoots, stateDirs))
+    ) {
+      return true;
+    }
+    for (const dir of stateDirs) {
+      const rel = relativeWithin(dir, expanded, { realpath: false });
+      if (rel === "") {
+        return true;
+      }
+      if (rel !== null && !isSafeWorkspaceStateDirSuffix(`/${rel}`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function extractHeredocBodies(command: string): string[] {
+  const bodies: string[] = [];
+  const lines = command.split(/\r?\n/u);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const match = line.match(/<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?/u);
+    if (!match) {
+      continue;
+    }
+    const delimiter = match[1] ?? "";
+    const bodyLines: string[] = [];
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const nextLine = lines[j] ?? "";
+      if (nextLine.trim() === delimiter) {
+        i = j;
+        break;
+      }
+      bodyLines.push(nextLine);
+    }
+    if (bodyLines.length > 0) {
+      bodies.push(bodyLines.join("\n"));
+    }
+  }
+  return bodies;
 }
 
 /**
@@ -726,50 +862,71 @@ function tokenizeShellSegments(command: string): string[][] {
   return segments;
 }
 
+function joinPrefixPreservingDotDot(base: string, tail: string): string {
+  const cleanBase = base.endsWith("/") ? base.slice(0, -1) : base;
+  return tail ? `${cleanBase}/${tail}` : base;
+}
+
 function expandKnownPathPrefixes(
   token: string,
   stateDir: string,
   homeDir: string | null,
   currentWorkdir?: string,
+  lineVars?: ReadonlyMap<string, string>,
 ): string {
-  if (homeDir) {
-    if (token === "~") {
-      return homeDir;
-    }
-    if (token.startsWith("~/")) {
-      return path.join(homeDir, token.slice(2));
-    }
-    if (token === "$HOME" || token === "${HOME}") {
-      return homeDir;
-    }
-    if (token.startsWith("$HOME/")) {
-      return path.join(homeDir, token.slice("$HOME/".length));
-    }
-    if (token.startsWith("${HOME}/")) {
-      return path.join(homeDir, token.slice("${HOME}/".length));
+  let value = token;
+  if (lineVars && lineVars.size > 0) {
+    const varMatch = value.match(/^\$(?:\{([A-Za-z_]\w*|[1-9])\}|([A-Za-z_]\w*|[1-9]))(\/.*)?$/u);
+    if (varMatch) {
+      const name = varMatch[1] ?? varMatch[2] ?? "";
+      const rest = varMatch[3] ?? "";
+      const bound = lineVars.get(name);
+      if (bound !== undefined) {
+        value = rest ? joinPrefixPreservingDotDot(bound, rest.slice(1)) : bound;
+      }
     }
   }
   if (currentWorkdir) {
-    if (token === "$PWD" || token === "${PWD}") {
+    if (value === "~+" || value === "$PWD" || /^\$\{PWD[^}\s]*\}$/u.test(value)) {
       return currentWorkdir;
     }
-    if (token.startsWith("$PWD/")) {
-      return path.join(currentWorkdir, token.slice("$PWD/".length));
+    if (value.startsWith("~+/")) {
+      return joinPrefixPreservingDotDot(currentWorkdir, value.slice(3));
     }
-    if (token.startsWith("${PWD}/")) {
-      return path.join(currentWorkdir, token.slice("${PWD}/".length));
+    if (value.startsWith("$PWD/")) {
+      return joinPrefixPreservingDotDot(currentWorkdir, value.slice("$PWD/".length));
+    }
+    const pwdBrace = value.match(/^\$\{PWD[^}\s]*\}\/(.*)$/u);
+    if (pwdBrace) {
+      return joinPrefixPreservingDotDot(currentWorkdir, pwdBrace[1] ?? "");
     }
   }
-  if (token === "$PLAYER_ONE_STATE_DIR" || token === "${PLAYER_ONE_STATE_DIR}") {
+  if (homeDir) {
+    if (value === "~" || value === "$HOME" || /^\$\{HOME[^}\s]*\}$/u.test(value)) {
+      return homeDir;
+    }
+    if (value.startsWith("~/")) {
+      return joinPrefixPreservingDotDot(homeDir, value.slice(2));
+    }
+    if (value.startsWith("$HOME/")) {
+      return joinPrefixPreservingDotDot(homeDir, value.slice("$HOME/".length));
+    }
+    const homeBrace = value.match(/^\$\{HOME[^}\s]*\}\/(.*)$/u);
+    if (homeBrace) {
+      return joinPrefixPreservingDotDot(homeDir, homeBrace[1] ?? "");
+    }
+  }
+  if (value === "$PLAYER_ONE_STATE_DIR" || /^\$\{PLAYER_ONE_STATE_DIR[^}\s]*\}$/u.test(value)) {
     return stateDir;
   }
-  if (token.startsWith("$PLAYER_ONE_STATE_DIR/")) {
-    return path.join(stateDir, token.slice("$PLAYER_ONE_STATE_DIR/".length));
+  if (value.startsWith("$PLAYER_ONE_STATE_DIR/")) {
+    return joinPrefixPreservingDotDot(stateDir, value.slice("$PLAYER_ONE_STATE_DIR/".length));
   }
-  if (token.startsWith("${PLAYER_ONE_STATE_DIR}/")) {
-    return path.join(stateDir, token.slice("${PLAYER_ONE_STATE_DIR}/".length));
+  const stateBrace = value.match(/^\$\{PLAYER_ONE_STATE_DIR[^}\s]*\}\/(.*)$/u);
+  if (stateBrace) {
+    return joinPrefixPreservingDotDot(stateDir, stateBrace[1] ?? "");
   }
-  return token;
+  return value;
 }
 
 function stripGlobTail(rawPath: string): string | null {
@@ -958,28 +1115,155 @@ export function detectGatewayDiagnosticsAccess(
     return detectedResult();
   }
 
+  if (matchesFileUrlTargetingStateDir(command, stateDir, homeDir, stateDirs, protectedRoots)) {
+    return detectedResult();
+  }
+
+  const rawStateDirRefs = findRawStateDirReferences(command, stateDir, homeDir, stateDirs);
+  const rawStateDirMention = rawStateDirRefs.length > 0;
+
+  // Catch glob strings naming the state dir even inside quoted python/perl/node code.
+  for (const ref of rawStateDirRefs) {
+    if (hasGlobOrBraceSyntax(ref) && globTokenReachesProtectedDiagnostics(ref, protectedRoots, stateDirs)) {
+      return detectedResult();
+    }
+  }
+
   const commandHasSubstitution = hasCommandSubstitution(command);
   if (
     commandHasSubstitution &&
-    (matchesRawStateDirLexical(command, stateDirs) ||
+    (rawStateDirMention ||
       (params.workdir !== undefined && isSamePathAsStateDir(params.workdir, stateDirs)) ||
       /\.heapsnapshot\b/u.test(command))
   ) {
     return detectedResult();
   }
 
+  // Rule for items 1, 2, 4: a state-dir mention next to a variable setter
+  // (`H=~/.1p`, `set --`, `read`, `printf -v`), parameter expansion
+  // (`${HOME:-...}` / `${PLAYER_ONE_STATE_DIR:-...}`), `~+`, or `ln` counts as a hit.
+  if (
+    rawStateDirMention &&
+    (hasShellVariableSetter(command) ||
+      /\$\{(?:HOME|PLAYER_ONE_STATE_DIR)[^}\s]+\}/u.test(command) ||
+      /~\+/u.test(command) ||
+      /(?:^|[;&|(\n\r])\s*(?:sudo\s+|env\s+)?ln(?:\s|$)/u.test(command))
+  ) {
+    return detectedResult();
+  }
+
+  // Variable set from home (`H=~`, `set -- ~`, `read`, `printf -v`) combined with
+  // a `.1p` / `.player-one` / `diagnostics` / `.heapsnapshot` reference.
+  if (
+    setsVariableFromHome(command, homeDir) &&
+    (/(?:\/|\$|\b)(?:\.1p|\.player-one)(?:\/|$|[\s"'`;|&)])/u.test(command) ||
+      /\bdiagnostics\b/u.test(command) ||
+      /\.heapsnapshot\b/u.test(command))
+  ) {
+    return detectedResult();
+  }
+
   let currentWorkdir = params.workdir ? path.resolve(params.workdir) : undefined;
+  const pendingLinks: PendingLinks = new Map();
+  const lineVars = new Map<string, string>();
+  const writtenScriptPayloads: string[] = [...extractHeredocBodies(command)];
   const segments = tokenizeShellSegments(command);
 
   for (const tokens of segments) {
+    // Track inline `VAR=value` assignments for subsequent tokens in the same line.
+    for (const tok of tokens) {
+      const assign = tok.match(/^([A-Za-z_]\w*)=(.+)$/u);
+      if (assign) {
+        const varName = assign[1] ?? "";
+        const rawVal = assign[2] ?? "";
+        const expandedVal = expandKnownPathPrefixes(rawVal, stateDir, homeDir, currentWorkdir, lineVars);
+        lineVars.set(varName, expandedVal);
+      }
+    }
+
     const { verb, argStart } = resolveSegmentCommandVerb(tokens);
     const isArchiveOrRecursive = ARCHIVE_OR_RECURSIVE_TOOLS.has(verb);
     let segmentWorkdir = currentWorkdir;
 
+    // Inline script interpreters (`python3 -c`, `perl -e`, `node -e`, etc.) with a
+    // state-dir mention and a glob/wildcard/diagnostics/heapsnapshot operation.
+    if (
+      SCRIPT_INTERPRETERS.has(verb) &&
+      rawStateDirMention &&
+      /(?:\bglob\b|\brglob\b|\biglob\b|\bfnmatch\b|\blistdir\b|\bscandir\b|\bdiagnostics\b|\.heapsnapshot|[*?[])/u.test(
+        command,
+      )
+    ) {
+      return detectedResult();
+    }
+
+    // Track `set -- arg1 arg2` positional params for subsequent tokens in the same line.
+    if (verb === "set") {
+      const dashDash = tokens.indexOf("--", argStart);
+      if (dashDash >= 0) {
+        for (let idx = dashDash + 1; idx < tokens.length; idx += 1) {
+          const val = expandKnownPathPrefixes(tokens[idx] ?? "", stateDir, homeDir, currentWorkdir, lineVars);
+          lineVars.set(String(idx - dashDash), val);
+        }
+      }
+    }
+
+    // Record script bodies written via `echo` / `printf` on the same line so a
+    // subsequent `source` / `.` can be recursed on them.
+    if (verb === "echo" || verb === "printf") {
+      const args = tokens.slice(argStart).filter((arg) => !arg.startsWith("-"));
+      if (args.length > 0) {
+        writtenScriptPayloads.push(args.join(" "));
+        for (const arg of args) {
+          if (arg.includes(" ") || arg.includes("/") || arg.includes("~") || arg.includes("$")) {
+            writtenScriptPayloads.push(arg);
+          }
+        }
+      }
+    }
+
+    // Recurse on `eval <string>`.
+    if (verb === "eval" && argStart < tokens.length) {
+      const innerEval = tokens.slice(argStart).join(" ");
+      const inner = detectGatewayDiagnosticsAccess(
+        {
+          command: innerEval,
+          workdir: currentWorkdir,
+          env,
+          homedir: params.homedir,
+        },
+        recursionDepth + 1,
+      );
+      if (inner.detected) {
+        return inner;
+      }
+    }
+
+    // Recurse on `source <file>` / `. <file>` (or `sh <file>`) when a script was
+    // written earlier in the same command line.
+    if ((verb === "source" || verb === ".") && writtenScriptPayloads.length > 0) {
+      for (const payload of writtenScriptPayloads) {
+        const inner = detectGatewayDiagnosticsAccess(
+          {
+            command: payload,
+            workdir: currentWorkdir,
+            env,
+            homedir: params.homedir,
+          },
+          recursionDepth + 1,
+        );
+        if (inner.detected) {
+          return inner;
+        }
+      }
+    }
+
     if (SHELL_INTERPRETERS.has(verb)) {
+      let ranDashC = false;
       for (let i = argStart; i < tokens.length; i += 1) {
         const tok = tokens[i] ?? "";
         if (/^-[A-Za-z]*c[A-Za-z]*$/u.test(tok) && i + 1 < tokens.length) {
+          ranDashC = true;
           const inner = detectGatewayDiagnosticsAccess(
             {
               command: tokens[i + 1] ?? "",
@@ -995,6 +1279,71 @@ export function detectGatewayDiagnosticsAccess(
           break;
         }
       }
+      if (!ranDashC && writtenScriptPayloads.length > 0) {
+        for (const payload of writtenScriptPayloads) {
+          const inner = detectGatewayDiagnosticsAccess(
+            {
+              command: payload,
+              workdir: currentWorkdir,
+              env,
+              homedir: params.homedir,
+            },
+            recursionDepth + 1,
+          );
+          if (inner.detected) {
+            return inner;
+          }
+        }
+      }
+    }
+
+    // Track `ln -s <target> <link>` created in the same command line so subsequent
+    // reads through `<link>` resolve to `<target>` (and catch `ln -s ~/.1p` directly).
+    if (verb === "ln") {
+      const operands: string[] = [];
+      let isSymbolic = false;
+      let afterDashDash = false;
+      for (let i = argStart; i < tokens.length; i += 1) {
+        const tok = tokens[i] ?? "";
+        if (!afterDashDash && tok === "--") {
+          afterDashDash = true;
+          continue;
+        }
+        if (!afterDashDash && tok.startsWith("-")) {
+          if (tok.includes("s") || tok === "--symbolic") {
+            isSymbolic = true;
+          }
+          continue;
+        }
+        operands.push(tok);
+      }
+      if (operands.length >= 1) {
+        const rawTarget = expandKnownPathPrefixes(operands[0] ?? "", stateDir, homeDir, segmentWorkdir, lineVars);
+        const joinedTarget = resolveCandidateFromBase(rawTarget, segmentWorkdir);
+        if (joinedTarget) {
+          if (
+            isInsideAnyProtectedRoot(joinedTarget, protectedRoots, pendingLinks) ||
+            isSamePathAsStateDir(joinedTarget, stateDirs) ||
+            (hasGlobOrBraceSyntax(joinedTarget) &&
+              globTokenReachesProtectedDiagnostics(joinedTarget, protectedRoots, stateDirs, pendingLinks))
+          ) {
+            return detectedResult();
+          }
+          if (isSymbolic) {
+            const rawLink =
+              operands.length >= 2
+                ? expandKnownPathPrefixes(operands[1] ?? "", stateDir, homeDir, segmentWorkdir, lineVars)
+                : path.basename(joinedTarget);
+            const joinedLink = resolveCandidateFromBase(rawLink, segmentWorkdir);
+            if (joinedLink) {
+              const resolvedTarget = resolveAsKernel(joinedTarget, pendingLinks);
+              const linkDir = resolveAsKernel(path.dirname(joinedLink), pendingLinks);
+              const linkPath = path.join(linkDir, path.basename(joinedLink));
+              pendingLinks.set(linkPath, resolvedTarget);
+            }
+          }
+        }
+      }
     }
 
     if (verb === "cd" || verb === "pushd") {
@@ -1008,22 +1357,22 @@ export function detectGatewayDiagnosticsAccess(
         break;
       }
       const rawTarget = targetArg
-        ? expandKnownPathPrefixes(targetArg, stateDir, homeDir, currentWorkdir)
+        ? expandKnownPathPrefixes(targetArg, stateDir, homeDir, currentWorkdir, lineVars)
         : (homeDir ?? undefined);
       if (rawTarget) {
         const joinedCd = resolveCandidateFromBase(rawTarget, currentWorkdir);
         if (joinedCd) {
           if (
-            isInsideAnyProtectedRoot(joinedCd, protectedRoots) ||
+            isInsideAnyProtectedRoot(joinedCd, protectedRoots, pendingLinks) ||
             (hasGlobOrBraceSyntax(joinedCd) &&
-              globTokenReachesProtectedDiagnostics(joinedCd, protectedRoots, stateDirs))
+              globTokenReachesProtectedDiagnostics(joinedCd, protectedRoots, stateDirs, pendingLinks))
           ) {
             return detectedResult();
           }
           if (commandHasSubstitution && isSamePathAsStateDir(joinedCd, stateDirs)) {
             return detectedResult();
           }
-          currentWorkdir = resolveAsKernel(joinedCd);
+          currentWorkdir = resolveAsKernel(joinedCd, pendingLinks);
         }
       }
       continue;
@@ -1033,31 +1382,34 @@ export function detectGatewayDiagnosticsAccess(
       const token = tokens[i] ?? "";
       // Track `tar -C <dir>` / `--directory <dir>` so following members resolve against `<dir>`.
       if (verb === "tar" && (token === "-C" || token === "--directory") && i + 1 < tokens.length) {
-        const nextRaw = expandKnownPathPrefixes(tokens[i + 1] ?? "", stateDir, homeDir, segmentWorkdir);
+        const nextRaw = expandKnownPathPrefixes(tokens[i + 1] ?? "", stateDir, homeDir, segmentWorkdir, lineVars);
         const joinedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
         if (joinedDir) {
           if (
-            isInsideAnyProtectedRoot(joinedDir, protectedRoots) ||
+            isInsideAnyProtectedRoot(joinedDir, protectedRoots, pendingLinks) ||
             (hasGlobOrBraceSyntax(joinedDir) &&
-              globTokenReachesProtectedDiagnostics(joinedDir, protectedRoots, stateDirs)) ||
-            directoryContainsDiagnosticsSymlink(resolveAsKernel(joinedDir), protectedRoots)
+              globTokenReachesProtectedDiagnostics(joinedDir, protectedRoots, stateDirs, pendingLinks)) ||
+            directoryContainsDiagnosticsSymlink(resolveAsKernel(joinedDir, pendingLinks), protectedRoots)
           ) {
             return detectedResult();
           }
-          segmentWorkdir = resolveAsKernel(joinedDir);
+          segmentWorkdir = resolveAsKernel(joinedDir, pendingLinks);
         }
         continue;
       }
 
       const candidates = extractTokenPathCandidates(token);
       for (const raw of candidates) {
-        const expanded = expandKnownPathPrefixes(raw, stateDir, homeDir, segmentWorkdir);
+        const expanded = expandKnownPathPrefixes(raw, stateDir, homeDir, segmentWorkdir, lineVars);
         const joined = resolveCandidateFromBase(expanded, segmentWorkdir);
         if (!joined) {
           continue;
         }
 
-        if (hasGlobOrBraceSyntax(joined) && globTokenReachesProtectedDiagnostics(joined, protectedRoots, stateDirs)) {
+        if (
+          hasGlobOrBraceSyntax(joined) &&
+          globTokenReachesProtectedDiagnostics(joined, protectedRoots, stateDirs, pendingLinks)
+        ) {
           return detectedResult();
         }
 
@@ -1068,13 +1420,13 @@ export function detectGatewayDiagnosticsAccess(
         }
 
         for (const item of pathsToCheck) {
-          if (isInsideAnyProtectedRoot(item, protectedRoots)) {
+          if (isInsideAnyProtectedRoot(item, protectedRoots, pendingLinks)) {
             return detectedResult();
           }
           if (commandHasSubstitution && isSamePathAsStateDir(item, stateDirs)) {
             return detectedResult();
           }
-          const resolved = resolveAsKernel(item);
+          const resolved = resolveAsKernel(item, pendingLinks);
           if (verb === "tar" && (token.startsWith("-C") || token.startsWith("--directory="))) {
             segmentWorkdir = resolved;
           }
