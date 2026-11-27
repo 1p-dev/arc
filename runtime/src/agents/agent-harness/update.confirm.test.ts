@@ -140,7 +140,7 @@ describe("a trusted agent confirming a harness agent's settings", () => {
     const issued = tokenOf(((await update(params, rows)).result as { message: string }).message);
     await update({ ...params, confirm: issued, reason: "Needed on the build box." }, rows);
     // Moved back by the operator, and the agent tries the old token again.
-    rows.robin = { ...rows.robin!, machine: null };
+    rows.robin = { ...rows.robin, machine: null } as AgentHarnessRow;
     const again = await update({ ...params, confirm: issued, reason: "Needed on the build box." }, rows);
     expect(again.result).toMatchObject({ ok: false, error: "confirm_required" });
     expect((again.result as { message: string }).message).toContain(
@@ -190,7 +190,10 @@ describe("a trusted agent confirming a harness agent's settings", () => {
   });
 
   it("asks nothing for what an agent could always do", async () => {
-    const result = await update({ agentId: "robin", harness: { mayChange: "anything", mcpServers: ["docs"] } }, robin());
+    const result = await update(
+      { agentId: "robin", harness: { mayChange: "anything", mcpServers: ["docs"] } },
+      robin(),
+    );
     expect(result.result).toMatchObject({ ok: true });
     expect(delivered).toEqual([]);
   });

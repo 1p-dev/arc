@@ -1026,7 +1026,6 @@ export const ForgePackOpenInput = {
 
 // --- Workspace file operations ---
 
-
 export const WorkspaceListFilesInput = {
   type: "object",
   required: [],

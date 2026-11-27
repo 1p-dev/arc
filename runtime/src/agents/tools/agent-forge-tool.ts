@@ -1,7 +1,7 @@
-import { toolCallConfirmOf } from "../confirm/call.js";
 import { resolveCreationProjectIds } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { planCreationProfile } from "../agent-profiles/creation.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import { AgentForgeInput } from "../tools/registry/tool-schemas.js";

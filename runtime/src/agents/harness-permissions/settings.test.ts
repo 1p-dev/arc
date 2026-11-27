@@ -45,7 +45,12 @@ describe("what an agent may not widen", () => {
 // Frank's ruling, 21 Nov 2026, with the orchestrator's decision 1: read-only off stays the operator's.
 describe("who may set what a harness agent may change", () => {
   const scopes = ["nothing", "folder", "anything"] as const;
-  const verdict = (editor: Parameters<typeof harnessScopeVerdict>[0], machine: string | null, before: string, after: string) =>
+  const verdict = (
+    editor: Parameters<typeof harnessScopeVerdict>[0],
+    machine: string | null,
+    before: string,
+    after: string,
+  ) =>
     harnessScopeVerdict(editor, {
       machine,
       before: before as (typeof scopes)[number],

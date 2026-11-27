@@ -30,6 +30,7 @@ import { settleNewAgentRecord } from "../agent-record/settle.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { genericProfileStrengths, writeAgentProfile } from "../agent-registry.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { setAgentOwner } from "../sandbox/ownership.js";
 import {
@@ -40,7 +41,6 @@ import {
   type SkillNameResolves,
 } from "../skills/declared-skills.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
-import { toolCallConfirmOf } from "../confirm/call.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
 import { isCoreAgentId } from "./agent-entry-canon.js";
 import { persistPreloadSkills } from "./preload-skills.js";
