@@ -15,13 +15,15 @@ import {
   harnessCliIsFoundOnComputer,
   isComputerSpawnFailure,
 } from "../computer-cli.js";
-import { HarnessRequestError } from "../connection.js";
 import type { HarnessComputerDeps } from "../computer-session.js";
+import { HarnessRequestError } from "../connection.js";
 import { removeRemoteHarnessAgentHomes } from "../remote-agent-homes.js";
 import { writeRemoteHarnessFolder } from "../remote-folder.js";
 import { ensureRemoteAgentHome } from "../remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "../remote-key-files.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
+import { POSIX_DEFAULT_CWD, POSIX_NODE, POSIX_PATHS } from "./posix.js";
+import { runOverTransport } from "./run.js";
 import type {
   HarnessPlace,
   PlaceAgent,
@@ -31,8 +33,6 @@ import type {
   PlaceRunOptions,
   PlaceRunResult,
 } from "./types.js";
-import { POSIX_DEFAULT_CWD, POSIX_NODE, POSIX_PATHS } from "./posix.js";
-import { runOverTransport } from "./run.js";
 
 /** What the place needs from the gateway: the computer deps a harness session on a computer already had. */
 export type SidekickPlaceDeps = Pick<HarnessComputerDeps, "transport" | "facts" | "ensureHome" | "writeFolder">;

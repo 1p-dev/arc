@@ -39,11 +39,11 @@ import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } f
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
-import type { HarnessPlace } from "./place/types.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
+import type { HarnessPlace } from "./place/types.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { holdHarnessSessionSecret } from "./session-secrets.js";

@@ -80,7 +80,16 @@ async function look(definition: Definition, where: ComputerCliWhere): Promise<st
   let result: PlaceRunResult;
   try {
     result = await (where.place ?? posixHostOver(where.transport)).run(
-      { argv: [COMPUTER_CLI_SHELL, "-c", COMPUTER_CLI_SCRIPT, "sh", binary, ...(definition.install.computerHomePaths ?? [])] },
+      {
+        argv: [
+          COMPUTER_CLI_SHELL,
+          "-c",
+          COMPUTER_CLI_SCRIPT,
+          "sh",
+          binary,
+          ...(definition.install.computerHomePaths ?? []),
+        ],
+      },
       { maxAnswerBytes: MAX_ANSWER_BYTES, timeoutMs: LOOK_TIMEOUT_MS },
     );
   } catch (error) {
@@ -97,7 +106,7 @@ async function look(definition: Definition, where: ComputerCliWhere): Promise<st
   if (
     result.code !== 0 ||
     !answer.startsWith("/") ||
-    /[\n\r\0]/u.test(answer) ||
+    ["\n", "\r", "\u0000"].some((character) => answer.includes(character)) ||
     path.posix.basename(answer) !== binary
   ) {
     throw new AcpRuntimeError(

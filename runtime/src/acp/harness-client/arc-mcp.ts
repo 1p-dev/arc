@@ -108,7 +108,15 @@ export async function arcMcpFor(params: {
   const launchFlag = definition.mcp.launchFlag;
   const launchArgs = launchFlag ? arcMcpLaunchArgs(launchFlag, params.onComputer, params.node) : undefined;
   const servers = (relayPath: string | undefined): AcpRuntimeMcpServer[] =>
-    relayPath && !launchArgs ? [arcMcpBridgeServer({ relayPath, onComputer: params.onComputer, ...(params.node ? { node: params.node } : {}) })] : [];
+    relayPath && !launchArgs
+      ? [
+          arcMcpBridgeServer({
+            relayPath,
+            onComputer: params.onComputer,
+            ...(params.node ? { node: params.node } : {}),
+          }),
+        ]
+      : [];
   if (params.onComputer) {
     return {
       servers,

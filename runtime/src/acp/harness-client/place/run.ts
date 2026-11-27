@@ -23,9 +23,7 @@ export async function runOverTransport(params: {
   const { transport, command, options } = params;
   const cwd = options.cwd ?? params.defaultCwd;
   if ("script" in command) {
-    return placeAnswer(
-      await runComputerNodeScript({ transport, node: params.node, ...command, ...options, cwd }),
-    );
+    return placeAnswer(await runComputerNodeScript({ transport, node: params.node, ...command, ...options, cwd }));
   }
   const [name, ...args] = command.argv;
   return placeAnswer(await runComputerCommand({ transport, command: name, args, ...options, cwd }));

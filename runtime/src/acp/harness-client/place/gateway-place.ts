@@ -11,6 +11,7 @@ import { harnessEndpointHome } from "../../../agents/harnesses/endpoint-home.js"
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
 import { LocalProcessTransport } from "../transport-local.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
+import { runOverTransport } from "./run.js";
 import type {
   HarnessPlace,
   PlaceCommand,
@@ -21,7 +22,6 @@ import type {
   PlaceRunResult,
   PlaceVerdict,
 } from "./types.js";
-import { runOverTransport } from "./run.js";
 
 const GATEWAY_PATHS: PlacePaths = {
   sep: path.sep,
