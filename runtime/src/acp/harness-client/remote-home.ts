@@ -21,6 +21,11 @@ const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 
 const MAX_ANSWER_BYTES = 4096;
 
+/** Concurrent in-flight lookups keyed by `(nodeId, agentId)` so resuming sessions share one setup stream. */
+const inFlight = new Map<string, Promise<string>>();
+
+const inFlightKey = (nodeId: string, agentId: string) => `${nodeId}\u0000${agentId}`;
+
 /** Makes `<home>/.player-one/agents/<id>` owner-only and prints its absolute path. */
 const SCRIPT = [
   "const path = require('node:path');",
@@ -30,17 +35,12 @@ const SCRIPT = [
   "process.stdout.write(fs.realpathSync(dir));",
 ].join(" ");
 
-/** The agent's own folder on the computer `transport` reaches: made when it is not there, by its absolute path. */
-export async function ensureRemoteAgentHome(params: {
+async function runEnsureRemoteAgentHome(params: {
   transport: AcpTransport;
-  /** The computer's place, whose run and paths are used; a POSIX one over `transport` when left out. */
   place?: PlaceHelperHost;
   agentId: string;
   timeoutMs?: number;
 }): Promise<string> {
-  if (!AGENT_ID.test(params.agentId)) {
-    throw new Error(`"${params.agentId}" is not an agent id a folder can be made for.`);
-  }
   const place = params.place ?? posixHostOver(params.transport);
   const { code, answer, stderr } = await place.run(
     { script: SCRIPT, args: [params.agentId] },
@@ -59,4 +59,44 @@ export async function ensureRemoteAgentHome(params: {
     );
   }
   return home;
+}
+
+/**
+ * The agent's own folder on the computer `transport` reaches: made when it is not there, by its absolute path.
+ * When `nodeId` is given, concurrent calls for the same `(nodeId, agentId)` share one in-flight stream; every waiter
+ * receives the outcome (including a failure), and neither result nor failure stays cached once it settles.
+ */
+export async function ensureRemoteAgentHome(params: {
+  transport: AcpTransport;
+  /** The computer's place, whose run and paths are used; a POSIX one over `transport` when left out. */
+  place?: PlaceHelperHost;
+  /** The computer's node id: deduplicates concurrent in-flight calls per `(nodeId, agentId)`. */
+  nodeId?: string;
+  agentId: string;
+  timeoutMs?: number;
+}): Promise<string> {
+  if (!AGENT_ID.test(params.agentId)) {
+    throw new Error(`"${params.agentId}" is not an agent id a folder can be made for.`);
+  }
+  if (!params.nodeId) {
+    return await runEnsureRemoteAgentHome(params);
+  }
+  const key = inFlightKey(params.nodeId, params.agentId);
+  const existing = inFlight.get(key);
+  if (existing) {
+    return await existing;
+  }
+  const pending = runEnsureRemoteAgentHome(params);
+  inFlight.set(key, pending);
+  try {
+    return await pending;
+  } finally {
+    if (inFlight.get(key) === pending) {
+      inFlight.delete(key);
+    }
+  }
+}
+
+export function resetRemoteAgentHomeInFlightForTests(): void {
+  inFlight.clear();
 }

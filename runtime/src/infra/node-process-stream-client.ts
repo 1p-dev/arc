@@ -10,7 +10,13 @@ import {
 } from "./node-process-stream-call.js";
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
 import { NodeProcessStreamRelay } from "./node-process-stream-relay.js";
-import { registerNodeProcessStream, type NodeProcessStreamExit } from "./node-process-streams.js";
+import {
+  nodeProcessStreamSlotGeneration,
+  notifyNodeProcessStreamSlotFreed,
+  onNodeProcessStreamSlotFreed,
+  registerNodeProcessStream,
+  type NodeProcessStreamExit,
+} from "./node-process-streams.js";
 import type { RelayServer } from "./relay-connection.js";
 import {
   SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN,
@@ -20,6 +26,7 @@ import {
   SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES,
   SIDEKICK_PROCESS_STREAM_OPEN_VERB,
   SIDEKICK_PROCESS_STREAM_RENEW_MS,
+  SIDEKICK_STREAM_LIMIT,
   SIDEKICK_STREAM_UNKNOWN,
 } from "./sidekick-process-stream.js";
 
@@ -54,6 +61,10 @@ export type NodeProcessStreamDeps = {
   allowed?: NodeProcessStreamAllowed;
   reconnectWindowMs?: number;
   renewMs?: number;
+  /** Bounded wait for a freed slot when `process.stream.open` hits `SIDEKICK_STREAM_LIMIT`. Default 60 s. */
+  streamLimitWaitMs?: number;
+  /** Initial backoff poll interval while waiting for a stream slot. Default 250 ms. */
+  streamLimitPollMs?: number;
 };
 
 export type NodeProcessLaunch = {
@@ -99,6 +110,9 @@ const OPEN_TIMEOUT_MS = 30_000;
 const STOP_WAIT_MS = 15_000;
 const KILL_GRACE_MS = 2_000;
 const DEFAULT_RECONNECT_WINDOW_MS = 60_000;
+const DEFAULT_STREAM_LIMIT_WAIT_MS = 60_000;
+const DEFAULT_STREAM_LIMIT_POLL_MS = 250;
+const MAX_STREAM_LIMIT_POLL_MS = 1_500;
 const OUTPUT_HIGH_WATER_BYTES = 1024 * 1024;
 /**
  * The most output the gateway holds for a reader that is behind, whatever a
@@ -107,6 +121,30 @@ const OUTPUT_HIGH_WATER_BYTES = 1024 * 1024;
  */
 const OUTPUT_HARD_CAP_BYTES = 4 * 1024 * 1024;
 const STDERR_TAIL_BYTES = 8 * 1024;
+
+/** Wait until either a stream on `nodeId` ends past `seenGeneration`, or `delayMs` elapses. */
+async function waitForStreamSlot(nodeId: string, delayMs: number, seenGeneration: number): Promise<void> {
+  if (nodeProcessStreamSlotGeneration(nodeId) !== seenGeneration) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = onNodeProcessStreamSlotFreed(nodeId, done);
+    const timer = setTimeout(done, delayMs);
+    if (nodeProcessStreamSlotGeneration(nodeId) !== seenGeneration) {
+      done();
+    }
+  });
+}
 
 /** A stream as a log line names it: never its id, which is the handle that drives it. */
 export function processStreamLogTag(streamId: string): string {
@@ -169,6 +207,9 @@ export async function openNodeProcessStream(
     }
     endReason = reason;
     release();
+    if (streamOpen) {
+      notifyNodeProcessStreamSlotFreed(nodeId);
+    }
     relay?.end();
     if (tellComputer && streamOpen) {
       void call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: 0 }, STOP_WAIT_MS);
@@ -216,26 +257,58 @@ export async function openNodeProcessStream(
     onBroken: (why) => finish("broken", null, new Error(`the process stream broke: ${why}`), true),
   });
 
-  const opened = await call(
-    SIDEKICK_PROCESS_STREAM_OPEN_VERB,
-    {
-      streamId,
-      command: launch.command,
-      args: launch.args,
-      env: launch.env,
-      cwd: launch.cwd,
-      ...(launch.relay
-        ? {
-            relay: {
-              env: launch.relay.env,
-              greeting: Buffer.from(launch.relay.greeting).toString("base64"),
-              sameSession: launch.relay.sameSession,
-            },
-          }
-        : {}),
-    },
-    OPEN_TIMEOUT_MS,
-  );
+  const openParams: Record<string, unknown> = {
+    streamId,
+    command: launch.command,
+    args: launch.args,
+    env: launch.env,
+    cwd: launch.cwd,
+    ...(launch.relay
+      ? {
+          relay: {
+            env: launch.relay.env,
+            greeting: Buffer.from(launch.relay.greeting).toString("base64"),
+            sameSession: launch.relay.sameSession,
+          },
+        }
+      : {}),
+  };
+  const limitWaitMs = Math.max(0, deps.streamLimitWaitMs ?? DEFAULT_STREAM_LIMIT_WAIT_MS);
+  const basePollMs = Math.max(1, deps.streamLimitPollMs ?? DEFAULT_STREAM_LIMIT_POLL_MS);
+  const limitGiveUpAt = Date.now() + limitWaitMs;
+  let waitedForSlot = false;
+  let pollMs = basePollMs;
+  let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
+  let opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+  // Only `process.stream.open` waits out Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`): after a roll
+  // old streams drain and short-lived setup streams exit within seconds, so waiting for a slot lets resuming sessions
+  // proceed instead of failing immediately. Every other `SIDEKICK_*` refusal stays final, and a lost computer gives up.
+  while (
+    !opened.ok &&
+    opened.error.code === SIDEKICK_STREAM_LIMIT &&
+    endReason === undefined &&
+    deps.connected(nodeId) &&
+    Date.now() < limitGiveUpAt
+  ) {
+    if (!waitedForSlot) {
+      waitedForSlot = true;
+      log.info(`evt=process-stream-wait-slot node=${nodeId} stream=${tag}`);
+    }
+    if (nodeProcessStreamSlotGeneration(nodeId) === genBeforeOpen) {
+      const remaining = limitGiveUpAt - Date.now();
+      if (remaining <= 0) {
+        break;
+      }
+      const delayMs = Math.min(remaining, Math.max(1, Math.round(pollMs * (0.75 + Math.random() * 0.5))));
+      await waitForStreamSlot(nodeId, delayMs, genBeforeOpen);
+      pollMs = Math.min(Math.max(basePollMs, MAX_STREAM_LIMIT_POLL_MS), pollMs * 2);
+    }
+    if (endReason !== undefined || !deps.connected(nodeId) || Date.now() >= limitGiveUpAt) {
+      break;
+    }
+    genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
+    opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+  }
   if (!opened.ok) {
     finish("refused", null);
     throw opened.error;

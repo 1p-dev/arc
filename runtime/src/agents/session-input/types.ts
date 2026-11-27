@@ -346,11 +346,14 @@ export type QueuedSessionInput = {
 };
 
 /**
- * The one re-queue a consume-on-claim input gets when its turn could not take
- * a session write lock (#816). The suffix marks the copy, so it is never
- * re-queued again, and the restart-recovery owner can still recognise it.
+ * The one re-queue a consume-on-claim input gets when its turn could not start
+ * before reaching the transcript: a session write lock timeout (#816) or
+ * Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`, T-e55a19c7a89a).
+ * The suffix marks the copy, so it is never re-queued again, and the
+ * restart-recovery owner can still recognise it.
  */
 const SESSION_INPUT_LOCK_RETRY_SUFFIX = ":lock-retry";
+const SESSION_INPUT_STREAM_LIMIT_RETRY_SUFFIX = ":stream-limit-retry";
 
 export function sessionInputLockRetryKey(idempotencyKey: string): string {
   return `${idempotencyKey}${SESSION_INPUT_LOCK_RETRY_SUFFIX}`;
@@ -360,11 +363,28 @@ export function isSessionInputLockRetryKey(idempotencyKey: string): boolean {
   return idempotencyKey.endsWith(SESSION_INPUT_LOCK_RETRY_SUFFIX);
 }
 
-/** The key of the input a lock retry was re-queued from, or the key itself. */
+export function sessionInputStreamLimitRetryKey(idempotencyKey: string): string {
+  return `${idempotencyKey}${SESSION_INPUT_STREAM_LIMIT_RETRY_SUFFIX}`;
+}
+
+export function isSessionInputStreamLimitRetryKey(idempotencyKey: string): boolean {
+  return idempotencyKey.endsWith(SESSION_INPUT_STREAM_LIMIT_RETRY_SUFFIX);
+}
+
+/** Whether `idempotencyKey` is already a once-only consume-on-claim retry copy. */
+export function isSessionInputOnceRetryKey(idempotencyKey: string): boolean {
+  return isSessionInputLockRetryKey(idempotencyKey) || isSessionInputStreamLimitRetryKey(idempotencyKey);
+}
+
+/** The key of the input a once-only retry was re-queued from, or the key itself. */
 export function sessionInputKeyBeforeLockRetry(idempotencyKey: string): string {
-  return isSessionInputLockRetryKey(idempotencyKey)
-    ? idempotencyKey.slice(0, -SESSION_INPUT_LOCK_RETRY_SUFFIX.length)
-    : idempotencyKey;
+  if (isSessionInputLockRetryKey(idempotencyKey)) {
+    return idempotencyKey.slice(0, -SESSION_INPUT_LOCK_RETRY_SUFFIX.length);
+  }
+  if (isSessionInputStreamLimitRetryKey(idempotencyKey)) {
+    return idempotencyKey.slice(0, -SESSION_INPUT_STREAM_LIMIT_RETRY_SUFFIX.length);
+  }
+  return idempotencyKey;
 }
 
 /** Stable internal agent-run identity, with a rolling-upgrade fallback for old rows. */

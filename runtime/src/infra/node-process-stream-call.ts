@@ -8,6 +8,8 @@
  * safe because every write carries its offset.
  */
 
+import { SIDEKICK_STREAM_LIMIT } from "./sidekick-process-stream.js";
+
 /** `NodeRegistry.invoke`, narrowed: the same shape the CDP relay takes. */
 export type NodeProcessStreamInvoke = (params: {
   nodeId: string;
@@ -65,6 +67,28 @@ function payloadOf(res: Awaited<ReturnType<NodeProcessStreamInvoke>>): Record<st
 /** The computer, or the gateway's policy, said no; asking again changes nothing. */
 export function isFinalStreamError(error: NodeProcessStreamError): boolean {
   return error.code.startsWith("SIDEKICK_") || error.code === NODE_COMMAND_NOT_ALLOWED;
+}
+
+/**
+ * Whether `error` (or any error in its `.cause` chain) is Sidekick's per-connection stream-cap refusal
+ * (`SIDEKICK_STREAM_LIMIT`), matched strictly by code.
+ */
+export function isSidekickStreamLimitError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current !== undefined && current !== null; depth += 1) {
+    if (current instanceof NodeProcessStreamError && current.code === SIDEKICK_STREAM_LIMIT) {
+      return true;
+    }
+    if (
+      typeof current === "object" &&
+      "code" in current &&
+      (current as { code?: unknown }).code === SIDEKICK_STREAM_LIMIT
+    ) {
+      return true;
+    }
+    current = typeof current === "object" && "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
 }
 
 /** A call function for one computer, bound to its reconnect window and to whether the stream has ended. */

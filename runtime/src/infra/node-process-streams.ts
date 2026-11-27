@@ -35,6 +35,7 @@ import {
  * evaluate a module twice.
  */
 const NODE_PROCESS_STREAMS_KEY = Symbol.for("player-one.nodeProcessStreams");
+const NODE_PROCESS_STREAM_WAITERS_KEY = Symbol.for("player-one.nodeProcessStreamSlotWaiters");
 
 export type NodeProcessStreamExit = {
   exitCode: number | null;
@@ -70,6 +71,53 @@ type Entry = {
 };
 
 const entries = resolveGlobalSingleton<Map<string, Entry>>(NODE_PROCESS_STREAMS_KEY, () => new Map<string, Entry>());
+const slotState = resolveGlobalSingleton<{
+  waiters: Map<string, Set<() => void>>;
+  generation: Map<string, number>;
+}>(NODE_PROCESS_STREAM_WAITERS_KEY, () => ({
+  waiters: new Map(),
+  generation: new Map(),
+}));
+
+/** Monotonic count of opened streams that have ended on `nodeId`, so slot waiters never miss a wake while an open is in flight. */
+export function nodeProcessStreamSlotGeneration(nodeId: string): number {
+  return slotState.generation.get(nodeId) ?? 0;
+}
+
+/**
+ * Subscribe to be woken when an open process stream on `nodeId` ends and frees a slot on its Sidekick connection.
+ * Returns the unsubscribe function.
+ */
+export function onNodeProcessStreamSlotFreed(nodeId: string, wake: () => void): () => void {
+  let set = slotState.waiters.get(nodeId);
+  if (!set) {
+    set = new Set();
+    slotState.waiters.set(nodeId, set);
+  }
+  set.add(wake);
+  return () => {
+    const current = slotState.waiters.get(nodeId);
+    if (!current) {
+      return;
+    }
+    current.delete(wake);
+    if (current.size === 0) {
+      slotState.waiters.delete(nodeId);
+    }
+  };
+}
+
+/** Notify waiters on `nodeId` that a stream occupying a slot on that computer has ended. */
+export function notifyNodeProcessStreamSlotFreed(nodeId: string): void {
+  slotState.generation.set(nodeId, (slotState.generation.get(nodeId) ?? 0) + 1);
+  const waiters = slotState.waiters.get(nodeId);
+  if (!waiters || waiters.size === 0) {
+    return;
+  }
+  for (const wake of waiters) {
+    wake();
+  }
+}
 
 /** Register a stream id before it is opened; returns the release. */
 export function registerNodeProcessStream(streamId: string, listener: NodeProcessStreamListener): () => void {
@@ -208,4 +256,6 @@ export function nodeProcessStreamCount(): number {
 
 export function resetNodeProcessStreamsForTests(): void {
   entries.clear();
+  slotState.waiters.clear();
+  slotState.generation.clear();
 }
