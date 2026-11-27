@@ -660,6 +660,7 @@ function hasShellVariableSetter(command: string): boolean {
     /(?:^|[\s;|&(\n\r])(?:(?:export|local|readonly)\s+|(?:declare|typeset)\s+(?:-\S+\s+)*)?[A-Za-z_]\w*=/u.test(
       command,
     ) ||
+    /(?:^|[;&|(\n\r])\s*(?:for|select)\s+[A-Za-z_]\w*\s+in(?:\s|$)/u.test(command) ||
     /(?:^|[;&|(\n\r])\s*set\s+(?:-\S+\s+)*--(?:\s|$)/u.test(command) ||
     /(?:^|[;&|(\n\r])\s*read(?:\s|$)/u.test(command) ||
     /(?:^|[;&|(\n\r])\s*printf\s+(?:[^;&|\n\r]*\s)?-v(?:\s|$|[A-Za-z_])/u.test(command)
@@ -670,7 +671,7 @@ function setsVariableFromHome(command: string, homeDir: string | null): boolean 
   if (!hasShellVariableSetter(command)) {
     return false;
   }
-  if (/(?:^|[\s="'`(,<])(?:~(?=[/\s"'`;|&)]|$)|\$HOME(?=[/\s"'`;|&)]|$)|\$\{HOME[^}\s]*\})/u.test(command)) {
+  if (/(?:^|[\s="'`(,<])(?:~\/?|\$HOME\/?|\$\{HOME[^}\s]*\}\/?)(?=$|[\s"'`;|&)])/u.test(command)) {
     return true;
   }
   if (homeDir) {
@@ -679,7 +680,7 @@ function setsVariableFromHome(command: string, homeDir: string | null): boolean 
       const re = new RegExp(
         String.raw`(?:^|[\s="'` +
           "`" +
-          String.raw`(,<])${escapeRegexLiteral(normalized)}(?=$|[\s/"'` +
+          String.raw`(,<])${escapeRegexLiteral(normalized)}\/?(?=$|[\s"'` +
           "`" +
           String.raw`;|&)])`,
         "u",
@@ -873,6 +874,7 @@ function expandKnownPathPrefixes(
   homeDir: string | null,
   currentWorkdir?: string,
   lineVars?: ReadonlyMap<string, string>,
+  previousWorkdir?: string,
 ): string {
   let value = token;
   if (lineVars && lineVars.size > 0) {
@@ -884,6 +886,21 @@ function expandKnownPathPrefixes(
       if (bound !== undefined) {
         value = rest ? joinPrefixPreservingDotDot(bound, rest.slice(1)) : bound;
       }
+    }
+  }
+  if (previousWorkdir) {
+    if (value === "~-" || value === "$OLDPWD" || /^\$\{OLDPWD[^}\s]*\}$/u.test(value)) {
+      return previousWorkdir;
+    }
+    if (value.startsWith("~-/")) {
+      return joinPrefixPreservingDotDot(previousWorkdir, value.slice(3));
+    }
+    if (value.startsWith("$OLDPWD/")) {
+      return joinPrefixPreservingDotDot(previousWorkdir, value.slice("$OLDPWD/".length));
+    }
+    const oldPwdBrace = value.match(/^\$\{OLDPWD[^}\s]*\}\/(.*)$/u);
+    if (oldPwdBrace) {
+      return joinPrefixPreservingDotDot(previousWorkdir, oldPwdBrace[1] ?? "");
     }
   }
   if (currentWorkdir) {
@@ -1062,11 +1079,17 @@ function isSamePathAsStateDir(candidate: string, stateDirs: readonly string[]): 
 /**
  * Detects exec commands that read, copy, archive, or traverse into
  * `<stateDir>/diagnostics` (including via `cd`, relative paths, env/tilde
- * expansion, `sh -c`, or symlinks from `workdir`).
+ * expansion including `~+`/`~-`, `for`/variable setters, `sh -c`/`eval`/`source`,
+ * globs, `file://` URLs, or symlinks from `workdir`).
  *
  * Gateway heap snapshots hold the gateway process's entire memory (tokens,
  * secrets, session state), so unsandboxed exec access to `<stateDir>/diagnostics`
  * is gated under the same Process inspection Vault grant as `/proc/<pid>/mem`.
+ *
+ * Documented residual (why 1-hour snapshot retention and sandbox jails are the
+ * lasting boundaries): dynamically constructed paths via base64/string-joining,
+ * `os.walk` starting above the state dir, ANSI-C `$'...'` quoting, and
+ * bind-mounts (which require root).
  */
 export function detectGatewayDiagnosticsAccess(
   params: GatewayDiagnosticsAccessParams,
@@ -1140,20 +1163,21 @@ export function detectGatewayDiagnosticsAccess(
   }
 
   // Rule for items 1, 2, 4: a state-dir mention next to a variable setter
-  // (`H=~/.1p`, `set --`, `read`, `printf -v`), parameter expansion
-  // (`${HOME:-...}` / `${PLAYER_ONE_STATE_DIR:-...}`), `~+`, or `ln` counts as a hit.
+  // (`H=~/.1p`, `for d in ~/.1p`, `set --`, `read`, `printf -v`), parameter
+  // expansion (`${HOME:-...}` / `${PLAYER_ONE_STATE_DIR:-...}`), `~+`, `~-` /
+  // `OLDPWD`, or `ln` counts as a hit.
   if (
     rawStateDirMention &&
     (hasShellVariableSetter(command) ||
       /\$\{(?:HOME|PLAYER_ONE_STATE_DIR)[^}\s]+\}/u.test(command) ||
-      /~\+/u.test(command) ||
+      /~[+-]|\$\{?OLDPWD\b/u.test(command) ||
       /(?:^|[;&|(\n\r])\s*(?:sudo\s+|env\s+)?ln(?:\s|$)/u.test(command))
   ) {
     return detectedResult();
   }
 
-  // Variable set from home (`H=~`, `set -- ~`, `read`, `printf -v`) combined with
-  // a `.1p` / `.player-one` / `diagnostics` / `.heapsnapshot` reference.
+  // Variable set from home (`H=~`, `for h in ~`, `set -- ~`, `read`, `printf -v`)
+  // combined with a `.1p` / `.player-one` / `diagnostics` / `.heapsnapshot` reference.
   if (
     setsVariableFromHome(command, homeDir) &&
     (/(?:\/|\$|\b)(?:\.1p|\.player-one)(?:\/|$|[\s"'`;|&)])/u.test(command) ||
@@ -1164,6 +1188,7 @@ export function detectGatewayDiagnosticsAccess(
   }
 
   let currentWorkdir = params.workdir ? path.resolve(params.workdir) : undefined;
+  let previousWorkdir = env.OLDPWD?.trim() ? path.resolve(env.OLDPWD.trim()) : undefined;
   const pendingLinks: PendingLinks = new Map();
   const lineVars = new Map<string, string>();
   const writtenScriptPayloads: string[] = [...extractHeredocBodies(command)];
@@ -1176,7 +1201,14 @@ export function detectGatewayDiagnosticsAccess(
       if (assign) {
         const varName = assign[1] ?? "";
         const rawVal = assign[2] ?? "";
-        const expandedVal = expandKnownPathPrefixes(rawVal, stateDir, homeDir, currentWorkdir, lineVars);
+        const expandedVal = expandKnownPathPrefixes(
+          rawVal,
+          stateDir,
+          homeDir,
+          currentWorkdir,
+          lineVars,
+          previousWorkdir,
+        );
         lineVars.set(varName, expandedVal);
       }
     }
@@ -1202,7 +1234,14 @@ export function detectGatewayDiagnosticsAccess(
       const dashDash = tokens.indexOf("--", argStart);
       if (dashDash >= 0) {
         for (let idx = dashDash + 1; idx < tokens.length; idx += 1) {
-          const val = expandKnownPathPrefixes(tokens[idx] ?? "", stateDir, homeDir, currentWorkdir, lineVars);
+          const val = expandKnownPathPrefixes(
+            tokens[idx] ?? "",
+            stateDir,
+            homeDir,
+            currentWorkdir,
+            lineVars,
+            previousWorkdir,
+          );
           lineVars.set(String(idx - dashDash), val);
         }
       }
@@ -1318,7 +1357,14 @@ export function detectGatewayDiagnosticsAccess(
         operands.push(tok);
       }
       if (operands.length >= 1) {
-        const rawTarget = expandKnownPathPrefixes(operands[0] ?? "", stateDir, homeDir, segmentWorkdir, lineVars);
+        const rawTarget = expandKnownPathPrefixes(
+          operands[0] ?? "",
+          stateDir,
+          homeDir,
+          segmentWorkdir,
+          lineVars,
+          previousWorkdir,
+        );
         const joinedTarget = resolveCandidateFromBase(rawTarget, segmentWorkdir);
         if (joinedTarget) {
           if (
@@ -1332,7 +1378,14 @@ export function detectGatewayDiagnosticsAccess(
           if (isSymbolic) {
             const rawLink =
               operands.length >= 2
-                ? expandKnownPathPrefixes(operands[1] ?? "", stateDir, homeDir, segmentWorkdir, lineVars)
+                ? expandKnownPathPrefixes(
+                    operands[1] ?? "",
+                    stateDir,
+                    homeDir,
+                    segmentWorkdir,
+                    lineVars,
+                    previousWorkdir,
+                  )
                 : path.basename(joinedTarget);
             const joinedLink = resolveCandidateFromBase(rawLink, segmentWorkdir);
             if (joinedLink) {
@@ -1356,9 +1409,12 @@ export function detectGatewayDiagnosticsAccess(
         targetArg = tok;
         break;
       }
-      const rawTarget = targetArg
-        ? expandKnownPathPrefixes(targetArg, stateDir, homeDir, currentWorkdir, lineVars)
-        : (homeDir ?? undefined);
+      const rawTarget =
+        targetArg === "-"
+          ? previousWorkdir
+          : targetArg
+            ? expandKnownPathPrefixes(targetArg, stateDir, homeDir, currentWorkdir, lineVars, previousWorkdir)
+            : (homeDir ?? undefined);
       if (rawTarget) {
         const joinedCd = resolveCandidateFromBase(rawTarget, currentWorkdir);
         if (joinedCd) {
@@ -1372,7 +1428,9 @@ export function detectGatewayDiagnosticsAccess(
           if (commandHasSubstitution && isSamePathAsStateDir(joinedCd, stateDirs)) {
             return detectedResult();
           }
-          currentWorkdir = resolveAsKernel(joinedCd, pendingLinks);
+          const nextWorkdir = resolveAsKernel(joinedCd, pendingLinks);
+          previousWorkdir = currentWorkdir;
+          currentWorkdir = nextWorkdir;
         }
       }
       continue;
@@ -1382,7 +1440,14 @@ export function detectGatewayDiagnosticsAccess(
       const token = tokens[i] ?? "";
       // Track `tar -C <dir>` / `--directory <dir>` so following members resolve against `<dir>`.
       if (verb === "tar" && (token === "-C" || token === "--directory") && i + 1 < tokens.length) {
-        const nextRaw = expandKnownPathPrefixes(tokens[i + 1] ?? "", stateDir, homeDir, segmentWorkdir, lineVars);
+        const nextRaw = expandKnownPathPrefixes(
+          tokens[i + 1] ?? "",
+          stateDir,
+          homeDir,
+          segmentWorkdir,
+          lineVars,
+          previousWorkdir,
+        );
         const joinedDir = resolveCandidateFromBase(nextRaw, segmentWorkdir);
         if (joinedDir) {
           if (
@@ -1400,7 +1465,7 @@ export function detectGatewayDiagnosticsAccess(
 
       const candidates = extractTokenPathCandidates(token);
       for (const raw of candidates) {
-        const expanded = expandKnownPathPrefixes(raw, stateDir, homeDir, segmentWorkdir, lineVars);
+        const expanded = expandKnownPathPrefixes(raw, stateDir, homeDir, segmentWorkdir, lineVars, previousWorkdir);
         const joined = resolveCandidateFromBase(expanded, segmentWorkdir);
         if (!joined) {
           continue;

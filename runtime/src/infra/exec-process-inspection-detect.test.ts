@@ -216,6 +216,12 @@ describe("detectGatewayDiagnosticsAccess", () => {
       'read D <<< ~/.1p; cat "$D/d*/h*/*"',
       'printf -v D "%s" ~/.1p; cat "$D/d*/h*/*"',
       'printf -v H "%s" ~; cat "$H/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot"',
+      'for d in ~/.1p; do cat "$d/d*/h*/*"; done',
+      'for h in ~; do cat "$h/.1p/d*/h*/*"; done',
+      'for h in $HOME; do cat "$h/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot"; done',
+      "cd ~/.1p && cd /tmp && cat ~-/d*/h*/*",
+      "cd ~/.1p && cd /tmp && cat $OLDPWD/diagnostics/heapsnapshots/heap-1.heapsnapshot",
+      "cd ~/.1p && cd /tmp && cd - && cat d*/h*/*",
       // 2. Parameter expansion ${HOME:-...} and ~+/..
       "cat ${HOME:-/tmp}/.1p/diagnostics/heapsnapshots/heap-1.heapsnapshot",
       "cat ${HOME:-/tmp}/.1p/d*/h*/*",
@@ -252,10 +258,26 @@ describe("detectGatewayDiagnosticsAccess", () => {
       expect(res.matchedPatterns).toContain("gateway-diagnostics-read");
     }
 
-    // ~+/.. from inside <stateDir>/workspaces/proj reaching diagnostics
+    // ~+/.. and ~- (OLDPWD) reaching diagnostics
     const projectWorkspace = path.join(stateDir, "workspaces", "proj");
     expect(check("cat ~+/../../diagnostics/heapsnapshots/heap-1.heapsnapshot", projectWorkspace).detected).toBe(true);
     expect(check("cat ~+/../../d*/h*/*", projectWorkspace).detected).toBe(true);
+    expect(
+      detectGatewayDiagnosticsAccess({
+        command: "cat ~-/d*/h*/*",
+        workdir,
+        env: { ...env, OLDPWD: stateDir }, // secret-scan-ok -- shell OLDPWD path
+        homedir: () => homeDir,
+      }).detected,
+    ).toBe(true);
+    expect(
+      detectGatewayDiagnosticsAccess({
+        command: "cat ~-/../../diagnostics/heapsnapshots/heap-1.heapsnapshot",
+        workdir,
+        env: { ...env, OLDPWD: projectWorkspace }, // secret-scan-ok -- shell OLDPWD path
+        homedir: () => homeDir,
+      }).detected,
+    ).toBe(true);
   });
 
   it("catches any command whose workdir itself resolves inside <stateDir>/diagnostics", () => {
@@ -285,6 +307,9 @@ describe("detectGatewayDiagnosticsAccess", () => {
       `python3 -c "import glob; print(glob.glob('${stateDir}/workspaces/proj/*.txt'))"`,
       "ln -s src/diagnostics/notes.txt /tmp/notes-link && cat /tmp/notes-link",
       "H=src/diagnostics; cat $H/notes.txt",
+      'for f in src/diagnostics/*.txt; do cat "$f"; done',
+      'for f in ~/.1p/workspaces/proj/*.txt; do cat "$f"; done',
+      "cd /tmp && cat ~-/notes.txt",
     ];
 
     for (const command of allowed) {
