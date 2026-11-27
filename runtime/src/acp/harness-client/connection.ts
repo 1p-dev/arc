@@ -111,9 +111,7 @@ const SESSION_TAKEN_UP: ReadonlySet<string> = new Set(["session/load", "session/
 
 function isSessionParams(value: unknown): value is { sessionId: string } {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { sessionId?: unknown }).sessionId === "string"
+    typeof value === "object" && value !== null && typeof (value as { sessionId?: unknown }).sessionId === "string"
   );
 }
 
@@ -334,10 +332,14 @@ export class HarnessConnection {
   /**
    * Ends the adapter and everything it started. An adapter that can close a session (`sessionCapabilities.close`) is
    * first sent `session/close` for each session still open on it, and given `closeGraceMs` to answer, so it can save
-   * and end them itself: a Windows computer ends a process at once, with no signal to catch.
+   * and end them itself: a Windows computer ends a process at once, with no signal to catch. A process replaced by
+   * another for the same session (`replaced`) is ended without it: the session goes on there, resumed, or was never
+   * prompted, as a shared adapter's session is not closed before it is resumed.
    */
-  async stop(): Promise<void> {
-    await this.closeOpenSessions();
+  async stop(options: { replaced?: boolean } = {}): Promise<void> {
+    if (!options.replaced) {
+      await this.closeOpenSessions();
+    }
     this.end("stopped");
     await this.channel.stop();
   }

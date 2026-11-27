@@ -88,7 +88,6 @@ export async function askArcMcp(
   return answer.message as Fields;
 }
 
-
 /** The request's params without the 2026 envelope keys, which the server's revision does not know. */
 function routeParams(params: Fields | undefined): Fields | undefined {
   if (!params) {

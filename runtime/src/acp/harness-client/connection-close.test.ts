@@ -108,3 +108,13 @@ describe("a harness connection's stop", () => {
     expect(plain.events).toEqual(["initialize", "session/new", "stop"]);
   });
 });
+
+describe("a harness connection replaced for the same session", () => {
+  it("is ended without session/close, since the session goes on in the next process", async () => {
+    const { transport, events } = adapter({ close: true, answerClose: true });
+    const connection = await connect(transport);
+    await connection.request("session/new", { cwd: "/", mcpServers: [] });
+    await connection.stop({ replaced: true });
+    expect(events).toEqual(["initialize", "session/new", "stop"]);
+  });
+});
