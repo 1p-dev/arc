@@ -1051,6 +1051,106 @@ describe("runReplyAgent fallback promotion", () => {
     expect(stored?.modelOnPlan).toBeUndefined();
     expect(stored?.modelInitiatedBy).toBeUndefined();
   });
+
+  it("passes route-compile priorTrace into runWithModelFallback and emits the canon displacement notice", async () => {
+    const priorTrace = [{ ref: "xai/grok-4.6", outcome: "skipped" as const, reason: "operator_ignored" as const }];
+    let observedPriorTrace: unknown;
+    runWithModelFallbackMock.mockImplementationOnce(
+      async ({ run, priorTrace: receivedPriorTrace }: RunWithModelFallbackParams & { priorTrace?: unknown }) => {
+        observedPriorTrace = receivedPriorTrace;
+        return {
+          result: await run("openai-codex", "gpt-5.2"),
+          provider: "openai-codex",
+          model: "gpt-5.2",
+          attempts: [
+            {
+              provider: "anthropic",
+              model: "claude-opus",
+              error: "rate limited",
+              reason: "rate_limit",
+              dispatched: true,
+            },
+          ],
+        };
+      },
+    );
+
+    runEmbeddedPiAgentMock.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: {},
+    });
+
+    const typing = createMockTypingController();
+    const sessionCtx = {
+      Provider: "telegram",
+      OriginatingTo: "chat",
+      AccountId: "primary",
+      MessageSid: "msg",
+      Surface: "telegram",
+    } as unknown as TemplateContext;
+
+    const resolvedQueue = { mode: "interrupt" } as unknown as QueueSettings;
+    const followupRun = {
+      prompt: "hello",
+      summaryLine: "hello",
+      enqueuedAt: Date.now(),
+      run: {
+        agentId: "main",
+        agentDir: "/tmp/agent",
+        sessionId: "session",
+        sessionKey: "main",
+        messageProvider: "telegram",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        config: {},
+        skillsSnapshot: {},
+        provider: "anthropic",
+        model: "claude-opus",
+        priorTrace,
+        thinkLevel: "low",
+        verboseLevel: "on",
+        elevatedLevel: "off",
+        bashElevated: {
+          enabled: false,
+          allowed: false,
+          defaultLevel: "off",
+        },
+        timeoutMs: 5_000,
+        blockReplyBreak: "message_end",
+      },
+    } as unknown as FollowupRun;
+
+    const reply = await runReplyAgent({
+      commandBody: "hello",
+      followupRun,
+      queueKey: "main",
+      resolvedQueue,
+      shouldSteer: false,
+      shouldFollowup: false,
+      isActive: false,
+      isStreaming: false,
+      typing,
+      sessionCtx,
+      sessionKey: "main",
+      defaultModel: "anthropic/claude-opus",
+      agentCfgContextTokens: 100_000,
+      resolvedVerboseLevel: "on",
+      isNewSession: false,
+      blockStreamingEnabled: false,
+      resolvedBlockStreamingBreak: "message_end",
+      shouldInjectGroupIntro: false,
+      typingMode: "instant",
+    });
+
+    expect(observedPriorTrace).toEqual(priorTrace);
+    const payloads = Array.isArray(reply) ? reply : reply ? [reply] : [];
+    expect(payloads[0]?.text).toBe(
+      "↪️ Fallen back to openai-codex/gpt-5.2. " +
+        "Why: anthropic/claude-opus: rate-limited; xai/grok-4.6: ignored by you. " +
+        "To: xai/grok-4.6 → anthropic/claude-opus → openai-codex/gpt-5.2 (serving). " +
+        "What you can do: wait for it to recover, or pick another model.",
+    );
+  });
 });
 
 describe("runReplyAgent auto-compaction token update", () => {

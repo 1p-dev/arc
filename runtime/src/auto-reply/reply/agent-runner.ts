@@ -70,6 +70,7 @@ import {
   hasUnbackedReminderCommitment,
 } from "./agent-runner-reminder-guard.js";
 import { appendUsageLine, formatResponseUsageLine } from "./agent-runner-usage-line.js";
+import { resolveRunPriorTrace } from "./agent-runner-utils.js";
 import { createAudioAsVoiceBuffer, createBlockReplyPipeline } from "./block-reply-pipeline.js";
 import { resolveEffectiveBlockStreamingConfig } from "./block-streaming.js";
 import { createFollowupRunner } from "./followup-runner.js";
@@ -769,6 +770,7 @@ export async function runReplyAgent(params: {
     const verboseEnabled = resolvedVerboseLevel !== "off";
     const selectedProvider = followupRun.run.provider;
     const selectedModel = followupRun.run.model;
+    const priorTrace = resolveRunPriorTrace(followupRun.run);
     const fallbackStateEntry = activeSessionEntry ?? (sessionKey ? activeSessionStore?.[sessionKey] : undefined);
     const fallbackTransition = resolveFallbackTransition({
       selectedProvider,
@@ -777,6 +779,7 @@ export async function runReplyAgent(params: {
       activeModel: modelUsed,
       attempts: fallbackAttempts,
       state: fallbackStateEntry,
+      priorTrace,
     });
     if (runAnsweredSuccessfully && fallbackTransition.stateChanged) {
       if (fallbackStateEntry) {
@@ -1055,6 +1058,7 @@ export async function runReplyAgent(params: {
           activeProvider: providerUsed,
           activeModel: modelUsed,
           attempts: fallbackAttempts,
+          priorTrace,
         });
         if (fallbackNotice) {
           verboseNotices.push({ text: fallbackNotice });

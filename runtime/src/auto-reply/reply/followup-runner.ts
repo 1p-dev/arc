@@ -37,7 +37,7 @@ import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
 } from "./agent-runner-memory.js";
-import { resolveRunAttemptThinkLevel, resolveRunAuthProfile } from "./agent-runner-utils.js";
+import { resolveRunAttemptThinkLevel, resolveRunAuthProfile, resolveRunPriorTrace } from "./agent-runner-utils.js";
 import { resolveOriginAccountId, resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import { refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
 import {
@@ -258,6 +258,7 @@ export function createFollowupRunner(params: {
       let turnPersisted = false;
       let deferredRunStarted = false;
       try {
+        const priorTrace = resolveRunPriorTrace(queued.run);
         const fallbackResult = await runWithModelFallback({
           cfg: queued.run.config,
           provider: queued.run.provider,
@@ -273,6 +274,7 @@ export function createFollowupRunner(params: {
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
           }),
+          ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
           // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.

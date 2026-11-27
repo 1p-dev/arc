@@ -18,6 +18,7 @@ const REQUESTED_MODEL = "echo-32k";
 const SERVED_MODEL = "echo-64k";
 
 const runEmbeddedPiAgentMock = vi.fn();
+const runWithModelFallbackMock = vi.fn();
 
 vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
@@ -31,13 +32,17 @@ vi.mock("../../agents/model-fallback.js", async () => {
   return {
     ...shared,
     runWithModelFallback: async (params: {
+      priorTrace?: unknown;
       run: (provider: string, model: string, options?: unknown) => Promise<unknown>;
-    }) => ({
-      result: await params.run(PROVIDER, SERVED_MODEL, undefined),
-      provider: PROVIDER,
-      model: SERVED_MODEL,
-      attempts: [],
-    }),
+    }) => {
+      runWithModelFallbackMock(params);
+      return {
+        result: await params.run(PROVIDER, SERVED_MODEL, undefined),
+        provider: PROVIDER,
+        model: SERVED_MODEL,
+        attempts: [],
+      };
+    },
   };
 });
 
@@ -101,5 +106,33 @@ describe("createFollowupRunner thinking level across a fallback", () => {
     );
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(expect.objectContaining({ thinkLevel: "medium" }));
+  });
+
+  it("passes route-compile priorTrace into runWithModelFallback on queued channel turns", async () => {
+    runEmbeddedPiAgentMock.mockReset();
+    runWithModelFallbackMock.mockReset();
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+
+    const priorTrace = [{ ref: "xai/grok-4.6", outcome: "skipped" as const, reason: "operator_ignored" as const }];
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: vi.fn(async () => {}) },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: `${PROVIDER}/${REQUESTED_MODEL}`,
+    });
+
+    await runner(
+      createMockFollowupRun({
+        run: {
+          config: {} as PlayerOneConfig,
+          provider: PROVIDER,
+          model: REQUESTED_MODEL,
+          thinkLevel: "medium",
+          priorTrace,
+        },
+      }),
+    );
+
+    expect(runWithModelFallbackMock).toHaveBeenCalledWith(expect.objectContaining({ priorTrace }));
   });
 });

@@ -144,6 +144,7 @@ import {
 import {
   explainDisplacement,
   formatDisplacementDetail,
+  routeDroppedTraceSteps as buildRouteDroppedTraceSteps,
   shouldAnnounceDisplacement,
   type TraceStep,
 } from "../canon/displacement.js";
@@ -153,14 +154,9 @@ import { curatedSuccessor } from "../catalog/curated-models.js";
 function routeDroppedTraceSteps(
   dropped: ReadonlyArray<{ ref: string; reason: TraceStep["reason"]; needsOk?: true }> | undefined,
 ): TraceStep[] {
-  return (dropped ?? []).map((entry) => {
-    const parsed = parseModelRef(entry.ref);
-    return {
-      ref: parsed ? modelKey(parsed.provider, parsed.model) : entry.ref,
-      outcome: "skipped" as const,
-      ...(entry.reason ? { reason: entry.reason } : {}),
-      ...(entry.needsOk ? { needsOk: true as const } : {}),
-    };
+  return buildRouteDroppedTraceSteps(dropped, (ref) => {
+    const parsed = parseModelRef(ref);
+    return parsed ? modelKey(parsed.provider, parsed.model) : ref;
   });
 }
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
@@ -2750,7 +2746,10 @@ async function agentCommandInternalAdmitted(
             activeModel: fallbackModel,
             promoted: fallbackPromoted,
             reasonSummary: buildFallbackReasonSummary(fallbackResult.attempts),
-            attemptSummaries: buildFallbackAttemptSummaries(fallbackResult.attempts),
+            attemptSummaries: buildFallbackAttemptSummaries(fallbackResult.attempts, {
+              chosenRef: `${provider}/${model}`,
+              priorTrace: routeDroppedTraceSteps(route.dropped),
+            }),
             attempts: fallbackResult.attempts,
           },
         });
