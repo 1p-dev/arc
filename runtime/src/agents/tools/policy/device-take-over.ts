@@ -7,14 +7,42 @@ import {
   type ConfirmBinding,
   type ConfirmRefusal,
 } from "../../confirm/tokens.js";
+import { resolveAgentName } from "../../agent-name.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
-import { CardQuotes, rawOf } from "./card-text.js";
+import { CARD_QUOTE_MAX_CHARS, rawOf, visibleOnCard } from "./card-text.js";
 import { insideSessionMayDrive } from "./inside-session.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, type TakeOnCardDeps } from "./take-on-card.js";
 import { outsideLabelTakeOnAllowed } from "./take-over-offer.js";
 
 export { CARD_QUOTE_MAX_CHARS, visibleOnCard } from "./card-text.js";
+
+/**
+ * The values one card quotes, every one shown whole and escaped (`visibleOnCard`; the Arc lead, 27 Nov 2026 13:55): a
+ * short one in the sentence, a longer one named there and written out on a line of its own below it. The card is open
+ * from the start (`openCommand`), so nothing is put behind a "details".
+ */
+class CallParts {
+  readonly below: string[] = [];
+
+  quote(value: unknown, what: string): string {
+    const raw = rawOf(value);
+    if (raw === undefined || raw.trim() === "") {
+      return `(no ${what} given)`;
+    }
+    const shown = visibleOnCard(raw.trim());
+    if (shown.length <= CARD_QUOTE_MAX_CHARS) {
+      return shown;
+    }
+    this.below.push(`${what}: ${shown}`);
+    return `the ${what} below`;
+  }
+
+  /** The sentence, then each long value on its own line. */
+  line(sentence: string): string {
+    return [sentence, ...this.below].join("\n");
+  }
+}
 
 /**
  * A call on the operator's paired computer or browser from a turn that holds the outside label (D-1127-take-on, rule
@@ -168,12 +196,12 @@ export function deviceCallInPlainWords(
   args: Record<string, unknown>,
   computer?: { shown?: string },
 ): string {
-  const q = new CardQuotes();
+  const q = new CallParts();
   const line = sentenceOf(tool, args, q, computer);
   return q.line(line);
 }
 
-function computerOf(args: Record<string, unknown>, q: CardQuotes, computer?: { shown?: string }): string {
+function computerOf(args: Record<string, unknown>, q: CallParts, computer?: { shown?: string }): string {
   if (computer?.shown?.trim()) {
     return q.quote(computer.shown, "computer");
   }
@@ -190,7 +218,7 @@ function actRequestOf(args: Record<string, unknown>): Record<string, unknown> {
     : args;
 }
 
-function sentenceOf(tool: string, args: Record<string, unknown>, q: CardQuotes, computer?: { shown?: string }): string {
+function sentenceOf(tool: string, args: Record<string, unknown>, q: CallParts, computer?: { shown?: string }): string {
   const on = computerOf(args, q, computer);
   if (tool === "exec") {
     return `Run this command on ${on}: ${q.quote(args.command, "command")}`;
@@ -254,7 +282,7 @@ function sentenceOf(tool: string, args: Record<string, unknown>, q: CardQuotes, 
   }
 }
 
-function actSentence(request: Record<string, unknown>, q: CardQuotes, on: string): string {
+function actSentence(request: Record<string, unknown>, q: CallParts, on: string): string {
   const kind = text(request.kind);
   const goal = text(request.goal);
   if (goal) {
@@ -294,7 +322,7 @@ function placeOf(
   find: unknown,
   x: unknown,
   y: unknown,
-  q: CardQuotes,
+  q: CallParts,
   pointWord = "at ",
 ): string | undefined {
   if (element !== undefined && element !== null && rawOf(element)?.trim()) {
@@ -331,6 +359,8 @@ const SOURCE_IN_PLAIN_WORDS = "a contact's direct message";
 
 export type DeviceTakeOverDeps = TakeOnCardDeps & {
   now?: () => number;
+  /** The name the operator knows an agent by (`resolveAgentName`). */
+  agentName?: (agentId: string) => string;
   record?: typeof recordConfirmedCall;
 };
 
@@ -391,12 +421,14 @@ export async function deviceTakeOverRefusal(
     !deviceCallIsReadOnly(params.tool, own.action) ||
     deviceLookNeedsCard(params.tool, own)
   ) {
-    const agent = params.turn.agentId?.trim() || "This agent";
+    // Names, never ids (Frank's rule): the agent as the operator knows it.
+    const agentId = params.turn.agentId?.trim();
+    const agent = agentId ? (deps.agentName ?? ((id: string) => resolveAgentName({}, id)))(agentId) : "An agent";
     const shown = await params.computerName?.().catch(() => undefined);
     const words = deviceCallInPlainWords(params.tool, own, shown ? { shown } : undefined);
     const answer = await raiseTakeOnApprovalCard(
       {
-        line: `${agent} asks, for work from ${SOURCE_IN_PLAIN_WORDS}: ${words}`,
+        line: `${agent} asks, for work from ${SOURCE_IN_PLAIN_WORDS}:\n${words}`,
         turn: params.turn,
         ...(params.turn.agentId ? { agentId: params.turn.agentId } : {}),
       },

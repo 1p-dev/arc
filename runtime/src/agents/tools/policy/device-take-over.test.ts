@@ -95,6 +95,7 @@ function call(
     },
     {
       now: () => clock,
+      agentName: (id: string) => (id === "arc-manager" ? "Lyra" : id),
       record: (opts.record ?? (async () => undefined)) as never,
       askOperator: async (ask) => {
         opts.asked?.push({ id: ask.id, line: ask.line });
@@ -241,7 +242,7 @@ describe("a device call from a contact's direct message, passed on (rule 2)", ()
         { asked },
       );
       expect(asked[0]?.line).toBe(
-        "arc-manager asks, for work from a contact's direct message: Open https://example.com/x in your browser on Frank's PC",
+        "Lyra asks, for work from a contact's direct message:\nOpen https://example.com/x in your browser on Frank's PC",
       );
       expect(words("nodes", { action: "input_type", node: "host.example.com", text: "hello" })).toBe(
         "Type hello into the focused window on host.example.com",
@@ -278,7 +279,7 @@ describe("outside text on the card", () => {
     const command = `echo ${"a".repeat(CARD_QUOTE_MAX_CHARS)}${tail}`;
     const line = words("exec", { command, node: "host.example.com" });
     expect(
-      line.startsWith("Run this command on host.example.com: (long command: see details). Details: command: echo "),
+      line.startsWith("Run this command on host.example.com: the command below\ncommand: echo "),
     ).toBe(true);
     expect(line.endsWith(tail)).toBe(true);
   });
@@ -360,10 +361,10 @@ describe("the card says what will happen (the review of #511)", () => {
     expect(words(tool, args)).toBe(expected);
   });
 
-  it("puts a long text to type in Details, whole", () => {
+  it("writes a long text to type out whole, on its own line below the sentence", () => {
     const text = `${"x".repeat(CARD_QUOTE_MAX_CHARS)}\nthe end`;
     expect(words("nodes", { action: "input_type", text })).toBe(
-      `Type (long text: see details) into the focused window on host.example.com. Details: text: ${"x".repeat(CARD_QUOTE_MAX_CHARS)}⏎the end`,
+      `Type the text below into the focused window on host.example.com\ntext: ${"x".repeat(CARD_QUOTE_MAX_CHARS)}⏎the end`,
     );
   });
 
@@ -371,7 +372,7 @@ describe("the card says what will happen (the review of #511)", () => {
     const asked: Ask[] = [];
     await call("exec", { command: "ls", node: "host.example.com" }, { asked });
     expect(asked[0]?.line).toBe(
-      "arc-manager asks, for work from a contact's direct message: Run this command on Frank's PC: ls",
+      "Lyra asks, for work from a contact's direct message:\nRun this command on Frank's PC: ls",
     );
     await call("exec", { command: "ls", node: "Approved-PC" }, { asked });
     expect(asked[1]?.line).toContain("Run this command on the computer the agent called Approved-PC: ls");
