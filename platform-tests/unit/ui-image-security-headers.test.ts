@@ -581,13 +581,12 @@ describe("the image is wired to use it", () => {
     );
     // The generator hashes the document the image actually serves.
     expect(DOCKERFILE).toContain("COPY --from=builder /build/ui/dist ./dist");
-    expect(DOCKERFILE).toContain("RUN node generate-ui-nginx-policy.mjs dist/index.html /out");
     // The bundle is ESM, so it must be .mjs: a .js file is ESM to node only
     // through the syntax detection added in 22.7, and this stage floats on
     // node:22. The generator's own main-module guard is module-identity based
     // for the same reason -- neither should rest on a name or a default.
     expect(DOCKERFILE).toContain("--outfile=generate-ui-nginx-policy.mjs");
-    expect(DOCKERFILE).toContain("RUN node generate-ui-nginx-policy.mjs index.html /out");
+    expect(DOCKERFILE).toContain("RUN node generate-ui-nginx-policy.mjs dist/index.html /out");
     expect(DOCKERFILE).not.toContain("generate-ui-nginx-policy.js");
     // Every module the bundle needs must be in the build context.
     for (const mod of ["control-ui-csp", "control-ui-routing", "control-ui-http-utils", "sidekick-extension-origins"]) {
