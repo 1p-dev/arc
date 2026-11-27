@@ -26,6 +26,16 @@ import {
 } from "../instructions/locations.js";
 import { PROJECT_CONTENT_DIRNAME } from "../projects/content-dirname.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
+import {
+  afterDirectoryCommand,
+  braceExpansions,
+  candidatePaths,
+  expandHomeText,
+  globExpansions,
+  isDirectoryCommand,
+  resolveAsKernel,
+  type WorkingFolders,
+} from "./exec-permission-targets.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
 import {
   readShellCommand as readShellCommandLenient,
@@ -213,7 +223,8 @@ export function namedPermissionFile(command: string, env: NodeJS.ProcessEnv = pr
 
 type Scan = {
   env: NodeJS.ProcessEnv;
-  cwd: string;
+  /** The folders the command may be working in at this point of the line, or null when one can't be known. */
+  cwds: WorkingFolders;
   /** The permission file the whole command names as text, if any. */
   named: string | null;
   /** The whole command, for a script piped in from another part of it. */
@@ -225,19 +236,6 @@ const MAX_DEPTH = 6;
 
 // ---------------------------------------------------------------------------
 // Which permission file a single word is.
-
-function expandHome(text: string): string {
-  const home = os.homedir();
-  if (text === "~" || text === "$HOME" || text === "${HOME}") {
-    return home;
-  }
-  for (const prefix of ["~/", "$HOME/", "${HOME}/"]) {
-    if (text.startsWith(prefix)) {
-      return path.join(home, text.slice(prefix.length));
-    }
-  }
-  return text;
-}
 
 function globPattern(absolute: string): RegExp {
   let source = "";
@@ -266,9 +264,19 @@ function globPattern(absolute: string): RegExp {
   return new RegExp(`^${source}$`, "u");
 }
 
+/**
+ * A protected path as text and as the kernel reaches it: the state folder (or
+ * the home above it) may itself be a link, and a write that lands on the real
+ * file is the same write.
+ */
+function protectedForms(file: string): string[] {
+  const real = resolveAsKernel(file);
+  return real === file ? [file] : [file, real];
+}
+
 /** The permission file a path is, exactly: the file itself, not a name that merely contains it. */
 function permissionFileAt(absolute: string, scan: Scan): string | null {
-  const same = (file: string) => isSamePath(file, absolute, { realpath: false });
+  const same = (file: string) => protectedForms(file).some((form) => isSamePath(form, absolute, { realpath: false }));
   const approvals = resolveExecApprovalsPath();
   if (same(approvals) || path.basename(absolute) === path.basename(approvals)) {
     return APPROVALS_LABEL;
@@ -283,9 +291,11 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (["", "-wal", "-shm", "-journal"].some((suffix) => same(`${db}${suffix}`))) {
     return "the agents' tool groups";
   }
-  const record = relativeWithin(resolvePlayerOneAgentsDir(scan.env), absolute, { realpath: false });
-  if (record && /^[^/\\]+[/\\]agent\.json$/u.test(record)) {
-    return "an agent's record";
+  for (const agents of protectedForms(resolvePlayerOneAgentsDir(scan.env))) {
+    const record = relativeWithin(agents, absolute, { realpath: false });
+    if (record && /^[^/\\]+[/\\]agent\.json$/u.test(record)) {
+      return "an agent's record";
+    }
   }
   // The instruction files where they really are: a link to one, `..` and another case included.
   return sharedInstructionFileAt(absolute, resolvePlayerOneStateDir(scan.env))?.fileName ?? null;
@@ -307,16 +317,85 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
       ],
     ),
   ];
-  return candidates.find(([file]) => pattern.test(file))?.[1] ?? null;
+  return candidates.find(([file]) => protectedForms(file).some((form) => pattern.test(form)))?.[1] ?? null;
 }
 
-/** The permission file a word names, as the program will see it once the shell has expanded it. */
+/**
+ * The permission file a word names, as the program will see it once the shell
+ * has expanded it: from every folder the command may be working in, as text
+ * and where the kernel lands (links, then `..`). When the working folder can't
+ * be known, a relative word counts by its name alone.
+ */
 function wordNames(word: ShellWord, scan: Scan): string | null {
   if (!word.text || word.opaque) {
     return null;
   }
-  const absolute = path.resolve(scan.cwd, expandHome(word.text));
-  return word.glob ? permissionFileByGlob(absolute, scan) : permissionFileAt(absolute, scan);
+  const expanded = expandHomeText(word.text);
+  // `~user/...` is another home, and a relative word from an unknown folder
+  // could be anywhere: both count by the protected name alone.
+  if (/^~[^/]/u.test(expanded) || (!expanded.startsWith("/") && scan.cwds === null)) {
+    return protectedNameAlone(word.text, scan.env);
+  }
+  const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
+  if (!word.glob) {
+    return firstFileAt(
+      folders.flatMap((folder) => candidatePaths(folder, expanded)),
+      scan,
+    );
+  }
+  // A glob or brace word: the pattern itself against the files (what the guard
+  // always read), and each path the shell would expand it to, walked by the kernel.
+  const words = braceExpansions(expanded);
+  if (!words) {
+    return protectedNameAlone(word.text, scan.env) ?? scan.named;
+  }
+  for (const text of words) {
+    for (const folder of folders) {
+      const joined = text.startsWith("/") ? text : `${folder}/${text}`;
+      for (const absolute of candidatePaths("/", joined)) {
+        const hit = permissionFileByGlob(absolute, scan);
+        if (hit) {
+          return hit;
+        }
+      }
+      const matches = globExpansions(joined, globPattern);
+      if (!matches) {
+        return protectedNameAlone(word.text, scan.env) ?? scan.named;
+      }
+      const hit = firstFileAt(
+        matches.flatMap((match) => candidatePaths("/", match)),
+        scan,
+      );
+      if (hit) {
+        return hit;
+      }
+    }
+  }
+  return null;
+}
+
+function firstFileAt(paths: string[], scan: Scan): string | null {
+  for (const absolute of paths) {
+    const hit = permissionFileAt(absolute, scan);
+    if (hit) {
+      return hit;
+    }
+  }
+  return null;
+}
+
+/**
+ * The permission file a relative word may be when the folder it is read from
+ * is unknown (`cd "$X" && echo x > 1p.json`): one of the protected names, an
+ * agent's record, or a shared instruction file's name, in any case.
+ */
+function protectedNameAlone(text: string, env: NodeJS.ProcessEnv): string | null {
+  const named = protectedBasenameInText(text, env);
+  if (named) {
+    return named;
+  }
+  const base = path.basename(text).toLowerCase();
+  return [...INSTRUCTION_FILE_LABELS].find((name) => name.toLowerCase() === base) ?? null;
 }
 
 /**
@@ -325,7 +404,9 @@ function wordNames(word: ShellWord, scan: Scan): string | null {
  * the command names elsewhere.
  */
 function wordHits(word: ShellWord, scan: Scan): string | null {
-  return wordNames(word, scan) ?? (word.opaque ? scan.named : null);
+  // A word that hides part of its value (`$PWD/../.1p/1p.json`) still counts
+  // when its text ends in a protected name.
+  return wordNames(word, scan) ?? (word.opaque ? (scan.named ?? protectedNameAlone(word.text, scan.env)) : null);
 }
 
 function firstHit(words: ShellWord[], scan: Scan): string | null {
@@ -611,7 +692,8 @@ function copierWrite(args: ShellWord[], scan: Scan): string | null {
     return null;
   }
   for (const source of sources) {
-    const into = word(path.join(destination.text, path.basename(source.text)));
+    // By string, not `path.join`, so a `..` in the destination is left for the kernel to take.
+    const into = word(`${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`);
     const hit = source.opaque ? null : wordNames(into, scan);
     if (hit) {
       return hit;
@@ -890,19 +972,38 @@ function writesIn(command: string, scan: Scan): string | null {
       return hit;
     }
   }
+  // Each command is judged from every folder a `cd` before it on the line may
+  // have moved to (T-94754ee8a15f: `cd <state folder> && echo x > 1p.json`).
+  const cdpath = Boolean(scan.env.CDPATH) || /(?:^|[\s;&|(])CDPATH=/u.test(scan.whole);
+  let cwds = scan.cwds;
   for (const simple of reading.commands) {
+    const local: Scan = { ...scan, cwds };
     for (const redirect of simple.redirects) {
-      const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, scan) : null;
+      const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, local) : null;
       if (hit) {
         return hit;
       }
     }
-    const hit = callWrite(simple.words, simple, scan) ?? unrecognisedCommandOnFile(simple, scan);
+    const hit = callWrite(simple.words, simple, local) ?? unrecognisedCommandOnFile(simple, local);
     if (hit) {
       return hit;
     }
+    cwds = afterCommand(cwds, simple.words, cdpath);
   }
   return null;
+}
+
+/** The working folders after one simple command: moved only by `cd`, `pushd` and `popd`. */
+function afterCommand(cwds: WorkingFolders, words: ShellWord[], cdpath: boolean): WorkingFolders {
+  let i = 0;
+  while (i < words.length && isAssignment(words[i])) {
+    i += 1;
+  }
+  // `builtin cd` and `command cd` are the same builtin.
+  if (words[i]?.text === "builtin" || words[i]?.text === "command") {
+    i += 1;
+  }
+  return isDirectoryCommand(words[i]?.text) ? afterDirectoryCommand(cwds, words.slice(i), cdpath) : cwds;
 }
 
 // ---------------------------------------------------------------------------
@@ -1086,7 +1187,7 @@ export function describePermissionFileWrite(
   const named = namedPermissionFile(command, env);
   let file: string | null;
   try {
-    file = writesIn(command, { env, cwd: context.cwd ?? process.cwd(), named, whole: command, depth: 0 });
+    file = writesIn(command, { env, cwds: [context.cwd ?? process.cwd()], named, whole: command, depth: 0 });
   } catch {
     // A command the reading cannot follow is refused only when it names one of the files.
     file = named;
