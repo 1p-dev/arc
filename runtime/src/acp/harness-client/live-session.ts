@@ -39,6 +39,7 @@ import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } f
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
+import type { HarnessPlace } from "./place/types.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
@@ -272,6 +273,11 @@ export class HarnessLiveSession {
   /** Where it works: its folder here, or the agent's folder on its computer once it has opened there. */
   get workingFolder(): string {
     return this.computerSide ? (this.computerSide.folder ?? "") : this.plan.cwd;
+  }
+
+  /** The paired computer the session runs on, as a place; none on this installation. */
+  get computerPlace(): HarnessPlace | undefined {
+    return this.computerSide?.where;
   }
 
   get connection(): HarnessConnection | undefined {
