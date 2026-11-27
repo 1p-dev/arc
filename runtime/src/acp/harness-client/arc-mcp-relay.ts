@@ -20,6 +20,7 @@
  */
 
 import { createHash } from "node:crypto";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { RelayConnection, RelayConnectionHandler, RelayServer } from "../../infra/relay-connection.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_BUDGET } from "../../mcp-server/budget.js";
@@ -27,9 +28,11 @@ import { readHarnessSessionMcpAccess, readHarnessSessionRun } from "../../mcp-se
 import {
   answerHarnessSessionMcp,
   HARNESS_TOOLS_CHANGED_NOTICE,
+  type HarnessMcpAnswer,
   readHarnessMcpMessage,
 } from "../../mcp-server/harness-session/in-process.js";
 import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
+import { answerServerDiscover, MCP_DISCOVER_METHOD } from "./arc-mcp-discover.js";
 
 const log = createSubsystemLogger("arc-mcp-relay");
 
@@ -214,13 +217,15 @@ export class ArcMcpRelay {
       const controller = new AbortController();
       const key = keyOf(id);
       waiting.set(key, controller);
-      void (this.deps.answer ?? answerHarnessSessionMcp)({
-        sessionKey: this.sessionKey,
-        message,
-        signal: controller.signal,
-        // Checked again at the door, so a run that ends while this line waits is never answered under the next one.
-        ...(openedUnder ? { harnessRun: openedUnder } : {}),
-      })
+      const ask = (request: JSONRPCMessage) =>
+        (this.deps.answer ?? answerHarnessSessionMcp)({
+          sessionKey: this.sessionKey,
+          message: request,
+          signal: controller.signal,
+          // Checked again at the door, so a run that ends while this line waits is never answered under the next one.
+          ...(openedUnder ? { harnessRun: openedUnder } : {}),
+        });
+      void ("method" in message && message.method === MCP_DISCOVER_METHOD ? discover(id, ask) : ask(message))
         .then((answer) => {
           if (controller.signal.aborted) {
             return;
@@ -288,4 +293,34 @@ export class ArcMcpRelay {
       onClosed: end,
     };
   }
+}
+
+/**
+ * Answers `server/discover` as the MCP-over-ACP route does (`arc-mcp-discover.ts`), from the gateway's `initialize`
+ * asked through `ask`: none when the session has no Arc MCP now, as for any other request.
+ */
+async function discover(
+  id: string | number,
+  ask: (request: JSONRPCMessage) => Promise<HarnessMcpAnswer>,
+): Promise<HarnessMcpAnswer> {
+  let none: HarnessMcpAnswer | undefined;
+  const outcome = await answerServerDiscover(async (request) => {
+    const message = readHarnessMcpMessage(request);
+    if (!message) {
+      throw new Error("not an MCP request");
+    }
+    const answer = await ask(message);
+    if (answer.kind === "none") {
+      none = answer;
+      return undefined;
+    }
+    if (!answer.message) {
+      throw new Error("Player One's MCP gave no answer");
+    }
+    return answer.message as Fields;
+  });
+  if (none || !outcome) {
+    return none ?? { kind: "none" };
+  }
+  return { kind: "answer", message: { jsonrpc: "2.0", id, ...outcome } as JSONRPCMessage };
 }

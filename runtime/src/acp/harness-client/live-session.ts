@@ -545,7 +545,7 @@ export class HarnessLiveSession {
       // A session of its own starts again with the new facts; a shared adapter keeps running for the others.
       if (harnessNeedsOwnProcess(this.plan.definition)) {
         this.detach(previous);
-        await previous.connection.stop().catch(() => {});
+        await previous.connection.stop({ replaced: true }).catch(() => {});
       } else {
         if (!resume) {
           await this.closeOnAdapter(previous.connection);
