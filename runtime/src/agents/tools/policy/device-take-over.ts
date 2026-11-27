@@ -74,7 +74,10 @@ export function visibleOnCard(value: string): string {
   return value
     .replace(/\r\n|\n|\r|\u2028|\u2029/gu, "⏎")
     .replace(/\t/gu, "⇥")
-    .replace(/[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0]/gu, (char) => `\\u{${char.codePointAt(0)?.toString(16).toUpperCase()}}`);
+    .replace(
+      /[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0]/gu,
+      (char) => `\\u{${char.codePointAt(0)?.toString(16).toUpperCase()}}`,
+    );
 }
 
 /** The outside values one card quotes, each shown whole: in the sentence, or after it when too long for the sentence. */
