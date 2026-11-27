@@ -205,6 +205,8 @@
       var name = divisionName(d.name);
       var node = { id: id, kind: "division", name: name, lead: null, parts: status.parts, children: [], serves: null };
       if (lead) node.lead = { key: lead.key, name: nameOf(lead), agentId: agentOf(lead), working: atWork(lead) };
+      // The division before its people, in the search's order.
+      into.order.push(id);
       members.forEach(function (s) {
         sessionInfo(s, id);
       });
@@ -226,7 +228,6 @@
         node: id,
         text: name.toLowerCase(),
       });
-      into.order.push(id);
       return node;
     }
 

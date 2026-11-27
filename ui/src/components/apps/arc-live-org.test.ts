@@ -218,7 +218,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(heading(page).textContent).toBe("UI");
     expect(panel(page).querySelector(".org-meta")?.textContent).toBe("Division · led by UI manager");
     expect(panel(page).querySelector(".org-status")?.textContent).toBe("1 task under way · 2 at work · 3 chats · active 2 min ago");
-    expect(panel(page).querySelector(".org-lh")?.textContent).toContain("People and chats");
+    expect(panel(page).querySelector(".org-sess .org-lh")?.textContent).toBe("People and chats3");
     const list = panel(page).querySelector(".org-rows");
     expect(rowNames(list)).toEqual(["UI manager", "Designer", "<b>Coder</b>"]);
     titleLink(page)?.click();
@@ -325,8 +325,9 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(lit(page)).toContain('[data-org-node="division:odd-1"]');
     pressNode(page.el, "division:odd-1");
     expect(panel(page).querySelector("img[src='x']")).toBeNull();
-    expect(window.ArcLiveOrgTree.selectorOf(odd)).toBe('[data-org-node="agent:main:a\\22 b\\5c c"]');
-    expect(document.querySelector(window.ArcLiveOrgTree.selectorOf(odd))).toBeNull();
+    const { selectorOf } = (window as unknown as { ArcLiveOrgTree: { selectorOf: (id: string) => string } }).ArcLiveOrgTree;
+    expect(selectorOf(odd)).toBe('[data-org-node="agent:main:a\\22 b\\5c c"]');
+    expect(document.querySelector(selectorOf(odd))).toBeNull();
   });
 
   it("says calmly what it is waiting for, and an arc with no chats", () => {

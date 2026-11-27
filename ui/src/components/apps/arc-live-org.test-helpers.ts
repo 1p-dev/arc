@@ -252,8 +252,8 @@ export const nodeIds = (root: ParentNode) => [...root.querySelectorAll("[data-or
 export const nodeOf = (root: ParentNode, id: string) => [...root.querySelectorAll<HTMLElement>("[data-org-node]")].find((node) => node.getAttribute("data-org-node") === id) ?? null;
 /** The ids of the nodes drawn directly under a node. */
 export const under = (root: ParentNode, id: string) => {
-  const item = nodeOf(root, id)?.parentElement;
-  return [...(item?.querySelectorAll(":scope > .og-kids > .og-item > [data-org-node]") ?? [])].map((node) => node.getAttribute("data-org-node"));
+  const kids = [...(nodeOf(root, id)?.parentElement?.children ?? [])].find((el) => el.classList.contains("og-kids"));
+  return [...(kids?.children ?? [])].map((item) => item.firstElementChild?.getAttribute("data-org-node") ?? null);
 };
 /** What a node shows: its name, its lead line, its status and whom it serves. */
 export const nodeText = (root: ParentNode, id: string) => {
@@ -262,7 +262,9 @@ export const nodeText = (root: ParentNode, id: string) => {
     const el = node?.querySelector<HTMLElement>(selector);
     return el && !el.hidden ? (el.textContent ?? "") : null;
   };
-  return { name: text(".og-name"), lead: text(".og-lead"), status: text(".og-st"), serves: text(".og-serves") };
+  // A lead is its name beside its face (whose initials are text too), or the words that say there is none.
+  const lead = text(".og-lead");
+  return { name: text(".og-name"), lead: lead === null ? null : (text(".og-lead .og-ln") ?? lead), status: text(".og-st"), serves: text(".og-serves") };
 };
 /** A press on a node's name, as a person makes it. */
 export const pressNode = (root: ParentNode, id: string) => (nodeOf(root, id)?.querySelector(".og-name") as HTMLButtonElement).click();
