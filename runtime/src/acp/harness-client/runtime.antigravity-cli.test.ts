@@ -3,7 +3,6 @@ import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
 import { NodeProcessStreamError } from "../../infra/node-process-stream-call.js";
 import { SIDEKICK_STREAM_SPAWN_FAILED } from "../../infra/sidekick-process-stream.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { resetAntigravityRestingForTests } from "./antigravity-quota.js";
 import { COMPUTER_CLI_SHELL, resetComputerCliForTests } from "./computer-cli.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
@@ -66,7 +65,6 @@ const spawnFailed = () =>
 
 afterEach(() => {
   resetComputerCliForTests();
-  resetAntigravityRestingForTests();
 });
 
 describe("Antigravity CLI started on the computer by the path Arc found", () => {

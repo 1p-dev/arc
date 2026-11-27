@@ -8,8 +8,8 @@ const mocks = vi.hoisted(() => ({
   antigravityUsageEntries: vi.fn(),
 }));
 
-vi.mock("../antigravity-usage.js", () => ({
-  antigravityUsageEntries: mocks.antigravityUsageEntries,
+vi.mock("../../agents/harnesses/sign-in.js", () => ({
+  harnessSignIns: () => [["antigravity", { usageEntries: mocks.antigravityUsageEntries }]],
 }));
 
 vi.mock("../../infra/provider-usage.js", () => ({

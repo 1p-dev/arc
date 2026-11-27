@@ -9,6 +9,7 @@ import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { cn } from "@/lib/utils";
 import { formatTokenCount, type SessionTokenUsage } from "./header-chips";
+import { MACHINE_SIGN_IN_NO_QUOTA_LINE } from "@/lib/machineSignIn";
 
 export function TokenUsagePanel({ name, tokenUsage }: { name: string; tokenUsage: SessionTokenUsage | null }) {
   if (!tokenUsage || tokenUsage.week.totalTokens === 0) {
@@ -54,6 +55,14 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
   const actionableIssue = providerUsageAccountIssue(provider);
   const legacyError = provider.refreshIssue ? null : provider.error;
   if (provider.windows.length === 0 && !provider.balance) {
+    // A sign-in held on a computer (Google Antigravity) has no reading to wait for: Google shares none.
+    if (provider.signIn) {
+      return (
+        <p className="px-4 py-3 text-[13px] text-muted-foreground" data-machine-usage-unshared>
+          {MACHINE_SIGN_IN_NO_QUOTA_LINE}
+        </p>
+      );
+    }
     const reason =
       provider.refreshIssue || actionableIssue || legacyError
         ? (actionableIssue?.message ??

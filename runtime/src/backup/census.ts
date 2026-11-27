@@ -288,7 +288,8 @@ export const CENSUS: readonly CensusEntry[] = [
     "leave",
     "state",
     "antigravity-quota.json*",
-    "Each Antigravity CLI sign-in's last quota read and resting state: the next read on that computer refills it.",
+    // No build writes it since the rest moved onto the account's usage cooldown (A-1127); an older build's copy may remain.
+    "An older build's Antigravity CLI quota file, no longer read or written: the account's own usage cooldown holds the rest.",
   ),
   pathOwner("leave", "state", "delivery-queue", "The outbound delivery queue, in flight on the source."),
   pathOwner("leave", "state", "subagents", "Live sub-agent run registry."),

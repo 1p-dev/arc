@@ -134,6 +134,8 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
     const ownSignInAccount = vi.fn(
       async (): Promise<OwnSignInAccountFacts> => ({
         profileId: PROFILE,
+        accountWords: "Google Antigravity account",
+        setupSkill: "antigravity-setup",
         computerName: MACHINE,
         ...(account ? { account } : {}),
       }),
@@ -167,7 +169,7 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
     [
       "resting",
       { ...ok, restingUntil: Date.parse("2026-11-27T03:00:00Z") },
-      /is at its Google limit until 2026-11-27T03:00:00\.000Z, as Accounts shows/u,
+      /is at its limit until 2026-11-27T03:00:00\.000Z, as Accounts shows/u,
     ],
   ])("refuses an account that is %s, saying where to fix it", async (_what, account, sentence) => {
     const error: unknown = await route(withAccount(account), { agent: "antigravity", machine: MACHINE }).catch(
@@ -194,12 +196,24 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
 
   it("never moves to another computer's account when this one rests (Google allows no rotation between accounts)", async () => {
     const accounts: Record<string, OwnSignInAccountFacts> = {
-      [MACHINE]: { profileId: PROFILE, computerName: MACHINE, account: { ...ok, restingUntil: NOW + 60_000 } },
-      "other-pc": { profileId: "google-antigravity:node-2", computerName: "other-pc", account: ok },
+      [MACHINE]: {
+        profileId: PROFILE,
+        accountWords: "Google Antigravity account",
+        setupSkill: "antigravity-setup",
+        computerName: MACHINE,
+        account: { ...ok, restingUntil: NOW + 60_000 },
+      },
+      "other-pc": {
+        profileId: "google-antigravity:node-2",
+        accountWords: "Google Antigravity account",
+        setupSkill: "antigravity-setup",
+        computerName: "other-pc",
+        account: ok,
+      },
     };
     const ownSignInAccount = vi.fn(async ({ machine }: { machine: string }) => accounts[machine]);
     const d = { ...deps(), ownSignInAccount, now: () => NOW } satisfies HarnessEndpointDeps;
-    await expect(route(d, { agent: "antigravity", machine: MACHINE })).rejects.toThrow(/at its Google limit/u);
+    await expect(route(d, { agent: "antigravity", machine: MACHINE })).rejects.toThrow(/at its limit/u);
     expect(ownSignInAccount).toHaveBeenCalledTimes(1);
     expect(ownSignInAccount).toHaveBeenCalledWith(expect.objectContaining({ machine: MACHINE }));
     expect(d.routingAccount).not.toHaveBeenCalled();
@@ -215,7 +229,16 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
 describe("the refusal sentence", () => {
   it("is none with no account", () => {
     expect(
-      ownSignInAccountRefusal({ harness: "Antigravity CLI", facts: { profileId: "p", computerName: "c" }, now: 0 }),
+      ownSignInAccountRefusal({
+        harness: "Antigravity CLI",
+        facts: {
+          profileId: "p",
+          accountWords: "Google Antigravity account",
+          setupSkill: "antigravity-setup",
+          computerName: "c",
+        },
+        now: 0,
+      }),
     ).toBeUndefined();
   });
 });

@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
-import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
-import { machineSignInProfileId } from "../../canon/machine-sign-in.js";
-import { ownSignInAccountRefusal } from "../control-plane/own-sign-in-account.js";
-import type { AcpRuntimeComputer } from "../runtime/types.js";
-import { agySignInAccountOf, recordAgySignIn } from "./antigravity-account.js";
-import { resetAntigravityRestingForTests } from "./antigravity-quota.js";
-import { ArcHarnessRuntime } from "./runtime.js";
-import type { AcpTransport } from "./transport.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
+import { ANTIGRAVITY_HARNESS } from "../../../canon/harnesses/index.js";
+import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../../canon/machine-sign-in.js";
+import { ownSignInAccountRefusal } from "../../control-plane/own-sign-in-account.js";
+import type { AcpRuntimeComputer } from "../../runtime/types.js";
+import { ArcHarnessRuntime } from "../runtime.js";
+import type { AcpTransport } from "../transport.js";
+import { agySignInAccountOf, recordAgySignIn } from "./account.js";
 
 /**
  * The account's round trip through the real store (plan A-1126-42): the setup tells it signed in, a turn then fails on
@@ -17,10 +16,9 @@ import type { AcpTransport } from "./transport.js";
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
 const COMPUTER: AcpRuntimeComputer = { name: "studio", nodeId: "node-round-trip", reach: "computer" };
-const ID = machineSignInProfileId(COMPUTER.nodeId);
+const ID = machineSignInProfileId(COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
 
 afterEach(async () => {
-  resetAntigravityRestingForTests();
   await updateAuthProfileStoreWithLock({
     updater: (store) => {
       delete store.profiles[ID];
@@ -33,12 +31,13 @@ afterEach(async () => {
 describe("a Google Antigravity account, told signed in, then a turn failing on the sign-in", () => {
   it("reads expired, and the next start on that computer is refused", async () => {
     await recordAgySignIn({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: COMPUTER.nodeId,
       computerName: COMPUTER.name,
       now: NOW,
       change: { kind: "told", status: "signed-in", email: "sam@example.com" },
     });
-    expect(agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId)).toMatchObject({
+    expect(agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "signed-in",
       email: "sam@example.com",
     });
@@ -55,7 +54,10 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
         publicEndpoints: () => undefined,
       },
       // The live writer, through the real store.
-      agyQuota: { now: () => NOW + 1000, account: recordAgySignIn },
+      ownSignIn: {
+        now: () => NOW + 1000,
+        write: async (params) => await recordAgySignIn({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, ...params }),
+      },
     });
     const handle = await runtime.ensureSession({
       sessionKey: "agent:agy-studio:acp:1",
@@ -72,18 +74,20 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
     ).rejects.toThrow();
 
     await vi.waitFor(() =>
-      expect(agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId)).toMatchObject({
+      expect(agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
         status: "expired",
         statusAt: NOW + 1000,
         email: "sam@example.com",
       }),
     );
-    const account = agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId);
+    const account = agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
     expect(
       ownSignInAccountRefusal({
         harness: "Antigravity CLI",
         facts: {
           profileId: ID,
+          accountWords: "Google Antigravity account",
+          setupSkill: "antigravity-setup",
           computerName: COMPUTER.name,
           ...(account ? { account: { status: account.status, parked: false, removed: false } } : {}),
         },

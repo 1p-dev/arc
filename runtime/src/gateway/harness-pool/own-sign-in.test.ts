@@ -12,7 +12,7 @@ import { harnessPoolProviders } from "./providers.js";
  */
 
 const NODE = "node-7f3a";
-const ID = machineSignInProfileId(NODE);
+const ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER);
 
 function store(profiles: Record<string, unknown>): AuthProfileStore {
   return { version: 1, profiles } as unknown as AuthProfileStore;

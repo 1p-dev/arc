@@ -8,8 +8,7 @@
  * the same way. Ending means this session's own processes, never a sibling's (`HarnessLiveSession.endProcesses`).
  */
 
-import { harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
-import { harnessTurnUsageFromPromptResult } from "../../sessions/harness-turn-usage.js";
+import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import { isSessionGoneError } from "./connection.js";
 import { harnessUpdateEvent } from "./events.js";
@@ -124,7 +123,7 @@ export async function* runHarnessTurn(params: {
       const stopReason = typeof answer?.stopReason === "string" ? answer.stopReason : undefined;
       // Only a harness Arc's endpoint never sees reports its own usage here: every other is read from the endpoint's
       // call log, and its adapter's report covers different things for each (`commands/acp-turn-endpoint-usage.ts`).
-      const usage = harnessRunsOnOwnSignIn(definition.id) ? harnessTurnUsageFromPromptResult(answer?.usage) : undefined;
+      const usage = harnessSignIn(definition.id)?.turnUsage(answer?.usage);
       events.finish({ type: "done", ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) });
     })
     .catch((error: unknown) => {

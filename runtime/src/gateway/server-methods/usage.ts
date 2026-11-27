@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
+import { harnessSignIns } from "../../agents/harnesses/sign-in.js";
+import type { OwnSignInUsageEntry } from "../../agents/harnesses/types.js";
 import { loadConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
 import { findSessionEntriesBySessionIds } from "../../config/sessions/store.js";
@@ -22,7 +24,6 @@ import {
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "../../shared/usage-aggregates.js";
 import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
-import { antigravityUsageEntries, type AntigravityUsageEntry } from "../antigravity-usage.js";
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
@@ -592,13 +593,15 @@ export const usageHandlers: GatewayRequestHandlers = {
       // A later usage poll will retry the reconciliation.
       context.logGateway.warn(`provider cooldown reconciliation failed: ${String(error)}`);
     }
-    // Each Antigravity CLI sign-in's tile, from its stored reads only, added after the reconciler so it never takes
-    // them for an account of Arc's (`antigravity-usage.ts`).
-    let signIns: AntigravityUsageEntry[] = [];
-    try {
-      signIns = antigravityUsageEntries();
-    } catch (error) {
-      context.logGateway.warn(`antigravity usage entries unavailable: ${String(error)}`);
+    // Each own sign-in's tile on a computer, from its harness's sign-in hook, added after the reconciler so it never
+    // takes them for an account of Arc's (`agents/harnesses/sign-in.ts`).
+    const signIns: OwnSignInUsageEntry[] = [];
+    for (const [harness, hook] of harnessSignIns()) {
+      try {
+        signIns.push(...hook.usageEntries());
+      } catch (error) {
+        context.logGateway.warn(`${harness} usage entries unavailable: ${String(error)}`);
+      }
     }
     respond(
       true,

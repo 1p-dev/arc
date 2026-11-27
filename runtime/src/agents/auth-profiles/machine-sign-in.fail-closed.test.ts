@@ -31,7 +31,7 @@ import type { AuthProfileStore, MachineSignInCredential } from "./types.js";
  * refresh, a routable kind or a bill, and none may read it as an OAuth sign-in, a token or a key.
  */
 
-const ID = machineSignInProfileId("node-7f3a");
+const ID = machineSignInProfileId("node-7f3a", GOOGLE_ANTIGRAVITY_PROVIDER);
 const MACHINE: MachineSignInCredential = {
   type: "machine",
   provider: GOOGLE_ANTIGRAVITY_PROVIDER,

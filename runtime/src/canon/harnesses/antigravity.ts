@@ -104,10 +104,10 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * values are base models, and `thought_level` (category `thought_level`), the thinking level, `low` to `xhigh`; its
  * older `models` list names each base model with each level it takes (`gemini-3.8-flash-high`). Its models are the
  * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
- * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`), and its
- * Google quota is what its turns report and the last stored `/usage` read for that computer's sign-in
- * (`acp/harness-client/antigravity-quota.ts`); Arc runs no `agy -p`. `--disable-telemetry` turns its reports to Google off, and
- * Arc always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
+ * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`). Google
+ * shares no quota left, so Arc reads none and runs no `agy -p`: a turn that fails on Google's limit rests the sign-in's
+ * account (`acp/harness-client/antigravity/quota.ts`). `--disable-telemetry` turns its reports to Google off, and Arc
+ * always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {
   id: "antigravity",

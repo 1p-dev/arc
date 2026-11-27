@@ -6,19 +6,14 @@
  * status the setup saw (Google's "not eligible ... Verify your account" is `needs-verifying`).
  */
 
-import { agySignInAccountOf, recordAgySignIn, toldEmail } from "../../acp/harness-client/antigravity-account.js";
-import { type HarnessDefinition, ownSignInProviderOf } from "../../canon/harnesses/index.js";
-import {
-  isMachineSignInProvider,
-  MACHINE_SIGN_IN_METADATA,
-  type MachineSignInStatus,
-  machineSignInProfileId,
-} from "../../canon/machine-sign-in.js";
+import { toldEmail } from "../../acp/harness-client/antigravity/account.js";
+import type { HarnessDefinition, HarnessId } from "../../canon/harnesses/index.js";
+import { type MachineSignInStatus, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
-import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import type { MachineSignInCredential } from "../auth-profiles/types.js";
+import { harnessSignIn } from "./sign-in.js";
 
 /** What the person told the setup, to keep on the account. */
 export type OwnSignInTold = { email?: string; status?: MachineSignInStatus };
@@ -39,9 +34,10 @@ export type OwnSignInSetup = {
 export type OwnSignInSetupDeps = {
   machine: (name: string) => MachineRecord | undefined;
   /** The account as stored now. */
-  account: (nodeId: string) => MachineSignInCredential | undefined;
+  account: (nodeId: string, harness: HarnessId) => MachineSignInCredential | undefined;
   /** Keeps what the person told on the account. */
   tell: (params: {
+    harness: HarnessId;
     nodeId: string;
     computerName: string;
     told: OwnSignInTold;
@@ -50,18 +46,8 @@ export type OwnSignInSetupDeps = {
 
 export const DEFAULT_OWN_SIGN_IN_SETUP_DEPS: OwnSignInSetupDeps = {
   machine: (name) => readMachine(name),
-  account: (nodeId) => agySignInAccountOf(loadAuthProfileStore(), nodeId),
-  tell: async ({ nodeId, computerName, told }) =>
-    await recordAgySignIn({
-      nodeId,
-      computerName,
-      now: Date.now(),
-      change: {
-        kind: "told",
-        ...(told.email ? { email: told.email } : {}),
-        ...(told.status ? { status: told.status } : {}),
-      },
-    }),
+  account: (nodeId, harness) => harnessSignIn(harness)?.account(nodeId),
+  tell: async ({ harness, ...params }) => await harnessSignIn(harness)?.tell(params),
 };
 
 /**
@@ -75,8 +61,8 @@ export async function runOwnSignInSetup(params: {
   deps: OwnSignInSetupDeps;
 }): Promise<OwnSignInSetup | undefined> {
   const { harness, row, deps } = params;
-  const provider = ownSignInProviderOf(harness.id);
-  if (!provider || !isMachineSignInProvider(provider) || !row?.machine) {
+  const provider = harnessSignIn(harness.id)?.provider;
+  if (!provider || !row?.machine) {
     return undefined;
   }
   const machine = deps.machine(row.machine);
@@ -92,11 +78,12 @@ export async function runOwnSignInSetup(params: {
     account =
       email || status
         ? await deps.tell({
+            harness: harness.id,
             nodeId: machine.nodeId,
             computerName: machine.name,
             told: { ...(email ? { email } : {}), ...(status ? { status } : {}) },
           })
-        : deps.account(machine.nodeId);
+        : deps.account(machine.nodeId, harness.id);
   } catch {
     account = undefined;
   }
@@ -106,14 +93,4 @@ export async function runOwnSignInSetup(params: {
     ...(account ? { account } : {}),
     ...(emailRefused ? { emailRefused: true as const } : {}),
   };
-}
-
-/** The email on the account, as the setup reports it: told by the person, never checked. */
-export function ownSignInEmailWords(account: MachineSignInCredential | undefined): string | undefined {
-  if (!account?.email) {
-    return undefined;
-  }
-  return account.metadata?.[MACHINE_SIGN_IN_METADATA.emailTold] === "1"
-    ? `${account.email} (as told, not checked)`
-    : account.email;
 }

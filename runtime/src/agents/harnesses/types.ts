@@ -1,4 +1,12 @@
+import type { HarnessDefinition, HarnessId } from "../../canon/harnesses/index.js";
+import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
+import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
+import type { AgentHarnessRow } from "../agent-harness/store.js";
+import type { MachineSignInCredential } from "../auth-profiles/types.js";
+import type { OwnSignInSetup } from "./setup-own-sign-in.js";
+import type { HarnessSetupCheck } from "./setup-readiness.js";
 
 /** What a routed session's harness is pointed at: the endpoint surface's address, the session's key and its models. */
 export type EndpointSettingsInput = {
@@ -50,4 +58,124 @@ export type HarnessBehaviour = {
    * path, and never another agent's.
    */
   agentHome?: (agentId: string) => string;
+};
+
+/** The paired computer a sign-in of the person's own is held on, as the agent's row names it. */
+export type HarnessSignInComputer = { name: string; nodeId: string };
+
+/** A rest at the provider's limit: the sign-in runs nothing until `until`. */
+export type HarnessSignInRest = { until: number; reason: string };
+
+/**
+ * What changes the account Arc keeps for a sign-in held on a computer: a failure of the sign-in itself, a turn that
+ * ended well, a limit that rests the account, the plan a session named, or what the person told the setup.
+ */
+export type HarnessSignInChange =
+  | { kind: "failed"; status: Extract<MachineSignInStatus, "expired" | "needs-verifying"> }
+  | { kind: "turn-ok" }
+  | { kind: "resting"; rest: HarnessSignInRest }
+  | { kind: "plan"; name: string }
+  | { kind: "told"; status?: MachineSignInStatus; email?: string };
+
+/** Where a session's changes to the account go; tests give their own. */
+export type HarnessSignInWrite = (params: {
+  nodeId: string;
+  computerName?: string;
+  now: number;
+  change: HarnessSignInChange;
+}) => Promise<unknown>;
+
+/**
+ * The status corner's usage entry for a sign-in held on a computer: one per paired computer a harness agent on it runs
+ * on (the harness keeps one sign-in per computer, shared by every agent there), in the shape of a provider usage
+ * snapshot, keyed by the account Arc keeps for it there.
+ */
+export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "profileId"> & {
+  provider: HarnessId;
+  /** The account Arc keeps for the sign-in on that computer, `<provider>:<nodeId>`, whether or not it exists yet. */
+  profileId: string;
+  /**
+   * The mark: this entry is a harness's own sign-in on a computer. `status` is its account's, when there is one; `email`
+   * is what the person told, with `emailTold` when nothing checked it.
+   */
+  signIn: {
+    harness: HarnessId;
+    nodeId: string;
+    computerName: string;
+    agentIds: string[];
+    status?: MachineSignInStatus;
+    email?: string;
+    emailTold?: true;
+  };
+  /** The sign-in is at its limit until `until`. */
+  resting?: HarnessSignInRest;
+};
+
+/** One session's view of its sign-in: what its opens and turns say of it. Never throws into the session. */
+export type HarnessSignInWatch = {
+  /** An open failed: a failure of the sign-in itself is the account's. */
+  openFailed: (error: unknown) => void;
+  /** A turn failed: a failure of the sign-in, or the provider's limit, is the account's. */
+  turnFailed: (error: unknown) => void;
+  /** A turn ended well: the sign-in works. */
+  turnSucceeded: () => void;
+  /** What the session's status adds about the sign-in (its rest); nothing when there is nothing to say. */
+  details: (now: number) => Record<string, unknown>;
+};
+
+/**
+ * The sign-in and usage hook of a harness on the person's own sign-in on a paired computer (`own-sign-in-on-machine`,
+ * Antigravity CLI): everything Arc does with that sign-in. Shared code calls it, read through `harnessSignIn(id)`
+ * (`sign-in.ts`), and never names the harness. Where the harness may run, and that it never goes through Arc's
+ * endpoint, is its definition's `login.kind`, read through `harnessRunsOnOwnSignIn`.
+ */
+export type HarnessSignIn = {
+  /** The provider of the account Arc keeps for the sign-in on each computer: the definition's `login.provider`. */
+  provider: MachineSignInProvider;
+  /** How a sentence names that account ("Google Antigravity account"). */
+  accountWords: string;
+  /** The sentence a start or a turn on `computer` is refused with while its sign-in rests; none while it can run. */
+  restingRefusal: (params: {
+    agentId: string;
+    computer: HarnessSignInComputer;
+    now: number;
+    refused: "start" | "turn";
+  }) => string | undefined;
+  /** One session's view of its sign-in. */
+  watch: (params: {
+    sessionKey: string;
+    agentId: string;
+    computer: HarnessSignInComputer;
+    now: () => number;
+    write?: HarnessSignInWrite;
+  }) => HarnessSignInWatch;
+  /** A session opened on `computer` with this `session/new` answer: what it says of the sign-in (its plan). */
+  sessionOpened: (params: {
+    sessionKey: string;
+    computer: HarnessSignInComputer;
+    answer: unknown;
+    now: number;
+    write?: HarnessSignInWrite;
+  }) => void;
+  /** What a turn used, from its prompt answer's `usage`: Arc's endpoint never sees the harness's calls. */
+  turnUsage: (usage: unknown) => HarnessTurnUsage | undefined;
+  /** The status corner's usage entries, one per computer a harness agent of it runs on. */
+  usageEntries: () => OwnSignInUsageEntry[];
+  /** The account Arc keeps for the sign-in on `nodeId`, when there is one. */
+  account: (nodeId: string) => MachineSignInCredential | undefined;
+  /** Keeps what the person told the setup on that account, and answers the account as stored after it. */
+  tell: (params: {
+    nodeId: string;
+    computerName: string;
+    told: { email?: string; status?: MachineSignInStatus };
+  }) => Promise<MachineSignInCredential | undefined>;
+  /** `harness_setup`'s words for it: the one way it runs, and its account check. */
+  setup: {
+    option: (harness: HarnessDefinition) => string;
+    accountCheck: (
+      harness: HarnessDefinition,
+      row: AgentHarnessRow | undefined,
+      read: OwnSignInSetup | undefined,
+    ) => HarnessSetupCheck;
+  };
 };

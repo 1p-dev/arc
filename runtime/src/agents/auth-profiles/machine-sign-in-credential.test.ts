@@ -16,7 +16,7 @@ import type { MachineSignInCredential } from "./types.js";
  */
 
 const NODE = "node-7f3a";
-const ID = machineSignInProfileId(NODE);
+const ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER);
 const MACHINE: MachineSignInCredential = {
   type: "machine",
   provider: GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -88,7 +88,11 @@ describe("a sign-in held on a computer in the account store", () => {
     writeDisk({
       "google-antigravity:other-node": MACHINE,
       "google:default": { ...MACHINE, provider: "google" },
-      [machineSignInProfileId("node-2")]: { ...MACHINE, nodeId: "node-2", status: "unknown" },
+      [machineSignInProfileId("node-2", GOOGLE_ANTIGRAVITY_PROVIDER)]: {
+        ...MACHINE,
+        nodeId: "node-2",
+        status: "unknown",
+      },
     });
     expect(load().profiles).toEqual({});
   });

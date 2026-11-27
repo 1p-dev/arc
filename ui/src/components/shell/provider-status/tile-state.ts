@@ -32,7 +32,9 @@ export type HeaderTileState =
   /** Read, but the provider reports no limits for it. */
   | { kind: "no-limits" }
   /** A subscription whose usage has not been read yet. */
-  | { kind: "waiting" };
+  | { kind: "waiting" }
+  /** A sign-in held on a computer, whose provider shares no usage reading: its plan, when a session named one. */
+  | { kind: "unshared"; plan?: string };
 
 /** The providers counted from the local session index rather than a provider's own limits: those with no usage reader. */
 function isTokenChip(chip: HeaderChip): boolean {
@@ -69,6 +71,7 @@ export function headerChipTileState(
   if (!provider) return chip.account ? { kind: "waiting" } : { kind: "idle" };
   const window = mostUsedWindow(chip);
   if (window) return window.percent === 0 ? { kind: "idle" } : { kind: "meter", ...window };
+  if (provider.signIn) return provider.plan ? { kind: "unshared", plan: provider.plan } : { kind: "unshared" };
   if (provider.balance) return { kind: "balance", amount: formatProviderUsageBalance(provider.balance) };
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
   return everRead ? { kind: "no-limits" } : { kind: "waiting" };
@@ -100,6 +103,8 @@ export function tileValueText(state: HeaderTileState): string {
       return "No limits";
     case "waiting":
       return "Not read yet";
+    case "unshared":
+      return state.plan ?? "Signed in";
   }
 }
 
@@ -113,7 +118,7 @@ export function tileCaptionText(state: HeaderTileState, now: number): string | n
 
 /** A value that says nothing is wrong and nothing is happening, drawn quiet. */
 export function tileValueIsQuiet(state: HeaderTileState): boolean {
-  return state.kind === "idle" || state.kind === "no-limits" || state.kind === "waiting";
+  return state.kind === "idle" || state.kind === "no-limits" || state.kind === "waiting" || state.kind === "unshared";
 }
 
 /** The whole state in words, for the tile's accessible name and the hidden tiles' menu. */
@@ -127,6 +132,8 @@ export function tileStateWords(state: HeaderTileState, now: number): string {
       return `${formatTokenCount(state.count)} tokens in the last 24 hours`;
     case "balance":
       return `${state.amount} balance`;
+    case "unshared":
+      return state.plan ? `plan ${state.plan}, usage not shared` : "usage not shared";
     case "problem":
       // The runtime's own title, kept as it is written ("API key rejected" must not become "aPI key rejected").
       return state.title;
