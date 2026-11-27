@@ -97,3 +97,4 @@ An arc's repos can be hosted (GitHub or similar) and shared with other teams, ea
 - **`arc-operator-chat`, `arc-lead`, `arc-worker`:** one for each role, pinned to each session in it.
 - **`arc-team-room`:** only when other teams share the arc's repos.
 - **Packs** add what one kind of work needs on top of the roles, such as `arc-coding` for code; others, such as events, can follow.
+- **`arc-coding-setup`:** getting each repo ready before any coding division starts.
