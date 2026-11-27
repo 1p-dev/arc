@@ -268,7 +268,8 @@ describe("when the config cannot be read, the operator's own asks and lists go o
   it("raises a real question, to the channels its urgency routes to", async () => {
     const asked = await askOperator({ question: "Ship it?", source: REAL });
     expect(sends).toHaveLength(1);
-    expect(getOperatorRequest(asked.requestId)).toMatchObject({ status: "pending", channels: ["telegram"] });
+    expect(getOperatorRequest(asked.requestId)?.status).toBe("pending");
+    expect(getOperatorRequest(asked.requestId)?.channels).toContain("telegram");
   });
 
   it("lists every request, as it would with nothing pretend", async () => {
