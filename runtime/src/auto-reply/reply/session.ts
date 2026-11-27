@@ -456,10 +456,15 @@ async function initSessionStateInner(params: {
     // TODOs belong to one conversation. The merge helper deliberately protects
     // live mid-run TODO edits from stale lifecycle snapshots, so reset them via
     // the fresh partial-update path when a new session is minted. The same
-    // goes for the hydration record: the merge keeps the old row's, and it is
-    // keyed by a compaction count that has just restarted at 0, so one written
-    // at 0 would read as current in the new, empty window.
-    await SessionStore.update(storePath, sessionKey, async () => ({ todos: undefined, hydrated: undefined }));
+    // goes for the hydration record (keyed by a compaction count that has just
+    // restarted at 0) and harness account pins (scoped to one conversation).
+    await SessionStore.update(storePath, sessionKey, async () => ({
+      todos: undefined,
+      hydrated: undefined,
+      harnessAccounts: undefined,
+    }));
+    delete sessionEntry.harnessAccounts;
+    delete sessionStore[sessionKey]?.harnessAccounts;
   }
   if (retiredLegacyMainDelivery) {
     await SessionStore.upsert(storePath, retiredLegacyMainDelivery.key, retiredLegacyMainDelivery.entry);

@@ -1036,6 +1036,9 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
     // The hydration record is keyed by the compaction count, which restarts at
     // 0 here: one written at 0 would read as current in the new, empty window.
     hydrated: undefined,
+    // Harness account pins belong to one conversation; a reset lets the next
+    // conversation pick fresh on the harness pool (unlike harnessKeys).
+    harnessAccounts: undefined,
   };
 }
 

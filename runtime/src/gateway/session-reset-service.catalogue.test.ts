@@ -269,3 +269,23 @@ describe("a reset of a chat in the Trash", () => {
     expect(getTrashItem("chat", HARNESS_CHAT)?.snapshot).toMatchObject({ currentSessionId: first });
   });
 });
+
+describe("a reset harness chat's account pin", () => {
+  it("drops harnessAccounts while preserving harnessKeys across performGatewaySessionReset", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const pin = { anthropic: { profileId: "anthropic:d4", at: Date.now() } };
+    await SessionStore.update(storePath, HARNESS_CHAT, async () => ({
+      harnessKeys: keys,
+      harnessAccounts: pin,
+    }));
+    expect(loadSessionEntry(HARNESS_CHAT).entry?.harnessAccounts).toEqual(pin);
+
+    const next = await reset(HARNESS_CHAT);
+    expect(next).not.toBe(first);
+    const after = loadSessionEntry(HARNESS_CHAT).entry;
+    expect(after?.harnessAccounts).toBeUndefined();
+    expect(after?.harnessKeys).toEqual(keys);
+  });
+});

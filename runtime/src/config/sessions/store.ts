@@ -1879,6 +1879,10 @@ function changedPluginSessionState(
   // without this the chokepoint never ran the merge and the write resurrected
   // what had just been cleared (#650). The live row owns these fields whether
   // or not it has a value; only a genuinely new row takes the incoming one.
+  // A session reset writes a new sessionId. Harness account pins belong to one
+  // conversation, so a new sessionId is allowed to drop or replace them while
+  // same-session snapshots stay guarded against reverting a mid-run pin.
+  const sessionChanged = Boolean(existing.sessionId && next.sessionId && existing.sessionId !== next.sessionId);
   const revived = (
     [
       "loadedTools",
@@ -1890,7 +1894,7 @@ function changedPluginSessionState(
       "arcTeamsLed",
       "arcApprovedAt",
       "harnessKeys",
-      "harnessAccounts",
+      ...(sessionChanged ? [] : (["harnessAccounts"] as const)),
       ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
@@ -1924,7 +1928,10 @@ function changedPluginSessionState(
     // The keys a harness was started with, written once in the spawn.
     (existing.harnessKeys !== undefined && !isDeepStrictEqual(existing.harnessKeys, next.harnessKeys)) ||
     // The harness pool's account for the session, written while the harness runs.
-    (existing.harnessAccounts !== undefined && !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts));
+    // Belongs to one conversation, so a reset (new sessionId) may clear or replace it.
+    (!sessionChanged &&
+      existing.harnessAccounts !== undefined &&
+      !isDeepStrictEqual(existing.harnessAccounts, next.harnessAccounts));
   // A session's place, which only a move changes, and through the partial
   // update: a full-value write that differs from a set place is a stale one.
   const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(

@@ -98,13 +98,15 @@ describe("SessionEntry cache fields", () => {
     });
   });
 
-  it("clears the hydration record on reset: the count restarts at 0, so a record written at 0 would read as current in an empty window", () => {
+  it("clears the hydration record and harness account pins on reset", () => {
     const reset = resetSessionConversationAccounting({
       compactionCount: 0,
       hydrated: { compactionCount: 0, skills: { "skill-a": "d1" }, notes: { "notes/x.md": "h1" } },
+      harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 2 } },
     });
 
     expect(reset.compactionCount).toBe(0);
     expect(reset.hydrated).toBeUndefined();
+    expect(reset.harnessAccounts).toBeUndefined();
   });
 });

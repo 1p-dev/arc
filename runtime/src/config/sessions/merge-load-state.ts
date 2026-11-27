@@ -81,7 +81,18 @@ export function mergeSessionEntryPreservingLoadState(
     // A genuinely new row: the incoming entry is the only source there is.
     return merged;
   }
+  const sessionChanged = Boolean(existing.sessionId && next.sessionId && existing.sessionId !== next.sessionId);
   for (const field of LIVE_ROW_OWNS) {
+    if (field === "harnessAccounts" && sessionChanged) {
+      // Harness account pins belong to one conversation: when a reset writes a
+      // new sessionId, do not carry the old conversation's pin onto the new one.
+      if (next.harnessAccounts === undefined) {
+        delete merged.harnessAccounts;
+      } else {
+        merged.harnessAccounts = next.harnessAccounts;
+      }
+      continue;
+    }
     const live = existing[field];
     if (live === undefined) {
       delete merged[field];

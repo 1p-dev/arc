@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { SessionStore } from "./session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
@@ -28,6 +28,23 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(
       mergeSessionEntryPreservingLoadState({ sessionId: "s1", updatedAt: 2 } as SessionEntry, snapshot),
     ).not.toHaveProperty("harnessAccounts");
+  });
+
+  it("drops the old harness account pin when a reset writes a new sessionId, while keeping harnessKeys", () => {
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const existing = {
+      sessionId: "s1",
+      updatedAt: 2,
+      harnessKeys: keys,
+      harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 2 } },
+    } as SessionEntry;
+    const reset = {
+      sessionId: "s2",
+      updatedAt: 3,
+    } as SessionEntry;
+    const merged = mergeSessionEntryPreservingLoadState(existing, reset);
+    expect(merged).not.toHaveProperty("harnessAccounts");
+    expect(merged.harnessKeys).toEqual(keys);
   });
 
   it("keeps the live loadedSkills too", () => {
@@ -316,6 +333,58 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: undefined, updatedAt: 6 }));
     await SessionStore.mutate(storePath, KEY, () => ({ ...current, updatedAt: 7 }) as SessionEntry);
     expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
+  });
+
+  it("drops the old harness account pin on a reset's full write (new sessionId), even when another live field is rescued", async () => {
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessKeys: keys,
+      harnessAccounts: pin,
+    } as SessionEntry);
+
+    // Full-value reset write (new sessionId, omitting harnessAccounts, with default preserveLoadState).
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "s2", updatedAt: 2 } as SessionEntry,
+    });
+    const afterUpsert = SessionStore.get(storePath, KEY);
+    expect(afterUpsert?.sessionId).toBe("s2");
+    expect(afterUpsert?.harnessAccounts).toBeUndefined();
+    expect(afterUpsert?.harnessKeys).toEqual(keys);
+
+    // Same across a SessionStore.mutate full-value reset write.
+    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: pin, updatedAt: 3 }));
+    await SessionStore.mutate(storePath, KEY, () => ({ sessionId: "s3", updatedAt: 4 }) as SessionEntry);
+    const afterMutate = SessionStore.get(storePath, KEY);
+    expect(afterMutate?.sessionId).toBe("s3");
+    expect(afterMutate?.harnessAccounts).toBeUndefined();
+    expect(afterMutate?.harnessKeys).toEqual(keys);
+  });
+
+  it("drops harnessAccounts silently (no clobber-guard warning) on a reset full write when no other live field differs", async () => {
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessAccounts: pin,
+    } as SessionEntry);
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { sessionId: "s2", updatedAt: 2 } as SessionEntry,
+      });
+      expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("keeps the operator's withdrawal of an arc's go-ahead, and their approval, against the arc chat's run-end snapshot", async () => {
