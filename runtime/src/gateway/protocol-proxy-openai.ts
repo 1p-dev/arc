@@ -779,7 +779,12 @@ export async function handleProtocolProxyChatRequest(
         startedAt,
         prompt,
       });
-      await servingPool?.served(resolved.profileId);
+      await servingPool?.served(resolved.profileId).catch((err) => {
+        log.warn("harness pool served bookkeeping failed", {
+          profileId: resolved.profileId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
       const { text, toolCalls } = textAndToolCalls(message);
       replyJson(res, 200, {
         id: `chatcmpl_${randomUUID()}`,
@@ -866,7 +871,12 @@ export async function handleProtocolProxyChatRequest(
           startedAt,
           prompt,
         });
-        await servingPool?.served(resolved.profileId);
+        await servingPool?.served(resolved.profileId).catch((err) => {
+          log.warn("harness pool served bookkeeping failed", {
+            profileId: resolved.profileId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
         writeChunk([{ index: 0, delta: {}, finish_reason: finishReason(event.message) }]);
         writeChunk([], openAiUsage(event.message.usage));
       } else if (event.type === "error") {
@@ -1115,7 +1125,12 @@ export async function handleProtocolProxyResponsesRequest(
         startedAt,
         prompt,
       });
-      await servingPool?.served(resolved.profileId);
+      await servingPool?.served(resolved.profileId).catch((err) => {
+        log.warn("harness pool served bookkeeping failed", {
+          profileId: resolved.profileId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
       const id = `resp_${randomUUID()}`;
       replyJson(
         res,
@@ -1243,7 +1258,12 @@ export async function handleProtocolProxyResponsesRequest(
       startedAt,
       prompt,
     });
-    await servingPool?.served(resolved.profileId);
+    await servingPool?.served(resolved.profileId).catch((err) => {
+      log.warn("harness pool served bookkeeping failed", {
+        profileId: resolved.profileId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
     if (textStarted || outputByIndex.length === 0) {
       if (textOutputIndex === undefined) {
         textOutputIndex = nextOutputIndex++;

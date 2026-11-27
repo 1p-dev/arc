@@ -34,6 +34,7 @@ const world = vi.hoisted(() => ({
   clearedPins: [] as Array<{ sessionKey: string; provider: string; profileId: string }>,
   resolve: vi.fn(),
   run: vi.fn(),
+  clearSessionWaiting: vi.fn(async () => {}),
 }));
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
@@ -82,7 +83,7 @@ vi.mock("./harness-pool/session-pin.js", () => ({
 }));
 vi.mock("./harness-pool/waiting.js", () => ({
   recordSessionWaiting: async () => {},
-  clearSessionWaiting: async () => {},
+  clearSessionWaiting: (...args: unknown[]) => world.clearSessionWaiting(...args),
 }));
 
 const { handleProtocolProxyChatRequest } = await import("./protocol-proxy-openai.js");
@@ -439,5 +440,32 @@ describe("/v1/chat/completions holds the harness pin and records the serving acc
     } finally {
       releaseOwnChat();
     }
+  });
+
+  it("still returns 200 when servingPool.served throws during post-reply bookkeeping", async () => {
+    const sessionKey = "agent:kimi:acp:served-throws";
+    world.caller = {
+      keyId: KEY.id,
+      sessionKey,
+      harness: "kimi",
+      accounts: { kimi: "kimi:b" },
+      waitingUntil: Date.now() + 60_000,
+    };
+    world.resolve.mockResolvedValueOnce(resolvedModel("kimi:a"));
+    world.run.mockReturnValueOnce(makeStream({ result: assistant("reply survived bookkeeping error") }));
+    world.clearSessionWaiting.mockClear();
+    world.clearSessionWaiting.mockRejectedValueOnce(new Error("session store locked"));
+
+    const req = makeReq({
+      model: "kimi/kimi-k2.5",
+      prompt_cache_key: "session_served_throws",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    const res = makeRes();
+    await handleProtocolProxyChatRequest(req, res, { apiKey: KEY });
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.bodyText()).choices[0].message.content).toBe("reply survived bookkeeping error");
+    expect(world.clearSessionWaiting).toHaveBeenCalledTimes(1);
   });
 });

@@ -297,7 +297,12 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
         startedAt,
         prompt,
       });
-      await servingPool?.served(resolved.profileId);
+      await servingPool?.served(resolved.profileId).catch((err) => {
+        log.warn("harness pool served bookkeeping failed", {
+          profileId: resolved.profileId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
       if (resolved.model.reasoning && isEmptyMaxTokensReply(message)) {
         announceReasoningBudget(res, dropped, resolved.id);
       }
@@ -328,7 +333,12 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
           startedAt,
           prompt,
         });
-        await servingPool?.served(resolved.profileId);
+        await servingPool?.served(resolved.profileId).catch((err) => {
+          log.warn("harness pool served bookkeeping failed", {
+            profileId: resolved.profileId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       }
       const frames = renderer.push(event);
       if (frames.length === 0) {
