@@ -9,6 +9,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { loadProviderUsageSummaryCached } from "../../infra/provider-usage.js";
 import type {
   CostUsageSummary,
+  CostUsageTotals,
   SessionDailyModelUsage,
   SessionMessageCounts,
   SessionModelUsage,
@@ -793,8 +794,8 @@ export const usageHandlers: GatewayRequestHandlers = {
     const toolAggregateMap = new Map<string, number>();
     const byModelMap = new Map<string, SessionModelUsage>();
     const byProviderMap = new Map<string, SessionModelUsage>();
-    const byAgentMap = new Map<string, CostUsageSummary["totals"]>();
-    const byChannelMap = new Map<string, CostUsageSummary["totals"]>();
+    const byAgentMap = new Map<string, CostUsageTotals>();
+    const byChannelMap = new Map<string, CostUsageTotals>();
     const dailyAggregateMap = new Map<
       string,
       {
@@ -819,7 +820,7 @@ export const usageHandlers: GatewayRequestHandlers = {
     >();
     const modelDailyMap = new Map<string, SessionDailyModelUsage>();
 
-    const emptyTotals = (): CostUsageSummary["totals"] => ({
+    const emptyTotals = (): CostUsageTotals => ({
       input: 0,
       output: 0,
       cacheRead: 0,
@@ -832,7 +833,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       cacheWriteCost: 0,
       missingCostEntries: 0,
     });
-    const mergeTotals = (target: CostUsageSummary["totals"], source: CostUsageSummary["totals"]) => {
+    const mergeTotals = (target: CostUsageTotals, source: CostUsageTotals) => {
       target.input += source.input;
       target.output += source.output;
       target.cacheRead += source.cacheRead;

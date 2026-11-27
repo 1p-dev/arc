@@ -274,14 +274,10 @@ export const handleUsageCommand: CommandHandler = async (params, allowTextComman
     const todayKey = usageDay(now.getTime());
     const todayEntry = summary.daily.find((entry) => entry.date === todayKey);
     const todayCost = formatUsd(todayEntry?.totalCost);
-    const todayMissing = todayEntry?.missingCostEntries ?? 0;
-    const todaySuffix = todayMissing > 0 ? " (partial)" : "";
-    const todayLine = `Today ${todayCost ?? "n/a"}${todaySuffix}`;
+    const todayLine = `Today (UTC) ${todayCost ?? "n/a"}`;
 
     const last30Cost = formatUsd(summary.totals.totalCost);
-    const last30Missing = summary.totals.missingCostEntries;
-    const last30Suffix = last30Missing > 0 ? " (partial)" : "";
-    const last30Line = `Last 30d ${last30Cost ?? "n/a"}${last30Suffix}`;
+    const last30Line = `Last 30d (UTC) ${last30Cost ?? "n/a"}`;
 
     return {
       shouldContinue: false,

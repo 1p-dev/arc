@@ -462,7 +462,8 @@ export type CostUsageTotalsSnapshot = {
   outputCost: number;
   cacheReadCost: number;
   cacheWriteCost: number;
-  missingCostEntries: number;
+  /** Rollups do not count unpriced turns separately, so this field is omitted rather than reporting 0. */
+  missingCostEntries?: number;
 };
 
 export type CostUsageDailySnapshot = CostUsageTotalsSnapshot & {
@@ -479,9 +480,11 @@ export type CostUsageSummarySnapshot = {
 const COST_SUMMARY_DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Aggregate daily and range-total cost usage from indexed rollups (`session-turn`
- * and `system-call`). Replaces the old transcript-directory scan behind
- * `usage.cost` and `/usage cost`, with no in-memory cache.
+ * Aggregate daily (UTC) and range-total cost usage from indexed rollups
+ * (`session-turn` and `system-call`). Replaces the old transcript-directory
+ * scan behind `usage.cost` and `/usage cost`, with no in-memory cache.
+ * `missingCostEntries` is omitted because rollups do not record unpriced turns
+ * separately from zero-cost turns.
  */
 export function summariseCostUsageRollups(params: { startMs: number; endMs: number }): CostUsageSummarySnapshot {
   const rows = listUsageRollups({ ...params, source: ["session-turn", "system-call"] });
@@ -497,7 +500,6 @@ export function summariseCostUsageRollups(params: { startMs: number; endMs: numb
     outputCost: 0,
     cacheReadCost: 0,
     cacheWriteCost: 0,
-    missingCostEntries: 0,
   });
 
   const add = (target: CostUsageTotalsSnapshot, row: UsageRollupRow): void => {

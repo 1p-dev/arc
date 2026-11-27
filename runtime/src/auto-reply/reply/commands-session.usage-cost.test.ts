@@ -109,7 +109,7 @@ describe("/usage cost command (T-4bb04879d29b)", () => {
     const text = result?.reply?.text ?? "";
     expect(text).toContain("Session $0.03");
     expect(text).toContain("150 tokens");
-    expect(text).toContain("Today $0.02");
-    expect(text).toContain("Last 30d $0.07");
+    expect(text).toContain("Today (UTC) $0.02");
+    expect(text).toContain("Last 30d (UTC) $0.07");
   });
 });

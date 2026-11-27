@@ -185,7 +185,9 @@ describe("usage.cost rollup reads (T-4bb04879d29b)", () => {
     expect(first.days).toBe(7);
     expect(first.totals.totalTokens).toBe(150);
     expect(first.totals.totalCost).toBeCloseTo(0.01, 10);
+    expect("missingCostEntries" in first.totals).toBe(false);
     expect(first.daily).toHaveLength(1);
+    expect("missingCostEntries" in first.daily[0]).toBe(false);
 
     // Immediately record another turn and a system call: must show up with no cache delay.
     turn({ id: "c2", agent: "scout", model: "openai/gpt-5", input: 200, cost: 0.02 });
