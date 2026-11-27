@@ -26,6 +26,16 @@ import {
 } from "../instructions/locations.js";
 import { PROJECT_CONTENT_DIRNAME } from "../projects/content-dirname.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
+import {
+  afterDirectoryCommand,
+  braceExpansions,
+  candidatePaths,
+  expandHomeText,
+  globExpansions,
+  isDirectoryCommand,
+  resolveAsKernel,
+  type WorkingFolders,
+} from "./exec-permission-targets.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
 import {
   readShellCommand as readShellCommandLenient,
@@ -35,14 +45,6 @@ import {
 } from "./exec-shell-reading.js";
 import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
 import { isExecAffectingEnvVarName } from "./host-env-security.js";
-import {
-  afterDirectoryCommand,
-  candidatePaths,
-  expandHomeText,
-  isDirectoryCommand,
-  resolveAsKernel,
-  type WorkingFolders,
-} from "./exec-permission-targets.js";
 
 export type { ShellSimpleCommand, ShellWord };
 
@@ -329,15 +331,51 @@ function wordNames(word: ShellWord, scan: Scan): string | null {
     return null;
   }
   const expanded = expandHomeText(word.text);
-  if (!expanded.startsWith("/") && scan.cwds === null) {
+  // `~user/...` is another home, and a relative word from an unknown folder
+  // could be anywhere: both count by the protected name alone.
+  if (/^~[^/]/u.test(expanded) || (!expanded.startsWith("/") && scan.cwds === null)) {
     return protectedNameAlone(word.text, scan.env);
   }
-  for (const folder of expanded.startsWith("/") ? ["/"] : (scan.cwds ?? [])) {
-    for (const absolute of candidatePaths(folder, expanded)) {
-      const hit = word.glob ? permissionFileByGlob(absolute, scan) : permissionFileAt(absolute, scan);
+  const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
+  if (!word.glob) {
+    return firstFileAt(folders.flatMap((folder) => candidatePaths(folder, expanded)), scan);
+  }
+  // A glob or brace word: the pattern itself against the files (what the guard
+  // always read), and each path the shell would expand it to, walked by the kernel.
+  const words = braceExpansions(expanded);
+  if (!words) {
+    return protectedNameAlone(word.text, scan.env) ?? scan.named;
+  }
+  for (const text of words) {
+    for (const folder of folders) {
+      const joined = text.startsWith("/") ? text : `${folder}/${text}`;
+      for (const absolute of candidatePaths("/", joined)) {
+        const hit = permissionFileByGlob(absolute, scan);
+        if (hit) {
+          return hit;
+        }
+      }
+      const matches = globExpansions(joined, globPattern);
+      if (!matches) {
+        return protectedNameAlone(word.text, scan.env) ?? scan.named;
+      }
+      const hit = firstFileAt(
+        matches.flatMap((match) => candidatePaths("/", match)),
+        scan,
+      );
       if (hit) {
         return hit;
       }
+    }
+  }
+  return null;
+}
+
+function firstFileAt(paths: string[], scan: Scan): string | null {
+  for (const absolute of paths) {
+    const hit = permissionFileAt(absolute, scan);
+    if (hit) {
+      return hit;
     }
   }
   return null;
@@ -363,7 +401,9 @@ function protectedNameAlone(text: string, env: NodeJS.ProcessEnv): string | null
  * the command names elsewhere.
  */
 function wordHits(word: ShellWord, scan: Scan): string | null {
-  return wordNames(word, scan) ?? (word.opaque ? scan.named : null);
+  // A word that hides part of its value (`$PWD/../.1p/1p.json`) still counts
+  // when its text ends in a protected name.
+  return wordNames(word, scan) ?? (word.opaque ? (scan.named ?? protectedNameAlone(word.text, scan.env)) : null);
 }
 
 function firstHit(words: ShellWord[], scan: Scan): string | null {

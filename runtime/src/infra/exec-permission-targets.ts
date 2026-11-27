@@ -172,3 +172,102 @@ export function afterDirectoryCommand(
   }
   return [...next];
 }
+
+const MAX_EXPANSIONS = 256;
+
+/**
+ * The words a brace expansion makes (`{a,b}/x` is `a/x` and `b/x`); a sequence
+ * (`{1..9}`) is left as a `*` for the glob step. Null past a few hundred.
+ */
+export function braceExpansions(text: string): string[] | null {
+  const out: string[] = [];
+  const pending = [text];
+  while (pending.length > 0) {
+    const current = pending.pop() ?? "";
+    const group = firstBraceGroup(current);
+    if (!group) {
+      out.push(current);
+    } else if (group.sequence) {
+      pending.push(`${current.slice(0, group.start)}*${current.slice(group.end + 1)}`);
+    } else {
+      for (const choice of group.choices) {
+        pending.push(`${current.slice(0, group.start)}${choice}${current.slice(group.end + 1)}`);
+      }
+    }
+    if (out.length + pending.length > MAX_EXPANSIONS) {
+      return null;
+    }
+  }
+  return out;
+}
+
+function firstBraceGroup(
+  text: string,
+): { start: number; end: number; choices: string[]; sequence: boolean } | null {
+  for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    const commas: number[] = [];
+    for (let i = start; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch === "{") {
+        depth += 1;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          const body = text.slice(start + 1, i);
+          if (commas.length > 0) {
+            const bounds = [start, ...commas, i];
+            const choices = bounds.slice(0, -1).map((at, index) => text.slice(at + 1, bounds[index + 1]));
+            return { start, end: i, choices, sequence: false };
+          }
+          if (/^[^{}]*\.\.[^{}]*$/u.test(body)) {
+            return { start, end: i, choices: [], sequence: true };
+          }
+          break;
+        }
+      } else if (ch === "," && depth === 1) {
+        commas.push(i);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The existing paths a glob (`*`, `?`, `[...]`) matches, component by
+ * component, as the shell expands it before the kernel walks the result:
+ * `sub*\/../1p.json` is `sublink/../1p.json`. Dot files match too, which only
+ * errs toward refusing. A component that matches nothing is kept as written
+ * (bash passes an unmatched glob on as text). Null past a few hundred.
+ */
+export function globExpansions(absolute: string, componentPattern: (part: string) => RegExp): string[] | null {
+  let paths = ["/"];
+  for (const part of absolute.split("/")) {
+    if (part === "") {
+      continue;
+    }
+    if (!/[*?[]/u.test(part)) {
+      paths = paths.map((at) => (at === "/" ? `/${part}` : `${at}/${part}`));
+      continue;
+    }
+    const pattern = componentPattern(part);
+    const next: string[] = [];
+    for (const at of paths) {
+      let names: string[] = [];
+      try {
+        names = fs.readdirSync(at);
+      } catch {
+        names = [];
+      }
+      const matched = names.filter((name) => pattern.test(name));
+      for (const name of matched.length > 0 ? matched : [part]) {
+        next.push(at === "/" ? `/${name}` : `${at}/${name}`);
+      }
+    }
+    if (next.length > MAX_EXPANSIONS) {
+      return null;
+    }
+    paths = next;
+  }
+  return paths;
+}
