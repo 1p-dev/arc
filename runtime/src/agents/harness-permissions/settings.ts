@@ -1,18 +1,20 @@
 /**
- * What an agent may not widen when it makes or changes a harness agent: the
- * operator's own settings (harness agents plan, decisions 13, 16 and 18, and
- * Frank's ruling of 21 Nov 2026 on what a harness agent may change).
+ * What an agent confirms, rather than being refused, when it makes or changes a harness agent (A-1127-07; Frank,
+ * 27 Nov 2026 00:59;
+ * 01:00, "yes, other agents too"). A trusted agent's call that would do one of these is answered `confirm_required`
+ * with a one-time token (`confirm.ts`, `agents/confirm/`), and the same call with the token and a reason goes ahead:
  *
- * - The machine it runs on: only the operator sets it; an agent keeps the one
- *   the operator set.
- * - What it may change, nothing, its folder or anything (`harnessScopeVerdict`):
- *   narrowing is anyone's; an agent never lets a read-only one write again; on
- *   this installation an agent may widen its folder to anything, since the
- *   container is the real limit there; on a computer paired through Sidekick
- *   that widening runs the harness with its sandbox off on somebody's own
- *   machine, so it waits for the operator's yes on a card.
- * - An MCP server that needs a secret (`mcp-servers.ts`): only the operator
- *   gives one.
+ * - The machine it runs on.
+ * - What it may change (`harnessScopeVerdict`): letting a read-only one write again; and, on a computer paired
+ *   through Sidekick, widening its folder to anything, which runs the harness with its sandbox off on that computer
+ *   (it waited for the operator's yes on a card before). On this installation that widening is anyone's, since the
+ *   container is the real limit there, and narrowing is always anyone's.
+ * - An MCP server that needs a secret (`mcp-servers.ts`): the secret itself is still the operator's to set, in the
+ *   Vault; giving the server it is set on is confirmed.
+ *
+ * Who may confirm is one predicate (`agentConfirmsHarnessSettings`): an agent past the creator's gates
+ * (`harnessCreatorRefusal`: never a sandboxed or jailed session, never a turn from outside this installation), in a
+ * call that can confirm. Every other agent's call is refused as before.
  *
  * Asked by the harness block's parser (`agent-harness/creation.ts`) at the
  * points it refuses, and by a change (`agent-harness/update.ts`) for the
@@ -36,9 +38,33 @@ export type HarnessSettingChange =
 
 const refuse = (error: string, message: string): HarnessPermissionRefusal => ({ ok: false, error, message });
 
+/** An editor as the settings rules read it: the operator, or an agent, with its call's confirm when it has one. */
+type SettingsEditor = { kind: "operator" } | { kind: "agent"; confirm?: { items: string[] } };
+
+/**
+ * Whether this agent confirms the settings here rather than being refused: any agent the creator's gates let make or
+ * change a harness agent, in a call that can confirm. The one place to narrow it (to the main agent, say).
+ */
+export function agentConfirmsHarnessSettings(editor: SettingsEditor): boolean {
+  return editor.kind === "agent" && editor.confirm !== undefined;
+}
+
+/** True when the editor confirms `item` (noted for its call's confirm), false when it is refused. */
+function confirmed(editor: SettingsEditor, item: string): boolean {
+  if (editor.kind !== "agent" || !agentConfirmsHarnessSettings(editor)) {
+    return false;
+  }
+  editor.confirm?.items.push(item);
+  return true;
+}
+
+function machineLabel(machine: string | null): string {
+  return machine === null ? "this installation" : machine;
+}
+
 /** The refusal for an agent widening what the operator set, or null when the change is the editor's to make. */
 export function harnessSettingRefusal(
-  editor: { kind: "operator" | "agent" },
+  editor: SettingsEditor,
   change: HarnessSettingChange,
 ): HarnessPermissionRefusal | null {
   if (editor.kind !== "agent") {
@@ -46,14 +72,16 @@ export function harnessSettingRefusal(
   }
   switch (change.field) {
     case "machine":
-      return change.after === change.before
+      return change.after === change.before ||
+        confirmed(editor, `move it from ${machineLabel(change.before)} to ${machineLabel(change.after)}`)
         ? null
         : refuse(
             "harness_machine_operator",
             "Only the operator sets the computer a harness agent runs on, on the agent's page. Leave machine out and ask the operator.",
           );
     case "mcpServer":
-      return change.operatorOnly
+      return change.operatorOnly &&
+        !confirmed(editor, `give it the MCP server '${change.name}', which uses a secret the operator set`)
         ? refuse(
             "harness_mcp_server_operator",
             `The MCP server '${change.name}' needs a secret, so only the operator gives it to an agent, on the agent's page.`,
@@ -63,41 +91,51 @@ export function harnessSettingRefusal(
 }
 
 /**
- * Whether an editor may set what a harness agent may change: `allow`, `ask`
- * (the operator's yes on a card first: `agent-harness/update.ts` raises it and
- * writes nothing meanwhile) or `refuse`. `machine` is where the agent runs
- * once the change is made (null for this installation); `before` is its scope
- * now, the default's (folder) for a creation.
+ * Whether an editor may set what a harness agent may change: `allow` or `refuse`. `machine` is where the agent runs
+ * once the change is made (null for this installation); `before` is its scope now, the default's (folder) for a
+ * creation. "confirm" below is an agent that confirms (`agentConfirmsHarnessSettings`): allowed, and noted for its
+ * call's confirm; any other agent is refused there.
  *
  * | editor   | change                         | here (machine null) | paired computer |
  * | -------- | ------------------------------ | ------------------- | --------------- |
  * | operator | any                            | allow               | allow           |
  * | anyone   | the same, or narrower          | allow               | allow           |
- * | agent    | nothing to folder or anything  | refuse              | refuse          |
- * | agent    | folder to anything             | allow               | ask             |
+ * | agent    | nothing to folder or anything  | confirm             | confirm         |
+ * | agent    | folder to anything             | allow               | confirm         |
  */
-export type HarnessScopeVerdict =
-  | { verdict: "allow" }
-  | { verdict: "ask" }
-  | ({ verdict: "refuse" } & HarnessPermissionRefusal);
+export type HarnessScopeVerdict = { verdict: "allow" } | ({ verdict: "refuse" } & HarnessPermissionRefusal);
 
 export function harnessScopeVerdict(
-  editor: { kind: "operator" | "agent" },
+  editor: SettingsEditor,
   change: { machine: string | null; before: HarnessChangeScope; after: HarnessChangeScope },
 ): HarnessScopeVerdict {
   if (editor.kind !== "agent" || harnessScopeRank(change.after) <= harnessScopeRank(change.before)) {
     return { verdict: "allow" };
   }
   if (change.before === "nothing") {
-    return {
-      verdict: "refuse",
-      ...refuse(
-        "harness_read_only_operator",
-        "This agent was made read-only, and only the operator lets it change anything again, on the agent's page.",
-      ),
-    };
+    const again = change.after === "anything" ? "anything" : "its folder";
+    return confirmed(editor, `let it change ${again} again, though it was made read-only`)
+      ? { verdict: "allow" }
+      : {
+          verdict: "refuse",
+          ...refuse(
+            "harness_read_only_operator",
+            "This agent was made read-only, and only the operator lets it change anything again, on the agent's page.",
+          ),
+        };
   }
-  return change.machine === null ? { verdict: "allow" } : { verdict: "ask" };
+  if (change.machine === null) {
+    return { verdict: "allow" };
+  }
+  return confirmed(editor, `let it change anything on ${change.machine}, with its sandbox off on that computer`)
+    ? { verdict: "allow" }
+    : {
+        verdict: "refuse",
+        ...refuse(
+          "harness_reach_operator",
+          `Letting a harness agent change anything on ${change.machine} runs it with its sandbox off on that computer, so only the operator does it, on the agent's page.`,
+        ),
+      };
 }
 
 /** The settings of a harness agent's row a tightening is read from. */

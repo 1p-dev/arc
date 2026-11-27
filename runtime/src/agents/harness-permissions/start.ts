@@ -23,6 +23,7 @@
  * migration of stored allowlists).
  */
 
+import type { ToolCallConfirm } from "../confirm/call.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
@@ -137,10 +138,24 @@ export function harnessChatOpenRefusal(params: {
   return resolveAcpAgentPolicyError(params.cfg, params.harness)?.message;
 }
 
+/**
+ * One tool call's confirm, for the harness settings an agent confirms rather than being refused (A-1127-07,
+ * `settings.ts`): the call (`agents/confirm/call.ts`), and what the call's settings would do that asks a confirm,
+ * gathered as the settings are checked.
+ */
+export type HarnessSettingsConfirm = ToolCallConfirm & { items: string[] };
+
 /** Who is making or changing a harness agent: the operator on the page, or an agent in its turn. */
 export type HarnessCreator =
   | { kind: "operator" }
-  | { kind: "agent"; sessionKey?: string; runId?: string; sandboxed?: boolean };
+  | {
+      kind: "agent";
+      sessionKey?: string;
+      runId?: string;
+      sandboxed?: boolean;
+      /** The tool call, when it can confirm (`harness_agent_update`, `agent_create`); without it, a refusal. */
+      confirm?: HarnessSettingsConfirm;
+    };
 
 export type HarnessCreatorDeps = HarnessStarterDeps & {
   isSessionSandboxed: (sessionKey: string) => boolean;

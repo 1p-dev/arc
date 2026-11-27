@@ -41,6 +41,7 @@ import {
   type HarnessPermissionRefusal,
   harnessScopeVerdict,
   harnessSettingRefusal,
+  harnessSettingsConfirmRefusal,
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { isRoutingProfileId } from "../routing/profile-id.js";
@@ -146,14 +147,13 @@ export type HarnessBlockContext = {
 };
 
 /**
- * The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure.
- * `scopeVerdict` is `ask` when what the agent may change widens only on the operator's yes (an agent widening its
- * folder to anything on a paired computer): the caller raises the card and writes nothing (`update.ts`).
+ * The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure, but for
+ * what an agent's call confirms, which the settings rules note on its confirm (`harness-permissions/settings.ts`).
  */
 export function parseHarnessBlock(
   raw: unknown,
   ctx: HarnessBlockContext,
-): { ok: true; row: Omit<AgentHarnessRow, "agentId">; scopeVerdict: "allow" | "ask" } | HarnessCreationRefusal {
+): { ok: true; row: Omit<AgentHarnessRow, "agentId"> } | HarnessCreationRefusal {
   const block = readBlock(raw);
   if (isRefusal(block)) {
     return block;
@@ -234,7 +234,6 @@ export function parseHarnessBlock(
       modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
       routingProfile,
     },
-    scopeVerdict: scoped.verdict,
   };
 }
 
@@ -248,7 +247,7 @@ function readScope(
   harness: HarnessId,
   machine: string | null,
   ctx: HarnessBlockContext,
-): { scope: HarnessChangeScope; verdict: "allow" | "ask" } | HarnessCreationRefusal {
+): { scope: HarnessChangeScope } | HarnessCreationRefusal {
   const current = ctx.current ?? { reach: "folder" as const, readOnly: false };
   const asked = scopeAsked(block, current);
   if (!asked.ok) {
@@ -264,7 +263,7 @@ function readScope(
     );
   }
   const verdict = harnessScopeVerdict(ctx.creator, { machine, before: scopeOf(current), after: scope });
-  return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope, verdict: verdict.verdict };
+  return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope };
 }
 
 /**
@@ -408,13 +407,6 @@ export async function planHarnessCreation(
   if (!parsed.ok) {
     return parsed;
   }
-  // An agent creator cannot name a machine, so nothing it makes waits for a card; one that would is refused.
-  if (parsed.scopeVerdict === "ask") {
-    return refuse(
-      "harness_reach_operator",
-      "Letting a harness agent change anything on a paired computer waits for the operator's yes. Make it with its folder, then ask with harness_agent_update.",
-    );
-  }
   // A server that needs a secret is the operator's to give, at creation as on a change (review of arc/ha-int, M9).
   for (const name of parsed.row.mcpServers) {
     const refused = harnessSettingRefusal(creator, {
@@ -446,6 +438,11 @@ export async function planHarnessCreation(
   const found = await withArcDefaultModel(parsed.row, deps);
   if ("ok" in found) {
     return found;
+  }
+  // What an agent's call confirms, once every other check has passed and before any yes is spent.
+  const unconfirmed = harnessSettingsConfirmRefusal(creator, "the new harness agent");
+  if (unconfirmed) {
+    return unconfirmed;
   }
   // The yes is spent only once nothing else can refuse the making.
   const spent = spendHarnessDefaultModelPin(pin) ?? profileChoice.spend?.();

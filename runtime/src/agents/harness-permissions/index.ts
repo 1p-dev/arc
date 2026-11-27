@@ -211,3 +211,4 @@ export {
   harnessToolDoorLimits,
   harnessToolServed,
 } from "./tools.js";
+export { HARNESS_SETTINGS_CONFIRM_KIND, harnessSettingsConfirmRefusal } from "./confirm.js";
