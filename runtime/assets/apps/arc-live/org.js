@@ -39,6 +39,8 @@
   var CORNER = 8;
   var RAIL_GAP = 14;
   var RAIL_STEP = 10;
+  /** After a change, the lines are drawn again once the nodes have glided to their places (`ArcLiveDom.flip`, 220ms). */
+  var SETTLE_MS = 260;
 
   function cut(text, max) {
     var chars = Array.from(text);
@@ -245,7 +247,7 @@
         li._lead.textContent = "";
         if (lead) {
           li._lead.append(dom.face(lead.agentId, lead.name, LEAD_FACE_PX), h("span", { class: "og-ln" }, lead.name));
-          if (lead.working) li._lead.append(h("span", { class: "dot running", title: "At work", "aria-label": "at work" }));
+          if (lead.working) li._lead.append(h("span", { class: "dot running", role: "img", title: "At work", "aria-label": "at work" }));
         } else if (node.leadless) li._lead.append("No lead yet");
         li._leadKey = leadKey;
       }
@@ -303,6 +305,9 @@
    */
   function drawLines(box, lines, edges) {
     while (lines.firstChild) lines.removeChild(lines.firstChild);
+    // The lines' own size is no part of what they measure: a diagram that narrowed would otherwise keep its old width.
+    lines.setAttribute("width", "0");
+    lines.setAttribute("height", "0");
     var origin = box.getBoundingClientRect();
     var width = box.scrollWidth;
     var height = box.scrollHeight;
@@ -435,6 +440,17 @@
       if (!diagram.hidden && visible()) drawLines(diagram, lines, drawn.edges);
     }
 
+    // Nodes that move glide there, and ones that go fade first: the lines are drawn now, and again where they settle.
+    var settle = null;
+    function relinesSettled() {
+      relines();
+      if (settle) window.clearTimeout(settle);
+      settle = window.setTimeout(function () {
+        settle = null;
+        relines();
+      }, SETTLE_MS);
+    }
+
     /** The diagram from the last read, with the map and the other arcs the page read for it. */
     function draw() {
       var state = !hasRead ? "reading" : !drawn.arcs.length ? "empty" : "diagram";
@@ -444,7 +460,7 @@
       diagram.hidden = state !== "diagram";
       arcList.classList.toggle("og-many", drawn.arcs.length > 1);
       drawArcs(drawn.arcs);
-      relines();
+      relinesSettled();
     }
 
     function take(next) {
