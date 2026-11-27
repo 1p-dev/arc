@@ -85,6 +85,14 @@ export type ArmedSteer = {
   lastRefusal?: () => string | undefined;
   /** Nothing collected it: the caller falls back to its own queued turn. */
   onExpired?: () => void;
+  /** Single-line summary recorded if this armed steer is evicted under `dropPolicy: "summarize"`. */
+  summaryLine?: string;
+  /** Overflow summary previously folded into this armed steer. */
+  overflowSummary?: { droppedCount: number; summaryLines: string[] };
+  /** Inside operator steers are never dropped or evicted by queue `cap`. */
+  exemptFromCap?: boolean;
+  /** Evicted before entering a run due to the queue `cap` / `drop` policy. */
+  onDropped?: () => void | Promise<void>;
   armedAt: number;
 };
 
@@ -231,6 +239,43 @@ export function cancelArmedSteer(steerId: string): boolean {
   removeEntry(entry);
   stopSweeperIfIdle();
   return true;
+}
+
+/** Number of cap-subject (non-exempt) steers currently armed for `sessionId`. */
+export function countArmedSteersForSession(sessionId: string): number {
+  const entries = state.bySession.get(sessionId);
+  if (!entries) {
+    return 0;
+  }
+  return entries.filter((entry) => entry.exemptFromCap !== true).length;
+}
+
+/**
+ * Evict the oldest cap-subject (non-exempt) armed steer for `sessionId` due to
+ * queue `cap`, without firing `onExpired` (its `onDropped` handles requeue).
+ */
+export function evictOldestArmedSteerForSession(sessionId: string): ArmedSteer | undefined {
+  const entries = state.bySession.get(sessionId);
+  const oldest = entries?.find((entry) => entry.exemptFromCap !== true);
+  if (!oldest) {
+    return undefined;
+  }
+  removeEntry(oldest);
+  stopSweeperIfIdle();
+  diag.debug(`armed steer evicted due to queue cap: steerId=${oldest.steerId} sessionId=${sessionId}`);
+  if (oldest.onDropped) {
+    try {
+      const result = oldest.onDropped();
+      if (result && typeof result.catch === "function") {
+        void result.catch((err) => {
+          diag.debug(`armed steer dropped callback failed: steerId=${oldest.steerId} ${String(err)}`);
+        });
+      }
+    } catch (err) {
+      diag.debug(`armed steer dropped callback failed: steerId=${oldest.steerId} ${String(err)}`);
+    }
+  }
+  return oldest;
 }
 
 /**

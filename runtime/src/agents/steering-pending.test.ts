@@ -4,6 +4,7 @@ import {
   flushPendingMidTurnSteersForSession,
   notifyMidTurnSteerDrained,
   registerPendingMidTurnSteer,
+  resolveMidTurnSteerLostReason,
 } from "./steering-pending.js";
 
 describe("pending mid-turn steer registry", () => {
@@ -76,5 +77,32 @@ describe("pending mid-turn steer registry", () => {
       },
     });
     expect(() => flushPendingMidTurnSteersForSession("sess")).not.toThrow();
+  });
+
+  it("classifies natural end, timeout, and explicit Stop distinctly", () => {
+    expect(resolveMidTurnSteerLostReason({ aborted: false, timedOut: false, explicitlyAborted: false })).toBe("ended");
+    expect(resolveMidTurnSteerLostReason({ aborted: true, timedOut: true, explicitlyAborted: false })).toBe(
+      "timed_out",
+    );
+    expect(resolveMidTurnSteerLostReason({ aborted: true, timedOut: false, explicitlyAborted: true })).toBe("aborted");
+    // Explicit Stop still wins if a timeout also fired.
+    expect(resolveMidTurnSteerLostReason({ aborted: true, timedOut: true, explicitlyAborted: true })).toBe("aborted");
+
+    const reasons: string[] = [];
+    registerPendingMidTurnSteer({
+      steerId: "s-end",
+      sessionId: "sess-1",
+      ref: {},
+      onLost: (r) => void reasons.push(r),
+    });
+    flushPendingMidTurnSteersForSession("sess-1", undefined, "ended");
+
+    registerPendingMidTurnSteer({ steerId: "s-to", sessionId: "sess-2", ref: {}, onLost: (r) => void reasons.push(r) });
+    flushPendingMidTurnSteersForSession("sess-2", undefined, "timed_out");
+
+    registerPendingMidTurnSteer({ steerId: "s-ab", sessionId: "sess-3", ref: {}, onLost: (r) => void reasons.push(r) });
+    flushPendingMidTurnSteersForSession("sess-3", undefined, "aborted");
+
+    expect(reasons).toEqual(["ended", "timed_out", "aborted"]);
   });
 });

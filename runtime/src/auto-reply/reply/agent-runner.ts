@@ -12,6 +12,8 @@ import {
   cancelArmedMidTurnSteer,
   isSessionTurnLaneBusy,
   type MidTurnSteerRejectReason,
+  type SteerDropReason,
+  steerInputIsOutside,
   steerIntoActiveRun,
 } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
@@ -367,6 +369,38 @@ export async function runReplyAgent(params: {
       );
       return { enqueued, deferred };
     };
+    // Queue cap on the steer path applies ONLY when explicitly configured (never
+    // DEFAULT_QUEUE_CAP) and ONLY to outside sources: an inside operator steer
+    // (owner or inside provenance) is never dropped or evicted. An evicted outside
+    // steer is requeued as its own turn (like onExpired) before any summary fold,
+    // never settled as `cancelled`.
+    const isInsideOperatorSteer =
+      followupRun.run.senderIsOwner === true || !steerInputIsOutside("user", steerProvenance);
+    const explicitSteerCap =
+      !isInsideOperatorSteer && resolvedQueue.capExplicit === true ? resolvedQueue.cap : undefined;
+    const onDropped = (reason: SteerDropReason) => {
+      if (reason !== "evicted") {
+        return;
+      }
+      if (steerHooks) {
+        void settleSteer(async () => {
+          steerHooks.onRejected?.("queue_cap");
+          const { enqueued, deferred } = await requeueAsOwnTurn();
+          if (enqueued && deferred) {
+            await deferred.completion;
+          }
+        });
+      } else {
+        void requeueAsOwnTurn();
+      }
+    };
+    const steerQueuePolicy = {
+      ...(explicitSteerCap !== undefined ? { cap: explicitSteerCap } : {}),
+      dropPolicy: resolvedQueue.dropPolicy,
+      summaryLine: followupRun.summaryLine ?? followupRun.prompt,
+      exemptFromCap: isInsideOperatorSteer,
+      onDropped,
+    };
     // A refusal is the client's to hear only when the message does not join this turn after all: one armed for the
     // turn that is starting is on its way in, and "it will be sent next" would be wrong.
     let firstRefusal: MidTurnSteerRejectReason | undefined;
@@ -420,20 +454,25 @@ export async function runReplyAgent(params: {
               : {}),
             onDrained: steerHooks ? () => settleSteer(async () => await steerHooks.onDrained?.()) : undefined,
             ...(onWithdrawn ? { onWithdrawn } : {}),
+            queuePolicy: steerQueuePolicy,
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain
             //   (restartIfIdle=true) -- the ending run won't schedule one
             //   itself, and an agent-RPC run never touches the followup queue.
-            // - "aborted" (user pressed Stop, or the run timed out): Stop means
-            //   stop. Do NOT requeue or restart -- the client holds the message
-            //   in its paused queue and resumes it when the user chooses.
+            // - "timed_out" (run timeout, e.g. during a fallback or retry): the
+            //   user never pressed Stop, so requeue as a followup turn instead
+            //   of pausing webchat.
+            // - "aborted" (explicit Stop): Stop means stop. Do NOT requeue or
+            //   restart for webchat -- the client holds the message in its
+            //   paused queue and resumes it when the user chooses.
             onLost: async (reason) => {
               await settleSteer(async () => {
                 // Webchat keeps an accepted-but-undrained send in its paused
-                // client queue on Stop. External channels have no such owner, so
-                // an aborted channel steer must be requeued instead of dropped.
-                if (reason === "ended" || !steerHooks) {
+                // client queue on explicit Stop ("aborted"). A natural end or
+                // timeout requeues it; external channels have no client queue,
+                // so an aborted channel steer is also requeued instead of dropped.
+                if (reason === "ended" || reason === "timed_out" || !steerHooks) {
                   const { enqueued, deferred } = await requeueAsOwnTurn();
                   await steerHooks?.onLost?.(reason);
                   if (enqueued && deferred) {
@@ -451,6 +490,12 @@ export async function runReplyAgent(params: {
             displayText: followupRun.summaryLine,
             origin: steerOrigin,
             inputProvenance: steerProvenance,
+            queuePolicy: {
+              ...(explicitSteerCap !== undefined ? { cap: explicitSteerCap } : {}),
+              dropPolicy: resolvedQueue.dropPolicy,
+              summaryLine: followupRun.summaryLine ?? followupRun.prompt,
+              exemptFromCap: isInsideOperatorSteer,
+            },
           },
     );
     // The operator's own message never waits silently behind a turn it may not join (T-0133da574a66). Refused for

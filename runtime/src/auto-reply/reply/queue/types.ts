@@ -20,6 +20,8 @@ export type QueueSettings = {
   mode: QueueMode;
   debounceMs?: number;
   cap?: number;
+  /** True only when `cap` was explicitly configured (inline, session, or `messages.queue.cap`), never for `DEFAULT_QUEUE_CAP`. */
+  capExplicit?: boolean;
   dropPolicy?: QueueDropPolicy;
 };
 

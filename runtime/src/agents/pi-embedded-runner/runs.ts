@@ -40,7 +40,8 @@ export type EmbeddedSteerRejectReason =
   | "not_streaming"
   | "compacting"
   | "origin_mismatch"
-  | "operator_waiting";
+  | "operator_waiting"
+  | "queue_cap";
 
 /**
  * What became of a request to take a steered batch back out of its run
@@ -110,6 +111,13 @@ type EmbeddedSteerOptions = {
    * origin, rather than joining a turn that may not act for the operator (A-1126-08).
    */
   insideMessage?: boolean;
+  /**
+   * Runs synchronously after every active-run and authority gate has passed and
+   * immediately before pushing to the handle. Returning null aborts the push
+   * (used by queue `cap`/`drop` enforcement so existing steers are never
+   * evicted for an incoming steer the run would have refused).
+   */
+  beforePush?: (messages: readonly EmbeddedSteerMessage[]) => readonly EmbeddedSteerMessage[] | null;
 };
 
 type EmbeddedPiQueueHandle = {
@@ -374,8 +382,12 @@ export function steerEmbeddedPiMessages(
   if (hasComparableSource && !doesEmbeddedRunSourceMatch(handle, opts?.origin, activeSessionKey, opts?.sessionKey)) {
     return refuse("origin_mismatch");
   }
+  const toPush = opts?.beforePush ? opts.beforePush(messages) : messages;
+  if (!toPush) {
+    return null;
+  }
   logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
-  const refs = messages.map((item) =>
+  const refs = toPush.map((item) =>
     item.kind === "custom" ? handle.steerCustom(item.message) : handle.steerMessage!(item.message),
   );
   for (const ref of refs) {
