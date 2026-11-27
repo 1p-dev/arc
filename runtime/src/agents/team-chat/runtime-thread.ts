@@ -38,6 +38,7 @@ import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-a
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
+import type { TakeOnCardDeps } from "../tools/policy/take-on-card.js";
 import { createSessionVisibilityGuard } from "../tools/sessions-helpers.js";
 import type { claimLabelFromHolder } from "./label-claim.js";
 import { LabelHeldError } from "./label-holder.js";
@@ -71,6 +72,11 @@ const log = createSubsystemLogger("agents/team-chat");
 
 export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
+  /**
+   * The operator's answer on a take-on card (`tools/policy/take-on-card.ts`): the exec approval card when left out.
+   * Tests answer it here.
+   */
+  takeOnCard?: TakeOnCardDeps;
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
   /** Files a new chat under the project a start named (`start-project.ts`), which it did not inherit. */
@@ -945,7 +951,8 @@ export async function startTeamChatExchange(params: {
       direction: "incoming",
       jobId: params.jobId,
       taskId: params.taskId,
-      ...(params.headline ? { headline: params.headline } : {}),
+      // Masked as the message is (`redactTeamChatMessage`), so the record, the delivery and a take-on card agree.
+      ...(params.headline ? { headline: redactSensitiveText(params.headline) } : {}),
       chain: params.chain,
     };
     const provenance = {

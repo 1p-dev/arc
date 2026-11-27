@@ -16,26 +16,20 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
  */
 
 /**
- * OFF until Frank answers (the Arc lead, 27 Nov 2026 05:15, from the #484 review): a turn's origin does not say what
- * kind of outside source a relay began with. A group member, a contact's own DM and a phone caller all reach an inside
- * session as plain `contact`, so Frank's list (contacts' chats, groups, hosted, phone and sandboxed never get the step)
- * cannot hold through a relay. Until the source kind travels with the origin, no turn is offered the take-over and the
- * inside rule's refusal stands as it did before #460.
+ * On, for a contact's own direct message only (Frank, 27 Nov 2026 12:15, A-1127-14; decision
+ * D-1127-take-on-sources-and-device-reach): after a relay, an inside agent may take on work whose outside source was a
+ * contact writing in their own direct chat with this installation (origin `direct`, which A-1127-14 (a) carries through
+ * every hand-on). A group member, a caller, a hosted chat, a public or sandboxed visitor, another instance, a hook, and
+ * a contact of unknown kind (`contact`, every record from before (a)) never can. Harness sends only: a call on the
+ * operator's paired computer or browser has its own rule (A-1127-14 (c)) and is not offered here.
  */
-export const TAKE_OVER_OFFER_ENABLED = false;
+export const TAKE_OVER_OFFER_ENABLED = true;
 
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
-const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger", "outside-entry"]);
+const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger"]);
 
-/**
- * Pure but for the session reads of the inside rule. Whether this turn's refusal comes from its outside label alone,
- * in a session the inside rule lets drive. Never for a sandboxed or public agent, a turn whose records do not show its
- * origin (`unreadable`, `doorDefault`, `sessionRefused`), a hosted chat, a phone turn, or a contact's or group chat;
- * nor for a turn with no origin, or one that carries a scheduled job (the job rule decides those, unchanged); nor in a
- * session an outside turn started, one working for a job an outside turn made, or one descended from a group's,
- * contact's or hosted chat (`insideSessionPassesOn`): the whole session is that party's work.
- */
-export function outsideLabelTakeOverOffered(sender: {
+/** Who asks whether one call may be taken on: the turn's session, agent and origin. */
+export type TakeOnSender = {
   sessionKey: string;
   sandboxed: boolean;
   origin: TurnOrigin;
@@ -44,11 +38,32 @@ export function outsideLabelTakeOverOffered(sender: {
   telephonyTurn?: boolean;
   /** The session that started this one, as the turn states it, read with the stored rows. */
   spawnedBy?: string | null;
-}): boolean {
-  if (!TAKE_OVER_OFFER_ENABLED) {
+};
+
+/**
+ * Whether a harness send refused for the turn's outside label alone is offered the take-over: on, for a harness send,
+ * where `outsideLabelTakeOnAllowed` holds.
+ */
+export function outsideLabelTakeOverOffered(sender: TakeOnSender): boolean {
+  return TAKE_OVER_OFFER_ENABLED && sender.harnessMessage === true && outsideLabelTakeOnAllowed(sender);
+}
+
+/**
+ * The rule itself, with no switch and for any call: a harness send asks it through `outsideLabelTakeOverOffered`, a
+ * device call (A-1127-14 (c)) behind its own switch. Pure but for the session reads of the inside rule. Whether this
+ * turn's work came from a contact's own direct message (`direct`) and is refused for its outside label alone, in a
+ * session the inside rule lets drive. Never for a sandboxed or public agent, a turn whose records do not show its
+ * origin (`unreadable`, `doorDefault`, `sessionRefused`), a hosted chat, a phone turn, or a contact's or group chat;
+ * nor for a turn with no origin, or one that carries a scheduled job (the job rule decides those, unchanged); nor in a
+ * session an outside turn started, one working for a job an outside turn made, or one descended from a group's,
+ * contact's or hosted chat (`insideSessionPassesOn`): the whole session is that party's work.
+ */
+export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
+  const { origin } = sender;
+  // Only a contact's own direct message may be taken on, never any other kind of outside source (Frank's rule 1).
+  if (origin.origin !== "direct") {
     return false;
   }
-  const { origin } = sender;
   if (
     sender.sandboxed ||
     sender.telephonyTurn ||

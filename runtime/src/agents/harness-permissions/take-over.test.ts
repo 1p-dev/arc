@@ -36,6 +36,9 @@ const { harnessTargetRefusal } = await import("./index.js");
 const { decideHarnessTakeOver, harnessTakeOverOffered, HARNESS_TAKE_OVER_CONFIRM_KIND } =
   await import("./take-over.js");
 const { toolCallConfirmOf } = await import("../confirm/call.js");
+const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
+const { turnProvenanceStamp } = await import("../../sessions/message-origin.js");
+const { outsideLabelTakeOnAllowed, outsideLabelTakeOverOffered } = await import("../tools/policy/take-over-offer.js");
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 
 const cfg = { agents: { list: [{ id: "main" }, { id: "arc-manager" }] } } as unknown as PlayerOneConfig;
@@ -45,8 +48,13 @@ const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const CONTACT_DM = "agent:arc-manager:telegram:direct:555";
 const RUN = "run-lead-1";
 
-/** The lead's turn, woken by Mai relaying a customer ticket: the outside label carried through the hand-on. */
-const FROM_TICKET: TurnOrigin = { origin: "contact", passedOn: true };
+/**
+ * The lead's turn, woken by Mai relaying a customer's ticket the customer sent in their own direct chat: the outside
+ * label and its kind carried through the hand-on (A-1127-14).
+ */
+const FROM_TICKET: TurnOrigin = { origin: "direct", passedOn: true };
+/** Every other outside source a relay may carry, none of which may be taken on (Frank, 27 Nov 2026 12:15, rule 1). */
+const NEVER_TAKEN_ON = ["group", "phone", "contact", "remote", "hook", "cron", "api"] as const;
 const OUTSIDE_TEXT =
   "Customer ticket 4411: the export button on the billing page throws a 500 whenever the invoice has more than fifty lines.";
 
@@ -57,6 +65,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetRunTurnOriginsForTest();
   store.rows.clear();
   store.principals.clear();
   clearConfirmTokensForTest();
@@ -94,17 +103,21 @@ function tokenOf(message: string): string {
 }
 
 describe("a harness send from an outside-labelled turn", () => {
-  // With the offer switched off, a lead's send from an outside-labelled turn reads exactly as before #460.
-  it("refuses with the same words as before #460 while the offer is off", async () => {
-    const refusal = await harnessTargetRefusal({
-      cfg,
-      targetSessionKey: HARNESS,
-      sender: { sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET },
-    });
-    expect(refusal).toBe(
-      "This session may not message a coding harness, because this work was passed on from a turn that may not use them. Nothing was sent.",
-    );
-    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+  // Work from any outside source but a contact's own direct message reads exactly as before #460: refused, no step.
+  it("refuses with the same words as before #460, and offers nothing, for every other outside source", async () => {
+    for (const kind of NEVER_TAKEN_ON) {
+      const origin: TurnOrigin = { origin: kind, passedOn: true };
+      const refusal = await harnessTargetRefusal({
+        cfg,
+        targetSessionKey: HARNESS,
+        sender: { sessionKey: LEAD, sandboxed: false, origin },
+      });
+      expect([kind, refusal]).toEqual([
+        kind,
+        "This session may not message a coding harness, because this work was passed on from a turn that may not use them. Nothing was sent.",
+      ]);
+      expect([kind, harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin })]).toEqual([kind, false]);
+    }
   });
 
   it("is refused by the inside rule as it stands (the rule is unchanged)", async () => {
@@ -116,17 +129,16 @@ describe("a harness send from an outside-labelled turn", () => {
     expect(refusal).toContain("may not message a coding harness");
   });
 
-  it("is not offered while switched off, and never to a contact's chat or a sandboxed agent", () => {
-    // Switched off until Frank answers (`TAKE_OVER_OFFER_ENABLED`): not even the ticket case is offered tonight.
-    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+  it("is offered for a contact's own direct message passed on, never in a contact's chat or to a sandboxed agent", () => {
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(true);
 
-    store.rows.set(CONTACT_DM, { sessionId: "s-dm", messageOrigin: "contact" });
+    store.rows.set(CONTACT_DM, { sessionId: "s-dm" });
     expect(harnessTakeOverOffered({ sessionKey: CONTACT_DM, sandboxed: false, origin: FROM_TICKET })).toBe(false);
     expect(
       harnessTakeOverOffered({
         sessionKey: CONTACT_DM,
         sandboxed: false,
-        origin: { origin: "contact", passedOn: false },
+        origin: { origin: "direct", passedOn: false },
       }),
     ).toBe(false);
 
@@ -166,7 +178,7 @@ describe("a harness send from an outside-labelled turn", () => {
 
   it("is never offered in a session an outside turn started, or one descended from a group or contact chat", () => {
     const STRANGERS_HELPER = "agent:arc-manager:subagent:a2a-strangers-helper";
-    store.rows.set(STRANGERS_HELPER, { sessionId: "s-sh", spawnedBy: MC, messageOrigin: "contact" });
+    store.rows.set(STRANGERS_HELPER, { sessionId: "s-sh", spawnedBy: MC, messageOrigin: "direct" });
     expect(harnessTakeOverOffered({ sessionKey: STRANGERS_HELPER, sandboxed: false, origin: FROM_TICKET })).toBe(false);
 
     const GROUP = "agent:arc-manager:telegram:group:-1001";
@@ -225,7 +237,7 @@ describe("a harness send from an outside-labelled turn", () => {
         sessionKey: LEAD,
         runId: RUN,
         reason: "A customer bug on our own code; I checked it and want it fixed.",
-        data: expect.objectContaining({ target: HARNESS, outsideOrigin: "contact", quoted: true }),
+        data: expect.objectContaining({ target: HARNESS, outsideOrigin: "direct", quoted: true }),
       }),
     ]);
   });
@@ -265,5 +277,83 @@ describe("a harness send from an outside-labelled turn", () => {
     expect(copied.kind === "answer" && copied.code).toBe("confirm_copied");
     const again = await decide({ ...args, confirm: token, reason: "our own bug" }, { inbound: ["something else"] });
     expect(again.kind).toBe("confirmed");
+  });
+});
+
+/** A message entering a channel chat from someone who is not the operator, read as the run reads it. */
+function entering(sessionKey: string, extra: Record<string, unknown> = {}) {
+  return readTurnOrigin({
+    sessionKey,
+    inputProvenance: { kind: "external_user" },
+    messageChannel: "telegram",
+    messageProvider: "telegram",
+    senderIsOwner: false,
+    ownerAuthoritySource: "none",
+    ...extra,
+  } as Parameters<typeof readTurnOrigin>[0]);
+}
+
+/** A teammate message from a turn of `origin`, stamped as the send stamps it, read in `sessionKey`. */
+function relayedTo(sessionKey: string, from: string, origin: TurnOrigin) {
+  return readTurnOrigin({
+    sessionKey,
+    inputProvenance: {
+      kind: "inter_session",
+      sourceSessionKey: from,
+      sourceTool: "teammate",
+      ...turnProvenanceStamp(origin),
+    },
+  } as Parameters<typeof readTurnOrigin>[0]);
+}
+
+describe("work relayed from outside, by the kind of person it came from (Frank, 27 Nov 2026 12:15, rule 1)", () => {
+  const WORKER = "agent:arc-manager:subagent:a2a-worker";
+  const sources = {
+    "a contact's own direct message": { key: "agent:main:telegram:default:direct:555", extra: {}, offered: true },
+    "a group member's message": { key: "agent:main:telegram:group:-1001", extra: {}, offered: false },
+    "a channel member's message": { key: "agent:main:discord:channel:42", extra: {}, offered: false },
+    "a phone caller": { key: "agent:main:voice:vapi-1", extra: { telephonyTurn: true }, offered: false },
+    "a contact of unknown kind": { key: "agent:main:telegram:legacy-555", extra: {}, offered: false },
+  } as const;
+
+  for (const [name, source] of Object.entries(sources)) {
+    it(`${name}, relayed through two inside agents, ${source.offered ? "may" : "may never"} be taken on`, () => {
+      store.rows.set(WORKER, { sessionId: "s-w", spawnedBy: LEAD, messageOrigin: "operator" });
+      const outside = entering(source.key, source.extra);
+      const lead = relayedTo(LEAD, source.key, outside);
+      const worker = relayedTo(WORKER, LEAD, lead);
+      for (const [sessionKey, turn] of [
+        [LEAD, lead],
+        [WORKER, worker],
+      ] as const) {
+        expect(turn.passedOn).toBe(true);
+        expect(harnessTakeOverOffered({ sessionKey, sandboxed: false, origin: turn })).toBe(source.offered);
+        // Never to a sandboxed agent, whatever the source.
+        expect(harnessTakeOverOffered({ sessionKey, sandboxed: true, origin: turn })).toBe(false);
+      }
+    });
+  }
+
+  it("a group member's message relayed into a session a contact's direct message started is never taken on", () => {
+    store.rows.set(WORKER, { sessionId: "s-w", spawnedBy: LEAD, messageOrigin: "direct" });
+    const group = entering("agent:main:telegram:group:-1001");
+    const turn = relayedTo(WORKER, LEAD, relayedTo(LEAD, "agent:main:telegram:group:-1001", group));
+    expect(turn.origin).toBe("group");
+    expect(harnessTakeOverOffered({ sessionKey: WORKER, sandboxed: false, origin: turn })).toBe(false);
+  });
+
+  it("is offered for a harness send only, never a call on the operator's computer or browser", () => {
+    expect(outsideLabelTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+    // The rule itself, with no switch, which a device call asks behind its own: the same answer by source kind.
+    expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(true);
+    for (const kind of NEVER_TAKEN_ON) {
+      expect(
+        outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: { origin: kind, passedOn: true } }),
+      ).toBe(false);
+    }
+    expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: true, origin: FROM_TICKET })).toBe(false);
+    expect(
+      outsideLabelTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET, harnessMessage: true }),
+    ).toBe(true);
   });
 });

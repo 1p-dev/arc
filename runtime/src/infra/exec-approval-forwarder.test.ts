@@ -374,6 +374,32 @@ describe("exec approval forwarder", () => {
     );
   });
 
+  // Arc lead's ruling, 27 Nov 2026: a take-on card asks the same question as
+  // the web card, and offers no Always.
+  it("asks a take-on card about the work, with once or no", async () => {
+    vi.useFakeTimers();
+    nameAgentsForTests({ main: "Mai" });
+    const cfg = { ...TARGETS_CFG, agents: { list: [{ id: "main" }] } } as PlayerOneConfig;
+    const { deliver, forwarder } = createForwarder({ cfg });
+
+    await forwarder.handleRequested({
+      ...baseRequest,
+      request: {
+        ...baseRequest.request,
+        command: "Take on Ada's message",
+        security: "allowlist",
+        alwaysAllowPersists: false,
+        openCommand: true,
+      },
+    });
+    await Promise.resolve();
+
+    const text = getFirstDeliveryText(deliver);
+    expect(text).toContain("🔒 Can Mai take on this work?");
+    expect(text).toContain("Reply /approve req-1 once or no.");
+    expect(text).not.toContain("Always");
+  });
+
   it("says which answer was given, in the card's words", async () => {
     vi.useFakeTimers();
     const { deliver, forwarder } = createForwarder({ cfg: TARGETS_CFG });

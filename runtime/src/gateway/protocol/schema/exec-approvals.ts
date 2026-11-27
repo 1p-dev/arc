@@ -152,6 +152,9 @@ export const ExecApprovalRequestParamsSchema = Type.Object(
     programs: Type.Optional(Type.Array(Type.String())),
     recursiveForceDelete: Type.Optional(Type.Boolean()),
     permissionMode: Type.Optional(Type.String()),
+    // A take-on card (agents/tools/policy/take-on-card.ts): the card shows the
+    // whole command open, and its approve stays off until it has been seen.
+    openCommand: Type.Optional(Type.Boolean()),
     timeoutMs: Type.Optional(Type.Integer({ minimum: 1 })),
     twoPhase: Type.Optional(Type.Boolean()),
   },

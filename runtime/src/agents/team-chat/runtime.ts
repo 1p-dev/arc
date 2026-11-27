@@ -1,4 +1,5 @@
-import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import { randomUUID } from "node:crypto";
+import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { harnessDeliveryOutlook } from "../../acp/harness-steer.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
@@ -7,6 +8,8 @@ import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
+import { redactSensitiveText } from "../../logging/redact.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -25,11 +28,15 @@ import {
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
+import { resolveAgentName } from "../agent-name.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import {
   decideHarnessTakeOver,
   harnessDriverStamp,
+  harnessTakeOnCardLine,
+  harnessTakeOnTarget,
+  type HarnessTakeOnTarget,
   harnessTakeOverOffered,
   isHarnessSession,
   readRecentInboundTexts,
@@ -40,6 +47,7 @@ import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
+import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
 import { harnessDeliveryFields } from "./harness-delivery.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
@@ -71,6 +79,8 @@ import {
   type AgentChatRuntimeOptions,
 } from "./target.js";
 import { findPairTeamChatThread } from "./thread-store.js";
+
+const log = createSubsystemLogger("agents/team-chat");
 
 const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
 
@@ -230,8 +240,15 @@ export function createAgentChatRuntime(
       isAbove: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
     },
     teams: overrides?.teams ?? START_TEAM_DEPS,
+    ...(overrides?.takeOnCard ? { takeOnCard: overrides.takeOnCard } : {}),
   };
-  return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
+  // `approved` is the operator's yes on a take-on card for this very send (below), passed only by this runtime when
+  // the card is answered: never an argument the agent can give.
+  const run = async (
+    args: Record<string, unknown>,
+    _onUpdate?: AgentToolUpdateCallback<unknown>,
+    approved?: ApprovedTakeOn,
+  ): Promise<AgentToolResult<unknown>> => {
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
     // config for every execution so grants and revocations apply immediately.
@@ -506,7 +523,17 @@ export function createAgentChatRuntime(
           ...(options.operatorDeviceTurn?.telephonyTurn ? { telephonyTurn: true } : {}),
         };
         // Only a send the inside rule refuses for the turn's outside label alone may be taken over (Frank, 27 Nov).
-        if (options.takeOverTool && harnessTakeOverOffered(sender)) {
+        if (approved && approved.targetSessionKey === oriented.recipientSessionKey) {
+          // The operator said yes on the card for exactly this send: it goes out as the take-over decided.
+          senderOrigin = approved.origin;
+          context = { ...context, senderOrigin };
+          takenOverMessage = approved.message;
+        } else if (options.takeOverTool && harnessTakeOverOffered(sender)) {
+          // Rule 2 of D-1127: a harness that can change things waits for the operator's yes, one card at a time.
+          const target = harnessTakeOnTarget(oriented.recipientSessionKey);
+          if (!target.readOnly && takeOnCardWaiting(context.requesterSessionKey)) {
+            return jsonResult({ status: "forbidden", error: "take_on_card_waiting", message: TAKE_ON_CARD_BUSY });
+          }
           const decision = await decideHarnessTakeOver(
             {
               // The call as the agent sent it: the runtime's own `__` fields are not part of it.
@@ -524,6 +551,17 @@ export function createAgentChatRuntime(
           );
           if (decision.kind === "answer") {
             return jsonResult({ status: "forbidden", error: decision.code, message: decision.message });
+          }
+          if (!target.readOnly) {
+            return askOperatorForTakeOn({
+              args,
+              target,
+              targetSessionKey: oriented.recipientSessionKey,
+              decision,
+              brief: typeof args.message === "string" ? args.message.trim() : "",
+              quoted: typeof args.quoted === "string" ? args.quoted : undefined,
+              ...(headline.value.headline ? { headline: headline.value.headline } : {}),
+            });
           }
           senderOrigin = decision.origin;
           context = { ...context, senderOrigin };
@@ -769,7 +807,113 @@ export function createAgentChatRuntime(
       [outgoingDescriptor],
     );
   };
+
+  /**
+   * A taken-over send to a harness that can change things (rule 2 of D-1127): the operator's card is raised and the
+   * agent is answered at once that it waits, so its turn does not block on the card. On the operator's yes the send
+   * goes out as the take-over decided; on a no, or no answer in time, nothing is sent. Either way the agent is told in
+   * its chat, on the card's own lifecycle (`exec-approval`, by the card's id).
+   */
+  function askOperatorForTakeOn(params: {
+    args: Record<string, unknown>;
+    target: HarnessTakeOnTarget;
+    targetSessionKey: string;
+    decision: { origin: TurnOrigin; message: string; reason: string };
+    brief: string;
+    quoted?: string;
+    headline?: string;
+  }): AgentToolResult<unknown> {
+    const context = resolveAgentChatToolContext(options);
+    const sessionKey = context.requesterSessionKey;
+    const id = randomUUID();
+    // Names, never ids, in what the operator sees (Frank's rule; the Arc lead, 27 Nov 2026 13:55). Every part as the
+    // harness would get it: the delivery masks a secret-shaped literal (`redactTeamChatMessage`), so the card shows
+    // the same masked form, and nothing else is masked or cut.
+    const asDelivered = (text: string) => redactSensitiveText(text);
+    const harness = params.target.agentId ? resolveAgentName(context.cfg, params.target.agentId) : "a coding harness";
+    const line = harnessTakeOnCardLine({
+      agentName: resolveAgentName(context.cfg, context.requesterAgentId),
+      harnessName: harness,
+      target: params.target,
+      brief: asDelivered(params.brief),
+      reason: asDelivered(params.decision.reason),
+      ...(params.quoted ? { quoted: asDelivered(params.quoted) } : {}),
+      ...(params.headline ? { headline: asDelivered(params.headline) } : {}),
+    });
+    const turn = {
+      sessionKey,
+      ...(options.runId ? { runId: options.runId } : {}),
+      ...(options.operatorDeviceTurn?.spawnedBy ? { spawnedBy: options.operatorDeviceTurn.spawnedBy } : {}),
+      agentId: context.requesterAgentId,
+    };
+    const tell = async (event: "completed" | "denied" | "expired", text: string) => {
+      try {
+        await deps.deliverSessionInput({
+          sessionKey,
+          idempotencyKey: `take-on-card:${id}`,
+          steerMode: "defer",
+          input: {
+            kind: "system",
+            type: "exec-approval",
+            text,
+            severity: event === "completed" ? "info" : "warn",
+            rollupKey: `exec-approval:${id}`,
+            modelContextLimit: 1,
+            data: { source: "take-on", event, approvalId: id, command: line, host: "gateway" },
+          },
+          delivery: { deliver: false },
+        });
+      } catch (error) {
+        log.warn(
+          `evt=take-on-card-tell-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+        );
+      }
+    };
+    const answered = raiseTakeOnApprovalCard({ id, line, turn, agentId: context.requesterAgentId }, deps.takeOnCard);
+    void answered.then(async (answer) => {
+      if (answer === "yes") {
+        const sent = await run(params.args, undefined, {
+          targetSessionKey: params.targetSessionKey,
+          origin: params.decision.origin,
+          message: params.decision.message,
+        }).catch(() => undefined);
+        const status = (sent?.details as { status?: unknown } | undefined)?.status;
+        await tell(
+          "completed",
+          status === "accepted"
+            ? `The operator said yes on the card, and your message to ${harness} was sent as your own work. Continue the task.`
+            : `The operator said yes on the card, but your message to ${harness} could not be sent` +
+                (typeof status === "string" ? ` (${status})` : "") +
+                ". Nothing was sent. Do not retry it automatically.",
+        );
+        return;
+      }
+      await tell(
+        answer === "expired" ? "expired" : "denied",
+        answer === "expired"
+          ? `Nobody answered the card in time, so your message to ${harness} was not sent. Nothing was sent. Continue the task without it.`
+          : answer === "busy"
+            ? TAKE_ON_CARD_BUSY
+            : `The operator said no on the card, so your message to ${harness} was not sent. Nothing was sent. Continue the task without it.`,
+      );
+    });
+    return jsonResult({
+      status: "pending",
+      error: "take_on_card_pending",
+      message:
+        `${harness} can change things on the computer it runs on, so taking this work on needs the operator's own yes ` +
+        "on a card. The card is raised; nothing has been sent yet. You will be told in this chat when they answer: on " +
+        "a yes your message goes out as your own work, on a no or no answer in time nothing is sent. Do not send it " +
+        "again meanwhile.",
+      approvalId: id,
+    });
+  }
+
+  return (args: Record<string, unknown>, onUpdate?: AgentToolUpdateCallback<unknown>) => run(args, onUpdate);
 }
+
+/** The operator's yes on a take-on card, for one send: where it goes, and as what. */
+type ApprovedTakeOn = { targetSessionKey: string; origin: TurnOrigin; message: string };
 
 export const __testing = {
   setAgentProjectScopeResolver(resolver?: typeof resolveAgentProjectScope) {

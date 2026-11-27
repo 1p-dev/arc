@@ -217,4 +217,29 @@ describe("requestExecApprovalDecision", () => {
       windowMs + (DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS - DEFAULT_APPROVAL_TIMEOUT_MS),
     );
   });
+
+  it("asks for a take-on card's open command only when told to", async () => {
+    const ask = async (openCommand?: boolean) => {
+      vi.mocked(callGatewayTool).mockClear();
+      vi.mocked(callGatewayTool)
+        .mockResolvedValueOnce({ status: "accepted", id: "approval-id", expiresAtMs: Date.now() + 60_000 })
+        .mockResolvedValueOnce({ decision: "deny" });
+      await requestExecApprovalDecision({
+        id: "approval-id",
+        command: "Reply to Ada in the team chat.",
+        cwd: "/tmp",
+        host: "gateway",
+        security: "allowlist",
+        ask: "always",
+        alwaysAllowPersists: false,
+        ...(openCommand === undefined ? {} : { openCommand }),
+      });
+      const [, , sent] = vi.mocked(callGatewayTool).mock.calls[0] ?? [];
+      return sent as Record<string, unknown>;
+    };
+
+    expect((await ask(true)).openCommand).toBe(true);
+    expect(await ask(false)).not.toHaveProperty("openCommand");
+    expect(await ask()).not.toHaveProperty("openCommand");
+  });
 });

@@ -1,7 +1,10 @@
 import { appResolverName } from "../../apps/permissions/index.js";
 import { presentExecApprovalInChat, settleExecApprovalInChat } from "../../infra/exec-approval-chat.js";
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
-import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
+import {
+  renderExecApprovalCommandText,
+  sanitizeExecApprovalDisplayText,
+} from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
 import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE, execApprovalDeleteTargets } from "../../infra/exec-approval-reply.js";
 import {
@@ -82,9 +85,12 @@ function approvalEntriesAreCardOnly(request: {
  * rendered command, never the raw one, because they are shown and stored.
  */
 function approvalCardFacts(
-  params: { programs?: unknown; recursiveForceDelete?: unknown; permissionMode?: unknown },
+  params: { programs?: unknown; recursiveForceDelete?: unknown; permissionMode?: unknown; openCommand?: unknown },
   renderedCommand: string,
-): Pick<ExecApprovalRequestPayload, "programs" | "recursiveForceDelete" | "deleteTargets" | "permissionMode"> {
+): Pick<
+  ExecApprovalRequestPayload,
+  "programs" | "recursiveForceDelete" | "deleteTargets" | "permissionMode" | "openCommand"
+> {
   const programs = Array.isArray(params.programs)
     ? params.programs.filter((program): program is string => typeof program === "string" && program.trim() !== "")
     : [];
@@ -98,6 +104,8 @@ function approvalCardFacts(
     ...(recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(deleteTargets.length > 0 ? { deleteTargets } : {}),
     ...(permissionMode ? { permissionMode } : {}),
+    // Only from the request, and only when it said true: a take-on card.
+    ...(params.openCommand === true ? { openCommand: true } : {}),
   };
 }
 
@@ -108,6 +116,7 @@ function cardFactsData(request: ExecApprovalRequestPayload): Record<string, unkn
     ...(request.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(request.deleteTargets && request.deleteTargets.length > 0 ? { deleteTargets: request.deleteTargets } : {}),
     ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
+    ...(request.openCommand === true ? { openCommand: true } : {}),
   };
 }
 
@@ -210,6 +219,7 @@ export function createExecApprovalHandlers(
         programs?: string[];
         recursiveForceDelete?: boolean;
         permissionMode?: string;
+        openCommand?: boolean;
         sessionKey?: string;
         turnSourceChannel?: string;
         turnSourceTo?: string;
@@ -279,9 +289,16 @@ export function createExecApprovalHandlers(
         // Everything downstream -- the transcript entries below, the broadcast,
         // the operator inbox, the channel forwarders -- reads these two fields,
         // so this is the only place the redaction has to hold.
-        command: renderExecApprovalCommandText(effectiveCommandText),
+        //
+        // A take-on card (`openCommand`, `agents/tools/policy/take-on-card.ts`) is not a command but the runtime's own
+        // sentence with the work it would send, already escaped (`card-text.ts`): it is shown as written, nothing in it
+        // masked, since the operator must see every word the harness would get (the Arc lead, 27 Nov 2026 13:55).
+        command:
+          p.openCommand === true
+            ? sanitizeExecApprovalDisplayText(effectiveCommandText)
+            : renderExecApprovalCommandText(effectiveCommandText),
         commandPreview:
-          host === "node" || !approvalContext.commandPreview
+          host === "node" || p.openCommand === true || !approvalContext.commandPreview
             ? undefined
             : renderExecApprovalCommandText(approvalContext.commandPreview),
         commandArgv: host === "node" ? undefined : effectiveCommandArgv,

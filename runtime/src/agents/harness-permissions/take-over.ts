@@ -1,8 +1,12 @@
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { scopeOf } from "../agent-harness/scope.js";
+import { getAgentHarness } from "../agent-harness/store.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, type ToolCallConfirm } from "../confirm/call.js";
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
+import { visibleOnCard } from "../tools/policy/card-text.js";
 import { outsideLabelTakeOverOffered } from "../tools/policy/take-over-offer.js";
 
 /**
@@ -39,6 +43,62 @@ export function takenOverOrigin(origin: TurnOrigin): TurnOrigin {
     ...(origin.scheduledJobMakers ? { scheduledJobMakers: origin.scheduledJobMakers } : {}),
     ...(origin.receivedScheduledJobs ? { receivedScheduledJobs: origin.receivedScheduledJobs } : {}),
   };
+}
+
+/**
+ * The harness agent a taken-over send goes to, as its stored settings show it (`agent_harness`, read here on the
+ * server, never from the call): whether it may change nothing (`mayChange: nothing`), and the computer it runs on.
+ * Rule 2 of D-1127 (Frank, 27 Nov 2026 12:15; the Arc lead, 13:22): a take-on to a harness that can change things
+ * waits for the operator's yes on a card, since the harness then changes things on that computer as the agent's own
+ * work. A key that names no harness agent, or a row that will not read, can change things as far as anyone can tell.
+ */
+export type HarnessTakeOnTarget = { agentId: string | undefined; readOnly: boolean; machine: string | undefined };
+
+export function harnessTakeOnTarget(targetSessionKey: string): HarnessTakeOnTarget {
+  const agentId = parseAgentSessionKey(targetSessionKey)?.agentId;
+  if (!agentId) {
+    return { agentId: undefined, readOnly: false, machine: undefined };
+  }
+  try {
+    const row = getAgentHarness(agentId);
+    return { agentId, readOnly: row !== undefined && scopeOf(row) === "nothing", machine: row?.machine ?? undefined };
+  } catch {
+    return { agentId, readOnly: false, machine: undefined };
+  }
+}
+
+/**
+ * Pure. What the operator's card says for a taken-over send to a harness that can change things, every word the
+ * harness would get shown (the Arc lead, 27 Nov 2026 13:55): who asks, by name, for work from whom, to which harness
+ * agent on which computer, by name; then the brief, any text quoted from outside, the agent's reason and the message's
+ * headline, each on its own line and escaped (`card-text.ts`), never cut and never masked. The card's box is open, so
+ * nothing is moved to a details part.
+ */
+export function harnessTakeOnCardLine(params: {
+  /** The asking agent's name, as the operator knows it. */
+  agentName: string;
+  /** The harness agent's name, as the operator knows it. */
+  harnessName: string;
+  target: HarnessTakeOnTarget;
+  brief: string;
+  reason: string;
+  quoted?: string;
+  headline?: string;
+}): string {
+  const computer = params.target.machine ? `the computer ${visibleOnCard(params.target.machine)}` : "this installation";
+  const lines = [
+    `${visibleOnCard(params.agentName)} asks to send this work from a contact's direct message to ` +
+      `${visibleOnCard(params.harnessName)} on ${computer}, which can change things there:`,
+    visibleOnCard(params.brief),
+  ];
+  if (params.quoted?.trim()) {
+    lines.push(`Quoted from outside: ${visibleOnCard(params.quoted.trim())}`);
+  }
+  lines.push(`Reason: ${visibleOnCard(params.reason)}`);
+  if (params.headline?.trim()) {
+    lines.push(`Headline: ${visibleOnCard(params.headline.trim())}`);
+  }
+  return lines.join("\n");
 }
 
 /** Pure. A span of `length` characters of `brief` found word for word in any of `outside`, after folding spaces and case. */
@@ -89,7 +149,7 @@ function longestBacktickRun(text: string): number {
 }
 
 export type TakeOverDecision =
-  | { kind: "confirmed"; origin: TurnOrigin; message: string }
+  | { kind: "confirmed"; origin: TurnOrigin; message: string; reason: string }
   | { kind: "answer"; code: "confirm_required" | "confirm_reason_required" | "confirm_copied"; message: string };
 
 export type TakeOverDeps = {
@@ -170,6 +230,7 @@ export async function decideHarnessTakeOver(
           quoted: params.quoted,
           sender: params.sender.sessionKey,
         }),
+        reason,
       };
     }
     const { ok: _ok, ...why } = spent;

@@ -93,6 +93,12 @@ export type ExecApprovalRequestPayload = {
   deleteTargets?: string[] | null;
   /** The agent's permission mode when the card was raised, which the card's link draws. */
   permissionMode?: string | null;
+  /**
+   * A take-on card (`agents/tools/policy/take-on-card.ts`): the card shows the
+   * whole command open from the start, and its approve stays off until the
+   * operator has seen it. Only ever true when the request said so.
+   */
+  openCommand?: boolean | null;
   sessionKey?: string | null;
   turnSourceChannel?: string | null;
   turnSourceTo?: string | null;

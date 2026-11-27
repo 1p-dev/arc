@@ -215,6 +215,9 @@ export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./project
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
   decideHarnessTakeOver,
+  harnessTakeOnCardLine,
+  harnessTakeOnTarget,
+  type HarnessTakeOnTarget,
   harnessTakeOverOffered,
   HARNESS_TAKE_OVER_CONFIRM_KIND,
   withQuotedText,

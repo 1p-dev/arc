@@ -91,6 +91,8 @@ export type ExecApprovalRequest = {
   recursiveForceDelete?: boolean;
   /** What that delete would remove, for the question "Can Nova delete build/?". */
   deleteTargets?: string[];
+  /** A take-on card: the whole command open, and no approve until it is seen. */
+  openCommand?: boolean;
 }
 
 export type PendingExecApproval = {
@@ -162,6 +164,7 @@ function optionalApprovalFacts(record: Record<string, unknown>): Partial<ExecApp
     ...(programs ? { programs } : {}),
     ...(record.recursiveForceDelete === true ? { recursiveForceDelete: true } : {}),
     ...(deleteTargets ? { deleteTargets } : {}),
+    ...(record.openCommand === true ? { openCommand: true } : {}),
   };
 }
 

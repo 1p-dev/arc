@@ -41,6 +41,12 @@ const CORPUS: ExecApprovalQuestionFacts[] = [
   { agentName: "Nova", recursiveForceDelete: true, deleteTargets: ["a", "b", "c", "d", "e"] },
   { agentName: "Nova", recursiveForceDelete: true, programs: ["rm"] },
   { agentName: "Nova", recursiveForceDelete: false, programs: ["rm"] },
+  { agentName: "Mai", openCommand: true },
+  { openCommand: true },
+  { agentName: "  ", openCommand: true },
+  { agentName: "Mai", openCommand: true, programs: ["python3"] },
+  { agentName: "Mai", openCommand: true, recursiveForceDelete: true, deleteTargets: ["build/"] },
+  { agentName: "Mai", openCommand: false, programs: ["python3"] },
 ];
 
 beforeAll(async () => {
@@ -50,6 +56,7 @@ beforeAll(async () => {
 describe("the runtime's approval question and the UI copy agree", () => {
   it("loads the UI copy (control: the parity check has something to compare)", () => {
     expect(ui.describeExecApprovalQuestion({ agentName: "Nova", programs: ["python3"] })).toBe("Can Nova use Python?");
+    expect(ui.describeExecApprovalQuestion({ agentName: "Mai", openCommand: true })).toBe("Can Mai take on this work?");
   });
 
   it.each(CORPUS.map((facts) => [JSON.stringify(facts), facts] as const))("asks the same of %s", (_label, facts) => {

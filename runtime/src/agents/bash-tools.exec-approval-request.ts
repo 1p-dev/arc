@@ -34,6 +34,11 @@ export type RequestExecApprovalDecisionParams = {
    * (`exec-approval-lead.ts`). `sessionKey` stays the run's.
    */
   askSessionKey?: string;
+  /**
+   * A take-on card (`tools/policy/take-on-card.ts`): the card shows the whole
+   * command open, and its approve stays off until it has been seen.
+   */
+  openCommand?: boolean;
 } & ExecApprovalCardFacts;
 
 /**
@@ -81,6 +86,7 @@ function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionP
     ...(params.programs && params.programs.length > 0 ? { programs: params.programs } : {}),
     ...(params.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
+    ...(params.openCommand === true ? { openCommand: true } : {}),
     timeoutMs: params.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS,
     twoPhase: true,
   };

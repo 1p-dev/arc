@@ -23,6 +23,16 @@
  * The runtime appends the entries this card reads, all under one rollup key,
  * so after a reload the card sees only the latest: the request, the operator's
  * answer, or the follow-up that says how the command ended.
+ *
+ * A take-on card (`openCommand`, raised by the runtime's take-on rule with its
+ * own words in the command) shows the whole command open from the start, and
+ * its Once and Always stay off until the operator has seen it: the box has
+ * been open for a moment and, when it scrolls, has been scrolled to its end.
+ * No can be pressed at once. It asks "Can Mai take on this work?" under a
+ * shield, not a program's icon, and has no link to the agent's permission
+ * mode, which does not decide it. The runtime writes outside content in it
+ * with its invisible characters escaped (`\n`, `\t`, `\\`, `\u{200B}`), and
+ * the card draws those escapes muted so they read as marks, not words.
  */
 
 import {
@@ -32,13 +42,15 @@ import {
   Infinity as InfinityIcon,
   Play,
   Shield,
+  ShieldCheck,
   TriangleAlert,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeIcon, ProgramIcon } from "@/components/permissions/PermissionModeBadge";
+import { useCommandSeen } from "@/components/chat/useCommandSeen";
 import {
   APPROVAL_EXPIRES_SOON_MS,
   approvalProgramsOf,
@@ -101,6 +113,32 @@ function useNowAt(instants: ReadonlyArray<number | undefined>): number {
   return now;
 }
 
+/**
+ * The escapes the runtime writes into a take-on card's text for what outside
+ * content carried: a line break as `\n`, a tab as `\t`, a backslash as `\\`,
+ * any other invisible character as `\u{XXXX}`. Real line breaks are the
+ * text's own structure and stay breaks.
+ */
+const TAKE_ON_ESCAPE = /\\(?:n|t|\\|u\{[0-9A-F]{1,6}\})/g;
+
+/** A take-on card's text with each escape drawn muted, the rest as it is. */
+function withMutedEscapes(command: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const match of command.matchAll(TAKE_ON_ESCAPE)) {
+    const at = match.index ?? 0;
+    if (at > last) parts.push(command.slice(last, at));
+    parts.push(
+      <span key={at} data-exec-approval-escape className="text-muted-foreground">
+        {match[0]}
+      </span>,
+    );
+    last = at + match[0].length;
+  }
+  if (last < command.length) parts.push(command.slice(last));
+  return parts;
+}
+
 export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const gateway = useGateway();
   const agents = useAgentList();
@@ -120,6 +158,8 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   // A card parked in the agent's own chat by a run nobody could answer (a job,
   // a helper, a voice call): that run has ended, so Once has nothing to resume.
   const parked = bool(data, "parked") === true;
+  // A take-on card: the whole command open, and no approve until it is seen.
+  const openCommand = bool(data, "openCommand") === true;
   const mode = readModeChoice(data?.permissionMode);
   const expiresAtMs = num(data, "expiresAtMs");
   const alwaysAllow = describeAlwaysAllow({
@@ -128,7 +168,13 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
     alwaysAllowPersists: bool(data, "alwaysAllowPersists") ?? null,
   });
 
-  const question = describeExecApprovalQuestion({ agentName, programs, recursiveForceDelete, deleteTargets });
+  const question = describeExecApprovalQuestion({
+    agentName,
+    programs,
+    recursiveForceDelete,
+    deleteTargets,
+    openCommand,
+  });
 
   const [answered, setAnswered] = useState<ExecApprovalDecision | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -142,6 +188,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const now = useNowAt(
     live && expiresAtMs !== undefined ? [expiresAtMs - APPROVAL_EXPIRES_SOON_MS, expiresAtMs] : [],
   );
+  const commandSeen = useCommandSeen(openCommand && live);
 
   const decide = async (decision: ExecApprovalDecision) => {
     if (!approvalId || busy) return;
@@ -179,7 +226,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
               program, and "Can this agent run this command?" would say less
               than the command itself. */}
           <span className="min-w-0 truncate">
-            {programs.length > 0 || recursiveForceDelete || !command ? question : command}
+            {programs.length > 0 || recursiveForceDelete || openCommand || !command ? question : command}
           </span>
         </p>
         {expiredAtMs !== undefined ? (
@@ -217,7 +264,11 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
     >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 flex shrink-0 items-center gap-1 text-muted-foreground">
-          <ProgramIcon program={programs[0] ?? ""} />
+          {openCommand ? (
+            <ShieldCheck aria-hidden data-exec-approval-take-on-icon className="h-4 w-4 shrink-0" />
+          ) : (
+            <ProgramIcon program={programs[0] ?? ""} />
+          )}
           {recursiveForceDelete ? (
             // The plan's orange, as the mode badge draws it: darker in light
             // mode so the icon keeps 3:1 against the card.
@@ -230,15 +281,19 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">{question}</p>
-          {/* One line until tapped. Opened, it is its own scroll box: capped so
-              the buttons stay on a phone screen, scrollable in both axes so the
-              whole command is reachable, never clipped. */}
-          {showCommand ? (
+          {/* One line until tapped, or open from the start on a take-on card.
+              Opened, it is its own scroll box: capped so the buttons stay on a
+              phone screen, scrollable in both axes so the whole command is
+              reachable, never clipped. */}
+          {showCommand || openCommand ? (
             <p
+              ref={commandSeen.boxRef}
+              onScroll={commandSeen.onScroll}
               data-exec-approval-command
+              data-exec-approval-open-command={openCommand || undefined}
               className="mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75"
             >
-              {command}
+              {openCommand ? withMutedEscapes(command) : command}
             </p>
           ) : (
             <button
@@ -260,14 +315,19 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
                 : "The run that asked has ended."}
             </p>
           ) : null}
+          {commandSeen.momentPassed && !commandSeen.seen ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-read-to-end>
+              Scroll to the end of the command to answer.
+            </p>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {offerOnce ? (
               <DecisionButton
                 icon={Play}
                 label="Once"
-                title="Run it this time only"
+                title={commandSeen.seen ? "Run it this time only" : "Read the whole command first"}
                 primary
-                disabled={busy}
+                disabled={busy || !commandSeen.seen}
                 onClick={() => void decide("allow-once")}
               />
             ) : null}
@@ -275,8 +335,8 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
               <DecisionButton
                 icon={InfinityIcon}
                 label={alwaysChoice.label}
-                title={alwaysChoice.title}
-                disabled={busy}
+                title={commandSeen.seen ? alwaysChoice.title : "Read the whole command first"}
+                disabled={busy || !commandSeen.seen}
                 onClick={() => void decide("allow-always")}
               />
             ) : null}
@@ -303,7 +363,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
               This answer could not be saved. Try again.
             </p>
           ) : null}
-          {agentId ? (
+          {agentId && !openCommand ? (
             <Link
               to={permissionTabPath(agentId)}
               data-exec-approval-permissions-link
