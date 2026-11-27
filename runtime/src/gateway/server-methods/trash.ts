@@ -12,6 +12,7 @@
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
+import { pauseSharesForTrashedChats } from "../../sharing/lifecycle.js";
 import { freeTrashedChatLabels, restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { releaseTrashedChatLocks } from "../../trash/chat-trash-locks.js";
 import {
@@ -336,6 +337,7 @@ export const trashHandlers: GatewayRequestHandlers = {
         await endWorkOfGoneChats(sessionKeys, "trashed");
         await freeTrashedChatLabels(sessionKeys);
         await releaseTrashedChatLocks(sessionKeys);
+        await pauseSharesForTrashedChats(sessionKeys);
         emitSessionIndexUpdated("*", {
           action: "trash_bulk",
           trashType: CHAT_TRASH_TYPE,

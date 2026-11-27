@@ -7,6 +7,9 @@
 
 import { db, type Row } from "../a2a/store/rows.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { emitSharesChanged } from "./events.js";
+import { clearShareWakeDue, shareWakeDueFor } from "./files/budget-store.js";
+import { clearShareAlwaysForChat } from "./files/wake-cards.js";
 import { closeOwnedShare, leaveMemberShare } from "./membership.js";
 import { rowToShare, type ShareRecord } from "./store-rows.js";
 
@@ -57,4 +60,40 @@ export async function endSharesForDeletedChat(sessionKey: string, now: number = 
     (share) => share.state === "asked" && !boundIds.has(share.localId),
   );
   return await endOrLeave([...bound, ...asked], now);
+}
+
+/**
+ * A share chat moved to Trash keeps its shares live (so a restore resumes them
+ * without re-inviting), clears every Always row at once so a restore never
+ * turns Always back on by itself, and cancels any pending coalesced wake
+ * (finding 25). Best effort, after `trash.move` commits: a storage failure is
+ * logged and never fails the move.
+ */
+export async function pauseSharesForTrashedChats(
+  sessionKeys: readonly string[],
+  now: number = Date.now(),
+): Promise<{ clearedAlways: number; clearedWakes: number }> {
+  let clearedAlways = 0;
+  let clearedWakes = 0;
+  for (const rawKey of sessionKeys) {
+    const sessionKey = rawKey.trim();
+    if (!sessionKey) {
+      continue;
+    }
+    try {
+      const alwaysCount = await clearShareAlwaysForChat(sessionKey, now);
+      const hadDueWake = shareWakeDueFor(sessionKey) !== null;
+      if (hadDueWake) {
+        await clearShareWakeDue(sessionKey, now);
+      }
+      clearedAlways += alwaysCount;
+      clearedWakes += hadDueWake ? 1 : 0;
+      if (alwaysCount > 0 || hadDueWake) {
+        emitSharesChanged({ sessionKey });
+      }
+    } catch (error) {
+      log.warn(`evt=share-trash-pause-failed session=${sessionKey} error=${String(error)}`);
+    }
+  }
+  return { clearedAlways, clearedWakes };
 }
