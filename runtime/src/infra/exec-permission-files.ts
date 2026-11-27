@@ -1132,10 +1132,14 @@ const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[]]> = [
 
 /** `git commit`'s long options: those that take the next word, and those that take none. */
 const GIT_COMMIT_VALUED = new Set(
-  "--reuse-message --reedit-message --fixup --squash --file --author --date --template --cleanup --trailer --pathspec-from-file".split(" "),
+  `--reuse-message --reedit-message --fixup --squash --file --author --date --template --cleanup
+  --trailer --pathspec-from-file`.split(/\s+/u),
 );
 const GIT_COMMIT_FLAGS = new Set(
-  "--all --patch --interactive --dry-run --short --branch --porcelain --long --null --signoff --no-signoff --no-verify --verify --allow-empty --allow-empty-message --edit --no-edit --amend --no-post-rewrite --include --only --reset-author --quiet --verbose --status --no-status --untracked-files --gpg-sign --no-gpg-sign --pathspec-file-nul".split(" "),
+  `--all --patch --interactive --dry-run --short --branch --porcelain --long --null --signoff
+  --no-signoff --no-verify --verify --allow-empty --allow-empty-message --edit --no-edit --amend
+  --no-post-rewrite --include --only --reset-author --quiet --verbose --status --no-status
+  --untracked-files --gpg-sign --no-gpg-sign --pathspec-file-nul`.split(/\s+/u),
 );
 
 /** The words of `git commit` that are its message (`-m`, `-am`, `-m<text>`, `--message[=]`); none on an option it does not know. */
