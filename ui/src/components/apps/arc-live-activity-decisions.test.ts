@@ -272,7 +272,7 @@ describe("a filed decision stands in the Activity tab as a line of its own", () 
     const sdk = fakeSdk({ decisions: [decision("D-7777aaaa", "<img src=x onerror=alert(1)> Ship it", OPS, ymd(0))] });
     await shown(sdk);
     expect(lineTitles()).toEqual(["<img src=x onerror=alert(1)> Ship it"]);
-    expect(document.querySelector(".act-list img")).toBeNull();
+    expect(document.querySelector(".act-line img")).toBeNull();
   });
 });
 
