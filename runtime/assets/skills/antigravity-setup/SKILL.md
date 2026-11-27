@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Antigravity setup
 
-Antigravity CLI is the one harness that runs on the person's own sign-in: their Google account, signed in on **one paired computer** (Linux or macOS; Windows is not yet supported), and kept there by agy itself. Its sessions run only on that computer, over Sidekick, and never go through Arc's endpoint; on this installation it is refused. Arc never copies the sign-in, never puts it in the Vault and never signs in by itself: every step below is done by hand, on that computer, through `sidekick-use`.
+Antigravity CLI is the one harness that runs on the person's own sign-in: their Google account, signed in on **one paired computer** (Linux, macOS or Windows), and kept there by agy itself. Its sessions run only on that computer, over Sidekick, and never go through Arc's endpoint; on this installation it is refused. Arc never copies the sign-in, never puts it in the Vault and never signs in by itself: every step below is done by hand, on that computer, through `sidekick-use`.
 
 ## What Google supports
 
@@ -29,11 +29,23 @@ Arc pins agy 1.5.18. On the computer, as the account Sidekick runs as:
 3. Download `url`, check its SHA-512 against `sha512` (`sha512sum` on Linux, `shasum -a 512` on macOS), unpack it and put the `agy` binary on that account's PATH (for example `~/.local/bin`).
 4. `agy --version` prints 1.5.18.
 
-Arc finds agy on the computer at `~/.local/bin/agy` (where Google's installer puts it) or on the login shell's PATH, and launches it by its full path, so it need not be on Sidekick's own PATH.
+On Windows (`windows_amd64`), run the steps in PowerShell, as the account Sidekick runs as:
+
+1. The manifest's `url` is a bare `agy.exe`: nothing to unpack.
+2. Download it to `$env:LOCALAPPDATA\agy\bin\agy.exe.part`, setting `$ProgressPreference = 'SilentlyContinue'` first.
+3. Rename it to `agy.exe` only when both of these hold:
+   - `(Get-FileHash -Algorithm SHA512 <file>).Hash` equals `sha512` (PowerShell prints it in upper case);
+   - `Get-AuthenticodeSignature` reports `Valid` with the signer `Google LLC`.
+
+   On any mismatch, delete the `.part` file and stop, so the person runs only the build Arc checked, made by Google.
+4. Leave it off PATH: Arc finds `%LOCALAPPDATA%\agy\bin\agy.exe` and launches it by its full path. Never put a `.cmd` or `.ps1` shim in front of it, because Arc refuses anything started through cmd.exe.
+5. `& "$env:LOCALAPPDATA\agy\bin\agy.exe" --version` prints the manifest's version.
+
+Arc finds agy on the computer at `~/.local/bin/agy` (where Google's installer puts it) or on the login shell's PATH, and on Windows at `%LOCALAPPDATA%\agy\bin\agy.exe`, and launches it by its full path, so it need not be on Sidekick's own PATH.
 
 ## 2. Sign it in
 
-1. Run `agy acp --login` on the computer. It prints a Google sign-in link.
+1. Run `agy acp --login` (on Windows, `agy.exe` by the full path above) on the computer. It prints a Google sign-in link.
    - On a computer with a desktop, agy opens Google's sign-in page in the default browser by itself, which may be signed in to a different Google account. Tell the person which account to choose.
    - After sign-in, Google's page shows the code with a copy-to-clipboard button. The person copies it and pastes it back into the chat.
 2. Send the link to the person in chat if the page did not open by itself. They open it, sign in with their own Google account and get a code.
