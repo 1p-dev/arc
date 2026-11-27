@@ -420,7 +420,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       details: {
         status,
         ...(session.sessionState.currentModeId ? { mode: session.sessionState.currentModeId } : {}),
-        ...(this.signInWatches.get(sessionKey)?.details(this.deps.ownSignIn?.now?.() ?? Date.now()) ?? {}),
+        ...this.signInWatches.get(sessionKey)?.details(this.deps.ownSignIn?.now?.() ?? Date.now()),
       },
     };
   }

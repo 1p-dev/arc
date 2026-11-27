@@ -26,6 +26,8 @@ const ACTIVE_BY_TILE_STATE: Record<HeaderTileState["kind"], boolean> = {
   tokens: true,
   balance: true,
   "no-limits": true,
+  // A sign-in whose provider shares no reading (Google Antigravity) is in use and available unless it is paused.
+  unshared: true,
   paused: false,
   waiting: false,
   idle: false,
