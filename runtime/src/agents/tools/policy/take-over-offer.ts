@@ -15,6 +15,15 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
  * from here.
  */
 
+/**
+ * OFF until Frank answers (the Arc lead, 27 Nov 2026 05:15, from the #484 review): a turn's origin does not say what
+ * kind of outside source a relay began with. A group member, a contact's own DM and a phone caller all reach an inside
+ * session as plain `contact`, so Frank's list (contacts' chats, groups, hosted, phone and sandboxed never get the step)
+ * cannot hold through a relay. Until the source kind travels with the origin, no turn is offered the take-over and the
+ * inside rule's refusal stands as it did before #460.
+ */
+export const TAKE_OVER_OFFER_ENABLED = false;
+
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
 const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger", "outside-entry"]);
 
@@ -36,6 +45,9 @@ export function outsideLabelTakeOverOffered(sender: {
   /** The session that started this one, as the turn states it, read with the stored rows. */
   spawnedBy?: string | null;
 }): boolean {
+  if (!TAKE_OVER_OFFER_ENABLED) {
+    return false;
+  }
   const { origin } = sender;
   if (
     sender.sandboxed ||

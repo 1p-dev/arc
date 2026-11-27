@@ -103,8 +103,9 @@ describe("a harness send from an outside-labelled turn", () => {
     expect(refusal).toContain("may not message a coding harness");
   });
 
-  it("is offered as a take-over to an inside agent, never to a contact's chat or a sandboxed agent", () => {
-    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(true);
+  it("is not offered while switched off, and never to a contact's chat or a sandboxed agent", () => {
+    // Switched off until Frank answers (`TAKE_OVER_OFFER_ENABLED`): not even the ticket case is offered tonight.
+    expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
 
     store.rows.set(CONTACT_DM, { sessionId: "s-dm", messageOrigin: "contact" });
     expect(harnessTakeOverOffered({ sessionKey: CONTACT_DM, sandboxed: false, origin: FROM_TICKET })).toBe(false);
