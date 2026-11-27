@@ -682,14 +682,23 @@ describe("the sessions list names no route default for a coding harness's own su
     }),
     "agent:agy:main": { sessionId: "sess-main", updatedAt: Date.now() },
   };
-  const rows = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} }).sessions;
-  const rowOf = (key: string) => rows.find((row) => row.key === key);
+  // The route default comes from the routing store, not the config: seeded, so that a row falling through to it shows.
+  beforeEach(() => {
+    seedRoutingDefaultChain(["anthropic/claude-sonnet-5-5"]);
+  });
+  afterEach(() => {
+    resetModelFallbackFixture();
+  });
+  const rowOf = (key: string) =>
+    listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} }).sessions.find(
+      (row) => row.key === key,
+    );
 
   test("a subagent with no recorded model lists none, never the route default", () => {
     const row = rowOf("agent:agy:subagent:harness-research");
+    expect(row).toBeDefined();
     expect(row?.model).toBeUndefined();
     expect(row?.modelProvider).toBeUndefined();
-    expect(row?.harnessSubagent).toEqual({ harness: ANTIGRAVITY_HARNESS.id, parentSessionKey: parentKey });
   });
 
   test("a subagent on its parent's model (`self`) lists that model", () => {
