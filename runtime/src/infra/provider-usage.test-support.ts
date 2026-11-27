@@ -27,6 +27,6 @@ export async function loadUsageWithAuth<T extends ProviderUsageLoader>(
     now: usageNow,
     auth,
     fetch: mockFetch as unknown as typeof fetch,
-    config: {} as PlayerOneConfig,
+    config: { plugins: { enabled: false } } as PlayerOneConfig,
   });
 }

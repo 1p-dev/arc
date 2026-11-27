@@ -239,10 +239,7 @@ export default definePluginEntry({
       isBinaryThinking: () => true,
       usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {
-        const providerIds = [PROVIDER_ID, "z-ai"];
-        const apiKey = ctx.resolveApiKey // secret-scan-ok: resolver call, no literal
-          ? await ctx.resolveApiKey({ providerIds })
-          : ctx.resolveApiKeyFromConfigAndStore({ providerIds });
+        const apiKey = ctx.resolveApiKeyFromConfigAndStore({ providerIds: [PROVIDER_ID, "z-ai"] }); // secret-scan-ok: resolver call, no literal
         // The connection's key only: never the environment, nor the old pi agent auth file (one-provider-connection, phase 7).
         return apiKey ? { token: apiKey } : null;
       },

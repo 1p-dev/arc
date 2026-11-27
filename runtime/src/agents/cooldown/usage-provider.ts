@@ -112,8 +112,8 @@ export function setAccountUsageProviderForTests(resolver: AccountUsageResolver |
  * default fan-out across every account, so a maxed `:work` never touches
  * `:default`'s usage endpoint. The shared orchestrator then keys the result by
  * this profile. Mirrors resolveOAuthTokens (provider-usage.auth.ts)
- * for a single profileId: token via resolveApiKeyForProfile, the OAuth header
- * account id, the gemini token unwrap.
+ * for a single profileId: token via resolveApiKeyForProfile and the OAuth
+ * header account id.
  *
  * A signed-out / unresolvable token yields an empty-token auth -> the load layer
  * returns a no-network signed-out snapshot -> evaluate finds no bounded window

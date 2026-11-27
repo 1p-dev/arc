@@ -63,7 +63,7 @@ export default definePluginEntry({
       normalizeResolvedModel: ({ model }) => applyMimoThinkingCompat(model),
       usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKey ? await ctx.resolveApiKey({}) : ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
+        const apiKey = ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: resolver call, no literal
         return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async () => ({

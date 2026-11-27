@@ -82,6 +82,42 @@ export function resolveOwningPluginIdsForProvider(params: {
 }
 
 /**
+ * Bundled plugins whose manifest declares usage metadata for `provider`, so
+ * usage auth and snapshot reads keep working when plugins are switched off
+ * (`plugins.enabled: false` or a bundled provider entry disabled) without
+ * duplicating fetchers in core or cold-loading unrelated plugins.
+ */
+export function resolveBundledUsagePluginIdsForProvider(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): string[] | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const pluginIds = registry.plugins
+    .filter(
+      (plugin) =>
+        plugin.origin === "bundled" &&
+        Boolean(plugin.providerUsage) &&
+        Object.keys(plugin.providerUsage ?? {}).some(
+          (providerId) => normalizeProviderId(providerId) === normalizedProvider,
+        ),
+    )
+    .map((plugin) => plugin.id);
+
+  return pluginIds.length > 0 ? pluginIds : undefined;
+}
+
+/**
  * Static usage-meter metadata for a provider from plugin manifests alone, so
  * usage auth enumeration and cooldown meter selection never cold-load plugins.
  */

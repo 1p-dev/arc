@@ -44,7 +44,6 @@ async function readCopilotUsage(
     return buildUsageHttpErrorSnapshot({
       provider: "github-copilot",
       status: res.status,
-      response: res,
     });
   }
 

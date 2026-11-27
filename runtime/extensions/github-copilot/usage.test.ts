@@ -3,15 +3,13 @@ import { createProviderUsageFetch, makeResponse } from "../../test/helpers/exten
 import { fetchCopilotUsage } from "./usage.js";
 
 describe("fetchCopilotUsage", () => {
-  it("returns HTTP errors for failed requests and preserves retry-after headers", async () => {
-    const mockFetch = createProviderUsageFetch(
-      async () => new Response("throttled", { status: 429, headers: { "retry-after": "120" } }),
-    );
+  it("returns HTTP errors for failed requests", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(500, "boom"));
     const result = await fetchCopilotUsage("token", 5000, mockFetch);
 
-    expect(result.error).toBe("HTTP 429");
+    expect(result.error).toBe("HTTP 500");
     expect(result.windows).toHaveLength(0);
-    expect(result.refreshIssue?.retryAt).toBeGreaterThan(Date.now());
+    expect(result.refreshIssue).toBeUndefined();
   });
 
   it("parses premium/chat usage from remaining percentages", async () => {

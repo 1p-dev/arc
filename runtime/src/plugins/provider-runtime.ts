@@ -1,7 +1,11 @@
 import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { resolveCatalogueHookPluginIds, resolveOwningPluginIdsForProvider } from "./providers.js";
+import {
+  resolveBundledUsagePluginIdsForProvider,
+  resolveCatalogueHookPluginIds,
+  resolveOwningPluginIdsForProvider,
+} from "./providers.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
@@ -272,6 +276,86 @@ export async function prepareProviderRuntimeAuth(params: {
   return await resolveProviderRuntimePlugin(params)?.prepareRuntimeAuth?.(params.context);
 }
 
+function resolveBundledUsageFallbackPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin | undefined {
+  const env = params.env ?? process.env;
+  const bundledPluginIds = resolveBundledUsagePluginIdsForProvider({
+    provider: params.provider,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env,
+  });
+  if (!bundledPluginIds || bundledPluginIds.length === 0) {
+    return undefined;
+  }
+
+  // Keep bundled provider usage working even when plugins are switched off
+  // (`plugins.enabled: false` or an individual bundled provider entry disabled),
+  // without activating the plugin or loading any unrelated plugins.
+  const cacheBucket = resolveHookProviderCacheBucket({
+    config: params.config,
+    env,
+  });
+  const cacheKey = `${buildHookProviderCacheKey({
+    workspaceDir: params.workspaceDir,
+    onlyPluginIds: bundledPluginIds,
+    env,
+  })}::bundled-usage`;
+  let providers = cacheBucket.get(cacheKey);
+  if (!providers) {
+    const usageFallbackConfig: PlayerOneConfig = {
+      ...params.config,
+      plugins: {
+        ...params.config?.plugins,
+        enabled: true,
+        allow: bundledPluginIds,
+        deny: [],
+        entries: {
+          ...params.config?.plugins?.entries,
+          ...Object.fromEntries(
+            bundledPluginIds.map((id) => [
+              id,
+              {
+                ...params.config?.plugins?.entries?.[id],
+                enabled: true,
+              },
+            ]),
+          ),
+        },
+        slots: {
+          ...params.config?.plugins?.slots,
+          memory: "none",
+        },
+      },
+    };
+    providers = resolvePluginProviders({
+      config: usageFallbackConfig,
+      workspaceDir: params.workspaceDir,
+      env,
+      onlyPluginIds: bundledPluginIds,
+      activate: false,
+      cache: false,
+      bundledProviderAllowlistCompat: false,
+      bundledProviderVitestCompat: false,
+    });
+    cacheBucket.set(cacheKey, providers);
+  }
+  return providers.find((plugin) => matchesProviderId(plugin, params.provider));
+}
+
+function resolveProviderUsagePlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin | undefined {
+  return resolveProviderRuntimePlugin(params) ?? resolveBundledUsageFallbackPlugin(params);
+}
+
 export async function resolveProviderUsageAuthWithPlugin(params: {
   provider: string;
   config?: PlayerOneConfig;
@@ -279,7 +363,7 @@ export async function resolveProviderUsageAuthWithPlugin(params: {
   env?: NodeJS.ProcessEnv;
   context: ProviderResolveUsageAuthContext;
 }) {
-  return await resolveProviderRuntimePlugin(params)?.resolveUsageAuth?.(params.context);
+  return await resolveProviderUsagePlugin(params)?.resolveUsageAuth?.(params.context);
 }
 
 export async function resolveProviderUsageSnapshotWithPlugin(params: {
@@ -289,7 +373,7 @@ export async function resolveProviderUsageSnapshotWithPlugin(params: {
   env?: NodeJS.ProcessEnv;
   context: ProviderFetchUsageSnapshotContext;
 }) {
-  return await resolveProviderRuntimePlugin(params)?.fetchUsageSnapshot?.(params.context);
+  return await resolveProviderUsagePlugin(params)?.fetchUsageSnapshot?.(params.context);
 }
 
 export function formatProviderAuthProfileApiKeyWithPlugin(params: {

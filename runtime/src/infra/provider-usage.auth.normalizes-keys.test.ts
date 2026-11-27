@@ -20,14 +20,11 @@ const resolveProviderUsageAuthWithPluginMock = vi.fn(async (raw: unknown): Promi
   const params = raw as {
     provider: string;
     context: {
-      resolveApiKey?: (options?: { providerIds?: string[] }) => Promise<string | undefined>;
       resolveApiKeyFromConfigAndStore: (options?: { providerIds?: string[] }) => string | undefined;
     };
   };
   const providerIds = params.provider === "zai" ? ["zai", "z-ai"] : [params.provider];
-  const token = params.context.resolveApiKey // secret-scan-ok: resolver call, no literal
-    ? await params.context.resolveApiKey({ providerIds })
-    : params.context.resolveApiKeyFromConfigAndStore({ providerIds });
+  const token = params.context.resolveApiKeyFromConfigAndStore({ providerIds }); // secret-scan-ok: resolver call, no literal
   return token ? { token } : null;
 });
 

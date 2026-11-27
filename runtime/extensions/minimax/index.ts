@@ -193,7 +193,7 @@ export default definePluginEntry({
       wrapStreamFn: (ctx) => (ctx.streamFn ? createMinimaxThinkingPayloadWrapper(ctx.streamFn) : undefined),
       usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKey ? await ctx.resolveApiKey({}) : ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
+        const apiKey = ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: resolver call, no literal
         return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async (ctx) => await fetchMinimaxUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),

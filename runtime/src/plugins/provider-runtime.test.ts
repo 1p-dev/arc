@@ -9,11 +9,15 @@ import {
 import type { ProviderPlugin, ProviderRuntimeModel } from "./types.js";
 
 type ResolvePluginProviders = typeof import("./providers.runtime.js").resolvePluginProviders;
+type ResolveBundledUsagePluginIdsForProvider = typeof import("./providers.js").resolveBundledUsagePluginIdsForProvider;
 type ResolveNonBundledProviderPluginIds = typeof import("./providers.js").resolveNonBundledProviderPluginIds;
 type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolveOwningPluginIdsForProvider;
 type ResolveCatalogueHookPluginIds = typeof import("./providers.js").resolveCatalogueHookPluginIds;
 
 const resolvePluginProvidersMock = vi.fn<ResolvePluginProviders>((_) => [] as ProviderPlugin[]);
+const resolveBundledUsagePluginIdsForProviderMock = vi.fn<ResolveBundledUsagePluginIdsForProvider>(
+  (_) => undefined as string[] | undefined,
+);
 const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPluginIds>((_) => [] as string[]);
 const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
@@ -62,6 +66,8 @@ describe("provider-runtime", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.doMock("./providers.js", () => ({
+      resolveBundledUsagePluginIdsForProvider: (params: unknown) =>
+        resolveBundledUsagePluginIdsForProviderMock(params as never),
       resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
       resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
       resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
@@ -98,6 +104,8 @@ describe("provider-runtime", () => {
     resetProviderRuntimeHookCacheForTest();
     resolvePluginProvidersMock.mockReset();
     resolvePluginProvidersMock.mockReturnValue([]);
+    resolveBundledUsagePluginIdsForProviderMock.mockReset();
+    resolveBundledUsagePluginIdsForProviderMock.mockReturnValue(undefined);
     resolveNonBundledProviderPluginIdsMock.mockReset();
     resolveNonBundledProviderPluginIdsMock.mockReturnValue([]);
     resolveOwningPluginIdsForProviderMock.mockReset();
@@ -600,5 +608,95 @@ describe("provider-runtime", () => {
     ] as ProviderPlugin[]);
 
     expect(resolveProviderCarriesSignIn({ provider: "demo", model: MODEL })).toBe(false);
+  });
+
+  it("falls back to the bundled usage plugin (cached, non-activating) when plugins are switched off", async () => {
+    const resolveUsageAuth = vi.fn(async () => ({ token: "bundled-token" })); // secret-scan-ok: inert fixture
+    const fetchUsageSnapshot = vi.fn(async () => ({
+      provider: "anthropic" as const,
+      displayName: "Claude",
+      windows: [{ label: "5h", usedPercent: 10 }],
+    }));
+    const config = {
+      plugins: {
+        enabled: false,
+        entries: {
+          anthropic: { enabled: false },
+        },
+      },
+    };
+    const env = {} as NodeJS.ProcessEnv;
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["anthropic"]);
+    resolveBundledUsagePluginIdsForProviderMock.mockReturnValue(["anthropic"]);
+    resolvePluginProvidersMock.mockImplementation((params) => {
+      if (params.config?.plugins?.enabled === true && params.config?.plugins?.entries?.anthropic?.enabled === true) {
+        return [
+          {
+            id: "anthropic",
+            label: "Anthropic",
+            auth: [],
+            resolveUsageAuth,
+            fetchUsageSnapshot,
+          },
+        ] as ProviderPlugin[];
+      }
+      return [];
+    });
+
+    await expect(
+      resolveProviderUsageAuthWithPlugin({
+        provider: "anthropic",
+        config,
+        env,
+        context: {
+          config,
+          env,
+          provider: "anthropic",
+          resolveApiKeyFromConfigAndStore: () => undefined,
+          resolveOAuthToken: async () => null,
+        },
+      }),
+    ).resolves.toEqual({ token: "bundled-token" }); // secret-scan-ok: inert fixture
+
+    await expect(
+      resolveProviderUsageSnapshotWithPlugin({
+        provider: "anthropic",
+        config,
+        env,
+        context: {
+          config,
+          env,
+          provider: "anthropic",
+          token: "bundled-token", // secret-scan-ok: inert fixture
+          timeoutMs: 5000,
+          fetchFn: globalThis.fetch,
+        },
+      }),
+    ).resolves.toMatchObject({
+      provider: "anthropic",
+      windows: [{ label: "5h", usedPercent: 10 }],
+    });
+
+    // Once for the normal runtime lookup (cached empty), once for the bundled usage fallback (cached across both hooks).
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(2);
+    expect(resolvePluginProvidersMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onlyPluginIds: ["anthropic"],
+        activate: false,
+        cache: false,
+        bundledProviderAllowlistCompat: false,
+        bundledProviderVitestCompat: false,
+        config: expect.objectContaining({
+          plugins: expect.objectContaining({
+            enabled: true,
+            allow: ["anthropic"],
+            deny: [],
+            entries: expect.objectContaining({
+              anthropic: expect.objectContaining({ enabled: true }),
+            }),
+          }),
+        }),
+      }),
+    );
   });
 });

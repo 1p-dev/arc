@@ -297,7 +297,7 @@ describe("provider usage loading", () => {
           providers: ["anthropic"],
           agentDir,
           fetch: mockFetch as unknown as typeof fetch,
-          config: {},
+          config: { plugins: { enabled: false } },
         });
 
         const claude = expectSingleAnthropicProvider(summary);
@@ -348,5 +348,34 @@ describe("provider usage loading", () => {
       expect(claude?.windows.some((w) => w.label === "5h")).toBe(true);
       expect(claude?.windows.some((w) => w.label === "Week")).toBe(true);
     });
+  });
+
+  it("keeps real usage snapshots when an individual bundled provider plugin entry is disabled", async () => {
+    const mockFetch = createProviderUsageFetch(async (url) => {
+      if (url.includes("api.anthropic.com/api/oauth/usage")) {
+        return makeResponse(200, {
+          five_hour: { utilization: 25, resets_at: "2026-01-07T01:00:00Z" },
+        });
+      }
+      return makeResponse(404, "not found");
+    });
+
+    resetProviderUsageSummaryCacheForTests();
+    const summary = await loadProviderUsageSummary({
+      now: usageNow,
+      auth: [{ provider: "anthropic", token: "token-disabled-entry" }], // secret-scan-ok: inert fixture
+      fetch: mockFetch as unknown as typeof fetch,
+      config: {
+        plugins: {
+          entries: {
+            anthropic: { enabled: false },
+          },
+        },
+      },
+    });
+
+    const claude = expectSingleAnthropicProvider(summary);
+    expect(claude?.windows).toEqual([{ label: "5h", usedPercent: 25, resetAt: Date.UTC(2026, 0, 7, 1, 0, 0) }]);
+    expect(claude?.error).toBeUndefined();
   });
 });
