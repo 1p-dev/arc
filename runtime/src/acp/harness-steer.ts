@@ -72,6 +72,31 @@ export function harnessTurnIsComing(sessionKey: string): boolean {
   return getAcpSessionManager().hasLiveTurn(sessionKey) || hasPendingSessionTurn(sessionKey);
 }
 
+/** The message's own turn, as its delivery door would read it (`readTurnOrigin`). */
+function ownTurnOf(input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">, sessionKey: string) {
+  return readTurnOrigin({
+    sessionKey,
+    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+    trigger: "user",
+    ...(input.senderIsOwner !== undefined ? { senderIsOwner: input.senderIsOwner } : {}),
+    ...(input.ownerAuthoritySource ? { ownerAuthoritySource: input.ownerAuthoritySource } : {}),
+    ...(input.messageChannel ? { messageChannel: input.messageChannel } : {}),
+  });
+}
+
+/** The agent-use switch on a message's own turn (A-1127-11): the sentence when it may not join, else undefined. */
+async function agentUseRefusalOf(
+  input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
+  sessionKey: string,
+  own: TurnOrigin,
+): Promise<string | undefined> {
+  return await harnessAgentUseRefusal({
+    sessionKey,
+    origin: own,
+    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+  });
+}
+
 function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">): SteerGate {
   const manager = getAcpSessionManager();
   const resolution = manager.resolveSession({ cfg: input.cfg, sessionKey: input.sessionKey });
@@ -86,14 +111,7 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
     return { ok: false, result: "unsupported" };
   }
   const running = readHarnessTurnOrigin(sessionKey);
-  const own = readTurnOrigin({
-    sessionKey,
-    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-    trigger: "user",
-    ...(input.senderIsOwner !== undefined ? { senderIsOwner: input.senderIsOwner } : {}),
-    ...(input.ownerAuthoritySource ? { ownerAuthoritySource: input.ownerAuthoritySource } : {}),
-    ...(input.messageChannel ? { messageChannel: input.messageChannel } : {}),
-  });
+  const own = ownTurnOf(input, sessionKey);
   // With the driver the runtime stamped on the message (`harnessDriverStamp`), as the delivery door asks it: a steer from
   // a session that may not drive is refused here too (the #208 second look, item 8).
   const driver = input.inputProvenance?.driverSessionKey
@@ -106,17 +124,29 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
 }
 
 /**
- * What a sender is told of a message it just sent to a harness: `joins-turn` when its running turn will take it,
+ * What a sender is told of a message it just sent to a harness: `{ refused }` with the agent-use switch's sentence
+ * when the harness agent's account is off and the message is no person's own chat, so it joins no turn (A-1127-11);
+ * `joins-turn` when its running turn will take it,
  * `own-turn` when it is busy and cannot (no steering, or a turn of another origin), so the message takes a turn of its
  * own; `next-turn` when it is between turns, with one about to start (held by the manager or dispatched by the input
  * queue), which the armed steer joins (`steerIntoHarnessTurnWhenItStarts`); undefined for anything else (no harness, or
  * an idle one, which starts a turn on it at once). A send always says what will happen to it: the 11:07 send of 25 Nov
  * 2026, between two turns, said nothing and looked lost.
  */
-export function harnessDeliveryOutlook(
+export async function harnessDeliveryOutlook(
   input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">,
-): "joins-turn" | "next-turn" | "own-turn" | undefined {
+): Promise<"joins-turn" | "next-turn" | "own-turn" | { refused: string } | undefined> {
   const gate = gateHarnessSteer(input);
+  const joining = gate.ok || (gate.result === "no-turn" && harnessTurnIsComing(input.sessionKey));
+  if (joining) {
+    // The same rule the steer itself asks: a steer it would refuse is never announced as joining.
+    const refused = gate.ok
+      ? await agentUseRefusalOf(input, gate.sessionKey, gate.own)
+      : await agentUseRefusalOf(input, input.sessionKey, ownTurnOf(input, input.sessionKey));
+    if (refused) {
+      return { refused };
+    }
+  }
   if (!gate.ok && gate.result === "no-turn" && harnessTurnIsComing(input.sessionKey)) {
     return isGatewayDraining() ? "own-turn" : "next-turn";
   }
@@ -139,12 +169,7 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
   const { sessionKey, agentId } = gate;
   // The agent-use switch on the steer's own turn, as its delivery door would ask it: a controller's steer into a
   // person's own running turn is no person's own chat (A-1127-11).
-  const agentUse = await harnessAgentUseRefusal({
-    sessionKey,
-    origin: gate.own,
-    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-  });
-  if (agentUse) {
+  if (await agentUseRefusalOf(input, sessionKey, gate.own)) {
     return "agent-use-off";
   }
   const manager = getAcpSessionManager();

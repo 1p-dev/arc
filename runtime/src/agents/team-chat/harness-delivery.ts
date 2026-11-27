@@ -4,12 +4,16 @@
  * (24 Nov 2026). Facts for the sender's model, in its own field, never a delivery status of their own.
  */
 
-export type HarnessDeliveryOutlook = "joins-turn" | "next-turn" | "own-turn";
+/** `{ refused }`: the harness agent's account takes only a person's own chat, with the sentence that says so. */
+export type HarnessDeliveryOutlook = "joins-turn" | "next-turn" | "own-turn" | { refused: string };
 
 export function harnessDeliveryFields(outlook: HarnessDeliveryOutlook): {
   harnessDelivery: string;
   harnessDeliveryNote: string;
 } {
+  if (typeof outlook === "object") {
+    return { harnessDelivery: "refused", harnessDeliveryNote: outlook.refused };
+  }
   if (outlook === "next-turn") {
     return {
       harnessDelivery: "joins_next_turn",
