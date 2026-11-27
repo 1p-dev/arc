@@ -162,6 +162,8 @@ describe("chat.send from an Arc app's connection", () => {
 
   // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02-23:03): its chat.send is the owner's, and
   // its text may be a command, exactly as the person's own page's is (the control below).
+  // So for a harness agent's "Let my agents use it" switch (A-1127-11) an app's send is a person's own chat too: an
+  // install's own apps are its owner's and trusted like his own hand (Frank, 26 Nov 2026; `isPersonsOwnChatTurn`).
   it("is the owner's, and its text may command, as the person's own page is", async () => {
     const ctx = await send(appClient(), "app-send-1", "/config set gateway.mode open");
     expect(ctx.SenderIsApp).toBeUndefined();

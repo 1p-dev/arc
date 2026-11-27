@@ -897,6 +897,7 @@ export function createProvidersTool(ctx?: {
             return await executeAgentUse(params, {
               sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
               runId: ctx?.operatorDeviceTurn?.runId ?? "",
+              agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
             });
           case "sign_in":
           case "sign_in_status": {

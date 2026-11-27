@@ -6,10 +6,15 @@
  * own switch is `providers.setAgentUse`, which no agent's tool calls.
  */
 
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { carriesAgentUseSwitch, setAccountAgentUse } from "../auth-profiles/agent-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { harnessAgentUseConfirmRefusal } from "../harness-permissions/index.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
+
+const log = createSubsystemLogger("agents/providers-agent-use");
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -20,8 +25,12 @@ function err(code: string, message: string) {
 
 export async function executeAgentUse(
   params: Record<string, unknown>,
-  ctx: { sessionKey: string; runId: string },
-  deps: { read: typeof loadAuthProfileStore; write: typeof setAccountAgentUse } = {
+  ctx: { sessionKey: string; runId: string; agentId: string },
+  deps: {
+    read: typeof loadAuthProfileStore;
+    write: typeof setAccountAgentUse;
+    turnOrigin?: (runId: string) => TurnOrigin;
+  } = {
     read: loadAuthProfileStore,
     write: setAccountAgentUse,
   },
@@ -56,5 +65,10 @@ export async function executeAgentUse(
   if (!written.ok) {
     return err(written.error, `${profileId}'s agent-use switch was not changed (${written.error}).`);
   }
+  // Every switch an agent sets leaves a log line beside its Confirmed notice: who, in which chat, from which turn.
+  const turn = (deps.turnOrigin ?? readRunTurnOrigin)(ctx.runId);
+  log.info(
+    `evt=agent-use-set-by-agent agent=${ctx.agentId} session=${ctx.sessionKey} origin=${turn.origin ?? "none"} passedOn=${turn.passedOn} profile=${profileId} allowed=${allowed}`,
+  );
   return ok({ profileId, agentUse: written.setting });
 }

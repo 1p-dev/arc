@@ -4,7 +4,14 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 // providers action=agent_use (A-1127-11): an agent sets an account's "Let my agents use it" switch only through the
 // harness:agent-use confirm step, and the step's why is recorded with who set it.
 
-const recorded = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
+const recorded = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>>, logs: [] as string[] }));
+vi.mock("../../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => ({
+    info: (line: string) => recorded.logs.push(line),
+    warn: vi.fn(),
+    debug: vi.fn(),
+  }),
+}));
 vi.mock("../confirm/record.js", () => ({
   recordConfirmedCall: async (call: Record<string, unknown>) => {
     recorded.calls.push(call);
@@ -27,20 +34,21 @@ const STORE: AuthProfileStore = {
     "anthropic:key": { type: "api_key", provider: "anthropic" },
   },
 };
-const CTX = { sessionKey: "agent:main:main", runId: "run-1" };
+const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 
 function deps() {
   const write = vi.fn(async (params: { profileId: string; allowed: boolean; by: string }) => ({
     ok: true as const,
     setting: { allowed: params.allowed, by: params.by, at: "2026-11-27T10:00:00.000Z" },
   }));
-  return { read: () => STORE, write };
+  return { read: () => STORE, write, turnOrigin: () => ({ origin: "operator" as const, passedOn: false }) };
 }
 
 describe("providers agent_use", () => {
   beforeEach(() => {
     clearConfirmTokensForTest();
     recorded.calls = [];
+    recorded.logs = [];
   });
 
   it("asks to confirm first, and writes nothing", async () => {
@@ -80,6 +88,10 @@ describe("providers agent_use", () => {
         sessionKey: "agent:main:main",
       }),
     ]);
+    // And a log line with who, in which chat, from which turn, and the value.
+    expect(recorded.logs).toContain(
+      "evt=agent-use-set-by-agent agent=main session=agent:main:main origin=operator passedOn=false profile=google-antigravity:node-1 allowed=true",
+    );
   });
 
   it("asks for a reason when the token comes without one, and keeps the token", async () => {
