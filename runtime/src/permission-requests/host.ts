@@ -50,11 +50,12 @@ import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
-import { applyShareRequest } from "../sharing/files/share-request-apply.js";
+import { applyShareRequest, checkShareRequestChange } from "../sharing/files/share-request-apply.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import {
   PERMISSION_REQUEST_ENTRY_TYPE,
   type PermissionRequestAgent,
+  type PermissionRequestCheckContext,
   type PermissionRequestHost,
   type PermissionRequestRecord,
 } from "./registry.js";
@@ -81,7 +82,11 @@ function setAgentMode(agentId: string, mode: string): void {
   saveExecApprovals({ ...file, agents });
 }
 
-async function checkChange(target: PermissionRequestAgent, change: PermissionRequestChange): Promise<string | null> {
+async function checkChange(
+  target: PermissionRequestAgent,
+  change: PermissionRequestChange,
+  context?: PermissionRequestCheckContext,
+): Promise<string | null> {
   if (change.kind === "tools") {
     const unknown = [...change.allow, ...change.deny].find((tool) => !isKnownToolName(tool));
     if (unknown) {
@@ -150,6 +155,11 @@ async function checkChange(target: PermissionRequestAgent, change: PermissionReq
     // holds them, whatever raised it (agents/tools/sessions/trash-purge.ts).
     const { checkTrashPurgeChange } = await import("../agents/tools/sessions/trash-purge.js");
     return checkTrashPurgeChange(change);
+  }
+  if (change.kind === "share") {
+    // A share card naming another chat's share, a nonexistent share, or a mismatched share name is refused before
+    // any card is shown, not only when approved (sharing review note 20, T-60f4bbd30976).
+    return checkShareRequestChange(change, context?.sessionKey);
   }
   if (change.kind === "model-pin" && change.routingKind && change.rowKey) {
     // One call of another kind (the one-call gate): a row turned off since stays refused, and no card asks while

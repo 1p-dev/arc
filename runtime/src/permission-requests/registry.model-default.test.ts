@@ -73,7 +73,7 @@ describe("a model-default request", () => {
       question: "Helper asks to make Fixture Voice Speech Fast the default speech model",
       asked: "make Fixture Voice Speech Fast the default speech model",
     });
-    expect(host.checkChange).toHaveBeenCalledWith(AGENTS.helper, change);
+    expect(host.checkChange).toHaveBeenCalledWith(AGENTS.helper, change, { sessionKey: "agent:helper:main" });
     const card = host.appendPassive.mock.calls[0]?.[0];
     expect(card?.data).toMatchObject({ event: "requested", change, cardOnly: true });
   });
