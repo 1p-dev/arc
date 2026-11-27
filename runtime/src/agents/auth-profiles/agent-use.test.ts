@@ -52,7 +52,7 @@ describe("an account's agent-use switch, as the store holds it", () => {
 
   it("Antigravity's note is the approved one, word for word", () => {
     expect(ANTIGRAVITY_AGENT_USE_NOTE).toBe(
-      "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account.",
+      "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
     );
   });
 

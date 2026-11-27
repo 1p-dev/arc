@@ -88,7 +88,7 @@ const machineRow = (status: string, extra: Record<string, unknown> = {}, agentUs
 
 
 const GOOGLE_NOTE =
-  "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account.";
+  "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.";
 const OFF_BY_DEFAULT = {
   allowed: false,
   default: "off",
