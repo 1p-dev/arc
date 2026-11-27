@@ -325,6 +325,7 @@ function reconcileOrphanedRestoredRuns() {
 }
 
 const resumedRuns = new Set<string>();
+const givingUpRuns = new Set<string>();
 const endedHookInFlightRunIds = new Set<string>();
 const pendingLifecycleErrorByRunId = new Map<
   string,
@@ -1194,30 +1195,41 @@ async function giveUpSubagentCleanup(params: {
   completedAt: number;
 }): Promise<void> {
   const { runId, entry, cleanup, reason, completedAt } = params;
-  entry.wakeOnDescendantSettle = undefined;
-  entry.fallbackFrozenResultText = undefined;
-  entry.fallbackFrozenResultCapturedAt = undefined;
-  const shouldDeleteAttachments = cleanup === "delete" || !entry.retainAttachmentsOnKeep;
-  if (shouldDeleteAttachments && entry.attachmentsDir) {
-    await safeRemoveAttachmentsDir(entry);
+  if (entry.cleanupCompletedAt || givingUpRuns.has(runId)) {
+    return;
   }
-  const completionReason = resolveCleanupCompletionReason(entry);
-  if (
-    entry.expectsCompletionMessage === true &&
-    shouldEmitEndedHookForRun({
+  givingUpRuns.add(runId);
+  try {
+    entry.wakeOnDescendantSettle = undefined;
+    entry.fallbackFrozenResultText = undefined;
+    entry.fallbackFrozenResultCapturedAt = undefined;
+    const shouldDeleteAttachments = cleanup === "delete" || !entry.retainAttachmentsOnKeep;
+    if (shouldDeleteAttachments && entry.attachmentsDir) {
+      await safeRemoveAttachmentsDir(entry);
+    }
+    const completionReason = resolveCleanupCompletionReason(entry);
+    if (
+      entry.expectsCompletionMessage === true &&
+      shouldEmitEndedHookForRun({
+        entry,
+        reason: completionReason,
+      })
+    ) {
+      await emitCompletionEndedHookIfNeeded(entry, completionReason);
+    }
+    if (entry.cleanupCompletedAt || subagentRuns.get(runId) !== entry) {
+      return;
+    }
+    logAnnounceGiveUp(entry, reason);
+    completeCleanupBookkeeping({
+      runId,
       entry,
-      reason: completionReason,
-    })
-  ) {
-    await emitCompletionEndedHookIfNeeded(entry, completionReason);
+      cleanup: "keep",
+      completedAt,
+    });
+  } finally {
+    givingUpRuns.delete(runId);
   }
-  logAnnounceGiveUp(entry, reason);
-  completeCleanupBookkeeping({
-    runId,
-    entry,
-    cleanup: "keep",
-    completedAt,
-  });
 }
 
 function scheduleResumeGiveUp(
@@ -1619,6 +1631,7 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
 export function resetSubagentRegistryForTests(opts?: { persist?: boolean }) {
   subagentRuns.clear();
   resumedRuns.clear();
+  givingUpRuns.clear();
   endedHookInFlightRunIds.clear();
   clearAllPendingLifecycleErrors();
   resetAnnounceQueuesForTests();
