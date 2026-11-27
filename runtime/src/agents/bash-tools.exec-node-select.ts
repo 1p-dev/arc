@@ -1,6 +1,7 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { sidekickRunCommandsRequirement } from "../infra/sidekick-linux-wording.js";
 import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeLabel } from "../infra/sidekick-mode.js";
+import { listMachines } from "../machines/store.js";
 import { deviceNameKey, resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { resolveNodeMatches } from "../shared/node-match.js";
@@ -113,7 +114,47 @@ export function selectExecNode(params: {
   if (query) {
     const matches = resolveNodeMatches(params.nodes, query);
     if (matches.length === 1) {
-      return { ok: true, node: matches[0] };
+      const directNode = matches[0];
+      if (params.machines && params.machines.length > 0) {
+        const conflictingSidekicks = matchMachineAliases(params.machines, query).filter(
+          (m) => m.kind === "sidekick" && m.nodeId && m.nodeId !== directNode.nodeId,
+        );
+        if (conflictingSidekicks.length > 0) {
+          const conflictingPaired: NodeListNode[] = [];
+          const conflictingUnpaired: ExecNodeMachineAlias[] = [];
+          const seenNodeIds = new Set<string>([directNode.nodeId]);
+          for (const machine of conflictingSidekicks) {
+            const targetId = machine.nodeId!;
+            if (seenNodeIds.has(targetId)) {
+              continue;
+            }
+            seenNodeIds.add(targetId);
+            const paired = params.nodes.find((n) => n.nodeId === targetId);
+            if (paired) {
+              conflictingPaired.push(paired);
+            } else {
+              conflictingUnpaired.push(machine);
+            }
+          }
+          if (conflictingPaired.length > 0 && conflictingUnpaired.length === 0) {
+            return ambiguous(`nodes named "${query}"`, [directNode, ...conflictingPaired], params.machines);
+          }
+          if (conflictingUnpaired.length > 0) {
+            const options = [
+              describe(directNode, params.machines),
+              ...conflictingPaired.map((n) => describe(n, params.machines)),
+              ...conflictingUnpaired.map((m) => `machine "${m.name}" (${m.nodeId}, not paired)`),
+            ];
+            return {
+              ok: false,
+              message:
+                `exec host=node has conflicting targets named "${query}", so nothing was run. ` +
+                `Pass the node id for one of: ${options.join(", ")}.`,
+            };
+          }
+        }
+      }
+      return { ok: true, node: directNode };
     }
     if (matches.length > 1) {
       return ambiguous(`nodes named "${query}"`, matches, params.machines);
@@ -205,4 +246,27 @@ export function selectExecNode(params: {
           )}, or be a node host that supports system.run.` + (offline ? ` ${offline}` : "")
         : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
   };
+}
+
+/**
+ * The one resolver for `exec host=node` target selection: resolves `query`
+ * against `nodes` and the `machines` list (read fail-open when `query` is
+ * present and no `machines` list was supplied) so command execution and
+ * pre-run surfaces such as approval cards always agree on the target computer.
+ */
+export function resolveExecNodeSelection(params: {
+  nodes: NodeListNode[];
+  query?: string;
+  machines?: readonly ExecNodeMachineAlias[];
+}): ExecNodeSelection {
+  const query = params.query?.trim();
+  let machines = params.machines;
+  if (machines === undefined && query) {
+    try {
+      machines = listMachines();
+    } catch {
+      machines = undefined;
+    }
+  }
+  return selectExecNode({ nodes: params.nodes, query: params.query, machines });
 }

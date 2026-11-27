@@ -15,7 +15,6 @@ import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
-import { listMachines } from "../machines/store.js";
 import { type ExecApprovalGrant, renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
@@ -26,7 +25,7 @@ import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
 import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
-import { isSidekickShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
+import { isSidekickShellNode, resolveExecNodeSelection } from "./bash-tools.exec-node-select.js";
 import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
@@ -108,18 +107,7 @@ export async function executeNodeHostCommand(
     // states. 0.3.213 probe, abnormality 2.
     throw new PlatformRefusalError(nodeHostUnavailableRefusal({ configuredHost: params.configuredHost }).message);
   }
-  let selection = selectExecNode({ nodes, query: nodeQuery });
-  if (!selection.ok && nodeQuery?.trim()) {
-    let machines: ReturnType<typeof listMachines> | undefined;
-    try {
-      machines = listMachines();
-    } catch {
-      machines = undefined;
-    }
-    if (machines && machines.length > 0) {
-      selection = selectExecNode({ nodes, query: nodeQuery, machines });
-    }
-  }
+  const selection = resolveExecNodeSelection({ nodes, query: nodeQuery });
   if (!selection.ok) {
     // Nodes are paired but the request cannot be served by any of them. The
     // selector's own sentence says which (named, ambiguous, or none capable);

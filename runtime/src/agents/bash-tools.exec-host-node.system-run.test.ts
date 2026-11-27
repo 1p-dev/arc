@@ -232,6 +232,45 @@ describe("host=node against a Sidekick computer", () => {
       await changeMachine("frank-pc", () => ({ remove: true, result: true }));
     }
   });
+
+  it("refuses as ambiguous through resolveExecNodeSelection when a direct node name collides with a machines record for a different node", async () => {
+    mocks.listNodes.mockResolvedValue([
+      {
+        nodeId: "sidekick-10",
+        displayName: "frank-pc",
+        platform: "windows",
+        connected: true,
+        commands: ["shell.run", "shell.close"],
+      },
+      {
+        nodeId: "sidekick-11",
+        displayName: "host.example.com",
+        platform: "windows",
+        connected: true,
+        commands: ["shell.run", "shell.close"],
+      },
+    ]);
+    const now = Date.now();
+    await changeMachine("frank-pc", () => ({
+      write: {
+        name: "frank-pc",
+        kind: "sidekick",
+        nodeId: "sidekick-11",
+        setup: [],
+        notes: "",
+        provenance: { createdBy: "main", createdAt: now, updatedBy: "main", updatedAt: now },
+      },
+      result: true,
+    }));
+    try {
+      await expect(executeNodeHostCommand(params({ requestedNode: "frank-pc" }))).rejects.toThrow(
+        /frank-pc \(sidekick-10\).*host.example.com \(sidekick-11\)/,
+      );
+      expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+    } finally {
+      await changeMachine("frank-pc", () => ({ remove: true, result: true }));
+    }
+  });
 });
 
 describe("a Vault reference in env, through the exec tool", () => {

@@ -199,6 +199,54 @@ describe("selectExecNode", () => {
     expect(!stale.ok && stale.message).toContain("host.example.com (sidekick-new-2)");
   });
 
+  it("refuses as ambiguous when a query matches a node directly and a same-named sidekick machine points to a different node", () => {
+    const first = node({
+      nodeId: "sidekick-111111",
+      displayName: "frank-pc",
+      commands: ["shell.run", "shell.close"],
+    });
+    const second = node({
+      nodeId: "sidekick-222222",
+      displayName: "workstation",
+      commands: ["shell.run", "shell.close"],
+    });
+
+    // Different paired node: ambiguous, naming both nodes.
+    const conflict = selectExecNode({
+      nodes: [first, second],
+      query: "frank-pc",
+      machines: [{ name: "frank-pc", kind: "sidekick", nodeId: "sidekick-222222" }],
+    });
+    expect(conflict.ok).toBe(false);
+    if (!conflict.ok) {
+      expect(conflict.message).toContain("nothing was run");
+      expect(conflict.message).toContain("frank-pc (sidekick-111111)");
+      expect(conflict.message).toContain("workstation (sidekick-222222) [machine: frank-pc]");
+    }
+
+    // Different unpaired node: still refused as ambiguous, naming both.
+    const unpairedConflict = selectExecNode({
+      nodes: [first],
+      query: "frank-pc",
+      machines: [{ name: "frank-pc", kind: "sidekick", nodeId: "sidekick-gone-9" }],
+    });
+    expect(unpairedConflict.ok).toBe(false);
+    if (!unpairedConflict.ok) {
+      expect(unpairedConflict.message).toContain("nothing was run");
+      expect(unpairedConflict.message).toContain("frank-pc (sidekick-111111)");
+      expect(unpairedConflict.message).toContain('machine "frank-pc" (sidekick-gone-9, not paired)');
+    }
+
+    // Same node: both lists agree, so it resolves unambiguously.
+    expect(
+      selectExecNode({
+        nodes: [first, second],
+        query: "frank-pc",
+        machines: [{ name: "frank-pc", kind: "sidekick", nodeId: "sidekick-111111" }],
+      }),
+    ).toEqual({ ok: true, node: first });
+  });
+
   it("passes over a computer that has said it will not run a shell", () => {
     const observing = { ...secondSidekick, caps: ["sidekick.mode:observe"] };
     const working = { ...firstSidekick, caps: ["vault.substitute", "sidekick.mode:full-access"] };
