@@ -209,3 +209,31 @@ describe("a send the delivery would refuse is refused at the send, never accepte
     expect(await send(nextHop)).toBeUndefined();
   });
 });
+
+// A-1127-11: a send is never a person's own chat in the harness's, so it is refused at the send while the harness
+// agent's account has its "Let my agents use it" switch off, as its delivery would be, and goes ahead while it is on.
+describe("a message to a harness agent whose account's agent-use switch is off", () => {
+  const facts = (allowed: boolean) => ({
+    readFacts: vi.fn(async () => ({
+      kind: "fixed" as const,
+      accountWords: "Google Antigravity account",
+      computer: "Studio",
+      allowed,
+    })),
+  });
+  const send = async (allowed: boolean) =>
+    await harnessTargetRefusal(
+      { cfg, targetSessionKey: HARNESS, sender: { sessionKey: SENDER, sandboxed: false, origin: operator } },
+      { readTarget: () => ({}), agentUse: facts(allowed) },
+    );
+
+  it("is refused while off, with the switch's sentence", async () => {
+    expect(await send(false)).toBe(
+      "claude runs on the Google Antigravity account on Studio, whose \"Let my agents use it\" switch is off, so only a person's own chat with claude can give it work. Ask the operator: they can switch it on in Accounts, on that account's row. Nothing was sent.",
+    );
+  });
+
+  it("goes ahead while on", async () => {
+    expect(await send(true)).toBeUndefined();
+  });
+});
