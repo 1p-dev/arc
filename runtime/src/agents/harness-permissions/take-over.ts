@@ -3,7 +3,7 @@ import { confirmReasonRequiredMessage, confirmRequiredMessage, type ToolCallConf
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { insideSessionMayDrive, resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
+import { outsideLabelTakeOverOffered } from "../tools/policy/take-over-offer.js";
 
 /**
  * A coding harness message from a turn that holds the outside label, taken over by the agent sending it (Frank,
@@ -20,27 +20,14 @@ import { insideSessionMayDrive, resolveOperatorDeviceDenial } from "../tools/pol
 
 export const HARNESS_TAKE_OVER_CONFIRM_KIND = "harness:take-over";
 
-/** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
-const TAKE_OVER_DENIALS = new Set(["passed-on", "channel-stranger", "outside-entry"]);
-
 /** A brief that repeats this many characters of an outside message word for word is carrying it, not taking it over. */
 export const TAKE_OVER_COPY_CHARS = 60;
 
 export type TakeOverSender = { sessionKey: string; sandboxed: boolean; origin: TurnOrigin };
 
-/** Pure but for the session reads of the inside rule. Whether this sender may take an outside-labelled send over. */
-export function harnessTakeOverOffered(sender: TakeOverSender): boolean {
-  const { origin } = sender;
-  if (sender.sandboxed || origin.unreadable || origin.doorDefault || origin.sessionRefused) {
-    return false;
-  }
-  const denial = resolveOperatorDeviceDenial({
-    sessionKey: sender.sessionKey,
-    origin,
-    turnAct: true,
-    harnessMessage: true,
-  });
-  return denial !== undefined && TAKE_OVER_DENIALS.has(denial) && insideSessionMayDrive(sender.sessionKey);
+/** Whether this sender may take an outside-labelled harness send over (`tools/policy/take-over-offer.ts`). */
+export function harnessTakeOverOffered(sender: TakeOverSender & { telephonyTurn?: boolean }): boolean {
+  return outsideLabelTakeOverOffered({ ...sender, harnessMessage: true });
 }
 
 /** The origin the one taken-over message goes out with: the agent's own, the jobs the turn carries kept for their own check. */
