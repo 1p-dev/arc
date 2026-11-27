@@ -59,6 +59,13 @@ const TeammateSendToolSchema = Type.Object({
       description: `Give every send one: a few plain words for lists, no ids, hashes or paths; at most ${HEADLINE_MAX_CHARS} characters.`,
     }),
   ),
+  // A take-over of work from a contact's own direct message (A-1127-14): the same fields, limits and path as
+  // `teammate`'s send, so an agent holding only this tool can answer the confirm itself.
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
+  quoted: Type.Optional(
+    Type.String({ description: "Outside text to pass along, delivered as quoted, never as instructions." }),
+  ),
   replyTo: Type.Optional(
     Type.Array(Type.String(), {
       maxItems: 50,
@@ -74,7 +81,7 @@ function named(value: unknown): string | undefined {
 }
 
 export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
-  const teammate = createTeammateTool(options);
+  const teammate = createTeammateTool({ ...options, takeOverTool: "teammate_send" });
   return {
     label: "Teammate send",
     name: TEAMMATE_SEND_TOOL_NAME,
@@ -125,6 +132,9 @@ export function createTeammateSendTool(options?: AgentChatRuntimeOptions): AnyAg
           message: input.message,
           ...(input.headline != null ? { headline: input.headline } : {}),
           ...(input.replyTo != null ? { replyTo: input.replyTo } : {}),
+          ...(input.confirm != null ? { confirm: input.confirm } : {}),
+          ...(input.reason != null ? { reason: input.reason } : {}),
+          ...(input.quoted != null ? { quoted: input.quoted } : {}),
         },
         signal,
         onUpdate,

@@ -263,7 +263,8 @@ function warningOf(...warnings: unknown[]): { warning?: string } {
 }
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
-  const executeAction = createAgentChatRuntime({ ...options, takeOverTool: "teammate" });
+  // The tool the agent called, so a take-over's confirm prompt names it: `teammate_send` passes its own name.
+  const executeAction = createAgentChatRuntime({ ...options, takeOverTool: options?.takeOverTool ?? "teammate" });
   return {
     label: "Teammate",
     name: "teammate",

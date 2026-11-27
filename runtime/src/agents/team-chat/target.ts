@@ -379,7 +379,7 @@ export type AgentChatRuntimeOptions = {
    * refuses for the turn's outside label alone is then offered as a take-over (`harness-permissions/take-over.ts`).
    * Absent (the deprecated `sessions_send`), the refusal stands as it is.
    */
-  takeOverTool?: "teammate" | "agent_chat";
+  takeOverTool?: "teammate" | "teammate_send" | "agent_chat";
   senderIsOwner?: boolean;
   /** Which arm made the turn the owner's: with the above, whether a start may set compaction settings. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
