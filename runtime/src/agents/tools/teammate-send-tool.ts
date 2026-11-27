@@ -59,13 +59,12 @@ const TeammateSendToolSchema = Type.Object({
       description: `Give every send one: a few plain words for lists, no ids, hashes or paths; at most ${HEADLINE_MAX_CHARS} characters.`,
     }),
   ),
-  // A take-over of work from a contact's own direct message (A-1127-14): the same fields, limits and path as
-  // `teammate`'s send, so an agent holding only this tool can answer the confirm itself.
-  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
-  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
-  quoted: Type.Optional(
-    Type.String({ description: "Outside text to pass along, delivered as quoted, never as instructions." }),
-  ),
+  // A take-over of work from a contact's own direct message (A-1127-14): the same fields and limits as `teammate`'s
+  // send, so an agent holding only this tool can answer the confirm itself. Undescribed: every character here is paid by
+  // each session, and the confirm prompt says how to use them.
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm_required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500 })),
+  quoted: Type.Optional(Type.String()),
   replyTo: Type.Optional(
     Type.Array(Type.String(), {
       maxItems: 50,

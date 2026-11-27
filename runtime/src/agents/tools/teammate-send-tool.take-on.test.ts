@@ -50,6 +50,7 @@ vi.mock("../../acp/harness-steer.js", () => ({ harnessDeliveryOutlook: () => und
 const { __testing } = await import("../team-chat/runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("../team-chat/thread-store.js");
 const { createTeammateSendTool } = await import("./teammate-send-tool.js");
+const { createTeammateTool } = await import("./teammate-tool.js");
 const { assertToolArguments } = await import("./tool-arguments.js");
 
 const config = {
@@ -183,5 +184,25 @@ describe("a take-on through teammate_send, the coding profile's only send", () =
     expect(other.status).toBe("forbidden");
     expect(other.message).toContain("issued for a different call");
     expect(toHarness()).toHaveLength(0);
+  });
+
+  it("through teammate too, the answer carries the prompt with its token and the card's id", async () => {
+    // teammate rebuilt the runtime's answer field by field and left the prompt out: the agent read only a code.
+    const teammate = createTeammateTool({
+      agentSessionKey: "agent:main:main",
+      config,
+      callGateway: vi.fn(async () => ({ ok: true })) as never,
+    });
+    const args = { action: "send", sessionKey: HARNESS, message: BRIEF };
+    const first = (await teammate.execute("call-1", args)).details as Details;
+    expect(first.message).toContain("teammate");
+    const issued = tokenOf(first);
+
+    hoisted.readOnly = false;
+    const second = (await teammate.execute("call-2", { ...args, confirm: issued, reason: "our own bug" }))
+      .details as Details & { approvalId?: string };
+    expect(second).toMatchObject({ status: "pending", error: "take_on_card_pending" });
+    expect(second.message).toContain("needs the operator's own yes on a card");
+    expect(second.approvalId).toEqual(expect.any(String));
   });
 });

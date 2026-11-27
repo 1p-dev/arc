@@ -430,6 +430,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.team !== undefined ? { team: details.team } : {}),
         ...(details.placement !== undefined ? { placement: details.placement } : {}),
         error: details.error,
+        // What an answer the agent must act on says (a take-over's confirm_required with its token, a take-on card
+        // waiting for the operator, A-1127-14): without it the agent reads only a code.
+        ...(typeof details.message === "string" ? { message: details.message } : {}),
+        ...(typeof details.approvalId === "string" ? { approvalId: details.approvalId } : {}),
         // WHICH SHAPE THIS ANSWER IS. A remote teammate's accepted send carries
         // no `sessionKey` and no `threadId`, so without this the model reads an
         // answer with two of its usual fields missing and nothing saying why.

@@ -251,6 +251,10 @@ describe("the teammate_send schema", () => {
       "to",
       "message",
       "headline",
+      // A take-over's confirm, its reason and quoted outside text (A-1127-14).
+      "confirm",
+      "reason",
+      "quoted",
       "replyTo",
     ]);
     expect(schema.required).toEqual(["message"]);
