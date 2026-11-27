@@ -37,7 +37,7 @@ describe("formatCliBannerLine", () => {
       richTty: false,
     });
 
-    expect(line).toBe("🎮 Arc 2026.3.7 (abc1234) — All your chats, one Arc.");
+    expect(line).toBe("🎮 Arc 2026.3.7 (abc1234) — AI you get to keep.");
   });
 
   it("prefers explicit tagline mode over config", () => {
@@ -49,6 +49,6 @@ describe("formatCliBannerLine", () => {
       mode: "default",
     });
 
-    expect(line).toBe("🎮 Arc 2026.3.7 (abc1234) — All your chats, one Arc.");
+    expect(line).toBe("🎮 Arc 2026.3.7 (abc1234) — AI you get to keep.");
   });
 });

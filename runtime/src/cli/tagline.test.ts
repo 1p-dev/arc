@@ -6,8 +6,9 @@ describe("pickTagline", () => {
     expect(pickTagline({ mode: "off" })).toBe("");
   });
 
-  it("returns default tagline when mode is default", () => {
-    expect(pickTagline({ mode: "default" })).toBe(DEFAULT_TAGLINE);
+  it("returns the product tagline when mode is default", () => {
+    expect(DEFAULT_TAGLINE).toBe("AI you get to keep.");
+    expect(pickTagline({ mode: "default" })).toBe("AI you get to keep.");
   });
 
   it("keeps PLAYER_ONE_TAGLINE_INDEX behavior in random mode", () => {
