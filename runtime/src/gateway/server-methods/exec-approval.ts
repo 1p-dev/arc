@@ -82,9 +82,12 @@ function approvalEntriesAreCardOnly(request: {
  * rendered command, never the raw one, because they are shown and stored.
  */
 function approvalCardFacts(
-  params: { programs?: unknown; recursiveForceDelete?: unknown; permissionMode?: unknown },
+  params: { programs?: unknown; recursiveForceDelete?: unknown; permissionMode?: unknown; openCommand?: unknown },
   renderedCommand: string,
-): Pick<ExecApprovalRequestPayload, "programs" | "recursiveForceDelete" | "deleteTargets" | "permissionMode"> {
+): Pick<
+  ExecApprovalRequestPayload,
+  "programs" | "recursiveForceDelete" | "deleteTargets" | "permissionMode" | "openCommand"
+> {
   const programs = Array.isArray(params.programs)
     ? params.programs.filter((program): program is string => typeof program === "string" && program.trim() !== "")
     : [];
@@ -98,6 +101,8 @@ function approvalCardFacts(
     ...(recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(deleteTargets.length > 0 ? { deleteTargets } : {}),
     ...(permissionMode ? { permissionMode } : {}),
+    // Only from the request, and only when it said true: a take-on card.
+    ...(params.openCommand === true ? { openCommand: true } : {}),
   };
 }
 
@@ -108,6 +113,7 @@ function cardFactsData(request: ExecApprovalRequestPayload): Record<string, unkn
     ...(request.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(request.deleteTargets && request.deleteTargets.length > 0 ? { deleteTargets: request.deleteTargets } : {}),
     ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
+    ...(request.openCommand === true ? { openCommand: true } : {}),
   };
 }
 
@@ -210,6 +216,7 @@ export function createExecApprovalHandlers(
         programs?: string[];
         recursiveForceDelete?: boolean;
         permissionMode?: string;
+        openCommand?: boolean;
         sessionKey?: string;
         turnSourceChannel?: string;
         turnSourceTo?: string;

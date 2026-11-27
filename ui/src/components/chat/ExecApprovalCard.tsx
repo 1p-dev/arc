@@ -23,6 +23,12 @@
  * The runtime appends the entries this card reads, all under one rollup key,
  * so after a reload the card sees only the latest: the request, the operator's
  * answer, or the follow-up that says how the command ended.
+ *
+ * A take-on card (`openCommand`, raised by the runtime's take-on rule with its
+ * own words in the command) shows the whole command open from the start, and
+ * its Once and Always stay off until the operator has seen it: the box has
+ * been open for a moment and, when it scrolls, has been scrolled to its end.
+ * No can be pressed at once.
  */
 
 import {
@@ -36,7 +42,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeIcon, ProgramIcon } from "@/components/permissions/PermissionModeBadge";
 import {
@@ -101,6 +107,41 @@ function useNowAt(instants: ReadonlyArray<number | undefined>): number {
   return now;
 }
 
+/** How long a take-on card's command is open before its approve can be pressed. */
+const OPEN_COMMAND_SEEN_MS = 1_500;
+
+/** Whether a scroll box shows its last line: nothing more below what is visible. */
+function scrolledToEnd(box: HTMLElement | null): boolean {
+  if (!box) return false;
+  // A couple of pixels' grace for fractional scroll positions under zoom.
+  return box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+}
+
+/**
+ * Whether the operator has seen a take-on card's command: it has been open for
+ * OPEN_COMMAND_SEEN_MS, and its box, when it overflows, has been scrolled to
+ * its end. Not gated, it is seen at once. One timer, armed only for a gated
+ * card.
+ */
+function useCommandSeen(gated: boolean) {
+  const boxRef = useRef<HTMLParagraphElement>(null);
+  const [momentPassed, setMomentPassed] = useState(false);
+  const [reachedEnd, setReachedEnd] = useState(false);
+  useEffect(() => {
+    if (!gated) return;
+    const timer = window.setTimeout(() => {
+      setMomentPassed(true);
+      // A box that does not overflow is at its end already.
+      if (scrolledToEnd(boxRef.current)) setReachedEnd(true);
+    }, OPEN_COMMAND_SEEN_MS);
+    return () => window.clearTimeout(timer);
+  }, [gated]);
+  const onScroll = () => {
+    if (scrolledToEnd(boxRef.current)) setReachedEnd(true);
+  };
+  return { boxRef, onScroll, momentPassed, seen: !gated || (momentPassed && reachedEnd) };
+}
+
 export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const gateway = useGateway();
   const agents = useAgentList();
@@ -120,6 +161,8 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   // A card parked in the agent's own chat by a run nobody could answer (a job,
   // a helper, a voice call): that run has ended, so Once has nothing to resume.
   const parked = bool(data, "parked") === true;
+  // A take-on card: the whole command open, and no approve until it is seen.
+  const openCommand = bool(data, "openCommand") === true;
   const mode = readModeChoice(data?.permissionMode);
   const expiresAtMs = num(data, "expiresAtMs");
   const alwaysAllow = describeAlwaysAllow({
@@ -142,6 +185,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
   const now = useNowAt(
     live && expiresAtMs !== undefined ? [expiresAtMs - APPROVAL_EXPIRES_SOON_MS, expiresAtMs] : [],
   );
+  const commandSeen = useCommandSeen(openCommand && live);
 
   const decide = async (decision: ExecApprovalDecision) => {
     if (!approvalId || busy) return;
@@ -230,12 +274,16 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">{question}</p>
-          {/* One line until tapped. Opened, it is its own scroll box: capped so
-              the buttons stay on a phone screen, scrollable in both axes so the
-              whole command is reachable, never clipped. */}
-          {showCommand ? (
+          {/* One line until tapped, or open from the start on a take-on card.
+              Opened, it is its own scroll box: capped so the buttons stay on a
+              phone screen, scrollable in both axes so the whole command is
+              reachable, never clipped. */}
+          {showCommand || openCommand ? (
             <p
+              ref={commandSeen.boxRef}
+              onScroll={commandSeen.onScroll}
               data-exec-approval-command
+              data-exec-approval-open-command={openCommand || undefined}
               className="mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75"
             >
               {command}
@@ -260,14 +308,19 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
                 : "The run that asked has ended."}
             </p>
           ) : null}
+          {commandSeen.momentPassed && !commandSeen.seen ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-read-to-end>
+              Scroll to the end of the command to answer.
+            </p>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {offerOnce ? (
               <DecisionButton
                 icon={Play}
                 label="Once"
-                title="Run it this time only"
+                title={commandSeen.seen ? "Run it this time only" : "Read the whole command first"}
                 primary
-                disabled={busy}
+                disabled={busy || !commandSeen.seen}
                 onClick={() => void decide("allow-once")}
               />
             ) : null}
@@ -275,8 +328,8 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
               <DecisionButton
                 icon={InfinityIcon}
                 label={alwaysChoice.label}
-                title={alwaysChoice.title}
-                disabled={busy}
+                title={commandSeen.seen ? alwaysChoice.title : "Read the whole command first"}
+                disabled={busy || !commandSeen.seen}
                 onClick={() => void decide("allow-always")}
               />
             ) : null}

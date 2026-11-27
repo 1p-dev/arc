@@ -280,6 +280,145 @@ describe("the approval card", () => {
 });
 
 /**
+ * A take-on card (`openCommand`): the runtime raises it with its own words in
+ * the command, so the operator must see them before Once can be pressed. The
+ * command is open from the start, and Once waits for a moment of it being
+ * open and, when the box scrolls, for its end to have been reached. No can be
+ * pressed at once.
+ */
+describe("the take-on card", () => {
+  const TAKE_ON_TEXT = [
+    "Take on Ada's message in the team chat:",
+    "  reply that the report is ready,",
+    "  and attach last month's figures.",
+  ].join("\n");
+
+  function takeOnCard(extra: Record<string, unknown> = {}) {
+    return card({
+      event: "requested",
+      command: TAKE_ON_TEXT,
+      host: "gateway",
+      alwaysAllowPersists: false,
+      openCommand: true,
+      expiresAtMs: Date.now() + WINDOW_MS,
+      ...extra,
+    });
+  }
+
+  const layoutSpies: Array<{ mockRestore: () => void }> = [];
+  // A box 100px tall over 600px of command.
+  function fakeOverflowingBox() {
+    layoutSpies.push(
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(600),
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100),
+    );
+  }
+
+  afterEach(() => {
+    for (const spy of layoutSpies.splice(0)) spy.mockRestore();
+  });
+
+  it("shows the whole command open, with its line breaks, without a tap", () => {
+    vi.useFakeTimers();
+    render(takeOnCard());
+
+    expect(screen.queryByRole("button", { name: "Show the whole command" })).not.toBeInTheDocument();
+    const block = document.querySelector("[data-exec-approval-command]");
+    expect(block).toHaveAttribute("data-exec-approval-open-command");
+    expect(block).toHaveClass("whitespace-pre-wrap", "break-words", "overflow-auto");
+    expect(block).not.toHaveClass("truncate");
+    expect(block?.textContent).toBe(TAKE_ON_TEXT);
+    expect(screen.queryByRole("button", { name: /Always/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps Once off for a moment after it opens, and No on from the start", async () => {
+    vi.useFakeTimers();
+    render(takeOnCard());
+
+    expect(screen.getByRole("button", { name: "Once" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Once" })).toHaveAttribute("title", "Read the whole command first");
+    expect(screen.getByRole("button", { name: "No" })).toBeEnabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_499);
+    });
+    expect(screen.getByRole("button", { name: "Once" })).toBeDisabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Once" })).toHaveAttribute("title", "Run it this time only");
+    expect(document.querySelector("[data-exec-approval-read-to-end]")).toBeNull();
+  });
+
+  it("lets No answer at once, before the moment has passed", async () => {
+    vi.useFakeTimers();
+    render(takeOnCard());
+
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mocks.request).toHaveBeenCalledWith("exec.approval.resolve", {
+      id: "hidden-approval-id",
+      decision: "deny",
+    });
+  });
+
+  it("keeps Once off until a box that scrolls has been scrolled to its end", async () => {
+    vi.useFakeTimers();
+    fakeOverflowingBox();
+    render(takeOnCard());
+    const block = document.querySelector("[data-exec-approval-command]") as HTMLElement;
+    const scrollTo = (top: number) => {
+      Object.defineProperty(block, "scrollTop", { value: top, configurable: true });
+      fireEvent.scroll(block);
+    };
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(screen.getByRole("button", { name: "Once" })).toBeDisabled();
+    expect(screen.getByText("Scroll to the end of the command to answer.")).toBeInTheDocument();
+
+    scrollTo(250);
+    expect(screen.getByRole("button", { name: "Once" })).toBeDisabled();
+
+    scrollTo(500);
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
+    expect(document.querySelector("[data-exec-approval-read-to-end]")).toBeNull();
+  });
+
+  it("still waits out the moment when the box was scrolled to its end early", async () => {
+    vi.useFakeTimers();
+    fakeOverflowingBox();
+    render(takeOnCard());
+    const block = document.querySelector("[data-exec-approval-command]") as HTMLElement;
+
+    Object.defineProperty(block, "scrollTop", { value: 500, configurable: true });
+    fireEvent.scroll(block);
+    expect(screen.getByRole("button", { name: "Once" })).toBeDisabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
+  });
+
+  it("leaves every other card as it was: one line, and Once at once", () => {
+    vi.useFakeTimers();
+    render(takeOnCard({ openCommand: undefined }));
+
+    expect(screen.getByRole("button", { name: "Show the whole command" })).toBeInTheDocument();
+    expect(document.querySelector("[data-exec-approval-command]")).toHaveClass("truncate");
+    expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
+    // Only the expiry timer: no moment is armed.
+    expect(vi.getTimerCount()).toBe(1);
+  });
+});
+
+/**
  * After a reload the rollup keeps only the latest entry for a card: the
  * operator's answer, or the follow-up that says how the command ended.
  */
