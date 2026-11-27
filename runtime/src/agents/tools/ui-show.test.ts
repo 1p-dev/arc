@@ -1121,17 +1121,17 @@ describe("ui_update", () => {
     expect(store.get(uiId)).toMatchObject({ data: { body: "Done", meta: { urgent: true, tags: ["b"] } }, revision: 2 });
   });
 
-  it("is owner-session only, and names an unknown card", async () => {
+  it("answers identically for an unknown card and another chat's card so card ids cannot be probed (T-a785c46913a2)", async () => {
     const uiId = await shown();
     const other = tools().uiUpdate({ sessionKey: "agent:main:other" });
-    expect(result(await other.execute("u", { uiId, close: true }))).toEqual({
-      error: "ui_not_owner",
-      message: "Only the chat that showed a card can change it.",
-    });
-    expect(store.get(uiId)?.state).toBe("open");
-    expect(result(await other.execute("u", { uiId: "ui_zzzzzzzzzzzzzzzzzzzz", close: true }))).toMatchObject({
+    const theirs = result(await other.execute("u", { uiId, close: true }));
+    const missing = result(await other.execute("u", { uiId: "ui_zzzzzzzzzzzzzzzzzzzz", close: true }));
+    expect(theirs).toEqual({
       error: "ui_unknown",
+      message: "No card with that id in this chat.",
     });
+    expect(theirs).toEqual(missing);
+    expect(store.get(uiId)?.state).toBe("open");
   });
 
   it("closes, and resets an answered card into a new round", async () => {
