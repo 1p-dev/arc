@@ -1,3 +1,5 @@
+import { pathIsSecretLocation } from "../../../security/secret-locations.js";
+import { resolveAgentName } from "../../agent-name.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../../confirm/call.js";
 import { cleanConfirmReason } from "../../confirm/reason.js";
 import { recordConfirmedCall } from "../../confirm/record.js";
@@ -7,10 +9,8 @@ import {
   type ConfirmBinding,
   type ConfirmRefusal,
 } from "../../confirm/tokens.js";
-import { resolveAgentName } from "../../agent-name.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
 import { CARD_QUOTE_MAX_CHARS, rawOf, visibleOnCard } from "./card-text.js";
-import { pathIsSecretLocation } from "../../../security/secret-locations.js";
 import { insideSessionMayDrive } from "./inside-session.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, type TakeOnCardDeps } from "./take-on-card.js";

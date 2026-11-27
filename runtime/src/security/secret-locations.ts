@@ -85,4 +85,3 @@ export function pathIsSecretLocation(path: unknown): boolean {
     SECRET_PATH_SEQUENCES.some((sequence) => joined.includes(`/${sequence}/`))
   );
 }
-
