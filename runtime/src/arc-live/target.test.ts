@@ -118,10 +118,11 @@ describe("the decision itself", () => {
     const deps = {
       isPretendProject: (id: string) => id === PRETEND,
       newestChatOf: (id: string) => (asked.push(id), "k"),
+      pretendSettingNotSetUp: () => false,
     };
-    expect(arcTargetOf(REAL, deps)).toEqual({ pretend: false, chat: null });
+    expect(arcTargetOf(REAL, deps)).toEqual({ pretend: false, chat: null, notSetUp: false });
     expect(asked).toEqual([]);
-    expect(arcTargetOf(PRETEND, deps)).toEqual({ pretend: true, chat: "k" });
+    expect(arcTargetOf(PRETEND, deps)).toEqual({ pretend: true, chat: "k", notSetUp: false });
   });
 });
 

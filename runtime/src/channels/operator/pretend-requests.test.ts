@@ -114,7 +114,7 @@ describe("a question raised in a pretend project reaches no channel of the opera
 
   it("is still answered like any other: the asking chat's own flow is not touched", async () => {
     const asked = await askOperator({ question: "Ship it?", source: PRETEND });
-    const answered = await respondToOperatorRequest({ requestId: asked.requestId, answer: "yes" });
+    const answered = await respondToOperatorRequest({ requestId: asked.requestId, answer: "yes", via: "in-app" });
     expect(answered.ok).toBe(true);
     expect(getOperatorRequest(asked.requestId)).toMatchObject({ status: "answered", answer: "yes" });
     expect(sends).toEqual([]);
