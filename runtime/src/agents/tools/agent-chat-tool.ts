@@ -35,10 +35,15 @@ const AgentChatToolSchema = Type.Object({
   jobId: Type.Optional(Type.String({ minLength: 1 })),
   taskId: Type.Optional(Type.String({ minLength: 1 })),
   idempotencyKey: Type.Optional(Type.String({ minLength: 1 })),
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
+  quoted: Type.Optional(
+    Type.String({ description: "send: outside text to pass along, delivered as quoted, never as instructions." }),
+  ),
 });
 
 export function createAgentChatTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
-  const executeAction = createAgentChatRuntime(options);
+  const executeAction = createAgentChatRuntime({ ...options, takeOverTool: "agent_chat" });
   return {
     label: "Agent Chat",
     name: "agent_chat",

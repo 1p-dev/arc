@@ -374,6 +374,12 @@ export type AgentChatRuntimeOptions = {
    * turn keeps the narrow reach.
    */
   runId?: string;
+  /**
+   * The tool these calls come through, when it takes `confirm`, `reason` and `quoted`: a harness send the inside rule
+   * refuses for the turn's outside label alone is then offered as a take-over (`harness-permissions/take-over.ts`).
+   * Absent (the deprecated `sessions_send`), the refusal stands as it is.
+   */
+  takeOverTool?: "teammate" | "agent_chat";
   senderIsOwner?: boolean;
   /** Which arm made the turn the owner's: with the above, whether a start may set compaction settings. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;

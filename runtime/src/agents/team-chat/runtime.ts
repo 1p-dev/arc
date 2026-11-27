@@ -26,7 +26,10 @@ import {
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
-import { harnessDriverStamp } from "../harness-permissions/index.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { harnessDriverStamp, isHarnessSession } from "../harness-permissions/index.js";
+import { readRecentInboundTexts } from "../harness-permissions/take-over-inbound.js";
+import { decideHarnessTakeOver, harnessTakeOverOffered, withQuotedText } from "../harness-permissions/take-over.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
@@ -227,7 +230,7 @@ export function createAgentChatRuntime(
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
     // config for every execution so grants and revocations apply immediately.
-    const context = resolveAgentChatToolContext(options);
+    let context = resolveAgentChatToolContext(options);
     const requesterAccess = checkAgentChatRequesterAccess(context);
     if (!requesterAccess.ok) {
       return jsonResult({ status: requesterAccess.status, error: requesterAccess.error });
@@ -256,7 +259,9 @@ export function createAgentChatRuntime(
     );
     // Where the sending turn came from (`sessions/message-origin.ts`), read
     // once with the context (`agents/harness-permissions/drive.ts`).
-    const senderOrigin: TurnOrigin = context.senderOrigin;
+    let senderOrigin: TurnOrigin = context.senderOrigin;
+    // A harness send this agent took over from an outside-labelled turn (`harness-permissions/take-over.ts`).
+    let takenOverMessage: string | undefined;
     if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
       return jsonResult({
         status: "error",
@@ -486,6 +491,37 @@ export function createAgentChatRuntime(
       // an existence-aware session guard cannot validate that key yet.
       // Existing threadIds must be checked again before any remote read or
       // mutation so later A2A revocations take effect within the same attempt.
+      if (action === "send" && isHarnessSession(context.cfg, oriented.recipientSessionKey)) {
+        const sender = {
+          sessionKey: context.requesterSessionKey,
+          sandboxed: context.requesterSandboxed,
+          origin: senderOrigin,
+        };
+        // Only a send the inside rule refuses for the turn's outside label alone may be taken over (Frank, 27 Nov).
+        if (options.takeOverTool && harnessTakeOverOffered(sender)) {
+          const decision = await decideHarnessTakeOver(
+            {
+              // The call as the agent sent it: the runtime's own `__` fields are not part of it.
+              confirm: toolCallConfirmOf(
+                options.takeOverTool,
+                Object.fromEntries(Object.entries(args).filter(([key]) => !key.startsWith("__"))),
+              ),
+              sender,
+              runId: options.runId?.trim() ?? "",
+              targetSessionKey: oriented.recipientSessionKey,
+              brief: typeof args.message === "string" ? args.message.trim() : "",
+              quoted: typeof args.quoted === "string" ? args.quoted : undefined,
+            },
+            { readRecentInbound: readRecentInboundTexts },
+          );
+          if (decision.kind === "answer") {
+            return jsonResult({ status: "forbidden", error: decision.code, message: decision.message });
+          }
+          senderOrigin = decision.origin;
+          context = { ...context, senderOrigin };
+          takenOverMessage = decision.message;
+        }
+      }
       const access = await checkAgentChatTargetAccess({
         context,
         targetSessionKey: oriented.recipientSessionKey,
@@ -543,7 +579,8 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
 
-    const message = typeof args.message === "string" ? args.message.trim() : "";
+    const brief = typeof args.message === "string" ? args.message.trim() : "";
+    const message = brief ? (takenOverMessage ?? withQuotedText(brief, args.quoted)) : "";
     if (!message) {
       return jsonResult({ status: "error", error: "message is required." });
     }

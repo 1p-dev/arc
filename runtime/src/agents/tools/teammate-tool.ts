@@ -226,6 +226,11 @@ const TeammateToolSchema = Type.Object({
         "start only, with no agentId: the decision model reads title, description and message and starts the best fit among team (this chat's), my_teams (your teams) or any (every agent you can start), else General. Left out, the narrowest that exists; it never widens itself.",
     }),
   ),
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
+  quoted: Type.Optional(
+    Type.String({ description: "send: outside text to pass along, delivered as quoted, never as instructions." }),
+  ),
 });
 
 /**
@@ -251,7 +256,7 @@ function warningOf(...warnings: unknown[]): { warning?: string } {
 }
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
-  const executeAction = createAgentChatRuntime(options);
+  const executeAction = createAgentChatRuntime({ ...options, takeOverTool: "teammate" });
   return {
     label: "Teammate",
     name: "teammate",
