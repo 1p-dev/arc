@@ -37,7 +37,7 @@ import { createPermissionRequestTool } from "./tools/permission-request-tool.js"
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
 import {
   type OperatorDeviceTurn,
-  resolveOperatorDeviceDenial,
+  resolveSessionOperatorDeviceDenial,
   withOperatorDeviceCheckAtCall,
 } from "./tools/policy/operator-devices.js";
 import { TEAMMATE_SEND_TOOL_NAME } from "./tools/policy/teammate-tools.js";
@@ -323,9 +323,13 @@ export function createPlayerOneTools(
     agentId: options?.requesterAgentIdOverride,
     runId: options?.runId,
   };
-  // Every action of `nodes` is on one of the operator's paired devices, so a
-  // turn that may not reach them is not given the tool at all, and each call
-  // asks again, as exec and the browser do.
+  // Every action of `nodes` is on one of the operator's paired devices. Omit
+  // the tool only when the SESSION itself can never reach devices (hosted
+  // chat, non-local agent, shared/contact chat, harness session), so per-turn
+  // origin shifts (e.g. an operator message into a teammate's session) keep
+  // the tool block stable for prompt caching; each call still enforces the
+  // full per-turn inside rule through `withOperatorDeviceCheckAtCall`, as
+  // `exec` and `browser` do.
   // The turn a side model locates elements for, in a page (`browser`) or in a window (`nodes` input_steps).
   const locateContext = {
     agentId: requesterAgentId,
@@ -336,7 +340,7 @@ export function createPlayerOneTools(
     modelId: options?.modelId,
     jailed: isAgentJailed(requesterAgentId),
   };
-  const nodesTool = resolveOperatorDeviceDenial(operatorDeviceTurn)
+  const nodesTool = resolveSessionOperatorDeviceDenial(operatorDeviceTurn)
     ? null
     : withOperatorDeviceCheckAtCall(
         operatorDeviceTurn,

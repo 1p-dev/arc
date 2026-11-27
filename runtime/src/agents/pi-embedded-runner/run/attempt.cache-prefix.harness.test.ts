@@ -647,6 +647,40 @@ describe("a chat's turns through the real attempt keep the Anthropic cached pref
   );
 
   it(
+    "an operator message into a teammate's session keeps the tools block and cached prefix byte-identical",
+    async () => {
+      const chat = session("teammate-operator", 6);
+      const lead = `agent:${AGENT_ID}:subagent:a2a-cache-prefix-lead`;
+      const teamChat = {
+        record: {
+          threadId: "thread-cache-prefix-teammate-op",
+          fromAgentId: AGENT_ID,
+          fromSessionKey: lead,
+          toAgentId: AGENT_ID,
+          toSessionKey: chat.sessionKey,
+          deliveryMode: "wake",
+          direction: "incoming",
+          replyGuidance: true,
+        },
+      } as RunParams["teamChat"];
+      const [first] = await turn(chat, "teammate-op-1", {
+        prompt: "Please look into the failing build and report back.",
+        trigger: "user",
+        messageChannel: "internal",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: lead, sourceTool: "teammate" },
+        teamChat,
+      });
+      // Operator message sent directly into that teammate's session: must not add oc_nodes or alter tools[].
+      const [second] = await turn(chat, "teammate-op-2", {
+        prompt: "Any update?",
+      });
+
+      expectPrefixKept(chat, "operator turn after teammate turn", first, second);
+    },
+    CASE_BUDGET_MS,
+  );
+
+  it(
     "a system-entry turn sends the history an ordinary turn sends, an answered image as it was",
     async () => {
       const chat = session("system-entry", 2);

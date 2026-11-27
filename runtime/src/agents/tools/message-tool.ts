@@ -23,7 +23,7 @@ import { getToolResult, runMessageAction } from "../../infra/outbound/message-ac
 import { POLL_CREATION_PARAM_DEFS, SHARED_POLL_CREATION_PARAM_NAMES } from "../../poll-params.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
 import { stripReasoningTagsFromText } from "../../shared/text/reasoning-tags.js";
-import { normalizeMessageChannel } from "../../utils/message-channel.js";
+import { isDeliverableMessageChannel, normalizeMessageChannel } from "../../utils/message-channel.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { listChannelSupportedActions } from "../channel-tools.js";
 import { channelTargetSchema, channelTargetsSchema, stringEnum } from "../schema/typebox.js";
@@ -409,6 +409,18 @@ type MessageToolOptions = {
   requesterSenderId?: string;
 };
 
+/**
+ * Only deliverable messaging channels (telegram, whatsapp, slack, ...) scope
+ * the message tool's schema and description; internal UI channels such as
+ * `webchat` have no channel plugin and must build the same schema as
+ * `internal` turns so switching between teammate and operator turns keeps the
+ * tool block byte-identical for prompt caching.
+ */
+function resolveDeliverableCurrentChannel(provider?: string): string | undefined {
+  const normalized = normalizeMessageChannel(provider);
+  return normalized && isDeliverableMessageChannel(normalized) ? normalized : undefined;
+}
+
 function resolveMessageToolSchemaActions(params: {
   cfg: PlayerOneConfig;
   currentChannelProvider?: string;
@@ -421,7 +433,7 @@ function resolveMessageToolSchemaActions(params: {
   agentId?: string;
   requesterSenderId?: string;
 }): string[] {
-  const currentChannel = normalizeMessageChannel(params.currentChannelProvider);
+  const currentChannel = resolveDeliverableCurrentChannel(params.currentChannelProvider);
   if (currentChannel) {
     const scopedActions = listChannelSupportedActions({
       cfg: params.cfg,
@@ -478,7 +490,7 @@ function resolveIncludeCapability(
   },
   capability: ChannelMessageCapability,
 ): boolean {
-  const currentChannel = normalizeMessageChannel(params.currentChannelProvider);
+  const currentChannel = resolveDeliverableCurrentChannel(params.currentChannelProvider);
   if (currentChannel) {
     return channelSupportsMessageCapabilityForChannel(
       {
@@ -530,7 +542,7 @@ function buildMessageToolSchema(params: {
   const includeInteractive = resolveIncludeInteractive(params);
   const extraProperties = resolveChannelMessageToolSchemaProperties({
     cfg: params.cfg,
-    channel: normalizeMessageChannel(params.currentChannelProvider),
+    channel: resolveDeliverableCurrentChannel(params.currentChannelProvider),
     currentChannelId: params.currentChannelId,
     currentThreadTs: params.currentThreadTs,
     currentMessageId: params.currentMessageId,
@@ -568,7 +580,7 @@ function buildMessageToolDescription(options?: {
 }): string {
   const baseDescription = "Send, delete, and manage messages via channel plugins.";
   const resolvedOptions = options ?? {};
-  const currentChannel = normalizeMessageChannel(resolvedOptions.currentChannel);
+  const currentChannel = resolveDeliverableCurrentChannel(resolvedOptions.currentChannel);
 
   // If we have a current channel, show its actions and list other configured channels
   if (currentChannel) {
