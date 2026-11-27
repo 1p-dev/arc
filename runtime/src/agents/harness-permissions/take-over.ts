@@ -1,8 +1,12 @@
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { scopeOf } from "../agent-harness/scope.js";
+import { getAgentHarness } from "../agent-harness/store.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, type ToolCallConfirm } from "../confirm/call.js";
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
+import { CardQuotes } from "../tools/policy/take-on-card.js";
 import { outsideLabelTakeOverOffered } from "../tools/policy/take-over-offer.js";
 
 /**
@@ -39,6 +43,51 @@ export function takenOverOrigin(origin: TurnOrigin): TurnOrigin {
     ...(origin.scheduledJobMakers ? { scheduledJobMakers: origin.scheduledJobMakers } : {}),
     ...(origin.receivedScheduledJobs ? { receivedScheduledJobs: origin.receivedScheduledJobs } : {}),
   };
+}
+
+/**
+ * The harness agent a taken-over send goes to, as its stored settings show it (`agent_harness`, read here on the
+ * server, never from the call): whether it may change nothing (`mayChange: nothing`), and the computer it runs on.
+ * Rule 2 of D-1127 (Frank, 27 Nov 2026 12:15; the Arc lead, 13:22): a take-on to a harness that can change things
+ * waits for the operator's yes on a card, since the harness then changes things on that computer as the agent's own
+ * work. A key that names no harness agent, or a row that will not read, can change things as far as anyone can tell.
+ */
+export type HarnessTakeOnTarget = { agentId: string | undefined; readOnly: boolean; machine: string | undefined };
+
+export function harnessTakeOnTarget(targetSessionKey: string): HarnessTakeOnTarget {
+  const agentId = parseAgentSessionKey(targetSessionKey)?.agentId;
+  if (!agentId) {
+    return { agentId: undefined, readOnly: false, machine: undefined };
+  }
+  try {
+    const row = getAgentHarness(agentId);
+    return { agentId, readOnly: row !== undefined && scopeOf(row) === "nothing", machine: row?.machine ?? undefined };
+  } catch {
+    return { agentId, readOnly: false, machine: undefined };
+  }
+}
+
+/**
+ * Pure. What the operator's card says for a taken-over send to a harness that can change things: who asks, for work
+ * from whom, to which harness agent on which computer, and the brief and any quoted outside text in full, every
+ * character shown (`take-on-card.ts`).
+ */
+export function harnessTakeOnCardLine(params: {
+  agentId: string;
+  target: HarnessTakeOnTarget;
+  brief: string;
+  quoted?: string;
+}): string {
+  const q = new CardQuotes();
+  const harness = q.quote(params.target.agentId ?? "a coding harness", "harness agent");
+  const computer = params.target.machine
+    ? `the computer ${q.quote(params.target.machine, "computer")}`
+    : "this installation";
+  const sentence =
+    `${q.quote(params.agentId, "agent")} asks to send work from a contact's direct message to ${harness} on ` +
+    `${computer}, which can change things there: ${q.quote(params.brief, "brief")}` +
+    (params.quoted?.trim() ? `, with text quoted from outside: ${q.quote(params.quoted, "quoted text")}` : "");
+  return q.line(sentence);
 }
 
 /** Pure. A span of `length` characters of `brief` found word for word in any of `outside`, after folding spaces and case. */

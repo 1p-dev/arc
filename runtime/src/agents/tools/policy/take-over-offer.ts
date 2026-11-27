@@ -26,7 +26,7 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
 export const TAKE_OVER_OFFER_ENABLED = true;
 
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
-const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger", "outside-entry"]);
+const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger"]);
 
 /** Who asks whether one call may be taken on: the turn's session, agent and origin. */
 export type TakeOnSender = {
