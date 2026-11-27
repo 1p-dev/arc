@@ -36,11 +36,11 @@ export function isMachineSignInStatus(value: unknown): value is MachineSignInSta
   return typeof value === "string" && (MACHINE_SIGN_IN_STATUSES as readonly string[]).includes(value);
 }
 
-/** The account id of `provider`'s sign-in on the computer `nodeId`: `google-antigravity:<nodeId>`. */
-export function machineSignInProfileId(
-  nodeId: string,
-  provider: MachineSignInProvider = GOOGLE_ANTIGRAVITY_PROVIDER,
-): string {
+/**
+ * The account id of `provider`'s sign-in on the computer `nodeId` (`google-antigravity:<nodeId>`). The provider is the
+ * harness definition's `login.provider`, passed by every caller.
+ */
+export function machineSignInProfileId(nodeId: string, provider: MachineSignInProvider): string {
   return `${provider}:${nodeId}`;
 }
 

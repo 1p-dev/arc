@@ -36,9 +36,10 @@ export async function readOwnSignInAccountFacts(params: {
     { loadAuthProfileStore },
     { isMachineSignInCredential },
     { readHarnessPoolRecord },
-    { ownSignInProviderOf, harnessDefinitionOf },
-    { isMachineSignInProvider, machineSignInProfileId },
+    { harnessDefinitionOf },
+    { machineSignInProfileId },
     { isOperatorDisableActive, isUsageCooldownActive },
+    { harnessSignIn },
   ] = await Promise.all([
     import("../../machines/store.js"),
     import("../../agents/auth-profiles/store.js"),
@@ -47,20 +48,27 @@ export async function readOwnSignInAccountFacts(params: {
     import("../../canon/harnesses/index.js"),
     import("../../canon/machine-sign-in.js"),
     import("../../canon/availability.js"),
+    import("../../agents/harnesses/sign-in.js"),
   ]);
-  const provider = ownSignInProviderOf(params.harness);
+  const signIn = harnessSignIn(params.harness);
+  const definition = harnessDefinitionOf(params.harness);
   const machine = readMachine(params.machine);
-  if (!provider || !isMachineSignInProvider(provider) || machine?.kind !== "sidekick") {
+  if (!signIn || !definition || machine?.kind !== "sidekick") {
     return undefined;
   }
-  const profileId = machineSignInProfileId(machine.nodeId, provider);
-  const facts: OwnSignInAccountFacts = { profileId, computerName: machine.name };
+  const profileId = machineSignInProfileId(machine.nodeId, signIn.provider);
+  const facts: OwnSignInAccountFacts = {
+    profileId,
+    accountWords: signIn.accountWords,
+    setupSkill: definition.setupSkill,
+    computerName: machine.name,
+  };
   const store = loadAuthProfileStore();
   const account = store.profiles[profileId];
   if (!isMachineSignInCredential(account)) {
     return facts;
   }
-  const harness = harnessDefinitionOf(params.harness)?.id ?? params.harness;
+  const harness = definition.id;
   const stats = store.usageStats?.[profileId];
   return {
     ...facts,

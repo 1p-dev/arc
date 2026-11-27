@@ -1,6 +1,7 @@
 import fs from "node:fs";
-import { antigravityUsageEntries, type AntigravityUsageEntry } from "../../acp/harness-client/antigravity/usage.js";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
+import { harnessSignIns } from "../../agents/harnesses/sign-in.js";
+import type { OwnSignInUsageEntry } from "../../agents/harnesses/types.js";
 import { loadConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
 import { findSessionEntriesBySessionIds } from "../../config/sessions/store.js";
@@ -592,13 +593,15 @@ export const usageHandlers: GatewayRequestHandlers = {
       // A later usage poll will retry the reconciliation.
       context.logGateway.warn(`provider cooldown reconciliation failed: ${String(error)}`);
     }
-    // Each Antigravity CLI sign-in's tile, from its stored reads only, added after the reconciler so it never takes
-    // them for an account of Arc's (`acp/harness-client/antigravity/usage.ts`).
-    let signIns: AntigravityUsageEntry[] = [];
-    try {
-      signIns = antigravityUsageEntries();
-    } catch (error) {
-      context.logGateway.warn(`antigravity usage entries unavailable: ${String(error)}`);
+    // Each own sign-in's tile on a computer, from its harness's sign-in hook, added after the reconciler so it never
+    // takes them for an account of Arc's (`agents/harnesses/sign-in.ts`).
+    const signIns: OwnSignInUsageEntry[] = [];
+    for (const [harness, hook] of harnessSignIns()) {
+      try {
+        signIns.push(...hook.usageEntries());
+      } catch (error) {
+        context.logGateway.warn(`${harness} usage entries unavailable: ${String(error)}`);
+      }
     }
     respond(
       true,

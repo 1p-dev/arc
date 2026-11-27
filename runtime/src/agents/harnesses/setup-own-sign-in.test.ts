@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { agySignInAccountOf, applyAgySignIn } from "../../acp/harness-client/antigravity/account.js";
 import { HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
+import { GOOGLE_ANTIGRAVITY_PROVIDER } from "../../canon/machine-sign-in.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -41,6 +42,7 @@ function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
   const store: AuthProfileStore = { version: 1, profiles: {} };
   if (chatSaw) {
     applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
       computerName: "studio",
       now: NOW,
@@ -49,10 +51,16 @@ function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
   }
   const ownSignIn: OwnSignInSetupDeps = {
     machine: (name) => ({ studio: STUDIO, box: SSH })[name],
-    account: vi.fn((nodeId: string) => agySignInAccountOf(store, nodeId)),
+    account: vi.fn((nodeId: string) => agySignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)),
     tell: vi.fn(async ({ nodeId, computerName, told }) => {
-      applyAgySignIn(store, { nodeId, computerName, now: NOW + 1, change: { kind: "told", ...told } });
-      return agySignInAccountOf(store, nodeId);
+      applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId,
+        computerName,
+        now: NOW + 1,
+        change: { kind: "told", ...told },
+      });
+      return agySignInAccountOf(store, nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
     }),
   };
   const readiness = {
@@ -97,14 +105,20 @@ describe("harness_setup for Antigravity CLI", () => {
   it("keeps a told email on the account, marked as told and never checked", async () => {
     const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
     const report = await run({ email: "sam@example.com" });
-    expect(agySignInAccountOf(store, NODE)).toMatchObject({ email: "sam@example.com", metadata: { emailTold: "1" } });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      email: "sam@example.com",
+      metadata: { emailTold: "1" },
+    });
     expect(accountCheck(report)?.says).toContain("sam@example.com (as told, not checked)");
   });
 
   it("keeps a told status, creating the account: needs-verifying is the operator's step", async () => {
     const { store, run } = setup(row("antigravity", "studio"));
     const report = await run({ status: "needs-verifying", email: "sam@example.com" });
-    expect(agySignInAccountOf(store, NODE)).toMatchObject({ status: "needs-verifying", email: "sam@example.com" });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      status: "needs-verifying",
+      email: "sam@example.com",
+    });
     expect(report.ready).toBe(false);
     expect(report.nextStepBy).toBe("operator");
     expect(report.nextStep).toMatch(/verifies their Google account/u);
@@ -119,7 +133,7 @@ describe("harness_setup for Antigravity CLI", () => {
   it("refuses an email that is not an address, and keeps the rest", async () => {
     const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
     const report = await run({ email: "not an email" });
-    expect(agySignInAccountOf(store, NODE)?.email).toBeUndefined();
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBeUndefined();
     expect(report.ownSignIn?.emailRefused).toBe(true);
   });
 

@@ -5,10 +5,11 @@
  * bill.
  */
 
-import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { PROTOCOL_PROXY_ENDPOINTS, protocolProxyEndpointById } from "../../gateway/protocol-proxy-endpoints.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { harnessSignIn } from "./sign-in.js";
 
 /** One way the harness runs: through Arc's endpoint always, on which accounts and models. */
 export type HarnessSetupOption = { recommended: boolean; says: string };
@@ -50,14 +51,10 @@ const OTHER_MODELS =
  * routing profile.
  */
 export function harnessSetupOptions(harness: HarnessDefinition): HarnessSetupOption[] {
-  // The one waiver (Frank, 26 Nov 2026): on the person's own sign-in, on its paired computer, never through the endpoint.
-  if (harnessRunsOnOwnSignIn(harness.id)) {
-    return [
-      {
-        recommended: true,
-        says: `On the person's own Google sign-in, on one paired computer: installed and signed in there by hand (the ${harness.setupSkill} skill), with its agent set to run on that computer. It never goes through Arc's endpoint and never runs on this installation; its models are the ones that sign-in serves.`,
-      },
-    ];
+  // The one waiver (Frank, 26 Nov 2026): on the person's own sign-in, on its paired computer, in its hook's words.
+  const signIn = harnessSignIn(harness.id);
+  if (signIn) {
+    return [{ recommended: true, says: signIn.setup.option(harness) }];
   }
   if (!harness.provider) {
     return [

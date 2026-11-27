@@ -1,7 +1,7 @@
 /**
  * The account Arc keeps for the Google sign-in the user's own Antigravity CLI holds on their computer (plan A-1126-42,
- * part B): `google-antigravity:<nodeId>`, a `machine` credential with no secret (canon `machine-sign-in.ts`). This is
- * its one writer.
+ * part B): `<provider>:<nodeId>`, `provider` being the harness definition's `login.provider` (`google-antigravity`), a
+ * `machine` credential with no secret (canon `machine-sign-in.ts`). This is its one writer.
  *
  * Arc runs nothing on the computer to learn about the sign-in (no `agy -p` of any kind): the account says only what the
  * sessions themselves saw.
@@ -22,15 +22,15 @@ import { isMachineSignInCredential } from "../../../agents/auth-profiles/machine
 import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../../../agents/auth-profiles/types.js";
 import { markProfileUsageCooldown } from "../../../agents/auth-profiles/usage.js";
+import type { HarnessSignInChange } from "../../../agents/harnesses/types.js";
 import {
-  GOOGLE_ANTIGRAVITY_PROVIDER,
   MACHINE_SIGN_IN_METADATA,
+  type MachineSignInProvider,
   type MachineSignInStatus,
   machineSignInProfileId,
 } from "../../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { readAgySignIn } from "./quota-store.js";
-import type { AgySignInEvent } from "./quota.js";
 import { antigravityInferredPlan } from "./usage.js";
 
 const log = createSubsystemLogger("acp/antigravity-account");
@@ -39,11 +39,15 @@ const log = createSubsystemLogger("acp/antigravity-account");
 const MAX_EMAIL = 254;
 
 /** What changes the account: what a session's turns found, or what the person told the setup. */
-export type AgySignInChange = AgySignInEvent | { kind: "told"; status?: MachineSignInStatus; email?: string };
+export type AgySignInChange = HarnessSignInChange;
 
-/** The account of the sign-in on `nodeId`, when the store holds one. */
-export function agySignInAccountOf(store: AuthProfileStore, nodeId: string): MachineSignInCredential | undefined {
-  const found = store.profiles[machineSignInProfileId(nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)];
+/** The account of `provider`'s sign-in on `nodeId`, when the store holds one. */
+export function agySignInAccountOf(
+  store: AuthProfileStore,
+  nodeId: string,
+  provider: MachineSignInProvider,
+): MachineSignInCredential | undefined {
+  const found = store.profiles[machineSignInProfileId(nodeId, provider)];
   return isMachineSignInCredential(found) ? found : undefined;
 }
 
@@ -79,10 +83,17 @@ function nextStatus(
  */
 export function applyAgySignIn(
   store: AuthProfileStore,
-  params: { nodeId: string; computerName?: string; plan?: string; now: number; change: AgySignInChange },
+  params: {
+    provider: MachineSignInProvider;
+    nodeId: string;
+    computerName?: string;
+    plan?: string;
+    now: number;
+    change: AgySignInChange;
+  },
 ): boolean {
-  const { nodeId, change, now } = params;
-  const profileId = machineSignInProfileId(nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
+  const { provider, nodeId, change, now } = params;
+  const profileId = machineSignInProfileId(nodeId, provider);
   const existing = store.profiles[profileId];
   // Never over another kind of entry at this id: that is not this writer's.
   if (existing && !isMachineSignInCredential(existing)) {
@@ -107,7 +118,7 @@ export function applyAgySignIn(
   }
   const next: MachineSignInCredential = {
     type: "machine",
-    provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+    provider,
     nodeId,
     status,
     statusAt: existing && existing.status === status ? existing.statusAt : now,
@@ -145,16 +156,23 @@ const liveDeps: AgyAccountDeps = {
  * there is none, or the store could not be written). Never throws.
  */
 export async function recordAgySignIn(
-  params: { nodeId: string; computerName?: string; now: number; change: AgySignInChange },
+  params: {
+    provider: MachineSignInProvider;
+    nodeId: string;
+    computerName?: string;
+    now: number;
+    change: AgySignInChange;
+  },
   deps: AgyAccountDeps = liveDeps,
 ): Promise<MachineSignInCredential | undefined> {
-  const profileId = machineSignInProfileId(params.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
+  const { provider } = params;
+  const profileId = machineSignInProfileId(params.nodeId, provider);
   try {
     if (params.change.kind === "resting") {
       // Only an account that exists rests: the usage cooldown's own writer, under its own lock.
       const { rest } = params.change;
       const store = deps.read();
-      const account = agySignInAccountOf(store, params.nodeId);
+      const account = agySignInAccountOf(store, params.nodeId, provider);
       if (account) {
         await deps.markCooldown({ store, profileId, until: rest.until, reason: rest.reason });
         log.info(`evt=agy-account-resting profile=${profileId} until=${new Date(rest.until).toISOString()}`);
@@ -166,7 +184,7 @@ export async function recordAgySignIn(
     // Every turn that ends well says so: only one that would change the account takes the store's lock.
     const seen = structuredClone(deps.read());
     if (!applyAgySignIn(seen, change)) {
-      return agySignInAccountOf(seen, params.nodeId);
+      return agySignInAccountOf(seen, params.nodeId, provider);
     }
     let changed = false;
     const store = await deps.update({
@@ -178,7 +196,7 @@ export async function recordAgySignIn(
     if (!store) {
       return undefined;
     }
-    const account = agySignInAccountOf(store, params.nodeId);
+    const account = agySignInAccountOf(store, params.nodeId, provider);
     if (changed && account) {
       log.info(`evt=agy-account-recorded profile=${profileId} status=${account.status} by=${params.change.kind}`);
     }

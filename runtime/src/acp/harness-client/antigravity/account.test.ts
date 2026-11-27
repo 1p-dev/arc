@@ -25,7 +25,7 @@ import { ANTIGRAVITY_PLAN_HIGH } from "./usage.js";
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
 const NODE = "node-7f3a";
-const ID = machineSignInProfileId(NODE);
+const ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER);
 const GEMINI_RESET = "2026-12-03T21:17:23Z";
 const CLAUDE_RESET = "2026-11-27T03:00:00Z";
 
@@ -71,6 +71,7 @@ describe("the account from a session's turns", () => {
     const store = empty();
     expect(
       applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
         nodeId: NODE,
         computerName: "Studio",
         plan: ANTIGRAVITY_PLAN_HIGH,
@@ -90,14 +91,35 @@ describe("the account from a session's turns", () => {
 
   it("a later turn with nothing new writes nothing, and a new computer name is kept with the status time", () => {
     const store = empty();
-    applyAgySignIn(store, { nodeId: NODE, computerName: "Studio", now: NOW, change: { kind: "turn-ok" } });
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      computerName: "Studio",
+      now: NOW,
+      change: { kind: "turn-ok" },
+    });
     expect(
-      applyAgySignIn(store, { nodeId: NODE, computerName: "Studio", now: NOW + 1, change: { kind: "turn-ok" } }),
+      applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        computerName: "Studio",
+        now: NOW + 1,
+        change: { kind: "turn-ok" },
+      }),
     ).toBe(false);
     expect(
-      applyAgySignIn(store, { nodeId: NODE, computerName: "Studio Mac", now: NOW + 2, change: { kind: "turn-ok" } }),
+      applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        computerName: "Studio Mac",
+        now: NOW + 2,
+        change: { kind: "turn-ok" },
+      }),
     ).toBe(true);
-    expect(agySignInAccountOf(store, NODE)).toMatchObject({ statusAt: NOW, metadata: { computerName: "Studio Mac" } });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      statusAt: NOW,
+      metadata: { computerName: "Studio Mac" },
+    });
   });
 
   it("never writes over another kind of entry at that id", () => {
@@ -105,7 +127,14 @@ describe("the account from a session's turns", () => {
       version: 1,
       profiles: { [ID]: { type: "api_key", provider: "google-antigravity", key: "k" } }, // secret-scan-ok: a test fixture
     } as unknown as AuthProfileStore;
-    expect(applyAgySignIn(store, { nodeId: NODE, now: NOW, change: { kind: "turn-ok" } })).toBe(false);
+    expect(
+      applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        now: NOW,
+        change: { kind: "turn-ok" },
+      }),
+    ).toBe(false);
     expect(store.profiles[ID]?.type).toBe("api_key");
   });
 });
@@ -113,18 +142,44 @@ describe("the account from a session's turns", () => {
 describe("statuses from failures", () => {
   it("a sign-in failure marks it expired, creating it when there is none; a turn that ends well signs it in again", () => {
     const store = empty();
-    applyAgySignIn(store, { nodeId: NODE, now: NOW, change: { kind: "failed", status: "expired" } });
-    expect(agySignInAccountOf(store, NODE)).toMatchObject({ status: "expired", statusAt: NOW });
-    applyAgySignIn(store, { nodeId: NODE, now: NOW + 5, change: { kind: "turn-ok" } });
-    expect(agySignInAccountOf(store, NODE)).toMatchObject({ status: "signed-in", statusAt: NOW + 5 });
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "failed", status: "expired" },
+    });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      status: "expired",
+      statusAt: NOW,
+    });
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW + 5,
+      change: { kind: "turn-ok" },
+    });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      status: "signed-in",
+      statusAt: NOW + 5,
+    });
   });
 
   it("Google's eligibility answer marks it needs-verifying, and a turn that ends well clears that", () => {
     const store = empty();
-    applyAgySignIn(store, { nodeId: NODE, now: NOW, change: { kind: "failed", status: "needs-verifying" } });
-    expect(agySignInAccountOf(store, NODE)?.status).toBe("needs-verifying");
-    applyAgySignIn(store, { nodeId: NODE, now: NOW + 2, change: { kind: "turn-ok" } });
-    expect(agySignInAccountOf(store, NODE)?.status).toBe("signed-in");
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "failed", status: "needs-verifying" },
+    });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("needs-verifying");
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW + 2,
+      change: { kind: "turn-ok" },
+    });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.status).toBe("signed-in");
   });
 
   it("a session's failed turns and its good ones tell the account, without holding up the watch", () => {
@@ -153,26 +208,42 @@ describe("statuses from failures", () => {
 describe("what the person told", () => {
   it("keeps a told email marked as told, and a told status; a later turn keeps the email", () => {
     const store = empty();
-    applyAgySignIn(store, { nodeId: NODE, now: NOW, change: { kind: "turn-ok" } });
     applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "turn-ok" },
+    });
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
       now: NOW + 1,
       change: { kind: "told", email: "sam@example.com", status: "needs-verifying" },
     });
-    expect(agySignInAccountOf(store, NODE)).toMatchObject({
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       email: "sam@example.com",
       status: "needs-verifying",
       metadata: { emailTold: "1" },
     });
-    applyAgySignIn(store, { nodeId: NODE, now: NOW + 2, change: { kind: "turn-ok" } });
-    expect(agySignInAccountOf(store, NODE)?.email).toBe("sam@example.com");
+    applyAgySignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW + 2,
+      change: { kind: "turn-ok" },
+    });
+    expect(agySignInAccountOf(store, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)?.email).toBe("sam@example.com");
   });
 
   it("an email told with no status updates an account, and creates none", () => {
     const store = empty();
-    expect(applyAgySignIn(store, { nodeId: NODE, now: NOW, change: { kind: "told", email: "sam@example.com" } })).toBe(
-      false,
-    );
+    expect(
+      applyAgySignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        now: NOW,
+        change: { kind: "told", email: "sam@example.com" },
+      }),
+    ).toBe(false);
     expect(store.profiles).toEqual({});
   });
 
@@ -238,18 +309,33 @@ describe("whole-account resting, from a turn's Google limit", () => {
   it("writes the rest with the usage cooldown's own writer, only on an account that exists", async () => {
     const { deps } = fakeDeps();
     const rest = { until: Date.parse(GEMINI_RESET), reason: "weekly-limit" };
-    await recordAgySignIn({ nodeId: NODE, now: NOW, change: { kind: "resting", rest } }, deps);
+    await recordAgySignIn(
+      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "resting", rest } },
+      deps,
+    );
     expect(deps.markCooldown).not.toHaveBeenCalled();
-    await recordAgySignIn({ nodeId: NODE, now: NOW, change: { kind: "turn-ok" } }, deps);
-    await recordAgySignIn({ nodeId: NODE, now: NOW, change: { kind: "resting", rest } }, deps);
+    await recordAgySignIn(
+      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "turn-ok" } },
+      deps,
+    );
+    await recordAgySignIn(
+      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "resting", rest } },
+      deps,
+    );
     expect(deps.markCooldown).toHaveBeenCalledWith(expect.objectContaining({ profileId: ID, ...rest }));
   });
 
   it("a turn that ends well on a signed-in account takes no lock", async () => {
     const { deps } = fakeDeps();
-    await recordAgySignIn({ nodeId: NODE, now: NOW, change: { kind: "turn-ok" } }, deps);
+    await recordAgySignIn(
+      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW, change: { kind: "turn-ok" } },
+      deps,
+    );
     vi.mocked(deps.update).mockClear();
-    await recordAgySignIn({ nodeId: NODE, now: NOW + 1, change: { kind: "turn-ok" } }, deps);
+    await recordAgySignIn(
+      { provider: GOOGLE_ANTIGRAVITY_PROVIDER, nodeId: NODE, now: NOW + 1, change: { kind: "turn-ok" } },
+      deps,
+    );
     expect(deps.update).not.toHaveBeenCalled();
   });
 });
@@ -258,6 +344,7 @@ describe("through the real store", () => {
   it("writes the account through the store's locked update, rests it, and the Accounts row shows the rest", async () => {
     recordAgyQuota({ nodeId: NODE, quota: quota(0.5, 1) });
     const account = await recordAgySignIn({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: NODE,
       computerName: "Studio",
       now: NOW,
@@ -269,9 +356,17 @@ describe("through the real store", () => {
       metadata: { computerName: "Studio", plan: ANTIGRAVITY_PLAN_HIGH },
     });
     const until = Date.now() + 60 * 60_000;
-    await recordAgySignIn({ nodeId: NODE, now: NOW, change: { kind: "resting", rest: { until, reason: "5h-limit" } } });
+    await recordAgySignIn({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "resting", rest: { until, reason: "5h-limit" } },
+    });
     const stored = loadAuthProfileStore();
-    expect(agySignInAccountOf(stored, NODE)).toMatchObject({ status: "signed-in", nodeId: NODE });
+    expect(agySignInAccountOf(stored, NODE, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      status: "signed-in",
+      nodeId: NODE,
+    });
     expect(stored.usageStats?.[ID]?.usageCooldownUntil).toBe(until);
     // Provider health skips these accounts, so the row carries the rest itself.
     const row = checkOnboardStatus(resolvePlayerOneStateDir()).providers.find((one) => one.id === ID);
@@ -290,6 +385,8 @@ describe("no read on the computer", () => {
   it("no file of the account's, the setup's or the session start's launches a command on the computer", () => {
     const files = [
       "./account.ts",
+      "./sign-in.ts",
+      "./setup-check.ts",
       "../../control-plane/own-sign-in-account.ts",
       "../../control-plane/harness-endpoint.runtime.ts",
       "../../../agents/harnesses/setup-own-sign-in.ts",

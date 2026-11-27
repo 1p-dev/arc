@@ -43,7 +43,7 @@ function runtimeWith(account = vi.fn(async () => undefined), failWith = "no proc
       facts: () => ({ connected: true, platform: "linux", displayName: COMPUTER.name, relay: true }),
       publicEndpoints: () => undefined,
     },
-    agyQuota: { now: () => NOW, account },
+    ownSignIn: { now: () => NOW, write: account },
   });
   return { runtime, open };
 }
