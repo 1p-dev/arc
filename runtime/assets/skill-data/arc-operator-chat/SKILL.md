@@ -67,6 +67,7 @@ Before asking the operator anything
 - [ ] Each question on Now at once with `questions`, one per card, even while they're here; none only in a message; answered or stale cards taken off or replaced
 
 Before compaction, and after it
+- [ ] Learnings from this session that hold beyond it (a preference, a wish, a rule) saved where they belong, in every place future agents will reach them. First weigh each one: a standing wish, or a one-off for this job? Save a one-off as a note with its context, never as a rule.
 - [ ] Every decision written down; the waiting list current
 - [ ] The arc's files tidied, the memory list checked
 - [ ] The working note trimmed to live state
