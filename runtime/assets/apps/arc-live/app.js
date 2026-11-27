@@ -65,6 +65,10 @@
       return rootKey || chat;
     },
     openChat: openChat,
+    /** The arcs that wrote lately, newest first, each `{ key, name }` (`reads.loadChoices`): the Organization page draws them all. */
+    arcs: function () {
+      return choiceList;
+    },
     /** A page drew between reads: the numbers on the row are counted again. */
     recount: function () {
       recount();

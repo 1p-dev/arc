@@ -5,12 +5,12 @@
 
 /* ---- Organization (org.js, org-tree.js) ---- */
 /*
- * The Organization page of the live arc (org.js): a search over the top of the map, the map in a stage that fills the
- * room left below it (org.js measures it), the detail of a box beside the map (330px) or, under 768px, where the chart
- * draws its tree as lines, a sheet from the bottom, and a hint under the map. The chart's own look is the shared chart's
- * (`__ui/org-chart.css`); a lit box's ring is the rule org.js writes by id. Corners are pulse.css's squircles at 8, 12
- * and 16px, a hover is an opaque tone, motion is transform and opacity, and agents' words wrap, however long, and never
- * leave their box.
+ * The Organization page of the live arc (org.js): a search over the top of the diagram, the diagram, and the detail of
+ * a node beside it (330px) or, under 768px, a sheet from the bottom. The diagram takes its place in the page and has no
+ * border, margin, padding or background of its own (Frank, 27 Nov 2026, 23:11); its nodes are cards in the container
+ * colour (`--card`, `--shadow-surface`, as the org chart's panel was). Its lines are an SVG org.js measures and draws
+ * under the nodes; a lit node's ring is the rule org.js writes by id. Corners are pulse.css's squircles at 8, 12 and
+ * 16px, motion is transform and opacity, and agents' words wrap, however long, and never leave their node.
  */
 .org { padding-top: 12px; }
 
@@ -26,7 +26,7 @@
 .org-clear { flex: none; height: 24px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-weight: 500; color: hsl(var(--foreground)); transition: background-color 0.12s var(--ease); }
 .org-clear:hover { background: hsl(var(--button-hover)); }
 
-/* Rows: a result, a session in the detail, a box of the plain list. The name is the row's one control (a title-link). */
+/* Rows: a result, a session in the detail. The name is the row's one control (a title-link). */
 .org-rows { display: grid; gap: 2px; }
 .org-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 40px; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
 .org-rt { min-width: 0; }
@@ -35,19 +35,45 @@
 .org-row .n { font-weight: 500; }
 .org-row small { font-size: 11px; color: hsl(var(--muted-foreground)); }
 .org-row.warn small { color: hsl(var(--tone-warning-fg)); }
-/* A group's row in the plain list ("6 more chats", "Show fewer"): no face, its gap kept so the names line up. */
-.org-gap { width: 24px; height: 24px; }
-.org-more .n { color: hsl(var(--muted-foreground)); }
 
-/* The stage: the map, and the detail beside it */
+/* The stage: the diagram, and the detail beside it */
 .org-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
-.org-stage[data-state="map"] { height: var(--fill, max(320px, calc(100dvh - 220px))); }
 .org-stage[data-open] { grid-template-columns: minmax(0, 1fr) 330px; }
-.org-map { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.org-chart { flex: 1 1 auto; min-width: 0; min-height: 0; }
-.org-plain { padding: 8px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
-.org-plain .org-row { padding-left: calc(8px + var(--d, 0) * 16px); }
-.org-hint { margin-top: 8px; font-size: 12px; text-align: center; color: hsl(var(--muted-foreground)); }
+.org-map { min-width: 0; }
+
+/*
+ * The diagram: each arc a column (side by side when there are several and room for them), its node on top and its
+ * divisions under it, each level 40px in from the one above (36px when narrow), so the line down a node's mark turns into each node under
+ * it. An arc whose divisions serve others keeps 40px on its right for the dashed rails; one with none keeps nothing.
+ */
+.og { position: relative; }
+.og-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.og-line { fill: none; stroke: hsl(var(--muted-foreground) / 0.45); stroke-width: 1.5; }
+.og-serve { stroke: hsl(var(--status-running) / 0.7); stroke-dasharray: 4 4; }
+.og-serve-dot { fill: hsl(var(--status-running)); }
+.og-arcs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px 24px; }
+.og-arcs.og-many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+.og-arcs > .og-item { max-width: 640px; }
+.og-arcs > .og-railed { padding-right: 40px; }
+.og-item { position: relative; min-width: 0; }
+.og-kids { display: grid; gap: 10px; margin-top: 10px; padding-left: 40px; }
+.og-kids[hidden] { display: none; }
+.og-node { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px; border-radius: 12px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); transition: box-shadow 0.15s var(--ease); }
+.og-node .av { margin-top: 1px; }
+.og-mark { display: inline-grid; place-items: center; width: var(--s, 32px); height: var(--s, 32px); border-radius: 30%; }
+.og-mark-d { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.og-body { display: grid; gap: 3px; min-width: 0; }
+.og-name { justify-self: start; max-width: 100%; font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.og-arc .og-name { font-size: 15px; }
+.og-lead { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; line-height: 18px; }
+.og-lead[hidden] { display: none; }
+.og-ln { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.og-lead .dot { width: 7px; height: 7px; }
+.og-st { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.og-serves { font-size: 12px; line-height: 16px; color: hsl(var(--tone-info-fg)); }
+/* A division with no lead yet: the same card, its mark and words quiet, so it reads as a place nobody holds. */
+.og-nolead { background: hsl(var(--card) / 0.6); box-shadow: inset 0 0 0 1px hsl(var(--divider)); }
+.og-nolead .og-mark-d { background: transparent; box-shadow: inset 0 0 0 1px hsl(var(--divider)); color: hsl(var(--muted-foreground)); }
 
 /* The detail of a box */
 .org-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-raised); animation: org-side 0.22s var(--ease); }
@@ -73,15 +99,15 @@
 @keyframes org-up { from { opacity: 0; transform: translateY(16px); } }
 @keyframes org-fade { from { opacity: 0; } }
 
-/* Beside the plain list, which is as long as it is, the detail stays in view as the page scrolls. */
+/* Beside the diagram, which is as long as it is, the detail stays in view as the page scrolls. */
 @media (min-width: 768px) {
-  .org-stage:not([data-state="map"]) .org-panel { position: sticky; top: 12px; align-self: start; max-height: calc(100dvh - 24px); }
+  .org-panel { position: sticky; top: 12px; align-self: start; max-height: calc(100dvh - 24px); }
 }
 
-/* A phone, or a side panel: the chart draws its tree as lines, with no drag (the hint would not be true), and the
-   detail is a sheet from the bottom, over the map. */
+/* A phone, or a side panel: each level steps in less, and the detail is a sheet from the bottom, over the diagram. */
 @media (max-width: 767px) {
-  .org-hint { display: none; }
+  .og-kids { padding-left: 36px; }
+  .og-arcs > .og-railed { padding-right: 28px; }
   .org-bar { max-width: none; }
   .org-stage[data-open] { grid-template-columns: minmax(0, 1fr); }
   .org-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; max-height: 78vh; max-height: 78dvh; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); border-radius: 16px 16px 0 0; box-shadow: var(--shadow-floating); animation-name: org-up; }

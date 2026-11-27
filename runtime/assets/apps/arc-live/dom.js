@@ -41,6 +41,8 @@
     pause: "M10 15V9M14 15V9",
     chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
     arrow: "M12 19V5M5 12l7-7 7 7",
+    // A division's mark (Lucide's network, as the org chart's division wears it): a group, never one more person.
+    division: "M9 2h6v6H9zM16 16h6v6h-6zM2 16h6v6H2zM5 16v-4h14v4M12 12V8",
   };
 
   function icon(name, size, stroke) {
