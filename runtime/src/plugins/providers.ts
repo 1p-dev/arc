@@ -4,6 +4,7 @@ import { hasExplicitPluginConfig } from "./config-state.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
+import type { ProviderUsageMetadata } from "./types.js";
 
 export function withBundledProviderVitestCompat(params: {
   config: PluginLoadOptions["config"];
@@ -78,6 +79,39 @@ export function resolveOwningPluginIdsForProvider(params: {
     .map((plugin) => plugin.id);
 
   return pluginIds.length > 0 ? pluginIds : undefined;
+}
+
+/**
+ * Static usage-meter metadata for a provider from plugin manifests alone, so
+ * usage auth enumeration and cooldown meter selection never cold-load plugins.
+ */
+export function resolveProviderUsageMetadataFromManifests(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): ProviderUsageMetadata | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  for (const plugin of registry.plugins) {
+    if (!plugin.providerUsage) {
+      continue;
+    }
+    for (const [providerId, metadata] of Object.entries(plugin.providerUsage)) {
+      if (normalizeProviderId(providerId) === normalizedProvider) {
+        return metadata;
+      }
+    }
+  }
+  return undefined;
 }
 
 export function resolveNonBundledProviderPluginIds(params: {

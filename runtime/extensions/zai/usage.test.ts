@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { fetchZaiUsage } from "./provider-usage.fetch.zai.js";
+import { createProviderUsageFetch, makeResponse } from "../../test/helpers/extensions/provider-usage-fetch.js";
+import { fetchZaiUsage } from "./usage.js";
 
 describe("fetchZaiUsage", () => {
   it("bounds reading the reply by its deadline, not only the headers", async () => {

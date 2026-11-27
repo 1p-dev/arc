@@ -417,7 +417,39 @@ export type ProviderResolveUsageAuthContext = {
   provider: string;
   /** The provider's usage key from its connection (its stored account); never the environment or the config. */
   resolveApiKeyFromConfigAndStore: (params?: { providerIds?: string[] }) => string | undefined;
+  /**
+   * Resolve the provider's usage key from its stored account, including
+   * Vault-backed secret refs. Prefer this over `resolveApiKeyFromConfigAndStore`
+   * when stored keys may be Vault-managed.
+   */
+  resolveApiKey?: (params?: { providerIds?: string[] }) => Promise<string | undefined>;
   resolveOAuthToken: () => Promise<ProviderResolvedUsageAuth | null>;
+};
+
+export type ProviderUsageAuthMode = "oauth-accounts" | "api-key";
+
+/**
+ * Static usage-meter metadata declared on both the plugin manifest
+ * (`providerUsage`) and the provider registration (`usage`) so core can decide
+ * how to enumerate usage auth and cooldown meters without cold-loading plugins.
+ */
+export type ProviderUsageMetadata = {
+  /**
+   * How usage credentials are collected for this provider:
+   * - `"oauth-accounts"`: per-account OAuth/token fan-out (one chip per connected sign-in profile).
+   * - `"api-key"`: single-account API-key/token read via `resolveUsageAuth` (skipped when no profile is stored).
+   */
+  authMode: ProviderUsageAuthMode;
+  /**
+   * Whether cooldown confirmation reads this provider's usage snapshot as a rate-limit meter.
+   * Defaults to true; set false for balance-only providers (for example `moonshot`).
+   */
+  cooldownMeter?: boolean;
+  /**
+   * When true, API-key profiles for this provider have no cooldown usage meter and take the
+   * generic burst path (for example `xai`, where API keys and sign-ins share one provider id).
+   */
+  signInOnlyMeter?: boolean;
 };
 
 /**
@@ -878,6 +910,11 @@ export type ProviderPlugin = {
   prepareRuntimeAuth?: (
     ctx: ProviderPrepareRuntimeAuthContext,
   ) => Promise<ProviderPreparedRuntimeAuth | null | undefined>;
+  /**
+   * Static usage-meter metadata mirroring `providerUsage[id]` in `1p.plugin.json`.
+   * Lets core route usage auth and cooldown meters without cold-loading plugins.
+   */
+  usage?: ProviderUsageMetadata;
   /**
    * Usage/billing auth resolution hook.
    *

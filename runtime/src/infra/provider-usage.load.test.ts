@@ -11,7 +11,9 @@ import { loadUsageWithAuth, type ProviderUsageAuth, usageNow } from "./provider-
 
 type ProviderAuth = ProviderUsageAuth<typeof loadProviderUsageSummary>;
 
-const resolveProviderUsageSnapshotWithPlugin = vi.hoisted(() => vi.fn(async () => null));
+const resolveProviderUsageSnapshotWithPlugin = vi.hoisted(() =>
+  vi.fn(async (_params?: unknown): Promise<unknown> => null),
+);
 
 vi.mock("../plugins/provider-runtime.js", () => ({
   resolveProviderUsageSnapshotWithPlugin,
@@ -41,35 +43,38 @@ describe("provider-usage.load", () => {
   });
 
   it("loads supported snapshots without calling Gemini usage", async () => {
-    const mockFetch = createProviderUsageFetch(async (url) => {
-      if (url.includes("api.github.com/copilot_internal/user")) {
-        return makeResponse(200, {
-          quota_snapshots: { chat: { percent_remaining: 80 } },
-          copilot_plan: "Copilot Pro",
-        });
+    const calledProviders: string[] = [];
+    resolveProviderUsageSnapshotWithPlugin.mockImplementation(async (raw: unknown) => {
+      const params = raw as { provider: string; context: { fetchFn: typeof fetch } };
+      calledProviders.push(params.provider);
+      if (params.provider === "github-copilot") {
+        await params.context.fetchFn("https://api.github.com/copilot_internal/user");
+        return {
+          provider: "github-copilot",
+          displayName: "Copilot",
+          windows: [{ label: "Chat", usedPercent: 20 }],
+          plan: "Copilot Pro",
+        };
       }
-      if (url.includes("cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")) {
-        return makeResponse(200, {
-          models: {
-            "gemini-2.5-pro": {
-              quotaInfo: { remainingFraction: 0.4, resetTime: "2026-01-08T01:00:00Z" },
-            },
-          },
-        });
+      if (params.provider === "openai-codex") {
+        await params.context.fetchFn("https://chatgpt.com/backend-api/wham/usage");
+        return {
+          provider: "openai-codex",
+          displayName: "ChatGPT subscription",
+          windows: [{ label: "3h", usedPercent: 12 }],
+          plan: "Plus",
+        };
       }
-      if (url.includes("cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota")) {
-        return makeResponse(200, {
-          buckets: [{ modelId: "gemini-2.5-pro", remainingFraction: 0.6 }],
-        });
+      if (params.provider === "xiaomi") {
+        return {
+          provider: "xiaomi",
+          displayName: "Xiaomi",
+          windows: [],
+        };
       }
-      if (url.includes("chatgpt.com/backend-api/wham/usage")) {
-        return makeResponse(200, {
-          rate_limit: { primary_window: { used_percent: 12, limit_window_seconds: 10800 } },
-          plan_type: "Plus",
-        });
-      }
-      return makeResponse(404, "not found");
+      return null;
     });
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(200, {}));
 
     const summary = await loadUsageWithAuth(
       loadProviderUsageSummary,
@@ -90,6 +95,7 @@ describe("provider-usage.load", () => {
     expect(summary.providers.find((provider) => provider.provider === "github-copilot")?.windows).toEqual([
       { label: "Chat", usedPercent: 20 },
     ]);
+    expect(calledProviders).not.toContain("google-gemini-cli");
     expect(mockFetch.mock.calls.some(([input]) => textFromUnknown(input).includes("cloudcode-pa.googleapis.com"))).toBe(
       false,
     );
@@ -115,12 +121,13 @@ describe("provider-usage.load", () => {
   });
 
   it("filters errors that are marked as ignored", async () => {
-    const mockFetch = createProviderUsageFetch(async (url) => {
-      if (url.includes("api.anthropic.com/api/oauth/usage")) {
-        return makeResponse(500, "boom");
-      }
-      return makeResponse(404, "not found");
+    resolveProviderUsageSnapshotWithPlugin.mockResolvedValueOnce({
+      provider: "anthropic",
+      displayName: "Claude",
+      windows: [],
+      error: "HTTP 500",
     });
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
     ignoredErrors.add("HTTP 500");
     try {
       const summary = await loadUsageWithAuth(
@@ -135,6 +142,11 @@ describe("provider-usage.load", () => {
   });
 
   it("returns one stamped snapshot per account for two profiles of one provider", async () => {
+    resolveProviderUsageSnapshotWithPlugin.mockResolvedValue({
+      provider: "anthropic",
+      displayName: "Claude",
+      windows: [{ label: "5h", usedPercent: 10 }],
+    });
     const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
     const summary = await loadUsageWithAuth(
       loadProviderUsageSummary,
@@ -339,6 +351,15 @@ describe("provider-usage.load", () => {
   });
 
   it("keeps a transient resolution failure retryable and retains last-good usage", async () => {
+    resolveProviderUsageSnapshotWithPlugin.mockImplementationOnce(async (raw: unknown) => {
+      const params = raw as { context: { fetchFn: typeof fetch } };
+      await params.context.fetchFn("https://api.anthropic.com/api/oauth/usage");
+      return {
+        provider: "anthropic",
+        displayName: "Claude",
+        windows: [{ label: "5h", usedPercent: 22 }],
+      };
+    });
     const mockFetch = createProviderUsageFetch(async () =>
       makeResponse(200, {
         five_hour: { utilization: 22 },
@@ -395,6 +416,23 @@ describe("provider-usage.load", () => {
 
   it("keeps an xAI sign-in's last good figures, marked old, when a later read fails", async () => {
     let fail = false;
+    resolveProviderUsageSnapshotWithPlugin.mockImplementation(async (raw: unknown) => {
+      const params = raw as { context: { fetchFn: typeof fetch } };
+      const res = await params.context.fetchFn("https://cli-chat-proxy.grok.com/v1/billing?format=credits");
+      if (!res.ok) {
+        return {
+          provider: "xai",
+          displayName: "xAI",
+          windows: [],
+          error: `HTTP ${res.status}`,
+        };
+      }
+      return {
+        provider: "xai",
+        displayName: "xAI",
+        windows: [{ label: "Week", usedPercent: 64 }],
+      };
+    });
     const mockFetch = createProviderUsageFetch(async (url) => {
       expect(url).toContain("cli-chat-proxy.grok.com/v1/billing");
       if (fail) {

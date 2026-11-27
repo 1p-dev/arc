@@ -3,7 +3,13 @@ import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.j
 import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
-import type { PluginConfigUiHint, PluginKind, ProviderAuthKind } from "./types.js";
+import type {
+  PluginConfigUiHint,
+  PluginKind,
+  ProviderAuthKind,
+  ProviderUsageAuthMode,
+  ProviderUsageMetadata,
+} from "./types.js";
 
 /**
  * The manifest filename is a canon fact (`canon/plugin-manifest-filename.ts`).
@@ -34,6 +40,11 @@ export type PluginManifest = {
    * `provider-manifest-parity.contract.test.ts` pins it to the registration.
    */
   providerLabels?: Record<string, string>;
+  /**
+   * Cheap usage-meter metadata keyed by provider id so usage auth enumeration
+   * and cooldown meter selection do not cold-load unconfigured plugins.
+   */
+  providerUsage?: Record<string, ProviderUsageMetadata>;
   /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
@@ -129,6 +140,36 @@ function normalizeStringRecord(value: unknown): Record<string, string> | undefin
     if (trimmedKey && trimmedValue) {
       normalized[trimmedKey] = trimmedValue;
     }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>(["oauth-accounts", "api-key"]);
+
+function isProviderUsageAuthMode(value: string): value is ProviderUsageAuthMode {
+  return PROVIDER_USAGE_AUTH_MODES.has(value);
+}
+
+function normalizeProviderUsage(value: unknown): Record<string, ProviderUsageMetadata> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, ProviderUsageMetadata> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (!providerId || !isRecord(entry)) {
+      continue;
+    }
+    const authMode =
+      typeof entry.authMode === "string" && isProviderUsageAuthMode(entry.authMode) ? entry.authMode : null;
+    if (!authMode) {
+      continue;
+    }
+    normalized[providerId] = {
+      authMode,
+      ...(entry.cooldownMeter === false ? { cooldownMeter: false } : {}),
+      ...(entry.signInOnlyMeter === true ? { signInOnlyMeter: true } : {}),
+    };
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
@@ -241,6 +282,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerLabels = normalizeStringRecord(raw.providerLabels);
+  const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -261,6 +303,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       ...(providerLabels ? { providerLabels } : {}),
+      ...(providerUsage ? { providerUsage } : {}),
       providerAuthChoices,
       skills,
       name,

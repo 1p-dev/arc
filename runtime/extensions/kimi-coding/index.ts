@@ -1,10 +1,10 @@
 import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
 import { normalizeProviderId, type ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
-import { fetchKimiCodeUsage } from "player-one/plugin-sdk/provider-usage";
 import { isRecord } from "player-one/plugin-sdk/text-runtime";
 import { applyKimiCodeConfig } from "./onboard.js";
 import { buildKimiCodingProvider, KIMI_BASE_URL, kimiCodingDefaultModelRef } from "./provider-catalog.js";
+import { fetchKimiCodeUsage } from "./usage.js";
 
 const PLUGIN_ID = "kimi";
 const PROVIDER_ID = "kimi";
@@ -112,9 +112,14 @@ export default definePluginEntry({
           };
         },
       },
+      usage: { authMode: "api-key" },
       resolveUsageAuth: (ctx) => {
+        const providerIds = [PROVIDER_ID, "kimi-code", "kimi-coding"];
+        if (ctx.resolveApiKey) {
+          return ctx.resolveApiKey({ providerIds }).then((apiKey) => (apiKey ? { token: apiKey } : null));
+        }
         const apiKey = ctx.resolveApiKeyFromConfigAndStore({
-          providerIds: [PROVIDER_ID, "kimi-code", "kimi-coding"],
+          providerIds,
         });
         return apiKey ? { token: apiKey } : null;
       },

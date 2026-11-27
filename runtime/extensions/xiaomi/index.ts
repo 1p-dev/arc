@@ -61,8 +61,9 @@ export default definePluginEntry({
           buildSingleProviderApiKeyCatalog({ ctx, providerId: XIAOMI_PROVIDER_ID, buildProvider: buildXiaomiProvider }),
       },
       normalizeResolvedModel: ({ model }) => applyMimoThinkingCompat(model),
+      usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
+        const apiKey = ctx.resolveApiKey ? await ctx.resolveApiKey({}) : ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
         return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async () => ({

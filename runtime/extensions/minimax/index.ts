@@ -12,7 +12,6 @@ import {
 } from "player-one/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
 import { curatedDefaultModelRef } from "player-one/plugin-sdk/provider-models";
-import { fetchMinimaxUsage } from "player-one/plugin-sdk/provider-usage";
 import {
   minimaxMediaUnderstandingProvider,
   minimaxPortalMediaUnderstandingProvider,
@@ -29,6 +28,7 @@ import {
   MINIMAX_PORTAL_PROVIDER_ID,
   MINIMAX_PROVIDER_ID,
 } from "./provider-catalog.js";
+import { fetchMinimaxUsage } from "./usage.js";
 
 const API_PROVIDER_ID = MINIMAX_PROVIDER_ID;
 const PORTAL_PROVIDER_ID = MINIMAX_PORTAL_PROVIDER_ID;
@@ -191,8 +191,9 @@ export default definePluginEntry({
       },
       normalizeResolvedModel: ({ model }) => applyMinimaxThinkingCompat(model),
       wrapStreamFn: (ctx) => (ctx.streamFn ? createMinimaxThinkingPayloadWrapper(ctx.streamFn) : undefined),
+      usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
+        const apiKey = ctx.resolveApiKey ? await ctx.resolveApiKey({}) : ctx.resolveApiKeyFromConfigAndStore({}); // secret-scan-ok: no literal key
         return apiKey ? { token: apiKey } : null;
       },
       fetchUsageSnapshot: async (ctx) => await fetchMinimaxUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),

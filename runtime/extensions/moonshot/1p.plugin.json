@@ -4,6 +4,12 @@
   "providerLabels": {
     "moonshot": "Kimi API"
   },
+  "providerUsage": {
+    "moonshot": {
+      "authMode": "api-key",
+      "cooldownMeter": false
+    }
+  },
   "providerAuthEnvVars": {
     "moonshot": ["MOONSHOT_API_KEY"]
   },

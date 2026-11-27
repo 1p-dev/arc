@@ -15,11 +15,11 @@ import {
   validateApiKeyInput,
 } from "player-one/plugin-sdk/provider-auth-api-key";
 import { createZaiToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
-import { fetchZaiUsage } from "player-one/plugin-sdk/provider-usage";
 import { detectZaiEndpoint, type ZaiEndpointId } from "./detect.js";
 import { zaiMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { zaiDefaultModelRef } from "./model-definitions.js";
 import { applyZaiConfig, applyZaiProviderConfig } from "./onboard.js";
+import { fetchZaiUsage } from "./usage.js";
 
 const PROVIDER_ID = "zai";
 const PROFILE_ID = "zai:default";
@@ -237,10 +237,12 @@ export default definePluginEntry({
       },
       wrapStreamFn: (ctx) => createZaiToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false),
       isBinaryThinking: () => true,
+      usage: { authMode: "api-key" },
       resolveUsageAuth: async (ctx) => {
-        const apiKey = ctx.resolveApiKeyFromConfigAndStore({
-          providerIds: [PROVIDER_ID, "z-ai"],
-        });
+        const providerIds = [PROVIDER_ID, "z-ai"];
+        const apiKey = ctx.resolveApiKey // secret-scan-ok: resolver call, no literal
+          ? await ctx.resolveApiKey({ providerIds })
+          : ctx.resolveApiKeyFromConfigAndStore({ providerIds });
         // The connection's key only: never the environment, nor the old pi agent auth file (one-provider-connection, phase 7).
         return apiKey ? { token: apiKey } : null;
       },

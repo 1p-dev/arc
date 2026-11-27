@@ -4,6 +4,11 @@
   "providerLabels": {
     "kimi": "Kimi Code"
   },
+  "providerUsage": {
+    "kimi": {
+      "authMode": "api-key"
+    }
+  },
   "providerAuthEnvVars": {
     "kimi": ["KIMI_API_KEY", "KIMICODE_API_KEY"],
     "kimi-coding": ["KIMI_API_KEY", "KIMICODE_API_KEY"]

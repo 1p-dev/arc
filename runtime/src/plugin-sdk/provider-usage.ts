@@ -2,20 +2,20 @@
 
 export type {
   ProviderUsageBalance,
+  ProviderUsageExtraUsage,
+  ProviderUsageLimitReached,
+  ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
   UsageProviderId,
   UsageWindow,
 } from "../infra/provider-usage.types.js";
+export type { ProviderUsageAuthMode, ProviderUsageMetadata } from "../plugins/types.js";
 
-export {
-  fetchClaudeUsage,
-  fetchCodexUsage,
-  fetchGeminiUsage,
-  fetchKimiCodeUsage,
-  fetchMinimaxUsage,
-  fetchMoonshotUsage,
-  fetchXaiUsage,
-  fetchZaiUsage,
-} from "../infra/provider-usage.fetch.js";
 export { clampPercent, PROVIDER_LABELS } from "../infra/provider-usage.shared.js";
-export { buildUsageErrorSnapshot, buildUsageHttpErrorSnapshot } from "../infra/provider-usage.fetch.shared.js";
+export {
+  buildUsageErrorSnapshot,
+  buildUsageHttpErrorSnapshot,
+  parseFiniteNumber,
+  resolveUsageRetryAt,
+} from "../infra/provider-usage.fetch.shared.js";
+export { withTimeout } from "../infra/timeout.js";

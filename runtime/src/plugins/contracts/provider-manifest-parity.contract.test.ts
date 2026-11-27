@@ -18,7 +18,13 @@ const manifests = loadPluginManifestRegistry({}).plugins.filter(
 const cases: Array<{
   pluginId: string;
   manifest: (typeof manifests)[number];
-  registered: Array<{ id: string; label: string; methods: string[] }>;
+  registered: Array<{
+    id: string;
+    label: string;
+    methods: string[];
+    usage?: unknown;
+    hasUsageSnapshot: boolean;
+  }>;
 }> = [];
 for (const manifest of manifests) {
   const module = (await import(pathToFileURL(manifest.source).href)) as {
@@ -33,6 +39,8 @@ for (const manifest of manifests) {
         id: provider.id,
         label: provider.label,
         methods: (provider.auth ?? []).map((method) => `${method.id}:${method.kind}`).toSorted(),
+        usage: provider.usage,
+        hasUsageSnapshot: typeof provider.fetchUsageSnapshot === "function",
       })),
   });
 }
@@ -43,10 +51,11 @@ describe("bundled provider manifests match their registrations", () => {
   });
 
   for (const entry of cases) {
-    it(`${entry.pluginId}: labels and auth kinds`, () => {
+    it(`${entry.pluginId}: labels, auth kinds, and usage metadata`, () => {
       const labels = entry.manifest.providerLabels ?? {};
       expect(Object.keys(labels).toSorted()).toEqual(entry.registered.map((provider) => provider.id).toSorted());
       const choices = entry.manifest.providerAuthChoices ?? [];
+      const manifestUsage = entry.manifest.providerUsage ?? {};
       for (const provider of entry.registered) {
         expect(labels[provider.id]).toBe(provider.label);
         const manifestMethods = [
@@ -57,10 +66,22 @@ describe("bundled provider manifests match their registrations", () => {
           ),
         ].toSorted();
         expect(manifestMethods, `${entry.pluginId}/${provider.id} auth choices`).toEqual(provider.methods);
+        if (provider.hasUsageSnapshot || provider.usage) {
+          expect(provider.usage, `${entry.pluginId}/${provider.id} registration usage metadata`).toBeDefined();
+          expect(manifestUsage[provider.id], `${entry.pluginId}/${provider.id} manifest providerUsage`).toEqual(
+            provider.usage,
+          );
+        } else {
+          expect(
+            manifestUsage[provider.id],
+            `${entry.pluginId}/${provider.id} unexpected providerUsage`,
+          ).toBeUndefined();
+        }
       }
       // A choice for a provider the plugin does not register lists nothing
       // and dispatches nowhere.
       expect(choices.filter((choice) => !(choice.provider in labels)).map((choice) => choice.choiceId)).toEqual([]);
+      expect(Object.keys(manifestUsage).filter((providerId) => !(providerId in labels))).toEqual([]);
     });
   }
 });

@@ -1,7 +1,7 @@
+import { PROVIDER_LABELS } from "player-one/plugin-sdk/provider-usage";
 import { describe, expect, it } from "vitest";
-import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { fetchCodexUsage } from "./provider-usage.fetch.codex.js";
-import { PROVIDER_LABELS } from "./provider-usage.shared.js";
+import { createProviderUsageFetch, makeResponse } from "../../test/helpers/extensions/provider-usage-fetch.js";
+import { fetchCodexUsage } from "./codex-usage.js";
 
 describe("fetchCodexUsage", () => {
   it("returns token expired for auth failures", async () => {

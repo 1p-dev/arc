@@ -27,7 +27,6 @@ export async function loadUsageWithAuth<T extends ProviderUsageLoader>(
     now: usageNow,
     auth,
     fetch: mockFetch as unknown as typeof fetch,
-    // These tests exercise the built-in usage fetchers, not provider plugin hooks.
-    config: { plugins: { enabled: false } } as PlayerOneConfig,
+    config: {} as PlayerOneConfig,
   });
 }

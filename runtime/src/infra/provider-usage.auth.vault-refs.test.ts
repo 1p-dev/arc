@@ -46,11 +46,14 @@ describe("provider usage auth native vault refs", () => {
       const request = params as {
         provider: string;
         context: {
+          resolveApiKey?: (options: { providerIds: string[] }) => Promise<string | undefined>;
           resolveApiKeyFromConfigAndStore: (options: { providerIds: string[] }) => string | undefined;
         };
       };
       const providerIds = request.provider === "kimi" ? ["kimi", "kimi-code", "kimi-coding"] : ["moonshot"];
-      const token = request.context.resolveApiKeyFromConfigAndStore({ providerIds }); // secret-scan-ok: a call, no key
+      const token = request.context.resolveApiKey // secret-scan-ok: resolver call, no literal
+        ? await request.context.resolveApiKey({ providerIds })
+        : request.context.resolveApiKeyFromConfigAndStore({ providerIds }); // secret-scan-ok: a call, no key
       return token ? { token } : null;
     });
   });
@@ -130,7 +133,7 @@ describe("provider usage auth native vault refs", () => {
           env,
         }),
       ).resolves.toEqual([{ provider, token: key }]);
-      expect(resolveProviderUsageAuthWithPluginMock).not.toHaveBeenCalled();
+      expect(resolveProviderUsageAuthWithPluginMock).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -169,6 +172,7 @@ describe("provider usage auth native vault refs", () => {
           env: { HOME: root, PLAYER_ONE_STATE_DIR: root, [envName]: `stale-${provider}-environment-key` },
         }),
       ).resolves.toEqual([]);
+      expect(resolveProviderUsageAuthWithPluginMock).not.toHaveBeenCalled();
     },
   );
 });

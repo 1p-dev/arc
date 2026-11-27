@@ -4,6 +4,12 @@
   "providerLabels": {
     "xai": "xAI"
   },
+  "providerUsage": {
+    "xai": {
+      "authMode": "oauth-accounts",
+      "signInOnlyMeter": true
+    }
+  },
   "providerAuthEnvVars": {
     "xai": ["XAI_API_KEY"]
   },
