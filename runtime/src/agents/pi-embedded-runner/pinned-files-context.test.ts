@@ -21,7 +21,7 @@ const {
 } = await import("../system-message-context.js");
 const { resolveTranscriptPolicy } = await import("../transcript-policy.js");
 const { sanitizeSessionHistory } = await import("./google.js");
-const { buildPinnedFilesEntry, pinnedCopyBlocks, pinnedCopyMessageBlocks, preparePinnedFiles } =
+const { buildPinnedFilesEntry, pinnedCopyBlocks, pinnedCopyMessageBlocks, preparePinnedFiles, renderPinnedFilesText } =
   await import("./pinned-files-context.js");
 const { buildAgentTurnContextEntry } = await import("./trailing-model-context.js");
 
@@ -205,6 +205,31 @@ describe("the pinned-files text", () => {
 
   it("says nothing about unreadable files when every file read", async () => {
     expect(await textFor([file("arc/TONE.md")])).not.toContain("unreadable");
+  });
+
+  it("warns at delivery time when a pinned file grows past 16 KB, while still delivering its full text", async () => {
+    const bigBody = "w".repeat(18 * 1024);
+    await fs.writeFile(join(workspace, "arc", "WORKING.md"), bigBody);
+    await fs.writeFile(join(workspace, "arc", "AT-LIMIT.md"), "a".repeat(16 * 1024));
+
+    const atLimitText = await textFor([file("arc/AT-LIMIT.md")]);
+    expect(atLimitText).not.toContain("Pinned over 16 KB");
+
+    const prepared = await preparePinnedFiles({ sessionKey: SELF, entry: { pins: [file("arc/WORKING.md")] } });
+    expect(prepared).toBeDefined();
+    expect(prepared?.text).toContain(bigBody);
+    expect(prepared?.text).toContain(
+      "Pinned over 16 KB: arc/WORKING.md (18 KB). Trim it, or unpin it and search for it instead.",
+    );
+    expect(pinnedCopyBlocks(prepared?.text ?? "").map((block) => block.key)).toEqual(["arc/WORKING.md"]);
+
+    // When a later copy marks the oversized file as given="earlier" (not re-sent in full),
+    // the delivery note does not repeat for it.
+    const followUp = renderPinnedFilesText(prepared!, {
+      given: new Set(["arc/WORKING.md"]),
+      replaces: true,
+    });
+    expect(followUp).not.toContain("Pinned over 16 KB");
   });
 
   // Pins are every session's, not arc's (review of pins, should-fix 10).

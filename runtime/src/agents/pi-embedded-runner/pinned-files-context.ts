@@ -4,7 +4,13 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadPinnedFiles, type PinnedFileFailure, type PinnedFileRead } from "../../sessions/pinned-file-read.js";
 import { type PinnedFilesRoot, resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
-import { isDeliveredPin, readSessionPins, type SessionPin } from "../../sessions/session-pins.js";
+import {
+  formatOversizedPinsWarning,
+  isDeliveredPin,
+  PIN_FILE_WARNING_BYTES,
+  readSessionPins,
+  type SessionPin,
+} from "../../sessions/session-pins.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 
 const log = createSubsystemLogger("agents/pinned-files");
@@ -114,8 +120,13 @@ export function renderPinnedFilesText(
   options: { given?: ReadonlySet<string>; replaces?: boolean } = {},
 ): string {
   const blocks = prepared.blocks.map((block) => (options.given?.has(block.key) ? block.given : block.full));
+  const oversized = prepared.blocks
+    .filter((block) => !options.given?.has(block.key) && block.hasText && block.bytes > PIN_FILE_WARNING_BYTES)
+    .map((block) => ({ label: block.key, bytes: block.bytes }));
+  const oversizedNote = formatOversizedPinsWarning(oversized);
   const notes = [
     ...(prepared.blocks.some((block) => block.unreadable) ? [UNREADABLE_NOTE] : []),
+    ...(oversizedNote ? [oversizedNote] : []),
     ...(options.replaces ? [PINNED_FILES_REPLACED_NOTE] : []),
   ];
   return [prepared.header, ...blocks, ...notes].join("\n\n");
