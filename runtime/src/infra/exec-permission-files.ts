@@ -940,8 +940,13 @@ function extractWrite(program: string, args: ShellWord[], scan: Scan): string | 
     return firstHold(folders.length > 0 ? folders : [here], scan);
   }
   if (program === "ar") {
-    // `ar x lib.a` (or `-x`, `xv`) unpacks its members here.
-    return /^-?[a-zA-Z]*x/u.test(args[0]?.text ?? "") ? wordHolds(here, scan) : null;
+    // `ar x lib.a` (or `-x`, `xv`) unpacks its members here, or into GNU ar's `--output DIR`.
+    const key = args.find((arg, index) => !arg.text.startsWith("--") && args[index - 1]?.text !== "--output");
+    if (!/^-?[a-zA-Z]*x/u.test(key?.text ?? "")) {
+      return null;
+    }
+    const folders = optionValues(args, [], ["--output"]);
+    return firstHold(folders.length > 0 ? folders : [here], scan);
   }
   // 7z: `x` or `e` unpacks, into `-o<folder>` or here.
   if (!["x", "e"].includes(args[0]?.text ?? "")) {
