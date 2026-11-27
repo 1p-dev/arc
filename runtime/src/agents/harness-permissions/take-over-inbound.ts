@@ -4,6 +4,10 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 /** How many of the sending chat's latest user messages the take-over's copy check reads. */
 const RECENT_INBOUND = 3;
 
+function textField(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 function textOf(content: unknown): string {
   if (typeof content === "string") {
     return content;
@@ -14,7 +18,7 @@ function textOf(content: unknown): string {
   return content
     .map((part) =>
       part && typeof part === "object" && (part as { type?: unknown }).type === "text"
-        ? String((part as { text?: unknown }).text ?? "")
+        ? textField((part as { text?: unknown }).text)
         : "",
     )
     .join(" ");

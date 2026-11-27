@@ -76,7 +76,7 @@ async function decide(
       sender: { sessionKey: LEAD, sandboxed: false, origin: opts.origin ?? FROM_TICKET },
       runId: RUN,
       targetSessionKey: HARNESS,
-      brief: String(args.message ?? ""),
+      brief: typeof args.message === "string" ? args.message : "",
       quoted: typeof args.quoted === "string" ? args.quoted : undefined,
     },
     {
