@@ -175,11 +175,16 @@ describe("a harness send from an outside-labelled turn", () => {
   it("for a turn carrying a scheduled job, is offered only when the job rule passes the taken-over send", async () => {
     const withJob = (makers: Record<string, unknown> | undefined): TurnOrigin =>
       ({ ...FROM_TICKET, scheduledJobs: ["job-1"], ...(makers ? { scheduledJobMakers: makers } : {}) }) as TurnOrigin;
+    // Two helpers of the operator's agents: one an inside turn started, one a relayed outside turn started.
+    const INSIDE_HELPER = "agent:arc-manager:subagent:a2a-inside-helper";
+    const OUTSIDE_HELPER = "agent:arc-manager:subagent:a2a-outside-helper";
+    store.rows.set(INSIDE_HELPER, { sessionId: "s-ih", spawnedBy: LEAD, messageOrigin: "operator" });
+    store.rows.set(OUTSIDE_HELPER, { sessionId: "s-oh", spawnedBy: LEAD, messageOrigin: "direct" });
     const deps = {
       readTarget: () => ({ origin: "operator" as const }),
       scheduled: {
         readJob: async () => undefined,
-        makerIsOwnAgent: (sessionKey: string) => sessionKey === MC,
+        makerIsOwnAgent: (sessionKey: string) => [MC, INSIDE_HELPER, OUTSIDE_HELPER].includes(sessionKey),
         isSessionSandboxed: async (sessionKey: string) => sessionKey === "agent:jailed:main",
       },
       agentUse: { readFacts: async () => ({ kind: "untouched" as const }) },
@@ -197,6 +202,10 @@ describe("a harness send from an outside-labelled turn", () => {
     expect(await available(withJob({ "job-1": { makerSessionKey: CONTACT_DM, timer: true } }))).toBe(false);
     expect(await available(withJob({ "job-1": { makerSessionKey: "agent:jailed:main" } }))).toBe(false);
     expect(await available(withJob(undefined))).toBe(false);
+    // The door's rule passes both helpers as this installation's own agents; take-on asks how each was started
+    // (851009eb's review of #572).
+    expect(await available(withJob({ "job-1": { makerSessionKey: INSIDE_HELPER } }))).toBe(true);
+    expect(await available(withJob({ "job-1": { makerSessionKey: OUTSIDE_HELPER } }))).toBe(false);
     // The rule alone allows it for a harness send, never for a device call.
     expect(harnessTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: ownAgents })).toBe(true);
     expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: ownAgents })).toBe(false);

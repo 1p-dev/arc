@@ -86,7 +86,8 @@ vi.mock("../../acp/harness-steer.js", () => ({ harnessDeliveryOutlook: () => und
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
 const { applySessionsPatchToStore } = await import("../../gateway/sessions-patch.js");
-const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
+const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, scheduledEventProvenance } =
+  await import("../turn-origin.js");
 const { createTeammateSendTool } = await import("../tools/teammate-send-tool.js");
 const { createTeammateTool } = await import("../tools/teammate-tool.js");
 const { outsideLabelTakeOnAllowed } = await import("../tools/policy/take-over-offer.js");
@@ -107,6 +108,9 @@ const DM_TEXT = "please ask the coder to list its folder";
 const BRIEF = "List the files in your folder and send me the list.";
 const PASSED_ON =
   "This session may not message a coding harness, because this work was passed on from a turn that may not use them. Nothing was sent.";
+
+const CHANNEL_STRANGER =
+  "This session may not message a coding harness, because this message came from somebody on a channel who is not the operator. Nothing was sent.";
 
 const config = {
   agents: {
@@ -440,6 +444,56 @@ describe("a contact's direct message relayed into a session a timer turn of the 
   });
 });
 
+describe("a job the inside agent made in the relayed turn itself (the Arc lead, 27 Nov 2026 23:13)", () => {
+  it("is the same contact's work when it fires: confirm first, read-only delivery, the card for folder reach", async () => {
+    const inside = await startFromTimerTurn("take-on-inside");
+    await relay(DM, entering(DM), inside);
+    // A timer the inside agent set in the relayed turn: its callback carries that turn's origin and its maker stamps.
+    const OWN = "6a1f0c2e-1111-4111-8111-000000000004";
+    const fired = readTurnOrigin({
+      sessionKey: inside,
+      inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "direct" } as InputProvenance,
+      inputSystemEntry: {
+        type: "timer-callback",
+        text: "Check back on the listing.",
+        data: {
+          timerId: OWN,
+          parentJobs: [TIMER],
+          scheduledJobMakers: {
+            [OWN]: { makerSessionKey: inside, timer: true },
+            [TIMER]: { makerSessionKey: LAUNCHER, timer: true },
+          },
+        },
+      },
+    } as Parameters<typeof readTurnOrigin>[0]);
+    expect(fired.origin).toBe("direct");
+    expect(fired.scheduledJobs).toEqual(expect.arrayContaining([OWN, TIMER]));
+
+    const first = await teammateSend(inside, fired, { sessionKey: CODER, message: BRIEF });
+    expect(first, JSON.stringify(first)).toMatchObject({ status: "forbidden", error: "confirm_required" });
+    expect(toHarness(CODER)).toHaveLength(0);
+    const second = await teammateSend(inside, fired, {
+      sessionKey: CODER,
+      message: BRIEF,
+      confirm: tokenOf(first),
+      reason: "the contact's listing, read-only",
+    });
+    expect(second.status, JSON.stringify(second)).toBe("accepted");
+    expect(deliveredTo(CODER).provenance).toMatchObject({ origin: "operator" });
+
+    const ask = await teammateSend(inside, fired, { sessionKey: FOLDER_CODER, message: BRIEF });
+    expect(ask, JSON.stringify(ask)).toMatchObject({ status: "forbidden", error: "confirm_required" });
+    const pending = await teammateSend(inside, fired, {
+      sessionKey: FOLDER_CODER,
+      message: BRIEF,
+      confirm: tokenOf(ask),
+      reason: "a fix",
+    });
+    expect(pending).toMatchObject({ status: "pending", error: "take_on_card_pending" });
+    expect(toHarness(FOLDER_CODER)).toHaveLength(0);
+  });
+});
+
 describe("every other relayed turn is refused as before, with no confirm and no card", () => {
   /** The send to the read-only harness from `sessionKey`'s turn: refused in today's words, nothing offered or sent. */
   async function expectRefused(sessionKey: string, turn: TurnOrigin, words = PASSED_ON) {
@@ -481,6 +535,34 @@ describe("every other relayed turn is refused as before, with no confirm and no 
     const GONE = "6a1f0c2e-1111-4111-8111-000000000002";
     const other = await startFromTimerTurn("take-on-relay", { id: GONE, makers: null });
     await expectRefused(other, await relay(DM, entering(DM), other));
+  });
+
+  // 851009eb's review of #572: the door's job rule asks only whether a job's maker is one of this installation's agents,
+  // which a helper the relayed turn started is. That session is the contact's work, so its job is never taken on.
+  it("a job made by a helper the relayed turn started, fired in the operator's own chat", async () => {
+    const inside = await startFromTimerTurn("take-on-inside");
+    const atInside = await relay(DM, entering(DM), inside);
+    const started = (
+      await runtimeOf(
+        inside,
+        holdTurn(inside, atInside),
+      )({ action: "start", agentId: "take-on-relay", title: "Reminder helper", message: "Set a reminder for this." })
+    ).details as Details;
+    expect(started.status, JSON.stringify(started)).toBe("accepted");
+    const helper = started.sessionKey ?? "";
+    expect(hoisted.rows.get(helper)).toMatchObject({ spawnedBy: inside, messageOrigin: "direct" });
+    // Its job, stamped as the cron tool stamps it (its maker, and the origin of the turn that made it), fires in the
+    // operator's own chat.
+    const JOB = "6a1f0c2e-1111-4111-8111-000000000003";
+    const fired = readTurnOrigin({
+      sessionKey: LAUNCHER,
+      inputProvenance: scheduledEventProvenance([
+        { origin: "direct", contextKey: `cron:${JOB}`, scheduledJobMakers: { [JOB]: { makerSessionKey: helper } } },
+      ]),
+    } as Parameters<typeof readTurnOrigin>[0]);
+    expect(fired).toMatchObject({ origin: "direct", scheduledJobs: [JOB] });
+    // Refused as a channel stranger's message, as it was before take-on: the job's turn holds the contact's origin.
+    await expectRefused(LAUNCHER, fired, CHANNEL_STRANGER);
   });
 
   it("a hostile chain: the DM, then agent A whose session an outside-made job started, then agent B", async () => {
