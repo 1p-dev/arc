@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -31,12 +32,16 @@ const CONF = readFileSync(path.join(REPO, "ui/nginx/default.conf"), "utf8");
 const DOCKERFILE = readFileSync(path.join(REPO, "Dockerfile.ui"), "utf8");
 const START_SCRIPT = path.join(REPO, "ui/nginx/40-player-one-ui-asset-origin.sh");
 const ORIGIN = "https://assets.example.com";
-const ENTRY = "/assets/index-abc123.js";
+const ENTRY = "/assets/index-abc12345.js";
+const CSS = "/assets/index-def45678.css";
+/** The built files beside index.html, as the policy stage has them (Dockerfile.ui copies the whole dist). */
+const BUNDLE: Record<string, string> = { [ENTRY]: "export const build = 1;\n", [CSS]: "body { color: black; }\n" };
+const sriOf = (body: string) => `sha256-${createHash("sha256").update(body).digest("base64")}`;
 
 const INDEX_HTML = `<!doctype html>
 <html><head><title>Player One</title>
 <script type="module" crossorigin src="${ENTRY}"></script>
-<link rel="stylesheet" crossorigin href="/assets/index-def456.css">
+<link rel="stylesheet" crossorigin href="${CSS}">
 <link rel="manifest" href="/__branding__/manifest.webmanifest" />
 <script>window.__PLAYER_ONE_BOOT__ = "/assets/not-a-tag.js";</script>
 </head><body><div id="root"></div></body></html>`;
@@ -45,6 +50,10 @@ function generated(html = INDEX_HTML) {
   const dir = mkdtempSync(path.join(tmpdir(), "player-one-ui-origin-policy-"));
   const file = path.join(dir, "index.html");
   writeFileSync(file, html, "utf8");
+  mkdirSync(path.join(dir, "assets"));
+  for (const [asset, body] of Object.entries(BUNDLE)) {
+    writeFileSync(path.join(dir, asset), body);
+  }
   try {
     return generate(file);
   } finally {
@@ -96,10 +105,10 @@ describe("the generated policy with a UI asset origin", () => {
   });
 
   it("is the gateway's policy with the origin once the start script fills the variable in", () => {
-    expect(expand(csp.fallback, ` ${ORIGIN}`)).toBe(
+    expect(expand(csp.fallback, ` ${ORIGIN}/assets/`)).toBe(
       buildControlUiCspHeader({ inlineScriptHashes: HASHES, assetOrigin: ORIGIN }),
     );
-    expect(expand(sidekick, ` ${ORIGIN}`)).toBe(
+    expect(expand(sidekick, ` ${ORIGIN}/assets/`)).toBe(
       buildControlUiCspHeader({
         inlineScriptHashes: HASHES,
         frameAncestors: [...SIDEKICK_EXTENSION_ORIGINS],
@@ -126,11 +135,21 @@ describe("the generated policy with a UI asset origin", () => {
 
   it("writes the shell for the origin with a placeholder, its inline scripts untouched", () => {
     expect(OUT.entryScript).toBe(ENTRY);
-    expect(OUT.assetOriginIndexHtml).toContain(`src="${ASSET_ORIGIN_PLACEHOLDER}${ENTRY}"`);
-    expect(OUT.assetOriginIndexHtml).toContain(`href="${ASSET_ORIGIN_PLACEHOLDER}/assets/index-def456.css"`);
+    // Pinned to the built files' bytes, as the gateway's shell is.
+    expect(OUT.assetOriginIndexHtml).toContain(
+      `src="${ASSET_ORIGIN_PLACEHOLDER}${ENTRY}" integrity="${sriOf(BUNDLE[ENTRY] ?? "")}"`,
+    );
+    expect(OUT.assetOriginIndexHtml).toContain(
+      `href="${ASSET_ORIGIN_PLACEHOLDER}${CSS}" integrity="${sriOf(BUNDLE[CSS] ?? "")}"`,
+    );
+    expect(OUT.entrySha256Hex).toBe(createHash("sha256").update(BUNDLE[ENTRY] ?? "").digest("hex"));
     expect(OUT.assetOriginIndexHtml).toContain(`href="/__branding__/manifest.webmanifest"`);
     expect(OUT.assetOriginIndexHtml).toContain(`window.__PLAYER_ONE_BOOT__ = "/assets/not-a-tag.js"`);
     expect(computeInlineScriptHashes(OUT.assetOriginIndexHtml)).toEqual(HASHES);
+  });
+
+  it("refuses a document that loads an /assets/ file the bundle does not have, whose integrity it cannot pin", () => {
+    expect(() => generated(INDEX_HTML.replace(CSS, "/assets/index-gone0000.css"))).toThrow(/cannot pin its integrity/u);
   });
 
   it("refuses a document with no module entry under /assets/, which the start script could never check", () => {
@@ -183,9 +202,9 @@ describe("the start script", () => {
 
   /**
    * A root holding the build files the image has, and a `wget` on PATH that prints `answer` as busybox's
-   * `wget -S --spider` does (to stderr, two spaces in) and records its arguments.
+   * `wget -S` does (to stderr, two spaces in), writes `body` to its `-O` file, and records its arguments.
    */
-  function rig(answer: string) {
+  function rig(answer: string, body: string = BUNDLE[ENTRY] ?? "") {
     const root = mkdtempSync(path.join(tmpdir(), "player-one-ui-origin-start-"));
     roots.push(root);
     const build = path.join(root, ASSET_ORIGIN_BUILD_DIR);
@@ -193,12 +212,21 @@ describe("the start script", () => {
     writeFileSync(path.join(build, "index.html"), OUT.assetOriginIndexHtml);
     writeFileSync(path.join(build, "entry"), `${OUT.entryScript}\n`);
     writeFileSync(path.join(build, "placeholder"), `${ASSET_ORIGIN_PLACEHOLDER}\n`);
+    writeFileSync(path.join(build, "entry.sha256"), `${OUT.entrySha256Hex}\n`);
     const bin = path.join(root, "bin");
     mkdirSync(bin);
     writeFileSync(path.join(root, "answer"), answer);
+    writeFileSync(path.join(root, "body"), body);
     writeFileSync(
       path.join(bin, "wget"),
-      `#!/bin/sh\nprintf '%s\\n' "$*" > "${root}/wget-args"\nsed 's/^/  /' "${root}/answer" >&2\n`,
+      [
+        "#!/bin/sh",
+        `printf '%s\\n' "$*" > "${root}/wget-args"`,
+        'out=""; while [ $# -gt 0 ]; do [ "$1" = -O ] && out="$2"; shift; done',
+        `[ -n "$out" ] && cp "${root}/body" "$out"`,
+        `sed 's/^/  /' "${root}/answer" >&2`,
+        "",
+      ].join("\n"),
     );
     chmodSync(path.join(bin, "wget"), 0o755);
     const dir = path.join(root, RUNTIME_DIR);
@@ -221,7 +249,7 @@ describe("the start script", () => {
     const r = rig(GOOD);
     const out = r.run(ORIGIN);
     expect(out).toContain(`serving UI assets from ${ORIGIN}`);
-    expect(readFileSync(path.join(r.dir, "asset-sources.conf"), "utf8")).toBe(`on  " ${ORIGIN}";\n`);
+    expect(readFileSync(path.join(r.dir, "asset-sources.conf"), "utf8")).toBe(`on  " ${ORIGIN}/assets/";\n`);
     expect(readFileSync(path.join(r.dir, "shell.conf"), "utf8")).toBe(`on  "${ASSET_ORIGIN_SHELL_URI}";\n`);
     const shell = readFileSync(path.join(r.dir, "index.html"), "utf8");
     expect(shell).toContain(`src="${ORIGIN}${ENTRY}"`);
@@ -230,6 +258,26 @@ describe("the start script", () => {
     const args = readFileSync(path.join(r.root, "wget-args"), "utf8");
     expect(args).toContain(`${ORIGIN}${ENTRY}`);
     expect(args).toContain("Origin: https://ui-asset-origin-check.invalid");
+    // The fetched copy is not kept.
+    expect(existsSync(path.join(r.dir, "tmp-entry"))).toBe(false);
+  });
+
+  it("stays off when the origin's file is not this build's bytes, however right the answer looks", () => {
+    const r = rig(GOOD, "alert(document.cookie);\n");
+    const out = r.run(ORIGIN);
+    expect(out).toContain("differs from this build's copy");
+    expect(r.switchedOn()).toBe(false);
+    expect(existsSync(path.join(r.dir, "index.html"))).toBe(false);
+  });
+
+  it("clears half-written files a killed start left, and none of them can switch anything on", () => {
+    const r = rig("HTTP/1.1 503 Service Unavailable");
+    mkdirSync(r.dir, { recursive: true });
+    for (const name of ["shell.conf.tmp", "asset-sources.conf.tmp", "tmp-shell", "tmp-asset-sources", "tmp-index.html"]) {
+      writeFileSync(path.join(r.dir, name), 'on  "/__player_one_ui/asset-origin-shell";\n');
+    }
+    r.run(ORIGIN);
+    expect(readdirSync(r.dir)).toEqual([]);
   });
 
   it("accepts a CDN that echoes the request's Origin, and a port", () => {
