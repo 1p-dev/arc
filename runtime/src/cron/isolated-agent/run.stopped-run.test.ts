@@ -3,6 +3,7 @@ import { onAgentEvent } from "../../infra/agent-events.js";
 import {
   clearFastTestEnv,
   loadRunCronIsolatedAgentTurn,
+  mockRunCronFallbackPassthrough,
   resetRunCronIsolatedAgentTurnHarness,
   resolveDeliveryTargetMock,
   restoreFastTestEnv,
@@ -43,6 +44,8 @@ describe("runCronIsolatedAgentTurn when its run is stopped from outside", () => 
   beforeEach(() => {
     previousFastTestEnv = clearFastTestEnv();
     resetRunCronIsolatedAgentTurnHarness();
+    // The run's own result reaches the cron path, as on mai.
+    mockRunCronFallbackPassthrough();
     resolveDeliveryTargetMock.mockResolvedValue({
       channel: "webchat",
       to: undefined,
@@ -78,8 +81,8 @@ describe("runCronIsolatedAgentTurn when its run is stopped from outside", () => 
     expect(phases.some((data) => data.phase === "error")).toBe(false);
   });
 
-  it("CONTROL: a run that came back with no answer and was not stopped is still a failed request", async () => {
-    const phases = await lifecycleOf({});
+  it("CONTROL: a run that came back failed and was not stopped is still a failed request", async () => {
+    const phases = await lifecycleOf({}, [{ text: "LLM request failed.", isError: true }]);
     expect(phases.at(-1)).toMatchObject({ phase: "error" });
   });
 });

@@ -90,7 +90,7 @@ export function discardPendingChatAbortPersistence(runId: string): void {
 }
 
 /**
- * One stop of one run: what its two rows are written once by. Keyed by the stop as well as the run, since a scheduled
+ * One stop of one run: what its notice is written once by. Keyed by the stop as well as the run, since a scheduled
  * task's runs in a chat share one run id (the session's id, `cron/isolated-agent/run.ts`): keyed by the run alone, the
  * second stop of that chat's scheduled run within the 15 minutes the key is kept wrote no line (mai, 27 Nov 2026 01:19).
  */
@@ -178,7 +178,8 @@ export function persistPendingChatAbortToSessionManager(params: {
 
   try {
     if (pending.partialText?.trim()) {
-      const idempotencyKey = `${stopKeyOf(pending)}:assistant`;
+      // The partial reply stays the run's: a client's Stop of the same run sent again is written once.
+      const idempotencyKey = `${pending.runId}:assistant`;
       appendIfMissing({
         sessionManager: params.sessionManager,
         sessionFile: params.sessionFile,

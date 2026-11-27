@@ -61,7 +61,7 @@ describe("chat abort persistence", () => {
     expect(harness.entries[0]?.message).toMatchObject({
       role: "assistant",
       content: [{ type: "text", text: "Partial reply" }],
-      idempotencyKey: `run-1:${stoppedAt}:assistant`,
+      idempotencyKey: "run-1:assistant",
       playerOneAbort: {
         aborted: true,
         origin: "rpc",
@@ -139,8 +139,9 @@ describe("chat abort persistence", () => {
         [{ type: "text", text: "[Response interrupted by user]" }],
         [{ type: "text", text: expect.stringMatching(/^\[Response interrupted: /u) }],
       ]);
-      expect(harness.entries.map((entry) => (entry.message.playerOneSystem as { data: { reason: string } }).data.reason))
-        .toEqual(["user_stop", "superseded"]);
+      expect(
+        harness.entries.map((entry) => (entry.message.playerOneSystem as { data: { reason: string } }).data.reason),
+      ).toEqual(["user_stop", "superseded"]);
     } finally {
       vi.useRealTimers();
     }
