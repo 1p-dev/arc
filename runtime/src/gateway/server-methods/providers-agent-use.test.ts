@@ -36,7 +36,9 @@ async function setAgentUse(who: GatewayClient | null, params: Record<string, unk
 }
 
 describe("providers.setAgentUse: the operator's own switch", () => {
-  beforeEach(() => store.setAccountAgentUse.mockClear());
+  beforeEach(() => {
+    store.setAccountAgentUse.mockClear();
+  });
 
   it("needs the operator's admin scope", () => {
     expect(resolveRequiredOperatorScopeForMethod("providers.setAgentUse")).toBe("operator.admin");
