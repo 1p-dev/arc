@@ -422,9 +422,6 @@ export class ProviderUsageOrchestrator {
     }
 
     await Promise.all(firstLoads);
-    for (const state of orderedStates) {
-      this.warmProviders.add(state.auth.provider);
-    }
     const providers = orderedStates.map((state) => projectState(state, options.now));
     return {
       updatedAt: summaryObservedAt(providers, options.now),
@@ -497,7 +494,14 @@ export class ProviderUsageOrchestrator {
     pending = this.gate
       .run(auth.provider, async () => await read(auth))
       .then(
-        (snapshot) => this.commitSnapshot(state, epoch, policy, now, snapshot),
+        (snapshot) => {
+          // An empty token returns before loading the provider plugin (load.ts),
+          // so only a read that carried a token actually warmed that provider.
+          if (auth.token.length > 0 && this.states.get(state.key) === state) {
+            this.warmProviders.add(auth.provider);
+          }
+          this.commitSnapshot(state, epoch, policy, now, snapshot);
+        },
         (error: unknown) => this.commitThrownError(state, epoch, policy, now, error),
       )
       .finally(() => {
