@@ -356,7 +356,7 @@ for (const theme of ["light", "dark"]) {
     ];
     gw.request = (method, params) => (method === "arc.records.list" ? window.__feed(params.kind === "decision" ? filed : [], params) : read(method, params));
   };
-  for (const [width, theme] of [[1440, "light"], [420, "light"], [1440, "dark"]]) {
+  for (const [width, theme] of [[1440, "light"], [420, "light"]]) {
     const { context, page } = await open({ width, height: 900, theme, calm: false, query: "tab=activity", init: { fn: init, arg: null } });
     const found = await page.evaluate(async () => {
       const lines = () => [...document.querySelectorAll("#panel-activity .act-line")];

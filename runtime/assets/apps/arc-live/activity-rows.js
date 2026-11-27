@@ -207,7 +207,7 @@
         { class: "act-h" },
         h("span", { class: "act-glyph", "aria-hidden": "true" }, dom.icon("check", 14)),
         title,
-        h("div", { class: "act-m" }, h("b", { class: "act-who" }, "Decision filed"), sep(), h("span", { class: "act-dv" }), h("span", { class: "act-dvs" }, sep()), h("span", { class: "act-s" }, h("span", { class: "dot" }), h("span", { class: "act-w" }))),
+        h("div", { class: "act-m" }, h("b", { class: "act-who" }, "Decision filed"), h("span", { class: "act-dvs" }, sep()), h("span", { class: "act-dv" }), h("span", { class: "act-s" }, h("span", { class: "dot" }), h("span", { class: "act-w" }))),
       );
       head.addEventListener("click", function () {
         if (!selecting(head)) go();

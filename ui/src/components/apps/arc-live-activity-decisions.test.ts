@@ -206,6 +206,9 @@ describe("a filed decision stands in the Activity tab as a line of its own", () 
     const [wordmark, fridays, retire] = lines();
     const said = (row: HTMLElement) => [row.querySelector(".act-who")?.textContent, (row.querySelector(".act-dv") as HTMLElement).textContent, row.querySelector(".act-w")?.textContent];
     expect(said(wordmark)).toEqual(["Decision filed", "Brand", "decided"]);
+    // "Decision filed · Brand": a dot between the two and none after, since a line has no time to follow.
+    expect([...wordmark.querySelectorAll(".act-m .act-sep")].length).toBe(1);
+    expect((wordmark.querySelector(".act-m") as HTMLElement).textContent).toBe("Decision filed·Branddecided");
     expect(said(fridays)).toEqual(["Decision filed", "Operations", "decided"]);
     // A decision not decided yet says so as the file does, in the tone Decisions gives it.
     expect(said(retire)).toEqual(["Decision filed", "Brand", "open"]);
