@@ -71,6 +71,12 @@ export type AgentUseState = {
   default: AgentUseDefault;
   /** The switch as somebody set it; absent while the default applies. */
   setting?: AgentUseSetting;
+  /**
+   * Who set it, as the Accounts row names them: the agent's name (else its id) when an agent set it, never its session
+   * key or its why (Frank, 27 Nov 2026: no ids in what he sees). Absent when the operator set it (the row says "you")
+   * and while the default applies. Added where the row is built (`gateway/server-methods/onboard-agent-use.ts`).
+   */
+  setterName?: string;
   note?: string;
   noteLinks?: AgentUseNoteLinks;
 };

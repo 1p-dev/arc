@@ -1164,10 +1164,11 @@ export function ProvidersSection({
         const res = await gw.request("providers.setAgentUse", { profileId: p.id, allowed });
         if (!res.ok) throw new Error(res.error?.message ?? "request failed");
         const setting = (res.payload as { agentUse?: AgentUseView["setting"] }).agentUse;
+        // The operator set it now, so an agent's name from an earlier setting no longer says who did.
         setProviders((current) =>
           current.map((row) =>
             row.id === p.id && row.agentUse
-              ? { ...row, agentUse: { ...row.agentUse, allowed, ...(setting ? { setting } : {}) } }
+              ? { ...row, agentUse: { ...row.agentUse, allowed, ...(setting ? { setting, setterName: undefined } : {}) } }
               : row,
           ),
         );

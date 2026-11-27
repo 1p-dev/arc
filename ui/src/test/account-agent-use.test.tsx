@@ -179,6 +179,53 @@ describe("an account's Let my agents use it switch", () => {
     expect(panel.querySelector("[data-agent-use-status]")).toHaveTextContent("On since 27 Nov 2026, by you.");
   });
 
+  it("names the agent that switched it on, never its session key or its why", async () => {
+    const by = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96: Frank's decision in his own chat";
+    answer([
+      machineRow("signed-in", {}, {
+        ...OFF_BY_DEFAULT,
+        allowed: true,
+        setting: { allowed: true, by, at: "2026-11-27T11:45:57.000Z" },
+        setterName: "Mai",
+      }),
+    ]);
+    render(<ProvidersSection />);
+    const panel = await agentUseOf("google-antigravity:node-1");
+    const line = panel.querySelector("[data-agent-use-status]");
+    expect(line?.textContent).toBe("On since 27 Nov 2026, by Mai.");
+    expect(panel.textContent).not.toContain("agent:main");
+    expect(panel.textContent).not.toContain("Frank's decision");
+  });
+
+  it("names an agent the runtime gave no name by its id, not its session key", async () => {
+    answer([
+      machineRow("signed-in", {}, {
+        ...OFF_BY_DEFAULT,
+        allowed: true,
+        setting: { allowed: true, by: "agent:scout:aa:0b1c: a why", at: "2026-11-27T11:45:57.000Z" },
+      }),
+    ]);
+    render(<ProvidersSection />);
+    const panel = await agentUseOf("google-antigravity:node-1");
+    expect(panel.querySelector("[data-agent-use-status]")?.textContent).toBe("On since 27 Nov 2026, by scout.");
+  });
+
+  it("says you once the operator switches it after an agent did", async () => {
+    answer([
+      machineRow("signed-in", {}, {
+        ...OFF_BY_DEFAULT,
+        allowed: true,
+        setting: { allowed: true, by: "agent:main:aa:2fc3: a why", at: "2026-11-27T11:45:57.000Z" },
+        setterName: "Mai",
+      }),
+    ]);
+    render(<ProvidersSection />);
+    const panel = await agentUseOf("google-antigravity:node-1");
+    fireEvent.click(within(panel).getByRole("switch"));
+    await waitFor(() => expect(within(panel).getByRole("switch")).not.toBeChecked());
+    expect(panel.querySelector("[data-agent-use-status]")).toHaveTextContent("Off since 27 Nov 2026, by you.");
+  });
+
   it("calls the operator's RPC when switched, and shows what it recorded", async () => {
     answer([machineRow("signed-in", {}, OFF_BY_DEFAULT)]);
     render(<ProvidersSection />);
