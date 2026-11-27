@@ -1,4 +1,5 @@
 import { formatFallbackAttemptReason } from "../agents/model-fallback.js";
+import { explainDisplacement, formatFallbackNotice, type TraceReason, type TraceStep } from "../canon/displacement.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { formatProviderModelRef } from "./model-runtime.js";
 import type { RuntimeFallbackAttempt } from "./reply/agent-runner-execution.js";
@@ -23,8 +24,26 @@ function truncateFallbackReasonPart(value: string, max = FALLBACK_REASON_PART_MA
   return `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
 
-function formatFallbackAttemptSummary(attempt: RuntimeFallbackAttempt): string {
-  return `${formatProviderModelRef(attempt.provider, attempt.model)} ${formatFallbackAttemptReason(attempt)}`;
+function attemptsToTraceSteps(
+  attempts: ReadonlyArray<RuntimeFallbackAttempt>,
+  priorTrace?: ReadonlyArray<TraceStep>,
+  servedRef?: string,
+): TraceStep[] {
+  const steps: TraceStep[] = [
+    ...(priorTrace ?? []).map((step) => ({ ...step })),
+    ...attempts.map(
+      (attempt): TraceStep => ({
+        ref: formatProviderModelRef(attempt.provider, attempt.model),
+        outcome: attempt.dispatched ? "failed" : "skipped",
+        reason: (attempt.reason?.trim() || "unknown") as TraceReason,
+        ...(attempt.until !== undefined ? { until: attempt.until } : {}),
+      }),
+    ),
+  ];
+  if (servedRef) {
+    steps.push({ ref: servedRef, outcome: "served" });
+  }
+  return steps;
 }
 
 export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): string {
@@ -34,8 +53,24 @@ export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): 
   return `${truncateFallbackReasonPart(firstReason)}${moreAttempts}`;
 }
 
-export function buildFallbackAttemptSummaries(attempts: RuntimeFallbackAttempt[]): string[] {
-  return attempts.map((attempt) => truncateFallbackReasonPart(formatFallbackAttemptSummary(attempt)));
+export function buildFallbackAttemptSummaries(
+  attempts: RuntimeFallbackAttempt[],
+  opts?: {
+    chosenRef?: string;
+    priorTrace?: ReadonlyArray<TraceStep>;
+    now?: number;
+  },
+): string[] {
+  const steps = attemptsToTraceSteps(attempts, opts?.priorTrace);
+  if (steps.length === 0) {
+    return [];
+  }
+  return explainDisplacement({
+    selection: "runtime",
+    chosenRef: opts?.chosenRef,
+    steps,
+    now: opts?.now,
+  }).errors.map((entry) => entry.text);
 }
 
 // shouldPromoteFallback is shared with the agent-command (homepage chat) path;
@@ -48,14 +83,21 @@ export function buildFallbackNotice(params: {
   activeProvider: string;
   activeModel: string;
   attempts: RuntimeFallbackAttempt[];
+  priorTrace?: ReadonlyArray<TraceStep>;
+  now?: number;
 }): string | null {
   const selected = formatProviderModelRef(params.selectedProvider, params.selectedModel);
   const active = formatProviderModelRef(params.activeProvider, params.activeModel);
   if (selected === active) {
     return null;
   }
-  const reasonSummary = buildFallbackReasonSummary(params.attempts);
-  return `↪️ Model Fallback: ${active} (selected ${selected}; ${reasonSummary})`;
+  const steps = attemptsToTraceSteps(params.attempts, params.priorTrace, active);
+  return formatFallbackNotice({
+    chosenRef: selected,
+    activeRef: active,
+    steps,
+    now: params.now,
+  });
 }
 
 export function buildFallbackClearedNotice(params: {
@@ -117,6 +159,8 @@ export function resolveFallbackTransition(params: {
   activeModel: string;
   attempts: RuntimeFallbackAttempt[];
   state?: FallbackNoticeState;
+  priorTrace?: ReadonlyArray<TraceStep>;
+  now?: number;
 }): ResolvedFallbackTransition {
   const selectedModelRef = formatProviderModelRef(params.selectedProvider, params.selectedModel);
   const activeModelRef = formatProviderModelRef(params.activeProvider, params.activeModel);
@@ -131,7 +175,11 @@ export function resolveFallbackTransition(params: {
     (previousState.selectedModel !== selectedModelRef || previousState.activeModel !== activeModelRef);
   const fallbackCleared = !fallbackActive && Boolean(previousState.selectedModel || previousState.activeModel);
   const reasonSummary = buildFallbackReasonSummary(params.attempts);
-  const attemptSummaries = buildFallbackAttemptSummaries(params.attempts);
+  const attemptSummaries = buildFallbackAttemptSummaries(params.attempts, {
+    chosenRef: selectedModelRef,
+    priorTrace: params.priorTrace,
+    now: params.now,
+  });
   const nextState = fallbackActive
     ? {
         selectedModel: selectedModelRef,

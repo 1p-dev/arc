@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { explainDisplacement, type TraceStep } from "../canon/displacement.js";
 import {
+  buildFallbackAttemptSummaries,
+  buildFallbackNotice,
   resolveActiveFallbackState,
   resolveFallbackTransition,
   shouldPromoteFallback,
@@ -176,5 +179,71 @@ describe("fallback-state", () => {
     expect(resolved.nextState.selectedModel).toBeUndefined();
     expect(resolved.nextState.activeModel).toBeUndefined();
     expect(resolved.nextState.reason).toBeUndefined();
+  });
+
+  it("composes the channel fallback notice and attempt summaries through canon displacement.ts with compile drops", () => {
+    const now = 1_787_260_000_000;
+    const priorTrace: TraceStep[] = [
+      { ref: "openai-codex/gpt-5.6-terra", outcome: "skipped", reason: "provider_disabled" },
+    ];
+    const attempts = [
+      {
+        provider: "fireworks",
+        model: "fireworks/minimax-m2p5",
+        error: "Provider fireworks is in cooldown (all profiles unavailable)",
+        reason: "rate_limit",
+        dispatched: false,
+        until: now + 10 * 60_000,
+      },
+      {
+        provider: "xai",
+        model: "grok-4.6",
+        error: "unauthorized",
+        reason: "auth",
+        dispatched: true,
+      },
+    ];
+
+    const notice = buildFallbackNotice({
+      selectedProvider: "fireworks",
+      selectedModel: "fireworks/minimax-m2p5",
+      activeProvider: "deepinfra",
+      activeModel: "moonshotai/Kimi-K2.5",
+      attempts,
+      priorTrace,
+      now,
+    });
+
+    const expected = explainDisplacement({
+      selection: "runtime",
+      chosenRef: "fireworks/minimax-m2p5",
+      now,
+      steps: [
+        { ref: "openai-codex/gpt-5.6-terra", outcome: "skipped", reason: "provider_disabled" },
+        { ref: "fireworks/minimax-m2p5", outcome: "skipped", reason: "rate_limit", until: now + 10 * 60_000 },
+        { ref: "xai/grok-4.6", outcome: "failed", reason: "auth" },
+        { ref: "deepinfra/moonshotai/Kimi-K2.5", outcome: "served" },
+      ],
+    });
+
+    expect(notice).toBe(`↪️ ${expected.headline} ${expected.why}`);
+    expect(
+      buildFallbackAttemptSummaries(attempts, {
+        chosenRef: "fireworks/minimax-m2p5",
+        priorTrace,
+        now,
+      }),
+    ).toEqual(expected.errors.map((entry) => entry.text));
+    const resolved = resolveFallbackTransition({
+      selectedProvider: "fireworks",
+      selectedModel: "fireworks/minimax-m2p5",
+      activeProvider: "deepinfra",
+      activeModel: "moonshotai/Kimi-K2.5",
+      attempts,
+      state: {},
+      priorTrace,
+      now,
+    });
+    expect(resolved.attemptSummaries).toEqual(expected.errors.map((entry) => entry.text));
   });
 });

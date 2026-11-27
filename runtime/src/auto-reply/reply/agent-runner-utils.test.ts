@@ -81,6 +81,21 @@ describe("agent-runner-utils", () => {
     expect(resolved.fallbacksOverride).toEqual(["fallback-model"]);
   });
 
+  it("passes route-compile priorTrace into model fallback options when present", () => {
+    hoisted.resolveRunModelFallbacksOverrideMock.mockReturnValue(["anthropic/claude-haiku-3-5"]);
+    const priorTrace = [{ ref: "xai/grok-4.6", outcome: "skipped" as const, reason: "operator_ignored" as const }];
+    const run = makeRun({ priorTrace });
+
+    const resolved = resolveModelFallbackOptions(run);
+
+    expect(resolved).toMatchObject({
+      provider: run.provider,
+      model: run.model,
+      fallbacksOverride: ["anthropic/claude-haiku-3-5"],
+      priorTrace,
+    });
+  });
+
   it("carries the owner-authority arm beside senderIsOwner", () => {
     // The field list here named only the boolean, so every `chat.send` refusal
     // logged `authoritySource=absent` while the agent RPC named its arm

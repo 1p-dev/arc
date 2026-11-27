@@ -582,6 +582,51 @@ export function formatDisplacementWhy(params: Parameters<typeof explainDisplacem
 }
 
 /**
+ * Route-compile drops as explainer trace rows, in chain order (the walk's
+ * first leg). Shared by the web chat path (`commands/agent.ts`) and the
+ * channel auto-reply path (`auto-reply/reply/get-reply-run.ts`,
+ * `agent-runner-utils.ts`, `followup-runner.ts`).
+ */
+export function routeDroppedTraceSteps(
+  dropped: ReadonlyArray<{ ref: string; reason: TraceStep["reason"]; needsOk?: true }> | undefined,
+  normalizeRef?: (ref: string) => string,
+): TraceStep[] {
+  return (dropped ?? []).map((entry) => ({
+    ref: normalizeRef ? normalizeRef(entry.ref) : entry.ref,
+    outcome: "skipped" as const,
+    ...(entry.reason ? { reason: entry.reason } : {}),
+    ...(entry.needsOk ? { needsOk: true as const } : {}),
+  }));
+}
+
+/**
+ * The channel fallback notice (`auto-reply/fallback-state.ts`), composed from
+ * the same `explainDisplacement` output the web chat card renders so channels
+ * and the web card say one thing.
+ */
+export function formatFallbackNotice(params: {
+  chosenRef: string;
+  activeRef: string;
+  steps: ReadonlyArray<TraceStep>;
+  now?: number;
+}): string | null {
+  if (params.chosenRef === params.activeRef) {
+    return null;
+  }
+  const hasServed = params.steps.some((step) => step.outcome === "served");
+  const steps: ReadonlyArray<TraceStep> = hasServed
+    ? params.steps
+    : [...params.steps, { ref: params.activeRef, outcome: "served" }];
+  const explained = explainDisplacement({
+    selection: "runtime",
+    chosenRef: params.chosenRef,
+    steps,
+    now: params.now,
+  });
+  return `↪️ ${explained.headline} ${explained.why}`;
+}
+
+/**
  * The explainer for the TERMINAL walk: nothing served. Same WHY / TO shape; the
  * lead says so, and -- when the walk ran with zero configured fallbacks -- the
  * remedy leads with adding one.

@@ -2,6 +2,7 @@ import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
 import type { SessionOwnerAuthoritySource } from "../../../agents/session-owner-authority.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
 import type { AttemptThinkingInputs } from "../../../agents/thinking-resolution.js";
+import type { TraceStep } from "../../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SessionEntry } from "../../../config/sessions.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
@@ -139,6 +140,8 @@ export type FollowupRun = {
      * that want one number; when this is present the attempt asks per model.
      */
     attemptThinking?: AttemptThinkingInputs;
+    /** Route-compile drops ahead of the fallback walk, so channel turns carry the same trace as web turns. */
+    priorTrace?: ReadonlyArray<TraceStep>;
     verboseLevel?: VerboseLevel;
     reasoningLevel?: ReasoningLevel;
     elevatedLevel?: ElevatedLevel;

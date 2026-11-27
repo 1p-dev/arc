@@ -1,6 +1,7 @@
 import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import type { ThinkLevel } from "../../agents/model-selection.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
+import type { TraceStep } from "../../canon/displacement.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import { normalizeAnyChannelId, normalizeChannelId } from "../../channels/registry.js";
@@ -95,6 +96,10 @@ export const formatBunFetchSocketError = (message: string) => {
 export const resolveEnforceFinalTag = (run: FollowupRun["run"], provider: string) =>
   Boolean(run.enforceFinalTag || isReasoningTagProvider(provider));
 
+export function resolveRunPriorTrace(run: FollowupRun["run"]): ReadonlyArray<TraceStep> | undefined {
+  return run.priorTrace && run.priorTrace.length > 0 ? run.priorTrace : undefined;
+}
+
 export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
   // Disable failover for passthrough provider tests so only the target
   // provider is tried. Without this, the runtime falls back to configured
@@ -108,6 +113,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
       fallbacksOverride: [],
     };
   }
+  const priorTrace = resolveRunPriorTrace(run);
   return {
     cfg: run.config,
     provider: run.provider,
@@ -118,6 +124,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
       agentId: run.agentId,
       sessionKey: run.sessionKey,
     }),
+    ...(priorTrace ? { priorTrace } : {}),
     // An account the user named for this chat is a choice on purpose.
     ...(run.authProfileId && run.authProfileIdSource === "user" ? { namedProfileId: run.authProfileId } : {}),
   };

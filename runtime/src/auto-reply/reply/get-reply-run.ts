@@ -6,6 +6,7 @@ import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js"
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
+import { routeDroppedTraceSteps } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
@@ -492,6 +493,7 @@ export async function runPreparedReply(
   ]
     .filter((value): value is string => Boolean(value))
     .join("\n\n");
+  const priorTrace = routeDroppedTraceSteps(modelState.route?.dropped);
   const followupRun = {
     prompt: queuedBody,
     // Compact time plus optional inbound metadata, injected as a hidden entry
@@ -545,6 +547,7 @@ export async function runPreparedReply(
         session: storedThinkLevel,
         requestedModel: { provider, model },
       },
+      ...(priorTrace.length > 0 ? { priorTrace } : {}),
       fastMode: resolveFastModeState({
         cfg,
         provider,

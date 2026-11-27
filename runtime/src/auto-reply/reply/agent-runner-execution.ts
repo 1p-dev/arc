@@ -75,6 +75,8 @@ export type RuntimeFallbackAttempt = {
   reason?: string;
   status?: number;
   code?: string;
+  dispatched?: boolean;
+  until?: number;
 };
 
 export type AgentRunLoopResult =
@@ -665,6 +667,8 @@ async function runAgentTurnWithFallbackUnchecked(
             reason: attempt.reason ? attempt.reason : undefined,
             status: typeof attempt.status === "number" ? attempt.status : undefined,
             code: attempt.code ? attempt.code : undefined,
+            ...(attempt.dispatched !== undefined ? { dispatched: attempt.dispatched } : {}),
+            ...(attempt.until !== undefined ? { until: attempt.until } : {}),
           }))
         : [];
 

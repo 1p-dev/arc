@@ -6,9 +6,11 @@ import {
   formatDisplacementDetail,
   formatDisplacementRemedy,
   formatDisplacementWhy,
+  formatFallbackNotice,
   formatTerminalWalkWhy,
   formatTraceStep,
   isOperatorIntentDisplacement,
+  routeDroppedTraceSteps,
   shouldAnnounceDisplacement,
   CONTEXT_OVERFLOW_NOTICE,
   CONTEXT_RECOVERY_PRESERVED_NOTICE,
@@ -293,5 +295,45 @@ describe("context-overflow notices (operator, 2026-08-21: customer-friendly word
     for (const text of [CONTEXT_OVERFLOW_NOTICE, CONTEXT_RECOVERY_PRESERVED_NOTICE]) {
       expect(text).not.toMatch(/[a-z]+_[a-z_]+/);
     }
+  });
+});
+
+describe("channel fallback notice and route-compile trace helpers", () => {
+  it("converts route-compile drops into skipped trace steps in chain order", () => {
+    expect(
+      routeDroppedTraceSteps([
+        { ref: "xai/grok-4.6", reason: "operator_ignored" },
+        { ref: "openai/gpt-5", reason: "account_not_routable", needsOk: true },
+      ]),
+    ).toEqual([
+      { ref: "xai/grok-4.6", outcome: "skipped", reason: "operator_ignored" },
+      { ref: "openai/gpt-5", outcome: "skipped", reason: "account_not_routable", needsOk: true },
+    ]);
+  });
+
+  it("composes the channel fallback notice from explainDisplacement and returns null when serving the chosen model", () => {
+    expect(
+      formatFallbackNotice({
+        chosenRef: "anthropic/claude-opus-5",
+        activeRef: "anthropic/claude-opus-5",
+        steps: [],
+      }),
+    ).toBeNull();
+
+    const notice = formatFallbackNotice({
+      chosenRef: "xai/grok-4.6",
+      activeRef: "anthropic/claude-opus-5",
+      now: NOW,
+      steps: [
+        { ref: "openai-codex/gpt-5.6-terra", outcome: "skipped", reason: "provider_disabled" },
+        { ref: "xai/grok-4.6", outcome: "failed", reason: "auth" },
+      ],
+    });
+    expect(notice).toBe(
+      "↪️ Fallen back to anthropic/claude-opus-5. " +
+        "Why: xai/grok-4.6: signed out on every usable account, needs reconnecting; openai-codex/gpt-5.6-terra: provider switched off by you. " +
+        "To: openai-codex/gpt-5.6-terra → xai/grok-4.6 → anthropic/claude-opus-5 (serving). " +
+        "What you can do: reconnect the account under Admin → Accounts, or pick another model.",
+    );
   });
 });
