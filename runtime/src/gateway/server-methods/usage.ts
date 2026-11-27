@@ -504,17 +504,6 @@ function summariseUsage(range: DateRange) {
 
 export const usageHandlers: GatewayRequestHandlers = {
   "usage.status": async ({ respond, params, context }) => {
-    // [G1 patch] Skip on first boot. loadProviderUsageSummary() triggers
-    // synchronous Jiti plugin compilation (vertex-sdk, provider plugins)
-    // which blocks the event loop for 26-211s. Return empty so the UI
-    // falls back to session_index.usage (instant SQLite). Subsequent
-    // calls work normally because Jiti caches are warm from other RPCs.
-    const g = globalThis as Record<string, unknown>;
-    if (!g.__usageStatusWarmedUp) {
-      g.__usageStatusWarmedUp = true;
-      respond(true, { updatedAt: Date.now(), providers: [] }, undefined);
-      return;
-    }
     // The central account orchestrator owns provider-specific request floors,
     // backoff and concurrent-load dedup across every caller. `force` is the
     // operator pressing refresh in the header status panel, and nothing else in

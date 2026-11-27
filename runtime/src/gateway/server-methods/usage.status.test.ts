@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
 import { usageHandlers } from "./usage.js";
 
@@ -45,14 +45,22 @@ async function invokeUsageStatus(params: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (globalThis as Record<string, unknown>).__usageStatusWarmedUp = true;
   mocks.loadProviderUsageSummaryCached.mockResolvedValue(SUMMARY);
   mocks.reconcileProviderUsageCooldowns.mockResolvedValue([]);
   mocks.antigravityUsageEntries.mockReturnValue([]);
 });
 
-afterEach(() => {
-  delete (globalThis as Record<string, unknown>).__usageStatusWarmedUp;
+describe("usage.status first-boot behavior", () => {
+  it("returns live usage on the very first call without a globalThis warm-up skip", async () => {
+    expect("__usageStatusWarmedUp" in globalThis).toBe(false);
+
+    const { respond, warn } = await invokeUsageStatus();
+
+    expect(mocks.loadProviderUsageSummaryCached).toHaveBeenCalledWith({ force: false });
+    expect(respond).toHaveBeenCalledWith(true, SUMMARY, undefined);
+    expect(warn).not.toHaveBeenCalled();
+    expect("__usageStatusWarmedUp" in globalThis).toBe(false);
+  });
 });
 
 describe("usage.status cooldown reconciliation", () => {
