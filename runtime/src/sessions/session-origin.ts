@@ -71,6 +71,24 @@ export function agentCreatedSessionRow(sessionKey: string, entry: Record<string,
   return leadLinkOf(entry as Parameters<typeof leadLinkOf>[0])?.relation === "spawnedBy";
 }
 
+/**
+ * What a session's row says of how it started: whether there is a row at all, the origin it records
+ * (`originOfSessionRow`), and whether an agent created it (`agentCreatedSessionRow`), read from one row. Throws as the
+ * store throws.
+ */
+export function readSessionStart(sessionKey: string): {
+  exists: boolean;
+  origin: MessageOrigin | undefined;
+  agentCreated: boolean;
+} {
+  const entry = readSessionRow(sessionKey);
+  return {
+    exists: entry !== undefined,
+    origin: originOfSessionRow(sessionKey, entry),
+    agentCreated: agentCreatedSessionRow(sessionKey, entry),
+  };
+}
+
 /** Whether an agent created this session (`agentCreatedSessionRow`). Throws as the store throws. */
 export function readSessionAgentCreated(sessionKey: string): boolean {
   return agentCreatedSessionRow(sessionKey, readSessionRow(sessionKey));

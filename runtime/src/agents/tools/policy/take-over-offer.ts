@@ -1,6 +1,6 @@
 import { readJobOriginForSession } from "../../../jobs/store/job-origin.js";
 import type { TurnOrigin } from "../../../sessions/message-origin.js";
-import { readSessionOrigin } from "../../../sessions/session-origin.js";
+import { readSessionStart } from "../../../sessions/session-origin.js";
 import { chatIsHosted, insideSessionPassesOn, isSharedChatKey } from "./inside-session.js";
 import { resolveOperatorDeviceDenial } from "./operator-devices.js";
 
@@ -26,17 +26,27 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
 export const TAKE_OVER_OFFER_ENABLED = true;
 
 /**
- * Whether a session started inside: not one an outside turn started, nor one working for a job an outside turn made.
- * Either is that party's work, whatever it does later. Asked of the session taking work on, and of the session that
- * made each job a harness send's turn carries (`harness-permissions/take-over.ts`). Throws as the stores throw.
+ * Whether a session started inside, as its row shows: not one an outside turn started, nor one working for a job an
+ * outside turn made. Either is that party's work, whatever it does later. Asked of the session taking work on, and of
+ * the session that made each job a harness send's turn carries (`harness-permissions/take-over.ts`). Throws as the
+ * stores throw.
+ *
+ * A session with no row shows nothing of how it started (a maker purged or reaped while its job still fires), and is
+ * not inside. One an agent created records the origin of the turn that started it, and only the operator's is inside:
+ * with none it is never the operator's (`originOfSessionRow`, PR #205 round 2; a spawn from a turn with no origin
+ * writes such a row). Only a chat the operator opened (a main or dashboard chat) records none and is inside
+ * (851009eb's re-read of #572).
  */
 export function sessionStartedInside(sessionKey: string): boolean {
-  for (const started of [readSessionOrigin(sessionKey), readJobOriginForSession(sessionKey)]) {
-    if (started !== undefined && started !== "operator") {
-      return false;
-    }
+  const start = readSessionStart(sessionKey);
+  if (!start.exists) {
+    return false;
   }
-  return true;
+  if (start.agentCreated ? start.origin !== "operator" : start.origin !== undefined && start.origin !== "operator") {
+    return false;
+  }
+  const job = readJobOriginForSession(sessionKey);
+  return job === undefined || job === "operator";
 }
 
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
