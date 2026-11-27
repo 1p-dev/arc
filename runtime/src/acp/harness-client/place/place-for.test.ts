@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { HarnessComputerFacts } from "../../../agents/harness-permissions/index.js";
+import { checkHarnessComputer, type HarnessComputerFacts } from "../../../agents/harness-permissions/index.js";
+import { harnessDefinition } from "../../../canon/harnesses/index.js";
 import type { MachineRecord } from "../../../machines/types.js";
 import { placeFor } from "./place-for.js";
 
@@ -44,14 +46,29 @@ describe("placeFor", () => {
     },
   );
 
-  it("refuses Windows with the session check's sentence", () => {
+  it("names a Windows computer's place, and leaves the refusal to the session's own check", () => {
     expect(
       placeFor({ row: row("runner-host"), readMachine, facts: facts("win32", { displayName: "host.example.com" }) }),
+    ).toMatchObject({ ok: true, implementation: "sidekick-windows" });
+    expect(
+      checkHarnessComputer({
+        definition: harnessDefinition("antigravity"),
+        computer: { name: "runner-host", nodeId: "node-build", reach: "computer" },
+        facts: { connected: true, platform: "win32", displayName: "host.example.com" },
+        agentId: "robin",
+      }),
     ).toEqual({
       ok: false,
       error:
         "Antigravity CLI cannot start on host.example.com yet: on Windows its adapter starts through cmd.exe, which Sidekick never runs a harness through. Choose a Linux or macOS computer, or this installation, for robin.",
     });
+  });
+
+  it("takes no value from the harness-permissions index, so its graph stays out of the start target's", () => {
+    const source = readFileSync(new URL("./place-for.ts", import.meta.url), "utf8");
+    const fromIndex = [...source.matchAll(/^import\s+(type\s+)?\{[^}]*\}\s+from\s+"[^"]*harness-permissions\/index\.js";/gmu)];
+    expect(fromIndex.length).toBeGreaterThan(0);
+    expect(fromIndex.every((match) => match[1] !== undefined)).toBe(true);
   });
 
   it("leaves a computer that is not connected to the session's own check", () => {
