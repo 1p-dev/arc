@@ -6,12 +6,13 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
 
 /**
  * Whether an inside agent may take one call over as its own work (Frank, 27 Nov 2026 01:05, T-f86d570f6129): a
- * harness send (`harness-permissions/take-over.ts`) or a call on the operator's paired computer or browser
- * (`device-take-over.ts`), refused by the inside rule for the turn's outside label alone.
+ * harness send (`harness-permissions/take-over.ts`), and with PR 2 a call on the operator's paired computer or
+ * browser, refused by the inside rule for the turn's outside label alone.
  *
  * Here, beside the inside rule it reads, rather than in `harness-permissions/`: exec, the browser tool and `nodes`
- * ask it, and importing that folder's index would pull its whole graph into exec's path (the plugin import-graph
- * budget, `plugin-sdk/plugin-graph-budget.test.ts`). `harness-permissions/take-over.ts` imports it from here.
+ * will ask it, and importing that folder's index would pull its whole graph into exec's path (the plugin
+ * import-graph budget, `plugin-sdk/plugin-graph-budget.test.ts`). `harness-permissions/take-over.ts` imports it
+ * from here.
  */
 
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
