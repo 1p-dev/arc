@@ -179,7 +179,17 @@ export type HarnessEffort =
 export type HarnessProcess = "shared" | "per-session";
 
 /**
- * What a harness's notice is, by the typed entry Arc writes for it (`sessions/system-entry.ts`): a usage limit (the
+ * How a harness steers a follow-up message into a running turn without cancelling it (`acp/harness-client/steering.ts`).
+ * - Absent (default): the pre-standard `_session/steering` extension request, used when the adapter's `initialize`
+ *   answer advertises `_meta.steering.supported: true` (Claude Code, Codex).
+ * - `session-prompt`: a second `session/prompt` request on the same session while the first is in flight. The server
+ *   settles the first prompt early (`stopReason: "end_turn"`, no `usage`), finishes its in-flight step, reads the
+ *   second prompt inside the same turn, and settles the second prompt with the combined `usage`. Refused with `-32603`
+ *   while the running prompt waits for a permission or question answer.
+ */
+export type HarnessSteeringMode = { via: "session-prompt"; seen: string };
+
+/** What a harness's notice is, by the typed entry Arc writes for it (`sessions/system-entry.ts`): a usage limit (the
  * account's allowance for a period, reached or close) or a rate limit (too many requests just now).
  */
 export type HarnessNoticeKind = "usage-limit" | "rate-limit";
@@ -318,6 +328,11 @@ export type HarnessDefinition = {
      * between turns is told which of these it had started (`gateway/harness-work-lost.ts`). Absent: nothing is told.
      */
     backgroundWork?: { inputFlag?: string; titles?: readonly string[] };
+    /**
+     * Declared steering mode for harnesses that steer without `_meta.steering.supported` (`acp/harness-client/steering.ts`).
+     * Absent: Arc checks the adapter's `initialize` answer for `_meta.steering.supported: true` and sends `_session/steering`.
+     */
+    steering?: HarnessSteeringMode;
     /**
      * A message steered into its running turn stops a tool call that is still running, and the harness answers that
      * call with `stoppedWith`, words that read as the user refusing it. Arc's steer then tells the harness that a call

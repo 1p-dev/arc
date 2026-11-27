@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { adapterOffersSteering, HARNESS_STEER_METHOD, readSteerOutcome, steerRequestParams } from "./steering.js";
+import { ANTIGRAVITY_HARNESS, CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
+import {
+  adapterOffersSteering,
+  HARNESS_STEER_METHOD,
+  harnessOffersSteering,
+  readSteerOutcome,
+  steerRequestParams,
+  usesSessionPromptSteering,
+} from "./steering.js";
 
 describe("adapterOffersSteering", () => {
   it("offers steering only when the initialize answer says _meta.steering.supported is true", () => {
@@ -12,6 +20,16 @@ describe("adapterOffersSteering", () => {
     expect(adapterOffersSteering({ _meta: null })).toBe(false);
     expect(adapterOffersSteering({ agentCapabilities: { steering: { supported: true } } })).toBe(false);
     expect(adapterOffersSteering({})).toBe(false);
+  });
+});
+
+describe("harnessOffersSteering", () => {
+  it("offers steering for a harness with declared session-prompt steering even when initialize lacks _meta.steering", () => {
+    expect(usesSessionPromptSteering(ANTIGRAVITY_HARNESS)).toBe(true);
+    expect(usesSessionPromptSteering(CLAUDE_HARNESS)).toBe(false);
+    expect(harnessOffersSteering(ANTIGRAVITY_HARNESS, {})).toBe(true);
+    expect(harnessOffersSteering(CLAUDE_HARNESS, {})).toBe(false);
+    expect(harnessOffersSteering(CLAUDE_HARNESS, { _meta: { steering: { supported: true } } })).toBe(true);
   });
 });
 

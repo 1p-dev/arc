@@ -111,6 +111,12 @@ describe("one definition per harness", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].models.switchMidSession === false)).toEqual(["copilot"]);
   });
 
+  // Live two-prompt wire trace (27 Nov 2026): agy acp advertises no `_meta.steering`, yet steers mid-turn when sent a
+  // second `session/prompt`; every other harness relies on `_meta.steering.supported` from its `initialize` answer.
+  it("declares session-prompt steering only for harnesses that steer by a second session/prompt", () => {
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.steering?.via === "session-prompt")).toEqual(["antigravity"]);
+  });
+
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);

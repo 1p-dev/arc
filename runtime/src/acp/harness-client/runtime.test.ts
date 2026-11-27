@@ -9,6 +9,7 @@ import {
 } from "../../agents/harness-chat-model/own-offered-models.js";
 import { harnessEndpointHome } from "../../agents/harnesses/endpoint-home.js";
 import {
+  ANTIGRAVITY_HARNESS,
   CLAUDE_HARNESS,
   CODEX_HARNESS,
   COPILOT_HARNESS,
@@ -1091,6 +1092,7 @@ describe("steering a message into a running turn", () => {
   function watchedTurn(
     handle: AcpRuntimeHandle,
     text: string,
+    signal?: AbortSignal,
   ): { working: Promise<void>; done: Promise<AcpRuntimeEvent[]> } {
     let reached = () => {};
     const working = new Promise<void>((resolve) => {
@@ -1098,7 +1100,13 @@ describe("steering a message into a running turn", () => {
     });
     const done = (async () => {
       const events: AcpRuntimeEvent[] = [];
-      for await (const event of runtime.runTurn({ handle, text, mode: "prompt", requestId: "r" })) {
+      for await (const event of runtime.runTurn({
+        handle,
+        text,
+        mode: "prompt",
+        requestId: "r",
+        ...(signal ? { signal } : {}),
+      })) {
         events.push(event);
         if (event.type === "text_delta" && event.text === "working") {
           reached();
@@ -1225,6 +1233,139 @@ describe("steering a message into a running turn", () => {
 
     stop.abort();
     expect((await running).at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
+  });
+
+  // 27 Nov 2026: Antigravity CLI advertises no `_meta.steering`, yet steers a running turn when sent a second
+  // `session/prompt`: prompt 1 settles early (`stopReason: "end_turn"`, no `usage`), step 1's tail keeps streaming,
+  // prompt 2 joins the same turn and settles with the combined usage, and a permission-wait refuses with `-32603`.
+  describe("declared session-prompt steering mode", () => {
+    function withPromptSteering(): HarnessDefinition {
+      const fake = withFakeCommand(CLAUDE_HARNESS, "--prompt-steering");
+      return {
+        ...fake,
+        acp: { ...fake.acp, steerCutsToolCalls: undefined, steering: ANTIGRAVITY_HARNESS.acp.steering },
+      };
+    }
+
+    it("hands off to prompt 2 when prompt 1 yields early, keeping one unbroken turn without cancelling", async () => {
+      runtime = makeRuntime({ claude: withPromptSteering() });
+      const handle = await ensureOpen({
+        sessionKey: "agent:claude:acp:prompt-steer",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+      });
+      // Advertised via the harness definition even though initialize carries no `_meta.steering`.
+      expect(runtime.offersSteering({ handle })).toBe(true);
+
+      const watched = watchedTurn(handle, "#prompt-steerable");
+      await watched.working;
+
+      expect(await runtime.steer({ handle, text: "also this" })).toBe("injected");
+
+      const events = await watched.done;
+      expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "step1-tail" }));
+      expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: also this" }));
+      expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+      expect(logged("session/cancel")).toEqual([]);
+      expect(logged("_session/steering")).toEqual([]);
+      expect(logged("session/prompt")).toHaveLength(2);
+    });
+
+    it("handles consecutive session-prompt steers inside one turn", async () => {
+      runtime = makeRuntime({ claude: withPromptSteering() });
+      const handle = await ensureOpen({
+        sessionKey: "agent:claude:acp:prompt-steer-twice",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+      });
+      const watched = watchedTurn(handle, "#prompt-steerable #twice");
+      await watched.working;
+
+      expect(await runtime.steer({ handle, text: "first steer" })).toBe("injected");
+      expect(await runtime.steer({ handle, text: "second steer" })).toBe("injected");
+
+      const events = await watched.done;
+      expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: first steer" }));
+      expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "steered: second steer" }));
+      expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+      expect(logged("session/prompt")).toHaveLength(3);
+      expect(logged("session/cancel")).toEqual([]);
+    });
+
+    it("keeps the turn open through prompt 2 when prompt 1 finishes naturally right as prompt 2 lands", async () => {
+      runtime = makeRuntime({ claude: withPromptSteering() });
+      const handle = await ensureOpen({
+        sessionKey: "agent:claude:acp:prompt-steer-race",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+      });
+      const watched = watchedTurn(handle, "#prompt-steer-race");
+      await watched.working;
+
+      expect(await runtime.steer({ handle, text: "right behind" })).toBe("injected");
+
+      const events = await watched.done;
+      expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "continued: right behind" }));
+      expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+      expect(logged("session/cancel")).toEqual([]);
+      expect(logged("session/prompt")).toHaveLength(2);
+    });
+
+    it("returns no-turn without sending a second prompt when prompt 1 already finished", async () => {
+      runtime = makeRuntime({ claude: withPromptSteering() });
+      const handle = await ensureOpen({
+        sessionKey: "agent:claude:acp:prompt-steer-idle",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+      });
+      await turn(handle, "hello");
+
+      expect(await runtime.steer({ handle, text: "too late" })).toBe("no-turn");
+      expect(logged("session/prompt")).toHaveLength(1);
+    });
+
+    it("returns failed on a -32603 permission-wait refusal while leaving prompt 1 alive to finish", async () => {
+      runtime = makeRuntime({ claude: withPromptSteering() });
+      const handle = await ensureOpen({
+        sessionKey: "agent:claude:acp:prompt-steer-perm",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+      });
+      const watched = watchedTurn(handle, "#prompt-steer-perm-wait");
+      await watched.working;
+
+      expect(await runtime.steer({ handle, text: "blocked by perm" })).toBe("failed");
+
+      const events = await watched.done;
+      expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: "perm-done" }));
+      expect(events.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+      expect(logged("session/cancel")).toEqual([]);
+    });
+
+    it("cancels cleanly after handoff when the turn is aborted", async () => {
+      runtime = makeRuntime({ claude: withPromptSteering() });
+      const handle = await ensureOpen({
+        sessionKey: "agent:claude:acp:prompt-steer-cancel",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+      });
+      const stop = new AbortController();
+      const watched = watchedTurn(handle, "#prompt-steerable #hold-after-steer", stop.signal);
+      await watched.working;
+
+      expect(await runtime.steer({ handle, text: "then abort" })).toBe("injected");
+      stop.abort();
+
+      const events = await watched.done;
+      expect(events.at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
+      expect(logged("session/cancel")).toHaveLength(1);
+    });
   });
 });
 

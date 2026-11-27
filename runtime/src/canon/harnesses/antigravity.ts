@@ -162,6 +162,13 @@ export const ANTIGRAVITY_HARNESS = {
     // Its Windows build is a bare `.exe`, started with the same arguments, no shell (host.example.com, 27 Nov 2026).
     windows: { command: "agy.exe", args: ["acp", "--disable-telemetry"] },
     process: "per-session",
+    // agy acp advertises no `_meta.steering`, yet accepts a second `session/prompt` mid-turn: prompt 1 settles early
+    // with `stopReason: "end_turn"` and no usage, the in-flight step finishes, prompt 2 joins the same turn and settles
+    // with the combined usage; blocked on a permission or question prompt it refuses with `-32603`.
+    steering: {
+      via: "session-prompt",
+      seen: "agy 1.5.18, live two-prompt wire trace, 27 Nov 2026",
+    },
     // Its subagents have no ACP session: its `invoke_subagent` step (kind `other`, input `{ Prompt, Role, TypeName,
     // Workspace }`) completes at once with no output, and the child's steps then come on the parent's session, their
     // `toolCallId` prefixed `<child conversation id>:`, with no text, thinking, state or usage of the child's. A

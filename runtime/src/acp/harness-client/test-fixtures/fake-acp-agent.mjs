@@ -20,6 +20,10 @@ const echoNewError = process.argv.includes("--echo-new-error");
 const legacyModels = process.argv.includes("--legacy-models");
 // As Copilot CLI on a Copilot Free sign-in does: no model to choose at all, in either form.
 const noModels = process.argv.includes("--no-models");
+// As agy acp 1.5.18 does: no `_meta.steering` on `initialize`, yet a second `session/prompt` mid-turn settles prompt 1
+// early (`stopReason: "end_turn"`, no `usage`), keeps streaming, and settles prompt 2 with the combined `usage`;
+// blocked on a permission wait it refuses with `-32603` and keeps prompt 1 alive.
+const promptSteering = process.argv.includes("--prompt-steering");
 // As claude-agent-acp and codex-acp do: steering offered on the `initialize` answer (`_meta.steering.supported`), and
 // `_session/steering` served: `injected` while a prompt runs, `promptRequired` with none (the opt-in Arc sends).
 const steering = process.argv.includes("--steering");
@@ -93,6 +97,7 @@ function openSession(sessionId, params) {
     model: "default",
     cancel: undefined,
     steer: undefined,
+    promptSteer: undefined,
     running: false,
     children: [],
   });
@@ -291,6 +296,162 @@ async function prompt(id, params) {
     });
     update("s-forged", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sessionId=s-forged" } });
   }
+  if (text.includes("#prompt-steerable")) {
+    // As agy acp 1.5.18 does on a mid-turn second `session/prompt`: prompt 1 yields immediately with `end_turn` and no
+    // `usage`, step 1's tail keeps streaming, then the steered prompt's reply streams and prompt 2 settles with the
+    // combined usage. With `#twice` it accepts a second consecutive steer before settling; with `#hold-after-steer` it
+    // waits for `session/cancel` after taking over.
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "working" },
+    });
+    const runPromptSteer = async (currentId, remaining) => {
+      const next = await new Promise((resolve) => {
+        session.promptSteer = (steerId, steerText) => resolve({ steerId, steerText });
+        session.cancel = () => resolve(undefined);
+      });
+      session.promptSteer = undefined;
+      if (!next) {
+        send({ id: currentId, result: { stopReason: "cancelled" } });
+        return;
+      }
+      send({ id: currentId, result: { stopReason: "end_turn" } });
+      if (currentId === id) {
+        update(params.sessionId, {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "step1-tail" },
+        });
+      }
+      update(params.sessionId, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: `steered: ${next.steerText}` },
+      });
+      if (remaining > 1) {
+        await runPromptSteer(next.steerId, remaining - 1);
+        return;
+      }
+      if (text.includes("#hold-after-steer")) {
+        await new Promise((resolve) => {
+          session.cancel = resolve;
+        });
+        send({ id: next.steerId, result: { stopReason: "cancelled" } });
+        return;
+      }
+      send({
+        id: next.steerId,
+        result: {
+          stopReason: "end_turn",
+          usage: {
+            inputTokens: 120,
+            outputTokens: 30,
+            cachedReadTokens: 20,
+            cachedWriteTokens: 0,
+            thoughtTokens: 0,
+            totalTokens: 170,
+          },
+        },
+      });
+    };
+    await runPromptSteer(id, text.includes("#twice") ? 2 : 1);
+    return;
+  }
+  if (text.includes("#prompt-steer-race")) {
+    // Race: prompt 1 ended naturally with its own usage just before prompt 2 arrived on the wire, so prompt 2 executes
+    // as a continuation and reports its own usage too.
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "working" },
+    });
+    const next = await new Promise((resolve) => {
+      session.promptSteer = (steerId, steerText) => resolve({ steerId, steerText });
+      session.cancel = () => resolve(undefined);
+    });
+    session.promptSteer = undefined;
+    if (!next) {
+      send({ id, result: { stopReason: "cancelled" } });
+      return;
+    }
+    send({
+      id,
+      result: {
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 100,
+          outputTokens: 20,
+          cachedReadTokens: 0,
+          cachedWriteTokens: 0,
+          thoughtTokens: 0,
+          totalTokens: 120,
+        },
+      },
+    });
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `continued: ${next.steerText}` },
+    });
+    send({
+      id: next.steerId,
+      result: {
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 50,
+          outputTokens: 10,
+          cachedReadTokens: 0,
+          cachedWriteTokens: 0,
+          thoughtTokens: 0,
+          totalTokens: 60,
+        },
+      },
+    });
+    return;
+  }
+  if (text.includes("#prompt-steer-perm-wait")) {
+    // As agy acp 1.5.18 does while waiting for a permission or question answer: refuses prompt 2 with `-32603` and
+    // keeps prompt 1 alive until the permission resolves.
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "working" },
+    });
+    await new Promise((resolve) => {
+      session.promptSteer = (steerId) => {
+        send({
+          id: steerId,
+          error: {
+            code: -32603,
+            message: `Can't add this prompt to session ${params.sessionId}: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again`,
+          },
+        });
+        // Finish prompt 1 cleanly right after refusing prompt 2 (simulating permission answered).
+        setTimeout(() => resolve("answered"), 20);
+      };
+      session.cancel = () => resolve("cancelled");
+    }).then((outcome) => {
+      session.promptSteer = undefined;
+      if (outcome === "cancelled") {
+        send({ id, result: { stopReason: "cancelled" } });
+        return;
+      }
+      update(params.sessionId, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "perm-done" },
+      });
+      send({
+        id,
+        result: {
+          stopReason: "end_turn",
+          usage: {
+            inputTokens: 90,
+            outputTokens: 10,
+            cachedReadTokens: 0,
+            cachedWriteTokens: 0,
+            thoughtTokens: 0,
+            totalTokens: 100,
+          },
+        },
+      });
+    });
+    return;
+  }
   if (text.includes("#steerable")) {
     // A turn that runs until a message is steered into it, then says what it got and ends as usual. With
     // `#tool-done` its tool call has finished by then; without, it still runs when the message arrives.
@@ -439,6 +600,11 @@ function handle(message) {
     case "session/prompt": {
       fs.appendFileSync(promptedPath, `${params.sessionId}\n`);
       const session = sessions.get(params.sessionId);
+      if (promptSteering && session?.promptSteer) {
+        const text = params.prompt?.find((block) => block.type === "text")?.text ?? "";
+        session.promptSteer(id, text);
+        return;
+      }
       if (session) {
         session.running = true;
       }
