@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { parseUiAssetOrigin } from "./control-ui-asset-origin.js";
 
 /**
  * One scan in document order: an HTML comment, a `<style>` block, or a script.
@@ -98,10 +99,22 @@ export function buildWasmWorkerCspHeader(): string {
 export function buildControlUiCspHeader(opts?: {
   inlineScriptHashes?: string[];
   frameAncestors?: readonly string[];
+  /**
+   * The origin the UI's `/assets/*` files are served from, when it is in use (control-ui-asset-origin.ts): an
+   * origin alone, already checked by `parseUiAssetOrigin`. It joins every directive an asset file loads under:
+   * scripts and module chunks, stylesheets, fonts, `fetch`es of an asset (Plyr's icon sprite, a wasm or JSON
+   * file) and imported media. img-src already allows any https source. Workers are not listed: worker-src is
+   * unset, so it falls back to script-src, and a browser refuses a worker script from another origin anyway,
+   * which is why the UI starts one through a blob: shim (ui/src/lib/module-worker.ts) that blob: already allows.
+   */
+  assetOrigin?: string | null;
 }): string {
   const hashes = opts?.inlineScriptHashes;
   const scriptSrc = hashes?.length ? `script-src 'self' ${hashes.map((h) => `'${h}'`).join(" ")}` : "script-src 'self'";
   const frameAncestors = sanitizeFrameAncestors(opts?.frameAncestors);
+  // Parsed again here, the one place the value becomes policy: a source with a `;` or a space in it would end the
+  // directive and start another.
+  const asset = opts?.assetOrigin && parseUiAssetOrigin(opts.assetOrigin).ok ? ` ${opts.assetOrigin}` : "";
   return [
     "default-src 'self'",
     "base-uri 'none'",
@@ -141,12 +154,12 @@ export function buildControlUiCspHeader(opts?: {
     // from this origin under assets/3d/ (ui/src/components/workspace/viewers/
     // model/o3dv-libs.ts; operator, 2026-10-27). Its CAD parser also needs
     // eval, so it runs in a worker under buildWasmWorkerCspHeader instead.
-    `${scriptSrc} blob: 'wasm-unsafe-eval'`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    `${scriptSrc}${asset} blob: 'wasm-unsafe-eval'`,
+    `style-src 'self'${asset} 'unsafe-inline' https://fonts.googleapis.com`,
     "img-src 'self' data: https: blob:",
-    "font-src 'self' https://fonts.gstatic.com",
-    "connect-src 'self' ws: wss: blob:",
+    `font-src 'self'${asset} https://fonts.gstatic.com`,
+    `connect-src 'self'${asset} ws: wss: blob:`,
     // media-src: file viewer renders video/audio using blob URLs
-    "media-src 'self' blob:",
+    `media-src 'self'${asset} blob:`,
   ].join("; ");
 }
