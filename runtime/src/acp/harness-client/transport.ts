@@ -16,7 +16,11 @@ export type AcpLaunch = {
    * nowhere else, never to a command line, a log or an error message.
    */
   env: Record<string, string>;
-  cwd: string;
+  /**
+   * Where the process starts. Omitted only for a short helper on a Windows computer before its home is known:
+   * Sidekick then starts it in its own folder, since `/` is refused there.
+   */
+  cwd?: string;
   /**
    * A relay socket for the process, where the transport makes it (Sidekick's, on a paired computer): the session's
    * own process gets the session's Arc MCP relay (`arc-mcp.ts`). On this instance the gateway serves the socket

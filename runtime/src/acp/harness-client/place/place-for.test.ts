@@ -46,7 +46,7 @@ describe("placeFor", () => {
     },
   );
 
-  it("names a Windows computer's place, and leaves the refusal to the session's own check", () => {
+  it("names a Windows computer's place, and the session check gates bridged harnesses on the Windows relay", () => {
     expect(
       placeFor({ row: row("runner-host"), readMachine, facts: facts("win32", { displayName: "host.example.com" }) }),
     ).toMatchObject({ ok: true, implementation: "sidekick-windows" });
@@ -54,14 +54,28 @@ describe("placeFor", () => {
       checkHarnessComputer({
         definition: harnessDefinition("antigravity"),
         computer: { name: "runner-host", nodeId: "node-build", reach: "computer" },
-        facts: { connected: true, platform: "win32", displayName: "host.example.com" },
+        facts: {
+          connected: true,
+          platform: "win32",
+          displayName: "host.example.com",
+          relay: false,
+          sidekickVersion: "1.2.0",
+        },
         agentId: "robin",
       }),
     ).toEqual({
       ok: false,
       error:
-        "Antigravity CLI cannot start on host.example.com yet: on Windows its adapter starts through cmd.exe, which Sidekick never runs a harness through. Choose a Linux or macOS computer, or this installation, for robin.",
+        "Antigravity CLI needs a Sidekick with the Windows relay, newer than 1.2.0, on host.example.com. Update Sidekick on host.example.com, then send again.",
     });
+    expect(
+      checkHarnessComputer({
+        definition: harnessDefinition("antigravity"),
+        computer: { name: "runner-host", nodeId: "node-build", reach: "computer" },
+        facts: { connected: true, platform: "win32", displayName: "host.example.com", relay: true },
+        agentId: "robin",
+      }),
+    ).toEqual({ ok: true, reach: "computer" });
   });
 
   it("takes no value from the harness-permissions index, so its graph stays out of the start target's", () => {
