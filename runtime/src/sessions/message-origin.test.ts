@@ -28,7 +28,7 @@ describe("a message's origin, where it enters", () => {
     ["the operator, by their own door", OPERATOR_DOOR, "operator"],
     ["a session stamp's owner", { senderIsOwner: true, ownerAuthoritySource: "session-stamp" }, "operator"],
     ["a channel sender who is not the owner", { senderIsOwner: false, externalChannel: true }, "contact"],
-    ["a phone caller who is not the operator", { senderIsOwner: false, telephonyTurn: true }, "contact"],
+    ["a phone caller who is not the operator", { senderIsOwner: false, telephonyTurn: true }, "phone"],
     ["a scheduled job", { trigger: "cron", senderIsOwner: true }, "cron"],
     ["an app on the API", { ...OPERATOR_DOOR, provenanceKind: "external_user", httpApi: true }, "api"],
     ["a client that is not the owner", { senderIsOwner: false }, "api"],
