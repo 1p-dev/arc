@@ -80,8 +80,10 @@
  *   (`gateway/harness-pool/pool.ts` skips the accounts agents may not use).
  * - `agents/tools/providers-agent-use.ts`: `harnessAgentUseConfirmRefusal`,
  *   the confirm step of `providers` action=agent_use.
- * - `acp/harness-steer.ts`: `harnessTurnOutsideRefusal`, so a message whose
- *   own turn would be refused never joins a running harness turn.
+ * - `acp/harness-steer.ts`: `harnessTurnOutsideRefusal` and
+ *   `harnessAgentUseRefusal`, so a message whose own turn would be refused
+ *   never joins a running harness turn; `agents/subagent-control.ts` tells a
+ *   controller its steer was refused by the agent-use switch.
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
  * - `auto-reply/reply/commands-acp/gate.ts`: `harnessTargetRefusal`, for

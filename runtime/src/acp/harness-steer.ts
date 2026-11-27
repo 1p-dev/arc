@@ -17,7 +17,7 @@
  */
 
 import { buildAgentRequestTimeContext } from "../agents/current-time.js";
-import { harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
+import { harnessAgentUseRefusal, harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
 import { hasPendingSessionTurn } from "../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
@@ -34,8 +34,12 @@ import { buildHarnessInputText } from "./harness-input-text.js";
 import { readAcpSessionEntry } from "./runtime/session-meta.js";
 import type { AcpSteerOutcome } from "./runtime/types.js";
 
-/** `not-harness`: the chat is no harness session; `origin-differs`: see the header. */
-export type HarnessSteerResult = AcpSteerOutcome | "not-harness" | "origin-differs";
+/**
+ * `not-harness`: the chat is no harness session; `origin-differs`: see the header; `agent-use-off`: the harness agent's
+ * account has its "Let my agents use it" switch off and this steer is no person's own chat (`harnessAgentUseRefusal`),
+ * so it joins nothing, and its sender is told.
+ */
+export type HarnessSteerResult = AcpSteerOutcome | "not-harness" | "origin-differs" | "agent-use-off";
 
 export type HarnessSteerInput = {
   cfg: PlayerOneConfig;
@@ -59,7 +63,7 @@ function sameTurnOrigin(a: TurnOrigin, b: TurnOrigin): boolean {
 }
 
 type SteerGate =
-  | { ok: true; sessionKey: string; agentId: string }
+  | { ok: true; sessionKey: string; agentId: string; own: TurnOrigin }
   | { ok: false; result: Exclude<HarnessSteerResult, "injected" | "failed"> };
 
 /** Whether `input` may be steered into the session's running turn now, before anything is built or sent. */
@@ -98,7 +102,7 @@ function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessage
   if (!running.runId || harnessTurnOutsideRefusal(sessionKey, own, driver) || !sameTurnOrigin(own, running.origin)) {
     return { ok: false, result: "origin-differs" };
   }
-  return { ok: true, sessionKey, agentId: resolution.meta.agent };
+  return { ok: true, sessionKey, agentId: resolution.meta.agent, own };
 }
 
 /**
@@ -133,6 +137,16 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
     return gate.result;
   }
   const { sessionKey, agentId } = gate;
+  // The agent-use switch on the steer's own turn, as its delivery door would ask it: a controller's steer into a
+  // person's own running turn is no person's own chat (A-1127-11).
+  const agentUse = await harnessAgentUseRefusal({
+    sessionKey,
+    origin: gate.own,
+    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+  });
+  if (agentUse) {
+    return "agent-use-off";
+  }
   const manager = getAcpSessionManager();
   const sessionEntry = readAcpSessionEntry({ cfg: input.cfg, sessionKey })?.entry;
   // Dated as a turn's prompt is (`commands/agent.ts`), so the harness reads when it was sent.

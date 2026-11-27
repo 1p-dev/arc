@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => {
     readTurnOrigin: vi.fn(),
     readHarnessTurnOrigin: vi.fn(),
     harnessTurnOutsideRefusal: vi.fn(),
+    harnessAgentUseRefusal: vi.fn(async (): Promise<string | undefined> => undefined),
     advanceTeamChatTurnChain: vi.fn(),
     readAcpSessionEntry: vi.fn(),
     isGatewayDraining: vi.fn(() => false),
@@ -43,6 +44,7 @@ vi.mock("../agents/turn-origin.js", () => ({
 vi.mock("../agents/harness-permissions/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/harness-permissions/index.js")>()),
   harnessTurnOutsideRefusal: hoisted.harnessTurnOutsideRefusal,
+  harnessAgentUseRefusal: hoisted.harnessAgentUseRefusal,
 }));
 vi.mock("../sessions/team-chat-turn-chain.js", () => ({
   advanceTeamChatTurnChain: hoisted.advanceTeamChatTurnChain,
@@ -84,7 +86,33 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.hasLiveTurn.mockReturnValue(false);
   hoisted.readAcpSessionEntry.mockReturnValue(undefined);
+  hoisted.harnessAgentUseRefusal.mockResolvedValue(undefined);
   readyHarness();
+});
+
+// A-1127-11: a controller agent's steer into a person's own running turn is no person's own chat, so it joins nothing
+// while the harness agent's account has its "Let my agents use it" switch off.
+describe("a steer while the harness agent's account is off", () => {
+  const CONTROLLER: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, origin: "operator" };
+
+  it("is agent-use-off, asked on the steer's own turn, and nothing is sent", async () => {
+    hoisted.readTurnOrigin.mockReturnValue({ origin: "operator", passedOn: true });
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: { origin: "operator", passedOn: true } });
+    hoisted.harnessAgentUseRefusal.mockResolvedValue("gem runs on an account whose switch is off.");
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "change course", inputProvenance: CONTROLLER }),
+    ).resolves.toBe("agent-use-off");
+    expect(hoisted.harnessAgentUseRefusal).toHaveBeenCalledWith({
+      sessionKey: HARNESS,
+      origin: { origin: "operator", passedOn: true },
+      inputProvenance: CONTROLLER,
+    });
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("joins the turn while the switch lets it", async () => {
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("injected");
+  });
 });
 
 describe("steerIntoHarnessTurn", () => {
