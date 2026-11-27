@@ -1,7 +1,7 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import { compileConfigRegex } from "../security/config-regex.js";
-import { resolveNodeRequireFromMeta } from "./node-require.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import { resolveNodeRequireFromMeta } from "./node-require.js";
 import { replacePatternBounded } from "./redact-bounded.js";
 
 const requireConfig = resolveNodeRequireFromMeta(import.meta.url);
@@ -163,7 +163,9 @@ const SESSION_KEY_CHARS = /^[A-Za-z0-9:_.-]+$/;
  * pattern, read case-insensitively, took for a credential (A-1125-62).
  */
 function isSessionKeyValue(token: string): boolean {
-  return SESSION_KEY_CHARS.test(token) && parseAgentSessionKey(token) !== null;
+  // Sentence punctuation a value pattern takes along ("key=agent:main:aa:…, then") is not part of the key.
+  const key = token.replace(/[.,;:!?)\]}]+$/u, "");
+  return SESSION_KEY_CHARS.test(key) && parseAgentSessionKey(key) !== null;
 }
 
 function redactMatch(match: string, groups: string[], fullMask = false): string {
