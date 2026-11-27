@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import {
   type AuthProfileFailureReason,
   type AuthProfileStore,
+  ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
 } from "../auth-profiles.js";
@@ -61,6 +62,7 @@ export type ProviderAccountFailureReporter = {
 };
 
 const reporterDeps = {
+  ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
   noteGenuineProviderRateLimitAsync,
@@ -77,6 +79,7 @@ export const MIN_PROBE_FLOOR_MS = 30_000;
 
 export const providerAccountFailureTesting = {
   setDepsForTest(overrides: Partial<typeof reporterDeps> | null) {
+    reporterDeps.ensureAuthProfileStore = overrides?.ensureAuthProfileStore ?? ensureAuthProfileStore;
     reporterDeps.markAuthProfileFailure = overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
     reporterDeps.markProfileProbeFloor = overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
     reporterDeps.noteGenuineProviderRateLimitAsync =
@@ -210,6 +213,77 @@ export function createProviderAccountFailureReporter(
   return {
     report(error, options) {
       reported ??= recordProviderAccountFailure(params, error, options);
+      return reported;
+    },
+  };
+}
+
+export type DirectProviderAccountFailureReporterParams = {
+  provider: string;
+  /**
+   * The exact auth profile that supplied the request's credential. Left unset
+   * for keyless/env calls (e.g. host AWS credentials or local Ollama), in
+   * which case no reporter is returned so no unrelated account can be cooled.
+   */
+  profileId?: string;
+  modelId?: string;
+  cfg?: PlayerOneConfig;
+  agentDir?: string;
+  runId?: string;
+  now?: () => number;
+};
+
+/** True when an error is a local cancellation/abort rather than a provider account failure. */
+export function isAbortLikeError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const name = (error as { name?: unknown }).name;
+  return name === "AbortError" || name === "APIUserAbortError";
+}
+
+/**
+ * Create a lazy, attempt-scoped account-failure reporter for a direct provider
+ * call (`completeSimple` / `streamSimple`) outside the embedded runner loop.
+ *
+ * Returns `undefined` when no auth `profileId` was resolved for the call so
+ * keyless calls never touch the auth-profile store. Loads the store lazily on
+ * the first `report()` call so healthy calls pay no disk I/O, and memoizes the
+ * first report so one failed attempt is recorded at most once.
+ */
+export function createDirectProviderAccountFailureReporter(
+  params: DirectProviderAccountFailureReporterParams,
+): ProviderAccountFailureReporter | undefined {
+  const profileId = params.profileId?.trim();
+  if (!profileId) {
+    return undefined;
+  }
+  let inner: ProviderAccountFailureReporter | undefined;
+  let reported: Promise<ProviderAccountFailureVerdict> | undefined;
+  return {
+    report(error, options) {
+      reported ??= (async () => {
+        if (!inner) {
+          let store: AuthProfileStore;
+          try {
+            store = reporterDeps.ensureAuthProfileStore(params.agentDir);
+          } catch {
+            // Fail-open: store lookup errors must never mask the provider failure.
+            return options?.verdict ?? classifyProviderAccountFailure(error);
+          }
+          inner = createProviderAccountFailureReporter({
+            provider: params.provider,
+            profileId,
+            modelId: params.modelId,
+            store,
+            cfg: params.cfg,
+            agentDir: params.agentDir,
+            runId: params.runId,
+            now: params.now,
+          });
+        }
+        return await inner.report(error, options);
+      })();
       return reported;
     },
   };

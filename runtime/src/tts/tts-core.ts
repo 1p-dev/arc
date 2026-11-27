@@ -1,6 +1,10 @@
 import { rmSync, statSync } from "node:fs";
 import type { SimpleStreamOptions, TextContent } from "@earendil-works/pi-ai";
 import { EdgeTTS } from "node-edge-tts";
+import {
+  createDirectProviderAccountFailureReporter,
+  isAbortLikeError,
+} from "../agents/cooldown/provider-account-failure.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "../agents/model-auth.js";
 import {
   buildModelAliasIndex,
@@ -527,67 +531,78 @@ export async function summarizeText(params: {
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
   const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential
+  const accountFailureReporter = createDirectProviderAccountFailureReporter({
+    provider: completionModel.provider,
+    profileId: auth.profileId,
+    modelId: completionModel.id,
+    cfg,
+  });
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Awaited<ReturnType<typeof completeSimple>>;
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const res = await completeSimple(
-        completionModel,
-        {
-          messages: [
-            {
-              role: "user",
-              content:
-                `You are an assistant that summarizes texts concisely while keeping the most important information. ` +
-                `Summarize the text to approximately ${targetLength} characters. Maintain the original tone and style. ` +
-                `Reply only with the summary, without additional explanations.\n\n` +
-                `<text_to_summarize>\n${text}\n</text_to_summarize>`,
-              timestamp: Date.now(),
-            },
-          ],
-        },
-        {
-          apiKey,
-          // No temperature: it bought a summary nothing, and a model may refuse one (the
-          // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
-          maxTokens: Math.ceil(targetLength / 2),
-          // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
-          ...(selection.thinking && selection.thinking !== "off"
-            ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
-            : {}),
-          signal: controller.signal,
-        },
-      );
-
-      const summary = res.content
-        .filter(isTextContentBlock)
-        .map((block) => block.text.trim())
-        .filter(Boolean)
-        .join(" ")
-        .trim();
-
-      if (!summary) {
-        throw new Error("No summary returned");
-      }
-
-      return {
-        summary,
-        latencyMs: Date.now() - startTime,
-        inputLength: text.length,
-        outputLength: summary.length,
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
+    res = await completeSimple(
+      completionModel,
+      {
+        messages: [
+          {
+            role: "user",
+            content:
+              `You are an assistant that summarizes texts concisely while keeping the most important information. ` +
+              `Summarize the text to approximately ${targetLength} characters. Maintain the original tone and style. ` +
+              `Reply only with the summary, without additional explanations.\n\n` +
+              `<text_to_summarize>\n${text}\n</text_to_summarize>`,
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      {
+        apiKey,
+        // No temperature: it bought a summary nothing, and a model may refuse one (the
+        // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
+        maxTokens: Math.ceil(targetLength / 2), // secret-scan-ok: token budget, not a credential
+        // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
+        ...(selection.thinking && selection.thinking !== "off"
+          ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
+          : {}),
+        signal: controller.signal,
+      },
+    );
   } catch (err) {
     const error = err as Error;
     if (error.name === "AbortError") {
       throw new Error("Summarization timed out", { cause: err });
     }
+    if (!controller.signal.aborted && !isAbortLikeError(err)) {
+      await accountFailureReporter?.report(err);
+    }
     throw err;
+  } finally {
+    clearTimeout(timeout);
   }
+
+  if (res.stopReason === "error" && !controller.signal.aborted) {
+    await accountFailureReporter?.report(new Error(res.errorMessage || "TTS summary failed"));
+  }
+
+  const summary = res.content
+    .filter(isTextContentBlock)
+    .map((block) => block.text.trim())
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+
+  if (!summary) {
+    throw new Error("No summary returned");
+  }
+
+  return {
+    summary,
+    latencyMs: Date.now() - startTime,
+    inputLength: text.length,
+    outputLength: summary.length,
+  };
 }
 
 export function scheduleCleanup(tempDir: string, delayMs: number = TEMP_FILE_CLEANUP_DELAY_MS): void {

@@ -22,6 +22,7 @@ import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendi
 import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
+import { createDirectProviderAccountFailureReporter, isAbortLikeError } from "./cooldown/provider-account-failure.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { BackgroundUseRefusedError } from "./model-picks.js";
 import {
@@ -149,11 +150,19 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
   });
   // Amazon Bedrock on the host's own AWS credentials sends no key: pi-ai signs the request.
   const apiKey = requireApiKeyUnlessAwsSdk(resolvedAuth, modelRef.provider); // secret-scan-ok: resolved credential
+  const accountFailureReporter = createDirectProviderAccountFailureReporter({
+    provider: completionModel.provider,
+    profileId: resolvedAuth.profileId,
+    modelId: completionModel.id,
+    cfg,
+    agentDir,
+  });
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let result: Awaited<ReturnType<typeof completeSimple>>;
   try {
-    const result = await completeSimple(
+    result = await completeSimple(
       completionModel,
       {
         messages: [
@@ -172,23 +181,34 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         signal: controller.signal,
       },
     );
-
-    if (params.onUsage && result.usage) {
-      params.onUsage({ input: result.usage.input, output: result.usage.output });
+  } catch (err) {
+    if (!controller.signal.aborted && !isAbortLikeError(err)) {
+      await accountFailureReporter?.report(err);
     }
-
-    if (params.throwOnProviderError && (result.stopReason === "error" || result.stopReason === "aborted")) {
-      throw new Error(result.errorMessage || `the provider answered with ${result.stopReason} and no text`);
-    }
-
-    const text = result.content
-      .filter(isTextContentBlock)
-      .map((b) => b.text)
-      .join("")
-      .trim();
-
-    return text || null;
+    throw err;
   } finally {
     clearTimeout(timeout);
   }
+
+  if (params.onUsage && result.usage) {
+    params.onUsage({ input: result.usage.input, output: result.usage.output });
+  }
+
+  if (result.stopReason === "error" && !controller.signal.aborted) {
+    await accountFailureReporter?.report(
+      new Error(result.errorMessage || "the provider answered with error and no text"),
+    );
+  }
+
+  if (params.throwOnProviderError && (result.stopReason === "error" || result.stopReason === "aborted")) {
+    throw new Error(result.errorMessage || `the provider answered with ${result.stopReason} and no text`);
+  }
+
+  const text = result.content
+    .filter(isTextContentBlock)
+    .map((b) => b.text)
+    .join("")
+    .trim();
+
+  return text || null;
 }
