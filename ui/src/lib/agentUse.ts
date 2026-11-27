@@ -21,6 +21,8 @@ export interface AgentUseView {
   allowed: boolean;
   default: "on" | "off";
   setting?: AgentUseSetting;
+  /** Who set it, by name, when an agent did: the runtime names the agent from its stored session key. */
+  setterName?: string;
   note?: string;
   noteLinks?: { label: string; urls: string[] };
 }
@@ -42,6 +44,7 @@ export function parseAgentUse(value: unknown): AgentUseView | undefined {
   const raw = value as Record<string, unknown>;
   if (typeof raw.allowed !== "boolean" || (raw.default !== "on" && raw.default !== "off")) return undefined;
   const setting = parseSetting(raw.setting);
+  const setterName = setting ? text(raw.setterName) : undefined;
   const note = text(raw.note);
   const links = raw.noteLinks as { label?: unknown; urls?: unknown } | undefined;
   const label = text(links?.label);
@@ -52,16 +55,21 @@ export function parseAgentUse(value: unknown): AgentUseView | undefined {
     allowed: raw.allowed,
     default: raw.default,
     ...(setting ? { setting } : {}),
+    ...(setterName ? { setterName } : {}),
     ...(note ? { note } : {}),
     ...(note && label && urls.length > 0 ? { noteLinks: { label, urls } } : {}),
   };
 }
 
-/** Who set it, as the row says it: "you" for the operator, else the session that confirmed it. */
-export function agentUseSetter(by: string): string {
+/**
+ * Who set it, as the row says it: "you" for the operator, else the agent's name as the runtime gives it. Never the
+ * stored `by`, which for an agent is its session key and its why: without a name, the agent id in that key.
+ */
+export function agentUseSetter(view: Pick<AgentUseView, "setting" | "setterName">): string {
+  const by = view.setting?.by ?? "";
   if (by === AGENT_USE_BY_OPERATOR) return "you";
-  const cut = by.indexOf(": ");
-  return cut > 0 ? by.slice(0, cut) : by;
+  if (view.setterName) return view.setterName;
+  return /^agent:([^:\s]+):/u.exec(by)?.[1] ?? "an agent";
 }
 
 /** The line under the switch: "On since 27 Nov 2026, by you.", or "Off by default" while nobody has set it. */
@@ -72,7 +80,7 @@ export function agentUseStatusLine(view: AgentUseView, locale?: string): string 
     month: "short",
     year: "numeric",
   });
-  return `${view.setting.allowed ? "On" : "Off"} since ${date}, by ${agentUseSetter(view.setting.by)}.`;
+  return `${view.setting.allowed ? "On" : "Off"} since ${date}, by ${agentUseSetter(view)}.`;
 }
 
 /** A link as the note shows it: its host and path. */
