@@ -25,6 +25,20 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
  */
 export const TAKE_OVER_OFFER_ENABLED = true;
 
+/**
+ * Whether a session started inside: not one an outside turn started, nor one working for a job an outside turn made.
+ * Either is that party's work, whatever it does later. Asked of the session taking work on, and of the session that
+ * made each job a harness send's turn carries (`harness-permissions/take-over.ts`). Throws as the stores throw.
+ */
+export function sessionStartedInside(sessionKey: string): boolean {
+  for (const started of [readSessionOrigin(sessionKey), readJobOriginForSession(sessionKey)]) {
+    if (started !== undefined && started !== "operator") {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
 const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger"]);
 
@@ -93,11 +107,8 @@ export function outsideLabelTakeOnAllowed(sender: TakeOnSender): boolean {
     return false;
   }
   try {
-    // A session an outside turn started, or one working for a job an outside turn made, is that party's work.
-    for (const started of [readSessionOrigin(sender.sessionKey), readJobOriginForSession(sender.sessionKey)]) {
-      if (started !== undefined && started !== "operator") {
-        return false;
-      }
+    if (!sessionStartedInside(sender.sessionKey)) {
+      return false;
     }
   } catch {
     return false;
