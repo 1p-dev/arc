@@ -27,9 +27,14 @@ import {
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
-import { harnessDriverStamp, isHarnessSession } from "../harness-permissions/index.js";
-import { readRecentInboundTexts } from "../harness-permissions/take-over-inbound.js";
-import { decideHarnessTakeOver, harnessTakeOverOffered, withQuotedText } from "../harness-permissions/take-over.js";
+import {
+  decideHarnessTakeOver,
+  harnessDriverStamp,
+  harnessTakeOverOffered,
+  isHarnessSession,
+  readRecentInboundTexts,
+  withQuotedText,
+} from "../harness-permissions/index.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
