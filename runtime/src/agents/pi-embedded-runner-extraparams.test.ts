@@ -1761,6 +1761,44 @@ describe("applyExtraParamsToAgent", () => {
     expect(betaHeader).not.toContain("context-1m-2025-08-07");
   });
 
+  it("drops context-1m-2025-08-07 for current 1M-native Anthropic models even with an API key (A-1125-72)", () => {
+    const row = realCatalogue.recommended("anthropic");
+    // Solo context-1m beta: dropped completely, leaving custom headers untouched.
+    const soloCfg = buildAnthropicModelConfig(row.ref, {
+      anthropicBeta: "context-1m-2025-08-07",
+    });
+    const soloHeaders = runAnthropicHeaderCase({
+      cfg: soloCfg,
+      modelId: row.id,
+      options: { apiKey: "sk-ant-api03-test", headers: { "X-Custom": "1" } }, // secret-scan-ok: test fixture
+    });
+    expect(String(soloHeaders?.["anthropic-beta"] ?? "")).not.toContain("context-1m-2025-08-07");
+
+    // Combined with another beta: keeps the other beta and drops only context-1m.
+    const combinedCfg = buildAnthropicModelConfig(row.ref, {
+      anthropicBeta: ["context-1m-2025-08-07", "files-api-2025-04-14"],
+    });
+    const combinedHeaders = runAnthropicHeaderCase({
+      cfg: combinedCfg,
+      modelId: row.id,
+      options: { apiKey: "sk-ant-api03-test", headers: { "X-Custom": "1" } }, // secret-scan-ok: test fixture
+    });
+    expect(String(combinedHeaders?.["anthropic-beta"] ?? "")).toContain("files-api-2025-04-14");
+    expect(String(combinedHeaders?.["anthropic-beta"] ?? "")).not.toContain("context-1m-2025-08-07");
+  });
+
+  it("keeps context-1m-2025-08-07 for an older non-1M Anthropic model when explicitly requested with an API key (A-1125-72)", () => {
+    const cfg = buildAnthropicModelConfig("anthropic/claude-sonnet-4-20250514", {
+      anthropicBeta: "context-1m-2025-08-07",
+    });
+    const headers = runAnthropicHeaderCase({
+      cfg,
+      modelId: "claude-sonnet-4-20250514",
+      options: { apiKey: "sk-ant-api03-test", headers: { "X-Custom": "1" } }, // secret-scan-ok: test fixture
+    });
+    expect(String(headers?.["anthropic-beta"] ?? "")).toContain("context-1m-2025-08-07");
+  });
+
   it("merges existing anthropic-beta headers with configured betas", () => {
     const row = realCatalogue.recommended("anthropic");
     const cfg = buildAnthropicModelConfig(row.ref, {

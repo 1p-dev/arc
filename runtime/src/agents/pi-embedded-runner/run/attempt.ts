@@ -61,6 +61,7 @@ import {
 import { makeAbortReason, readAbortReason } from "../../abort-reason.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agent-paths.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
+import { isBedrockConverseApi } from "../../amazon-bedrock-region.js";
 import { createAnthropicPayloadLogger } from "../../anthropic-payload-log.js";
 import { createAnthropicVertexStreamFnForModel } from "../../anthropic-vertex-stream.js";
 import {
@@ -1773,6 +1774,16 @@ function summarizeSessionContext(messages: AgentMessage[]): {
   };
 }
 
+/**
+ * Deferred tool search (`defer_loading`) on Amazon Bedrock requires
+ * InvokeModel, not the Converse API (`bedrock-converse-stream`). Guard the
+ * catalogue flag against Bedrock Converse routes even if a custom model row
+ * sets `compat.supportsDeferredToolUniverse: true`.
+ */
+export function modelSupportsDeferredToolUniverse(model: { api?: string; compat?: ModelCompatConfig }): boolean {
+  return !isBedrockConverseApi(model.api) && model.compat?.supportsDeferredToolUniverse === true;
+}
+
 export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Promise<EmbeddedRunAttemptResult> {
   const resolvedWorkspace = resolveUserPath(params.workspaceDir);
   const runAbortController = new AbortController();
@@ -2089,8 +2100,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // a universe the session's loads no longer join it) and two answers here
     // would put a loaded tool in the kernel and in the deferred block at once.
     const turnToolUniverseOptions: TurnToolUniverseOptions = {
-      supportsDeferredToolUniverse:
-        (params.model.compat as ModelCompatConfig | undefined)?.supportsDeferredToolUniverse === true,
+      supportsDeferredToolUniverse: modelSupportsDeferredToolUniverse({
+        api: params.model.api,
+        compat: params.model.compat as ModelCompatConfig | undefined,
+      }),
       senderIsOwner: params.senderIsOwner,
     };
     // The run's MCP tools: a resident server's and `server_prompt` ride every
