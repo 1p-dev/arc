@@ -1,7 +1,8 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
 import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
+import { isPersonsOwnChatTurn } from "../../agents/harness-permissions/agent-use.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -9,6 +10,7 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../con
 import { logVerbose } from "../../globals.js";
 import type { CommandHandler } from "./commands-types.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
+import { readMessageTurnOrigin } from "./message-turn-origin.js";
 import { incrementCompactionCount } from "./session-updates.js";
 
 /**
@@ -95,15 +97,28 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     },
     liveSessionCompactionDeps({
       fallback: async (episodeId) => {
-        const authProfileId = await resolveSessionAuthProfileOverride({
-          cfg: params.cfg,
-          provider: params.provider,
-          agentDir: params.agentDir ?? resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg)),
-          sessionEntry,
-          sessionStore: params.sessionStore,
+        const agentDir =
+          params.agentDir ?? resolveAgentDir(params.cfg, params.agentId ?? resolveDefaultAgentId(params.cfg));
+        const turnOrigin = readMessageTurnOrigin({
           sessionKey: params.sessionKey,
-          storePath: params.storePath,
+          ctx: params.ctx,
+          sender: params.command,
         });
+        const personsOwnChat = isPersonsOwnChatTurn(
+          turnOrigin,
+          params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {},
+        );
+        const account = resolveCompactionAccount({
+          cfg: params.cfg,
+          entry: sessionEntry,
+          provider: params.provider,
+          agentDir,
+          personsOwnChat,
+        });
+        if ("skip" in account) {
+          logVerbose(`Skipping /compact separate compactor: reason=${account.skip} episode=${episodeId}`);
+          return { ok: false, compacted: false, reason: account.skip };
+        }
         const result = await compactEmbeddedPiSession({
           sessionId,
           sessionKey: params.sessionKey,
@@ -120,7 +135,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           skillsSnapshot: sessionEntry.skillsSnapshot,
           provider: params.provider,
           model: params.model,
-          authProfileId,
+          authProfileId: account.profileId,
           thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
           bashElevated: {
             enabled: false,

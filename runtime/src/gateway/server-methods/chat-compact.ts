@@ -1,7 +1,5 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
-import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
-import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
-import { isProfileInCooldown } from "../../agents/auth-profiles/usage.js";
+import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import {
   type CompactorFallbackResult,
   liveSessionCompactionDeps,
@@ -9,6 +7,8 @@ import {
   type SessionCompactionOutcome,
 } from "../../agents/compaction-request.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
+import { connectionCarriesOwnerAuthority } from "../../agents/session-owner-authority.js";
+import { appSenderFields } from "../../apps/permissions/index.js";
 import { normalizeThinkLevel } from "../../auto-reply/thinking.shared.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import {
@@ -18,12 +18,11 @@ import {
 } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { resolveSessionAccount } from "../../sessions/session-account.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry, resolveSessionModelRef } from "../session-utils.js";
 import { resolveSessionStoreAgentId } from "../session-utils.lookup.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 /**
  * `chat.compact`: "Compact now" (private-repo/1p/plans/session-compaction-strategies/sections/05-outside-a-live-turn.md).
@@ -63,42 +62,17 @@ export type ChatCompactAnswer =
   | { ok: true; key: string; status: "started"; episodeId: string };
 
 /**
- * The account the separate compactor runs on: the session's own (`sessions/session-account.ts`), so a spawned session,
- * which has no override, does not compact on whichever account is first free. Compaction never moves a session to
- * another account by itself (plan item 7; Otto, 24 Nov 2026: agents call it too, not only the operator). So an account
- * the session only recorded (its harness pin, its last request) that is resting or out of the order is a skip,
- * `account_unavailable`, as idle compaction skips (`run/compact-only.ts`): a named account would skip the order and its
- * cooldowns (`getApiKeyForModel`), and naming none would take a sibling with the whole context uncached. An override is
- * the session's chosen account and is passed as it always was; a session with no account on record has no cache
- * anywhere, and the compactor picks as before.
+ * Whether this `chat.compact` request came from the operator's own connection (an `operator.admin` session such as
+ * the dashboard UI, or an owner app via `appActsAsOwner`), rather than an internal `operator.write` re-entry, a
+ * non-owner app, or a harness API key. Only the operator's own request may use a sign-in account whose "Let my agents
+ * use it" switch is off (`agents/compaction-account.ts`).
  */
-function compactionAccount(params: {
-  cfg: PlayerOneConfig;
-  entry: SessionEntry;
-  provider: string | undefined;
-  agentDir: string;
-}): { profileId?: string } | { skip: "account_unavailable" } {
-  const { provider } = params;
-  const account = resolveSessionAccount(params.entry, provider);
-  if (!account) {
-    return {};
+function isOperatorCompactClient(client: GatewayRequestHandlerOptions["client"]): boolean {
+  if (!client || client.internal?.apiKeyCaller) {
+    return false;
   }
-  if (account.source === "override-user" || account.source === "override-auto") {
-    return { profileId: account.profileId };
-  }
-  if (!provider) {
-    return { skip: "account_unavailable" };
-  }
-  try {
-    const store = ensureAuthProfileStore(params.agentDir);
-    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider, routableFor: "chat" });
-    return order.includes(account.profileId) && !isProfileInCooldown(store, account.profileId)
-      ? { profileId: account.profileId }
-      : { skip: "account_unavailable" };
-  } catch (error) {
-    log.warn(`evt=chat_compact_account_unread error=${error instanceof Error ? error.name : typeof error}`);
-    return { skip: "account_unavailable" };
-  }
+  const scopes = Array.isArray(client.connect?.scopes) ? client.connect.scopes : [];
+  return connectionCarriesOwnerAuthority({ scopes, ...appSenderFields(client).ownerConnection });
 }
 
 /** The separate compactor for this session, as `/compact` calls it, from the session's own record. */
@@ -109,11 +83,18 @@ async function compactWithSeparateCompactor(params: {
   entry: SessionEntry & { sessionId: string };
   sessionFile: string;
   episodeId: string;
+  personsOwnChat: boolean;
 }): Promise<CompactorFallbackResult> {
   const { cfg, entry, agentId } = params;
   const model = resolveSessionModelRef(cfg, entry, agentId);
   const agentDir = resolveAgentDir(cfg, agentId);
-  const account = compactionAccount({ cfg, entry, provider: model.provider, agentDir });
+  const account = resolveCompactionAccount({
+    cfg,
+    entry,
+    provider: model.provider,
+    agentDir,
+    personsOwnChat: params.personsOwnChat,
+  });
   if ("skip" in account) {
     log.info(`evt=chat_compact_skipped reason=${account.skip} episode=${params.episodeId}`);
     return { ok: false, compacted: false, reason: account.skip };
@@ -151,7 +132,7 @@ async function compactWithSeparateCompactor(params: {
 }
 
 export const chatCompactHandlers: GatewayRequestHandlers = {
-  "chat.compact": async ({ params, respond }) => {
+  "chat.compact": async ({ params, respond, client }) => {
     const unexpected = Object.keys(params).find((field) => !PARAM_FIELDS.has(field));
     const requestedKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
     if (unexpected || !requestedKey) {
@@ -187,6 +168,7 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
         respond(true, payload);
       }
     };
+    const personsOwnChat = isOperatorCompactClient(client);
     const deps = liveSessionCompactionDeps({
       fallback: (episodeId) =>
         compactWithSeparateCompactor({
@@ -196,6 +178,7 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
           entry: { ...entry, sessionId },
           sessionFile,
           episodeId,
+          personsOwnChat,
         }),
       // A compaction like any other: whatever counts them (context_search
       // tells a session how to read its results again after one) sees it.

@@ -48,7 +48,7 @@ export async function clearSessionAuthProfileOverride(params: {
 }
 
 /**
- * The account a chat's turn runs on (an operator's chat, a channel, a cron session, `/compact`, a side question),
+ * The account a chat's turn runs on (an operator's chat, a channel, a cron session, a side question),
  * settled by the same rule as the `agent` path (`settleSessionAccountForTurn`): placed once, then kept until it cannot
  * serve, and moved for free when the turn may move and the session's cache has gone cold on a full account.
  * A row's account that no longer exists, belongs to another provider or is out of the provider's order is cleared
@@ -65,7 +65,7 @@ export async function resolveSessionAuthProfileOverride(params: {
   /**
    * A turn is about to start and no run is active for the session, so a quiet session whose cache has gone cold may
    * move for free (account placement, part 6). Unset for every other caller: a steer or follow-up while a run is
-   * active (whose requests keep the cache warm though the row's last turn is old), a side question, a manual compact.
+   * active (whose requests keep the cache warm though the row's last turn is old), or a side question.
    */
   coldMove?: { agentId?: string };
 }): Promise<string | undefined> {
