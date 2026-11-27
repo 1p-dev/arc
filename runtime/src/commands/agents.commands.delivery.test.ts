@@ -14,6 +14,26 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   writeConfigFile: writeConfigFileMock,
 }));
 
+vi.mock("../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      const { snapshot } = await readForWriteMock();
+      if (!snapshot.valid) {
+        throw new Error("config invalid; nothing was written");
+      }
+      const fresh = structuredClone(snapshot.resolved) as Record<string, unknown>;
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await writeConfigFileMock(fresh);
+      return result;
+    },
+  };
+});
+
 const { agentsPinDeliveryCommand, agentsUnpinDeliveryCommand } = await import("./agents.commands.delivery.js");
 const { isMainChatSenderUnlinked, listMainChatUnlinks, recordMainChatUnlinks } =
   await import("../routing/main-chat-links.js");

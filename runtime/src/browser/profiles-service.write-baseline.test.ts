@@ -18,40 +18,20 @@
 // case pins that, so the fix cannot be mistaken for switching the
 // compare-and-swap off.
 import fsSync from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserRouteContext, BrowserServerState } from "./server-context.js";
 
 /**
- * Fires immediately after the service reads its write baseline. Used only by
- * the genuine-conflict case, which needs the baseline to go stale AFTER it is
- * taken; a hook on `loadConfig` would clobber the file first and the write
- * would then succeed against the clobbered state.
+ * Fires immediately after a write baseline is read. The service writes through
+ * `mutateConfigFile`, which reads under the config lock, then reads the
+ * baseline, then writes: an edit made here comes from outside the lock, the
+ * only kind that can still overtake the write.
  */
 const baselineReadHook = vi.hoisted(() => ({
   afterRead: undefined as (() => void) | undefined,
   calls: 0,
   writeOptions: [] as Array<Record<string, unknown> | undefined>,
 }));
-
-// Wrapped rather than replaced: the real config I/O runs against a real file
-// and these two spies only record what passed through. This is the whole
-// difference from `profiles-service.test.ts`, which stubs the write out.
-vi.mock("../config/config.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../config/config.js")>();
-  return {
-    ...actual,
-    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
-      const result = await actual.readConfigFileSnapshotForWrite(...args);
-      baselineReadHook.calls += 1;
-      baselineReadHook.afterRead?.();
-      return result;
-    },
-    writeConfigFile: async (...args: Parameters<typeof actual.writeConfigFile>) => {
-      baselineReadHook.writeOptions.push(args[1] as Record<string, unknown> | undefined);
-      return await actual.writeConfigFile(...args);
-    },
-  };
-});
 
 // What happens to the user's Chrome directory after the config transaction is
 // `profiles-service.test.ts`'s subject; this file is about whether the
@@ -61,6 +41,7 @@ vi.mock("./chrome.js", () => ({
   resolvePlayerOneUserDataDir: vi.fn(() => "/tmp/player-one-write-baseline/player-one/user-data"),
 }));
 
+import * as io from "../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
 import { withBootedGateway } from "../test-utils/booted-gateway-config.js";
 import { resolveBrowserConfig } from "./config.js";
@@ -83,11 +64,15 @@ function createService(browserConfig: Record<string, unknown>) {
   return { service: createBrowserProfilesService(ctx), state };
 }
 
+function readConfigDocument(configPath: string): {
+  browser?: { profiles?: Record<string, Record<string, unknown>> };
+  logging?: { level?: string };
+} {
+  return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<typeof readConfigDocument>;
+}
+
 function readProfiles(configPath: string): Record<string, Record<string, unknown>> {
-  const doc = JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as {
-    browser?: { profiles?: Record<string, Record<string, unknown>> };
-  };
-  return doc.browser?.profiles ?? {};
+  return readConfigDocument(configPath).browser?.profiles ?? {};
 }
 
 beforeEach(() => {
@@ -95,6 +80,22 @@ beforeEach(() => {
   baselineReadHook.calls = 0;
   baselineReadHook.writeOptions = [];
   setRuntimeConfigSnapshotRefreshHandler(null);
+  const realRead = io.readConfigFileSnapshotForWrite;
+  const realWrite = io.writeConfigFile;
+  vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+    const result = await realRead(...args);
+    baselineReadHook.calls += 1;
+    baselineReadHook.afterRead?.();
+    return result;
+  });
+  vi.spyOn(io, "writeConfigFile").mockImplementation(async (...args) => {
+    baselineReadHook.writeOptions.push(args[1] as Record<string, unknown> | undefined);
+    return await realWrite(...args);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("browser profiles on a booted gateway", () => {
@@ -155,31 +156,49 @@ describe("browser profiles on a booted gateway", () => {
     );
   });
 
-  it("still refuses when the baseline is genuinely overtaken", async () => {
-    // The compare-and-swap must survive the fix. A caller that really is
-    // overtaken still loses, and the route still turns that into a failure --
-    // what changes is only that a caller who was NOT overtaken stops losing.
+  it("keeps an overtaking writer's change to another key, and makes its own", async () => {
     await withBootedGateway(
       async ({ configPath }) => {
         const { service } = createService({ profiles: {} });
         baselineReadHook.afterRead = () => {
+          baselineReadHook.afterRead = undefined;
           fsSync.writeFileSync(
             configPath,
-            `${JSON.stringify({ logging: { level: "debug-overtaken" } }, null, 2)}\n`,
+            `${JSON.stringify({ browser: { profiles: {} }, logging: { level: "debug" } }, null, 2)}\n`,
             "utf-8",
           );
+        };
+
+        const result = await service.createProfile({ name: "work" });
+
+        expect(result).toMatchObject({ ok: true, profile: "work" });
+        expect(baselineReadHook.calls).toBeGreaterThanOrEqual(2);
+        expect(readConfigDocument(configPath).logging?.level).toBe("debug");
+        expect(readProfiles(configPath).work).toBeDefined();
+      },
+      { rootDocument: { browser: { profiles: {} } } },
+    );
+  });
+
+  it("still refuses when the overtaking writer changed the same profile", async () => {
+    await withBootedGateway(
+      async ({ configPath }) => {
+        const { service } = createService({ profiles: {} });
+        const theirs = {
+          browser: { profiles: { work: { cdpPort: 18899, color: "#112233" } } },
+          logging: { level: "info" },
+        };
+        baselineReadHook.afterRead = () => {
+          baselineReadHook.afterRead = undefined;
+          fsSync.writeFileSync(configPath, `${JSON.stringify(theirs, null, 2)}\n`, "utf-8");
         };
 
         await expect(service.createProfile({ name: "work" })).rejects.toMatchObject({
           code: "CONFIG_WRITE_CONFLICT",
         });
 
-        // The control on the control: the hook has to have fired, so a build
-        // that reads no baseline cannot pass this by refusing for the original
-        // reason. And the positive control for "nothing was written" is the
-        // first case, which writes the same key on the same fixture.
         expect(baselineReadHook.calls).toBeGreaterThanOrEqual(1);
-        expect(readProfiles(configPath).work).toBeUndefined();
+        expect(readProfiles(configPath).work).toEqual({ cdpPort: 18899, color: "#112233" });
       },
       { rootDocument: { browser: { profiles: {} } } },
     );

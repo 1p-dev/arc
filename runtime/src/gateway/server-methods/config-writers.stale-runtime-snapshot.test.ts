@@ -35,20 +35,37 @@ vi.mock("../../agents/agent-record/remove.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/agent-record/remove.js")>()),
   removeAgentRecord: vi.fn(async () => ({ steps: [] })),
 }));
+vi.mock("../../browser/trash.js", () => ({
+  movePathToTrash: vi.fn(async (targetPath: string) => targetPath),
+}));
+vi.mock("../../browser/chrome.js", () => ({
+  resolvePlayerOneUserDataDir: vi.fn(() => "/tmp/player-one-stale-snapshot/player-one/user-data"),
+}));
 
+import { resolveBrowserConfig } from "../../browser/config.js";
+import { createBrowserProfilesService } from "../../browser/profiles-service.js";
+import type { BrowserRouteContext, BrowserServerState } from "../../browser/server-context.js";
 import { agentFilePath } from "../../config/agent-files.js";
+import * as io from "../../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { mutateConfigFile } from "../../config/mutate.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { agentsHandlers } from "./agents.js";
+import { deliveryLinkHandlers } from "./delivery-links.js";
 import { skillsHandlers } from "./skills.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setRuntimeConfigSnapshotRefreshHandler(null);
 });
 
-function readRoot(configPath: string): { tools?: { deny?: unknown }; skills?: { entries?: Record<string, unknown> } } {
+function readRoot(configPath: string): {
+  tools?: { deny?: unknown };
+  skills?: { entries?: Record<string, unknown> };
+  browser?: { profiles?: Record<string, unknown> };
+  bindings?: Array<{ type?: string; sessionKey?: string }>;
+} {
   return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<typeof readRoot>;
 }
 
@@ -174,4 +191,167 @@ describe("a config-writing RPC inside another writer's runtime refresh", () => {
       });
     },
   );
+
+  it("browser/profiles.create keeps the other writer's change", async () => {
+    await withBootedGateway(
+      async ({ configPath }) => {
+        const background = await backgroundWriteWithRefreshHeld(configPath);
+        const state: BrowserServerState = {
+          server: null as unknown as BrowserServerState["server"],
+          port: 0,
+          resolved: resolveBrowserConfig({ profiles: {} }),
+          profiles: new Map(),
+        };
+        const ctx = {
+          state: () => state,
+          listProfiles: vi.fn(async () => []),
+          forProfile: vi.fn(() => ({ stopRunningBrowser: vi.fn(async () => ({ stopped: true })) })),
+        } as unknown as BrowserRouteContext;
+        const service = createBrowserProfilesService(ctx);
+
+        const created = service.createProfile({ name: "work" });
+        try {
+          await vi.waitFor(
+            () => {
+              expect(readRoot(configPath).browser?.profiles?.work).toBeDefined();
+            },
+            { timeout: 10_000, interval: 10 },
+          );
+        } finally {
+          background.release();
+        }
+        await Promise.all([background.landed, created]);
+
+        expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+        expect(readRoot(configPath).browser?.profiles?.work).toBeDefined();
+      },
+      { rootDocument: { browser: { profiles: {} } } },
+    );
+  });
+
+  it("browser/profiles.delete keeps the other writer's change", async () => {
+    const existing = { cdpPort: 18801, driver: "existing-session", color: "#4f46e5" } as const;
+    await withBootedGateway(
+      async ({ configPath }) => {
+        const background = await backgroundWriteWithRefreshHeld(configPath);
+        const state: BrowserServerState = {
+          server: null as unknown as BrowserServerState["server"],
+          port: 0,
+          resolved: resolveBrowserConfig({ profiles: { work: { ...existing } } }),
+          profiles: new Map(),
+        };
+        const ctx = {
+          state: () => state,
+          listProfiles: vi.fn(async () => []),
+          forProfile: vi.fn(() => ({ stopRunningBrowser: vi.fn(async () => ({ stopped: true })) })),
+        } as unknown as BrowserRouteContext;
+        const service = createBrowserProfilesService(ctx);
+
+        const deleted = service.deleteProfile("work");
+        try {
+          await vi.waitFor(
+            () => {
+              expect(readRoot(configPath).browser?.profiles?.work).toBeUndefined();
+            },
+            { timeout: 10_000, interval: 10 },
+          );
+        } finally {
+          background.release();
+        }
+        await Promise.all([background.landed, deleted]);
+
+        expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+        expect(readRoot(configPath).browser?.profiles?.work).toBeUndefined();
+      },
+      { rootDocument: { browser: { profiles: { work: { ...existing } } } } },
+    );
+  });
+
+  it("config.delivery.unpin keeps the other writer's change during a held refresh", async () => {
+    const mainKey = "agent:main:main";
+    await withBootedGateway(
+      async ({ configPath }) => {
+        const background = await backgroundWriteWithRefreshHeld(configPath);
+
+        const rpc = call(deliveryLinkHandlers, "config.delivery.unpin", {
+          sessionKey: mainKey,
+          acknowledged_skills_loaded: true,
+        });
+        try {
+          await vi.waitFor(
+            () => {
+              expect(readRoot(configPath).bindings ?? []).toEqual([]);
+            },
+            { timeout: 10_000, interval: 10 },
+          );
+        } finally {
+          background.release();
+        }
+        await Promise.all([background.landed, rpc.done]);
+
+        expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+        expect(respondRefusals(rpc.respond)).toEqual([]);
+        expect(rpc.respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, action: "removed" }));
+      },
+      {
+        rootDocument: {
+          bindings: [
+            {
+              type: "delivery",
+              sessionKey: mainKey,
+              destination: { channel: "telegram", accountId: "bot-a", to: "555000123" },
+            },
+          ],
+        },
+      },
+    );
+  });
+
+  it("config.delivery.unpin serializes with a concurrent config writer instead of losing the CAS", async () => {
+    const mainKey = "agent:main:main";
+    await withBootedGateway(
+      async ({ configPath }) => {
+        const realRead = io.readConfigFileSnapshotForWrite;
+        let interleaved: Promise<unknown> | null = null;
+        vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+          const result = await realRead(...args);
+          interleaved ??= mutateConfigFile(
+            (config) => {
+              config.tools = { ...config.tools, deny: ["background-key"] };
+              return true;
+            },
+            { label: "background" },
+          );
+          return result;
+        });
+
+        const rpc = call(deliveryLinkHandlers, "config.delivery.unpin", {
+          sessionKey: mainKey,
+          acknowledged_skills_loaded: true,
+        });
+        await rpc.done;
+        const started = interleaved as Promise<unknown> | null;
+        expect(started, "the interleaved writer never started").not.toBeNull();
+        if (started) {
+          await started;
+        }
+
+        expect(respondRefusals(rpc.respond)).toEqual([]);
+        expect(rpc.respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, action: "removed" }));
+        expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+        expect(readRoot(configPath).bindings ?? []).toEqual([]);
+      },
+      {
+        rootDocument: {
+          bindings: [
+            {
+              type: "delivery",
+              sessionKey: mainKey,
+              destination: { channel: "telegram", accountId: "bot-a", to: "555000123" },
+            },
+          ],
+        },
+      },
+    );
+  });
 });
