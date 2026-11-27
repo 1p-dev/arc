@@ -9,13 +9,37 @@
  */
 
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
-import type { AcpRuntimeEvent } from "../runtime/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
+import type { AcpRuntimeEvent, AcpSteerOutcome } from "../runtime/types.js";
 import { isSessionGoneError } from "./connection.js";
 import { harnessUpdateEvent } from "./events.js";
 import type { HarnessLiveSession } from "./live-session.js";
 import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
+import { usesSessionPromptSteering } from "./steering.js";
 import { describeHarnessFailure } from "./turn-failure.js";
+
+const log = createSubsystemLogger("harness-client");
+
+type PromptAnswer = { stopReason?: unknown; usage?: unknown };
+
+function addTurnUsage(a: HarnessTurnUsage | undefined, b: HarnessTurnUsage | undefined): HarnessTurnUsage | undefined {
+  if (!a) {
+    return b;
+  }
+  if (!b) {
+    return a;
+  }
+  return {
+    calls: a.calls + b.calls,
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cacheRead: a.cacheRead + b.cacheRead,
+    cacheWrite: a.cacheWrite + b.cacheWrite,
+    costUsd: a.costUsd + b.costUsd,
+  };
+}
 
 /**
  * How long a cancelled turn may take to end by itself before its processes are ended. Well inside the manager's
@@ -80,11 +104,163 @@ export async function* runHarnessTurn(params: {
   let failed = false;
   let letGo = false;
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
+  let activePromptId = 1;
+  let nextPromptId = 2;
+  let accumulatedUsage: HarnessTurnUsage | undefined;
+  let handoff:
+    | {
+        fromId: number;
+        toId: number;
+        resolve: (outcome: AcpSteerOutcome) => void;
+        done: Promise<AcpSteerOutcome>;
+      }
+    | undefined;
+
+  const resolveHandoff = (outcome: AcpSteerOutcome) => {
+    const current = handoff;
+    if (!current) {
+      return;
+    }
+    handoff = undefined;
+    current.resolve(outcome);
+  };
+
+  const finishWithAnswer = (answer: PromptAnswer | undefined) => {
+    const stopReason = typeof answer?.stopReason === "string" ? answer.stopReason : undefined;
+    // Only a harness Arc's endpoint never sees reports its own usage here: every other is read from the endpoint's
+    // call log, and its adapter's report covers different things for each (`commands/acp-turn-endpoint-usage.ts`).
+    const usage = addTurnUsage(accumulatedUsage, harnessSignIn(definition.id)?.turnUsage(answer?.usage));
+    events.finish({
+      type: "done",
+      ...(stopReason ? { stopReason } : {}),
+      ...(usage ? { usage } : {}),
+    });
+  };
+
+  const finishWithError = (error: unknown) => {
+    failed = !stopped;
+    if (!stopped) {
+      try {
+        params.onFailure?.(error);
+      } catch {
+        // A reader of the failure never changes how the turn ends.
+      }
+    }
+    // The adapter holds no such session any more (its CLI died while it lived on): the runtime opens it again once
+    // and sends the turn again, by the answer's code, never its words.
+    if (!stopped && isSessionGoneError(error)) {
+      session.markGone();
+    }
+    // A failure the harness named as a limit is that limit's entry, read from its record, not its words.
+    const notice = stopped ? undefined : readHarnessFailureNotice(error, definition.acp.notices);
+    if (notice) {
+      events.push({
+        type: "status",
+        text: harnessNoticeText(definition.displayName, notice),
+        notice,
+      });
+    }
+    events.finish(
+      stopped
+        ? { type: "done", stopReason: "cancelled" }
+        : {
+            type: "error",
+            code: "ACP_TURN_FAILED",
+            // An adapter's answer may quote what it was sent: the session's own secrets are taken out first.
+            message: withoutHarnessSessionSecrets(
+              session.plan.sessionKey,
+              describeHarnessFailure({
+                harness: definition.id,
+                command: definition.acp.command,
+                error,
+              }),
+            ),
+          },
+    );
+  };
+
+  const watchPrompt = (promptId: number, request: Promise<PromptAnswer>) => {
+    void request.then(
+      (answer) => {
+        // A steered `session/prompt` superseded this one (or this one ended naturally just as the steer landed): keep
+        // the turn open on the steering prompt, carrying forward any usage this prompt already reported (none on an
+        // early superseded `end_turn`; real usage if it finished naturally right before the steer arrived).
+        if (handoff && handoff.fromId === promptId) {
+          accumulatedUsage = addTurnUsage(accumulatedUsage, harnessSignIn(definition.id)?.turnUsage(answer?.usage));
+          activePromptId = handoff.toId;
+          resolveHandoff("injected");
+          return;
+        }
+        // Unusual scheduling: the steering prompt resolved before the superseded prompt's yield arrived.
+        if (handoff && handoff.toId === promptId) {
+          activePromptId = promptId;
+          resolveHandoff("injected");
+          finishWithAnswer(answer);
+          return;
+        }
+        if (promptId !== activePromptId) {
+          return;
+        }
+        finishWithAnswer(answer);
+      },
+      (error: unknown) => {
+        // The steering prompt was refused before taking over (e.g. `-32603` while waiting for a permission or question
+        // answer): abort the handoff so the original prompt stays alive and the caller takes its fallback path.
+        if (handoff && handoff.toId === promptId) {
+          const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+          log.warn(
+            `evt=harness-steer-failed session=${session.plan.sessionKey} harness=${definition.id} ` +
+              `code=${typeof code === "number" || typeof code === "string" ? code : "none"}`,
+          );
+          resolveHandoff("failed");
+          return;
+        }
+        // The earlier prompt failed while a steer prompt was already on the wire: hand ownership to the steer prompt
+        // so it is not orphaned, while still notifying the failure watch for the earlier prompt.
+        if (handoff && handoff.fromId === promptId) {
+          if (!stopped) {
+            try {
+              params.onFailure?.(error);
+            } catch {
+              // A reader of the failure never changes how the turn ends.
+            }
+          }
+          activePromptId = handoff.toId;
+          resolveHandoff("injected");
+          return;
+        }
+        if (promptId !== activePromptId) {
+          return;
+        }
+        finishWithError(error);
+      },
+    );
+  };
+
+  const steerPrompt = async (text: string): Promise<AcpSteerOutcome> => {
+    while (handoff) {
+      await handoff.done;
+    }
+    if (stopped || events.finished) {
+      return "no-turn";
+    }
+    const fromId = activePromptId;
+    const toId = nextPromptId++;
+    let resolve!: (outcome: AcpSteerOutcome) => void;
+    const done = new Promise<AcpSteerOutcome>((res) => {
+      resolve = res;
+    });
+    handoff = { fromId, toId, resolve, done };
+    watchPrompt(toId, session.request<PromptAnswer>("session/prompt", { prompt: [{ type: "text", text }] }));
+    return await done;
+  };
+
   const stop = () => {
     if (stopped) {
       return;
     }
     stopped = true;
+    resolveHandoff("failed");
     void session.notify("session/cancel");
     graceTimer = setTimeout(() => {
       letGo = true;
@@ -105,65 +281,27 @@ export async function* runHarnessTurn(params: {
     },
     lost: (reason) => {
       failed = !stopped;
+      resolveHandoff("failed");
       events.finish(
         stopped
           ? { type: "done", stopReason: "cancelled" }
           : { type: "error", code: "ACP_TURN_FAILED", message: `${definition.displayName} ended mid-turn: ${reason}.` },
       );
     },
+    ...(usesSessionPromptSteering(definition) ? { steerPrompt } : {}),
   });
   if (params.signal?.aborted) {
     stop();
   } else {
     params.signal?.addEventListener("abort", stop, { once: true });
   }
-  void session
-    .request<{ stopReason?: unknown; usage?: unknown }>("session/prompt", { prompt: [...params.prompt] })
-    .then((answer) => {
-      const stopReason = typeof answer?.stopReason === "string" ? answer.stopReason : undefined;
-      // Only a harness Arc's endpoint never sees reports its own usage here: every other is read from the endpoint's
-      // call log, and its adapter's report covers different things for each (`commands/acp-turn-endpoint-usage.ts`).
-      const usage = harnessSignIn(definition.id)?.turnUsage(answer?.usage);
-      events.finish({ type: "done", ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) });
-    })
-    .catch((error: unknown) => {
-      failed = !stopped;
-      if (!stopped) {
-        try {
-          params.onFailure?.(error);
-        } catch {
-          // A reader of the failure never changes how the turn ends.
-        }
-      }
-      // The adapter holds no such session any more (its CLI died while it lived on): the runtime opens it again once
-      // and sends the turn again, by the answer's code, never its words.
-      if (!stopped && isSessionGoneError(error)) {
-        session.markGone();
-      }
-      // A failure the harness named as a limit is that limit's entry, read from its record, not its words.
-      const notice = stopped ? undefined : readHarnessFailureNotice(error, definition.acp.notices);
-      if (notice) {
-        events.push({ type: "status", text: harnessNoticeText(definition.displayName, notice), notice });
-      }
-      events.finish(
-        stopped
-          ? { type: "done", stopReason: "cancelled" }
-          : {
-              type: "error",
-              code: "ACP_TURN_FAILED",
-              // An adapter's answer may quote what it was sent: the session's own secrets are taken out first.
-              message: withoutHarnessSessionSecrets(
-                session.plan.sessionKey,
-                describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
-              ),
-            },
-      );
-    });
+  watchPrompt(activePromptId, session.request<PromptAnswer>("session/prompt", { prompt: [...params.prompt] }));
   try {
     yield* events.drain();
   } finally {
     clearTimeout(graceTimer);
     params.signal?.removeEventListener("abort", stop);
+    resolveHandoff("failed");
     session.setSink(undefined);
     session.turnEnded(stopped || !events.finished ? "killed" : failed ? "failed" : "done");
     if (!events.finished) {

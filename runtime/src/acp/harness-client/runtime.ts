@@ -52,7 +52,13 @@ import { HarnessConnectionPool } from "./pool.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { steerTextWithCutNote } from "./steer-cut-note.js";
-import { adapterOffersSteering, HARNESS_STEER_METHOD, readSteerOutcome, steerRequestParams } from "./steering.js";
+import {
+  HARNESS_STEER_METHOD,
+  harnessOffersSteering,
+  readSteerOutcome,
+  steerRequestParams,
+  usesSessionPromptSteering,
+} from "./steering.js";
 import type { AcpTransport } from "./transport.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
@@ -553,11 +559,18 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   offersSteering(input: { handle: AcpRuntimeHandle }): boolean {
-    const connection = this.sessions.get(input.handle.sessionKey)?.connection;
-    return Boolean(connection?.alive && adapterOffersSteering(connection.initialize));
+    const session = this.sessions.get(input.handle.sessionKey);
+    const connection = session?.connection;
+    return Boolean(
+      session && connection?.alive && harnessOffersSteering(session.plan.definition, connection.initialize),
+    );
   }
 
-  /** Adds `text` to the session's running turn over `_session/steering`, where its adapter offers it (`steering.ts`). */
+  /**
+   * Adds `text` to the session's running turn without cancelling it (`steering.ts`): via a second `session/prompt`
+   * when the harness declares `acp.steering.via === "session-prompt"`, or via `_session/steering` where its adapter
+   * advertises `_meta.steering.supported`.
+   */
   async steer(input: { handle: AcpRuntimeHandle; text: string }): Promise<AcpSteerOutcome> {
     const session = this.sessions.get(input.handle.sessionKey);
     // The manager asks only while it holds a running turn, which it registers before the session has opened and sent
@@ -572,12 +585,15 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (!this.offersSteering(input)) {
       return "unsupported";
     }
+    const text = steerTextWithCutNote({
+      definition: session.plan.definition,
+      text: input.text,
+      toolCallsInFlight: session.toolCallsInFlight,
+    });
+    if (usesSessionPromptSteering(session.plan.definition)) {
+      return await session.steerTurn(text);
+    }
     try {
-      const text = steerTextWithCutNote({
-        definition: session.plan.definition,
-        text: input.text,
-        toolCallsInFlight: session.toolCallsInFlight,
-      });
       return readSteerOutcome(await session.request(HARNESS_STEER_METHOD, steerRequestParams(text)));
     } catch (error) {
       // The code only: an adapter's error may quote the message, and message content never reaches a log.

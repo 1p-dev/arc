@@ -50,6 +50,7 @@ export type {
   HarnessReporting,
   HarnessSessionIdSource,
   HarnessSettingDelivery,
+  HarnessSteeringMode,
   HarnessSubagentSessionsForm,
 } from "./types.js";
 

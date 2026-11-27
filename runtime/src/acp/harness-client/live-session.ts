@@ -35,7 +35,12 @@ import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
-import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
+import type {
+  AcpRuntimeComputer,
+  AcpRuntimeMcpServer,
+  AcpRuntimeSessionMode,
+  AcpSteerOutcome,
+} from "../runtime/types.js";
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
@@ -118,8 +123,12 @@ export type LiveSessionDeps = {
   reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
 };
 
-/** A turn's sink: what the session hears while a turn runs. */
-export type TurnSink = { update(update: unknown): void; lost(reason: string): void };
+/** A turn's sink: what the session hears while a turn runs, and its mid-turn prompt steer when declared (`turn.ts`). */
+export type TurnSink = {
+  update(update: unknown): void;
+  lost(reason: string): void;
+  steerPrompt?: (text: string) => Promise<AcpSteerOutcome>;
+};
 
 type Opened = {
   connection: HarnessConnection;
@@ -332,6 +341,14 @@ export class HarnessLiveSession {
   /** Arc's turn ended so: its subagents that never say their own end end with it (`subagent-sessions.ts`). */
   turnEnded(status: "done" | "killed" | "failed"): void {
     this.subagents.turnEnded(status);
+  }
+
+  /** Steers `text` into the running turn by sending a second `session/prompt` (`turn.ts`), when the harness uses that mode. */
+  async steerTurn(text: string): Promise<AcpSteerOutcome> {
+    if (!this.sink?.steerPrompt) {
+      return "no-turn";
+    }
+    return await this.sink.steerPrompt(text);
   }
 
   async request<T>(method: string, params: Record<string, unknown>): Promise<T> {
