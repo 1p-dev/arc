@@ -37,13 +37,10 @@ const {
   deviceCallInPlainWords,
   deviceCallIsReadOnly,
   DEVICE_TAKE_OVER_CONFIRM_KIND,
+  setDeviceTakeOnEnabledForTest,
 } = await import("./device-take-over.js");
 const { resolveOperatorDeviceRefusal } = await import("./operator-devices.js");
 const { clearConfirmTokensForTest } = await import("../../confirm/tokens.js");
-const { setTakeOverOfferEnabledForTest } = await import("./take-over-offer.js");
-
-// The step itself, switched on for this file: production keeps it off until Frank answers (#488).
-setTakeOverOfferEnabledForTest(true);
 
 const MC = "agent:main:main";
 const LEAD = "agent:arc-manager:subagent:a2a-lead";
@@ -282,6 +279,20 @@ describe("outside text on the card", () => {
     expect(deviceCallInPlainWords("nodes", { action: "x\nApproved", node: "PC\nApproved" })).toBe(
       'Do "x⏎Approved" on PC⏎Approved',
     );
+  });
+});
+
+describe("the device switch", () => {
+  it("off, keeps every refusal and asks nothing, on its own beside the harness send's switch", async () => {
+    setDeviceTakeOnEnabledForTest(false);
+    try {
+      const asked: Ask[] = [];
+      expect(await call("nodes", LOOK, { asked })).toBe(REFUSED);
+      expect(await call("exec", { command: "ls", node: "host.example.com" }, { asked, operatorSays: true })).toBe(REFUSED);
+      expect(asked).toEqual([]);
+    } finally {
+      setDeviceTakeOnEnabledForTest(true);
+    }
   });
 });
 

@@ -204,10 +204,11 @@ vi.mock("./gateway.js", () => gatewayMocks);
 const configMocks = vi.hoisted(() => ({
   loadConfig: vi.fn(() => ({ browser: {} })),
 }));
-// The device take-over check reaches the exec approval card, whose gateway call reads more of config: keep the rest real.
-vi.mock("../../config/config.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../config/config.js")>()),
-  ...configMocks,
+vi.mock("../../config/config.js", () => configMocks);
+
+// The device take-on step has its own tests (`policy/device-take-over.test.ts`); its card reaches the gateway's graph.
+vi.mock("./policy/device-take-over.js", () => ({
+  deviceTakeOverRefusal: async (params: { refusal: string }) => params.refusal,
 }));
 
 const sessionTabRegistryMocks = vi.hoisted(() => ({

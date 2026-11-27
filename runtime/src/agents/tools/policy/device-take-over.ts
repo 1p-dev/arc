@@ -13,7 +13,7 @@ import {
 import { resolveExecApprovalLeadChat } from "../../exec-approval-lead.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
-import { outsideLabelTakeOverOffered } from "./take-over-offer.js";
+import { outsideLabelTakeOnAllowed } from "./take-over-offer.js";
 
 /**
  * A call on the operator's paired computer or browser from a turn that holds the outside label (D-1127-take-on, rule
@@ -28,9 +28,17 @@ import { outsideLabelTakeOverOffered } from "./take-over-offer.js";
  *   lead chat, `exec-approval-lead.ts`), with Always off: the card says in plain words what will happen, by whom, for
  *   work from whom. Every exec on a node is such a call: a command cannot be proven read-only.
  *
- * The turn stays outside either way: only the one call goes ahead. Never offered where the harness send's step is not
- * (`outsideLabelTakeOverOffered`), nor for a turn whose origin is not a contact's direct message.
+ * The turn stays outside either way: only the one call goes ahead. Never offered where the take-on rule shared with
+ * harness sends refuses (`outsideLabelTakeOnAllowed`), nor for a turn whose origin is not a contact's direct message.
  */
+
+/** On (A-1127-14 (c)): the device half of the take-on decision, with its own switch beside the harness send's. */
+let deviceTakeOnEnabled = true;
+
+/** Test-only: switch device take-on off or back on. */
+export function setDeviceTakeOnEnabledForTest(enabled: boolean): void {
+  deviceTakeOnEnabled = enabled;
+}
 
 export const DEVICE_TAKE_OVER_CONFIRM_KIND = "device:take-over";
 
@@ -213,8 +221,9 @@ export async function deviceTakeOverRefusal(
   // Rule 1: only a contact's own direct message is taken on, never a group, a caller, a hosted or public visitor, or
   // an origin of unknown kind.
   if (
+    !deviceTakeOnEnabled ||
     origin.origin !== "direct" ||
-    !outsideLabelTakeOverOffered({
+    !outsideLabelTakeOnAllowed({
       sessionKey,
       sandboxed: false,
       origin,
