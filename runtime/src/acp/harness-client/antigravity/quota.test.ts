@@ -85,9 +85,7 @@ describe("a session's view of its sign-in", () => {
   it("a turn's Google limit rests the account until the reset Google names", () => {
     const { watch, told } = watched();
     watch.afterFailure(true, agyLimitResetMs(new Error(REACHED)));
-    expect(told).toEqual([
-      { kind: "resting", rest: { until: NOW + (2 * 60 + 54) * 60_000, reason: "limit" } },
-    ]);
+    expect(told).toEqual([{ kind: "resting", rest: { until: NOW + (2 * 60 + 54) * 60_000, reason: "limit" } }]);
   });
 
   it("a turn's Google limit rests the account for the fallback when Google names no reset", () => {
