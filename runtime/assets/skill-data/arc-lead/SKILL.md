@@ -56,7 +56,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 
 ## Keeping light
 
-- **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else.
+- **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else. This skill and your working note carry the `pre-compaction` trigger, so your own compact waits until you have run the checklist below.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
 - **Tidy at natural breaks, at every save-memory reminder and before each compaction:** archive done items, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins.
 - **The journal:** write what you decide, what you hand on and what you wait on. Set no reminder timers; you are told when a worker finishes. One deadline per item you hand out, cancelled when it lands. Read the journal when you need to know where work stands, not to watch it.
@@ -79,6 +79,7 @@ A worker checks in
 - [ ] Its round now done? Checked as a whole, closed, and the operator's chat told
 
 Before compaction, and after it
+- [ ] Learnings from this session that hold beyond it (a preference, a wish, a rule) saved where they belong, in every place future agents will reach them. First weigh each one: a standing wish, or a one-off for this job? Save a one-off as a note with its context, never as a rule.
 - [ ] The record tidied and the memory list checked
 - [ ] The working note trimmed to live state
 - [ ] Unused pins, skills and tools dropped
