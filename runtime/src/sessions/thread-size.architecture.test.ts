@@ -38,6 +38,10 @@ const RAW_PROJECTION_ALLOWLIST = new Map<string, string>([
     "derives the conservative post-mutation bound, which is not an admission decision",
   ],
   ["gateway/server-methods/sessions.ts", "reports occupancy on the session surface"],
+  [
+    "agents/tools/sessions/session-recovery.ts",
+    "writes display-only lastTurnPromptTokens into the chat catalogue on adopt (same occupancy display write as gateway/server-methods/sessions.ts; never used for admission)",
+  ],
 ]);
 
 /** The admission entry point, which must be the only refusal path. */
