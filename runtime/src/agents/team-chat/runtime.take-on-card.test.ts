@@ -282,4 +282,25 @@ describe("the take-on card shows every word the harness would get (the Arc lead,
     expect(text).toContain(delivered);
     expect(rt.asks[0].line.split("\n")[1]).toBe(delivered);
   });
+
+  it("masks a secret-shaped headline on the card and in the team-chat record alike", async () => {
+    const rt = runtime();
+    const headline = `Key sk-live-${"B".repeat(32)} fails`; // secret-scan-ok: test fixture
+    await rt.run({
+      action: "send",
+      sessionKey: HARNESS,
+      message: "Fix it.",
+      headline,
+      confirm: "confirm-x",
+      reason: "ours",
+    });
+    expect(rt.asks[0].line.endsWith(`\nHeadline: ${redactSensitiveText(headline)}`)).toBe(true);
+
+    rt.answer(true);
+    await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
+    const sent = rt.toHarness()[0];
+    const record = sent.input.kind === "user" ? sent.input.teamChat?.record : undefined;
+    expect(record?.headline).toBe(redactSensitiveText(headline));
+    expect(record?.headline).not.toBe(headline);
+  });
 });

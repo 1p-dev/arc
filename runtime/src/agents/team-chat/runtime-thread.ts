@@ -951,7 +951,8 @@ export async function startTeamChatExchange(params: {
       direction: "incoming",
       jobId: params.jobId,
       taskId: params.taskId,
-      ...(params.headline ? { headline: params.headline } : {}),
+      // Masked as the message is (`redactTeamChatMessage`), so the record, the delivery and a take-on card agree.
+      ...(params.headline ? { headline: redactSensitiveText(params.headline) } : {}),
       chain: params.chain,
     };
     const provenance = {

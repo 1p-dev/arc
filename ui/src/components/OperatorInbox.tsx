@@ -37,6 +37,7 @@ import {
   type ExecApprovalResolveResult,
 } from "@/gateway/execApprovals";
 import { describeAlwaysChoice, describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
+import { CommandSeenGate } from "@/components/chat/useCommandSeen";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
@@ -1072,7 +1073,13 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                     {/* Capped and scrollable, never clipped: on a 390px
                         phone a wrapped command needs several times the
                         height it once had, and the buttons stay on screen. */}
+                    {/* A take-on card's Once waits until its text has been seen, as on the chat's card. */}
+                    <CommandSeenGate gated={approval.request.openCommand === true}>
+                      {(seen) => (
+                        <>
                     <p
+                      ref={seen.boxRef}
+                      onScroll={seen.onScroll}
                       data-exec-approval-command={approval.id}
                       className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
                     >
@@ -1084,8 +1091,8 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={resolving}
-                        title="Run it this time only"
+                        disabled={resolving || !seen.seen}
+                        title={seen.seen ? "Run it this time only" : "Read the whole text first"}
                         onClick={() => answer("allow-once")}
                         className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                       >
@@ -1128,6 +1135,9 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                         </button>
                       ) : null}
                     </div>
+                        </>
+                      )}
+                    </CommandSeenGate>
                     {alwaysAllow.offered && alwaysChoice.note ? (
                       <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always-note>
                         {alwaysChoice.note}
