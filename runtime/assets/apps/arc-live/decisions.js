@@ -414,6 +414,7 @@
       nodes.forEach(function (node, key) {
         if (!byKey.has(key)) nodes.delete(key);
       });
+      if (wanted) settleWanted(done);
       var words = "";
       var feed = settled.state().phase;
       if ((feed === "refused" || feed === "unavailable") && !applied.length) words = "No decision in the journal's last " + window.ArcLiveRecordsRead.JOURNAL_DAYS + " days.";
@@ -463,6 +464,42 @@
       kit.swap(detail, [row.summary ? h("p", { class: "rc-text" }, row.summary) : null, list]);
     }
 
+    /**
+     * A decision another page links to (Activity's lines, A-1125-47): shown whole when it is listed, with its settled
+     * group read as far as it takes, and given up on when the feed has no more to read. The page is on All, where every
+     * repo's decisions are.
+     */
+    var wanted = null;
+    function showDecision(key) {
+      wanted = key;
+      if (sourceTab) {
+        chooseSource("");
+        return;
+      }
+      paint();
+    }
+
+    /** Called by `paint` while a link waits: reveal it, show the settled rows up to it, or read the next 24. */
+    function settleWanted(done) {
+      var key = wanted;
+      var at = done.findIndex(function (row) {
+        return row.key === key;
+      });
+      if (at >= settledShown) {
+        settledShown = Math.ceil((at + 1) / SETTLED_STEP) * SETTLED_STEP;
+        paint();
+        return;
+      }
+      if (byKey.has(key)) {
+        wanted = null;
+        reveal(key);
+        return;
+      }
+      var phase = settled.state().phase;
+      if (phase === "none" || phase === "reading") return;
+      if (phase !== "ok" || !settled.more()) wanted = null;
+    }
+
     /** Opens a listed decision the person asked for from a link, and brings it into view. */
     function reveal(key) {
       if (!byKey.has(key)) return;
@@ -506,7 +543,7 @@
       ages();
     }
 
-    return { el: el, update: update, shown: shown };
+    return { el: el, update: update, shown: shown, showDecision: showDecision };
   }
 
   window.ArcLiveDecisions = Object.freeze({ mount: mount });

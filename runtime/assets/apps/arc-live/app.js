@@ -69,6 +69,12 @@
     recount: function () {
       recount();
     },
+    /** Show a filed decision on the Decisions page, opened, from a link on another page (Activity's lines). */
+    showDecision: function (key) {
+      if (!pages.decisions || !pages.decisions.showDecision) return;
+      tabs.show("decisions");
+      pages.decisions.showDecision(key);
+    },
     /** Ask the page to open a chat, session, agent or job: it checks the ask before it goes (`sdk.js`, `gw.open`). */
     open: function (kind, ref) {
       if (gw && ref && typeof gw.open === "function") gw.open(kind, ref);

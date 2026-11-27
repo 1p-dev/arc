@@ -4,6 +4,10 @@
  * before each day, the Division and Person choices, and the line that says what the list is when it says nothing
  * itself. Pure: no DOM and no clock of its own (`now` is an argument), so the tests run it as it is. Names, divisions
  * and titles come from `ArcLiveModel`, as every page of the app gives them: never an id.
+ *
+ * The filed decisions stand in the list as lines of their own (A-1125-47): a line for each decision file the arc's
+ * record holds, in the day the file is dated, from the same rows the Decisions page draws (`ArcLiveRecordsModel`), so
+ * nobody writes a decision twice, once in a file and once in the journal.
  */
 (function () {
   "use strict";
@@ -135,19 +139,98 @@
     return model.shownName(name) || "Unnamed division";
   }
 
+  /** How far back the list's decisions go at least, once the journal has been read to its first entry. */
+  var DECISION_DAYS = 7;
+  var DAY_MS = 86400000;
+
+  /** The first moment of the viewer's day that `ms` falls in. */
+  function startOfDay(ms) {
+    var d = new Date(ms);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  }
+
+  /** A record's day (`YYYY-MM-DD`) as the last moment of that day in the viewer's time; NaN for a record with no such day. */
+  function endOfRecordDay(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999).getTime() : NaN;
+  }
+
+  /**
+   * The filters the journal applies by itself and a filed decision has no counterpart of (a status, a kind, a chat, an
+   * urgency, the management chat's lane): any of them hides the decisions. The division and the words apply to them.
+   */
+  function hidesDecisions(filters) {
+    return filters.status !== null || filters.kind !== "" || filters.who !== "" || filters.notable || filters.division === MANAGEMENT;
+  }
+
+  /**
+   * The first day the list's decisions come from: the day of the oldest entry the list holds, so "Show older" brings the
+   * decisions of the days it reaches; and once the journal is read to its first entry, at least the last week, so an arc
+   * that writes little still shows what it decided lately. With no entry, the last week.
+   */
+  function decisionsFrom(entries, more, now) {
+    var week = startOfDay(now - DECISION_DAYS * DAY_MS);
+    if (!entries.length) return week;
+    var oldest = startOfDay(entries[entries.length - 1].at);
+    return more ? oldest : Math.min(oldest, week);
+  }
+
+  /**
+   * The lines for the filed decisions: `pairs` is each decision's row (`ArcLiveRecordsModel.decisionRows`, the
+   * Decisions page's own) with the record it was made from. A decision with no day has no line: its day is the file's
+   * own, never a guess. A line sorts as the last moment of its day, so on a day the decisions lead the journal's
+   * entries, as they do on the Decisions page.
+   */
+  function decisionLines(pairs, filters, from) {
+    if (hidesDecisions(filters)) return [];
+    var words = String(filters.text || "").toLowerCase();
+    var out = [];
+    pairs.forEach(function (pair) {
+      var row = pair.row;
+      var at = endOfRecordDay(row.date);
+      if (!isFinite(at) || at < from) return;
+      if (filters.division && pair.record.division !== filters.division) return;
+      if (words && (row.title + " " + row.summary).toLowerCase().indexOf(words) < 0) return;
+      out.push({ id: "f:" + row.key, line: true, at: at, minute: typeof row.minute === "number" ? row.minute : -1, row: row });
+    });
+    return out;
+  }
+
+  /** Newest first: lines among themselves by the time their "Decided by" line gives, then title; a line before an entry. */
+  function listOrder(a, b) {
+    if (a.line && b.line) {
+      return b.at - a.at || b.minute - a.minute || a.row.title.localeCompare(b.row.title);
+    }
+    return b.at - a.at || (a.line ? -1 : b.line ? 1 : b.id - a.id);
+  }
+
+  /** The journal's entries and the filed decisions as one list, newest first. */
+  function merged(entries, lines) {
+    return lines.length ? entries.concat(lines).sort(listOrder) : entries;
+  }
+
   /**
    * The rows of the list: a line before each day's first, then each entry with its title, who wrote it and in which
    * division (`ArcLiveModel.feedOf`, as the Now tab's journal names them).
    */
   function itemsOf(tree, list) {
-    var feed = model.feedOf(tree, list, list.length);
+    var written = list.filter(function (e) {
+      return !e.line;
+    });
+    var feed = model.feedOf(tree, written, written.length);
     var items = [];
     var day = null;
-    list.forEach(function (e, i) {
+    var at = 0;
+    list.forEach(function (e) {
       var key = dayKey(e.at);
       if (key !== day) items.push({ day: true, key: "d:" + key, at: e.at });
       day = key;
-      items.push({ day: false, key: "e:" + e.id, e: e, who: feed[i].who, division: feed[i].division ? divisionLabel(feed[i].division) : "", title: titleOf(e) });
+      if (e.line) {
+        items.push({ day: false, line: true, key: e.id, e: e, row: e.row, who: "", division: e.row.division, title: e.row.title });
+        return;
+      }
+      items.push({ day: false, key: "e:" + e.id, e: e, who: feed[at].who, division: feed[at].division ? divisionLabel(feed[at].division) : "", title: titleOf(e) });
+      at += 1;
     });
     return items;
   }
@@ -236,6 +319,11 @@
     union: union,
     dayKey: dayKey,
     dayName: dayName,
+    DECISION_DAYS: DECISION_DAYS,
+    hidesDecisions: hidesDecisions,
+    decisionsFrom: decisionsFrom,
+    decisionLines: decisionLines,
+    merged: merged,
     itemsOf: itemsOf,
     namesOf: namesOf,
     divisionChoices: divisionChoices,

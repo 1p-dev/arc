@@ -5,7 +5,8 @@
  * (Frank, 25 Nov 2026: titles are the click, never a separate button); a press anywhere else on the row, or its
  * chevron, opens it in place to the whole note, where its task stands now, its task's name and files, and its task's
  * every entry. Nothing on a row is an id: a task's name shows only when it is a name (`ArcLiveModel.shownName`). Every
- * name and note here was written by an agent: text only, never markup.
+ * name and note here was written by an agent: text only, never markup. A filed decision (A-1125-47) is a line of its
+ * own, with no note to open: its title goes to that decision on the Decisions page.
  */
 (function () {
   "use strict";
@@ -187,12 +188,54 @@
       moved.textContent = moved.hidden ? "" : "Its task is " + act.wordOf(e.currentStatus) + " now.";
     }
 
+    /**
+     * A filed decision as a line of the list (A-1125-47): a mark, its title as the way to that decision on the Decisions
+     * page, and "Decision filed" with its division and what the file says its status is. Everything on it is the file's
+     * (its title, its division, its status), never a field the page made up. It has no detail of its own: the Decisions
+     * page holds the whole of it, and a press anywhere on the line goes there.
+     */
+    function makeLine(v) {
+      var go = function () {
+        if (typeof ctx.showDecision === "function") ctx.showDecision(v.row.key);
+      };
+      var title = h("button", { type: "button", class: "title-link act-t", onclick: function (event) {
+        event.stopPropagation();
+        go();
+      } }, v.title);
+      var head = h(
+        "div",
+        { class: "act-h" },
+        h("span", { class: "act-glyph", "aria-hidden": "true" }, dom.icon("check", 14)),
+        title,
+        h("div", { class: "act-m" }, h("b", { class: "act-who" }, "Decision filed"), sep(), h("span", { class: "act-dv" }), h("span", { class: "act-dvs" }, sep()), h("span", { class: "act-s" }, h("span", { class: "dot" }), h("span", { class: "act-w" }))),
+      );
+      head.addEventListener("click", function () {
+        if (!selecting(head)) go();
+      });
+      var row = h("li", { class: "act-row act-line", "data-u": "decision" }, head);
+      fillLine(row, v);
+      return row;
+    }
+
+    /** What may change on a line already drawn: its title, its division (the tree renames) and its status, as the file says. */
+    function fillLine(row, v) {
+      var title = row.querySelector(".act-t");
+      if (title.textContent !== v.title) title.textContent = v.title;
+      var division = row.querySelector(".act-dv");
+      division.textContent = v.division;
+      division.hidden = !v.division;
+      row.querySelector(".act-dvs").hidden = !v.division;
+      row.querySelector(".act-s .dot").className = "dot " + (v.row.tone || "");
+      row.querySelector(".act-w").textContent = v.row.status || "";
+    }
+
     return {
       make: function (item) {
-        return item.day ? makeDay(item) : makeRow(item);
+        return item.day ? makeDay(item) : item.line ? makeLine(item) : makeRow(item);
       },
       fill: function (node, item) {
         if (item.day) fillDay(node, item);
+        else if (item.line) fillLine(node, item);
         else fillRow(node, item);
       },
     };
