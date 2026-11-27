@@ -263,16 +263,16 @@ describe("teammate tool", () => {
   // harness and cwd went with the harness agents (2026-11-21), and folder took cwd's place;
   // and from 5,550 for place and its five fields (detaching finished sessions, 2026-11-24),
   // and from 5,900 for headline (the org view's line for a message, 2026-11-23; landed 2026-11-25): 6,026 measured, 6,050 allowed,
-  // and from 6,050 for project (start files its chat under another project, 2026-11-25; 87 characters): 6,113 measured, 6,130 allowed,
-  // and from 6,130 for pinTriggers (triggered pins at session start, A-1127-08, 2026-11-27): 6,379 measured, 6,400 allowed.
-  it("sends the model at most 6,400 characters of description, the tool's and its parameters' together", () => {
+  // and from 6,050 for project (start files its chat under another project, 2026-11-25; 87 characters): 6,113 measured, 6,130 allowed;
+  // tightened back down when flattening pinTriggers to preCompactionPins (A-1127-08 micro, 2026-11-27) to keep the harness short tool list under 24,000.
+  it("sends the model at most 5,650 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(6400);
+    expect(total).toBeLessThanOrEqual(5650);
   });
 
   it("takes the keys a harness agent reads as files on its start, and on nothing else", async () => {
@@ -368,6 +368,7 @@ describe("teammate tool", () => {
       for (const field of ["pinnedFiles", "pinnedText", "skills", "tools"]) {
         expect(props?.[field]?.description).toMatch(/^start only\. /);
       }
+      expect(props?.preCompactionPins?.description).toMatch(/^start only: /);
       expect(props?.pinnedFiles?.description).toContain("use the pins tool");
     });
 

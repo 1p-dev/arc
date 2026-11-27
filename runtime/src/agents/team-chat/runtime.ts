@@ -409,7 +409,7 @@ export function createAgentChatRuntime(
         pinnedText: args.pinnedText,
         skills: args.skills,
         tools: args.tools,
-        pinTriggers: args.pinTriggers,
+        preCompactionPins: args.preCompactionPins,
       });
       if (!readHandOver.ok) {
         return jsonResult({ status: "error", error: readHandOver.message });
