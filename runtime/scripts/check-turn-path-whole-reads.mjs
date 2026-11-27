@@ -204,6 +204,10 @@ export const STORE_OWNERS = [
     why: "the store's summary reader",
   },
   {
+    file: "src/config/sessions/store-sqlite-readonly.ts",
+    why: "the read-only SQLite opener for store-read and store-summary",
+  },
+  {
     file: "src/config/sessions/session-store.ts",
     why: "the SessionStore class over the same rows",
   },

@@ -3,7 +3,7 @@ import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { resolveMainSessionKey } from "../config/sessions/main-session.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
-import { readSessionStoreReadOnly } from "../config/sessions/store-read.js";
+import { readSessionStoreOverviewReadOnly, type SessionStoreReadOnlyOverview } from "../config/sessions/store-read.js";
 import { resolveFreshSessionTotalTokens, type SessionEntry } from "../config/sessions/types.js";
 import type { PlayerOneConfig } from "../config/types.js";
 import { listGatewayAgentsBasic } from "../gateway/agent-list.js";
@@ -207,15 +207,15 @@ export async function getStatusSummary(
     }) ?? DEFAULT_CONTEXT_TOKENS;
 
   const now = Date.now();
-  const storeCache = new Map<string, Record<string, SessionEntry | undefined>>();
-  const loadStore = (storePath: string) => {
-    const cached = storeCache.get(storePath);
+  const overviewCache = new Map<string, SessionStoreReadOnlyOverview>();
+  const loadOverview = (storePath: string): SessionStoreReadOnlyOverview => {
+    const cached = overviewCache.get(storePath);
     if (cached) {
       return cached;
     }
-    const store = readSessionStoreReadOnly(storePath);
-    storeCache.set(storePath, store);
-    return store;
+    const overview = readSessionStoreOverviewReadOnly(storePath, { recentLimit: 10 });
+    overviewCache.set(storePath, overview);
+    return overview;
   };
   const buildSessionRows = (store: Record<string, SessionEntry | undefined>, opts: { agentIdOverride?: string } = {}) =>
     Object.entries(store)
@@ -277,21 +277,21 @@ export async function getStatusSummary(
   const byAgent = agentList.agents.map((agent) => {
     const storePath = resolveStorePath(cfg.session?.store, { agentId: agent.id });
     paths.add(storePath);
-    const store = loadStore(storePath);
-    const sessions = buildSessionRows(store, { agentIdOverride: agent.id });
+    const overview = loadOverview(storePath);
+    const recentSessions = buildSessionRows(overview.recent, { agentIdOverride: agent.id }).slice(0, 10);
     return {
       agentId: agent.id,
       path: storePath,
-      count: sessions.length,
-      recent: sessions.slice(0, 10),
+      count: overview.count,
+      recent: recentSessions,
     };
   });
 
-  const allSessions = Array.from(paths)
-    .flatMap((storePath) => buildSessionRows(loadStore(storePath)))
+  const allRecentSessions = Array.from(paths)
+    .flatMap((storePath) => buildSessionRows(loadOverview(storePath).recent))
     .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  const recent = allSessions.slice(0, 10);
-  const totalSessions = allSessions.length;
+  const recent = allRecentSessions.slice(0, 10);
+  const totalSessions = Array.from(paths).reduce((sum, storePath) => sum + loadOverview(storePath).count, 0);
 
   const summary: StatusSummary = {
     runtimeVersion: resolveRuntimeServiceVersion(process.env),
