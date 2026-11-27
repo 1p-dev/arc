@@ -78,6 +78,8 @@
  *   harness's prompt is delivered: every turn, a job's and a flow's included;
  *   and `isPersonsOwnChatTurn`, held with the turn for the harness's pool
  *   (`gateway/harness-pool/pool.ts` skips the accounts agents may not use).
+ * - `auto-reply/reply/commands-compact.ts`: `isPersonsOwnChatTurn`, so `/compact` takes the same
+ *   agent-use rule as a turn when it picks the compaction account.
  * - `agents/tools/providers-agent-use.ts`: `harnessAgentUseConfirmRefusal`,
  *   the confirm step of `providers` action=agent_use.
  * - `acp/harness-steer.ts`: `harnessTurnOutsideRefusal` and

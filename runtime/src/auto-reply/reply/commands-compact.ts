@@ -2,7 +2,7 @@ import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope
 import { resolveCompactionAccount } from "../../agents/compaction-account.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
 import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
-import { isPersonsOwnChatTurn } from "../../agents/harness-permissions/agent-use.js";
+import { isPersonsOwnChatTurn } from "../../agents/harness-permissions/index.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import type { PlayerOneConfig } from "../../config/config.js";
