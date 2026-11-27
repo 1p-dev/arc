@@ -21,6 +21,7 @@ import { SIDEKICK_CAPTURE_SHAPE_CAP } from "../../infra/sidekick-contract.js";
 import { readSidekickModeFromCaps, sidekickFileReachFromCaps, sidekickModeLabel } from "../../infra/sidekick-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { describeOfflineNodes } from "../../shared/node-offline-note.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -313,6 +314,31 @@ async function resolveSidekickComputer(
  * path tells them their companion is old, so the picker is handed this
  * function rather than writing its own.
  */
+/**
+ * The name the operator sees for the computer a `nodes` call will reach, resolved as the call itself resolves it: the
+ * node it names, or the Sidekick computer its action picks. Undefined when it cannot be told (the card then names the
+ * computer in the agent's words, `device-take-over.ts`).
+ */
+export async function nodesCallComputerName(args: Record<string, unknown>): Promise<string | undefined> {
+  try {
+    const gatewayOpts = readGatewayCallOptions(args);
+    const node = typeof args.node === "string" && args.node.trim() ? args.node : undefined;
+    const action = typeof args.action === "string" ? args.action.trim() : "";
+    const command =
+      (INPUT_ACTION_COMMANDS as Record<string, string | undefined>)[action] ??
+      (FILES_ACTION_COMMANDS as Record<string, string | undefined>)[action] ??
+      (NODE_READ_ACTION_COMMANDS as Record<string, string | undefined>)[action];
+    const resolved = node
+      ? await resolveNode(gatewayOpts, node)
+      : command
+        ? pickSidekickComputer(await listNodes(gatewayOpts), command, sidekickUndeclaredMessage)
+        : undefined;
+    return resolved ? resolveShownDeviceName(resolved) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function sidekickUndeclaredMessage(node: NodeListNode, command: string): string | null {
   const label = SIDEKICK_CONTROL_CAPABILITY_LABEL[command] ?? SIDEKICK_FILES_CAPABILITY_LABEL[command];
   const generic = undeclaredCommandMessage(node, command, label);
@@ -1313,6 +1339,8 @@ const NodesToolSchema = Type.Object({
   // invoke
   invokeCommand: Type.Optional(Type.String()),
   invokeParamsJson: Type.Optional(Type.String()),
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
 });
 
 export function createNodesTool(options?: {

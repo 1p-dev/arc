@@ -328,6 +328,11 @@ export function withOperatorDeviceCheckAtCall(
   turn: OperatorDeviceTurn,
   tool: AnyAgentTool,
   turnAct?: (params: unknown) => boolean,
+  /**
+   * What the refusal becomes when the turn may take the one call over (`device-take-over.ts`): the refusal to throw,
+   * or undefined to go ahead. Given by the caller, so this module does not import the take-over.
+   */
+  takeOver?: (params: { refusal: string; turn: OperatorDeviceTurn; args: unknown }) => Promise<string | undefined>,
 ): AnyAgentTool {
   const execute = tool.execute;
   return {
@@ -335,9 +340,11 @@ export function withOperatorDeviceCheckAtCall(
     execute: async (...args: Parameters<AnyAgentTool["execute"]>) => {
       const noTurn = !turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin;
       const callTurn = turnAct?.(args[1]) === true ? { ...turn, turnAct: true } : turn;
-      const refusal = noTurn
+      const denied = noTurn
         ? operatorDeviceRefusal("passed-on", "computer")
         : resolveOperatorDeviceRefusal(callTurn, "computer");
+      const refusal =
+        denied && !noTurn && takeOver ? await takeOver({ refusal: denied, turn: callTurn, args: args[1] }) : denied;
       if (refusal) {
         throw new PlatformRefusalError(refusal);
       }

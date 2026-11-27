@@ -107,6 +107,7 @@ import {
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
 import { listNodes, resolveNodeIdFromList, type NodeListNode } from "./nodes-utils.js";
+import { deviceTakeOverRefusal } from "./policy/device-take-over.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceRefusal } from "./policy/operator-devices.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -424,6 +425,8 @@ async function resolveBrowserNodeTarget(params: {
    * Absent, it is read from `agentSessionKey` alone.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /** The tool call's arguments, which a take-over confirms as one exact call (`device-take-over.ts`). */
+  callArgs?: Record<string, unknown>;
 }): Promise<BrowserNodeTarget | null> {
   const requested = params.requestedNode?.trim();
   if (params.target !== "node" && !requested) {
@@ -431,13 +434,29 @@ async function resolveBrowserNodeTarget(params: {
   }
   // Every node here is a browser on one of the operator's paired devices. A
   // turn that is not theirs never gets one, and naming one is refused.
-  const deviceRefusal = resolveOperatorDeviceRefusal(
-    // The operator's own browser on a paired device is PC reach: the inside rule decides (`insideTurnDrives`).
-    { ...(params.operatorDeviceTurn ?? { sessionKey: params.agentSessionKey }), turnAct: true },
-    "browser",
-  );
-  if (deviceRefusal) {
-    throw new PlatformRefusalError(deviceRefusal);
+  // The operator's own browser on a paired device is PC reach: the inside rule decides (`insideTurnDrives`).
+  const deviceTurn = { ...(params.operatorDeviceTurn ?? { sessionKey: params.agentSessionKey }), turnAct: true };
+  const deviceRefusal = resolveOperatorDeviceRefusal(deviceTurn, "browser");
+  // A turn refused for its outside label alone may take the one call over (`device-take-over.ts`).
+  const refusal =
+    deviceRefusal && params.callArgs
+      ? await deviceTakeOverRefusal({
+          refusal: deviceRefusal,
+          turn: deviceTurn,
+          tool: "browser",
+          args: params.callArgs,
+          surface: "browser",
+          // The browser this call names, as the lines below resolve it.
+          computerName: async () => {
+            const nodes = await browserToolDeps.listNodes({});
+            const nodeId = resolveNodeIdFromList(nodes, requested, false);
+            const node = nodes.find((entry) => entry.nodeId === nodeId);
+            return node ? browserNodeName(node) : undefined;
+          },
+        })
+      : deviceRefusal;
+  if (refusal) {
+    throw new PlatformRefusalError(refusal);
   }
   if ((browserToolDeps.loadConfig().gateway?.nodes?.browser?.mode ?? "auto") === "off") {
     throw new Error("Node browser proxy is disabled (gateway.nodes.browser.mode=off).");
@@ -1290,6 +1309,7 @@ export function createBrowserTool(opts?: {
         target,
         agentSessionKey: opts?.agentSessionKey,
         operatorDeviceTurn,
+        callArgs: args as Record<string, unknown>,
       });
 
       // Which path a call to a person's browser takes is decided per request,

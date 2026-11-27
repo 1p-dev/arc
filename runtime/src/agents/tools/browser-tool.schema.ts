@@ -275,4 +275,6 @@ export const BrowserToolSchema = Type.Object({
   loadState: Type.Optional(Type.String()),
   fn: Type.Optional(Type.String()),
   request: Type.Optional(BrowserActSchema),
+  confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
+  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
 });

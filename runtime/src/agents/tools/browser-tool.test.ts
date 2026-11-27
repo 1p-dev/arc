@@ -206,6 +206,11 @@ const configMocks = vi.hoisted(() => ({
 }));
 vi.mock("../../config/config.js", () => configMocks);
 
+// The device take-on step has its own tests (`policy/device-take-over.test.ts`); its card reaches the gateway's graph.
+vi.mock("./policy/device-take-over.js", () => ({
+  deviceTakeOverRefusal: async (params: { refusal: string }) => params.refusal,
+}));
+
 const sessionTabRegistryMocks = vi.hoisted(() => ({
   claimTrackedTargetForSession: vi.fn(() => ({ previousOwner: "agent:main:other" })),
   trackSessionBrowserTab: vi.fn(),

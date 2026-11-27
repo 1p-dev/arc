@@ -51,6 +51,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import {
   findVaultCommandRefs,
   findVaultReferenceOccurrences,
@@ -71,6 +72,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { selectExecNode } from "./bash-tools.exec-node-select.js";
 import { nodeVaultWrapperRefusal } from "./bash-tools.exec-node-shell-vault.js";
 import { describeExecNulByte } from "./bash-tools.exec-nul-bytes.js";
 import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
@@ -110,6 +112,8 @@ import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult, ToolInputError } from "./tools/common.js";
+import { listNodes } from "./tools/nodes-utils.js";
+import { deviceTakeOverRefusal } from "./tools/policy/device-take-over.js";
 import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
@@ -690,15 +694,31 @@ export function createExecTool(
       // the configured host sends every command there.
       if (host === "node") {
         // Exec on the paired computer is one of the calls the inside rule decides (`insideTurnDrives`).
-        const deviceRefusal = resolveOperatorDeviceRefusal(
-          {
-            ...(defaults?.operatorDeviceTurn ?? { sessionKey: defaults?.sessionKey, agentId: defaults?.agentId }),
-            turnAct: true,
-          },
-          "computer",
-        );
-        if (deviceRefusal) {
-          throw new PlatformRefusalError(deviceRefusal);
+        const deviceTurn = {
+          ...(defaults?.operatorDeviceTurn ?? { sessionKey: defaults?.sessionKey, agentId: defaults?.agentId }),
+          turnAct: true,
+        };
+        const deviceRefusal = resolveOperatorDeviceRefusal(deviceTurn, "computer");
+        // A turn refused for its outside label alone may take the one command over (`device-take-over.ts`).
+        const refusal = deviceRefusal
+          ? await deviceTakeOverRefusal({
+              refusal: deviceRefusal,
+              turn: deviceTurn,
+              tool: "exec",
+              args: given as Record<string, unknown>,
+              surface: "computer",
+              // The computer the command will run on, picked as `executeNodeHostCommand` picks it.
+              computerName: async () => {
+                const selection = selectExecNode({
+                  nodes: await listNodes({}),
+                  query: defaults?.node?.trim() || params.node?.trim(),
+                });
+                return selection.ok ? resolveShownDeviceName(selection.node) : undefined;
+              },
+            })
+          : undefined;
+        if (refusal) {
+          throw new PlatformRefusalError(refusal);
         }
       }
 
