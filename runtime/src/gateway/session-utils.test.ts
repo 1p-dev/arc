@@ -237,6 +237,96 @@ describe("gateway session utils", () => {
     });
   });
 
+  test("loadSessionGroupCooperatively builds the subagent run index once per walk instead of scanning per member", async () => {
+    clearConfigCache();
+    resetSubagentRegistryForTests();
+    await withStateDirEnv("session-group-run-index-", async ({ stateDir }) => {
+      const dbFile = path.join(stateDir, "sessions.db");
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+      setSessionsDbPathForTests(dbFile);
+      try {
+        await writeConfigFile({
+          session: {
+            mainKey: "main",
+            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+          },
+          agents: { list: [{ id: "main", default: true }] },
+        });
+        clearConfigCache();
+
+        const rootKey = "agent:main:group-root";
+        const childA = "agent:main:subagent:child-a";
+        const childB = "agent:main:subagent:child-b";
+        const grandchild = "agent:main:subagent:grandchild";
+        await saveSessionStore(storePath, {
+          [rootKey]: { sessionId: "root-session", updatedAt: 4 },
+          [childA]: { sessionId: "child-a-session", updatedAt: 3, spawnedBy: rootKey },
+          [childB]: { sessionId: "child-b-session", updatedAt: 2 },
+          [grandchild]: { sessionId: "grandchild-session", updatedAt: 1 },
+        });
+
+        addSubagentRunForTests({
+          runId: "run-child-b",
+          childSessionKey: childB,
+          controllerSessionKey: rootKey,
+          requesterSessionKey: rootKey,
+          requesterDisplayKey: rootKey,
+          task: "verify child B",
+          cleanup: "keep",
+          createdAt: 100,
+          startedAt: 101,
+        });
+        addSubagentRunForTests({
+          runId: "run-grandchild",
+          childSessionKey: grandchild,
+          controllerSessionKey: childB,
+          requesterSessionKey: childB,
+          requesterDisplayKey: childB,
+          task: "verify grandchild",
+          cleanup: "keep",
+          createdAt: 200,
+          startedAt: 201,
+          endedAt: 250,
+          outcome: { status: "ok" },
+        });
+
+        const registry = await import("../agents/subagent-registry.js");
+        const bulkIndex = vi.spyOn(registry, "getSubagentRunRelationshipIndex");
+        const perController = vi.spyOn(registry, "listSubagentRunsForController");
+        const perChild = vi.spyOn(registry, "getSubagentRunByChildSessionKey");
+        try {
+          const group = await loadSessionGroupCooperatively(grandchild);
+          expect(group?.rootKey).toBe(rootKey);
+          expect(group?.activeKey).toBe(grandchild);
+          expect(group?.members.map((member) => member.key).toSorted()).toEqual(
+            [rootKey, childA, childB, grandchild].toSorted(),
+          );
+          expect(group?.members.find((member) => member.key === childB)).toMatchObject({
+            parentKey: rootKey,
+            task: "verify child B",
+            status: "running",
+          });
+          expect(group?.members.find((member) => member.key === grandchild)).toMatchObject({
+            parentKey: childB,
+            task: "verify grandchild",
+            status: "done",
+          });
+          expect(bulkIndex).toHaveBeenCalledTimes(1);
+          expect(perController).not.toHaveBeenCalled();
+          expect(perChild).not.toHaveBeenCalled();
+        } finally {
+          bulkIndex.mockRestore();
+          perController.mockRestore();
+          perChild.mockRestore();
+        }
+      } finally {
+        resetSubagentRegistryForTests();
+        setSessionsDbPathForTests(null);
+        clearConfigCache();
+      }
+    });
+  });
+
   test("listAgentsForGateway keeps explicit agents.list scope over disk-only agents (scope boundary)", async () => {
     await withStateDirEnv("player-one-agent-list-scope-", async ({ stateDir }) => {
       fs.mkdirSync(path.join(stateDir, "agents", "main"), { recursive: true });

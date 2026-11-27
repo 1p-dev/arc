@@ -1101,12 +1101,17 @@ export type SessionGroupOptions = {
   includeTrashed?: boolean;
 };
 
-function resolveGroupParentKey(key: string, store: Record<string, SessionEntry>): string | undefined {
+function resolveGroupParentKey(
+  key: string,
+  store: Record<string, SessionEntry>,
+  runByChildSessionKey?: ReadonlyMap<string, SubagentRunRecord>,
+): string | undefined {
   const storedParent = leadKeyOf(store[key]);
   if (storedParent) {
     return storedParent;
   }
-  return getSubagentRunByChildSessionKey(key)?.requesterSessionKey?.trim() || undefined;
+  const run = runByChildSessionKey ? runByChildSessionKey.get(key.trim()) : getSubagentRunByChildSessionKey(key);
+  return run?.requesterSessionKey?.trim() || undefined;
 }
 
 /**
@@ -1256,10 +1261,13 @@ export function buildSessionGroupMember(params: {
   childKeys: string[];
   store: Record<string, SessionEntry>;
   cfg: PlayerOneConfig;
+  runByChildSessionKey?: ReadonlyMap<string, SubagentRunRecord>;
 }): SessionGroupMember {
-  const { key, depth, parentKey, childKeys, store, cfg } = params;
+  const { key, depth, parentKey, childKeys, store, cfg, runByChildSessionKey } = params;
   const entry = store[key];
-  const run = getSubagentRunByChildSessionKey(key);
+  const run = runByChildSessionKey
+    ? (runByChildSessionKey.get(key.trim()) ?? null)
+    : getSubagentRunByChildSessionKey(key);
   const agentId = normalizeAgentId(parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg));
   return {
     key,
@@ -1327,6 +1335,11 @@ function* traverseSessionGroup(
   const cfg = loadConfig();
   const activeKey = resolveSessionStoreKey({ cfg, sessionKey });
   const targets = resolveSessionGroupStoreTargets(cfg);
+  // Build the subagent run relationship index once for the whole walk:
+  // listSubagentRunsForController and getSubagentRunByChildSessionKey each take
+  // a fresh snapshot of runs.json and scan it, turning a 500-member group into
+  // 1,000+ full scans (T-f9d4bc7479f0).
+  const runIndex = getSubagentRunRelationshipIndex();
   const store: Record<string, SessionEntry> = {};
   const misses = new Set<string>();
   const childKeysByParent = new Map<string, string[]>();
@@ -1351,7 +1364,7 @@ function* traverseSessionGroup(
         }
       }
     }
-    for (const run of listSubagentRunsForController(key)) {
+    for (const run of runIndex.runsByController.get(key.trim()) ?? []) {
       if (typeof run.childSessionKey === "string" && run.childSessionKey.trim()) {
         childKeys.add(resolveSessionStoreKey({ cfg, sessionKey: run.childSessionKey }));
       }
@@ -1377,20 +1390,20 @@ function* traverseSessionGroup(
   // internal wrapper consumes the same traversal without yielding.
   yield { phase: "initial", members: 0 };
   const activeChildren = getChildKeys(activeKey);
-  if (!getEntry(activeKey) && !getSubagentRunByChildSessionKey(activeKey) && activeChildren.length === 0) {
+  if (!getEntry(activeKey) && !runIndex.runByChildSessionKey.get(activeKey.trim()) && activeChildren.length === 0) {
     return null;
   }
 
   // Walk up to the group root via the child-side parent link.
   let rootKey = activeKey;
   getEntry(activeKey);
-  let parentOf = resolveGroupParentKey(activeKey, store);
+  let parentOf = resolveGroupParentKey(activeKey, store, runIndex.runByChildSessionKey);
   const ancestorSeen = new Set<string>([activeKey]);
   while (parentOf && !ancestorSeen.has(parentOf)) {
     ancestorSeen.add(parentOf);
     rootKey = parentOf;
     getEntry(parentOf);
-    parentOf = resolveGroupParentKey(parentOf, store);
+    parentOf = resolveGroupParentKey(parentOf, store, runIndex.runByChildSessionKey);
     yield { phase: "ancestor", members: 0 };
   }
 
@@ -1435,6 +1448,7 @@ function* traverseSessionGroup(
         childKeys,
         store,
         cfg,
+        runByChildSessionKey: runIndex.runByChildSessionKey,
       }),
     );
     for (const ck of childKeys) {
