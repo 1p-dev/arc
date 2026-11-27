@@ -37,7 +37,10 @@ jobs:
 
   build-and-push:
     needs: [release_on_main]
-    runs-on: ubuntu-24.04
+    # Docker builds on the build box's KVM slot (runner-host); the push uses
+    # only this job's GITHUB_TOKEN, which ends with the job (Frank, 27 Nov 2026:
+    # Linux builds off GitHub-hosted runners).
+    runs-on: [self-hosted, runner-host]
     permissions:
       contents: read
       packages: write
