@@ -98,7 +98,9 @@ describe("an agent sets the pretend projects through the confirm step", () => {
 
   it("asks again for any other list than the one the token was shown for, and writes nothing", async () => {
     const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
-    const other = json(await tool().execute("b", setArc([TEST_PROJECT, "another"], { confirm: ticket, reason: "why" })));
+    const other = json(
+      await tool().execute("b", setArc([TEST_PROJECT, "another"], { confirm: ticket, reason: "why" })),
+    );
     expect(other.error).toBe("confirm_required");
     expect(persisted().arc).toBeUndefined();
   });
