@@ -23,6 +23,7 @@ import {
   snapshotRuntimeDir,
   type RuntimeDirSnapshot,
 } from "../../test/helpers/runtime-dir-guard.js";
+import { resolvePlayerOneConfigPath } from "../canon/paths.js";
 import { clearConfigCache } from "../config/config.js";
 
 // Not about the exec memory guard: commands are admitted as on a host with
@@ -311,6 +312,41 @@ describe.skipIf(process.platform !== "linux")("the agent confirms a recursive fo
       expect(refused.requests, command).toHaveLength(0);
     }
     expect(await exists(home)).toBe(true);
+  });
+
+  it.each(["most-things", "everything"])(
+    "answers rm -rf ~ with the hard stop's own words under %s, though the permission-file guard refuses it first",
+    async (mode) => {
+      await writeApprovals({ defaults: { mode }, agents: { main: { allowlist: [{ pattern: "rm" }] } } });
+
+      const refused = await exec("rm -rf ~");
+      expect(refused.status).toBe("refused");
+      expect(refused.refusal).toMatch(
+        /^exec refused: this .+ would remove something no confirmation unlocks: .+\. Name a narrower target inside your workspace, or ask the operator to do it themselves\.$/u,
+      );
+      expect(refused.refusal).not.toContain("agents never change permissions");
+      expect(refused.requests).toHaveLength(0);
+      expect(await exists(home)).toBe(true);
+    },
+  );
+
+  it("refuses rm -rf ~ with a confirm token presented, as without one", async () => {
+    await writeApprovals({ defaults: { mode: "everything" }, agents: { main: { allowlist: [{ pattern: "rm" }] } } });
+
+    const issued = tokenOf(await exec("rm -rf build"));
+    const refused = await exec("rm -rf ~", { confirm: issued, reason: "trying the token on a hard stop" });
+    expect(refused.status).toBe("refused");
+    expect(refused.refusal).toContain("no confirmation unlocks");
+    expect(refused.requests).toHaveLength(0);
+    expect(await exists(home)).toBe(true);
+  });
+
+  it("keeps the permission-file words for a write that is no hard stop", async () => {
+    await writeApprovals({ defaults: { mode: "everything" } });
+
+    const refused = await exec(`rm -f ${resolvePlayerOneConfigPath(process.env)}`);
+    expect(refused.status).toBe("refused");
+    expect(refused.refusal).toContain("agents never change permissions");
   });
 
   it("refuses an unattended run in a mode that asks, naming both steps, before any token", async () => {
