@@ -39,6 +39,26 @@ export function forgetStickyAccount(keyId: string, provider: string, conversatio
   byKey.delete(slot(keyId, provider, conversation));
 }
 
+/** Whether any harness key currently holds a sticky account or admitted conversation in memory. */
+export function hasStickyAccounts(): boolean {
+  return byKey.size > 0 || conversationsByKey.size > 0;
+}
+
+/** Every account and admitted conversation held in memory for `keyId` is forgotten (for example on session reset). */
+export function forgetStickyAccountsForKey(keyId: string): void {
+  const prefix = `${keyId}\u0000`;
+  for (const key of byKey.keys()) {
+    if (key.startsWith(prefix)) {
+      byKey.delete(key);
+    }
+  }
+  for (const key of conversationsByKey.keys()) {
+    if (key.startsWith(prefix)) {
+      conversationsByKey.delete(key);
+    }
+  }
+}
+
 /**
  * The most conversations one key may hold apart. One Arc session is one harness conversation, whose subagents and
  * title calls send its id (the live check, rounds 1 and 2), so a fifth distinct id on a key is a rotating or forged one.

@@ -29,6 +29,7 @@ import {
   upsertSessionStoreEntry,
 } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
+import { forgetSessionStickyAccounts } from "../../gateway/harness-pool/session-pin.js";
 import { emitAgentEvent } from "../../infra/agent-events.js";
 import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { generateSecureUuid } from "../../infra/secure-random.js";
@@ -630,6 +631,7 @@ export async function runReplyAgent(params: {
         entry: nextEntry,
         preserveLoadState: false,
       });
+      forgetSessionStickyAccounts(sessionKey);
       try {
         // The catalogue row follows the store at once, as it does for
         // sessions.reset: the turn ends here, and until the chat's next model

@@ -11,8 +11,10 @@
 
 import { updateSessionStoreEntry } from "../../config/sessions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import { harnessAccountsOf, withHarnessAccount } from "../../sessions/session-account.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
+import { forgetStickyAccountsForKey, hasStickyAccounts } from "./sticky.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
@@ -87,5 +89,24 @@ export async function clearSessionAccount(params: {
     );
   } catch (error) {
     log.warn(`evt=harness-pool-account-clear-failed session=${sessionKey} error=${String(error)}`);
+  }
+}
+
+/**
+ * Forget every in-memory sticky account held for `sessionKey`'s live seat keys
+ * so a reset session's next request is placed fresh instead of reusing the old
+ * conversation's in-memory account. Short-circuits when no sticky entry is held
+ * in memory, and fails open if the seat-key store cannot be read.
+ */
+export function forgetSessionStickyAccounts(sessionKey: string): void {
+  if (!hasStickyAccounts()) {
+    return;
+  }
+  try {
+    for (const seat of listLiveSeatKeys({ sessionKey })) {
+      forgetStickyAccountsForKey(seat.keyId);
+    }
+  } catch (error) {
+    log.warn(`evt=harness-pool-sticky-forget-failed session=${sessionKey} error=${String(error)}`);
   }
 }

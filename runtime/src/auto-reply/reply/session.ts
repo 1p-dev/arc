@@ -36,6 +36,7 @@ import {
   type SessionScope,
 } from "../../config/sessions/types.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
+import { forgetSessionStickyAccounts } from "../../gateway/harness-pool/session-pin.js";
 import { archiveSessionTranscripts } from "../../gateway/session-archive.fs.js";
 import { deliverSessionMaintenanceWarning } from "../../infra/session-maintenance-warning.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -465,6 +466,7 @@ async function initSessionStateInner(params: {
     }));
     delete sessionEntry.harnessAccounts;
     delete sessionStore[sessionKey]?.harnessAccounts;
+    forgetSessionStickyAccounts(sessionKey);
   }
   if (retiredLegacyMainDelivery) {
     await SessionStore.upsert(storePath, retiredLegacyMainDelivery.key, retiredLegacyMainDelivery.entry);

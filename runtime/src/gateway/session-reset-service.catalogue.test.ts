@@ -39,8 +39,10 @@ import { clearConfigCache } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import { insertSeatKeyRow } from "../seat-keys/store.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { getTrashItem } from "../trash/store.js";
+import { forgetStickyAccountsForTests, rememberStickyAccount, stickyAccountOf } from "./harness-pool/sticky.js";
 import { trashHandlers } from "./server-methods/trash.js";
 import { performGatewaySessionReset } from "./session-reset-service.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
@@ -66,6 +68,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetStickyAccountsForTests();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   closeChatCatalogDbForTests();
@@ -271,7 +274,7 @@ describe("a reset of a chat in the Trash", () => {
 });
 
 describe("a reset harness chat's account pin", () => {
-  it("drops harnessAccounts while preserving harnessKeys across performGatewaySessionReset", async () => {
+  it("drops harnessAccounts and forgets in-memory sticky accounts while preserving harnessKeys across performGatewaySessionReset", async () => {
     const first = await startHarnessChat(HARNESS_CHAT);
     const { storePath } = loadSessionEntry(HARNESS_CHAT);
     const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
@@ -280,6 +283,21 @@ describe("a reset harness chat's account pin", () => {
       harnessKeys: keys,
       harnessAccounts: pin,
     }));
+    const now = Date.now();
+    await insertSeatKeyRow({
+      keyId: "ak_reset_session",
+      claimId: "claim-reset-session",
+      resource: "harness:claude",
+      sessionKey: HARNESS_CHAT,
+      agentId: "claude",
+      projectId: "proj-1",
+      vaultItemId: "vault-1",
+      createdAt: now,
+      expiresAt: now + 60_000,
+    });
+    rememberStickyAccount("ak_reset_session", "anthropic", "anthropic:d4");
+    rememberStickyAccount("ak_reset_session", "anthropic", "anthropic:d4", "conv-old");
+    rememberStickyAccount("ak_other_session", "anthropic", "anthropic:d2");
     expect(loadSessionEntry(HARNESS_CHAT).entry?.harnessAccounts).toEqual(pin);
 
     const next = await reset(HARNESS_CHAT);
@@ -287,5 +305,8 @@ describe("a reset harness chat's account pin", () => {
     const after = loadSessionEntry(HARNESS_CHAT).entry;
     expect(after?.harnessAccounts).toBeUndefined();
     expect(after?.harnessKeys).toEqual(keys);
+    expect(stickyAccountOf("ak_reset_session", "anthropic")).toBeUndefined();
+    expect(stickyAccountOf("ak_reset_session", "anthropic", "conv-old")).toBeUndefined();
+    expect(stickyAccountOf("ak_other_session", "anthropic")).toBe("anthropic:d2");
   });
 });

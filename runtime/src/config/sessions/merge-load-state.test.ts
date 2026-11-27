@@ -6,7 +6,7 @@ import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { SessionStore } from "./session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
 import { upsertSessionStoreEntry } from "./store.js";
-import type { SessionEntry } from "./types.js";
+import { resetSessionConversationAccounting, type SessionEntry } from "./types.js";
 
 describe("mergeSessionEntryPreservingLoadState", () => {
   it("keeps the live loadedTools when a stale snapshot would shrink it", () => {
@@ -30,21 +30,35 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     ).not.toHaveProperty("harnessAccounts");
   });
 
-  it("drops the old harness account pin when a reset writes a new sessionId, while keeping harnessKeys", () => {
+  it("keeps the live harness account pin when a compaction rotation changes sessionId and a stale snapshot lands", () => {
     const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
-    const existing = {
-      sessionId: "s1",
-      updatedAt: 2,
-      harnessKeys: keys,
-      harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 2 } },
-    } as SessionEntry;
-    const reset = {
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    const afterCompaction = {
       sessionId: "s2",
       updatedAt: 3,
+      harnessKeys: keys,
+      harnessAccounts: pin,
     } as SessionEntry;
-    const merged = mergeSessionEntryPreservingLoadState(existing, reset);
-    expect(merged).not.toHaveProperty("harnessAccounts");
+    const stalePreCompaction = {
+      sessionId: "s1",
+      updatedAt: 2,
+    } as SessionEntry;
+    const merged = mergeSessionEntryPreservingLoadState(afterCompaction, stalePreCompaction);
+    expect(merged.harnessAccounts).toEqual(pin);
     expect(merged.harnessKeys).toEqual(keys);
+
+    // Reverse direction: a stale pre-reset snapshot carrying an old pin must not resurrect it after a reset cleared it.
+    const afterReset = {
+      sessionId: "s3",
+      updatedAt: 4,
+      harnessKeys: keys,
+    } as SessionEntry;
+    const staleWithOldPin = {
+      sessionId: "s2",
+      updatedAt: 3,
+      harnessAccounts: pin,
+    } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(afterReset, staleWithOldPin)).not.toHaveProperty("harnessAccounts");
   });
 
   it("keeps the live loadedSkills too", () => {
@@ -335,7 +349,46 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
   });
 
-  it("drops the old harness account pin on a reset's full write (new sessionId), even when another live field is rescued", async () => {
+  it("keeps the live harness account pin when a compaction rotates sessionId and a stale full snapshot lands", async () => {
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "s1",
+      updatedAt: 1,
+      harnessKeys: keys,
+    } as SessionEntry);
+    const preCompactionSnapshot = SessionStore.get(storePath, KEY)!;
+
+    // Compaction rotates sessionId mid-conversation, and the harness pool pins an account.
+    await SessionStore.update(storePath, KEY, async () => ({
+      sessionId: "s2",
+      compactionCount: 1,
+      harnessAccounts: pin,
+      updatedAt: 2,
+    }));
+
+    // A stale full-value write carrying the old sessionId (without preserveLoadState: false) must keep the live pin.
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...preCompactionSnapshot, updatedAt: 3 },
+    });
+    const afterStaleUpsert = SessionStore.get(storePath, KEY);
+    expect(afterStaleUpsert?.harnessAccounts).toEqual(pin);
+    expect(afterStaleUpsert?.harnessKeys).toEqual(keys);
+
+    // Same across SessionStore.mutate with a stale snapshot carrying an older pin.
+    await SessionStore.mutate(storePath, KEY, () => ({
+      ...preCompactionSnapshot,
+      harnessAccounts: { anthropic: { profileId: "anthropic:d1", at: 1 } },
+      updatedAt: 4,
+    }));
+    const afterStaleMutate = SessionStore.get(storePath, KEY);
+    expect(afterStaleMutate?.harnessAccounts).toEqual(pin);
+    expect(afterStaleMutate?.harnessKeys).toEqual(keys);
+  });
+
+  it("drops harnessAccounts silently on an explicit reset full write (preserveLoadState: false) while keeping harnessKeys", async () => {
     const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
     const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
     await SessionStore.upsert(storePath, KEY, {
@@ -344,44 +397,33 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
       harnessKeys: keys,
       harnessAccounts: pin,
     } as SessionEntry);
-
-    // Full-value reset write (new sessionId, omitting harnessAccounts, with default preserveLoadState).
-    await upsertSessionStoreEntry({
-      storePath,
-      sessionKey: KEY,
-      entry: { sessionId: "s2", updatedAt: 2 } as SessionEntry,
-    });
-    const afterUpsert = SessionStore.get(storePath, KEY);
-    expect(afterUpsert?.sessionId).toBe("s2");
-    expect(afterUpsert?.harnessAccounts).toBeUndefined();
-    expect(afterUpsert?.harnessKeys).toEqual(keys);
-
-    // Same across a SessionStore.mutate full-value reset write.
-    await SessionStore.update(storePath, KEY, async () => ({ harnessAccounts: pin, updatedAt: 3 }));
-    await SessionStore.mutate(storePath, KEY, () => ({ sessionId: "s3", updatedAt: 4 }) as SessionEntry);
-    const afterMutate = SessionStore.get(storePath, KEY);
-    expect(afterMutate?.sessionId).toBe("s3");
-    expect(afterMutate?.harnessAccounts).toBeUndefined();
-    expect(afterMutate?.harnessKeys).toEqual(keys);
-  });
-
-  it("drops harnessAccounts silently (no clobber-guard warning) on a reset full write when no other live field differs", async () => {
-    const pin = { anthropic: { profileId: "anthropic:d4", at: 2 } };
-    await SessionStore.upsert(storePath, KEY, {
-      sessionId: "s1",
-      updatedAt: 1,
-      harnessAccounts: pin,
-    } as SessionEntry);
+    const prevEntry = SessionStore.get(storePath, KEY)!;
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await upsertSessionStoreEntry({
         storePath,
         sessionKey: KEY,
-        entry: { sessionId: "s2", updatedAt: 2 } as SessionEntry,
+        entry: {
+          ...resetSessionConversationAccounting(prevEntry),
+          sessionId: "s2",
+          updatedAt: 2,
+        },
+        preserveLoadState: false,
+      });
+      const afterReset = SessionStore.get(storePath, KEY);
+      expect(afterReset?.sessionId).toBe("s2");
+      expect(afterReset?.harnessAccounts).toBeUndefined();
+      expect(afterReset?.harnessKeys).toEqual(keys);
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // An old run-end snapshot from s1 carrying the old pin must not resurrect it after the reset.
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { ...prevEntry, updatedAt: 3 },
       });
       expect(SessionStore.get(storePath, KEY)?.harnessAccounts).toBeUndefined();
-      expect(warnSpy).not.toHaveBeenCalled();
     } finally {
       warnSpy.mockRestore();
     }
