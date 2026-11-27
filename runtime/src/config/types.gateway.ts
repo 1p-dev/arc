@@ -100,6 +100,11 @@ export type GatewayControlUiConfig = {
   basePath?: string;
   /** Filesystem root of the dashboard bundle to serve (a directory holding index.html, or that index.html). No default. */
   root?: string;
+  /**
+   * An https origin alone (e.g. "https://assets.example.com") serving the dashboard's `/assets/*` files, used once
+   * it answers for this build's entry script. PLAYER_ONE_UI_ASSET_ORIGIN wins over it. No default.
+   */
+  assetOrigin?: string;
   /** Allowed browser origins for Control UI/WebChat websocket connections. */
   allowedOrigins?: string[];
   /**

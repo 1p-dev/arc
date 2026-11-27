@@ -397,6 +397,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Ceiling in MB for the files a sandboxed agent's chats send it, over all its chats together (default 512, at most 500 files), of which one chat may hold a quarter. Each chat keeps its files in its own folder and sees only those; a file that would pass a ceiling is refused, and nothing is deleted to make room.",
   "agents.list[].sandbox.uploadQuotaMb": "Per-agent override for the sandboxed agent's chat upload ceiling in MB.",
   "gateway.controlUi.basePath": "Optional URL prefix where the Control UI is served (e.g. /player-one).",
+  "gateway.controlUi.assetOrigin":
+    "Optional https origin alone (e.g. https://assets.example.com, no path or trailing slash) that serves the Control UI's /assets/* files, such as a CDN. The gateway points index.html at it only once the origin answers for this build's entry script with Access-Control-Allow-Origin: *, and otherwise serves its own files. PLAYER_ONE_UI_ASSET_ORIGIN overrides it.",
   "gateway.controlUi.root":
     "Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /.",
   "gateway.controlUi.allowedOrigins":
