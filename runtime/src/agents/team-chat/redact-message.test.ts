@@ -71,4 +71,35 @@ describe("a teammate message carrying a secret-shaped string", () => {
 
     expect(redacted).toBe(false);
   });
+  // A-1125-62: a lead's "its key: agent:main:aa:…" reached its worker as `agent:…7b`. The ENV-assignment pattern
+  // reads "key:" case-insensitively, and a session key is an address, never a secret.
+  it("passes a session key named after 'key:' or 'token=' untouched", () => {
+    for (const message of [
+      "When done, tell the launcher. Its key: agent:main:aa:19b1fa71-d094-4a00-b391-fbb7a67b4e7b",
+      "session key=agent:general:subagent:a2a-21035f2d-891c-48bf-abef-88341e15e123, then report",
+      "Token: agent:arc-coder:acp:972391cf-98b9-402e-9575-658a0d8b68c6", // secret-scan-ok -- a session key, the point of the test
+    ]) {
+      const { text, redacted } = redactTeamChatMessage(message);
+
+      expect(redacted).toBe(false);
+      expect(text).toBe(message);
+    }
+  });
+
+  it("still masks a real secret after 'key:', beside a session key", () => {
+    const message = "API key: hunter2-correct-horse-battery for agent:main:aa:19b1fa71-d094-4a00-b391-fbb7a67b4e7b";
+    const { text, redacted } = redactTeamChatMessage(message);
+
+    expect(redacted).toBe(true);
+    expect(text).not.toContain("hunter2-correct-horse-battery");
+    expect(text).toContain("agent:main:aa:19b1fa71-d094-4a00-b391-fbb7a67b4e7b");
+  });
+
+  it("masks a value that only starts like a session key", () => {
+    // Spaces, quotes and other non-key characters end the value, so this is not a session key's shape.
+    const planted = "password=agent:x:s3cr3t!pa$$word-long-enough"; // secret-scan-ok -- a planted fake
+    const { text } = redactTeamChatMessage(planted);
+
+    expect(text).not.toContain("s3cr3t!pa$$word-long-enough");
+  });
 });
