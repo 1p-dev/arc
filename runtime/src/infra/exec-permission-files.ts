@@ -33,7 +33,9 @@ import {
   expandHomeText,
   globExpansions,
   isDirectoryCommand,
+  type PendingLinks,
   resolveAsKernel,
+  THROUGH_UNKNOWN_LINK,
   type WorkingFolders,
 } from "./exec-permission-targets.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
@@ -147,6 +149,8 @@ function homeForms(absolute: string): string[] {
 
 const APPROVALS_LABEL = "the approvals file";
 const CONFIG_LABEL = "the config";
+/** A write through a link the same command makes to a place the guard can't read (`ln -s "$X" l && echo x > l`). */
+const LINK_LABEL = "a protected file, through a link this command makes to a place it can't see";
 
 /** The shared instruction files are labelled by their own names, and refused in the instructions tool's words. */
 const INSTRUCTION_FILE_LABELS: ReadonlySet<string> = new Set([
@@ -230,6 +234,8 @@ type Scan = {
   /** The whole command, for a script piped in from another part of it. */
   whole: string;
   depth: number;
+  /** The links the line makes, as each command runs: one map for the whole line, nested readings included. */
+  links: PendingLinks;
 };
 
 const MAX_DEPTH = 6;
@@ -276,6 +282,9 @@ function protectedForms(file: string): string[] {
 
 /** The permission file a path is, exactly: the file itself, not a name that merely contains it. */
 function permissionFileAt(absolute: string, scan: Scan): string | null {
+  if (absolute === THROUGH_UNKNOWN_LINK) {
+    return LINK_LABEL;
+  }
   const same = (file: string) => protectedForms(file).some((form) => isSamePath(form, absolute, { realpath: false }));
   const approvals = resolveExecApprovalsPath();
   if (same(approvals) || path.basename(absolute) === path.basename(approvals)) {
@@ -321,57 +330,133 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
 }
 
 /**
- * The permission file a word names, as the program will see it once the shell
- * has expanded it: from every folder the command may be working in, as text
- * and where the kernel lands (links, then `..`). When the working folder can't
- * be known, a relative word counts by its name alone.
+ * The absolute paths a word may stand for once the shell has expanded it:
+ * from every folder the command may be working in, as text and where the
+ * kernel lands (links, then `..`, links the line itself makes included), with
+ * globs and brace lists expanded against the files. `patterns` are the glob
+ * words themselves, matched against the protected paths as patterns. Null for
+ * a hidden word; "unknown" when the folder it is read from can't be known, or
+ * the expansion is too large to follow.
  */
-function wordNames(word: ShellWord, scan: Scan): string | null {
+function wordPaths(word: ShellWord, scan: Scan): { paths: string[]; patterns: string[] } | "unknown" | null {
   if (!word.text || word.opaque) {
     return null;
   }
   const expanded = expandHomeText(word.text);
-  // `~user/...` is another home, and a relative word from an unknown folder
-  // could be anywhere: both count by the protected name alone.
+  // `~user/...` is another home, and a relative word from an unknown folder could be anywhere.
   if (/^~[^/]/u.test(expanded) || (!expanded.startsWith("/") && scan.cwds === null)) {
-    return protectedNameAlone(word.text, scan.env);
+    return "unknown";
   }
   const folders = expanded.startsWith("/") ? ["/"] : (scan.cwds ?? []);
   if (!word.glob) {
-    return firstFileAt(
-      folders.flatMap((folder) => candidatePaths(folder, expanded)),
-      scan,
-    );
+    return { paths: folders.flatMap((folder) => candidatePaths(folder, expanded, scan.links)), patterns: [] };
   }
-  // A glob or brace word: the pattern itself against the files (what the guard
-  // always read), and each path the shell would expand it to, walked by the kernel.
   const words = braceExpansions(expanded);
   if (!words) {
-    return protectedNameAlone(word.text, scan.env) ?? scan.named;
+    return "unknown";
   }
+  const paths: string[] = [];
+  const patterns: string[] = [];
   for (const text of words) {
     for (const folder of folders) {
       const joined = text.startsWith("/") ? text : `${folder}/${text}`;
-      for (const absolute of candidatePaths("/", joined)) {
-        const hit = permissionFileByGlob(absolute, scan);
-        if (hit) {
-          return hit;
-        }
-      }
+      patterns.push(...candidatePaths("/", joined, scan.links));
       const matches = globExpansions(joined, globPattern);
       if (!matches) {
-        return protectedNameAlone(word.text, scan.env) ?? scan.named;
+        return "unknown";
       }
-      const hit = firstFileAt(
-        matches.flatMap((match) => candidatePaths("/", match)),
-        scan,
-      );
-      if (hit) {
-        return hit;
-      }
+      paths.push(...matches.flatMap((match) => candidatePaths("/", match, scan.links)));
+    }
+  }
+  return { paths, patterns };
+}
+
+/**
+ * The permission file a word names, as the program will see it once the shell
+ * has expanded it (`wordPaths`). When the word can't be followed, it counts by
+ * the protected name alone.
+ */
+function wordNames(word: ShellWord, scan: Scan): string | null {
+  const read = wordPaths(word, scan);
+  if (read === null) {
+    return null;
+  }
+  if (read === "unknown") {
+    return protectedNameAlone(word.text, scan.env) ?? (word.glob ? scan.named : null);
+  }
+  for (const pattern of read.patterns) {
+    const hit = permissionFileByGlob(pattern, scan);
+    if (hit) {
+      return hit;
+    }
+  }
+  return firstFileAt(read.paths, scan);
+}
+
+/**
+ * The permission file a folder holds, when the word is that folder or one
+ * above it (`~/.1p`, `~`): what a write to the whole folder (extracting into
+ * it, removing or moving it, copying a tree onto it) may change. Null for a
+ * folder inside the state folder that holds none (an agent's workspace).
+ */
+function wordHolds(word: ShellWord, scan: Scan): string | null {
+  const read = wordPaths(word, scan);
+  if (read === null) {
+    return word.opaque ? hiddenFolderHolds(word, scan) : null;
+  }
+  if (read === "unknown") {
+    return protectedNameAlone(word.text, scan.env);
+  }
+  for (const absolute of read.paths) {
+    const hit = folderHolds(absolute, scan);
+    if (hit) {
+      return hit;
     }
   }
   return null;
+}
+
+/** The protected file inside a folder (or the folder itself when it is one), by its label. */
+function folderHolds(absolute: string, scan: Scan): string | null {
+  if (absolute === THROUGH_UNKNOWN_LINK) {
+    return LINK_LABEL;
+  }
+  const direct = permissionFileAt(absolute, scan);
+  if (direct) {
+    return direct;
+  }
+  for (const [file, label] of protectedFiles(scan)) {
+    if (protectedForms(file).some((form) => relativeWithin(absolute, form, { realpath: false }) !== null)) {
+      return label;
+    }
+  }
+  // One agent's folder holds its record, and one project's folder its PROJECT-AGENTS.md.
+  const within = (dir: string) =>
+    protectedForms(dir).some((form) => /^[^/\\]+$/u.test(relativeWithin(form, absolute, { realpath: false }) ?? ""));
+  if (within(resolvePlayerOneAgentsDir(scan.env))) {
+    return "an agent's record";
+  }
+  return within(path.join(resolvePlayerOneStateDir(scan.env), PROJECT_CONTENT_DIRNAME)) ? PROJECT_AGENTS_FILENAME : null;
+}
+
+/** A hidden folder word (`$d`, `{}`) holds what the folder before its hidden part holds, if that folder holds a protected file. */
+function hiddenFolderHolds(word: ShellWord, scan: Scan): string | null {
+  return scan.named ?? protectedNameAlone(word.text, scan.env);
+}
+
+/** Every protected file, with its label: the shared instruction files by their real place. */
+function protectedFiles(scan: Scan): Array<[string, string]> {
+  const stateDir = resolvePlayerOneStateDir(scan.env);
+  return [
+    [resolveExecApprovalsPath(), APPROVALS_LABEL],
+    [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
+    [playerOneStatePath("plugin-state.json"), "the tool settings"],
+    [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
+    [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
+    [path.join(stateDir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
+    [path.join(stateDir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],
+    [path.join(stateDir, PROJECT_CONTENT_DIRNAME, "_", PROJECT_AGENTS_FILENAME), PROJECT_AGENTS_FILENAME],
+  ];
 }
 
 function firstFileAt(paths: string[], scan: Scan): string | null {
@@ -442,7 +527,14 @@ function operands(args: ShellWord[]): ShellWord[] {
 // The program a simple command runs, past the wrappers that only start it.
 
 /** A program a simple command runs; `wrapped` when a launcher, `xargs` or a package runner was stepped past to reach it. */
-type Call = { program: string; programWord: ShellWord; args: ShellWord[]; wrapped: boolean };
+type Call = {
+  program: string;
+  programWord: ShellWord;
+  args: ShellWord[];
+  wrapped: boolean;
+  /** Reached through `xargs`, which hands it names from standard input; `replace` is its `-I` string. */
+  stdin?: { replace: string | null };
+};
 
 // `time` is not here: it takes options (`time -p`, `/usr/bin/time -o FILE`),
 // so it is read as a launcher from the shared list, never skipped as a word.
@@ -481,6 +573,7 @@ function skipOptions(words: ShellWord[], start: number, valued: readonly string[
 function resolveCall(words: ShellWord[]): Call | null {
   let i = 0;
   let stdinArgs = false;
+  let replace: string | null = null;
   let wrapped = false;
   for (let guard = 0; guard < 32 && i < words.length; guard += 1) {
     const current = words[i];
@@ -493,7 +586,16 @@ function resolveCall(words: ShellWord[]): Call | null {
     // program with an unknown operand; it is checked before the shared wrapper
     // list, which also holds it (for the program word past it).
     if (program === "xargs") {
-      i = skipOptions(words, i + 1, WRAPPERS.xargs?.valued ?? []);
+      const start = i + 1;
+      i = skipOptions(words, start, WRAPPERS.xargs?.valued ?? []);
+      for (let j = start; j < i; j += 1) {
+        const text = words[j]?.text ?? "";
+        if (text === "-I" || text === "--replace") {
+          replace = words[j + 1]?.text ?? "{}";
+        } else if (text.startsWith("-I") || text.startsWith("--replace=") || text === "-i") {
+          replace = text === "-i" ? "{}" : text.replace(/^-I|^--replace=/u, "") || "{}";
+        }
+      }
       stdinArgs = true;
       wrapped = true;
       continue;
@@ -530,7 +632,13 @@ function resolveCall(words: ShellWord[]): Call | null {
       }
     }
     const args = words.slice(i + 1);
-    return { program, programWord: current, args: stdinArgs ? [...args, OPAQUE] : args, wrapped };
+    return {
+      program,
+      programWord: current,
+      args: stdinArgs ? [...args, OPAQUE] : args,
+      wrapped,
+      ...(stdinArgs ? { stdin: { replace } } : {}),
+    };
   }
   return null;
 }
@@ -649,7 +757,7 @@ function optionValues(args: ShellWord[], short: string[], long: string[]): Shell
   return values;
 }
 
-function copierWrite(args: ShellWord[], scan: Scan): string | null {
+function copierWrite(args: ShellWord[], scan: Scan, trees = false): string | null {
   const targets = optionValues(args, ["-t"], ["--target-directory"]);
   const valued = new Set([
     "-t",
@@ -698,8 +806,116 @@ function copierWrite(args: ShellWord[], scan: Scan): string | null {
     if (hit) {
       return hit;
     }
+    if (!trees) {
+      continue;
+    }
+    // A tree copied onto a folder that holds a protected file may bring its own copy of it:
+    // `cp -r evil/. ~/.1p`, `rsync -a evil/ ~/.1p/`, `cp -r .1p ~/`.
+    const contents = source.text === "." || /\/\.?$/u.test(source.text);
+    const held = source.opaque ? wordHolds(destination, scan) : wordHolds(contents ? destination : into, scan);
+    if (held) {
+      return held;
+    }
   }
   return null;
+}
+
+/** Programs that change a folder and everything in it (`rm -r`, `chmod -R`): one that holds a protected file changes it. */
+const FOLDER_CHANGERS = new Set(["rm", "rmdir", "shred", "chmod", "chown", "chgrp", "chattr", "setfacl"]);
+
+function firstHold(words: ShellWord[], scan: Scan): string | null {
+  for (const candidate of words) {
+    const held = wordHolds(candidate, scan);
+    if (held) {
+      return held;
+    }
+  }
+  return null;
+}
+
+/** `mv`'s sources: its operands but the last, or all of them with `-t`. */
+function operandsBefore(args: ShellWord[]): ShellWord[] {
+  const positional = operands(args.filter((arg, index) => args[index - 1]?.text !== "-t"));
+  return args.some((arg) => arg.text === "-t" || arg.text.startsWith("--target-directory"))
+    ? positional
+    : positional.slice(0, -1);
+}
+
+/** `cp -r`, `-R`, `-a` or `--recursive`/`--archive`: it copies folders with what is in them. */
+function copiesTrees(args: ShellWord[]): boolean {
+  return args.some(
+    (arg) =>
+      arg.text === "--recursive" || arg.text === "--archive" || (/^-[A-Za-z]+$/u.test(arg.text) && /[rRa]/u.test(arg.text)),
+  );
+}
+
+/** Programs that unpack an archive into a folder. */
+const EXTRACTORS = new Set(["tar", "bsdtar", "gtar", "unzip", "cpio", "7z", "7za", "7zr"]);
+
+/**
+ * Where an archive is unpacked, judged as a write to that whole folder
+ * (T-1b81cc72dc9f, the review of #520): `tar -xf a.tgz -C ~/.1p` or
+ * `unzip a.zip -d ~` may overwrite a protected file the archive holds. Member
+ * names that may be absolute (`tar -P`, `cpio -i` without
+ * `--no-absolute-filenames`) can land anywhere, so they count as unpacking at
+ * the root. Listing or printing an archive writes nothing.
+ */
+function extractWrite(program: string, args: ShellWord[], scan: Scan): string | null {
+  const root = word("/");
+  const here = word(".");
+  if (program === "tar" || program === "bsdtar" || program === "gtar") {
+    const first = args[0]?.text ?? "";
+    const extracting = args.some(
+      (arg) =>
+        arg.text === "--extract" ||
+        arg.text === "--get" ||
+        (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("x")),
+    ) || (!first.startsWith("-") && first.includes("x"));
+    if (!extracting || args.some((arg) => arg.text === "--to-stdout" || arg.text === "-O")) {
+      return null;
+    }
+    if (
+      args.some(
+        (arg) => arg.text === "--absolute-names" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("P")),
+      ) ||
+      (!first.startsWith("-") && first.includes("P"))
+    ) {
+      return wordHolds(root, scan);
+    }
+    const folders = optionValues(args, ["-C"], ["--directory"]);
+    return firstHold(folders.length > 0 ? folders : [here], scan);
+  }
+  if (program === "unzip") {
+    if (args.some((arg) => /^-[A-Za-z]*[lptvcZ]/u.test(arg.text))) {
+      return null;
+    }
+    const folders = optionValues(args, ["-d"], []);
+    return firstHold(folders.length > 0 ? folders : [here], scan);
+  }
+  if (program === "cpio") {
+    const extracting = args.some(
+      (arg) => arg.text === "--extract" || (/^-[A-Za-z]+$/u.test(arg.text) && arg.text.includes("i")),
+    );
+    if (!extracting) {
+      return null;
+    }
+    if (!args.some((arg) => arg.text === "--no-absolute-filenames")) {
+      return wordHolds(root, scan);
+    }
+    const folders = optionValues(args, ["-D"], ["--directory"]);
+    return firstHold(folders.length > 0 ? folders : [here], scan);
+  }
+  // 7z: `x` or `e` unpacks, into `-o<folder>` or here.
+  if (!["x", "e"].includes(args[0]?.text ?? "")) {
+    return null;
+  }
+  const out = args.find((arg) => arg.text.startsWith("-o"));
+  return wordHolds(out ? { ...out, text: out.text.slice(2) } : here, scan);
+}
+
+/** A word that is the protected file with this label, for a name a program is handed from a folder that holds it. */
+function protectedFileWord(label: string, scan: Scan): ShellWord {
+  return word(protectedFiles(scan).find(([, name]) => name === label)?.[0] ?? resolvePlayerOneConfigPath(scan.env));
 }
 
 /** The inline script an interpreter runs (`-c`, `-e`, `-r`, `eval`), if any. */
@@ -805,6 +1021,11 @@ function playerOneCliWrite(args: ShellWord[]): string | null {
 }
 
 function findWrite(args: ShellWord[], scan: Scan): string | null {
+  // The folders find starts from: the words before its first expression (`.` when none).
+  const firstExpression = args.findIndex((arg) => /^[-(!,]/u.test(arg.text));
+  const starts = args.slice(0, firstExpression === -1 ? args.length : firstExpression);
+  // Each match is any file under a start folder: one that holds a protected file may hand it on.
+  const held = (starts.length > 0 ? starts : [word(".")]).map((start) => wordHolds(start, scan)).find(Boolean) ?? null;
   for (const flag of ["-fprint", "-fprint0", "-fprintf", "-fls"]) {
     const index = args.findIndex((arg) => arg.text === flag);
     const target = index === -1 ? undefined : args[index + 1];
@@ -813,8 +1034,8 @@ function findWrite(args: ShellWord[], scan: Scan): string | null {
       return hit;
     }
   }
-  if (args.some((arg) => arg.text === "-delete") && scan.named) {
-    return scan.named;
+  if (args.some((arg) => arg.text === "-delete") && (held ?? scan.named)) {
+    return held ?? scan.named;
   }
   for (let i = 0; i < args.length; i += 1) {
     if (!["-exec", "-execdir", "-ok", "-okdir"].includes(args[i]?.text ?? "")) {
@@ -823,7 +1044,7 @@ function findWrite(args: ShellWord[], scan: Scan): string | null {
     const end = args.findIndex((arg, index) => index > i && (arg.text === ";" || arg.text === "+"));
     const inner = args
       .slice(i + 1, end === -1 ? args.length : end)
-      .map((arg) => (arg.text.includes("{}") ? OPAQUE : arg));
+      .map((arg) => (arg.text.includes("{}") ? (held ? protectedFileWord(held, scan) : OPAQUE) : arg));
     const hit = callWrite(inner, { words: inner, redirects: [], input: [] }, scan);
     if (hit) {
       return hit;
@@ -844,7 +1065,16 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
   if (!call) {
     return null;
   }
-  const { program, args } = call;
+  const { program } = call;
+  // A name xargs reads, after a `cd` into a folder that holds a protected file, may be that file.
+  const stdinHeld = call.stdin && scan.cwds ? (scan.cwds.map((cwd) => folderHolds(cwd, scan)).find(Boolean) ?? null) : null;
+  const args = stdinHeld
+    ? call.args.map((arg) =>
+        arg === OPAQUE || (call.stdin?.replace && arg.text.includes(call.stdin.replace))
+          ? protectedFileWord(stdinHeld, scan)
+          : arg,
+      )
+    : call.args;
   const positional = operands(args);
 
   if (call.programWord.opaque) {
@@ -861,10 +1091,15 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
     return playerOneCliWrite(args.slice(args.indexOf(positional[0]) + 1));
   }
   if (FILE_CHANGERS.has(program)) {
-    return firstHit(positional, scan);
+    const hit = firstHit(positional, scan);
+    if (hit || program !== "mv") {
+      return hit ?? (FOLDER_CHANGERS.has(program) ? firstHold(positional, scan) : null);
+    }
+    // `mv` takes a folder away with what it holds, and may move a tree onto one.
+    return copierWrite(args, scan, true) ?? firstHold(operandsBefore(args), scan);
   }
   if (COPIERS.has(program)) {
-    return copierWrite(args, scan);
+    return copierWrite(args, scan, program === "rsync" || program === "scp" || copiesTrees(args));
   }
   if (COMPRESSORS.has(program)) {
     const toStdout = args.some((arg) => /^-(?:[a-zA-Z]*[cltk]|-stdout|-to-stdout|-list|-test|-keep)/u.test(arg.text));
@@ -950,6 +1185,9 @@ function callWrite(words: ShellWord[], simple: ShellSimpleCommand, scan: Scan): 
   if (program === "find") {
     return findWrite(args, scan);
   }
+  if (EXTRACTORS.has(program)) {
+    return extractWrite(program, args, scan);
+  }
   if (INTERPRETERS.has(program) || /^python\d/u.test(program)) {
     return interpreterWrite(call, simple, scan);
   }
@@ -977,9 +1215,14 @@ function writesIn(command: string, scan: Scan): string | null {
   const cdpath = Boolean(scan.env.CDPATH) || /(?:^|[\s;&|(])CDPATH=/u.test(scan.whole);
   let cwds = scan.cwds;
   for (const simple of reading.commands) {
-    const local: Scan = { ...scan, cwds };
+    // `env -C DIR cmd` and `sudo -D DIR cmd` run cmd, and only cmd, in DIR.
+    const chdir = launcherChdir(simple.words);
+    const local: Scan = {
+      ...scan,
+      cwds: chdir ? afterDirectoryCommand(cwds, [word("cd"), chdir], cdpath, scan.links) : cwds,
+    };
     for (const redirect of simple.redirects) {
-      const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, local) : null;
+      const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, { ...local, cwds }) : null;
       if (hit) {
         return hit;
       }
@@ -988,22 +1231,131 @@ function writesIn(command: string, scan: Scan): string | null {
     if (hit) {
       return hit;
     }
-    cwds = afterCommand(cwds, simple.words, cdpath);
+    recordLinks(simple.words, local);
+    cwds = afterCommand(cwds, simple.words, cdpath, scan.links);
   }
   return null;
 }
 
-/** The working folders after one simple command: moved only by `cd`, `pushd` and `popd`. */
-function afterCommand(cwds: WorkingFolders, words: ShellWord[], cdpath: boolean): WorkingFolders {
+/** The folder `env -C`/`--chdir` or `sudo -D`/`--chdir` runs the rest of the command in, if any. */
+function launcherChdir(words: ShellWord[]): ShellWord | null {
   let i = 0;
-  while (i < words.length && isAssignment(words[i])) {
+  while (i < words.length && (isAssignment(words[i]) || KEYWORDS.has(words[i]?.text ?? ""))) {
+    i += 1;
+  }
+  const program = normalizeExecutableToken(words[i]?.text ?? "");
+  const short = program === "env" ? "-C" : program === "sudo" ? "-D" : null;
+  if (!short) {
+    return null;
+  }
+  for (let j = i + 1; j < words.length; j += 1) {
+    const text = words[j]?.text ?? "";
+    if (text === short || text === "--chdir") {
+      return words[j + 1] ?? OPAQUE;
+    }
+    if (text.startsWith("--chdir=")) {
+      return { ...words[j], text: text.slice("--chdir=".length) };
+    }
+    if (text.startsWith(short) && !text.startsWith("--")) {
+      return { ...words[j], text: text.slice(short.length) };
+    }
+    // A short cluster ending in the option (`env -iC DIR`).
+    if (/^-[A-Za-z]+$/u.test(text) && text.endsWith(short.slice(1))) {
+      return words[j + 1] ?? OPAQUE;
+    }
+    if (!text.startsWith("-") && !isAssignment(words[j])) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Programs that make a link: `ln`, `link`, and `cp` with `-s`/`-l`. */
+function linkMaker(call: Call): "symbolic" | "hard" | null {
+  const flags = call.args.filter((arg) => isOption(arg)).map((arg) => arg.text);
+  const has = (short: string, long: string) =>
+    flags.some((flag) => flag === long || flag.startsWith(`${long}=`) || (/^-[A-Za-z]+$/u.test(flag) && flag.includes(short)));
+  if (call.program === "ln") {
+    return has("s", "--symbolic") ? "symbolic" : "hard";
+  }
+  if (call.program === "link") {
+    return "hard";
+  }
+  if (call.program === "cp") {
+    return has("s", "--symbolic-link") ? "symbolic" : has("l", "--link") ? "hard" : null;
+  }
+  return null;
+}
+
+/**
+ * Record the links a command makes, for the writes after it on the line
+ * (`ln -s ~/.1p lnk && echo x > lnk/1p.json`): where each link will be, and
+ * what it points at. A symbolic link points at its target as written, taken
+ * from the link's folder; a hard link is the target file itself. A link whose
+ * place or target is hidden is recorded as pointing somewhere unknown, so a
+ * write through it is refused.
+ */
+function recordLinks(words: ShellWord[], scan: Scan): void {
+  const call = resolveCall(words);
+  const kind = call ? linkMaker(call) : null;
+  if (!call || !kind) {
+    return;
+  }
+  const targetDir = optionValues(call.args, ["-t"], ["--target-directory"])[0];
+  const noTargetDir = call.args.some((arg) => arg.text === "-T" || arg.text === "--no-target-directory");
+  // The operands, without the values of `-t` and `-S`.
+  const valued = new Set(["-t", "--target-directory", "-S", "--suffix"]);
+  const positional = operands(
+    call.args.filter((arg, index, all) => isOption(arg) || !valued.has(all[index - 1]?.text ?? "")),
+  );
+  const sources = targetDir ? positional : positional.length === 1 ? positional : positional.slice(0, -1);
+  const destination = targetDir ?? (positional.length === 1 ? word(".") : positional.at(-1));
+  if (!destination) {
+    return;
+  }
+  for (const source of sources) {
+    // The link is the destination itself (a new name), or a link named after the source inside it (a folder).
+    const places = destination.opaque
+      ? null
+      : targetDir || (!noTargetDir && sources.length > 1)
+        ? [`${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`]
+        : [destination.text, `${destination.text.replace(/\/+$/u, "")}/${path.basename(source.text)}`];
+    if (!places || scan.cwds === null) {
+      // Where the link goes is hidden: a write through it is hidden too, and judged as such.
+      continue;
+    }
+    for (const place of places) {
+      const expanded = expandHomeText(place);
+      for (const folder of expanded.startsWith("/") ? ["/"] : scan.cwds) {
+        const joined = expanded.startsWith("/") ? expanded : `${folder}/${expanded}`;
+        const parent = resolveAsKernel(path.dirname(joined), scan.links);
+        const at = `${parent === "/" ? "" : parent}/${path.basename(joined)}`;
+        if (source.opaque || source.glob) {
+          scan.links.set(at, null);
+        } else if (kind === "hard") {
+          // A hard link is the file it names, wherever that resolves from here.
+          const target = expandHomeText(source.text);
+          scan.links.set(at, resolveAsKernel(target.startsWith("/") ? target : `${folder}/${target}`, scan.links));
+        } else {
+          scan.links.set(at, expandHomeText(source.text));
+        }
+      }
+    }
+  }
+}
+
+/** The working folders after one simple command: moved only by `cd`, `pushd` and `popd`. */
+function afterCommand(cwds: WorkingFolders, words: ShellWord[], cdpath: boolean, links: PendingLinks): WorkingFolders {
+  let i = 0;
+  // Past assignments and the words that open a group or a clause (`{ cd x; }`, `if cd x; then`).
+  while (i < words.length && (isAssignment(words[i]) || KEYWORDS.has(words[i]?.text ?? "") || words[i]?.text === "(")) {
     i += 1;
   }
   // `builtin cd` and `command cd` are the same builtin.
   if (words[i]?.text === "builtin" || words[i]?.text === "command") {
     i += 1;
   }
-  return isDirectoryCommand(words[i]?.text) ? afterDirectoryCommand(cwds, words.slice(i), cdpath) : cwds;
+  return isDirectoryCommand(words[i]?.text) ? afterDirectoryCommand(cwds, words.slice(i), cdpath, links) : cwds;
 }
 
 // ---------------------------------------------------------------------------
@@ -1164,6 +1516,9 @@ function protectedBasenameInText(command: string, env: NodeJS.ProcessEnv): strin
     [path.basename(resolvePlayerOneConfigPath(env)), CONFIG_LABEL],
     ["plugin-state.json", "the tool settings"],
     ["orchestration.db", "the agents' tool groups"],
+    ["orchestration.db-wal", "the agents' tool groups"],
+    ["orchestration.db-shm", "the agents' tool groups"],
+    ["orchestration.db-journal", "the agents' tool groups"],
   ];
   const dequoted = command.replace(/['"\\]/gu, "");
   const segments = new Set(dequoted.split(/[\s/;&|()<>{},=]+/u).filter(Boolean));
@@ -1187,7 +1542,14 @@ export function describePermissionFileWrite(
   const named = namedPermissionFile(command, env);
   let file: string | null;
   try {
-    file = writesIn(command, { env, cwds: [context.cwd ?? process.cwd()], named, whole: command, depth: 0 });
+    file = writesIn(command, {
+      env,
+      cwds: [context.cwd ?? process.cwd()],
+      named,
+      whole: command,
+      depth: 0,
+      links: new Map(),
+    });
   } catch {
     // A command the reading cannot follow is refused only when it names one of the files.
     file = named;

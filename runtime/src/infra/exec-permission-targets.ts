@@ -19,13 +19,24 @@ import path from "node:path";
 const MAX_LINK_HOPS = 40;
 
 /**
+ * Links the command line itself makes before a later write goes through them
+ * (`ln -s ~/.1p lnk && echo x > lnk/1p.json`, the review of #520): where each
+ * will be, as the kernel resolves its folder, and what it will point at (as
+ * written, taken from the link's folder), or null when that is hidden (`$x`).
+ */
+export type PendingLinks = Map<string, string | null>;
+
+/** Where a walk ends when it passes through a link the line makes to a place it can't read. */
+export const THROUGH_UNKNOWN_LINK = "\u0000through-unknown-link";
+
+/**
  * The path the kernel reaches for `target` (absolute, not yet normalised), the
  * way `open` walks it: one component at a time from the root, following every
  * link it meets (the last one too, since a write goes through it), and taking
  * `..` from where the link led, not from the text. A component that doesn't
  * exist is taken as written, and everything after it lexically.
  */
-export function resolveAsKernel(target: string): string {
+export function resolveAsKernel(target: string, links: PendingLinks = new Map()): string {
   const queue = target.split("/");
   let resolved = "/";
   let hops = 0;
@@ -40,18 +51,26 @@ export function resolveAsKernel(target: string): string {
       continue;
     }
     const next = resolved === "/" ? `/${part}` : `${resolved}/${part}`;
-    if (missing) {
-      resolved = next;
-      continue;
-    }
     let link: string | null = null;
-    try {
-      const stat = fs.lstatSync(next);
-      link = stat.isSymbolicLink() ? fs.readlinkSync(next) : null;
-    } catch {
-      missing = true;
+    if (links.has(next)) {
+      // A link the line makes there replaces whatever is there now.
+      link = links.get(next) ?? null;
+      if (link === null) {
+        return THROUGH_UNKNOWN_LINK;
+      }
+      missing = false;
+    } else if (missing) {
       resolved = next;
       continue;
+    } else {
+      try {
+        const stat = fs.lstatSync(next);
+        link = stat.isSymbolicLink() ? fs.readlinkSync(next) : null;
+      } catch {
+        missing = true;
+        resolved = next;
+        continue;
+      }
     }
     if (link === null) {
       resolved = next;
@@ -90,11 +109,11 @@ export function expandHomeText(text: string): string {
  * word lands on the second; the first is kept so nothing the guard refused
  * before is let through.
  */
-export function candidatePaths(cwd: string, text: string): string[] {
+export function candidatePaths(cwd: string, text: string, links: PendingLinks = new Map()): string[] {
   const expanded = expandHomeText(text);
   const joined = expanded.startsWith("/") ? expanded : `${cwd}/${expanded}`;
   const lexical = path.resolve(joined);
-  const kernel = resolveAsKernel(joined);
+  const kernel = resolveAsKernel(joined, links);
   return lexical === kernel ? [lexical] : [lexical, kernel];
 }
 
@@ -122,6 +141,7 @@ export function afterDirectoryCommand(
   folders: WorkingFolders,
   words: Array<{ text: string; opaque: boolean; glob: boolean }>,
   cdpath: boolean,
+  links: PendingLinks = new Map(),
 ): WorkingFolders {
   if (folders === null) {
     return null;
@@ -166,7 +186,10 @@ export function afterDirectoryCommand(
   for (const folder of folders) {
     // `cd` is logical by default (`..` from the text) and physical with `-P`;
     // either may be the one that ran.
-    for (const candidate of candidatePaths(folder, expanded)) {
+    for (const candidate of candidatePaths(folder, expanded, links)) {
+      if (candidate === THROUGH_UNKNOWN_LINK) {
+        return null;
+      }
       next.add(candidate);
     }
   }
