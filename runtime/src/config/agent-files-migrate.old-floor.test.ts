@@ -19,7 +19,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { migrateAgentsListToFiles } from "./agent-files-migrate.js";
 import { AGENT_FILE_SCHEMA_VERSION } from "./agent-files.js";
-import { writeRawConfigStructuralTransaction } from "./io.js";
+import { createConfigIO, writeRawConfigStructuralTransaction } from "./io.js";
 import type { PlayerOneConfig } from "./types.js";
 
 const AGENTS = [
@@ -277,5 +277,54 @@ describe("structural transaction validity contract", () => {
     });
 
     expect(fs.readFileSync(configPath, "utf8")).toBe(nextRaw);
+  });
+
+  it("does not warn that a config fails validation when its only issue is an auto-migrated legacy key", async () => {
+    root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
+    const configPath = path.join(root, "1p.json");
+    const legacyConfig = {
+      logging: { level: "info" },
+      agents: { defaults: { contextPruning: { mode: "cache-ttl", ttl: "1h" } } },
+    };
+    fs.writeFileSync(configPath, `${JSON.stringify(legacyConfig, null, 2)}\n`, "utf8");
+    const nextRaw = `${JSON.stringify({ ...legacyConfig, logging: { level: "debug" } }, null, 2)}\n`;
+    const ioLogger = { warn: vi.fn(), error: vi.fn() };
+
+    const io = createConfigIO({
+      configPath,
+      env: { PLAYER_ONE_AGENT_FILES: "0", PLAYER_ONE_STATE_DIR: root, PLAYER_ONE_CONFIG_PATH: configPath },
+      logger: ioLogger,
+    });
+    await io.writeRawConfigStructuralTransaction({
+      label: "carries-auto-migrated-legacy-key",
+      mutate: () => ({ raw: nextRaw, result: undefined }),
+    });
+
+    expect(fs.readFileSync(configPath, "utf8")).toBe(nextRaw);
+    expect(ioLogger.warn).not.toHaveBeenCalledWith(expect.stringContaining("already fails validation"));
+
+    // Still refuses a newly introduced validation error alongside the legacy key.
+    await expect(
+      io.writeRawConfigStructuralTransaction({
+        label: "introduces-issue-beside-legacy-key",
+        mutate: () => ({
+          raw: `${JSON.stringify({ ...legacyConfig, anotherKeyTheSchemaDoesNotKnow: true }, null, 2)}\n`,
+          result: undefined,
+        }),
+      }),
+    ).rejects.toThrow(/introduced by the structural migration/u);
+
+    // Still warns when an unmigrated invalid key sits beside the legacy key.
+    ioLogger.warn.mockClear();
+    const mixedConfig = { ...legacyConfig, [OLD_FLOOR_KEY]: { enabled: true } };
+    fs.writeFileSync(configPath, `${JSON.stringify(mixedConfig, null, 2)}\n`, "utf8");
+    await io.writeRawConfigStructuralTransaction({
+      label: "mixed-legacy-and-old-floor",
+      mutate: () => ({
+        raw: `${JSON.stringify({ ...mixedConfig, logging: { level: "warn" } }, null, 2)}\n`,
+        result: undefined,
+      }),
+    });
+    expect(ioLogger.warn).toHaveBeenCalledWith(expect.stringContaining("already fails validation"));
   });
 });

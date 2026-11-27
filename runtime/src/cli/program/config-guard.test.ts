@@ -219,6 +219,107 @@ describe("ensureConfigReady", () => {
     expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
   });
 
+  it("reports an auto-migrated legacy key as being migrated instead of invalid on gateway boot", async () => {
+    const parsed = {
+      agents: {
+        defaults: {
+          contextPruning: { mode: "cache-ttl", ttl: "1h" },
+          compaction: { mode: "safeguard" },
+        },
+      },
+    };
+    const issue = {
+      path: "agents.defaults.contextPruning",
+      message: "agents.defaults.contextPruning was removed and is stripped automatically on load.",
+    };
+    setInvalidSnapshot({
+      parsed,
+      resolved: parsed,
+      issues: [issue],
+      legacyIssues: [issue],
+    } as never);
+
+    const runtime = await runEnsureConfigReady(["gateway", "lan"]);
+
+    expect(runtime.error).toHaveBeenCalledTimes(1);
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("agents.defaults.contextPruning"));
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringMatching(/migrat/i));
+    expect(runtime.error).not.toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+    expect(runtime.error).not.toHaveBeenCalledWith(expect.stringContaining("scripts/strip-unknown-config-keys.ts"));
+    expect(runtime.exit).not.toHaveBeenCalled();
+
+    // Non-gateway commands do not run the boot migration: they still report Config invalid and exit.
+    resetConfigGuardStateForTests();
+    const messageRuntime = await runEnsureConfigReady(["message"]);
+    expect(messageRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+    expect(messageRuntime.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("keeps the full banner for an auto-migrated legacy key in Nix mode or beside another error", async () => {
+    const issue = {
+      path: "agents.defaults.contextPruning",
+      message: "agents.defaults.contextPruning was removed and is stripped automatically on load.",
+    };
+    const cleanLegacy = {
+      agents: { defaults: { contextPruning: { mode: "cache-ttl" } } },
+    };
+
+    const previousNix = process.env.PLAYER_ONE_NIX_MODE;
+    process.env.PLAYER_ONE_NIX_MODE = "1";
+    try {
+      setInvalidSnapshot({
+        parsed: cleanLegacy,
+        resolved: cleanLegacy,
+        issues: [issue],
+        legacyIssues: [issue],
+      } as never);
+      const nixRuntime = await runEnsureConfigReady(["gateway"]);
+      expect(nixRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+    } finally {
+      if (previousNix === undefined) {
+        delete process.env.PLAYER_ONE_NIX_MODE;
+      } else {
+        process.env.PLAYER_ONE_NIX_MODE = previousNix;
+      }
+    }
+
+    resetConfigGuardStateForTests();
+    const mixed = {
+      agents: { defaults: { contextPruning: { mode: "cache-ttl" } } },
+      unknownUnmigratedKey: true,
+    };
+    setInvalidSnapshot({
+      parsed: mixed,
+      resolved: mixed,
+      issues: [issue, { path: "", message: 'Unrecognized key: "unknownUnmigratedKey"' }],
+      legacyIssues: [issue],
+    } as never);
+    const mixedRuntime = await runEnsureConfigReady(["gateway"]);
+    expect(mixedRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+
+    resetConfigGuardStateForTests();
+    const unmigratable = { heartbeat: "30m" };
+    const heartbeatIssue = { path: "heartbeat", message: "top-level heartbeat is not a valid config path" };
+    setInvalidSnapshot({
+      parsed: unmigratable,
+      resolved: unmigratable,
+      issues: [heartbeatIssue],
+      legacyIssues: [heartbeatIssue],
+    } as never);
+    const heartbeatRuntime = await runEnsureConfigReady(["gateway"]);
+    expect(heartbeatRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+
+    resetConfigGuardStateForTests();
+    setInvalidSnapshot({
+      parsed: { $include: "./legacy.json" },
+      resolved: cleanLegacy,
+      issues: [issue],
+      legacyIssues: [issue],
+    } as never);
+    const includedRuntime = await runEnsureConfigReady(["gateway"]);
+    expect(includedRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+  });
+
   it("runs doctor migration flow only once per module instance", async () => {
     const runtimeA = makeRuntime();
     const runtimeB = makeRuntime();
