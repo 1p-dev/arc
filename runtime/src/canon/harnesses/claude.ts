@@ -123,6 +123,7 @@ export const CLAUDE_HARNESS = {
     folder: { via: "claude-settings", path: "sandbox.enabled", value: true },
     computer: { via: "acp-mode", mode: "bypassPermissions" },
   },
+  runsOn: ["linux", "macos"],
   mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
   /**

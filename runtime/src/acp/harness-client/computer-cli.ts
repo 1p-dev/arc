@@ -1,5 +1,5 @@
 /**
- * Where a harness's own CLI is on a paired computer, for a harness set up by hand there (`install.computerHomePaths`,
+ * Where a harness's own CLI is on a paired computer, for a harness set up by hand there (`install.computerPaths.posix`,
  * Antigravity CLI's `agy`). Sidekick starts a process in its own environment, whose PATH need not hold the folder the
  * maker's installer used: Google's puts `agy` in `~/.local/bin`, which a service's PATH lacks (T-4f7c2a9e0b13, 26 Nov
  * 2026: "the process did not start: No such file or directory (os error 2)"). So Arc never launches it by its bare name
@@ -56,7 +56,7 @@ const keyOf = (nodeId: string, binary: string) => `${nodeId}\u0000${binary}`;
 
 /** Whether the harness is launched by a path Arc finds on the computer; every other harness's launch is unchanged. */
 export function harnessCliIsFoundOnComputer(definition: Pick<HarnessDefinition, "install">): boolean {
-  return (definition.install.computerHomePaths?.length ?? 0) > 0;
+  return (definition.install.computerPaths?.posix?.length ?? 0) > 0;
 }
 
 /** Whether a launch failed because the computer could not start the process at all (no such file, say). */
@@ -66,7 +66,7 @@ export function isComputerSpawnFailure(error: unknown): boolean {
 
 function notInstalled(definition: Definition, computer: string): AcpRuntimeError {
   const folders = [
-    ...new Set((definition.install.computerHomePaths ?? []).map((rel) => `~/${path.posix.dirname(rel)}`)),
+    ...new Set((definition.install.computerPaths?.posix ?? []).map((rel) => `~/${path.posix.dirname(rel)}`)),
   ];
   const skill = definition.setupSkill ? `; the ${definition.setupSkill} skill installs it` : "";
   return new AcpRuntimeError(
@@ -87,7 +87,7 @@ async function look(definition: Definition, where: ComputerCliWhere): Promise<st
           COMPUTER_CLI_SCRIPT,
           "sh",
           binary,
-          ...(definition.install.computerHomePaths ?? []),
+          ...(definition.install.computerPaths?.posix ?? []),
         ],
       },
       { maxAnswerBytes: MAX_ANSWER_BYTES, timeoutMs: LOOK_TIMEOUT_MS },

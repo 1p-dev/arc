@@ -79,6 +79,7 @@ export const COPILOT_HARNESS = {
   reach: {
     readOnly: { via: "acp-mode", mode: "https://agentclientprotocol.com/protocol/session-modes#plan" },
   },
+  runsOn: ["linux", "macos"],
   mcp: {
     arcMcp: "stdio-bridge",
     transports: ["http", "sse"],

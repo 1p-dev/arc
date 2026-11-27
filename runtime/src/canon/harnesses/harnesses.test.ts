@@ -307,3 +307,40 @@ describe("one definition per harness", () => {
     expect(harnessDisplayName("cursor")).toBe("cursor");
   });
 });
+
+describe("where a harness runs on a paired computer, per kind of computer", () => {
+  it("names the kinds of computer each runs on, Windows only for one that says how it starts there", () => {
+    for (const id of HARNESS_IDS) {
+      const { runsOn, acp, install } = harnessDefinition(id);
+      expect(runsOn, id).toEqual(expect.arrayContaining(["linux", "macos"]));
+      expect(runsOn?.includes("windows") ?? false, id).toBe(acp.windows !== undefined);
+      if (!runsOn?.includes("windows")) {
+        expect(install.computerPaths?.windows, id).toBeUndefined();
+      }
+    }
+  });
+
+  it("keeps Antigravity CLI's POSIX lookup where it was, and adds its Windows build", () => {
+    const { install, acp, runsOn } = harnessDefinition("antigravity");
+    expect(install.computerPaths?.posix).toEqual([".local/bin/agy"]);
+    expect(install.computerPaths?.windows).toEqual(["%LOCALAPPDATA%\\agy\\bin\\agy.exe"]);
+    // The same arguments as its POSIX command, after the binary, started as an argv with no shell.
+    expect(acp.windows).toEqual({ command: "agy.exe", args: acp.command.split(" ").slice(1) });
+    expect(runsOn).toEqual(["linux", "macos", "windows"]);
+  });
+
+  it("names Windows paths by the account's own folders, and only an .exe", () => {
+    for (const id of HARNESS_IDS) {
+      const { install, acp } = harnessDefinition(id);
+      for (const entry of install.computerPaths?.windows ?? []) {
+        expect(entry, id).toMatch(/^%(?:LOCALAPPDATA|APPDATA|USERPROFILE)%\\[^%/]+\.exe$/u);
+      }
+      for (const entry of install.computerPaths?.posix ?? []) {
+        expect(entry.startsWith("/") || entry.includes(".."), id).toBe(false);
+      }
+      if (acp.windows) {
+        expect(acp.windows.command, id).toMatch(/\.exe$/iu);
+      }
+    }
+  });
+});

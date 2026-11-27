@@ -70,6 +70,7 @@ export const KIMI_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "yolo" },
   },
+  runsOn: ["linux", "macos"],
   // No `serversInSession`: Kimi Code 2.7.2 starts each MCP server in a session of its own (lane L's live check on
   // a test instance, 22 Nov 2026: the bridge was its own session's leader), so Sidekick's relay cannot hold it to the
   // adapter's session.
