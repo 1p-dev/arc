@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/account-routability.js";
+import { parseAgentUseSetting } from "../../canon/agent-use.js";
 import { isBillingPhrase, PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
@@ -69,6 +70,7 @@ const GATEWAY_STORE_KEYS = new Set([
   "accountKindPlaces",
   "accountYes",
   "accountYesSince",
+  "agentUse",
 ]);
 
 /**
@@ -473,6 +475,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
     accountYes: coerceAccountYes(record.accountYes),
     accountYesSince: coerceAccountYesSince(record.accountYesSince),
+    agentUse: coerceAgentUse(record.agentUse),
   };
 }
 
@@ -521,6 +524,21 @@ export function coerceAccountYes(raw: unknown): AuthProfileStore["accountYes"] {
 /** The time the upgrade recorded every automatic use, or undefined when it has not run. */
 export function coerceAccountYesSince(raw: unknown): number | undefined {
   return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+}
+
+/** Keep only well-formed agent-use settings; a malformed one degrades to "never set" (the default), never a failed load. */
+export function coerceAgentUse(raw: unknown): AuthProfileStore["agentUse"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["agentUse"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    const setting = parseAgentUseSetting(value);
+    if (setting) {
+      entries[profileId] = setting;
+    }
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 /** Keep only well-formed places; a malformed one degrades to "never placed", never a failed load. */
@@ -624,6 +642,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.accountPlace &&
     !override.accountKindPlaces &&
     !override.accountYes &&
+    !override.agentUse &&
     override.accountYesSince === undefined
   ) {
     reconcileAuthProfileStoreReferences(base);
@@ -641,6 +660,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     accountPlace: mergeRecord(base.accountPlace, override.accountPlace),
     accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
     accountYes: mergeRecord(base.accountYes, override.accountYes),
+    agentUse: mergeRecord(base.agentUse, override.agentUse),
     // The upgrade records the main store's uses. An agent's own store (the single store switched off) that holds
     // accounts of its own is kept by its own mark: one the upgrade never recorded keeps the places' answer, as
     // before, rather than holding its keys for want of a yes nobody was asked for.
@@ -1214,6 +1234,8 @@ function overlayFreshAvailabilityState(
     target.accountKindPlaces = fresh.accountKindPlaces;
     target.accountYes = fresh.accountYes;
     target.accountYesSince = fresh.accountYesSince;
+    // The agent-use switch is changed from a page and a tool while the runtime runs, as the place is.
+    target.agentUse = fresh.agentUse;
     // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
     // models its plan is served); the frozen snapshot must not keep the facts read at activation. Only those facts,
     // and only while the account on disk is the snapshot's own credential: a different token reconnected under the
@@ -1286,6 +1308,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     accountKindPlaces: store.accountKindPlaces ?? undefined,
     accountYes: store.accountYes ?? undefined,
     accountYesSince: store.accountYesSince ?? undefined,
+    agentUse: store.agentUse ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

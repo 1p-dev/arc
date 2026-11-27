@@ -25,6 +25,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
+import type { AgentUseState } from "../../canon/agent-use.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
@@ -410,6 +411,11 @@ export type ProviderInfo = {
    * `billing` is in your plan.
    */
   machineSignIn?: MachineSignInRow;
+  /**
+   * The account's "Let my agents use it" switch (canon `agent-use.ts`), on a sign-in some coding harness's list holds:
+   * added by `onboard.status` (`gateway/server-methods/onboard-agent-use.ts`), absent on every other row.
+   */
+  agentUse?: AgentUseState;
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */

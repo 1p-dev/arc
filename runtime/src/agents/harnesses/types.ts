@@ -1,3 +1,4 @@
+import type { AgentUseProviderFacts } from "../../canon/agent-use.js";
 import type { HarnessDefinition, HarnessId } from "../../canon/harnesses/index.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
@@ -134,6 +135,13 @@ export type HarnessSignIn = {
   provider: MachineSignInProvider;
   /** How a sentence names that account ("Google Antigravity account"). */
   accountWords: string;
+  /**
+   * The account on each computer carries the "Let my agents use it" switch (canon `agent-use.ts`): a harness agent on
+   * it takes work only from a person's own chat while the switch is off (`harness-permissions/agent-use.ts`). What it
+   * says is the account's default and the note beside the switch, which the catalogue gives every provider with a file
+   * and this hook gives its own provider, which has none.
+   */
+  agentUseSwitch?: AgentUseProviderFacts;
   /** The sentence a start or a turn on `computer` is refused with while its sign-in rests; none while it can run. */
   restingRefusal: (params: {
     agentId: string;
