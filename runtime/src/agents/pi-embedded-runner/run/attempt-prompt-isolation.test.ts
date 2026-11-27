@@ -321,15 +321,22 @@ describe("the history a turn's model reads, when that turn may not reach the ope
   const ownerMessage = { role: "user", content: "run the build on my PC" };
   const reply = { role: "assistant", content: [{ type: "text", text: "done" }] };
 
-  it("takes the Sidekick entries an owner's turn wrote out of a stranger's turn, before they become model text", () => {
+  it("replaces Sidekick entries an owner's turn wrote with a fixed placeholder of the same shape on a stranger's turn", () => {
     // After the sanitiser they are plain `[System message]` text with no type
     // left to recognise, so this has to happen on the transcript's own copy.
     const history = [ownerMessage, sidekickLine, reply];
 
-    expect(resolveAttemptHistoryForTurn({ messages: history, sidekickEntriesHidden: true })).toEqual([
-      ownerMessage,
-      reply,
-    ]);
+    const hidden = resolveAttemptHistoryForTurn({ messages: history, sidekickEntriesHidden: true });
+    expect(hidden).toHaveLength(3);
+    expect(hidden[0]).toBe(ownerMessage);
+    expect(hidden[2]).toBe(reply);
+    expect(JSON.stringify(hidden[1])).not.toContain("Sidekick");
+    expect(JSON.stringify(hidden[1])).not.toContain("Frank");
+    expect(hidden[1]).toMatchObject({
+      role: "user",
+      provenance: { kind: "internal_system" },
+      playerOneSystem: { type: "system-notice", severity: "info", forwardToModel: true },
+    });
     expect(resolveAttemptHistoryForTurn({ messages: history, sidekickEntriesHidden: false })).toBe(history);
   });
 

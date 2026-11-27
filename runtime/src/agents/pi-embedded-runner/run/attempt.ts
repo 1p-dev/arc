@@ -1127,9 +1127,10 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
   transcriptPolicy?: Pick<TranscriptPolicy, "validateGeminiTurns" | "validateAnthropicTurns">,
   options?: {
     /**
-     * This turn may not reach the operator's paired devices (#810): leave out
-     * the entries about them. The history was filtered before the sanitiser;
-     * this catches the raw copies a re-seed or a mid-run write puts back.
+     * This turn may not reach the operator's paired devices (#810): replace
+     * the entries about them with a fixed placeholder of the same shape. The
+     * history was masked before the sanitiser; this catches the raw copies a
+     * re-seed or a mid-run write puts back.
      */
     dropOperatorDeviceEntries?: boolean;
   },

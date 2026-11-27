@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { LEGACY_TRANSCRIPT_KEYS, normalizeLegacySidekickSurface } from "../canon/legacy-names.js";
-import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
+import {
+  formatSystemEntryText,
+  normalizeSystemEntryMeta,
+  SYSTEM_ENTRY_PROVENANCE,
+  type SystemEntryMeta,
+} from "../sessions/system-entry.js";
 import type { SidekickLineNode } from "./sidekick-node-prompt.js";
 
 /**
@@ -197,22 +202,54 @@ export function isOperatorDeviceEntry(message: unknown): boolean {
 }
 
 /**
- * The history without the entries that describe the operator's paired devices,
- * for a turn that may not reach them (`agents/prompt/sidekick-lines.ts`,
- * `sidekickEntriesHiddenFrom`): the lines an owner's turn wrote into a channel
- * group or a phone chat are not the next stranger's to read. The same array
- * when there is nothing to take out, so an ordinary payload is untouched.
- *
- * The one per-turn model-side omission besides the voice-interruption duplicate
- * (engram/concepts/projects/system-transcript-entries.md). It depends on who is
- * asking, not on history, so it is stable for a given sender; a chat that mixes
- * the owner's turns and a stranger's pays a cache miss from the first such entry
- * on each switch, which is the price of not handing one person's computers to
- * another.
+ * Fixed neutral text substituted for an operator-device entry on turns that
+ * may not read the operator's paired devices (#810). Same message slot and
+ * typed system-entry shape as the original, carrying no device or operator
+ * detail, so hidden turns keep the history's message count, turn merging and
+ * first-system-entry explanation stable across turns.
+ */
+export const OPERATOR_DEVICE_ENTRY_PLACEHOLDER = "[Device status omitted on this turn]";
+
+/**
+ * Replace one operator-device entry with a fixed placeholder of the same typed
+ * system-entry shape (role "user", internal_system provenance, plain
+ * `system-notice` metadata with no `data`). Preserves `timestamp` when present
+ * and strips every device, surface, rollup, and legacy metadata field so
+ * nothing leaks and a second pass is a no-op.
+ */
+export function placeholderForOperatorDeviceEntry<T>(message: T): T {
+  const raw = message && typeof message === "object" ? (message as Record<string, unknown>) : undefined;
+  const timestamp = typeof raw?.timestamp === "number" && Number.isFinite(raw.timestamp) ? raw.timestamp : undefined;
+  const meta: SystemEntryMeta = {
+    type: "system-notice",
+    severity: "info",
+    forwardToModel: true,
+  };
+  return {
+    role: "user",
+    content: formatSystemEntryText(OPERATOR_DEVICE_ENTRY_PLACEHOLDER),
+    ...(timestamp !== undefined ? { timestamp } : {}),
+    provenance: SYSTEM_ENTRY_PROVENANCE,
+    playerOneSystem: meta,
+  } as unknown as T;
+}
+
+/**
+ * The history with every entry that describes the operator's paired devices
+ * replaced by a fixed placeholder of the same shape, for a turn that may not
+ * reach them (`agents/prompt/sidekick-lines.ts`, `sidekickEntriesHiddenFrom`):
+ * the lines an owner's turn wrote into a channel group or a phone chat are not
+ * the next stranger's to read, while keeping the message slot, role, wire stamp
+ * and first-system-entry explanation stable so hidden turns preserve history
+ * shape and keep their cached prefix byte-identical across turns. Returns the
+ * same array when there is nothing to replace, so an ordinary payload is
+ * untouched.
  */
 export function withoutOperatorDeviceEntries<T>(messages: T[]): T[] {
   if (!messages.some(isOperatorDeviceEntry)) {
     return messages;
   }
-  return messages.filter((message) => !isOperatorDeviceEntry(message));
+  return messages.map((message) =>
+    isOperatorDeviceEntry(message) ? placeholderForOperatorDeviceEntry(message) : message,
+  );
 }

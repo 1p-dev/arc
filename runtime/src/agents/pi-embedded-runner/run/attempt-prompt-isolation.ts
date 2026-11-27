@@ -125,10 +125,11 @@ export function dispatchAttemptPluginObservation(params: AttemptPluginObservatio
 
 /**
  * The history this turn's model starts from. For a turn that may not reach the
- * operator's paired devices (`sidekickEntriesHiddenFrom`, #810), without the
- * entries about them, taken out here, on the transcript's own copy, because the
- * sanitiser next turns them into plain `[System message]` text with no type
- * left to recognise. Otherwise the same array.
+ * operator's paired devices (`sidekickEntriesHiddenFrom`, #810), replaces the
+ * entries about them with a fixed placeholder of the same shape here, on the
+ * transcript's own copy, because the sanitiser next turns them into plain
+ * `[System message]` text with no type left to recognise. Otherwise the same
+ * array.
  */
 export function resolveAttemptHistoryForTurn<T>(params: { messages: T[]; sidekickEntriesHidden: boolean }): T[] {
   return params.sidekickEntriesHidden ? withoutOperatorDeviceEntries(params.messages) : params.messages;
