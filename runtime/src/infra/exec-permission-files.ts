@@ -1117,17 +1117,65 @@ function reachedByName(call: Call, words: ShellWord[]): boolean {
 
 /**
  * The `gh` commands whose options here carry only text posted to GitHub (a
- * body, a title or subject, a comment, release notes), as `gh <command> --help`
- * lists them (gh 2.97). None of these commands writes a local file it is
- * handed, so even a misread option (a value taken for an option name) at worst
- * hands gh a file to read or upload, never one to write.
+ * body, a title or subject, a comment, release notes), with every flag of the
+ * command that takes no value, as `gh <command> --help` lists them (gh 2.97).
+ * gh's flag parser gives a valued flag the next word even when it starts with
+ * `--` (`--target --notes x` sets the target to `--notes`), so a text option is
+ * trusted only when every other option in the call is one of these flags: any
+ * other option (a valued one, an unknown one, a short cluster) means no word is
+ * read as text (the review of #521 at e585abdf5f).
  */
-const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[]]> = [
-  [/^(?:pr|issue) comment$|^pr review$/u, ["-b", "--body"]],
-  [/^(?:pr|issue) (?:create|edit)$/u, ["-t", "--title", "-b", "--body"]],
-  [/^pr merge$/u, ["-t", "--subject", "-b", "--body"]],
-  [/^(?:pr|issue) (?:close|reopen)$/u, ["-c", "--comment"]],
-  [/^release (?:create|edit)$/u, ["-t", "--title", "-n", "--notes"]],
+const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[], readonly string[]]> = [
+  [
+    /^(?:pr|issue) comment$/u,
+    ["-b", "--body"],
+    ["--create-if-none", "--delete-last", "--edit-last", "-e", "--editor", "-w", "--web", "--yes"],
+  ],
+  [/^pr review$/u, ["-b", "--body"], ["-a", "--approve", "-c", "--comment", "-r", "--request-changes"]],
+  [
+    /^pr create$/u,
+    ["-t", "--title", "-b", "--body"],
+    [
+      "-d",
+      "--draft",
+      "--dry-run",
+      "-e",
+      "--editor",
+      "-f",
+      "--fill",
+      "--fill-first",
+      "--fill-verbose",
+      "--no-maintainer-edit",
+      "-w",
+      "--web",
+    ],
+  ],
+  [/^issue create$/u, ["-t", "--title", "-b", "--body"], ["-e", "--editor", "-w", "--web"]],
+  [/^pr edit$/u, ["-t", "--title", "-b", "--body"], ["--remove-milestone"]],
+  [/^issue edit$/u, ["-t", "--title", "-b", "--body"], ["--remove-milestone", "--remove-parent", "--remove-type"]],
+  [
+    /^pr merge$/u,
+    ["-t", "--subject", "-b", "--body"],
+    ["--admin", "--auto", "-d", "--delete-branch", "--disable-auto", "-m", "--merge", "-r", "--rebase", "-s", "--squash"],
+  ],
+  [/^pr close$/u, ["-c", "--comment"], ["-d", "--delete-branch"]],
+  [/^(?:issue close|(?:pr|issue) reopen)$/u, ["-c", "--comment"], []],
+  [
+    /^release create$/u,
+    ["-t", "--title", "-n", "--notes"],
+    [
+      "-d",
+      "--draft",
+      "--fail-on-no-commits",
+      "--generate-notes",
+      "--latest",
+      "--notes-from-tag",
+      "-p",
+      "--prerelease",
+      "--verify-tag",
+    ],
+  ],
+  [/^release edit$/u, ["-t", "--title", "-n", "--notes"], ["--draft", "--latest", "--prerelease", "--verify-tag"]],
 ];
 
 /** `git commit`'s long options: those that take the next word, and those that take none. */
@@ -1200,15 +1248,26 @@ function ghTextWords(args: ShellWord[]): ShellWord[] {
     }
   }
   const command = `${args[i]?.text} ${args[i + 1]?.text}`;
-  const options = GH_TEXT_OPTIONS.find(([pattern]) => pattern.test(command))?.[1] ?? [];
+  const entry = GH_TEXT_OPTIONS.find(([pattern]) => pattern.test(command));
+  if (!entry) {
+    return [];
+  }
+  const [, options, flags] = entry;
   const found: ShellWord[] = [];
   for (let j = i + 2; j < args.length && args[j].text !== "--"; j += 1) {
     const text = args[j].text;
+    if (!isOption(args[j])) {
+      continue;
+    }
+    const name = text.startsWith("--") ? text.split("=")[0] : text;
     if (options.includes(text)) {
       found.push(args[j + 1]);
       j += 1;
-    } else if (options.some((name) => text.startsWith(name.startsWith("--") ? `${name}=` : name) && text !== name)) {
+    } else if (text.startsWith("--") && text.includes("=") && options.includes(name)) {
       found.push(args[j]);
+    } else if (!flags.includes(name)) {
+      // A valued flag, an unknown one or a short cluster: which word is whose value is not known.
+      return [];
     }
   }
   return found;
