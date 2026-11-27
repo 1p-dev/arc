@@ -60,3 +60,19 @@ describe("the CI runner scripts address the repository by id, not name", () => {
     });
   }
 });
+
+describe("the build box's minter addresses each repository by id too", () => {
+  it("ci-box-minter.sh calls /repositories/<id>/ only, and its example config holds ids", () => {
+    const code = read("ops/ci-runner/ci-box-minter.sh")
+      .split("\n")
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    expect(code).toContain("/repositories/$id/actions/runners");
+    expect(code).not.toMatch(/\/repos\//);
+    const conf = read("ops/ci-runner/box.conf.example")
+      .split("\n")
+      .filter((line) => line.trim() && !/^\s*#/.test(line));
+    expect(conf.length).toBeGreaterThan(0);
+    for (const line of conf) expect(line).toMatch(/^1409502364 /);
+  });
+});
