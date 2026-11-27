@@ -29,7 +29,12 @@ function store(by: string): AuthProfileStore {
   };
 }
 
-const row: ProviderInfo = { id: "google-antigravity:node-1", provider: "google-antigravity", source: "profile" };
+const row: ProviderInfo = {
+  id: "google-antigravity:node-1",
+  provider: "google-antigravity",
+  source: "profile",
+  providerSwitchedOff: false,
+};
 const status: OnboardStatus = { hasCredentials: true, sources: [], providers: [row] };
 
 function agentUseOfRow(by: string) {

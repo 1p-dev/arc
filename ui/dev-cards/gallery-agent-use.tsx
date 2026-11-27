@@ -18,6 +18,7 @@ import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { GatewayClient } from "../src/gateway/client";
 import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
+import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
 
@@ -133,13 +134,15 @@ function Page() {
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <GatewayContext.Provider value={gateway}>
-      <SiteAssistProvider>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/admin/accounts"]}>
-            <Page />
-          </MemoryRouter>
-        </TooltipProvider>
-      </SiteAssistProvider>
+      <MemoryRouter initialEntries={["/admin/accounts"]}>
+        <ProjectProvider>
+          <SiteAssistProvider>
+            <TooltipProvider>
+              <Page />
+            </TooltipProvider>
+          </SiteAssistProvider>
+        </ProjectProvider>
+      </MemoryRouter>
     </GatewayContext.Provider>
   </StrictMode>,
 );

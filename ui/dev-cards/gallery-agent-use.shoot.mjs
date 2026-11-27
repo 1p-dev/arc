@@ -41,7 +41,7 @@ for (const theme of ["light", "dark"]) {
     try {
       await page.goto(`${base}/dev-cards/gallery-agent-use.html?theme=${theme}`, { waitUntil: "networkidle" });
       await page.addStyleTag({ content: SANS });
-      await page.waitForSelector("body[data-gallery-ready]", { timeout: 20000 });
+      await page.waitForSelector("body[data-gallery-ready]", { state: "attached", timeout: 20000 });
       for (const id of Object.keys(EXPECTED)) await page.waitForSelector(`[data-agent-use="${id}"]`, { timeout: 20000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(500);
