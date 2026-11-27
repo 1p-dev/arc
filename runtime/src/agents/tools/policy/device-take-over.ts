@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { readRunTurnOrigin } from "../../turn-origin.js";
 import { requestExecApprovalDecision } from "../../bash-tools.exec-approval-request.js";
 import { DEFAULT_APPROVAL_TIMEOUT_MS } from "../../bash-tools.exec-runtime.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../../confirm/call.js";
 import { cleanConfirmReason } from "../../confirm/reason.js";
 import { recordConfirmedCall } from "../../confirm/record.js";
-import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../../confirm/tokens.js";
+import {
+  consumeConfirmToken,
+  issueConfirmToken,
+  type ConfirmBinding,
+  type ConfirmRefusal,
+} from "../../confirm/tokens.js";
 import { resolveExecApprovalLeadChat } from "../../exec-approval-lead.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
 import { outsideLabelTakeOverOffered } from "./take-over-offer.js";
 

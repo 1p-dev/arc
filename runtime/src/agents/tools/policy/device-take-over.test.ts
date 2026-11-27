@@ -198,7 +198,13 @@ describe("a device call from a contact's direct message, passed on (rule 2)", ()
 
     it("is never let through by a token the agent sends", async () => {
       const asked: Ask[] = [];
-      const args = { command: "git status", host: "node", node: "host.example.com", confirm: "confirm-anything", reason: "r" };
+      const args = {
+        command: "git status",
+        host: "node",
+        node: "host.example.com",
+        confirm: "confirm-anything",
+        reason: "r",
+      };
       expect(await call("exec", args, { asked })).toContain("did not give it");
       expect(asked).toHaveLength(1);
     });
@@ -224,7 +230,11 @@ describe("a device call from a contact's direct message, passed on (rule 2)", ()
 
     it("tells the operator in plain words what will happen, by whom, for work from whom", async () => {
       const asked: Ask[] = [];
-      await call("browser", { action: "navigate", node: "host.example.com", targetUrl: "https://example.com/x" }, { asked });
+      await call(
+        "browser",
+        { action: "navigate", node: "host.example.com", targetUrl: "https://example.com/x" },
+        { asked },
+      );
       expect(asked[0]?.line).toBe(
         "arc-manager asks, for work from a contact's direct message: Open https://example.com/x in your browser on host.example.com",
       );
@@ -296,16 +306,16 @@ describe("a device call whose work did not come from a contact's own direct mess
   it("keeps the refusal as it was in a contact's chat, for a sandboxed agent and for a marked turn", async () => {
     store.rows.set(CONTACT_DM, { sessionId: "s-dm", messageOrigin: "contact" });
     expect(await call("nodes", LOOK, { sessionKey: CONTACT_DM })).toBe(REFUSED);
-    expect(
-      await call("nodes", LOOK, { sessionKey: CONTACT_DM, origin: { origin: "direct", passedOn: false } }),
-    ).toBe(REFUSED);
+    expect(await call("nodes", LOOK, { sessionKey: CONTACT_DM, origin: { origin: "direct", passedOn: false } })).toBe(
+      REFUSED,
+    );
 
     store.principals.set("arc-manager", "sandboxed");
     expect(await call("nodes", LOOK)).toBe(REFUSED);
     store.principals.clear();
 
-    expect(
-      await call("nodes", LOOK, { origin: { origin: "operator", passedOn: false, unreadable: true } }),
-    ).toBe(REFUSED);
+    expect(await call("nodes", LOOK, { origin: { origin: "operator", passedOn: false, unreadable: true } })).toBe(
+      REFUSED,
+    );
   });
 });
