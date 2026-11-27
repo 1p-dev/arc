@@ -13,19 +13,22 @@
 
 import { RequestError } from "@agentclientprotocol/sdk";
 import { answerHarnessSessionMcp, readHarnessMcpMessage } from "../../mcp-server/harness-session/in-process.js";
-import { VERSION } from "../../version.js";
+import {
+  answerServerDiscover,
+  MCP_DISCOVER_METHOD,
+  MCP_DISCOVER_PROTOCOL_VERSION,
+  type McpOutcome,
+  mcpOutcomeOf,
+  ROUTE_PROTOCOL_VERSION,
+} from "./arc-mcp-discover.js";
 
 export const MCP_OVER_ACP_METHOD = "mcp/message";
-export const MCP_OVER_ACP_PROTOCOL_VERSION = "2026-07-28";
+export const MCP_OVER_ACP_PROTOCOL_VERSION = MCP_DISCOVER_PROTOCOL_VERSION;
 const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
-const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
-/** The revision the gateway's server is asked in. */
-export const ROUTE_PROTOCOL_VERSION = "2025-06-18";
+export { ROUTE_PROTOCOL_VERSION, type McpOutcome };
 
 /** The binding's own failures (ACP SDK `McpBindingErrorCode`), never an inner MCP error. */
 export const MCP_BINDING_ERROR = { invalidParams: -32602, serverUnavailable: -33001, backendFailed: -33002 } as const;
-
-export type McpOutcome = { result: unknown } | { error: { code: number; message: string; data?: unknown } };
 
 type Fields = Record<string, unknown>;
 
@@ -85,19 +88,6 @@ export async function askArcMcp(
   return answer.message as Fields;
 }
 
-function outcomeOf(message: Fields): McpOutcome {
-  if ("result" in message) {
-    return { result: message.result };
-  }
-  const error = isFields(message.error) ? message.error : {};
-  return {
-    error: {
-      code: typeof error.code === "number" ? error.code : -32603,
-      message: typeof error.message === "string" ? error.message : "Player One's MCP refused the request",
-      ...(error.data !== undefined ? { data: error.data } : {}),
-    },
-  };
-}
 
 /** The request's params without the 2026 envelope keys, which the server's revision does not know. */
 function routeParams(params: Fields | undefined): Fields | undefined {
@@ -135,38 +125,18 @@ export async function relayArcMcpMessage(params: {
   if (envelope.method === "ping") {
     return { result: {} };
   }
-  if (envelope.method === "server/discover") {
-    const answer = await askArcMcp(
-      params.sessionKey,
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: ROUTE_PROTOCOL_VERSION,
-          capabilities: {},
-          clientInfo: { name: "arc-mcp-over-acp", version: VERSION },
-        },
-      },
-      deps,
-      params.signal,
+  if (envelope.method === MCP_DISCOVER_METHOD) {
+    const discovered = await answerServerDiscover(
+      async (request) => await askArcMcp(params.sessionKey, request, deps, params.signal),
     );
-    const initialized = outcomeOf(answer);
-    if ("error" in initialized) {
-      return initialized;
+    if (!discovered) {
+      // Never: `askArcMcp` answers no session's Arc MCP with this same error itself.
+      throw new RequestError(MCP_BINDING_ERROR.serverUnavailable, "this session has no Player One MCP now");
     }
-    const result = isFields(initialized.result) ? initialized.result : {};
-    return {
-      result: {
-        supportedVersions: [MCP_OVER_ACP_PROTOCOL_VERSION],
-        capabilities: isFields(result.capabilities) ? result.capabilities : {},
-        ...(typeof result.instructions === "string" ? { instructions: result.instructions } : {}),
-        ...(isFields(result.serverInfo) ? { _meta: { [META_SERVER_INFO]: result.serverInfo } } : {}),
-      },
-    };
+    return discovered;
   }
   const inner = routeParams(envelope.params);
-  return outcomeOf(
+  return mcpOutcomeOf(
     await askArcMcp(
       params.sessionKey,
       { jsonrpc: "2.0", id: 1, method: envelope.method, ...(inner ? { params: inner } : {}) },
