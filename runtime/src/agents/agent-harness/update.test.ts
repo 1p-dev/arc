@@ -37,7 +37,6 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
   const writes: AgentHarnessRow[] = [];
   const announced: string[] = [];
   const ended: string[] = [];
-  const asked: Array<Parameters<HarnessUpdateDeps["askForAccess"]>[0]> = [];
   const using: HarnessUpdateDeps = {
     drives: () => true,
     mayStartHarness: async () => true,
@@ -54,15 +53,11 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
       ended.push(agentId);
       return 1;
     },
-    askForAccess: async (params) => {
-      asked.push(params);
-      return { ok: true, message: "Asked.", requestId: "req-1", question: "Main asks", alreadyAsked: asked.length > 1 };
-    },
     // Every model may run by itself, unless a test says the operator keeps it out of automatic use.
     pinGate: { refusal: () => null, spend: () => true },
     ...overrides,
   };
-  return { using, writes, announced, ended, asked };
+  return { using, writes, announced, ended };
 }
 
 function robin(overrides: Partial<AgentHarnessRow> = {}): Record<string, AgentHarnessRow> {
@@ -74,13 +69,9 @@ async function change(
   editor: HarnessCreator = OPERATOR,
   rows = robin(),
   extra: Partial<HarnessUpdateDeps> = {},
-  reason?: string,
 ) {
   const made = deps(rows, extra);
-  const result = await updateHarnessAgent(
-    { agentId: "robin", patch, editor, ...(reason !== undefined ? { reason } : {}) },
-    made.using,
-  );
+  const result = await updateHarnessAgent({ agentId: "robin", patch, editor }, made.using);
   return { result, ...made };
 }
 
@@ -373,13 +364,12 @@ describe("an agent changing a harness agent's settings", () => {
   // Frank's ruling, 21 Nov 2026: on this installation the container is the limit.
   it("lets an agent widen its folder to anything on this installation, in either spelling, with no card", async () => {
     for (const patch of [{ mayChange: "anything" }, { reach: "computer" }]) {
-      const { result, asked } = await change(patch, AGENT);
+      const { result } = await change(patch, AGENT);
       expect(result, JSON.stringify(patch)).toMatchObject({
         ok: true,
         changed: ["reach"],
         harness: { reach: "computer" },
       });
-      expect(asked).toEqual([]);
     }
     const kept = await change({ model: "anthropic/claude-sonnet-5" }, AGENT, robin({ reach: "computer" }));
     expect(kept.result).toMatchObject({ ok: true, harness: { reach: "computer" } });
@@ -410,10 +400,9 @@ describe("an agent changing a harness agent's settings", () => {
       robin({ readOnly: true, machine: "runner-host" }),
       robin({ readOnly: true, reach: "computer" }),
     ]) {
-      const { result, writes, asked, announced } = await change(patch, AGENT, row, {}, "it needs to write");
+      const { result, writes, announced } = await change(patch, AGENT, row);
       expect(result).toMatchObject({ ok: false, error: "harness_read_only_operator" });
       expect(writes).toEqual([]);
-      expect(asked).toEqual([]);
       expect(announced).toEqual([]);
     }
     expect((await change(patch, OPERATOR, robin({ readOnly: true }))).result).toMatchObject({ ok: true });
@@ -571,78 +560,33 @@ describe("the agent tool's door", () => {
 
 // Frank's ruling, 21 Nov 2026: on a paired computer anything runs the harness with its sandbox off on somebody's own
 // machine, so an agent's widening there waits for the operator's yes on a card, and changes nothing meanwhile.
+// A-1127-07: the widening on a paired computer no longer raises a card. An agent's tool call confirms it
+// (`update.confirm.test.ts`); a call that cannot confirm is refused, and writes nothing.
 describe("an agent widening a harness agent on a paired computer", () => {
   const onBox = () => robin({ machine: "runner-host" });
 
   it.each([
     ["mayChange anything", { mayChange: "anything" }],
     ["the old spelling, computer reach", { reach: "computer" }],
-  ])("raises a card and writes, announces and ends nothing: %s", async (_what, patch) => {
-    const { result, writes, announced, ended, asked } = await change(patch, AGENT, onBox(), {}, "it installs tools");
-    expect(result).toMatchObject({
-      ok: true,
-      asked: { requestId: "req-1", question: "Main asks", alreadyAsked: false },
-      agentId: "robin",
-      harness: { machine: "runner-host", reach: "folder", readOnly: false },
-      changed: [],
-    });
+  ])("is refused for a call that cannot confirm, and writes, announces and ends nothing: %s", async (_what, patch) => {
+    const { result, writes, announced, ended } = await change(patch, AGENT, onBox());
+    expect(result).toMatchObject({ ok: false, error: "harness_reach_operator" });
     expect(writes).toEqual([]);
     expect(announced).toEqual([]);
     expect(ended).toEqual([]);
-    expect(asked).toEqual([
-      {
-        requesterId: "main",
-        targetId: "robin",
-        change: { kind: "harness-reach", from: "folder", to: "anything", machine: "runner-host" },
-        reason: "it installs tools",
-        sessionKey: "agent:main:main",
-        operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main", runId: "run-1" },
-      },
-    ]);
   });
 
-  it("refuses a widening mixed with other changes, so the card carries one alone", async () => {
-    const { result, writes, asked } = await change(
-      { mayChange: "anything", model: "anthropic/claude-sonnet-5" },
-      AGENT,
-      onBox(),
-      {},
-      "it installs tools",
-    );
-    expect(result).toMatchObject({ ok: false, error: "harness_reach_alone" });
-    expect(writes).toEqual([]);
-    expect(asked).toEqual([]);
-  });
-
-  it("asks for a reason first, and asks nothing without one", async () => {
-    const { result, asked } = await change({ mayChange: "anything" }, AGENT, onBox());
-    expect(result).toMatchObject({ ok: false, error: "harness_reach_reason" });
-    expect(asked).toEqual([]);
-  });
-
-  it("passes on a refusal to ask, such as a chat that is not the operator's, and writes nothing", async () => {
-    const refusing: Partial<HarnessUpdateDeps> = {
-      askForAccess: async () => ({ ok: false, denial: "contact", message: "Refused: not the operator's chat." }),
-    };
-    const { result, writes, announced } = await change({ mayChange: "anything" }, AGENT, onBox(), refusing, "why");
-    expect(result).toMatchObject({ ok: false, error: "operator_only", message: "Refused: not the operator's chat." });
-    expect(writes).toEqual([]);
-    expect(announced).toEqual([]);
-  });
-
-  it("still lets it narrow there, which ends its sessions, and lets the operator widen with no card", async () => {
+  it("still lets it narrow there, which ends its sessions, and lets the operator widen with nothing to confirm", async () => {
     const narrowed = await change({ mayChange: "folder" }, AGENT, robin({ machine: "runner-host", reach: "computer" }));
     expect(narrowed.result).toMatchObject({ ok: true, harness: { reach: "folder" } });
     expect(narrowed.ended).toEqual(["robin"]);
     const widened = await change({ mayChange: "anything" }, OPERATOR, onBox());
     expect(widened.result).toMatchObject({ ok: true, harness: { reach: "computer" } });
-    expect(widened.asked).toEqual([]);
   });
 
-  it("keeps an agent off the computer itself, card or not", async () => {
-    const { result, asked } = await change({ machine: "lab-mac", mayChange: "anything" }, AGENT, onBox(), {}, "why");
+  it("keeps an agent that cannot confirm off the computer itself", async () => {
+    const { result } = await change({ machine: "lab-mac", mayChange: "anything" }, AGENT, onBox());
     expect(result).toMatchObject({ ok: false, error: "harness_machine_operator" });
-    expect(asked).toEqual([]);
   });
 });
 

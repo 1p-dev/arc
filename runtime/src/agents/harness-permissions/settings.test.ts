@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
 import { ownMcpServerMayRun, ownMcpServerNeedsOperator } from "./mcp-servers.js";
-import { harnessChangeTightens, harnessScopeVerdict, harnessSettingRefusal } from "./settings.js";
+import {
+  agentConfirmsHarnessSettings,
+  harnessChangeTightens,
+  harnessScopeVerdict,
+  harnessSettingRefusal,
+} from "./settings.js";
 
 /**
  * What an agent may not widen of what the operator set (`settings.ts`), and
@@ -40,7 +45,7 @@ describe("what an agent may not widen", () => {
 // Frank's ruling, 21 Nov 2026, with the orchestrator's decision 1: read-only off stays the operator's.
 describe("who may set what a harness agent may change", () => {
   const scopes = ["nothing", "folder", "anything"] as const;
-  const verdict = (editor: typeof agent | typeof operator, machine: string | null, before: string, after: string) =>
+  const verdict = (editor: Parameters<typeof harnessScopeVerdict>[0], machine: string | null, before: string, after: string) =>
     harnessScopeVerdict(editor, {
       machine,
       before: before as (typeof scopes)[number],
@@ -67,9 +72,30 @@ describe("who may set what a harness agent may change", () => {
     }
   });
 
-  it("lets an agent widen its folder to anything here, and asks the operator on a paired computer", () => {
+  it("lets an agent widen its folder to anything here, and refuses it on a paired computer when it cannot confirm", () => {
     expect(verdict(agent, null, "folder", "anything")).toBe("allow");
-    expect(verdict(agent, "studio", "folder", "anything")).toBe("ask");
+    expect(verdict(agent, "studio", "folder", "anything")).toBe("refuse");
+  });
+
+  // A-1127-07: an agent whose call can confirm is allowed what was the operator's, and each is noted for the confirm.
+  it("lets an agent that confirms do what was the operator's, noting each for its call's confirm", () => {
+    const confirming = { kind: "agent" as const, confirm: { items: [] as string[] } };
+    expect(agentConfirmsHarnessSettings(confirming)).toBe(true);
+    expect(agentConfirmsHarnessSettings(agent)).toBe(false);
+    expect(agentConfirmsHarnessSettings({ kind: "operator" })).toBe(false);
+    expect(verdict(confirming, "studio", "folder", "anything")).toBe("allow");
+    expect(verdict(confirming, null, "nothing", "anything")).toBe("allow");
+    expect(harnessSettingRefusal(confirming, { field: "machine", before: null, after: "studio" })).toBeNull();
+    expect(harnessSettingRefusal(confirming, { field: "mcpServer", name: "github", operatorOnly: true })).toBeNull();
+    // What an agent could always do is noted nowhere.
+    expect(verdict(confirming, null, "folder", "anything")).toBe("allow");
+    expect(harnessSettingRefusal(confirming, { field: "mcpServer", name: "docs", operatorOnly: false })).toBeNull();
+    expect(confirming.confirm.items).toEqual([
+      "let it change anything on studio, with its sandbox off on that computer",
+      "let it change anything again, though it was made read-only",
+      "move it from this installation to studio",
+      "give it the MCP server 'github', which uses a secret the operator set",
+    ]);
   });
 
   it("refuses an agent letting a read-only one change anything, everywhere, saying who can", () => {

@@ -241,3 +241,31 @@ export async function updateHarnessAgent(
   }
   return { ok: true, agentId: current.agentId, harness: plan.row, changed: plan.changed };
 }
+
+/**
+ * A default or allowed model the account does not offer, refused with what is offered. Only a model the change adds
+ * or sets is checked, so a row that already holds a model the account no longer serves can still change its other
+ * settings. The refusal is how an agent learns the list.
+ */
+async function notOfferedRefusal(
+  before: AgentHarnessRow,
+  after: AgentHarnessRow,
+  deps: HarnessUpdateDeps,
+): Promise<HarnessCreationRefusal | undefined> {
+  const changed = [
+    ...(after.model !== null && after.model !== before.model ? [after.model] : []),
+    ...after.models.filter((model) => !before.models.includes(model)),
+  ];
+  if (changed.length === 0 || !deps.offeredModels) {
+    return undefined;
+  }
+  const offered = await deps.offeredModels(after).catch(() => undefined);
+  const message = offered
+    ? offeredModelRefusal({
+        offered,
+        changed: [...new Set(changed)],
+        harnessName: harnessDefinitionOf(after.harness)?.displayName ?? after.harness,
+      })
+    : undefined;
+  return message ? refuse("harness_model_not_offered", `${message} Nothing was changed.`) : undefined;
+}
