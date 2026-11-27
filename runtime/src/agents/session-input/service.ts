@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
+import { isSidekickStreamLimitError } from "../../infra/node-process-stream-call.js";
 import { queueEnqueued, queueFinished, queueStarted, registerQueueDepthProvider } from "../../infra/queue-metrics.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
@@ -13,9 +14,10 @@ import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
-  isSessionInputLockRetryKey,
+  isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
   sessionInputLockRetryKey,
+  sessionInputStreamLimitRetryKey,
 } from "./types.js";
 import type {
   CancelSessionInputParams,
@@ -48,6 +50,12 @@ const DEFAULT_DEAD_LETTER_TIMEOUT_MS = 10_000;
  * message in the meantime still supersedes it.
  */
 const LOCK_RETRY_DELAY_MS = 30_000;
+/**
+ * How long the one stream-cap re-queue of a consume-on-claim input waits before
+ * it is claimable (T-e55a19c7a89a), when `openNodeProcessStream`'s own slot
+ * wait ran out while Sidekick's per-connection cap was still full.
+ */
+const STREAM_LIMIT_RETRY_DELAY_MS = 15_000;
 /** Queue-metrics series names (infra/queue-metrics.ts). */
 export const SESSION_INPUT_QUEUE_SERIES = "session-input";
 export const SESSION_INPUT_INTERRUPT_SERIES = "session-input:interrupt";
@@ -668,17 +676,36 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
   /**
    * A consume-on-claim input is at most once: its receipt is written when it
-   * is claimed, so a failed turn is normally gone. A turn that could not take
-   * a session write lock never reached the transcript (a turn that did is
-   * finished as processed before this), so nothing of it ran, and running it
-   * again is safe. It gets exactly one more try, under a marked key, delayed;
-   * the copy is never re-queued (#816).
+   * is claimed, so a failed turn is normally gone. Two pre-turn failures never
+   * reach the transcript and are safe to try once more, under a marked key,
+   * delayed (the copy is never re-queued again):
+   * - a session write lock timeout (#816),
+   * - Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`,
+   *   T-e55a19c7a89a), only when `hasPersisted` confirmed nothing reached the
+   *   transcript.
    */
-  const requeueAfterLockTimeout = (item: QueuedSessionInput, error: unknown): boolean => {
-    if (!isSessionWriteLockTimeoutError(error) || isSessionInputLockRetryKey(item.idempotencyKey)) {
+  const requeueConsumeOnClaimOnce = (
+    item: QueuedSessionInput,
+    error: unknown,
+    opts?: { confirmedUnpersisted?: boolean },
+  ): boolean => {
+    if (isSessionInputOnceRetryKey(item.idempotencyKey)) {
       return false;
     }
-    const retryKey = sessionInputLockRetryKey(item.idempotencyKey);
+    let retryKey: string;
+    let delayMs: number;
+    let why: string;
+    if (isSessionWriteLockTimeoutError(error)) {
+      retryKey = sessionInputLockRetryKey(item.idempotencyKey);
+      delayMs = LOCK_RETRY_DELAY_MS;
+      why = "could not take a session lock";
+    } else if (opts?.confirmedUnpersisted === true && isSidekickStreamLimitError(error)) {
+      retryKey = sessionInputStreamLimitRetryKey(item.idempotencyKey);
+      delayMs = STREAM_LIMIT_RETRY_DELAY_MS;
+      why = "hit Sidekick's process stream cap before starting";
+    } else {
+      return false;
+    }
     try {
       const payload = item.payload;
       const runAuthority = payload.runAuthority === "owner" ? payload.runAuthority : undefined;
@@ -694,30 +721,34 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }),
         {
           now: now(),
-          availableAt: now() + LOCK_RETRY_DELAY_MS,
+          availableAt: now() + delayMs,
           ...(runAuthority ? { runAuthority } : {}),
         },
       );
       deps.logger.warn(
-        `consume-on-claim session input could not take a session lock; re-queued once as ${retryKey} ` +
-          `(${result.status}, in ${LOCK_RETRY_DELAY_MS / 1000} s): deliveryId=${item.deliveryId} ` +
+        `consume-on-claim session input ${why}; re-queued once as ${retryKey} ` +
+          `(${result.status}, in ${delayMs / 1000} s): deliveryId=${item.deliveryId} ` +
           `sessionKey=${item.sessionKey} ${errorText(error)}`,
       );
       return true;
     } catch (requeueError) {
       deps.logger.warn(
-        `consume-on-claim session input lock retry could not be queued: deliveryId=${item.deliveryId} ${errorText(requeueError)}`,
+        `consume-on-claim session input retry could not be queued: deliveryId=${item.deliveryId} ${errorText(requeueError)}`,
       );
       return false;
     }
   };
 
-  const fail = async (item: QueuedSessionInput, error: unknown): Promise<void> => {
+  const fail = async (
+    item: QueuedSessionInput,
+    error: unknown,
+    opts?: { confirmedUnpersisted?: boolean },
+  ): Promise<void> => {
     if (stopped) {
       return;
     }
     if (item.consumedOnClaim) {
-      if (requeueAfterLockTimeout(item, error)) {
+      if (requeueConsumeOnClaimOnce(item, error, opts)) {
         return;
       }
       deps.logger.warn(
@@ -1008,6 +1039,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         });
         finish(item, "processed");
       } catch (error) {
+        let confirmedUnpersisted = false;
         try {
           if (await deps.hasPersisted(item)) {
             // The turn entered transcript history, so it was consumed even if
@@ -1015,6 +1047,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             finish(item, "processed");
             return;
           }
+          confirmedUnpersisted = true;
         } catch (persistenceError) {
           if (persistenceError instanceof SessionInputPersistenceRepairError) {
             await fail(item, persistenceError);
@@ -1025,7 +1058,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         if (holdForNextProcess(item, "turn-failed-during-drain")) {
           return;
         }
-        await fail(item, error);
+        await fail(item, error, { confirmedUnpersisted });
       }
     } finally {
       if (heartbeat) {

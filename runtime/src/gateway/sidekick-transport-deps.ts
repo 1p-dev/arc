@@ -26,7 +26,12 @@ export function sidekickTransportDeps(
     node: (nodeId) => {
       const node = registry.get(nodeId);
       return node
-        ? { displayName: node.label ?? node.displayName, caps: node.caps, commands: node.commands }
+        ? {
+            displayName: node.label ?? node.displayName,
+            ...(node.platform ? { platform: node.platform } : {}),
+            caps: node.caps,
+            commands: node.commands,
+          }
         : undefined;
     },
     allowed: (nodeId, command) => {

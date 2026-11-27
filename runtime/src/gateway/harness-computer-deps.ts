@@ -24,6 +24,7 @@ export function harnessComputerDeps(registry: Pick<NodeRegistry, "invoke" | "get
             relay: sidekickNodeServesProcessStreamRelay(node),
             connection: node.connId,
             ...(node.platform ? { platform: node.platform } : {}),
+            ...(node.version ? { sidekickVersion: node.version } : {}),
             ...((node.label ?? node.displayName) ? { displayName: node.label ?? node.displayName } : {}),
           }
         : { connected: false };

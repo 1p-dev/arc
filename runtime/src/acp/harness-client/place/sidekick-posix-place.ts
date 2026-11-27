@@ -17,6 +17,7 @@ import {
 } from "../computer-cli.js";
 import type { HarnessComputerDeps } from "../computer-session.js";
 import { HarnessRequestError } from "../connection.js";
+import { harnessAdapterCommand } from "../launch.js";
 import { removeRemoteHarnessAgentHomes } from "../remote-agent-homes.js";
 import { writeRemoteHarnessFolder } from "../remote-folder.js";
 import { ensureRemoteAgentHome } from "../remote-home.js";
@@ -69,6 +70,7 @@ export class SidekickPosixPlace implements HarnessPlace {
       shell: COMPUTER_CLI_SHELL,
       ...(home !== undefined ? { home } : {}),
       connected: facts.connected,
+      ...(facts.sidekickVersion ? { sidekickVersion: facts.sidekickVersion } : {}),
       relay: facts.relay === true ? "unix" : "none",
     };
   }
@@ -105,11 +107,15 @@ export class SidekickPosixPlace implements HarnessPlace {
   async run(command: PlaceCommand, options: PlaceRunOptions): Promise<PlaceRunResult> {
     return await runOverTransport({
       transport: this.transport,
-      node: await this.findNode(),
+      ...("script" in command ? { node: await this.findNode() } : {}),
       defaultCwd: POSIX_DEFAULT_CWD,
       command,
       options,
     });
+  }
+
+  adapterCommand(definition: HarnessDefinition): { command: string; args: string[] } {
+    return harnessAdapterCommand(definition);
   }
 
   async findCli(definition: HarnessDefinition): Promise<string | undefined> {
@@ -128,7 +134,12 @@ export class SidekickPosixPlace implements HarnessPlace {
   }
 
   async ensureAgentHome(agentId: string): Promise<string> {
-    return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({ transport: this.transport, place: this, agentId });
+    return await (this.deps.ensureHome ?? ensureRemoteAgentHome)({
+      transport: this.transport,
+      place: this,
+      nodeId: this.computer.nodeId,
+      agentId,
+    });
   }
 
   async writeHarnessFolder(params: {

@@ -776,6 +776,23 @@ describe("harness chats in the sidebar's agent scope", () => {
     expect(keysFor(["chat"], "coder")).toEqual([]);
   });
 
+  it("keeps a moved claude harness chat under claude only in the sidebar (T-6ba319d295fe)", () => {
+    const manager = "agent:manager:subagent:claude-mgr";
+    const otherLead = "agent:coder:aa:other-lead";
+    chat(manager, 7, { agentId: "manager" });
+    chat(otherLead, 6, { agentId: "coder" });
+    sessionIndexSetLineage("agent:claude:acp:typed", { leadKey: manager, rootKey: LEAD, depth: 2 });
+    expect(keysFor(["chat"], "claude")).toEqual(["agent:claude:acp:typed"]);
+    expect(keysFor(["chat"], "main")).toEqual([LEAD]);
+    expect(keysFor(["chat"], "manager")).toEqual([manager]);
+
+    sessionIndexSetLineage("agent:claude:acp:typed", { leadKey: otherLead, rootKey: otherLead, depth: 1 });
+    expect(keysFor(["chat"], "claude")).toEqual(["agent:claude:acp:typed"]);
+    expect(keysFor([], "claude")).toEqual(["agent:claude:acp:once", "agent:claude:acp:typed"].toSorted());
+    expect(keysFor(["chat"], "coder")).toEqual([otherLead]);
+    expect(keysFor([], "coder")).toEqual([otherLead]);
+  });
+
   describe("a harness agent's chat, started by main and moved under a manager", () => {
     const MANAGER = "agent:manager:subagent:mgr";
     const TYPED = "agent:arc-coder:acp:typed";

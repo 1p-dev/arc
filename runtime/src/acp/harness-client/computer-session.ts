@@ -18,7 +18,8 @@ import { releaseRemoteHarnessKeyFiles } from "../../vault/harness-key-files-remo
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
 import type { HarnessConnection } from "./connection.js";
-import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
+import { type SidekickPlace, sidekickPlace } from "./place/sidekick-place.js";
+import type { PlaceVerdict } from "./place/types.js";
 import { REMOTE_HARNESSES_FOLDER, type writeRemoteHarnessFolder } from "./remote-folder.js";
 import { type ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
 import type { RemoteKeyFileSink } from "./remote-key-files.js";
@@ -46,7 +47,7 @@ export class HarnessComputerSide {
   private home: string | undefined;
   private readonly keySink: RemoteKeyFileSink;
   /** The computer as a place (`place/`): its transport and Arc's helpers there. */
-  readonly where: SidekickPosixPlace;
+  readonly where: SidekickPlace;
 
   constructor(
     readonly computer: AcpRuntimeComputer,
@@ -55,7 +56,7 @@ export class HarnessComputerSide {
     /** Opens the session's connection for a key written before the session opened, and answers its key verbs. */
     openForKeys: () => Promise<AcpChannelKeyFiles | null>,
   ) {
-    this.where = new SidekickPosixPlace({ name: computer.name, nodeId: computer.nodeId }, deps);
+    this.where = sidekickPlace({ name: computer.name, nodeId: computer.nodeId }, deps);
     this.keySink = this.where.keyFileSink({
       sessionKey: plan.sessionKey,
       recipient: resolveAgentIdFromSessionKey(plan.sessionKey),
@@ -81,12 +82,18 @@ export class HarnessComputerSide {
   /** Checks that the session can run there with its reach, and finds (and makes, the first time) its folder. */
   async place(): Promise<ComputerPlace> {
     const { definition, sessionKey } = this.plan;
-    const verdict = this.where.check(definition, {
+    const verdict: PlaceVerdict = this.where.check(definition, {
       agentId: resolveAgentIdFromSessionKey(sessionKey),
       reach: this.computer.reach,
     });
     if (!verdict.ok) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", verdict.error);
+    }
+    if (!verdict.reach) {
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `The computer check for ${this.computer.name} returned no reach, so ${definition.displayName} was not started there.`,
+      );
     }
     this.home ??= await this.where.ensureAgentHome(resolveAgentIdFromSessionKey(sessionKey));
     // `<home>/.player-one/agents/<id>` less `agents/<id>`: `.player-one`, which every agent's folder there is under.
@@ -97,6 +104,16 @@ export class HarnessComputerSide {
   /** The folder that holds Arc's folders for harnesses on the computer, beside the agents' own (`remote-folder.ts`). */
   harnessesRoot(place: ComputerPlace): string {
     return this.where.paths.join(place.processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
+  }
+
+  /**
+   * The harness's adapter command and arguments on this computer, resolved through its place (with `findCli`
+   * substituting the absolute CLI path where the place finds one).
+   */
+  async adapterCommand(): Promise<{ command: string; args: string[] }> {
+    const base = this.where.adapterCommand(this.plan.definition);
+    const cli = await this.where.findCli(this.plan.definition);
+    return cli ? { ...base, command: cli } : base;
   }
 
   /**

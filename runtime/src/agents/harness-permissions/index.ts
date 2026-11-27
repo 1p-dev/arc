@@ -95,11 +95,11 @@
  *   a steer to a harness, for the inside rule at the delivering door.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
- * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`, at a session's open; and
- *   `acp/harness-client/runtime.ts`, at its `ensureSession`, so a start is refused before anything exists.
- * - `acp/harness-client/place/sidekick-posix-place.ts`: `checkHarnessComputer`, as a computer's
- *   place check; `acp/harness-client/place/place-for.ts`: the `HarnessComputerFacts` type only (a value import
- *   from here made the build's lazy imports ineffective, 27 Nov 2026).
+ * - `acp/harness-client/computer-session.ts`: the `HarnessComputerFacts` type (its place checks via
+ *   `sidekickPlace`).
+ * - `acp/harness-client/place/sidekick-posix-place.ts` and `acp/harness-client/place/sidekick-windows-place.ts`:
+ *   `checkHarnessComputer`, as a computer's place check; `acp/harness-client/place/place-for.ts`: the
+ *   `HarnessComputerFacts` type only (a value import from here made the build's lazy imports ineffective, 27 Nov 2026).
  * - `mcp-server/tools/session-agent-tools.ts`: `harnessSessionHasPolicy`,
  *   `harnessToolDoorLimits`, `harnessToolServed`.
  * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,

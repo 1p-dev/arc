@@ -177,6 +177,12 @@ describe("Arc's MCP bridge", () => {
     ]);
   });
 
+  // Security review of S1 (Windows named pipe squatting): once the relay closes, another account could claim the
+  // freed pipe name, so the bridge must have only one `connect(` call and exit on close/error — never reconnecting.
+  it("contains only a single connect() call, with no reconnect loop", () => {
+    expect(ARC_MCP_BRIDGE_SCRIPT.match(/\bconnect\s*\(/gu)).toHaveLength(1);
+  });
+
   it("drops a line that is not one JSON-RPC object, and a relay answer that is not JSON, without stopping", async () => {
     const relay = await standInRelay();
     const { answers } = await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [

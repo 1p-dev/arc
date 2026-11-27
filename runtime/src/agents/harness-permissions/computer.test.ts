@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_HARNESS, HARNESS_IDS, HARNESSES, OPENCODE_HARNESS } from "../../canon/harnesses/index.js";
+import {
+  ANTIGRAVITY_HARNESS,
+  CLAUDE_HARNESS,
+  HARNESS_IDS,
+  HARNESSES,
+  OPENCODE_HARNESS,
+} from "../../canon/harnesses/index.js";
 import { checkHarnessComputer, type HarnessComputerPlan } from "./computer.js";
 
 const LINUX = { connected: true, platform: "linux", displayName: "Sam's server", relay: true };
@@ -56,12 +62,84 @@ describe("whether a harness agent's session can run on its paired computer", () 
     }
   });
 
-  it("refuses Windows, where an adapter starts through cmd.exe, whatever the reach", () => {
+  it("refuses Windows for harnesses that do not run on Windows yet, whatever the reach", () => {
     for (const platform of ["win32", "Windows 11"]) {
       const verdict = check({ computer, facts: { ...LINUX, platform } });
       expect(verdict.ok).toBe(false);
       expect(!verdict.ok && verdict.error).toContain("cmd.exe");
     }
+  });
+
+  it("refuses bridged Windows harnesses until Sidekick carries the Windows relay, naming the Sidekick version", () => {
+    const noRelay = check({
+      definition: ANTIGRAVITY_HARNESS,
+      computer,
+      facts: {
+        connected: true,
+        platform: "win32",
+        displayName: "host.example.com",
+        relay: false,
+        sidekickVersion: "1.2.0",
+      },
+    });
+    expect(noRelay).toEqual({
+      ok: false,
+      error:
+        "Antigravity CLI needs a Sidekick with the Windows relay, newer than 1.2.0, on host.example.com. Update Sidekick on host.example.com, then send again.",
+    });
+
+    const noVersion = check({
+      definition: ANTIGRAVITY_HARNESS,
+      computer,
+      facts: { connected: true, platform: "win32", displayName: "host.example.com", relay: false },
+    });
+    expect(noVersion).toEqual({
+      ok: false,
+      error:
+        "Antigravity CLI needs a newer Sidekick with the Windows relay on host.example.com. Update Sidekick on host.example.com, then send again.",
+    });
+
+    // With the Windows relay cap present, computer reach runs; folder reach still needs a sandbox.
+    expect(
+      check({
+        definition: ANTIGRAVITY_HARNESS,
+        computer,
+        facts: {
+          connected: true,
+          platform: "win32",
+          displayName: "host.example.com",
+          relay: true,
+          sidekickVersion: "1.3.0",
+        },
+      }),
+    ).toEqual({ ok: true, reach: "computer" });
+    expect(
+      check({
+        definition: ANTIGRAVITY_HARNESS,
+        computer: folder,
+        facts: { connected: true, platform: "win32", displayName: "host.example.com", relay: true },
+      }).ok,
+    ).toBe(false);
+
+    // An over-acp harness that supports Windows is not refused by the relay check.
+    const claudeWin = {
+      ...CLAUDE_HARNESS,
+      runsOn: ["linux", "macos", "windows"] as const,
+      acp: { ...CLAUDE_HARNESS.acp, windows: { command: "claude.exe", args: ["acp"] } },
+    };
+    expect(
+      check({
+        definition: claudeWin,
+        computer,
+        facts: {
+          connected: true,
+          platform: "win32",
+          displayName: "host.example.com",
+          relay: false,
+          sidekickVersion: "1.2.0",
+        },
+      }),
+    ).toEqual({ ok: true, reach: "computer" });
   });
 
   it("refuses a computer that is not connected, by its shown name", () => {

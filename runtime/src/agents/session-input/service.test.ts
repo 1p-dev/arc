@@ -4,8 +4,10 @@ import {
   type MaintenanceScheduler,
   startMaintenanceScheduler,
 } from "../../gateway/maintenance-scheduler.js";
+import { NodeProcessStreamError } from "../../infra/node-process-stream-call.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
+import { SIDEKICK_STREAM_LIMIT } from "../../infra/sidekick-process-stream.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   createSessionInputDeliveryService,
@@ -693,6 +695,106 @@ describe("session input delivery service", () => {
     await harness.service.waitForIdle();
     expect(runTurn).toHaveBeenCalledTimes(2);
     expect(harness.service.deliver(request).status).toBe("processed");
+  });
+
+  // T-e55a19c7a89a: if a harness resume still hits Sidekick's 16-stream cap after open's own slot wait runs out,
+  // re-queue the consume-on-claim wake once (delayed, by code, only when nothing reached the transcript) and drop
+  // any second limit failure so it cannot loop.
+  it("re-queues an at-most-once input once on SIDEKICK_STREAM_LIMIT by code and drops a second failure", async () => {
+    const streamLimitError = () =>
+      new Error("This chat's own harness session could not be resumed: 16 process streams", {
+        cause: new NodeProcessStreamError(
+          SIDEKICK_STREAM_LIMIT,
+          "this connection already has 16 process streams, the most it may",
+        ),
+      });
+    const runTurn = vi.fn(async (_item: { idempotencyKey: string }) => {
+      throw streamLimitError();
+    });
+    const harness = createHarness({
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+    const request = {
+      sessionKey: "agent:agy-pc:acp:stream-limit",
+      idempotencyKey: "restart-stream-limit",
+      input: {
+        kind: "system" as const,
+        type: "gateway-restart" as const,
+        text: "Review the interrupted turn",
+      },
+      consumeOnClaim: true as const,
+    };
+    harness.service.deliver(request);
+
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledOnce();
+    expect(harness.store.countQueued()).toBe(1);
+
+    // Delayed: not claimable immediately.
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledOnce();
+
+    harness.advance(15_000);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn.mock.calls.map(([item]) => item.idempotencyKey)).toEqual([
+      "restart-stream-limit",
+      "restart-stream-limit:stream-limit-retry",
+    ]);
+
+    // Once only: a second SIDEKICK_STREAM_LIMIT failure on the retry copy is dropped as today, so it cannot loop.
+    expect(harness.store.countQueued()).toBe(0);
+    harness.advance(120_000);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(runTurn).toHaveBeenCalledTimes(2);
+    expect(harness.service.deliver(request).status).toBe("processed");
+  });
+
+  it("does not re-queue a consume-on-claim input on wording alone or when transcript persistence is present or unknown", async () => {
+    // Wording without SIDEKICK_STREAM_LIMIT code is not re-queued.
+    const wordingRun = vi.fn(async () => {
+      throw new Error("this connection already has 16 process streams, the most it may");
+    });
+    const wordingHarness = createHarness({ runTurn: wordingRun });
+    harnesses.push(wordingHarness);
+    wordingHarness.service.deliver({
+      sessionKey: "agent:agy-pc:acp:stream-limit-words",
+      idempotencyKey: "restart-stream-limit-words",
+      input: { kind: "system" as const, type: "gateway-restart" as const, text: "Resume" },
+      consumeOnClaim: true as const,
+    });
+    await wordingHarness.service.drainNow();
+    await wordingHarness.service.waitForIdle();
+    expect(wordingRun).toHaveBeenCalledOnce();
+    expect(wordingHarness.store.countQueued()).toBe(0);
+
+    // If the turn already entered the transcript, a trailing SIDEKICK_STREAM_LIMIT error does not re-queue.
+    let checks = 0;
+    const persistedRun = vi.fn(async () => {
+      throw new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, "16 streams");
+    });
+    const persistedHarness = createHarness({
+      runTurn: persistedRun,
+      hasPersisted: vi.fn(async () => {
+        checks += 1;
+        return checks >= 2;
+      }),
+    });
+    harnesses.push(persistedHarness);
+    persistedHarness.service.deliver({
+      sessionKey: "agent:agy-pc:acp:stream-limit-persisted",
+      idempotencyKey: "restart-stream-limit-persisted",
+      input: { kind: "system" as const, type: "gateway-restart" as const, text: "Resume" },
+      consumeOnClaim: true as const,
+    });
+    await persistedHarness.service.drainNow();
+    await persistedHarness.service.waitForIdle();
+    expect(persistedRun).toHaveBeenCalledOnce();
+    expect(persistedHarness.store.countQueued()).toBe(0);
   });
 
   it("does not reclaim at-most-once input after the old gateway stops", async () => {

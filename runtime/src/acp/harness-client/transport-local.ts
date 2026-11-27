@@ -25,7 +25,7 @@ export class LocalProcessTransport implements AcpTransport {
       throw new Error("A relay socket is the gateway's own on this instance; the launch must not ask for one.");
     }
     const child = (this.deps.spawn ?? spawn)(launch.command, launch.args, {
-      cwd: launch.cwd,
+      ...(launch.cwd !== undefined ? { cwd: launch.cwd } : {}),
       env: launch.env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
@@ -81,7 +81,7 @@ function startedOrFailed(child: ChildProcessWithoutNullStreams, launch: AcpLaunc
       const why =
         error.code !== "ENOENT"
           ? error.message
-          : fs.existsSync(launch.cwd)
+          : launch.cwd === undefined || fs.existsSync(launch.cwd)
             ? `${launch.command} was not found`
             : `its working folder ${launch.cwd} does not exist`;
       reject(new Error(`The harness's ACP adapter could not be started: ${why}.`, { cause: error }));

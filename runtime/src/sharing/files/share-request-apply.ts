@@ -38,7 +38,8 @@ import { fileTabSource } from "../documents.js";
 import { deriveShareLink, parseShareLink } from "../link.js";
 import { createReadonlyShare } from "../readonly/arm.js";
 import { addShareDocuments, askToJoin, createShare, lookupShare, updateShareSettings } from "../service.js";
-import { getShareRosterMember } from "../store-roster.js";
+import { findShareRosterMemberByKey, getShareRosterMember } from "../store-roster.js";
+import type { ShareRecord } from "../store-rows.js";
 import { SHARE_WIRE_VERSION, type ShareAuthority, type ShareRefusal } from "../types.js";
 import { setShareChatAlways, setShareChatBudgetLimit } from "../wake.js";
 import { newShareChain } from "./send-dispatch.js";
@@ -63,15 +64,122 @@ function tabsStillShowing(sessionKey: string, picks: readonly ShareDocumentPick[
 }
 
 /**
- * A card about a files share acts only on a share the asking chat owns (security
+ * Ownership check shared by raise-time validation (`checkShareRequestChange`)
+ * and apply-time enforcement (`ownedByAskingChat`) (security code review, note 20):
+ * - `add` acts only on a `files` share the asking chat owns;
+ * - `update` acts on a chat-bound share (`files` or `chat`) only when the asking
+ *   chat owns it, and on a public link (`agent`, which has no chat) when owned.
+ */
+function ownershipProblemFor(share: ShareRecord, sessionKey: string, mode: "add" | "update"): string | null {
+  if (mode === "add") {
+    return share.kind === "files" && share.role === "owner" && share.localSessionKey === sessionKey
+      ? null
+      : "That share is not one this chat owns, so nothing was changed.";
+  }
+  if (share.kind === "agent") {
+    return share.role === "owner" ? null : "That share is not one this chat owns, so nothing was changed.";
+  }
+  return share.role === "owner" && share.localSessionKey === sessionKey
+    ? null
+    : "That share is not one this chat owns, so nothing was changed.";
+}
+
+function shareNameProblemFor(claimed: string, actual: string): string | null {
+  return claimed === actual.trim() ? null : "The share name on this request does not match that share.";
+}
+
+/**
+ * Check a `share` permission request before any card is raised (security code
+ * review, note 20; T-60f4bbd30976): a card naming another chat's share, a share
+ * that does not exist, or a spoofed share name is refused here rather than only
+ * at apply time, so no card ever shows a model-chosen name for a share this
+ * chat does not hold.
+ */
+export function checkShareRequestChange(change: ShareRequestChange, sessionKey?: string): string | null {
+  const chat = sessionKey?.trim();
+  if (!chat) {
+    return "This request has no chat to act in, so nothing was changed.";
+  }
+  switch (change.action) {
+    case "create":
+    case "ask":
+    case "wake-limit":
+      return null;
+    case "add": {
+      const found = lookupShare(change.shareId);
+      if (!found.ok) {
+        return found.message;
+      }
+      return ownershipProblemFor(found.share, chat, "add") ?? shareNameProblemFor(change.shareName, found.share.name);
+    }
+    case "update": {
+      const found = lookupShare(change.shareId);
+      if (!found.ok) {
+        return found.message;
+      }
+      return (
+        ownershipProblemFor(found.share, chat, "update") ?? shareNameProblemFor(change.shareName, found.share.name)
+      );
+    }
+    case "invite": {
+      const found = lookupShare(change.shareId);
+      if (!found.ok) {
+        return found.message;
+      }
+      if (found.share.role !== "owner" || found.share.localSessionKey !== chat) {
+        return "Only the owner's chat can hand on this share's link.";
+      }
+      const nameProblem = shareNameProblemFor(change.shareName, found.share.name);
+      if (nameProblem) {
+        return nameProblem;
+      }
+      const via = lookupShare(change.to.shareId);
+      if (!via.ok) {
+        return via.message;
+      }
+      if (via.share.localSessionKey !== chat) {
+        return "That member's share is not in this chat, so the link was not sent.";
+      }
+      const member = getShareRosterMember(via.share.localId, change.to.participantId);
+      if (!member || member.isSelf) {
+        return "That member is no longer on the share's roster, so the link was not sent.";
+      }
+      return null;
+    }
+    case "awake": {
+      const found = lookupShare(change.shareId);
+      if (!found.ok) {
+        return found.message;
+      }
+      if (found.share.localSessionKey !== chat || found.share.state !== "active") {
+        return "That share is not live in this chat.";
+      }
+      const nameProblem = shareNameProblemFor(change.shareName, found.share.name);
+      if (nameProblem) {
+        return nameProblem;
+      }
+      if (change.sender !== "anyone") {
+        const member = findShareRosterMemberByKey(found.share.localId, change.sender.instanceKey);
+        if (!member || member.isSelf) {
+          return "Always names a member of this share, or anyone in it.";
+        }
+      }
+      return null;
+    }
+  }
+}
+
+/**
+ * A card about a share acts only on a share the asking chat owns (security
  * code review, note 20): the change names a share by id, and an approval must
  * never reach another chat's share, whatever the card's text said. An `agent`
  * kind share has no chat and is decided by the service's own checks.
  */
-function ownedByAskingChat(shareId: string, sessionKey: string): void {
+function ownedByAskingChat(shareId: string, sessionKey: string, mode: "add" | "update"): void {
   const share = ensure(lookupShare(shareId)).share;
-  if (share.kind === "files" && (share.role !== "owner" || share.localSessionKey !== sessionKey)) {
-    throw new Error("That share is not one this chat owns, so nothing was changed.");
+  const problem = ownershipProblemFor(share, sessionKey, mode);
+  if (problem) {
+    throw new Error(problem);
   }
 }
 
@@ -94,6 +202,9 @@ async function invite(
   }
   const link = ensure(deriveShareLink(share, authority, resolveA2aExpectedOrigin())).link;
   const via = ensure(lookupShare(change.to.shareId)).share;
+  if (via.localSessionKey !== sessionKey) {
+    throw new Error("That member's share is not in this chat, so the link was not sent.");
+  }
   const member = getShareRosterMember(via.localId, change.to.participantId);
   if (!member || member.isSelf) {
     throw new Error("That member is no longer on the share's roster, so the link was not sent.");
@@ -201,7 +312,7 @@ export async function applyShareRequest(
       };
     }
     case "add":
-      ownedByAskingChat(change.shareId, sessionKey);
+      ownedByAskingChat(change.shareId, sessionKey, "add");
       ensure(
         await addShareDocuments(authority, {
           shareId: change.shareId,
@@ -241,7 +352,7 @@ export async function applyShareRequest(
       );
       return;
     case "update":
-      ownedByAskingChat(change.shareId, sessionKey);
+      ownedByAskingChat(change.shareId, sessionKey, "update");
       ensure(await updateShareSettings(authority, { shareId: change.shareId, patch: change.patch }));
       return;
     case "wake-limit":
