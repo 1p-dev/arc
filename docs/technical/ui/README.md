@@ -125,7 +125,7 @@ A chat with a harness agent (`isHarnessChat`, `ui/src/lib/harness-chat.ts`, from
 
 A harness's own subagents are helper chats of its chat (`harnessSubagentOfChat`): they list in the helper row and the sidebar like any helper, fill as they work, and show `HarnessSubagentNotice` where the composer would be, because only the harness runs them. A message from another session of the same harness whose process is no Arc chat is drawn by `TeamChatMessageCard` as "<harness> session, not an Arc chat", with its words treated as words from elsewhere. In the sidebar, a harness chat an open team draws under its starter is left out of the flat list (`nested-harness.ts`) and its activity counts for the starter's row, so each day keeps its heading (`groupByDay`).
 
-The approval cards for a harness agent's wider needs come from the runtime's own question and are answered with Approve and No: `harness-reach` (a harness agent on a paired computer changing anything) and `instructions-edit`, which also draws the whole new file with any character that would not show as its code point (`ui/src/components/permissions/InstructionsEditText.tsx`).
+The approval cards for a harness agent's wider needs come from the runtime's own question and are answered with Approve and No: `harness-reach` (a harness agent on a paired computer changing anything; none is raised since A-1127-07, and one raised before is still answered) and `instructions-edit`, which also draws the whole new file with any character that would not show as its code point (`ui/src/components/permissions/InstructionsEditText.tsx`).
 
 ## The Help panel
 

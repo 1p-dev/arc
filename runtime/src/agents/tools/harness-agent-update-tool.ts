@@ -1,15 +1,12 @@
 /**
  * Tool: harness_agent_update -- the agent equivalent of the Harness settings on
  * a harness agent's page (round brief, milestone 4). One check for both,
- * `agents/agent-harness/update.ts`: the gates a creation has, and nothing an
- * agent may not widen (letting a read-only agent change anything again, an MCP
- * server that needs a secret, the computer it runs on), which stay the
- * operator's on the page.
- *
- * What the agent may change (`mayChange`: nothing, its folder or anything) an
- * agent may widen from its folder to anything on this installation; on a
- * paired computer that widening puts a card to the operator, and the tool
- * answers `pending` with the card's request id, having written nothing.
+ * `agents/agent-harness/update.ts`: the gates a creation has. What only the
+ * operator set before (the computer it runs on, a read-only agent let to write
+ * again, anything on a paired computer, an MCP server that uses a secret) this
+ * call confirms (A-1127-07): it answers `confirm_required` with a token, and
+ * the same call with `confirm` and `reason` goes ahead. The step is not
+ * described here (Frank, 26 Nov 2026 20:14); its answer says what to send.
  *
  * Registered in TOOLS_PROVISIONING (owner tier, never sandbox-reachable),
  * beside agent_profile_update.
@@ -20,31 +17,25 @@ import { rosterHarnessOf } from "../agent-harness/execution-kind.js";
 import { HARNESS_CHANGE_SCOPES } from "../agent-harness/scope.js";
 import { defaultHarnessUpdateDeps } from "../agent-harness/update-deps.js";
 import { updateHarnessAgent } from "../agent-harness/update.js";
-import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
+import { CALL_CONFIRM_PROPERTIES } from "./registry/tool-schemas.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
 }
 
-export function createHarnessAgentUpdateTool(ctx: {
-  sessionKey?: string;
-  runId?: string;
-  operatorDeviceTurn?: OperatorDeviceTurn;
-}) {
+export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?: string }) {
   return {
     name: "harness_agent_update",
     label: "Change Harness Agent",
     description:
-      "Changes a harness agent's settings (agents_list shows them as its harness): what it may change, its default model, the models it may use, its default effort, its MCP servers and its routing profile. Only what you pass changes. mayChange is nothing (read-only), folder (its own folder) or anything (install tools and change any file, its sandbox off). On this installation you may give anything, since the container is the limit; on a paired computer it waits for the operator's yes on a card (give a reason, and pass mayChange alone): the answer is pending with a request id, nothing changes until they answer, and you are told the answer. Letting a read-only agent change anything again, the computer it runs on and an MCP server that needs a secret are the operator's, on the agent's page. Its harness stays the one it was made on. Its sessions take a change when they next start.",
+      "Changes a harness agent's settings (agents_list shows them as its harness): what it may change, its default model, the models it may use, its default effort, its MCP servers and its routing profile. Only what you pass changes. mayChange is nothing (read-only), folder (its own folder) or anything (install tools and change any file, its sandbox off). Its harness stays the one it was made on. Its sessions take a change when they next start.",
     parameters: {
       type: "object",
       required: ["agentId", "harness"],
       properties: {
         agentId: { type: "string", description: "Id of the harness agent to change." },
-        reason: {
-          type: "string",
-          description: "Why, one sentence the operator reads on the card, when the change waits for their yes.",
-        },
+        ...CALL_CONFIRM_PROPERTIES,
         harness: {
           type: "object",
           description: "The settings to change; any left out keep their value.",
@@ -85,28 +76,17 @@ export function createHarnessAgentUpdateTool(ctx: {
         {
           agentId,
           patch: params.harness,
-          editor: { kind: "agent", sessionKey: ctx.sessionKey, runId: ctx.runId },
-          ...(typeof params.reason === "string" ? { reason: params.reason } : {}),
-          ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+          editor: {
+            kind: "agent",
+            sessionKey: ctx.sessionKey,
+            runId: ctx.runId,
+            confirm: { ...toolCallConfirmOf("harness_agent_update", params), items: [] },
+          },
         },
         defaultHarnessUpdateDeps(),
       );
       if (!result.ok) {
         return jsonText({ updated: false, error: result.error, message: result.message });
-      }
-      if (result.asked) {
-        // On the operator's card: nothing was written, announced or ended, and the answer comes as a turn of its own.
-        return jsonText({
-          updated: false,
-          status: "pending",
-          requestId: result.asked.requestId,
-          question: result.asked.question,
-          ...(result.asked.alreadyAsked ? { alreadyAsked: true } : {}),
-          message: result.asked.message,
-          agentId: result.agentId,
-          harness: rosterHarnessOf(result.harness),
-          changed: [],
-        });
       }
       return jsonText({
         updated: result.changed.length > 0,

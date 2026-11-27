@@ -4,18 +4,20 @@
  * `checkHarnessReachRequest` when the card is raised, and
  * `applyHarnessReachRequest` on the operator's yes.
  *
+ * No card is raised any more: an agent confirms that widening itself
+ * (A-1127-07, `harness-permissions/settings.ts`). A card raised before still
+ * stands, and its yes is applied here.
+ *
  * Both read the agent as it is then. The card stands only while the harness
- * agent still exists, still runs on the computer the card names, still changes
- * only its folder, and while an agent's widening there still needs the
- * operator (`harnessScopeVerdict` answers ask). Anything else since, a move, a
- * narrowing to read-only or a widening the operator made themselves, leaves
- * the agent as it is, and the card says nothing was changed. The apply is the
- * operator's own change, through the one check every change takes
- * (`update.ts`), naming `mayChange` alone.
+ * agent still exists, still runs on the computer the card names, and still
+ * changes only its folder. Anything else since, a move, a narrowing to
+ * read-only or a widening made meanwhile, leaves the agent as it is, and the
+ * card says nothing was changed. The apply is the operator's own change,
+ * through the one check every change takes (`update.ts`), naming `mayChange`
+ * alone.
  */
 
 import type { HarnessReachRequestChange } from "../../canon/permission-requests-harness-reach.js";
-import { harnessScopeVerdict } from "../harness-permissions/index.js";
 import { scopeOf } from "./scope.js";
 import type { AgentHarnessRow } from "./store.js";
 import type { HarnessUpdateDeps } from "./update.js";
@@ -36,8 +38,7 @@ export function harnessReachRequestStale(
   if (scopeOf(row) !== change.from) {
     return `${agentId} no longer changes only its folder there`;
   }
-  const verdict = harnessScopeVerdict({ kind: "agent" }, { machine: row.machine, before: "folder", after: change.to });
-  return verdict.verdict === "ask" ? null : `letting ${agentId} change anything no longer waits for a card`;
+  return null;
 }
 
 /** The host's check as the card is raised: the same staleness, read from the store. */

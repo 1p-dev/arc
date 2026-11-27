@@ -30,6 +30,7 @@ import { settleNewAgentRecord } from "../agent-record/settle.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { genericProfileStrengths, writeAgentProfile } from "../agent-registry.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { setAgentOwner } from "../sandbox/ownership.js";
 import {
@@ -332,7 +333,13 @@ export function createAgentCreateTool(
           ? undefined
           : await planHarnessCreation(
               { harness: harnessParam, profile: profileParam, tools: toolsParam, skills, preloadSkills, sandbox },
-              options.creator ?? { kind: "agent", sessionKey: options.sessionKey, runId: options.runId },
+              options.creator ?? {
+                kind: "agent",
+                sessionKey: options.sessionKey,
+                runId: options.runId,
+                // What the harness block would set that a trusted agent confirms (A-1127-07).
+                confirm: { ...toolCallConfirmOf("agent_create", params), items: [] },
+              },
               defaultHarnessCreationDeps(),
             );
       if (harnessCreation && !harnessCreation.ok) {

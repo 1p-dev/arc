@@ -187,6 +187,7 @@ export {
 export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
+  agentConfirmsHarnessSettings,
   harnessChangeTightens,
   type HarnessPermissionRefusal,
   type HarnessScopeVerdict,
@@ -198,6 +199,7 @@ export {
   harnessChatOpenRefusal,
   type HarnessCreator,
   type HarnessCreatorDeps,
+  type HarnessSettingsConfirm,
   harnessCreatorRefusal,
   harnessSpawnRequesterRefusal,
   type HarnessStarterDeps,
@@ -211,3 +213,4 @@ export {
   harnessToolDoorLimits,
   harnessToolServed,
 } from "./tools.js";
+export { HARNESS_SETTINGS_CONFIRM_KIND, harnessSettingsConfirmRefusal } from "./confirm.js";

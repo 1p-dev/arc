@@ -14,15 +14,16 @@ import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
 import { applyHarnessReachRequest, checkHarnessReachRequest, harnessReachRequestStale } from "./reach-request.js";
 import { scopeOf } from "./scope.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "./store.js";
-import { type HarnessUpdateDeps, updateHarnessAgent } from "./update.js";
+import type { HarnessUpdateDeps } from "./update.js";
 
 /**
- * The `harness-reach` card (Frank's ruling, 21 Nov 2026): an agent widening a
- * harness agent on a paired computer from its folder to anything waits for the
- * operator's yes. Through the real permission registry and `askForAccess`:
- * one card however often it is asked, none from a chat that is not the
- * operator's, and the operator's yes writes the change only while the card
- * still describes the agent as it is.
+ * The `harness-reach` card (Frank's ruling, 21 Nov 2026). Since A-1127-07 an
+ * agent confirms that widening itself and no card is raised for it
+ * (`update.confirm.test.ts`); a card raised before stays answerable. Through
+ * the real permission registry and `askForAccess`: one card however often it
+ * is asked, none from a chat that is not the operator's, and the operator's
+ * yes writes the change only while the card still describes the agent as it
+ * is.
  */
 
 const MACHINES: Record<string, MachineRecord> = {
@@ -59,21 +60,19 @@ function deps(): HarnessUpdateDeps {
     },
     announce: () => {},
     endSessions: async () => 0,
-    askForAccess,
   };
 }
 
+/** A card as one was raised before A-1127-07, through the permission host's own `askForAccess`. */
 async function widen(turn: OperatorDeviceTurn = OWN_TURN, sessionKey = MAIN) {
-  return await updateHarnessAgent(
-    {
-      agentId: "robin",
-      patch: { mayChange: "anything" },
-      editor: { kind: "agent", sessionKey, runId: "run-1" },
-      reason: "it installs the build tools",
-      operatorDeviceTurn: turn,
-    },
-    deps(),
-  );
+  return await askForAccess({
+    requesterId: "main",
+    targetId: "robin",
+    change: CHANGE,
+    reason: "it installs the build tools",
+    sessionKey,
+    operatorDeviceTurn: turn,
+  });
 }
 
 beforeEach(() => {
@@ -97,19 +96,19 @@ beforeEach(() => {
 
 afterEach(() => resetPermissionRequestsForTests());
 
-describe("an agent widening a harness agent on a paired computer", () => {
-  it("raises one card, asked again is the same card, and nothing changes until the operator says yes", async () => {
+describe("a harness-reach card raised before A-1127-07", () => {
+  it("is one card, asked again is the same card, and nothing changes until the operator says yes", async () => {
     const first = await widen();
-    expect(first).toMatchObject({ ok: true, asked: { alreadyAsked: false }, changed: [] });
+    expect(first).toMatchObject({ ok: true, alreadyAsked: false });
     const again = await widen();
-    expect(again).toMatchObject({ ok: true, asked: { alreadyAsked: true } });
+    expect(again).toMatchObject({ ok: true, alreadyAsked: true });
     const pending = listPermissionRequests({ status: "pending" });
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({ requesterId: "main", targetId: "robin", change: CHANGE });
     expect(pending[0]?.question).toBe(
       "Nova asks to let Robin change anything on runner-host: install tools and change any file there, with its sandbox off",
     );
-    expect(first.ok && first.asked?.requestId).toBe(pending[0]?.id);
+    expect(first.ok && first.requestId).toBe(pending[0]?.id);
     expect(scopeOf(rows.robin)).toBe("folder");
 
     const answered = await resolvePermissionRequest({ id: pending[0].id, decision: "approve", resolvedBy: "operator" });
@@ -128,7 +127,7 @@ describe("an agent widening a harness agent on a paired computer", () => {
   // Hostile: a contact on a channel could otherwise talk an agent into asking the operator for this.
   it("asks nothing from a chat that is not the operator's", async () => {
     const result = await widen(CONTACT_TURN, CONTACT_TURN.sessionKey);
-    expect(result).toMatchObject({ ok: false, error: "operator_only" });
+    expect(result).toMatchObject({ ok: false });
     expect(listPermissionRequests()).toEqual([]);
     expect(scopeOf(rows.robin)).toBe("folder");
   });

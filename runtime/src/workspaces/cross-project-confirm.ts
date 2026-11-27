@@ -1,7 +1,12 @@
+import {
+  callTextOf,
+  confirmReasonRequiredMessage,
+  confirmRequiredMessage,
+  type ToolCallConfirm,
+} from "../agents/confirm/call.js";
 import { cleanConfirmReason } from "../agents/confirm/reason.js";
 import { recordConfirmedCall } from "../agents/confirm/record.js";
 import {
-  CONFIRM_TOKEN_TTL_MS,
   consumeConfirmToken,
   issueConfirmToken,
   type ConfirmBinding,
@@ -25,15 +30,11 @@ import { getProject, listProjectsForEntity } from "../projects/store.js";
 
 export const WORKSPACE_CROSS_PROJECT_CONFIRM_KIND = "workspace:cross-project";
 
-/** One tool call, for its confirm: the tool, its own arguments as text, and what the agent sent to confirm it. */
-export type WorkspaceCallConfirm = {
-  tool: string;
-  /** The call's arguments as canonical text, the confirm fields left out (`callTextOf`). */
-  call: string;
-  presented?: { token: string; reason: string | undefined };
-  /** Shared by every check in this one call: once confirmed, the call's later checks go ahead too. */
-  state: { confirmed: boolean };
-};
+/** One tool call, for its confirm (`agents/confirm/call.ts`). */
+export type WorkspaceCallConfirm = ToolCallConfirm;
+
+/** The call's arguments as canonical text (`agents/confirm/call.ts`), for the workspace tools. */
+export { callTextOf };
 
 /** What the agent is told before it confirms, and what its token is bound to. */
 type CrossProjectFacts = {
@@ -71,15 +72,6 @@ function whereIs(facts: CrossProjectFacts): string {
   return `'${facts.workspaceName}' ${owners}; ${here}`;
 }
 
-const REFUSED_BECAUSE: Record<ConfirmRefusal["refusal"], string> = {
-  "unknown-or-used": "that token was already used, or is not one this gateway issued",
-  expired: "that token had expired",
-  "other-run": "that token was issued to another chat or another run",
-  "other-part": "that token was issued for a different call",
-  "other-kind": "that token was issued for something else",
-  "facts-changed": "the workspace's projects changed since that token was issued",
-};
-
 /** The answer that asks the agent to confirm: the facts, the token, and the exact way to send the call again. */
 export class WorkspaceConfirmRequiredError extends Error {
   readonly code = "confirm_required";
@@ -90,11 +82,15 @@ export class WorkspaceConfirmRequiredError extends Error {
     readonly tool: string,
     readonly refused?: ConfirmRefusal,
   ) {
-    const why = refused ? ` The token sent was not taken: ${REFUSED_BECAUSE[refused.refusal]}.` : "";
     super(
-      `confirm_required: ${whereIs(facts)}.${why} If you mean to reach it, send the same ${tool} call again with ` +
-        `confirm: "${token}" and reason: one line on why. The token works once, for this exact call, for the next ` +
-        `${Math.round(CONFIRM_TOKEN_TTL_MS / 60_000)} minutes.`,
+      confirmRequiredMessage({
+        facts: whereIs(facts),
+        tool,
+        token,
+        intent: "reach it",
+        factsChanged: "the workspace's projects changed since that token was issued",
+        ...(refused ? { refused } : {}),
+      }),
     );
     this.name = "WorkspaceConfirmRequiredError";
   }
@@ -104,10 +100,7 @@ export class WorkspaceConfirmRequiredError extends Error {
 export class WorkspaceConfirmReasonRequiredError extends Error {
   readonly code = "confirm_reason_required";
   constructor(tool: string) {
-    super(
-      `confirm_reason_required: a confirm needs a reason. Send the same ${tool} call again with the same confirm ` +
-        "token and reason: one line on why you are reaching this workspace.",
-    );
+    super(confirmReasonRequiredMessage({ tool, why: "you are reaching this workspace" }));
     this.name = "WorkspaceConfirmReasonRequiredError";
   }
 }
@@ -168,24 +161,4 @@ export function confirmWorkspaceInAnotherProject(input: {
   }
   const { token, expiresAtMs } = issueConfirmToken(binding, now);
   throw new WorkspaceConfirmRequiredError(token, expiresAtMs, facts, confirm.tool, refused);
-}
-
-/** The call's arguments as canonical text: keys sorted at every depth, the confirm fields left out. */
-export function callTextOf(params: Record<string, unknown>): string {
-  const { confirm: _confirm, reason: _reason, ...rest } = params;
-  return JSON.stringify(sortKeys(rest));
-}
-
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeys);
-  }
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value as Record<string, unknown>)
-        .toSorted()
-        .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
-    );
-  }
-  return value;
 }
