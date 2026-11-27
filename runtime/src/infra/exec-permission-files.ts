@@ -116,7 +116,7 @@ function readShellCommand(source: string): ShellReading {
     const found = command.raw ? source.indexOf(command.raw, cursor) : -1;
     cursor = found === -1 ? cursor : found + 1;
     return {
-    nested: command.nested !== undefined,
+    nested: command.nested,
     offset: found === -1 ? null : found,
     words: command.words.map((text, index) => ({
       text,
@@ -141,7 +141,7 @@ function readShellCommand(source: string): ShellReading {
   const variablesAt = lineVariables(
     commands.map((command) => ({
       words: command.words.map((word) => word.text),
-      nested: command.nested === true,
+      nested: command.nested,
       offset: command.offset ?? null,
     })),
     source,
@@ -794,7 +794,9 @@ const SQL_WRITES: RegExp[] = [
  * (`.res` is `.restore`), so a prefix counts as every command it could be.
  */
 function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan): string | null {
-  const statements: string[] = [];
+  // Each statement with whether the shell word it came from was read as known
+  // text: a destination in it is then known too (`$d` filled in, or plain).
+  const statements: Array<{ text: string; known: boolean }> = [];
   const operandWords: ShellWord[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const text = args[i]?.text ?? "";
@@ -804,7 +806,7 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
     }
     const option = text.replace(/^--/u, "-");
     if (option === "-cmd") {
-      statements.push(args[i + 1]?.text ?? "");
+      statements.push({ text: args[i + 1]?.text ?? "", known: args[i + 1]?.opaque === false });
       i += 1;
     } else if (option === "-init" || option === "-A" || option.startsWith("-A")) {
       // A script file or an archive command: what it does is not in the line.
@@ -816,9 +818,10 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
     }
   }
   let database = operandWords[0];
-  statements.unshift(...operandWords.slice(1).map((word) => word.text));
-  statements.push(...simple.input);
-  if (statements.every((statement) => !statement.trim())) {
+  statements.unshift(...operandWords.slice(1).map((word) => ({ text: word.text, known: !word.opaque })));
+  // A here-document may expand `$x` in its body; its words are judged by their own text.
+  statements.push(...simple.input.map((text) => ({ text, known: false })));
+  if (statements.every((statement) => !statement.text.trim())) {
     // The SQL comes in on standard input from elsewhere in the command.
     const whole = scan.whole;
     return SQL_WRITES.some((pattern) => pattern.test(whole)) || /(?:^|["'\s;|])\.[a-z]/mu.test(whole)
@@ -828,7 +831,9 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
   let local = scan;
   const databaseHit = () => (database ? wordHits(database, local) : null) ?? scan.named;
   const sql: string[] = [];
-  for (const line of statements.flatMap((statement) => statement.split("\n"))) {
+  for (const { line, known } of statements.flatMap((statement) =>
+    statement.text.split("\n").map((line) => ({ line, known: statement.known })),
+  )) {
     const trimmed = line.trim();
     if (!trimmed.startsWith(".")) {
       sql.push(line);
@@ -853,7 +858,7 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
           return hit;
         }
       } else if (destination && !["on", "off", "stdout", "stderr"].includes(destination)) {
-        const hit = wordHits(sqliteWord(destination), local);
+        const hit = wordHits(sqliteWord(destination, known), local);
         if (hit) {
           return hit;
         }
@@ -862,11 +867,11 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
     if (kinds.has("opens")) {
       const file = rest.filter((token) => !token.startsWith("-")).at(-1);
       // `.open --new FILE` empties the file first.
-      const emptied = file && rest.some((token) => /^--?new$/u.test(token)) ? wordHits(sqliteWord(file), local) : null;
+      const emptied = file && rest.some((token) => /^--?new$/u.test(token)) ? wordHits(sqliteWord(file, known), local) : null;
       if (emptied) {
         return emptied;
       }
-      database = file ? sqliteWord(file) : database;
+      database = file ? sqliteWord(file, known) : database;
     }
     if (kinds.has("moves")) {
       local = { ...local, cwds: null };
@@ -925,8 +930,8 @@ function sqliteTokens(line: string): string[] {
   return tokens;
 }
 
-function sqliteWord(text: string): ShellWord {
-  return { text, opaque: wordOpaque(text), glob: /[*?[]/u.test(text), quoted: false };
+function sqliteWord(text: string, known: boolean): ShellWord {
+  return { text, opaque: !known && wordOpaque(text), glob: /[*?[]/u.test(text), quoted: false };
 }
 
 /** The sqlite3 shell's writing commands, as an interpreter's script may hold them (`sqliteWrite` reads them one by one). */

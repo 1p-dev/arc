@@ -27,8 +27,8 @@ export type ShellSimpleCommand = {
   redirects: ShellRedirect[];
   /** Here-document bodies and here-strings: text the program reads. */
   input: string[];
-  /** Inside a substitution, a loop or a conditional (the strict reading only). */
-  nested?: boolean;
+  /** Inside a substitution, or a loop or conditional (the strict reading only). */
+  nested?: "substitution" | "compound";
   /** Where it starts in the line (the strict reading only; null when it can't be found). */
   offset?: number | null;
 };
