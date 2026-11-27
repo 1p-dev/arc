@@ -11,6 +11,7 @@ import { __resetPeriodicTasksForTest } from "../infra/periodic-tasks.js";
 // so the registry re-imported after vi.resetModules still reaches it.
 
 const noop = () => {};
+const realSetTimeout = globalThis.setTimeout;
 let currentConfig = {
   agents: { defaults: { subagents: { archiveAfterMinutes: 60 } } },
 };
@@ -289,5 +290,128 @@ describe("subagent registry archive behavior", () => {
 
     const run = mod.listSubagentRunsForRequester("agent:main:main")[0];
     expect(run?.archiveAtMs).toBeUndefined();
+  });
+
+  it("prunes settled ended keep-mode runs after 24h without calling sessions.delete", async () => {
+    currentConfig = {
+      agents: { defaults: { subagents: { archiveAfterMinutes: 0 } } },
+    };
+    const { callGateway } = await import("../gateway/call.js");
+    const { saveSubagentRegistryToDisk } = await import("./subagent-registry.store.js");
+    const original = vi.mocked(callGateway).getMockImplementation();
+    const deleted: string[] = [];
+    const startedAt = Date.now();
+    const endedAt = startedAt + 1_000;
+    vi.mocked(callGateway).mockImplementation(async (request) => {
+      const { method, params } = request as { method?: string; params?: { key?: string; runId?: string } };
+      if (method === "agent.wait") {
+        if (params?.runId === "run-keep-settled") {
+          return { status: "ok", startedAt, endedAt };
+        }
+        return { status: "pending" };
+      }
+      if (method === "sessions.delete") {
+        deleted.push(params?.key ?? "");
+      }
+      return {};
+    });
+
+    try {
+      mod.registerSubagentRun({
+        runId: "run-keep-settled",
+        childSessionKey: "agent:main:subagent:keep-settled",
+        requesterSessionKey: "agent:main:main",
+        requesterDisplayKey: "main",
+        task: "keep-run",
+        cleanup: "keep",
+      });
+
+      // Let agent.wait -> completeSubagentRun -> persistSubagentSessionTiming -> announce -> completeCleanupBookkeeping settle.
+      let settled = mod.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === "run-keep-settled");
+      for (let i = 0; i < 100 && typeof settled?.cleanupCompletedAt !== "number"; i += 1) {
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 10));
+        settled = mod.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === "run-keep-settled");
+      }
+      expect(settled?.endedAt).toBe(endedAt);
+      expect(settled?.cleanupCompletedAt).toBeTypeOf("number");
+      expect(settled?.archiveAtMs).toBeUndefined();
+
+      // Still kept inside the 24h retention window.
+      await vi.advanceTimersByTimeAsync(23 * 60 * 60_000 + 59 * 60_000);
+      expect(runIds()).toEqual(["run-keep-settled"]);
+      expect(deleted).toEqual([]);
+
+      // Past 24h, the sweep prunes the registry record without deleting the child session.
+      vi.mocked(saveSubagentRegistryToDisk).mockClear();
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(runIds()).toEqual([]);
+      expect(deleted).toEqual([]);
+      expect(saveSubagentRegistryToDisk).toHaveBeenCalled();
+    } finally {
+      vi.mocked(callGateway).mockImplementation(original ?? (async () => ({})));
+    }
+  });
+
+  it("does not prune an ended keep-mode parent run while a descendant is still active", async () => {
+    const { callGateway } = await import("../gateway/call.js");
+    const original = vi.mocked(callGateway).getMockImplementation();
+    const deleted: string[] = [];
+    vi.mocked(callGateway).mockImplementation(async (request) => {
+      const { method, params } = request as { method?: string; params?: { key?: string } };
+      if (method === "agent.wait") {
+        return { status: "pending" };
+      }
+      if (method === "sessions.delete") {
+        deleted.push(params?.key ?? "");
+      }
+      return {};
+    });
+
+    try {
+      const now = Date.now();
+      mod.addSubagentRunForTests({
+        runId: "run-keep-parent",
+        childSessionKey: "agent:main:subagent:keep-parent",
+        requesterSessionKey: "agent:main:main",
+        requesterDisplayKey: "main",
+        task: "parent",
+        cleanup: "keep",
+        createdAt: now - 25 * 60 * 60_000,
+        startedAt: now - 25 * 60 * 60_000,
+        endedAt: now - 25 * 60 * 60_000 + 1_000,
+        cleanupHandled: true,
+        cleanupCompletedAt: now - 25 * 60 * 60_000 + 2_000,
+      });
+      // Active child keeps the ended parent reachable for descendant queries and announce routing.
+      mod.registerSubagentRun({
+        runId: "run-keep-child-active",
+        childSessionKey: "agent:main:subagent:keep-parent:subagent:child",
+        requesterSessionKey: "agent:main:subagent:keep-parent",
+        requesterDisplayKey: "keep-parent",
+        task: "child",
+        cleanup: "keep",
+      });
+
+      // Arm sweeper so the sweep ticks while the child is still active.
+      mod.registerSubagentRun({
+        runId: "run-arm-sweeper",
+        childSessionKey: "agent:main:subagent:arm-sweeper",
+        requesterSessionKey: "agent:main:main",
+        requesterDisplayKey: "main",
+        task: "arm",
+        cleanup: "delete",
+      });
+
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(mod.listSubagentRunsForRequester("agent:main:main").map((r) => r.runId)).toContain("run-keep-parent");
+
+      // Once the child ends and finishes cleanup, the already-expired parent is pruned on the next sweep.
+      mod.markSubagentRunTerminated({ runId: "run-keep-child-active" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mod.listSubagentRunsForRequester("agent:main:main").map((r) => r.runId)).not.toContain("run-keep-parent");
+      expect(deleted).not.toContain("agent:main:subagent:keep-parent");
+    } finally {
+      vi.mocked(callGateway).mockImplementation(original ?? (async () => ({})));
+    }
   });
 });

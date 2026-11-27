@@ -27,7 +27,13 @@ import {
   SUBAGENT_ENDED_REASON_KILLED,
   type SubagentLifecycleEndedReason,
 } from "./subagent-lifecycle-events.js";
-import { resolveCleanupCompletionReason, resolveDeferredCleanupDecision } from "./subagent-registry-cleanup.js";
+import {
+  collectPrunableEndedKeepRunIds,
+  ENDED_KEEP_RUN_RETENTION_MS,
+  isEndedKeepRunPastRetention,
+  resolveCleanupCompletionReason,
+  resolveDeferredCleanupDecision,
+} from "./subagent-registry-cleanup.js";
 import {
   emitSubagentEndedHookOnce,
   resolveLifecycleOutcomeFromRunOutcome,
@@ -745,6 +751,9 @@ function resumeSubagentRun(runId: string) {
     logAnnounceGiveUp(entry, "retry-limit");
     entry.cleanupCompletedAt = Date.now();
     persistSubagentRuns();
+    if (entry.cleanup === "keep") {
+      startSweeper();
+    }
     return;
   }
   if (
@@ -755,6 +764,23 @@ function resumeSubagentRun(runId: string) {
     logAnnounceGiveUp(entry, "expiry");
     entry.cleanupCompletedAt = Date.now();
     persistSubagentRuns();
+    if (entry.cleanup === "keep") {
+      startSweeper();
+    }
+    return;
+  }
+  if (
+    entry.expectsCompletionMessage === true &&
+    entry.cleanupHandled === true &&
+    typeof entry.endedAt === "number" &&
+    Date.now() - entry.endedAt > ANNOUNCE_COMPLETION_HARD_EXPIRY_MS
+  ) {
+    logAnnounceGiveUp(entry, "expiry");
+    entry.cleanupCompletedAt = Date.now();
+    persistSubagentRuns();
+    if (entry.cleanup === "keep") {
+      startSweeper();
+    }
     return;
   }
 
@@ -803,7 +829,11 @@ function restoreSubagentRunsOnce() {
     if (restoredCount === 0) {
       return;
     }
-    if (reconcileOrphanedRestoredRuns()) {
+    let mutatedOnRestore = reconcileOrphanedRestoredRuns();
+    if (pruneEndedKeepRuns()) {
+      mutatedOnRestore = true;
+    }
+    if (mutatedOnRestore) {
       persistSubagentRuns();
     }
     if (subagentRuns.size === 0) {
@@ -812,9 +842,10 @@ function restoreSubagentRunsOnce() {
     // Resume pending work.
     ensureListener();
     // Arm the sweeper when anything needs periodic attention: an archive-scheduled
-    // record OR a still-active record (so the self-heal reaper can age out a
+    // record, an ended/active keep-mode record that will eventually age out of the
+    // registry, OR a still-active record (so the self-heal reaper can age out a
     // never-ended orphan that only crosses the lifetime cap while we run).
-    if ([...subagentRuns.values()].some((entry) => entry.archiveAtMs || typeof entry.endedAt !== "number")) {
+    if (hasRunNeedingScheduledSweep()) {
       startSweeper();
     }
     for (const runId of subagentRuns.keys()) {
@@ -877,7 +908,7 @@ function startSweeper() {
       name: "subagent-registry-sweep",
       label: "Subagent run cleanup",
       description:
-        "Deletes finished subagent runs and their sessions once their keep time has passed, and closes runs a restart left open.",
+        "Deletes expired ephemeral subagent sessions, prunes settled keep-mode run records from the registry, and closes runs a restart left open.",
       intervalMs: SWEEP_INTERVAL_MS,
       run: sweepSubagentRuns,
     });
@@ -891,10 +922,45 @@ function stopSweeper() {
   unregisterSweeper = null;
 }
 
-/** True when a run is still active or past its archive time: the only runs a sweep acts on. */
+/** True when any run in the registry will eventually need a sweep tick. */
+function hasRunNeedingScheduledSweep(): boolean {
+  for (const entry of subagentRuns.values()) {
+    if (entry.archiveAtMs || typeof entry.endedAt !== "number" || entry.cleanup === "keep") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Remove settled `keep`-mode run records past retention from the registry only.
+ * Child sessions, transcripts, and retained attachments are left untouched.
+ */
+function pruneEndedKeepRuns(now: number = Date.now()): boolean {
+  const prunableRunIds = collectPrunableEndedKeepRunIds({
+    runs: subagentRuns,
+    now,
+    retentionMs: ENDED_KEEP_RUN_RETENTION_MS,
+  });
+  if (prunableRunIds.length === 0) {
+    return false;
+  }
+  for (const runId of prunableRunIds) {
+    clearPendingLifecycleError(runId);
+    subagentRuns.delete(runId);
+    resumedRuns.delete(runId);
+  }
+  return true;
+}
+
+/** True when a run is still active, past its archive time, or an ended keep run past retention. */
 function hasRunNeedingSweep(now: number): boolean {
   for (const entry of subagentRuns.values()) {
-    if (typeof entry.endedAt !== "number" || (entry.archiveAtMs && entry.archiveAtMs <= now)) {
+    if (
+      typeof entry.endedAt !== "number" ||
+      (entry.archiveAtMs && entry.archiveAtMs <= now) ||
+      isEndedKeepRunPastRetention(entry, now, ENDED_KEEP_RUN_RETENTION_MS)
+    ) {
       return true;
     }
   }
@@ -950,6 +1016,9 @@ async function sweepSubagentRuns() {
     } catch {
       // ignore
     }
+  }
+  if (pruneEndedKeepRuns(now)) {
+    mutated = true;
   }
   if (mutated) {
     persistSubagentRuns();
@@ -1163,6 +1232,9 @@ function completeCleanupBookkeeping(params: {
   });
   params.entry.cleanupCompletedAt = params.completedAt;
   persistSubagentRuns();
+  if (params.entry.cleanup === "keep") {
+    startSweeper();
+  }
   retryDeferredCompletedAnnounces(params.runId);
 }
 
@@ -1188,6 +1260,9 @@ function retryDeferredCompletedAnnounces(excludeRunId?: string) {
       logAnnounceGiveUp(entry, "expiry");
       entry.cleanupCompletedAt = now;
       persistSubagentRuns();
+      if (entry.cleanup === "keep") {
+        startSweeper();
+      }
       continue;
     }
     resumedRuns.delete(runId);
@@ -1626,6 +1701,9 @@ export function markSubagentRunTerminated(params: {
   }
   if (updated > 0) {
     persistSubagentRuns();
+    if ([...entriesByChildSessionKey.values()].some((entry) => entry.cleanup === "keep")) {
+      startSweeper();
+    }
     for (const entry of entriesByChildSessionKey.values()) {
       void persistSubagentSessionTiming(entry).catch((err) => {
         log.warn("failed to persist killed subagent session timing", {

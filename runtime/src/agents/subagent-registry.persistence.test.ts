@@ -602,6 +602,65 @@ describe("subagent registry persistence", () => {
     expect(persisted.has(runId)).toBe(false);
   });
 
+  it("prunes expired ended keep-mode runs on boot restore while preserving recent runs and child sessions", async () => {
+    const now = Date.now();
+    const oldEndedAt = now - 25 * 60 * 60_000;
+    const recentEndedAt = now - 2 * 60 * 60_000;
+    const registryPath = await writePersistedRegistry({
+      version: 2,
+      runs: {
+        "run-keep-expired": {
+          runId: "run-keep-expired",
+          childSessionKey: "agent:main:subagent:keep-expired",
+          requesterSessionKey: "agent:main:main",
+          requesterDisplayKey: "main",
+          task: "old keep run",
+          cleanup: "keep",
+          createdAt: oldEndedAt - 5_000,
+          startedAt: oldEndedAt - 4_000,
+          endedAt: oldEndedAt,
+          cleanupHandled: true,
+          cleanupCompletedAt: oldEndedAt + 1_000,
+          frozenResultText: "large historical payload",
+        },
+        "run-keep-recent": {
+          runId: "run-keep-recent",
+          childSessionKey: "agent:main:subagent:keep-recent",
+          requesterSessionKey: "agent:main:main",
+          requesterDisplayKey: "main",
+          task: "recent keep run",
+          cleanup: "keep",
+          createdAt: recentEndedAt - 5_000,
+          startedAt: recentEndedAt - 4_000,
+          endedAt: recentEndedAt,
+          cleanupHandled: true,
+          cleanupCompletedAt: recentEndedAt + 1_000,
+        },
+      },
+    });
+
+    await restartRegistryAndFlush();
+
+    const remainingIds = listSubagentRunsForRequester("agent:main:main").map((r) => r.runId);
+    expect(remainingIds).toEqual(["run-keep-recent"]);
+
+    const persistedAfter = JSON.parse(await fs.readFile(registryPath, "utf8")) as {
+      runs?: Record<string, unknown>;
+    };
+    expect(Object.keys(persistedAfter.runs ?? {})).toEqual(["run-keep-recent"]);
+
+    // The child session entry itself stays intact (only the registry row was pruned).
+    expect(tempStateDir).toBeTruthy();
+    if (!tempStateDir) {
+      return;
+    }
+    const { getSessionEntry } = await import("../config/sessions/store.js");
+    const storePath = resolveSessionStorePath(tempStateDir, "main");
+    expect(getSessionEntry(storePath, "agent:main:subagent:keep-expired")).toMatchObject({
+      sessionId: "sess-run-keep-expired",
+    });
+  });
+
   it("uses isolated temp state when PLAYER_ONE_STATE_DIR is unset in tests", async () => {
     delete process.env.PLAYER_ONE_STATE_DIR;
     vi.resetModules();
