@@ -38,6 +38,9 @@
  * - `arc-mcp.ts`: whether a session has Arc's own MCP now (every harness has it,
  *   here and on a paired computer, while its credential lives).
  * - `approvals.ts`: how the harness's own approval prompts are answered.
+ * - `agent-use.ts`: who may give a harness agent work while its account's "Let my agents use it" switch is off (only a
+ *   person's own chat, `isPersonsOwnChatTurn`), and `agent-use-confirm.ts`, the confirm step an agent takes to set
+ *   that switch (`harness:agent-use`).
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.
  * - `mcp-servers.ts`: who may give it which MCP server.
@@ -70,8 +73,13 @@
  * - `agents/agent-harness/reach-request.ts`: `harnessScopeVerdict`, as the
  *   `harness-reach` card is raised and approved.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
- *   the allowed list, `harnessTurnOutsideRefusal` and
- *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
+ *   the allowed list, `harnessTurnOutsideRefusal`,
+ *   `scheduledHarnessTurnRefusal` and `harnessAgentUseRefusal`, where a
+ *   harness's prompt is delivered: every turn, a job's and a flow's included;
+ *   and `isPersonsOwnChatTurn`, held with the turn for the harness's pool
+ *   (`gateway/harness-pool/pool.ts` skips the accounts agents may not use).
+ * - `agents/tools/providers-agent-use.ts`: `harnessAgentUseConfirmRefusal`,
+ *   the confirm step of `providers` action=agent_use.
  * - `acp/harness-steer.ts`: `harnessTurnOutsideRefusal`, so a message whose
  *   own turn would be refused never joins a running harness turn.
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
@@ -142,6 +150,16 @@ export {
   type HarnessComputerPlan,
   type HarnessComputerVerdict,
 } from "./computer.js";
+export {
+  fixedAccountAgentUseRefusal,
+  harnessAgentUseRefusal,
+  type HarnessAgentUseDeps,
+  type HarnessAgentUseFacts,
+  type HarnessTurnEntry,
+  isPersonsOwnChatTurn,
+  pooledAccountsAgentUseRefusal,
+} from "./agent-use.js";
+export { HARNESS_AGENT_USE_CONFIRM_KIND, harnessAgentUseConfirmRefusal } from "./agent-use-confirm.js";
 export {
   harnessDriverStamp,
   type HarnessTargetSender,

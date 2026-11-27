@@ -28,6 +28,7 @@ import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routin
 import type { ToolCallConfirm } from "../confirm/call.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { TOOLS_ACP_HARNESS } from "../tools/policy/agent-tool-groups.js";
+import { type HarnessAgentUseDeps, harnessAgentUseRefusal } from "./agent-use.js";
 import { isAcpEnabledByPolicy, resolveAcpAgentPolicyError } from "./policy.js";
 import type { HarnessPermissionRefusal } from "./settings.js";
 
@@ -63,6 +64,7 @@ export type HarnessStarterDeps = {
    */
   drives?: (sessionKey: string, runId: string | undefined) => boolean | Promise<boolean>;
   mayStartHarness: (sessionKey: string, cfg: PlayerOneConfig) => Promise<boolean>;
+  agentUse?: HarnessAgentUseDeps;
 };
 
 /** The inside rule, with the turn's origin as its run holds it; loaded on demand, as the allowlist is. */
@@ -77,9 +79,13 @@ async function drivesByInsideRule(sessionKey: string, runId: string | undefined)
 /** A start's refusal, with the status the `teammate` answer carries. */
 export type HarnessStartRefusal = { status: "error" | "forbidden"; error: string };
 
-/** `teammate` start of a harness: from a session, in a turn from inside, with coding harnesses among its tools. */
+/**
+ * `teammate` start of a harness: from a session, in a turn from inside, with coding harnesses among its tools, and,
+ * for the harness agent `agentId`, an account its "Let my agents use it" switch lets agents use (`agent-use.ts`): a
+ * start is an agent's, never a person's own chat.
+ */
 export async function harnessTeammateStartRefusal(
-  params: { starterKey: string; runId: string | undefined; cfg: PlayerOneConfig },
+  params: { starterKey: string; runId: string | undefined; cfg: PlayerOneConfig; agentId?: string },
   deps: HarnessStarterDeps,
 ): Promise<HarnessStartRefusal | null> {
   if (!params.starterKey) {
@@ -98,6 +104,15 @@ export async function harnessTeammateStartRefusal(
       status: "forbidden",
       error: "Your tools do not include coding harnesses, so you cannot start one. Nothing was started.",
     };
+  }
+  if (params.agentId) {
+    const agentUse = await harnessAgentUseRefusal(
+      { agentId: params.agentId, origin: { passedOn: true } },
+      ...(deps.agentUse ? [deps.agentUse] : []),
+    );
+    if (agentUse) {
+      return { status: "forbidden", error: `${agentUse} Nothing was started.` };
+    }
   }
   return null;
 }

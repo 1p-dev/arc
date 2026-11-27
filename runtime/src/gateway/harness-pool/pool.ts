@@ -14,7 +14,10 @@
  *  - at a limit, the option on the rule for scope `harness:<name>` (`limit-option.ts`): `fallover` walks on to the next
  *    account, `wait` stays on the account, and answers a window its provider stated with that window's reset;
  *  - when no account can serve until one returns, a clean limit answer (`answer.ts`), and the session recorded as
- *    waiting (`waiting.ts`) for the heartbeat that resumes it.
+ *    waiting (`waiting.ts`) for the heartbeat that resumes it;
+ *  - for any turn but a person's own chat, only the accounts agents may use (`agents/auth-profiles/agent-use.ts`): the
+ *    delivering door refuses a turn when none is left (`harness-permissions/agent-use.ts`), so an empty list here is
+ *    only a switch turned off mid-turn, answered as any pool with no account.
  *
  * A request whose key is not a harness's (an ordinary completions key) gets the inactive pool: no preference, no
  * answer of its own, the endpoint as it was. A harness's key is held to its harness's list whatever goes wrong: a list
@@ -25,8 +28,10 @@
  * `session-pin.ts`, `sticky.ts`), and what is left is one request's state that every callback below shares.
  */
 
+import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { agentsMayUseAccount } from "../../agents/auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
@@ -133,6 +138,11 @@ export function openHarnessPool(params: {
   caller?: HarnessCaller;
   /** The request's headers and parsed body, where its harness names its own conversation (`conversation.ts`). */
   request?: HarnessRequestView;
+  /**
+   * Whether the session's current turn is a person's own message in its chat; what its delivering door held for it
+   * (`harness-turn-origin.ts`) when left out.
+   */
+  personsOwnChat?: boolean;
 }): HarnessPool {
   const caller = params.caller ?? resolveHarnessCaller(params.apiKeyId);
   if (!caller) {
@@ -141,8 +151,15 @@ export function openHarnessPool(params: {
   const { provider, cfg } = params;
   try {
     const store = params.store ? params.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
-    // A harness session's pool is its harness's own list, read once for the request.
-    const listed = caller.harness ? readListed(caller.harness, store, provider, cfg) : undefined;
+    // A harness session's pool is its harness's own list, read once for the request. For any turn but a person's own
+    // chat, without the accounts whose "Let my agents use it" switch is off (A-1127-11): between turns too, since a
+    // session with no turn held is judged outside.
+    const ownChat = params.personsOwnChat ?? readHarnessTurnOrigin(caller.sessionKey).personsOwnChat === true;
+    const listed = caller.harness
+      ? readListed(caller.harness, store, provider, cfg).filter(
+          (profileId) => ownChat || agentsMayUseAccount(store, profileId),
+        )
+      : undefined;
     const standing = (): PoolStanding | undefined => {
       try {
         return readPoolStanding({ store, provider, cfg, now: Date.now(), ...(listed ? { listed } : {}) });

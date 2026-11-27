@@ -37,7 +37,8 @@
  *   sending turn carries. A refusal there was a failed run nobody read, after
  *   the send had answered `accepted` (23 Nov 2026: four messages to a Wren
  *   session, each accepted, none delivered). So the send asks the same two
- *   rules on the same facts first, and the sender is told.
+ *   rules on the same facts first, and the sender is told. The agent-use
+ *   switch (`agent-use.ts`) is asked last, on the same turn.
  */
 
 import { canonicalizeAcpSessionKey } from "../../acp/control-plane/manager.utils.js";
@@ -55,6 +56,7 @@ import {
   resolveOperatorDeviceDenial,
   turnIsInside,
 } from "../tools/policy/operator-devices.js";
+import { type HarnessAgentUseDeps, harnessAgentUseRefusal } from "./agent-use.js";
 import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
 
 const log = createSubsystemLogger("acp");
@@ -110,6 +112,7 @@ export type HarnessTargetFacts = { unreadable: true } | { origin?: MessageOrigin
 export type HarnessTargetDeps = {
   readTarget: (sessionKey: string) => HarnessTargetFacts;
   scheduled?: ScheduledMakerDeps;
+  agentUse?: HarnessAgentUseDeps;
 };
 
 const defaultHarnessTargetDeps: HarnessTargetDeps = {
@@ -227,5 +230,14 @@ export async function harnessTargetRefusal(
     },
     deps.scheduled,
   );
-  return scheduled ? scheduled + NOTHING_SENT : undefined;
+  if (scheduled) {
+    return scheduled + NOTHING_SENT;
+  }
+  // And the agent-use switch, on the same turn: a send is never a person's own chat in the harness's, so it is refused
+  // here while the agent's account is off, as its delivery would be.
+  const agentUse = await harnessAgentUseRefusal(
+    { sessionKey: params.targetSessionKey, origin: deliveredTurn },
+    ...(deps.agentUse ? [deps.agentUse] : []),
+  );
+  return agentUse ? agentUse + NOTHING_SENT : undefined;
 }

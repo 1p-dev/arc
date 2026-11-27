@@ -192,7 +192,7 @@ export async function startHarnessTeammate(
   const runId = options.operatorDeviceTurn?.runId ?? options.runId;
   const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
   // Who may start one is the harness rules' (`harness-permissions/start.ts`).
-  const startRefusal = await harnessTeammateStartRefusal({ starterKey, runId, cfg }, deps);
+  const startRefusal = await harnessTeammateStartRefusal({ starterKey, runId, cfg, agentId: subject.agentId }, deps);
   if (startRefusal) {
     return refuse(startRefusal.error, startRefusal.status);
   }

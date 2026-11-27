@@ -16,7 +16,9 @@ import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import {
+  harnessAgentUseRefusal,
   harnessTurnOutsideRefusal,
+  isPersonsOwnChatTurn,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
@@ -1484,6 +1486,16 @@ async function agentCommandInternalAdmitted(
         if (scheduledRefusal) {
           throw new Error(scheduledRefusal);
         }
+        // An account whose "Let my agents use it" switch is off takes only a person's own chat (A-1127-11).
+        const turnEntry = {
+          ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+          ...(systemEntries ? { systemEntries } : {}),
+        };
+        const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+        const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
+        if (agentUseRefusal) {
+          throw new Error(agentUseRefusal);
+        }
 
         // A teammate's message with its reply route, the manager's tagged as
         // its manager's, anyone else's as sent: the one builder a steered
@@ -1578,6 +1590,7 @@ async function agentCommandInternalAdmitted(
               },
             },
             turnOrigin,
+            { personsOwnChat },
           ),
         );
         sessionEntry = turnTranscript.sessionEntry;
