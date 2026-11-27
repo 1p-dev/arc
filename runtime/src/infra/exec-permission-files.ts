@@ -1097,23 +1097,241 @@ const SYSTEM_PROGRAM_PATH = /^\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+$/u;
  * program that name finds (`PATH=`, `LD_PRELOAD=`).
  */
 function recognisedCall(call: Call, words: ShellWord[]): boolean {
-  const { program, programWord } = call;
+  return reachedByName(call, words) && (judgedProgram(call.program) || READ_ONLY_PROGRAMS.has(call.program));
+}
+
+/** The call runs the program its name finds: a plain name or a system path, nothing re-pointing it. */
+function reachedByName(call: Call, words: ShellWord[]): boolean {
+  const { programWord } = call;
   if (programWord.opaque || programWord.glob) {
     return false;
   }
   if (programWord.text.includes("/") && !SYSTEM_PROGRAM_PATH.test(programWord.text)) {
     return false;
   }
-  const repointed = words.some(
+  return !words.some(
     (word) =>
       isAssignment(word) && isExecAffectingEnvVarName(word.text.slice(0, word.text.indexOf("=")).replace(/\+$/u, "")),
   );
-  return !repointed && (judgedProgram(program) || READ_ONLY_PROGRAMS.has(program));
+}
+
+/**
+ * The `gh` commands whose options here carry only text posted to GitHub (a
+ * body, a title or subject, a comment, release notes), with every flag of the
+ * command that takes no value, as `gh <command> --help` lists them (gh 2.97).
+ * gh's flag parser gives a valued flag the next word even when it starts with
+ * `--` (`--target --notes x` sets the target to `--notes`), so a text option is
+ * trusted only when every other option in the call is one of these flags: any
+ * other option (a valued one, an unknown one, a short cluster) means no word is
+ * read as text (the review of #521 at e585abdf5f). The text-mentions test runs
+ * `gh <command> --help` and fails if a flag here has become valued or gone.
+ */
+export type GhTextCommands = {
+  /** The commands, as `gh` takes them: `"pr comment"`. */
+  readonly commands: readonly string[];
+  /** The options whose value is text posted to GitHub. */
+  readonly text: readonly string[];
+  /** Every flag of these commands that takes no value. */
+  readonly flags: readonly string[];
+};
+
+export const GH_TEXT_OPTIONS: readonly GhTextCommands[] = [
+  {
+    commands: ["pr comment", "issue comment"],
+    text: ["-b", "--body"],
+    flags: ["--create-if-none", "--delete-last", "--edit-last", "-e", "--editor", "-w", "--web", "--yes"],
+  },
+  {
+    commands: ["pr review"],
+    text: ["-b", "--body"],
+    flags: ["-a", "--approve", "-c", "--comment", "-r", "--request-changes"],
+  },
+  {
+    commands: ["pr create"],
+    text: ["-t", "--title", "-b", "--body"],
+    flags: [
+      "-d",
+      "--draft",
+      "--dry-run",
+      "-e",
+      "--editor",
+      "-f",
+      "--fill",
+      "--fill-first",
+      "--fill-verbose",
+      "--no-maintainer-edit",
+      "-w",
+      "--web",
+    ],
+  },
+  { commands: ["issue create"], text: ["-t", "--title", "-b", "--body"], flags: ["-e", "--editor", "-w", "--web"] },
+  { commands: ["pr edit"], text: ["-t", "--title", "-b", "--body"], flags: ["--remove-milestone"] },
+  {
+    commands: ["issue edit"],
+    text: ["-t", "--title", "-b", "--body"],
+    flags: ["--remove-milestone", "--remove-parent", "--remove-type"],
+  },
+  {
+    commands: ["pr merge"],
+    text: ["-t", "--subject", "-b", "--body"],
+    flags: [
+      "--admin",
+      "--auto",
+      "-d",
+      "--delete-branch",
+      "--disable-auto",
+      "-m",
+      "--merge",
+      "-r",
+      "--rebase",
+      "-s",
+      "--squash",
+    ],
+  },
+  { commands: ["pr close"], text: ["-c", "--comment"], flags: ["-d", "--delete-branch"] },
+  { commands: ["issue close", "pr reopen", "issue reopen"], text: ["-c", "--comment"], flags: [] },
+  {
+    commands: ["release create"],
+    text: ["-t", "--title", "-n", "--notes"],
+    flags: [
+      "-d",
+      "--draft",
+      "--fail-on-no-commits",
+      "--generate-notes",
+      "--latest",
+      "--notes-from-tag",
+      "-p",
+      "--prerelease",
+      "--verify-tag",
+    ],
+  },
+  {
+    commands: ["release edit"],
+    text: ["-t", "--title", "-n", "--notes"],
+    flags: ["--draft", "--latest", "--prerelease", "--verify-tag"],
+  },
+];
+
+/** `git commit`'s long options: those that take the next word, and those that take none. */
+const GIT_COMMIT_VALUED = new Set(
+  `--reuse-message --reedit-message --fixup --squash --file --author --date --template --cleanup
+  --trailer --pathspec-from-file`.split(/\s+/u),
+);
+const GIT_COMMIT_FLAGS = new Set(
+  `--all --patch --interactive --dry-run --short --branch --porcelain --long --null --signoff
+  --no-signoff --no-verify --verify --allow-empty --allow-empty-message --edit --no-edit --amend
+  --no-post-rewrite --include --only --reset-author --quiet --verbose --status --no-status
+  --untracked-files --gpg-sign --no-gpg-sign --pathspec-file-nul`.split(/\s+/u),
+);
+
+/** The words of `git commit` that are its message (`-m`, `-am`, `-m<text>`, `--message[=]`); none on an option it does not know. */
+function gitMessageWords(args: ShellWord[]): ShellWord[] {
+  const found: ShellWord[] = [];
+  for (let i = 0; i < args.length && args[i].text !== "--"; i += 1) {
+    const text = args[i].text;
+    if (!isOption(args[i])) {
+      continue;
+    }
+    if (text.startsWith("--")) {
+      if (text === "--message") {
+        found.push(args[i + 1]);
+        i += 1;
+      } else if (text.startsWith("--message=")) {
+        found.push(args[i]);
+      } else if (GIT_COMMIT_VALUED.has(text)) {
+        i += 1;
+      } else if (!text.includes("=") && !GIT_COMMIT_FLAGS.has(text)) {
+        return [];
+      }
+      continue;
+    }
+    // A cluster of short options; the first that takes a value ends it.
+    for (let j = 1; j < text.length; j += 1) {
+      const letter = text.charAt(j);
+      if ("apsneiovqz".includes(letter)) {
+        continue;
+      }
+      // `-u` and `-S` take a value only when it is attached.
+      if (letter === "u" || letter === "S") {
+        break;
+      }
+      if (!"mCcFt".includes(letter)) {
+        return [];
+      }
+      const attached = j + 1 < text.length;
+      if (letter === "m") {
+        found.push(attached ? args[i] : args[i + 1]);
+      }
+      i += attached ? 0 : 1;
+      break;
+    }
+  }
+  return found;
+}
+
+/** The words of a `gh` command that are text options' values (`--body x`, `-bx`, `--body=x`). */
+function ghTextWords(args: ShellWord[]): ShellWord[] {
+  let i = 0;
+  // Only `-R/--repo <owner/repo>` may come before the command.
+  for (; args[i] && isOption(args[i]); i += 1) {
+    const text = args[i].text;
+    if (text === "-R" || text === "--repo") {
+      i += 1;
+    } else if (!text.startsWith("--repo=") && !/^-R./u.test(text)) {
+      return [];
+    }
+  }
+  const command = `${args[i]?.text} ${args[i + 1]?.text}`;
+  const entry = GH_TEXT_OPTIONS.find(({ commands }) => commands.includes(command));
+  if (!entry) {
+    return [];
+  }
+  const { text: options, flags } = entry;
+  const found: ShellWord[] = [];
+  for (let j = i + 2; j < args.length && args[j].text !== "--"; j += 1) {
+    const text = args[j].text;
+    if (!isOption(args[j])) {
+      continue;
+    }
+    const name = text.startsWith("--") ? text.split("=")[0] : text;
+    if (options.includes(text)) {
+      found.push(args[j + 1]);
+      j += 1;
+    } else if (text.startsWith("--") && text.includes("=") && options.includes(name)) {
+      found.push(args[j]);
+    } else if (!flags.includes(name)) {
+      // A valued flag, an unknown one or a short cluster: which word is whose value is not known.
+      return [];
+    }
+  }
+  return found;
+}
+
+/**
+ * The words of a command that are only text a known program sends somewhere:
+ * a `git commit` message, a `gh` body or title. A permission file mentioned in
+ * one is not the program's to write (`gh pr comment 1 --body "~/.1p/1p.json is
+ * refused"`). Only `gh` and `git` reached by name, with no
+ * launcher, no re-pointing assignment and (for git) no global option.
+ */
+function textOnlyWords(simple: ShellSimpleCommand): Set<ShellWord | undefined> {
+  const call = resolveCall(simple.words);
+  if (!call || call.wrapped || !reachedByName(call, simple.words)) {
+    return new Set();
+  }
+  if (call.program === "git" && call.args[0]?.text === "commit") {
+    return new Set(gitMessageWords(call.args.slice(1)));
+  }
+  return new Set(call.program === "gh" ? ghTextWords(call.args) : []);
 }
 
 /** The permission file a command names through its own words or redirect targets: resolved, or as text. */
 function commandNamesFile(simple: ShellSimpleCommand, scan: Scan): string | null {
-  const words = [...simple.words, ...simple.redirects.map((redirect) => redirect.target)];
+  const textOnly = textOnlyWords(simple);
+  const words = [
+    ...simple.words.filter((word) => !textOnly.has(word)),
+    ...simple.redirects.map((redirect) => redirect.target),
+  ];
   for (const word of words) {
     const hit = wordNames(word, scan);
     if (hit) {
