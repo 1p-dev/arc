@@ -10,6 +10,7 @@ import {
 import { resolveAgentName } from "../../agent-name.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
 import { CARD_QUOTE_MAX_CHARS, rawOf, visibleOnCard } from "./card-text.js";
+import { pathIsSecretLocation } from "../../../security/secret-locations.js";
 import { insideSessionMayDrive } from "./inside-session.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, type TakeOnCardDeps } from "./take-on-card.js";
@@ -96,79 +97,6 @@ export function deviceCallIsReadOnly(tool: string, action: unknown): boolean {
 }
 
 /**
- * Where credentials live (the Arc lead, 27 Nov 2026 13:11, under Frank's away mode): reading one there sends his secrets
- * back into a contact's turn, which "look" did not mean, so it waits for his card like a change. Matched on any part of
- * the path, in any case: a folder (or file) of that name anywhere, and the browser stores by their path.
- */
-const SECRET_PATH_PARTS: ReadonlySet<string> = new Set([
-  ".ssh",
-  ".gnupg",
-  ".gpg",
-  ".1p",
-  ".player-one",
-  ".config",
-  ".aws",
-  ".azure",
-  ".kube",
-  ".docker",
-  ".password-store",
-  ".netrc",
-  ".git-credentials",
-  ".npmrc",
-  ".pypirc",
-  ".claude",
-  ".codex",
-  ".gemini",
-  ".cursor",
-  "keychains",
-  "keyrings",
-  "credentials",
-  "protect",
-  "vault",
-]);
-const SECRET_PATH_SEQUENCES: readonly string[] = [
-  "google/chrome",
-  "chromium",
-  "bravesoftware",
-  "microsoft/edge",
-  "mozilla/firefox",
-  ".mozilla",
-  "library/cookies",
-  "1password",
-  "bitwarden",
-  "keepass",
-  "lastpass",
-  // VS Code's (and its forks') secret store.
-  "code/user/globalstorage",
-  "code - insiders/user/globalstorage",
-  "cursor/user/globalstorage",
-];
-const SECRET_FILE_NAMES =
-  /^(\.env(\..*)?|cookies(-journal)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|\.?[^/]*_history(\.txt)?|\.history|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
-/** A Windows 8.3 short name (`SSH~1`): which long name it stands for cannot be told here, so it is treated as one. */
-const SHORT_NAME = /~\d+$/u;
-
-/** Pure. Whether a path names a place credentials are kept (`SECRET_PATH_PARTS`), or a file of them. */
-export function pathHoldsSecrets(path: unknown): boolean {
-  if (typeof path !== "string" || !path.trim()) {
-    return false;
-  }
-  const parts = path
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/\\/gu, "/")
-    .split("/")
-    // Windows opens `.ssh.` and `.ssh ` as `.ssh`, and `id_rsa:stream` as a stream of `id_rsa`: match what it opens.
-    .map((part, index) => (index === 0 ? part : part.replace(/:.*$/u, "")).trim().replace(/[. ]+$/u, ""))
-    .filter((part) => part !== "");
-  const joined = `/${parts.join("/")}/`;
-  return (
-    parts.some((part) => SECRET_PATH_PARTS.has(part) || SECRET_FILE_NAMES.test(part) || SHORT_NAME.test(part)) ||
-    SECRET_PATH_SEQUENCES.some((sequence) => joined.includes(`/${sequence}/`))
-  );
-}
-
-/**
  * Pure. Whether a look must still wait for the card: it reads where credentials live, or lists hidden files, which
  * shows where they are anywhere it lists.
  */
@@ -178,9 +106,9 @@ export function deviceLookNeedsCard(tool: string, args: Record<string, unknown>)
   }
   const action = text(args.action);
   if (action === "fs_list") {
-    return args.includeHidden === true || pathHoldsSecrets(args.path);
+    return args.includeHidden === true || pathIsSecretLocation(args.path);
   }
-  return (action === "fs_read" || action === "fs_stat") && pathHoldsSecrets(args.path);
+  return (action === "fs_read" || action === "fs_stat") && pathIsSecretLocation(args.path);
 }
 
 function text(value: unknown): string | undefined {
