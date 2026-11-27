@@ -23,7 +23,7 @@ Arc does not do autonomous coding on a repo until it is ready: a pass on every l
 
 ## What's missing
 
-The main step: most repos have too little for an agent to start from. Look for no README or `AGENTS.md`, and no dev skills for build, test, deploy and the like. List the gaps and propose what to add. If it has little or no test coverage, tell the owner plainly that building it may be the first thing needed.
+The main step: most repos have too little for an agent to start from. Look for no README or `AGENTS.md`, and no dev skills for build, test, deploy and the like. List the gaps and propose what to add. If it has little or no test coverage, tell the owner plainly that building it may be the first thing needed, and offer it as the next task before proper coding. It can be long or costly, so they may go ahead without it: the repo can still pass, with a strict warning in its `AGENTS.md` that coverage is thin, so each change must be proved another way and say how. Tell them that until it is fixed they will need to confirm changes by hand.
 
 ## The rules audit
 
