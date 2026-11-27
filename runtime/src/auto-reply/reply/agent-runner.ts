@@ -372,8 +372,9 @@ export async function runReplyAgent(params: {
     // Queue cap on the steer path applies ONLY when explicitly configured (never
     // DEFAULT_QUEUE_CAP) and ONLY to outside sources: an inside operator steer
     // (owner or inside provenance) is never dropped or evicted. An evicted outside
-    // steer is requeued as its own turn (like onExpired) before any summary fold,
-    // never settled as `cancelled`.
+    // steer is requeued as its own turn (like onExpired), never settled as
+    // `cancelled`, and `requeueOnEvict: true` skips folding a "dropped" summary
+    // into the newer steer so the model never reads it twice or out of order.
     const isInsideOperatorSteer =
       followupRun.run.senderIsOwner === true || !steerInputIsOutside("user", steerProvenance);
     const explicitSteerCap =
@@ -399,6 +400,7 @@ export async function runReplyAgent(params: {
       dropPolicy: resolvedQueue.dropPolicy,
       summaryLine: followupRun.summaryLine ?? followupRun.prompt,
       exemptFromCap: isInsideOperatorSteer,
+      requeueOnEvict: true,
       onDropped,
     };
     // A refusal is the client's to hear only when the message does not join this turn after all: one armed for the
@@ -495,6 +497,7 @@ export async function runReplyAgent(params: {
               dropPolicy: resolvedQueue.dropPolicy,
               summaryLine: followupRun.summaryLine ?? followupRun.prompt,
               exemptFromCap: isInsideOperatorSteer,
+              requeueOnEvict: true,
             },
           },
     );

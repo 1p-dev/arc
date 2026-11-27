@@ -660,6 +660,41 @@ describe("mid-turn steering queue cap and drop policy", () => {
     expect(String(kept.details?.displayText)).not.toContain("Queue overflow");
   });
 
+  it("skips folding a dropped-messages summary under dropPolicy=summarize when evicted steers are requeued", () => {
+    const { handle, queue } = createQueueBackedHandle("contact");
+    setActiveEmbeddedRun("cap-sum-requeue", handle, "agent:main:main");
+    const dropped = [vi.fn(), vi.fn(), vi.fn()];
+
+    for (const [idx, text] of ["alpha task", "beta task", "gamma task"].entries()) {
+      expect(
+        steerIntoActiveRun("cap-sum-requeue", text, {
+          sessionKey: "agent:main:main",
+          displayText: text,
+          inputProvenance: outsideProvenance,
+          queuePolicy: {
+            cap: 1,
+            dropPolicy: "summarize",
+            summaryLine: text,
+            requeueOnEvict: true,
+            onDropped: dropped[idx],
+          },
+        }),
+      ).toBe(true);
+    }
+
+    expect(queue).toHaveLength(1);
+    expect(dropped[0]).toHaveBeenCalledWith("evicted");
+    expect(dropped[1]).toHaveBeenCalledWith("evicted");
+    expect(dropped[2]).not.toHaveBeenCalled();
+    const kept = queue[0];
+    expect(kept.content).toContain("gamma task");
+    expect(kept.content).not.toContain("Queue overflow");
+    expect(kept.content).not.toContain("Dropped");
+    expect(kept.content).not.toContain("alpha task");
+    expect(kept.content).not.toContain("beta task");
+    expect(kept.details?.displayText).toBe("gamma task");
+  });
+
   it("does not evict existing queued steers when an incoming steer is refused by the run's authority gate", () => {
     const { handle, queue } = createQueueBackedHandle("operator");
     setActiveEmbeddedRun("cap-auth", handle, "agent:main:main");
