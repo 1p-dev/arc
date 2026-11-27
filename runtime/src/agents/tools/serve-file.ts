@@ -423,6 +423,12 @@ export async function serveAgentFile(
       "Files another Arc sent (a share's incoming folder, the transfer inbox) are never served.",
     );
   }
+  if (opts?.filename !== undefined && !isSingleFileName(opts.filename)) {
+    throw new ServeFileRefusal(
+      "bad_filename",
+      `filename must be a plain file name such as 'preview.png', not '${opts.filename}'`,
+    );
+  }
   return serveFilePath(realPath, {
     ...opts,
     maxTtlMinutes: MAX_SERVE_TTL_MINUTES,
@@ -829,7 +835,7 @@ const ServeFileInput = {
     filename: {
       type: "string",
       description:
-        "Display filename for the served file. For 'write_and_serve' it must be a plain file name such as 'preview.png', with no folder.",
+        "Display filename for the served file. Must be a plain file name such as 'preview.png', with no folder.",
     },
     ttlMinutes: {
       type: "number",

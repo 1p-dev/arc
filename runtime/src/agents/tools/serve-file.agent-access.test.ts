@@ -55,10 +55,11 @@ const previous = {
   PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH,
 };
 
-async function serve(pathArg: string): Promise<Record<string, unknown>> {
+async function serve(pathArg: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   const result = await createServeFileTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
     action: "serve",
     path: pathArg,
+    ...extra,
   });
   return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
@@ -150,6 +151,42 @@ describe("serve for an agent", () => {
 
     expect(served.error).toBeUndefined();
     expect(getServedFile(String(served.token))?.filePath).toBe(copy);
+  });
+
+  it("refuses a display filename with a slash, traversal, drive, control char, or empty string", async () => {
+    const file = write(path.join(roots.own, "reports", "q3.pdf"), "figures");
+
+    for (const filename of [
+      "docs/q3.pdf",
+      "docs\\q3.pdf",
+      "../q3.pdf",
+      "/tmp/q3.pdf",
+      "C:\\q3.pdf",
+      "..",
+      ".",
+      "",
+      "q3\u0000.pdf",
+      "q3\r\n.pdf",
+    ]) {
+      const served = await serve(file, { filename });
+      expect(served.error, JSON.stringify(filename)).toBe("bad_filename");
+      expect(served.token, JSON.stringify(filename)).toBeUndefined();
+    }
+  });
+
+  it("accepts a plain display filename and keeps the default basename when omitted", async () => {
+    const file = write(path.join(roots.own, "reports", "q3.pdf"), "figures");
+
+    const renamed = await serve(file, { filename: "Q3 Summary.pdf" });
+    expect(renamed.error).toBeUndefined();
+    expect(renamed.filename).toBe("Q3 Summary.pdf");
+    expect(renamed.url).toBe(`/__files__/${String(renamed.token)}/Q3%20Summary.pdf`);
+    expect(String(renamed.url)).not.toMatch(/%2[fF]|%5[cC]/);
+
+    const defaulted = await serve(file);
+    expect(defaulted.error).toBeUndefined();
+    expect(defaulted.filename).toBe("q3.pdf");
+    expect(defaulted.url).toBe(`/__files__/${String(defaulted.token)}/q3.pdf`);
   });
 
   it("does not let an agent reach the runtime's own files through serve", async () => {
