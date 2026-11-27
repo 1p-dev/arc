@@ -134,7 +134,7 @@ RUN set -eux; \
 # modules from runtime/src/gateway/, and the UI's own `npm run build` runs tsc
 # over ui/src: an import climbing out of ui/ into the runtime is exactly what
 # broke the v0.3.169 tag build with TS2307 (see the flowdown notes in stage 1).
-# Here esbuild bundles the generator and those three files into one self-
+# Here esbuild bundles the generator and those files into one self-
 # contained script before node ever sees them, so the UI build's type graph is
 # untouched and nothing resolves at runtime.
 #
@@ -148,6 +148,8 @@ ARG ESBUILD_VERSION=0.27.7
 RUN npm install --no-save --no-audit --no-fund esbuild@${ESBUILD_VERSION}
 
 COPY runtime/src/gateway/control-ui-csp.ts ./src/gateway/
+# The CSP builder checks an asset origin with its parser; it imports nothing.
+COPY runtime/src/gateway/control-ui-asset-origin.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-routing.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-http-utils.ts ./src/gateway/
 COPY runtime/src/gateway/sidekick-extension-origins.ts ./src/gateway/
