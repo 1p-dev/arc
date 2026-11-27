@@ -310,30 +310,47 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
 }
 
 /**
- * How far outside an origin is, for choosing between two: the operator's,
- * then this instance's own hooks, scheduled jobs and API clients, then a
- * contact or another instance, then no origin at all.
+ * How far outside an origin is, for choosing between two: the operator's, then this instance's own hooks, scheduled
+ * jobs and API clients, then a direct contact, then another instance, a group member, a contact of unknown kind and
+ * a caller, then no origin at all. Every step is its own rank, so a merge never depends on which side came first: a
+ * group, a contact or a caller merged with another instance stays theirs, never `remote` (which the share rule reads as
+ * the operator's own when it is exact and not passed on, A-1127-14 review F3).
  */
-function outsideRank(origin: MessageOrigin | undefined): number {
-  if (origin === "operator") {
-    return 0;
-  }
-  if (origin === "hook" || origin === "cron" || origin === "api") {
-    return 1;
-  }
+const OUTSIDE_RANK: Record<MessageOrigin, number> = {
+  operator: 0,
+  hook: 1,
+  cron: 1,
+  api: 1,
   // A direct contact is the one outside person a relay may be taken over for (A-1127-14), so every other person
-  // outside, of unknown kind included, ranks further out: merging the two keeps theirs.
-  if (origin === "direct") {
-    return 2;
-  }
-  return origin === undefined ? 4 : 3;
+  // outside ranks further out: merging the two keeps theirs.
+  direct: 2,
+  remote: 3,
+  group: 4,
+  contact: 5,
+  phone: 6,
+};
+
+function outsideRank(origin: MessageOrigin | undefined): number {
+  return origin === undefined ? 7 : OUTSIDE_RANK[origin];
 }
 
-/** Pure. The more outside of two origins; the first when they rank alike. */
+/**
+ * Pure. The more outside of two origins; the first when they rank alike. A direct contact merged with anything else
+ * that is not the operator's and not direct (a hook, a job, an API client, another instance) is a contact of unknown
+ * kind: still outside, and never `direct`, since a direct contact's own message was not all the work held (A-1127-14
+ * review F1). Ranking direct below those instead would make them further out than a contact, which the share rule,
+ * reading hook, cron and api as inside, would not keep.
+ */
 export function moreOutsideOrigin(
   first: MessageOrigin | undefined,
   second: MessageOrigin | undefined,
 ): MessageOrigin | undefined {
+  const other = first === "direct" ? second : second === "direct" ? first : undefined;
+  // Those that rank at or below a direct contact, or would leave the merge on `remote`: a group, an unknown kind or a
+  // caller already ranks further out and is kept as it is.
+  if (other === "hook" || other === "cron" || other === "api" || other === "remote") {
+    return "contact";
+  }
   return outsideRank(second) > outsideRank(first) ? second : first;
 }
 

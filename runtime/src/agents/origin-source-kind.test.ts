@@ -158,6 +158,61 @@ describe("the kind survives every hand-on", () => {
   });
 });
 
+describe("a direct contact merged with work that is not theirs (A-1127-14 review F1)", () => {
+  it("is a contact of unknown kind beside a hook, a job, an API client or another instance: outside, never direct", () => {
+    for (const other of ["hook", "cron", "api", "remote"] as const) {
+      expect(moreOutsideOrigin("direct", other)).toBe("contact");
+      expect(moreOutsideOrigin(other, "direct")).toBe("contact");
+      expect(narrowStatedOrigin({ origin: "direct", passedOn: true }, { origin: other, passedOn: true }).origin).toBe(
+        "contact",
+      );
+      expect(narrowStatedOrigin({ origin: other, passedOn: true }, { origin: "direct", passedOn: true }).origin).toBe(
+        "contact",
+      );
+    }
+  });
+
+  it("stays direct only beside the operator's work or another direct turn", () => {
+    expect(moreOutsideOrigin("direct", "operator")).toBe("direct");
+    expect(moreOutsideOrigin("operator", "direct")).toBe("direct");
+    expect(moreOutsideOrigin("direct", "direct")).toBe("direct");
+    expect(moreOutsideOrigin("direct", undefined)).toBeUndefined();
+  });
+
+  it("a job a webhook made in a contact's direct chat runs as a contact of unknown kind", () => {
+    store.rows.set(WORKER, { sessionId: "s-worker", spawnedBy: LEAD, messageOrigin: "direct" });
+    store.jobs.set(WORKER, "hook");
+    const turn = relayed(WORKER, LEAD, "operator");
+    expect(turn.origin).toBe("contact");
+  });
+});
+
+describe("merging another instance with a person outside (A-1127-14 review F3)", () => {
+  it("keeps the person's kind, in either order, never `remote`", () => {
+    for (const kind of ["group", "phone", "contact"] as const) {
+      expect(moreOutsideOrigin("remote", kind)).toBe(kind);
+      expect(moreOutsideOrigin(kind, "remote")).toBe(kind);
+      expect(narrowStatedOrigin({ origin: "remote", passedOn: false }, { origin: kind, passedOn: false }).origin).toBe(
+        kind,
+      );
+    }
+  });
+
+  it("gives one answer whichever side comes first", () => {
+    const all = ["operator", "hook", "cron", "api", "direct", "remote", "group", "contact", "phone"] as const;
+    for (const a of all) {
+      for (const b of all) {
+        const ab = moreOutsideOrigin(a, b);
+        const ba = moreOutsideOrigin(b, a);
+        // hook, cron and api rank alike and keep the first; every other pair is the same either way.
+        if (!(["hook", "cron", "api"].includes(a) && ["hook", "cron", "api"].includes(b))) {
+          expect([a, b, ab]).toEqual([a, b, ba]);
+        }
+      }
+    }
+  });
+});
+
 describe("records written before the kind was kept", () => {
   it("read as a contact of unknown kind, which is never a direct contact", () => {
     store.rows.set(WORKER, { sessionId: "s-worker", spawnedBy: LEAD, messageOrigin: "contact" });
