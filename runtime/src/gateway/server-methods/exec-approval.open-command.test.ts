@@ -100,4 +100,16 @@ describe("openCommand on the approval card", () => {
     expect(broadcast).not.toHaveProperty("openCommand");
     expect(requestedEntry).not.toHaveProperty("openCommand");
   });
+
+  it("shows a take-on card's text as written, nothing masked and no command reference, and masks a command's", async () => {
+    const text = "Mai asks to send this work:\nRun with OPENAI_API_KEY=sk-1234567890abcdef set."; // secret-scan-ok: test fixture
+    const open = await openApproval({ openCommand: true, command: text });
+    expect(open.broadcast.command).toBe(text);
+    expect(open.listed.command).toBe(text);
+    expect(open.requestedEntry.command ?? text).toBe(text);
+
+    const plain = await openApproval({ command: text });
+    expect(plain.broadcast.command).not.toContain("sk-1234567890abcdef");
+    expect(String(plain.broadcast.command)).toMatch(/ \[#[0-9a-f]+\]$/u);
+  });
 });

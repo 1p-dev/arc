@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import type { TakeOnCardAsk } from "../tools/policy/take-on-card.js";
 import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
@@ -16,6 +17,7 @@ import { __testing as resolutionTesting } from "../tools/sessions-resolution.js"
  */
 
 const hoisted = vi.hoisted(() => ({
+  reason: "A customer bug on our own code;\nI checked it.",
   target: { agentId: "claude", readOnly: false, machine: undefined as string | undefined },
 }));
 
@@ -26,15 +28,24 @@ vi.mock("../harness-permissions/index.js", async (importOriginal) => {
     isHarnessSession: () => true,
     harnessTakeOverOffered: () => true,
     harnessTakeOnTarget: () => hoisted.target,
-    decideHarnessTakeOver: async (params: { brief: string }) => ({
+    decideHarnessTakeOver: async (params: { brief: string; quoted?: string }) => ({
       kind: "confirmed" as const,
       origin: { origin: "operator" as const, passedOn: true },
-      message: `[Taken over by agent:main:main from work that came from outside this installation. Reason: ours]\n\n${params.brief}`,
+      message:
+        `[Taken over by agent:main:main from work that came from outside this installation. Reason: ${hoisted.reason}]\n\n` +
+        actual.withQuotedText(params.brief, params.quoted),
+      reason: hoisted.reason,
     }),
   };
 });
 
 vi.mock("../../acp/harness-steer.js", () => ({ harnessDeliveryOutlook: () => undefined }));
+
+// The names the operator knows the agents by: the card shows these, never the ids.
+vi.mock("../agent-name.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agent-name.js")>()),
+  resolveAgentName: (_cfg: unknown, agentId: string) => ({ main: "Mai", claude: "Coder" })[agentId] ?? agentId,
+}));
 
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
@@ -116,7 +127,15 @@ function runtime() {
   const toHarness = () => deliver.mock.calls.map(([call]) => call).filter((call) => call.input.kind === "user");
   const toAgent = () =>
     deliver.mock.calls.map(([call]) => call).filter((call) => call.input.kind === "system" && call.sessionKey === MAIN);
-  return { asks, deliver, send, toHarness, toAgent, answer: (value: boolean | null) => settle(value) };
+  return {
+    asks,
+    deliver,
+    send,
+    run: async (args: Record<string, unknown>) => (await run(args)) as Answer,
+    toHarness,
+    toAgent,
+    answer: (value: boolean | null) => settle(value),
+  };
 }
 
 describe("a take-on to a harness agent that can change things", () => {
@@ -129,7 +148,8 @@ describe("a take-on to a harness agent that can change things", () => {
     expect(String(answer.details?.message)).toContain("needs the operator's own yes on a card");
     expect(rt.asks).toHaveLength(1);
     expect(rt.asks[0].line).toBe(
-      `main asks to send work from a contact's direct message to claude on this installation, which can change things there: ${BRIEF}`,
+      "Mai asks to send this work from a contact's direct message to Coder on this installation, which can change " +
+        `things there:\n${BRIEF}\nReason: A customer bug on our own code;\\nI checked it.`,
     );
     expect(rt.asks[0].turn.sessionKey).toBe(MAIN);
     expect(rt.toHarness()).toHaveLength(0);
@@ -196,7 +216,7 @@ describe("a take-on to a harness agent that can change things", () => {
     const rt = runtime();
     await rt.send();
 
-    expect(rt.asks[0].line).toContain("to claude on the computer studio-pc, which can change things there");
+    expect(rt.asks[0].line).toContain("to Coder on the computer studio-pc, which can change things there");
   });
 });
 
@@ -210,5 +230,56 @@ describe("a take-on to a read-only harness agent", () => {
     expect(answer.details).toMatchObject({ status: "accepted" });
     expect(rt.asks).toHaveLength(0);
     expect(rt.toHarness()).toHaveLength(1);
+  });
+});
+
+describe("the take-on card shows every word the harness would get (the Arc lead, 27 Nov 2026 13:55)", () => {
+  it("the brief, the quoted outside text, the reason and the headline, whole, as the harness gets them", async () => {
+    const rt = runtime();
+    const brief = "Fix the export.\nThen run the billing suite, C:\\billing\\run.ps1.";
+    const quoted = "Ticket 4411:\tthe export throws a 500.";
+    await rt.run({
+      action: "send",
+      sessionKey: HARNESS,
+      message: brief,
+      quoted,
+      headline: "Billing export fix",
+      confirm: "confirm-x",
+      reason: "ours",
+    });
+
+    const line = rt.asks[0].line;
+    expect(line.split("\n")).toEqual([
+      "Mai asks to send this work from a contact's direct message to Coder on this installation, which can change things there:",
+      "Fix the export.\\nThen run the billing suite, C:\\\\billing\\\\run.ps1.",
+      "Quoted from outside: Ticket 4411:\\tthe export throws a 500.",
+      "Reason: A customer bug on our own code;\\nI checked it.",
+      "Headline: Billing export fix",
+    ]);
+
+    rt.answer(true);
+    await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
+    const sent = rt.toHarness()[0];
+    const text = sent.input.kind === "user" ? sent.input.text : "";
+    for (const part of [brief, quoted, hoisted.reason]) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it("masks on the card exactly what the delivery masks for the harness, and nothing more", async () => {
+    const rt = runtime();
+    const secretShaped = `sk-live-${"A".repeat(32)}`; // secret-scan-ok: test fixture
+    const brief = `The failing call sends ${secretShaped} and gets a 401.`;
+    await rt.run({ action: "send", sessionKey: HARNESS, message: brief, confirm: "confirm-x", reason: "ours" });
+
+    rt.answer(true);
+    await vi.waitFor(() => expect(rt.toAgent()).toHaveLength(1));
+    const sent = rt.toHarness()[0];
+    const text = sent.input.kind === "user" ? sent.input.text : "";
+    const delivered = redactSensitiveText(brief);
+    // The harness never gets the literal, and the card shows it as the harness gets it.
+    expect(text).not.toContain(secretShaped);
+    expect(text).toContain(delivered);
+    expect(rt.asks[0].line.split("\n")[1]).toBe(delivered);
   });
 });

@@ -16,7 +16,7 @@ import type { OperatorDeviceTurn } from "./operator-devices.js";
  * for (`exec-approval-lead.ts`). One card waits per session at a time, so no session floods the operator.
  */
 
-export { CARD_QUOTE_MAX_CHARS, CardQuotes, visibleOnCard } from "./card-text.js";
+export { CARD_QUOTE_MAX_CHARS, CardQuotes, rawOf, visibleOnCard } from "./card-text.js";
 
 /** What the card asks: its sentence, for which turn, by which agent. */
 export type TakeOnCardAsk = { id: string; line: string; turn: OperatorDeviceTurn; agentId?: string };

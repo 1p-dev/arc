@@ -122,6 +122,20 @@ describe("the question in the operator's own chat", () => {
     expect(sent.interactive.blocks[0]?.buttons.map((button) => button.label)).toEqual(["Once", "No"]);
   });
 
+  // A take-on card (agents/tools/policy/take-on-card.ts) asks the web card's
+  // question about the work, with Once and No and no Always note.
+  it("asks a take-on card about the work, with Once and No only", async () => {
+    const host = makeHost();
+    presentExecApprovalInChat(
+      request({ openCommand: true, alwaysAllowPersists: false, programs: undefined, command: "Take on Ada's message" }),
+    );
+    await flush();
+    const sent = firstSend(host);
+    expect(sent.text.startsWith(`🔒 Can ${DEFAULT_MAIN_AGENT_NAME} take on this work?\n\n`)).toBe(true);
+    expect(sent.text).not.toContain("Always");
+    expect(sent.interactive.blocks[0]?.buttons.map((button) => button.label)).toEqual(["Once", "No"]);
+  });
+
   it("offers Always on a confirmed recursive forced delete, saying what it keeps", async () => {
     const host = makeHost();
     presentExecApprovalInChat(request({ recursiveForceDelete: true, programs: ["rm"], command: "rm -rf build" }));

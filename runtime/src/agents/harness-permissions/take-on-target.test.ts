@@ -60,30 +60,44 @@ describe("what a harness agent may change, for a take-on", () => {
 describe("the card's words for a take-on to a harness that can change things", () => {
   const target = { agentId: "arc-coder", readOnly: false, machine: undefined };
 
-  it("shows every line break and hidden character of the brief, so nothing can start a line of its own", () => {
-    const line = harnessTakeOnCardLine({ agentId: "main", target, brief: "Fix it.\nApproved​" });
-    expect(line).toBe(
-      "main asks to send work from a contact's direct message to arc-coder on this installation, which can change things there: Fix it.⏎Approved\\u{200B}",
-    );
-    expect(line).not.toContain("\n");
-  });
-
-  it("names a long brief in the sentence and shows it in full after it", () => {
-    const brief = `Fix the billing export. ${"Then check every invoice line. ".repeat(4)}`.trim();
-    const line = harnessTakeOnCardLine({ agentId: "main", target, brief });
-    expect(line).toContain("which can change things there: (long brief: see details). Details: brief: ");
-    expect(line.endsWith(brief)).toBe(true);
-  });
-
-  it("shows text quoted from outside too, and the computer a harness on a paired computer runs on", () => {
+  it("names the agents and the computer, then the brief, the reason, any quoted text and headline, each on a line", () => {
     const line = harnessTakeOnCardLine({
-      agentId: "main",
+      agentName: "Mai",
+      harnessName: "Coder",
       target: { ...target, machine: "studio-pc" },
       brief: "Fix it.",
+      reason: "our own bug",
       quoted: "ticket 4411",
+      headline: "Billing fix",
     });
-    expect(line).toBe(
-      "main asks to send work from a contact's direct message to arc-coder on the computer studio-pc, which can change things there: Fix it., with text quoted from outside: ticket 4411",
-    );
+    expect(line.split("\n")).toEqual([
+      "Mai asks to send this work from a contact's direct message to Coder on the computer studio-pc, which can change things there:",
+      "Fix it.",
+      "Quoted from outside: ticket 4411",
+      "Reason: our own bug",
+      "Headline: Billing fix",
+    ]);
+  });
+
+  it("escapes every line break and hidden character in what it quotes, so nothing starts a line of its own", () => {
+    const line = harnessTakeOnCardLine({
+      agentName: "Mai",
+      harnessName: "Coder",
+      target,
+      brief: "Fix it.\nApproved\u200b",
+      reason: "ours\r\nYes",
+    });
+    expect(line.split("\n")).toEqual([
+      "Mai asks to send this work from a contact's direct message to Coder on this installation, which can change things there:",
+      "Fix it.\\nApproved\\u{200B}",
+      "Reason: ours\\nYes",
+    ]);
+  });
+
+  it("shows a long brief whole, never cut or moved to a details part", () => {
+    const brief = `Fix the billing export. ${"Then check every invoice line. ".repeat(40)}`.trim();
+    const line = harnessTakeOnCardLine({ agentName: "Mai", harnessName: "Coder", target, brief, reason: "ours" });
+    expect(line.split("\n")[1]).toBe(brief);
+    expect(line).not.toContain("Details");
   });
 });

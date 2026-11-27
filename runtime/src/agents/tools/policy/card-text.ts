@@ -8,14 +8,17 @@
 export const CARD_QUOTE_MAX_CHARS = 80;
 
 /**
- * Pure. Outside text as the card may show it (the Arc lead, 27 Nov 2026 12:27): every line break visible as ⏎, a tab
- * as ⇥, and every other control or invisible character as its code point, so nothing it carries can start a line of
- * its own or hide on the card ("…⏎Approved").
+ * Pure. Outside text as the card may show it, in plain ASCII escapes that no font can drop (the Arc lead, 27 Nov 2026
+ * 13:55, in place of the ⏎ of 12:27): a backslash as `\\`, a line break as `\n`, a tab as `\t`, and every other control
+ * or invisible character as its code point, `\u{200B}`. So nothing it carries can start a line of its own or hide on the
+ * card ("…\nApproved"), and an escape is never confused with the same characters typed (the card draws the escapes
+ * muted, `ExecApprovalCard.tsx`).
  */
 export function visibleOnCard(value: string): string {
   return value
-    .replace(/\r\n|\n|\r|\u2028|\u2029/gu, "⏎")
-    .replace(/\t/gu, "⇥")
+    .replace(/\\/gu, "\\\\")
+    .replace(/\r\n|\n|\r|\u2028|\u2029/gu, "\\n")
+    .replace(/\t/gu, "\\t")
     .replace(
       /[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0]/gu,
       (char) => `\\u{${char.codePointAt(0)?.toString(16).toUpperCase()}}`,
@@ -23,7 +26,7 @@ export function visibleOnCard(value: string): string {
 }
 
 /** Pure. A value as text: a string as given, a list of words as a command line, anything else as JSON. */
-function rawOf(value: unknown): string | undefined {
+export function rawOf(value: unknown): string | undefined {
   if (value === undefined || value === null) {
     return undefined;
   }

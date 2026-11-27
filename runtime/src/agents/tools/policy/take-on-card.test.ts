@@ -73,8 +73,11 @@ describe("a take-on card", () => {
 });
 
 describe("outside text on the card", () => {
-  it("shows every line break, tab and hidden character", () => {
-    expect(visibleOnCard("a\nb\r\nc\td‮eㅤ")).toBe("a⏎b⏎c⇥d\\u{202E}e\\u{3164}");
+  it("shows every line break, tab, backslash and hidden character as a plain ASCII escape", () => {
+    const hidden = (code: number) => String.fromCodePoint(code);
+    expect(visibleOnCard(`a\nb\r\nc\td${hidden(0x202e)}e${hidden(0x3164)}`)).toBe("a\\nb\\nc\\td\\u{202E}e\\u{3164}");
+    // A backslash typed is doubled, so a typed "\\n" never reads as a line break.
+    expect(visibleOnCard("C:\\new\\n")).toBe("C:\\\\new\\\\n");
   });
 
   it("quotes a short value whole and names a long one, shown in full after the sentence", () => {

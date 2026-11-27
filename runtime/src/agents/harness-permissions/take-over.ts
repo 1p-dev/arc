@@ -6,7 +6,7 @@ import { confirmReasonRequiredMessage, confirmRequiredMessage, type ToolCallConf
 import { cleanConfirmReason } from "../confirm/reason.js";
 import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { CardQuotes } from "../tools/policy/card-text.js";
+import { visibleOnCard } from "../tools/policy/card-text.js";
 import { outsideLabelTakeOverOffered } from "../tools/policy/take-over-offer.js";
 
 /**
@@ -68,26 +68,37 @@ export function harnessTakeOnTarget(targetSessionKey: string): HarnessTakeOnTarg
 }
 
 /**
- * Pure. What the operator's card says for a taken-over send to a harness that can change things: who asks, for work
- * from whom, to which harness agent on which computer, and the brief and any quoted outside text in full, every
- * character shown (`take-on-card.ts`).
+ * Pure. What the operator's card says for a taken-over send to a harness that can change things, every word the
+ * harness would get shown (the Arc lead, 27 Nov 2026 13:55): who asks, by name, for work from whom, to which harness
+ * agent on which computer, by name; then the brief, any text quoted from outside, the agent's reason and the message's
+ * headline, each on its own line and escaped (`card-text.ts`), never cut and never masked. The card's box is open, so
+ * nothing is moved to a details part.
  */
 export function harnessTakeOnCardLine(params: {
-  agentId: string;
+  /** The asking agent's name, as the operator knows it. */
+  agentName: string;
+  /** The harness agent's name, as the operator knows it. */
+  harnessName: string;
   target: HarnessTakeOnTarget;
   brief: string;
+  reason: string;
   quoted?: string;
+  headline?: string;
 }): string {
-  const q = new CardQuotes();
-  const harness = q.quote(params.target.agentId ?? "a coding harness", "harness agent");
-  const computer = params.target.machine
-    ? `the computer ${q.quote(params.target.machine, "computer")}`
-    : "this installation";
-  const sentence =
-    `${q.quote(params.agentId, "agent")} asks to send work from a contact's direct message to ${harness} on ` +
-    `${computer}, which can change things there: ${q.quote(params.brief, "brief")}` +
-    (params.quoted?.trim() ? `, with text quoted from outside: ${q.quote(params.quoted, "quoted text")}` : "");
-  return q.line(sentence);
+  const computer = params.target.machine ? `the computer ${visibleOnCard(params.target.machine)}` : "this installation";
+  const lines = [
+    `${visibleOnCard(params.agentName)} asks to send this work from a contact's direct message to ` +
+      `${visibleOnCard(params.harnessName)} on ${computer}, which can change things there:`,
+    visibleOnCard(params.brief),
+  ];
+  if (params.quoted?.trim()) {
+    lines.push(`Quoted from outside: ${visibleOnCard(params.quoted.trim())}`);
+  }
+  lines.push(`Reason: ${visibleOnCard(params.reason)}`);
+  if (params.headline?.trim()) {
+    lines.push(`Headline: ${visibleOnCard(params.headline.trim())}`);
+  }
+  return lines.join("\n");
 }
 
 /** Pure. A span of `length` characters of `brief` found word for word in any of `outside`, after folding spaces and case. */
@@ -138,7 +149,7 @@ function longestBacktickRun(text: string): number {
 }
 
 export type TakeOverDecision =
-  | { kind: "confirmed"; origin: TurnOrigin; message: string }
+  | { kind: "confirmed"; origin: TurnOrigin; message: string; reason: string }
   | { kind: "answer"; code: "confirm_required" | "confirm_reason_required" | "confirm_copied"; message: string };
 
 export type TakeOverDeps = {
@@ -219,6 +230,7 @@ export async function decideHarnessTakeOver(
           quoted: params.quoted,
           sender: params.sender.sessionKey,
         }),
+        reason,
       };
     }
     const { ok: _ok, ...why } = spent;

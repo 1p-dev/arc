@@ -1,7 +1,10 @@
 import { appResolverName } from "../../apps/permissions/index.js";
 import { presentExecApprovalInChat, settleExecApprovalInChat } from "../../infra/exec-approval-chat.js";
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
-import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
+import {
+  renderExecApprovalCommandText,
+  sanitizeExecApprovalDisplayText,
+} from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
 import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE, execApprovalDeleteTargets } from "../../infra/exec-approval-reply.js";
 import {
@@ -286,9 +289,16 @@ export function createExecApprovalHandlers(
         // Everything downstream -- the transcript entries below, the broadcast,
         // the operator inbox, the channel forwarders -- reads these two fields,
         // so this is the only place the redaction has to hold.
-        command: renderExecApprovalCommandText(effectiveCommandText),
+        //
+        // A take-on card (`openCommand`, `agents/tools/policy/take-on-card.ts`) is not a command but the runtime's own
+        // sentence with the work it would send, already escaped (`card-text.ts`): it is shown as written, nothing in it
+        // masked, since the operator must see every word the harness would get (the Arc lead, 27 Nov 2026 13:55).
+        command:
+          p.openCommand === true
+            ? sanitizeExecApprovalDisplayText(effectiveCommandText)
+            : renderExecApprovalCommandText(effectiveCommandText),
         commandPreview:
-          host === "node" || !approvalContext.commandPreview
+          host === "node" || p.openCommand === true || !approvalContext.commandPreview
             ? undefined
             : renderExecApprovalCommandText(approvalContext.commandPreview),
         commandArgv: host === "node" ? undefined : effectiveCommandArgv,

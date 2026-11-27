@@ -191,6 +191,23 @@ describe("the approval question", () => {
     ).toBe("Can Nova use Node.js?");
   });
 
+  // Arc lead's ruling, 27 Nov 2026: a take-on card asks about the work, the
+  // same on Telegram, the operator chat and the web card.
+  it("asks a take-on card about the work, whatever programs it names", () => {
+    expect(describeExecApprovalQuestion({ agentName: "Mai", openCommand: true })).toBe("Can Mai take on this work?");
+    expect(describeExecApprovalQuestion({ openCommand: true })).toBe("Can this agent take on this work?");
+    expect(describeExecApprovalQuestion({ agentName: "Mai", openCommand: true, programs: ["python3"] })).toBe(
+      "Can Mai take on this work?",
+    );
+    expect(describeExecApprovalRequestQuestion({ openCommand: true, alwaysAllowPersists: false }, "Mai")).toBe(
+      "Can Mai take on this work?",
+    );
+    expect(describeExecApprovalRequestQuestion({ openCommand: false }, "Mai")).toBe("Can Mai run this command?");
+    // Its answers are Once and No: the card keeps nothing.
+    const takeOn = { security: "allowlist", alwaysAllowPersists: false, openCommand: true };
+    expect(execApprovalAllowedDecisions(takeOn)).toEqual(["allow-once", "deny"]);
+  });
+
   it("offers Always only where it would be kept", () => {
     expect(execApprovalAllowedDecisions({ security: "allowlist" })).toEqual(["allow-once", "allow-always", "deny"]);
     // A confirmed recursive forced delete offers Always like any other command (2026-10-20).

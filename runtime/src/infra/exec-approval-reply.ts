@@ -49,6 +49,8 @@ export type ExecApprovalQuestionFacts = {
   programs?: readonly string[] | null;
   recursiveForceDelete?: boolean | null;
   deleteTargets?: readonly string[] | null;
+  /** A take-on card (`openCommand`): asked as "Can Mai take on this work?". */
+  openCommand?: boolean | null;
 };
 
 export type ExecApprovalQuestionRequest = {
@@ -59,6 +61,7 @@ export type ExecApprovalQuestionRequest = {
   alwaysAllowPersists?: boolean | null;
   security?: string | null;
   agentId?: string | null;
+  openCommand?: boolean | null;
 };
 
 /**
@@ -113,7 +116,9 @@ function programLabels(programs: readonly string[]): string[] {
 
 /**
  * The question an approval asks, in one sentence: "Can Nova use Python?",
- * "Can Nova use Python and rsync?", "Can Nova delete build/?"
+ * "Can Nova use Python and rsync?", "Can Nova delete build/?", and on a
+ * take-on card (`openCommand`, agents/tools/policy/take-on-card.ts) "Can Mai
+ * take on this work?"
  * (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md, section 5). Telegram and
  * the other chat channels ask it here; the web card asks it with a copy in
  * ui/src/lib/execApprovalQuestion.ts, pinned by
@@ -121,6 +126,9 @@ function programLabels(programs: readonly string[]): string[] {
  */
 export function describeExecApprovalQuestion(facts: ExecApprovalQuestionFacts): string {
   const who = facts.agentName?.trim() || "this agent";
+  if (facts.openCommand === true) {
+    return `Can ${who} take on this work?`;
+  }
   if (facts.recursiveForceDelete === true) {
     const targets = (facts.deleteTargets ?? []).map((target) => target.trim()).filter(Boolean);
     return targets.length > 0 ? `Can ${who} delete ${listCapped(targets)}?` : `Can ${who} delete these files?`;
@@ -161,6 +169,7 @@ export function describeExecApprovalRequestQuestion(
     programs: execApprovalProgramsOf(request),
     recursiveForceDelete: request.recursiveForceDelete,
     deleteTargets: request.deleteTargets,
+    openCommand: request.openCommand,
   });
 }
 

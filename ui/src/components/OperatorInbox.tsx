@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   Play,
   RotateCcw,
+  ShieldCheck,
   Terminal,
   Volume2,
   VolumeX,
@@ -239,6 +240,7 @@ function approvalQuestion(request: ExecApprovalRequest, agentName: string | unde
     programs: approvalProgramsOf(request),
     recursiveForceDelete: request.recursiveForceDelete,
     deleteTargets: request.deleteTargets,
+    openCommand: request.openCommand,
   });
 }
 
@@ -1053,7 +1055,16 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                 className="border-b border-border/50 bg-destructive/5 px-4 py-3"
               >
                 <div className="flex items-start gap-2">
-                  <ProgramIcon program={programs[0] ?? ""} className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
+                  {/* A take-on card asks about work, not a program: a shield, as on the chat card. */}
+                  {approval.request.openCommand ? (
+                    <ShieldCheck
+                      aria-hidden
+                      data-exec-approval-take-on-icon
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                    />
+                  ) : (
+                    <ProgramIcon program={programs[0] ?? ""} className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-foreground">
                       {approvalQuestion(approval.request, agentNameOf(approval.request.agentId))}

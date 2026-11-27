@@ -8,6 +8,7 @@ import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
@@ -27,6 +28,7 @@ import {
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
+import { resolveAgentName } from "../agent-name.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import {
@@ -558,6 +560,7 @@ export function createAgentChatRuntime(
               decision,
               brief: typeof args.message === "string" ? args.message.trim() : "",
               quoted: typeof args.quoted === "string" ? args.quoted : undefined,
+              ...(headline.value.headline ? { headline: headline.value.headline } : {}),
             });
           }
           senderOrigin = decision.origin;
@@ -815,18 +818,27 @@ export function createAgentChatRuntime(
     args: Record<string, unknown>;
     target: HarnessTakeOnTarget;
     targetSessionKey: string;
-    decision: { origin: TurnOrigin; message: string };
+    decision: { origin: TurnOrigin; message: string; reason: string };
     brief: string;
     quoted?: string;
+    headline?: string;
   }): AgentToolResult<unknown> {
     const context = resolveAgentChatToolContext(options);
     const sessionKey = context.requesterSessionKey;
     const id = randomUUID();
+    // Names, never ids, in what the operator sees (Frank's rule; the Arc lead, 27 Nov 2026 13:55). Every part as the
+    // harness would get it: the delivery masks a secret-shaped literal (`redactTeamChatMessage`), so the card shows
+    // the same masked form, and nothing else is masked or cut.
+    const asDelivered = (text: string) => redactSensitiveText(text);
+    const harness = params.target.agentId ? resolveAgentName(context.cfg, params.target.agentId) : "a coding harness";
     const line = harnessTakeOnCardLine({
-      agentId: context.requesterAgentId,
+      agentName: resolveAgentName(context.cfg, context.requesterAgentId),
+      harnessName: harness,
       target: params.target,
-      brief: params.brief,
-      ...(params.quoted ? { quoted: params.quoted } : {}),
+      brief: asDelivered(params.brief),
+      reason: asDelivered(params.decision.reason),
+      ...(params.quoted ? { quoted: asDelivered(params.quoted) } : {}),
+      ...(params.headline ? { headline: asDelivered(params.headline) } : {}),
     });
     const turn = {
       sessionKey,
@@ -834,7 +846,6 @@ export function createAgentChatRuntime(
       ...(options.operatorDeviceTurn?.spawnedBy ? { spawnedBy: options.operatorDeviceTurn.spawnedBy } : {}),
       agentId: context.requesterAgentId,
     };
-    const harness = params.target.agentId ?? params.targetSessionKey;
     const tell = async (event: "completed" | "denied" | "expired", text: string) => {
       try {
         await deps.deliverSessionInput({

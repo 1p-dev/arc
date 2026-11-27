@@ -18,7 +18,10 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
-  useAgentList: () => [{ id: "nova", name: "Nova", isDefault: false, sessions: { count: 0 } }],
+  useAgentList: () => [
+    { id: "nova", name: "Nova", isDefault: false, sessions: { count: 0 } },
+    { id: "mai", name: "Mai", isDefault: true, sessions: { count: 0 } },
+  ],
 }));
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
@@ -406,10 +409,59 @@ describe("the take-on card", () => {
     expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();
   });
 
+  // Arc lead's rulings, 27 Nov 2026: the take-on card asks about the work,
+  // under a shield, with no link to the agent's permission mode.
+  it("asks whether the agent can take on the work, under a shield and with no mode link", () => {
+    vi.useFakeTimers();
+    render(takeOnCard({ agentId: "mai", permissionMode: "most-things" }));
+
+    expect(screen.getByRole("group", { name: "Can Mai take on this work?" })).toBeInTheDocument();
+    expect(screen.getByText("Can Mai take on this work?")).toBeInTheDocument();
+    expect(document.querySelector("[data-exec-approval-take-on-icon]")).not.toBeNull();
+    expect(document.querySelector("[data-program-icon]")).toBeNull();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-exec-approval-permissions-link]")).toBeNull();
+  });
+
+  it("draws the runtime's escapes muted and the words around them plain", () => {
+    vi.useFakeTimers();
+    const command = [
+      "Can Mai send this to Claude Code?",
+      "fix the login\\n page\\tnow \\\\ and\\u{200B}done",
+      "Reason: Ada asked in a direct message.",
+    ].join("\n");
+    render(takeOnCard({ agentId: "mai", command }));
+
+    const block = document.querySelector("[data-exec-approval-command]") as HTMLElement;
+    // Every character is still there, the real breaks as breaks.
+    expect(block.textContent).toBe(command);
+    const escapes = Array.from(block.querySelectorAll("[data-exec-approval-escape]"));
+    expect(escapes.map((escape) => escape.textContent)).toEqual(["\\n", "\\t", "\\\\", "\\u{200B}"]);
+    for (const escape of escapes) expect(escape).toHaveClass("text-muted-foreground");
+    // The plain words are not inside a muted mark.
+    const words = Array.from(block.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE);
+    expect(words.map((node) => node.textContent).join("")).toContain("fix the login");
+    expect(words.map((node) => node.textContent).join("")).toContain("Reason: Ada asked in a direct message.");
+  });
+
+  it("reads an escaped backslash before an n as a backslash and a plain n", () => {
+    vi.useFakeTimers();
+    render(takeOnCard({ command: "C:\\\\new" }));
+
+    const block = document.querySelector("[data-exec-approval-command]") as HTMLElement;
+    const escapes = Array.from(block.querySelectorAll("[data-exec-approval-escape]"));
+    expect(escapes.map((escape) => escape.textContent)).toEqual(["\\\\"]);
+    expect(block.textContent).toBe("C:\\\\new");
+  });
+
   it("leaves every other card as it was: one line, and Once at once", () => {
     vi.useFakeTimers();
     render(takeOnCard({ openCommand: undefined }));
 
+    expect(screen.getByText("Can Nova run this command?")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Change what Nova can run/ })).toBeInTheDocument();
+    expect(document.querySelector("[data-exec-approval-take-on-icon]")).toBeNull();
+    expect(document.querySelector("[data-program-icon]")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Show the whole command" })).toBeInTheDocument();
     expect(document.querySelector("[data-exec-approval-command]")).toHaveClass("truncate");
     expect(screen.getByRole("button", { name: "Once" })).toBeEnabled();

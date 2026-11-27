@@ -23,6 +23,12 @@ export type ExecApprovalQuestionFacts = {
   recursiveForceDelete?: boolean | null;
   /** What that delete would remove. */
   deleteTargets?: readonly string[] | null;
+  /**
+   * A take-on card (`openCommand`): the runtime asks whether the agent may send
+   * a contact's work to a coding harness, so the question is about the work,
+   * not a program.
+   */
+  openCommand?: boolean | null;
 };
 
 /** How many things the question names before it says "and N more". */
@@ -74,6 +80,7 @@ export function describeAlwaysChoice(facts: ExecApprovalQuestionFacts): ExecAppr
 
 export function describeExecApprovalQuestion(facts: ExecApprovalQuestionFacts): string {
   const who = facts.agentName?.trim() || "this agent";
+  if (facts.openCommand === true) return `Can ${who} take on this work?`;
   if (facts.recursiveForceDelete === true) {
     const targets = (facts.deleteTargets ?? []).map((target) => target.trim()).filter(Boolean);
     return targets.length > 0 ? `Can ${who} delete ${listCapped(targets)}?` : `Can ${who} delete these files?`;
