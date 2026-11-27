@@ -39,8 +39,11 @@ function json(result: unknown): Record<string, any> {
   return JSON.parse((result as { content: Array<{ text: string }> }).content[0]?.text ?? "{}");
 }
 
+/** The projects this instance holds, for the tool's check of an id: the test project only. */
+const held = { projectHeld: (projectId: string) => projectId === TEST_PROJECT };
+
 const tool = (sessionKey: string | undefined = SESSION, runId: string | undefined = RUN) =>
-  createSiteAdminTool(sessionKey, runId);
+  createSiteAdminTool(sessionKey, runId, held);
 
 const setArc = (ids: string[], extra: Record<string, unknown> = {}) => ({
   action: "update_config",
@@ -121,10 +124,33 @@ describe("an agent sets the pretend projects through the confirm step", () => {
     expect(persisted().arc).toEqual({ pretendProjectIds: [TEST_PROJECT] });
   });
 
-  it("refuses a call with no chat: a token needs a chat and a run to be bound to", async () => {
-    const answer = json(await createSiteAdminTool(undefined, undefined).execute("a", setArc([TEST_PROJECT])));
-    expect(answer.error).toBe("operator_only");
+  it("refuses a call with no chat or no run: a token needs both to be bound to", async () => {
+    for (const [sessionKey, runId] of [
+      [undefined, undefined],
+      [undefined, RUN],
+      [SESSION, undefined],
+    ] as const) {
+      const answer = json(await createSiteAdminTool(sessionKey, runId, held).execute("a", setArc([TEST_PROJECT])));
+      expect(answer.error, `${sessionKey} ${runId}`).toBe("operator_only");
+    }
     expect(persisted().arc).toBeUndefined();
+  });
+
+  it("refuses an id no project holds (a typo, a name, another case) before any token is made", async () => {
+    for (const id of ["Harness Testing", TEST_PROJECT.toUpperCase(), "8d8dba04", "nope"]) {
+      const answer = json(await tool().execute("a", setArc([id])));
+      expect(answer.error, id).toBe("invalid_param");
+      expect(answer.message).toContain("is not the id of a project on this instance");
+    }
+    expect(persisted().arc).toBeUndefined();
+  });
+
+  it("does not ask the store again about an id already on the list, so a project that has gone can be taken off", async () => {
+    const ticket = tokenOf(json(await tool().execute("a", setArc([TEST_PROJECT]))));
+    await tool().execute("b", setArc([TEST_PROJECT], { confirm: ticket, reason: "set it" }));
+    const gone = { projectHeld: () => false };
+    const clear = json(await createSiteAdminTool(SESSION, RUN, gone).execute("c", setArc([])));
+    expect(clear.error).toBe("confirm_required");
   });
 
   it("refuses a value that is not a list of project ids, before any token is made", async () => {

@@ -25,3 +25,16 @@ export function pretendProjectIdsOf(config: ConfigShape): ReadonlySet<string> {
 export function isPretendProject(projectId: string, config: ConfigShape = loadConfig()): boolean {
   return pretendProjectIdsOf(config).has(projectId.trim());
 }
+
+/**
+ * The project ids a change would newly make pretend that no project holds: a typo, a project's name, or another case
+ * reads as success otherwise and fences nothing. Ids already on the list are left alone.
+ */
+export function newPretendIdsNotHeld(
+  before: ConfigShape,
+  after: ConfigShape,
+  held: (projectId: string) => boolean,
+): string[] {
+  const was = pretendProjectIdsOf(before);
+  return [...pretendProjectIdsOf(after)].filter((id) => !was.has(id) && !held(id)).toSorted();
+}

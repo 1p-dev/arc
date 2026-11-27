@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import * as path from "path";
 import { arcChangeRefusal } from "../../arc-live/pretend-confirm.js";
 import { ARC_AGENT_WRITE_REFUSAL } from "../../arc-live/pretend-guard.js";
+import { newPretendIdsNotHeld } from "../../arc-live/pretend.js";
 // The config path is resolved lazily through the runtime canon so it honours
 // PLAYER_ONE_CONFIG_PATH and PLAYER_ONE_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/1p.json`, NOT `~/.1p/1p.json`). Use the getter
@@ -34,6 +35,7 @@ import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
+import { getProject } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -1322,7 +1324,22 @@ function writeErr(error: unknown) {
   return err(code, message, details);
 }
 
-export function createSiteAdminTool(sessionKey?: string, runId?: string) {
+/** What the tool asks of the stores beyond the config file: whether a project id is one this instance holds. */
+export type SiteAdminDeps = { projectHeld: (projectId: string) => boolean };
+
+function projectHeldInStore(projectId: string): boolean {
+  try {
+    return getProject(projectId) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function createSiteAdminTool(
+  sessionKey?: string,
+  runId?: string,
+  deps: SiteAdminDeps = { projectHeld: projectHeldInStore },
+) {
   return {
     name: "site_admin",
     label: "Site Administration",
@@ -1470,7 +1487,13 @@ export function createSiteAdminTool(sessionKey?: string, runId?: string) {
             if (!shape.success) {
               return err("invalid_param", `arc: ${shape.error.issues[0]?.message ?? "not a list of project ids"}`);
             }
-            if (!sessionKey) {
+            // A project id no project holds (a typo, a name, another case) would read as success and fence nothing.
+            const notHeld = newPretendIdsNotHeld(config, trial, deps.projectHeld);
+            if (notHeld.length > 0) {
+              return err("invalid_param", `arc: ${notHeld.join(", ")} is not the id of a project on this instance.`);
+            }
+            // A token is bound to a chat and a run: with either missing it could be used in another run.
+            if (!sessionKey || !runId) {
               return err("operator_only", `Refusing update_config: ${ARC_AGENT_WRITE_REFUSAL}.`);
             }
             const refused = arcChangeRefusal({
@@ -1478,7 +1501,7 @@ export function createSiteAdminTool(sessionKey?: string, runId?: string) {
               after: trial,
               call: toolCallConfirmOf("site_admin", params),
               sessionKey,
-              runId: runId ?? "",
+              runId,
             });
             if (refused) {
               return err(refused.error, refused.message);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ArcSchema, PRETEND_PROJECT_IDS_MAX } from "../config/zod-schema.arc.js";
-import { isPretendProject, pretendProjectIdsOf } from "./pretend.js";
+import { isPretendProject, newPretendIdsNotHeld, pretendProjectIdsOf } from "./pretend.js";
 
 describe("which projects the config names as pretend", () => {
   it("reads the listed project ids, trimmed", () => {
@@ -41,5 +41,23 @@ describe("the arc section of the config", () => {
   it("is bounded, so a list that grows is refused", () => {
     const many = Array.from({ length: PRETEND_PROJECT_IDS_MAX + 1 }, (_, i) => `p-${i}`);
     expect(ArcSchema.safeParse({ pretendProjectIds: many }).success).toBe(false);
+  });
+});
+
+describe("the ids a change would make pretend that no project holds", () => {
+  const held = (id: string) => id === "p-1";
+
+  it("names a new id the store does not hold, sorted, and none for a held one", () => {
+    expect(newPretendIdsNotHeld({}, { arc: { pretendProjectIds: ["p-1", "p-3", "p-2"] } }, held)).toEqual([
+      "p-2",
+      "p-3",
+    ]);
+    expect(newPretendIdsNotHeld({}, { arc: { pretendProjectIds: ["p-1"] } }, held)).toEqual([]);
+  });
+
+  it("leaves an id already on the list alone, held or not", () => {
+    const before = { arc: { pretendProjectIds: ["p-gone"] } };
+    expect(newPretendIdsNotHeld(before, { arc: { pretendProjectIds: ["p-gone", "p-1"] } }, held)).toEqual([]);
+    expect(newPretendIdsNotHeld(before, { arc: { pretendProjectIds: [] } }, held)).toEqual([]);
   });
 });
