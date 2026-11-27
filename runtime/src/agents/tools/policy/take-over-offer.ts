@@ -16,13 +16,14 @@ import { resolveOperatorDeviceDenial } from "./operator-devices.js";
  */
 
 /**
- * OFF until Frank answers (the Arc lead, 27 Nov 2026 05:15, from the #484 review): a turn's origin does not say what
- * kind of outside source a relay began with. A group member, a contact's own DM and a phone caller all reach an inside
- * session as plain `contact`, so Frank's list (contacts' chats, groups, hosted, phone and sandboxed never get the step)
- * cannot hold through a relay. Until the source kind travels with the origin, no turn is offered the take-over and the
- * inside rule's refusal stands as it did before #460.
+ * On, for a contact's own direct message only (Frank, 27 Nov 2026 12:15, A-1127-14; decision
+ * D-1127-take-on-sources-and-device-reach): after a relay, an inside agent may take on work whose outside source was a
+ * contact writing in their own direct chat with this installation (origin `direct`, which A-1127-14 (a) carries through
+ * every hand-on). A group member, a caller, a hosted chat, a public or sandboxed visitor, another instance, a hook, and
+ * a contact of unknown kind (`contact`, every record from before (a)) never can. Harness sends only: a call on the
+ * operator's paired computer or browser has its own rule (A-1127-14 (c)) and is not offered here.
  */
-export const TAKE_OVER_OFFER_ENABLED = false;
+export const TAKE_OVER_OFFER_ENABLED = true;
 
 /** The refusals of the inside rule that come from the turn's outside label alone, which an agent may take over. */
 const TAKE_OVER_DENIALS: ReadonlySet<string> = new Set(["passed-on", "channel-stranger", "outside-entry"]);
@@ -45,10 +46,14 @@ export function outsideLabelTakeOverOffered(sender: {
   /** The session that started this one, as the turn states it, read with the stored rows. */
   spawnedBy?: string | null;
 }): boolean {
-  if (!TAKE_OVER_OFFER_ENABLED) {
+  if (!TAKE_OVER_OFFER_ENABLED || !sender.harnessMessage) {
     return false;
   }
   const { origin } = sender;
+  // Only a contact's own direct message may be taken on, never any other kind of outside source (Frank's rule 1).
+  if (origin.origin !== "direct") {
+    return false;
+  }
   if (
     sender.sandboxed ||
     sender.telephonyTurn ||
