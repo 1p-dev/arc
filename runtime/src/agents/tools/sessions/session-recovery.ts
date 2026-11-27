@@ -136,6 +136,12 @@ interface SessionsReloadPayload {
 /** Loopback rationale + lifecycle live in runtime/src/gateway/loopback/client.ts. */
 const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> => withLoopbackGateway(fn);
 
+function unavailableError(message: string): Error & { code: "UNAVAILABLE" } {
+  const error = new Error(`UNAVAILABLE: ${message}`) as Error & { code: "UNAVAILABLE" };
+  error.code = "UNAVAILABLE";
+  return error;
+}
+
 function isRegularFile(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isFile();
@@ -237,16 +243,25 @@ async function adoptSession(params: {
   }
 
   const explicitPath = params.transcriptPath?.trim();
-  const candidates = [
-    ...(explicitPath ? [explicitPath] : []),
-    ...resolveSessionTranscriptCandidates(sessionId, storePath, undefined, agentId),
-  ];
+  const canonicalCandidates = resolveSessionTranscriptCandidates(sessionId, storePath, undefined, agentId);
+  const acceptedExplicitPath =
+    explicitPath && canonicalCandidates.some((candidate) => isSamePath(candidate, explicitPath))
+      ? explicitPath
+      : undefined;
+  const candidates = explicitPath
+    ? acceptedExplicitPath
+      ? [acceptedExplicitPath, ...canonicalCandidates]
+      : []
+    : canonicalCandidates;
   const existingTranscriptPath = candidates.find(isRegularFile);
   if (!params.skipExistenceCheck && !existingTranscriptPath) {
     throw new Error(`target JSONL not found for sessionId=${sessionId} (pass skipExistenceCheck=true to override)`);
   }
   const effectiveTranscriptPath =
-    existingTranscriptPath ?? explicitPath ?? resolveSessionTranscriptPath(sessionId, agentId);
+    existingTranscriptPath ??
+    acceptedExplicitPath ??
+    canonicalCandidates[0] ??
+    resolveSessionTranscriptPath(sessionId, agentId);
 
   const headerInfo = readTranscriptHeaderInfo(existingTranscriptPath);
   let targetTranscriptBytes = Number.MAX_SAFE_INTEGER;
@@ -396,7 +411,6 @@ async function adoptSession(params: {
 
   // Maintain two-sided parent backlinks (`childSessionKeys`) beyond the seam.
   const restoredParentKey = leadKeyOf(adopted.entry) ?? undefined;
-  const explicitParentRequested = Boolean(explicitSpawnedBy || explicitParentSessionKey);
   if (adopted.previousParentKey && adopted.previousParentKey !== restoredParentKey) {
     const removed = await removeChildBacklink({
       parentKey: adopted.previousParentKey,
@@ -404,7 +418,7 @@ async function adoptSession(params: {
     });
     if (!removed) {
       await adopted.undo();
-      throw new Error("The previous parent chat link could not be removed.");
+      throw unavailableError("The previous parent chat link could not be removed.");
     }
   }
   let linksVerified = true;
@@ -413,9 +427,9 @@ async function adoptSession(params: {
       parentKey: restoredParentKey,
       childKey: canonicalKey,
     });
-    if (!linksVerified && explicitParentRequested) {
+    if (!linksVerified) {
       await adopted.undo();
-      throw new Error("The parent chat link could not be restored or verified.");
+      throw unavailableError("The parent chat link could not be restored or verified.");
     }
   }
 

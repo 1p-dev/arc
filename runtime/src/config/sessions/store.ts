@@ -2379,6 +2379,7 @@ export async function mutateSessionStoreEntry(params: {
   storePath: string;
   sessionKey: string;
   mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+  /** Explicit reset or reparent only. */
   preserveLoadState?: boolean;
 }): Promise<SessionEntry | null> {
   const { storePath, sessionKey, mutate, preserveLoadState } = params;

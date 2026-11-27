@@ -148,12 +148,16 @@ export const SessionStore = {
   /**
    * Locked create-or-update by full value: the mutator gets the current entry
    * (or undefined) and returns the next entry, or undefined for no change.
+   * `options.preserveLoadState = false` is for explicit reset or reparent only.
    */
   mutate(
     storePath: string,
     sessionKey: string,
     mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined,
-    options?: { preserveLoadState?: boolean },
+    options?: {
+      /** Explicit reset or reparent only. */
+      preserveLoadState?: boolean;
+    },
   ): Promise<SessionEntry | null> {
     return mutateSessionStoreEntry({
       storePath,

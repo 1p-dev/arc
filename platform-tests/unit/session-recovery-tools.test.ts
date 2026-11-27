@@ -547,6 +547,32 @@ describe("oc_sessions_restore_from_archive", () => {
     expect(nodeFs.existsSync(nodePath.join(nodePath.dirname(dir), "escaped-restore.jsonl"))).toBe(false);
     expect(gateway.request).not.toHaveBeenCalled();
   });
+
+  it("refuses an archive outside the canonical sessions dir with target JSONL not found and rolls back the rename", async () => {
+    const key = `agent:main:aa:outside-${testNo}`;
+    const outsideDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "outside-archive-"));
+    const archive = nodePath.join(outsideDir, `${sid}.jsonl.reset.5`);
+    const derived = nodePath.join(outsideDir, `${sid}.jsonl`);
+    nodeFs.writeFileSync(
+      archive,
+      `${JSON.stringify({ type: "session", id: sid })}\n{"message":{"role":"user","content":"outside"}}\n`,
+    );
+
+    try {
+      expect(await tool.execute("13", { key, archive, sessionId: sid })).toMatchObject({
+        status: "error",
+        error: "adopt_failed",
+        message: expect.stringContaining(`target JSONL not found for sessionId=${sid}`),
+      });
+      expect(nodeFs.existsSync(archive)).toBe(true);
+      expect(nodeFs.existsSync(derived)).toBe(false);
+      expect(SessionStore.get(sessionStorePathForAgent("main"), key)).toBeUndefined();
+      expect(sessionIndexGet(key)).toBeNull();
+      expect(gateway.request).not.toHaveBeenCalled();
+    } finally {
+      nodeFs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("oc_sessions_find_reset_stubs", () => {

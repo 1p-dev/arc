@@ -23,7 +23,10 @@ vi.mock("../infra/domain-events/publishers.js", async (importOriginal) => ({
   ...domainEvents,
 }));
 
-import { createSessionsAdoptTool } from "../agents/tools/sessions/session-recovery.js";
+import {
+  createSessionsAdoptTool,
+  createSessionsRestoreFromArchiveTool,
+} from "../agents/tools/sessions/session-recovery.js";
 import {
   sessionIndexGet,
   sessionIndexGetProjectId,
@@ -361,5 +364,80 @@ describe("oc_sessions_adopt on the sanctioned session-restore seam", () => {
     expect(fs.existsSync(filePath)).toBe(true);
     expect(SessionStore.get(storePath, key)).toBeUndefined();
     expect(sessionIndexGet(key)).toBeNull();
+  });
+
+  it("refuses an unverified parent backlink with UNAVAILABLE whether the parent came from the header or explicitly", async () => {
+    const storePath = sessionStorePathForAgent("main");
+    const missingParent = `agent:main:aa:missing-parent-${testNo}`;
+
+    // 1. Implicit parent from transcript header (not passed in tool params).
+    const implicitKey = `agent:main:aa:implicit-orphan-${testNo}`;
+    const implicitSid = `sid-implicit-orphan-${testNo}`;
+    writeTranscript(implicitSid, { parentSession: missingParent });
+
+    expect(
+      await tool.execute("call-implicit-missing-parent", { key: implicitKey, sessionId: implicitSid }),
+    ).toMatchObject({
+      status: "error",
+      error: "gateway_error",
+      message: expect.stringContaining("UNAVAILABLE: The parent chat link could not be restored or verified."),
+    });
+    expect(SessionStore.get(storePath, implicitKey)).toBeUndefined();
+    expect(sessionIndexGet(implicitKey)).toBeNull();
+
+    // 2. Explicit parentSessionKey pointing at a missing parent.
+    const explicitKey = `agent:main:aa:explicit-orphan-${testNo}`;
+    const explicitSid = `sid-explicit-orphan-${testNo}`;
+    writeTranscript(explicitSid);
+
+    expect(
+      await tool.execute("call-explicit-missing-parent", {
+        key: explicitKey,
+        sessionId: explicitSid,
+        parentSessionKey: missingParent,
+      }),
+    ).toMatchObject({
+      status: "error",
+      error: "gateway_error",
+      message: expect.stringContaining("UNAVAILABLE: The parent chat link could not be restored or verified."),
+    });
+    expect(SessionStore.get(storePath, explicitKey)).toBeUndefined();
+    expect(sessionIndexGet(explicitKey)).toBeNull();
+  });
+
+  it("refuses restoring an archive outside the canonical sessions directory and rolls back the rename", async () => {
+    const restoreTool = createSessionsRestoreFromArchiveTool();
+    const key = `agent:main:aa:outside-archive-${testNo}`;
+    const sid = `sid-outside-archive-${testNo}`;
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "outside-sessions-dir-"));
+    const archivePath = path.join(outsideDir, `${sid}.jsonl.reset.2026-11-27T12-00-00.000Z`);
+    const derivedPath = path.join(outsideDir, `${sid}.jsonl`);
+    fs.writeFileSync(
+      archivePath,
+      [
+        JSON.stringify({ type: "session", version: 3, id: sid, timestamp: "2026-11-27T12:00:00.000Z", cwd: "/work" }),
+        JSON.stringify({ type: "message", message: { role: "user", content: "Outside archive" } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    try {
+      const result = await restoreTool.execute("call-outside-archive", {
+        key,
+        archive: archivePath,
+        sessionId: sid,
+      });
+      expect(result).toMatchObject({
+        status: "error",
+        error: "adopt_failed",
+        message: expect.stringContaining(`target JSONL not found for sessionId=${sid}`),
+      });
+      expect(fs.existsSync(archivePath)).toBe(true);
+      expect(fs.existsSync(derivedPath)).toBe(false);
+      expect(SessionStore.get(sessionStorePathForAgent("main"), key)).toBeUndefined();
+      expect(sessionIndexGet(key)).toBeNull();
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });
