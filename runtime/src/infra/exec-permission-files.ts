@@ -116,26 +116,26 @@ function readShellCommand(source: string): ShellReading {
     const found = command.raw ? source.indexOf(command.raw, cursor) : -1;
     cursor = found === -1 ? cursor : found + 1;
     return {
-    nested: command.nested,
-    offset: found === -1 ? null : found,
-    words: command.words.map((text, index) => ({
-      text,
-      opaque: wordOpaque(text),
-      glob: command.wordGlobs[index] ?? false,
-      quoted: false,
-    })),
-    redirects: command.redirections
-      .filter((redirection) => redirection.kind === "file")
-      .map((redirection) => ({
-        op: outputRedirectOp(redirection.op),
-        target: {
-          text: redirection.target.text,
-          opaque: wordOpaque(redirection.target.text),
-          glob: redirection.target.glob,
-          quoted: false,
-        },
+      nested: command.nested,
+      offset: found === -1 ? null : found,
+      words: command.words.map((text, index) => ({
+        text,
+        opaque: wordOpaque(text),
+        glob: command.wordGlobs[index] ?? false,
+        quoted: false,
       })),
-    input: command.redirections.flatMap((redirection) => (redirection.kind === "heredoc" ? redirection.body : [])),
+      redirects: command.redirections
+        .filter((redirection) => redirection.kind === "file")
+        .map((redirection) => ({
+          op: outputRedirectOp(redirection.op),
+          target: {
+            text: redirection.target.text,
+            opaque: wordOpaque(redirection.target.text),
+            glob: redirection.target.glob,
+            quoted: false,
+          },
+        })),
+      input: command.redirections.flatMap((redirection) => (redirection.kind === "heredoc" ? redirection.body : [])),
     };
   });
   const variablesAt = lineVariables(
@@ -532,7 +532,9 @@ function hiddenNameInProtectedFolder(word: ShellWord, scan: Scan): string | null
   if (!expanded.startsWith("/") && scan.cwds === null) {
     return null;
   }
-  const folders = (expanded.startsWith("/") ? ["/"] : (scan.cwds ?? [])).flatMap((cwd) => candidatePaths(cwd, expanded));
+  const folders = (expanded.startsWith("/") ? ["/"] : (scan.cwds ?? [])).flatMap((cwd) =>
+    candidatePaths(cwd, expanded),
+  );
   const holders: Array<[string, string]> = [
     [resolveExecApprovalsPath(), APPROVALS_LABEL],
     [resolvePlayerOneConfigPath(scan.env), CONFIG_LABEL],
@@ -867,7 +869,8 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
     if (kinds.has("opens")) {
       const file = rest.filter((token) => !token.startsWith("-")).at(-1);
       // `.open --new FILE` empties the file first.
-      const emptied = file && rest.some((token) => /^--?new$/u.test(token)) ? wordHits(sqliteWord(file, known), local) : null;
+      const emptied =
+        file && rest.some((token) => /^--?new$/u.test(token)) ? wordHits(sqliteWord(file, known), local) : null;
       if (emptied) {
         return emptied;
       }
