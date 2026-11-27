@@ -408,10 +408,14 @@ export type MachineAddRequest =
 export type MachineUpdateInput = {
   name: string;
   address: Partial<SshAddress>;
+  nodeId?: string;
   notes?: string;
   setup?: SetupReport[];
   room?: RoomReport;
 };
+
+/** An update as an agent asked for it: a paired computer's new `node` is resolved by the tool. */
+export type MachineUpdateRequest = Omit<MachineUpdateInput, "nodeId"> & { node?: string };
 
 /** The findings an add or an update may carry, read the same way for both. */
 function readFindings(params: Record<string, unknown>): MachineFindings | MachineRefusal {
@@ -507,15 +511,18 @@ export function readMachineAdd(params: Record<string, unknown>): MachineAddReque
   return { name, kind: "ssh", address: { host, port, user, keyRef }, ...findings };
 }
 
-export function readMachineUpdate(params: Record<string, unknown>): MachineUpdateInput | MachineRefusal {
+export function readMachineUpdate(params: Record<string, unknown>): MachineUpdateRequest | MachineRefusal {
   const name = readMachineName(params.name);
   if (isMachineRefusal(name)) {
     return name;
   }
+  let node: string | undefined;
   if (!absent(params.node)) {
-    return refuse(
-      "a paired computer's node is set when it is added: to point the name at another computer, remove it and add it again",
-    );
+    const parsed = readNodeQuery(params.node);
+    if (isMachineRefusal(parsed)) {
+      return parsed;
+    }
+    node = parsed;
   }
   const address: Partial<SshAddress> = {};
   if (!absent(params.host)) {
@@ -546,14 +553,17 @@ export function readMachineUpdate(params: Record<string, unknown>): MachineUpdat
     }
     address.keyRef = keyRef;
   }
+  if (node !== undefined && Object.keys(address).length > 0) {
+    return refuse("node names a paired computer; host, port, user and key_ref are for ssh servers");
+  }
   const findings = readFindings(params);
   if (isMachineRefusal(findings)) {
     return findings;
   }
-  if (Object.keys(address).length === 0 && Object.keys(findings).length === 0) {
-    return refuse("update needs something to change: setup, room, notes, or host, port, user or key_ref");
+  if (node === undefined && Object.keys(address).length === 0 && Object.keys(findings).length === 0) {
+    return refuse("update needs something to change: node, setup, room, notes, or host, port, user or key_ref");
   }
-  return { name, address, ...findings };
+  return { name, address, ...(node === undefined ? {} : { node }), ...findings };
 }
 
 export type MachineFilters = { division?: string; agent?: string; task?: string; harness?: string };

@@ -574,6 +574,22 @@ describe("an update", () => {
     expect(refused(readMachineUpdate({ name: "box", key_ref: "id_rsa" }))).toBe(true);
     expect(refused(readMachineUpdate({ name: "__proto__", notes: "x" }))).toBe(true);
   });
+
+  it("accepts a paired computer's node on an update, and refuses a hostile node or node paired with an ssh field", () => {
+    expect(readMachineUpdate({ name: "Studio", node: " Sam's PC ", notes: "repaired" })).toEqual({
+      name: "studio",
+      address: {},
+      node: "Sam's PC",
+      notes: "repaired",
+    });
+    const address = { host: "h.example", port: 22, user: "u", key_ref: "vault:k" };
+    for (const [field, value] of Object.entries(address)) {
+      expect(refused(readMachineUpdate({ name: "studio", node: "pc", [field]: value })), field).toBe(true);
+    }
+    for (const node of ["a\nb", "x".repeat(129), "\u202e", "", "   ", 7, ["pc"], { id: "pc" }]) {
+      expect(refused(readMachineUpdate({ name: "studio", node })), JSON.stringify(node)).toBe(true);
+    }
+  });
 });
 
 describe("the list's filters", () => {
