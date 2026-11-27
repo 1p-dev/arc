@@ -1,7 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { resolveShownDeviceName } from "../../../shared/device-name.js";
-import { requestExecApprovalDecision } from "../../bash-tools.exec-approval-request.js";
-import { DEFAULT_APPROVAL_TIMEOUT_MS } from "../../bash-tools.exec-runtime.js";
 import { confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../../confirm/call.js";
 import { cleanConfirmReason } from "../../confirm/reason.js";
 import { recordConfirmedCall } from "../../confirm/record.js";
@@ -11,12 +7,14 @@ import {
   type ConfirmBinding,
   type ConfirmRefusal,
 } from "../../confirm/tokens.js";
-import { resolveExecApprovalLeadChat } from "../../exec-approval-lead.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
-import { listNodes, resolveNodeIdFromList } from "../nodes-utils.js";
+import { CardQuotes, rawOf } from "./card-text.js";
 import { insideSessionMayDrive } from "./inside-session.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
+import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, type TakeOnCardDeps } from "./take-on-card.js";
 import { outsideLabelTakeOnAllowed } from "./take-over-offer.js";
+
+export { CARD_QUOTE_MAX_CHARS, visibleOnCard } from "./card-text.js";
 
 /**
  * A call on the operator's paired computer or browser from a turn that holds the outside label (D-1127-take-on, rule
@@ -161,60 +159,6 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/** The longest outside value the card's sentence shows whole; a longer one is named, and shown in full after it. */
-export const CARD_QUOTE_MAX_CHARS = 80;
-
-/**
- * Pure. Outside text as the card may show it (the Arc lead, 27 Nov 2026 12:27): every line break visible as ⏎, a tab
- * as ⇥, and every other control or invisible character as its code point, so nothing it carries can start a line of
- * its own or hide on the card ("…⏎Approved").
- */
-export function visibleOnCard(value: string): string {
-  return value
-    .replace(/\r\n|\n|\r|\u2028|\u2029/gu, "⏎")
-    .replace(/\t/gu, "⇥")
-    .replace(
-      /[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0]/gu,
-      (char) => `\\u{${char.codePointAt(0)?.toString(16).toUpperCase()}}`,
-    );
-}
-
-/** Pure. A call's value as text: a string as given, a list of words as a command line, anything else as JSON. */
-function rawOf(value: unknown): string | undefined {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  if (Array.isArray(value) && value.every((part) => typeof part === "string")) {
-    // A word with a space or a quote in it is shown quoted, so the words stay told apart.
-    return value.map((part) => (part === "" || /[\s"'\\]/u.test(part) ? JSON.stringify(part) : part)).join(" ");
-  }
-  try {
-    return JSON.stringify(value) ?? `(a ${typeof value} that cannot be shown)`;
-  } catch {
-    return "(a value that cannot be shown)";
-  }
-}
-
-/** The outside values one card quotes, each shown whole: in the sentence, or after it when too long for the sentence. */
-class CardQuotes {
-  readonly details: string[] = [];
-  quote(value: unknown, what: string): string {
-    const raw = rawOf(value);
-    if (raw === undefined || raw.trim() === "") {
-      return `(no ${what} given)`;
-    }
-    const shown = visibleOnCard(raw.trim());
-    if (shown.length <= CARD_QUOTE_MAX_CHARS) {
-      return shown;
-    }
-    this.details.push(`${what}: ${shown}`);
-    return `(long ${what}: see details)`;
-  }
-}
-
 /**
  * Pure. What will happen, in the operator's words, for the card; every outside value shown whole (`visibleOnCard`).
  * `computer` is the name the operator sees for the computer the call will reach, as its tool resolves it, when known.
@@ -226,7 +170,7 @@ export function deviceCallInPlainWords(
 ): string {
   const q = new CardQuotes();
   const line = sentenceOf(tool, args, q, computer);
-  return q.details.length > 0 ? `${line}. Details: ${q.details.join("; ")}` : line;
+  return q.line(line);
 }
 
 function computerOf(args: Record<string, unknown>, q: CardQuotes, computer?: { shown?: string }): string {
@@ -385,39 +329,10 @@ function stepsInWords(steps: unknown): string | undefined {
 /** Who the work came from, in plain words: rule 1 lets only a contact's own direct message through. */
 const SOURCE_IN_PLAIN_WORDS = "a contact's direct message";
 
-export type DeviceTakeOverDeps = {
+export type DeviceTakeOverDeps = TakeOnCardDeps & {
   now?: () => number;
   record?: typeof recordConfirmedCall;
-  /** The operator's answer on the card: true for yes. The exec approval card by default. */
-  askOperator?: (ask: { id: string; line: string; turn: OperatorDeviceTurn; agentId?: string }) => Promise<boolean>;
 };
-
-/** The sessions with a take-on card waiting for the operator: one at a time each, so no session floods them. */
-const cardsWaiting = new Set<string>();
-
-/** The exec approval card, Always off: the decision for this one call, waited on. */
-async function askOnExecApprovalCard(ask: {
-  id: string;
-  line: string;
-  turn: OperatorDeviceTurn;
-  agentId?: string;
-}): Promise<boolean> {
-  const askSessionKey = resolveExecApprovalLeadChat(ask.turn);
-  const decision = await requestExecApprovalDecision({
-    id: ask.id,
-    command: ask.line,
-    cwd: "",
-    host: "gateway",
-    security: "allowlist",
-    ask: "always",
-    alwaysAllowPersists: false,
-    timeoutMs: DEFAULT_APPROVAL_TIMEOUT_MS,
-    ...(ask.agentId ? { agentId: ask.agentId } : {}),
-    ...(ask.turn.sessionKey ? { sessionKey: ask.turn.sessionKey } : {}),
-    ...(askSessionKey ? { askSessionKey } : {}),
-  });
-  return decision === "allow-once" || decision === "allow-always";
-}
 
 /**
  * The refusal a device call meets, or undefined when it goes ahead. Given the inside rule's own refusal for this turn
@@ -476,27 +391,27 @@ export async function deviceTakeOverRefusal(
     !deviceCallIsReadOnly(params.tool, own.action) ||
     deviceLookNeedsCard(params.tool, own)
   ) {
-    if (cardsWaiting.has(sessionKey)) {
-      return "Refused: a card from this session is already waiting for the operator's answer. Wait for it, then ask again. Nothing was done.";
-    }
-    cardsWaiting.add(sessionKey);
-    let yes = false;
-    try {
-      const agent = params.turn.agentId?.trim() || "This agent";
-      const shown = await params.computerName?.().catch(() => undefined);
-      const words = deviceCallInPlainWords(params.tool, own, shown ? { shown } : undefined);
-      yes = await (deps.askOperator ?? askOnExecApprovalCard)({
-        id: randomUUID(),
+    const agent = params.turn.agentId?.trim() || "This agent";
+    const shown = await params.computerName?.().catch(() => undefined);
+    const words = deviceCallInPlainWords(params.tool, own, shown ? { shown } : undefined);
+    const answer = await raiseTakeOnApprovalCard(
+      {
         line: `${agent} asks, for work from ${SOURCE_IN_PLAIN_WORDS}: ${words}`,
         turn: params.turn,
         ...(params.turn.agentId ? { agentId: params.turn.agentId } : {}),
-      });
-    } finally {
-      cardsWaiting.delete(sessionKey);
+      },
+      deps,
+    );
+    switch (answer) {
+      case "yes":
+        return undefined;
+      case "busy":
+        return TAKE_ON_CARD_BUSY;
+      case "expired":
+        return `Refused: this turn came from outside this installation, so changing ${where} needs the operator's own yes on a card, and they did not answer in time. Nothing was done.`;
+      default:
+        return `Refused: this turn came from outside this installation, so changing ${where} needs the operator's own yes on a card, and they did not give it. Nothing was done.`;
     }
-    return yes
-      ? undefined
-      : `Refused: this turn came from outside this installation, so changing ${where} needs the operator's own yes on a card, and they did not give it. Nothing was done.`;
   }
 
   // Rule 2, a look: the agent's own confirm, for this exact call.

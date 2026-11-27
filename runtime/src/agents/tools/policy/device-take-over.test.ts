@@ -41,6 +41,7 @@ const {
 } = await import("./device-take-over.js");
 const { resolveOperatorDeviceRefusal } = await import("./operator-devices.js");
 const { clearConfirmTokensForTest } = await import("../../confirm/tokens.js");
+const { clearTakeOnCardsForTest } = await import("./take-on-card.js");
 
 const MC = "agent:main:main";
 const LEAD = "agent:arc-manager:subagent:a2a-lead";
@@ -61,6 +62,7 @@ afterEach(() => {
   store.rows.clear();
   store.principals.clear();
   clearConfirmTokensForTest();
+  clearTakeOnCardsForTest();
 });
 
 type Ask = { id: string; line: string };
@@ -72,7 +74,7 @@ function call(
     sessionKey?: string;
     origin?: TurnOrigin;
     record?: (call: unknown) => Promise<void>;
-    operatorSays?: boolean;
+    operatorSays?: boolean | null;
     asked?: Ask[];
   } = {},
 ) {
@@ -96,7 +98,7 @@ function call(
       record: (opts.record ?? (async () => undefined)) as never,
       askOperator: async (ask) => {
         opts.asked?.push({ id: ask.id, line: ask.line });
-        return opts.operatorSays ?? false;
+        return opts.operatorSays === undefined ? false : opts.operatorSays;
       },
     },
   );
@@ -434,6 +436,13 @@ describe("a look where credentials live (the Arc lead, 13:11)", () => {
     ).toMatch(/^confirm_required: /u);
     expect(await call("nodes", LOOK, { asked })).toMatch(/^confirm_required: /u);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("a card nobody answers", () => {
+  it("refuses, saying the operator did not answer in time", async () => {
+    const answer = await call("exec", { command: "ls", node: "host.example.com" }, { operatorSays: null });
+    expect(answer).toContain("did not answer in time");
   });
 });
 
