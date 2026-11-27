@@ -6,7 +6,9 @@ import {
 } from "../agents/auth-profiles.js";
 import type { UsageProviderId } from "./provider-usage.types.js";
 
-const resolveProviderUsageAuthWithPluginMock = vi.fn(async (..._args: unknown[]): Promise<unknown> => null);
+const resolveProviderUsageAuthWithPluginMock = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
+);
 
 vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
