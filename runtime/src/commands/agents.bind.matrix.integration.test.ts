@@ -29,6 +29,23 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   writeConfigFile: writeConfigFileMock,
 }));
 
+vi.mock("../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      const snapshot = (await readConfigFileSnapshotMock()) as { config?: Record<string, unknown> } | undefined;
+      const fresh = structuredClone(snapshot?.config ?? {});
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await writeConfigFileMock(fresh);
+      return result;
+    },
+  };
+});
+
 describe("agents bind matrix integration", () => {
   const runtime = createTestRuntime();
 

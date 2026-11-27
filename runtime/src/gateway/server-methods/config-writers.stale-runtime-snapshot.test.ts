@@ -42,9 +42,17 @@ vi.mock("../../browser/chrome.js", () => ({
   resolvePlayerOneUserDataDir: vi.fn(() => "/tmp/player-one-stale-snapshot/player-one/user-data"),
 }));
 
+import { realCatalogue } from "../../../test/helpers/models.js";
 import { resolveBrowserConfig } from "../../browser/config.js";
 import { createBrowserProfilesService } from "../../browser/profiles-service.js";
 import type { BrowserRouteContext, BrowserServerState } from "../../browser/server-context.js";
+import { curatedAliasFor } from "../../catalog/curated-models.js";
+import { disableHook, enableHook } from "../../cli/hooks-cli.js";
+import { agentsBindCommand, agentsUnbindCommand } from "../../commands/agents.commands.bind.js";
+import { agentsPinDeliveryCommand } from "../../commands/agents.commands.delivery.js";
+import { modelsSetCommand } from "../../commands/models/set.js";
+import { applyDefaultModelPrimaryUpdate, loadValidConfigOrThrow, updateConfig } from "../../commands/models/shared.js";
+import { createTestRuntime } from "../../commands/test-runtime-config-helpers.js";
 import { agentFilePath } from "../../config/agent-files.js";
 import * as io from "../../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
@@ -61,10 +69,18 @@ afterEach(() => {
 });
 
 function readRoot(configPath: string): {
+  agents?: {
+    defaults?: {
+      model?: unknown;
+      models?: Record<string, unknown>;
+    };
+  };
   tools?: { deny?: unknown };
   skills?: { entries?: Record<string, unknown> };
   browser?: { profiles?: Record<string, unknown> };
-  bindings?: Array<{ type?: string; sessionKey?: string }>;
+  bindings?: Array<{ type?: string; sessionKey?: string; match?: { channel?: string } }>;
+  update?: { channel?: string };
+  hooks?: { internal?: { enabled?: boolean; entries?: Record<string, { enabled?: boolean }> } };
 } {
   return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<typeof readRoot>;
 }
@@ -353,5 +369,271 @@ describe("a config-writing RPC inside another writer's runtime refresh", () => {
         },
       },
     );
+  });
+
+  it("cli/models.update serializes with a concurrent config writer instead of losing the CAS", async () => {
+    await withBootedGateway(async ({ configPath }) => {
+      const realRead = io.readConfigFileSnapshot;
+      let interleaved: Promise<unknown> | null = null;
+      vi.spyOn(io, "readConfigFileSnapshot").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleaved ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      await updateConfig((cfg) => ({ ...cfg, update: { ...cfg.update, channel: "beta" } }));
+      const started = interleaved as Promise<unknown> | null;
+      expect(started, "the interleaved writer never started").not.toBeNull();
+      if (started) {
+        await started;
+      }
+
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+      expect(readRoot(configPath).update?.channel).toBe("beta");
+    });
+  });
+
+  it("cli/agents.pin-delivery serializes with a concurrent config writer instead of losing the CAS", async () => {
+    const mainKey = "agent:main:main";
+    await withBootedGateway(async ({ configPath }) => {
+      const realRead = io.readConfigFileSnapshotForWrite;
+      let interleaved: Promise<unknown> | null = null;
+      vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleaved ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      const runtime = createTestRuntime();
+      await agentsPinDeliveryCommand(
+        { session: mainKey, channel: "telegram", account: "bot-a", to: "555000123" },
+        runtime as never,
+      );
+      const started = interleaved as Promise<unknown> | null;
+      expect(started, "the interleaved writer never started").not.toBeNull();
+      if (started) {
+        await started;
+      }
+
+      expect(runtime.exit).not.toHaveBeenCalled();
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+      expect(readRoot(configPath).bindings).toEqual(
+        expect.arrayContaining([expect.objectContaining({ type: "delivery", sessionKey: mainKey })]),
+      );
+    });
+  });
+
+  it("cli/agents.bind and cli/agents.unbind serialize with a concurrent config writer", async () => {
+    await withBootedGateway(async ({ configPath }) => {
+      const realRead = io.readConfigFileSnapshot;
+      let interleavedBind: Promise<unknown> | null = null;
+      vi.spyOn(io, "readConfigFileSnapshot").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleavedBind ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      const bindRuntime = createTestRuntime();
+      await agentsBindCommand({ agent: "main", bind: ["telegram:alpha"] }, bindRuntime as never);
+      const startedBind = interleavedBind as Promise<unknown> | null;
+      expect(startedBind, "the interleaved bind writer never started").not.toBeNull();
+      if (startedBind) {
+        await startedBind;
+      }
+
+      expect(bindRuntime.exit).not.toHaveBeenCalled();
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+      expect(readRoot(configPath).bindings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: "route", match: expect.objectContaining({ channel: "telegram" }) }),
+        ]),
+      );
+
+      let interleavedUnbind: Promise<unknown> | null = null;
+      vi.mocked(io.readConfigFileSnapshot).mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        interleavedUnbind ??= mutateConfigFile(
+          (config) => {
+            config.tools = { ...config.tools, deny: ["background-key", "second-key"] };
+            return true;
+          },
+          { label: "background" },
+        );
+        return result;
+      });
+
+      const unbindRuntime = createTestRuntime();
+      await agentsUnbindCommand({ agent: "main", bind: ["telegram:alpha"] }, unbindRuntime as never);
+      const startedUnbind = interleavedUnbind as Promise<unknown> | null;
+      expect(startedUnbind, "the interleaved unbind writer never started").not.toBeNull();
+      if (startedUnbind) {
+        await startedUnbind;
+      }
+
+      expect(unbindRuntime.exit).not.toHaveBeenCalled();
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key", "second-key"]);
+      expect(readRoot(configPath).bindings ?? []).toEqual([]);
+    });
+  });
+
+  it("cli/hooks.enable and cli/hooks.disable keep the other writer's change during a held refresh", async () => {
+    await withBootedGateway(async ({ root, configPath }) => {
+      const hookDir = path.join(root, "workspaces", "main", "hooks", "test-hook");
+      fsSync.mkdirSync(hookDir, { recursive: true });
+      fsSync.writeFileSync(
+        path.join(hookDir, "HOOK.md"),
+        `---\nname: test-hook\ndescription: Test hook\nmetadata: '{"playerOne":{"events":["command:new"]}}'\n---\n`,
+        "utf-8",
+      );
+      fsSync.writeFileSync(path.join(hookDir, "handler.js"), "export default () => {};\n", "utf-8");
+
+      const background = await backgroundWriteWithRefreshHeld(configPath);
+      const enabled = enableHook("test-hook");
+      try {
+        await vi.waitFor(
+          () => {
+            expect(readRoot(configPath).hooks?.internal?.entries?.["test-hook"]?.enabled).toBe(true);
+          },
+          { timeout: 10_000, interval: 10 },
+        );
+      } finally {
+        background.release();
+      }
+      await Promise.all([background.landed, enabled]);
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+
+      const background2 = await backgroundWriteWithRefreshHeld(configPath);
+      const disabled = disableHook("test-hook");
+      try {
+        await vi.waitFor(
+          () => {
+            expect(readRoot(configPath).hooks?.internal?.entries?.["test-hook"]?.enabled).toBe(false);
+          },
+          { timeout: 10_000, interval: 10 },
+        );
+      } finally {
+        background2.release();
+      }
+      await Promise.all([background2.landed, disabled]);
+      expect(readRoot(configPath).tools?.deny).toEqual(["background-key"]);
+    });
+  });
+
+  it("cli/models.set matches loadValidConfig normalization on a legacy-shaped config on disk", async () => {
+    await withBootedGateway(async ({ configPath }) => {
+      const curated = realCatalogue.where(
+        "a catalogue model with a curated alias",
+        (row) => !row.id.includes("/") && Boolean(curatedAliasFor(row.provider, row.id)),
+      );
+      const curatedRef = `${curated.provider}/${curated.id}`;
+      const curatedAlias = curatedAliasFor(curated.provider, curated.id);
+      expect(curatedAlias).toBeTruthy();
+      if (!curatedAlias) {
+        return;
+      }
+
+      const current = JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as Record<string, unknown>;
+      current.agents = {
+        ...(current.agents as Record<string, unknown> | undefined),
+        defaults: {
+          model: "easy-proxy/easy-proxy-model",
+          models: {
+            "easy-proxy/easy-proxy-model": { alias: "legacy-proxy" },
+            [curatedRef]: {},
+          },
+        },
+      };
+      const legacyRaw = `${JSON.stringify(current, null, 2)}\n`;
+      fsSync.writeFileSync(configPath, legacyRaw, "utf-8");
+
+      // Capture the exact on-disk and loaded result that main produced via
+      // loadValidConfigOrThrow() -> applyDefaultModelPrimaryUpdate -> writeConfigFile().
+      const baseline = await io.readConfigFileSnapshotForWrite();
+      const baselineNext = applyDefaultModelPrimaryUpdate({
+        cfg: baseline.snapshot.config,
+        modelRaw: curatedAlias,
+        field: "model",
+      });
+      await io.writeConfigFile(baselineNext, baseline.writeOptions);
+      const mainDisk = readRoot(configPath);
+      const mainLoaded = await loadValidConfigOrThrow();
+
+      // Restore the exact legacy file on disk and run modelsSetCommand through mutateConfigFile.
+      fsSync.writeFileSync(configPath, legacyRaw, "utf-8");
+      const runtime = createTestRuntime();
+      await modelsSetCommand(curatedAlias, runtime as never);
+
+      const actualDisk = readRoot(configPath);
+      const actualLoaded = await loadValidConfigOrThrow();
+      expect(actualDisk.agents?.defaults).toEqual(mainDisk.agents?.defaults);
+      expect(actualLoaded.agents?.defaults).toEqual(mainLoaded.agents?.defaults);
+      expect(actualDisk.agents?.defaults?.model).toEqual({ primary: curatedRef });
+      expect(actualLoaded.agents?.defaults?.models).toEqual({
+        "player-one-proxy/player-one-proxy-model": { alias: "legacy-proxy" },
+        [curatedRef]: { alias: curatedAlias },
+      });
+    });
+  });
+
+  it("cli/hooks.enable and cli/hooks.disable report a retry hint on ConfigWriteConflictError", async () => {
+    await withBootedGateway(async ({ root, configPath }) => {
+      const hookDir = path.join(root, "workspaces", "main", "hooks", "test-hook");
+      fsSync.mkdirSync(hookDir, { recursive: true });
+      fsSync.writeFileSync(
+        path.join(hookDir, "HOOK.md"),
+        `---\nname: test-hook\ndescription: Test hook\nmetadata: '{"playerOne":{"events":["command:new"]}}'\n---\n`,
+        "utf-8",
+      );
+      fsSync.writeFileSync(path.join(hookDir, "handler.js"), "export default () => {};\n", "utf-8");
+
+      const realReadForWrite = io.readConfigFileSnapshotForWrite;
+      let tamperSeq = 0;
+      let armed = true;
+      vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (options) => {
+        const result = await realReadForWrite(options);
+        if (armed) {
+          armed = false;
+          tamperSeq += 1;
+          const disk = JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as Record<string, unknown>;
+          disk.hooks = {
+            internal: {
+              enabled: true,
+              entries: {
+                "test-hook": { enabled: tamperSeq % 2 === 1, env: { CONFLICT_SEQ: String(tamperSeq) } },
+              },
+            },
+          };
+          fsSync.writeFileSync(configPath, `${JSON.stringify(disk, null, 2)}\n`, "utf-8");
+        }
+        return result;
+      });
+
+      await expect(enableHook("test-hook")).rejects.toThrow(
+        "Config changed while updating hooks. Reload the config and retry.",
+      );
+
+      armed = true;
+      await expect(disableHook("test-hook")).rejects.toThrow(
+        "Config changed while updating hooks. Reload the config and retry.",
+      );
+    });
   });
 });

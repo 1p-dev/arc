@@ -11,6 +11,23 @@ vi.mock("../../config/config.js", () => ({
   writeConfigFile: (...args: unknown[]) => mocks.writeConfigFile(...args),
 }));
 
+vi.mock("../../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      const snapshot = (await mocks.readConfigFileSnapshot()) as { valid?: boolean; config?: PlayerOneConfig };
+      const fresh = structuredClone(snapshot?.config ?? {}) as Record<string, unknown>;
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await mocks.writeConfigFile(fresh);
+      return result;
+    },
+  };
+});
+
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { curatedBareModelCandidates } from "../../catalog/curated-models.js";
 import { loadValidConfigOrThrow, resolveModelTarget, updateConfig } from "./shared.js";
