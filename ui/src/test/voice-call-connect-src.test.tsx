@@ -111,7 +111,9 @@ function servedConnectSrc(): string[] {
   const source = readFileSync(path.join(process.cwd(), "../runtime/src/gateway/control-ui-csp.ts"), "utf8");
   // The page's policy, not the 3D viewer worker's, which comes first in the file.
   const page = source.slice(source.indexOf("export function buildControlUiCspHeader"));
-  const directive = /"connect-src ([^"]+)"/u.exec(page)?.[1];
+  // A template literal since the UI asset origin joined it (`${asset}`, empty unless one is configured and checked):
+  // the policy read here is the one served without it, and with it the only addition is that one origin.
+  const directive = /["`]connect-src ([^"`]+)["`]/u.exec(page)?.[1]?.replace(/\$\{[^}]*\}/gu, " ");
   if (!directive) throw new Error("connect-src not found in buildControlUiCspHeader in runtime/src/gateway/control-ui-csp.ts");
   return directive.trim().split(/\s+/u);
 }
