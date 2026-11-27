@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PINS } from "./pinned-files.js";
 import {
+  formatOversizedPinsWarning,
   MAX_PIN_TEXT_BYTES,
   newPinId,
+  PIN_FILE_WARNING_BYTES,
   PINS_REFUSE_BYTES,
   pinsSizeVerdict,
   readPinTriggers,
@@ -84,8 +86,55 @@ describe("the size check when a pin is added", () => {
     expect(!atStart.ok && atStart.message).toContain("Pin fewer.");
   });
 
-  it("is quiet at 64 KB and below", () => {
-    expect(pinsSizeVerdict([{ label: "a.md", bytes: 64 * 1024 }])).toEqual({ ok: true, total: 64 * 1024 });
+  it("is quiet at 64 KB total and 16 KB per file and below", () => {
+    expect(
+      pinsSizeVerdict([
+        { label: "a.md", bytes: 16 * 1024 },
+        { label: "b.md", bytes: 16 * 1024 },
+        { label: "c.md", bytes: 16 * 1024 },
+        { label: "d.md", bytes: 16 * 1024 },
+      ]),
+    ).toEqual({ ok: true, total: 64 * 1024 });
+  });
+
+  it("warns when any single pinned file or note passes 16 KB even while total is under 64 KB", () => {
+    const verdict = pinsSizeVerdict([
+      { label: "arc/working-note.md", bytes: 18 * 1024 },
+      { label: "arc/small.md", bytes: 4 * 1024 },
+    ]);
+    expect(verdict).toEqual({
+      ok: true,
+      total: 22 * 1024,
+      warning: "Pinned over 16 KB: arc/working-note.md (18 KB) — trim it, or unpin it and search for it instead.",
+    });
+
+    // Just past 16 KB rounds up so it never reads as the limit itself.
+    const justOver = pinsSizeVerdict([{ label: "arc/note.md", bytes: PIN_FILE_WARNING_BYTES + 1 }]);
+    expect(justOver.ok && justOver.warning).toContain("arc/note.md (16.1 KB)");
+
+    // Multiple oversized files are listed largest-first.
+    const two = pinsSizeVerdict([
+      { label: "arc/b.md", bytes: 17 * 1024 },
+      { label: "arc/a.md", bytes: 20 * 1024 },
+    ]);
+    expect(two.ok && two.warning).toBe(
+      "Pinned over 16 KB: arc/a.md (20 KB), arc/b.md (17 KB) — trim them, or unpin them and search for them instead.",
+    );
+
+    // A bundled skill over 16 KB is not warned by the per-file note budget.
+    expect(pinsSizeVerdict([{ id: "skill:handbook", label: "skill handbook", bytes: 24 * 1024 }])).toEqual({
+      ok: true,
+      total: 24 * 1024,
+    });
+
+    // Operator advice avoids the bare word "pin".
+    const forOperator = pinsSizeVerdict([{ label: "arc/working-note.md", bytes: 18 * 1024 }], "operator");
+    expect(forOperator.ok && forOperator.warning).toBe(
+      "Over 16 KB: arc/working-note.md (18 KB) — trim it, or remove it and let the agent search for it instead.",
+    );
+    expect(forOperator.ok && forOperator.warning).not.toMatch(/\b(un)?pins?\b/i);
+
+    expect(formatOversizedPinsWarning([])).toBeUndefined();
   });
 
   it("past 64 KB, warns with the total and the largest three, and advises reorganizing", () => {

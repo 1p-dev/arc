@@ -82,6 +82,12 @@ export function samePinner(a: PinnedBy, b: PinnedBy): boolean {
 export const PIN_KINDS: readonly PinKind[] = ["file", "text", "skill", "tool"];
 
 /**
+ * One pinned file or note at most before warning: past this, warn at add time
+ * and when delivered so the owner trims it or unpins it and searches for it
+ * instead (T-5e1a8c3d7b29). Warning only; never refuses or truncates.
+ */
+export const PIN_FILE_WARNING_BYTES = 16 * 1024;
+/**
  * Files, texts and skills together, never tools: an add past this is warned,
  * an add past the refusal limit refused (operator, 2026-11-10).
  */
@@ -277,15 +283,48 @@ function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): s
  */
 export type PinsAdvice = "agent" | "start" | "operator";
 
+export type PinSizeItem = {
+  label: string;
+  bytes: number;
+  id?: string;
+  kind?: "file" | "text" | "skill";
+};
+
+/**
+ * Short per-file/note warning when any pinned file or text passes
+ * `PIN_FILE_WARNING_BYTES` (16 KB), naming each oversized item and its size.
+ * Bundled skills are excluded from this per-note budget (still counted in the
+ * 64 KB / 150 KB session totals). Returns undefined when nothing is over 16 KB.
+ */
+export function formatOversizedPinsWarning(
+  items: ReadonlyArray<PinSizeItem>,
+  advise: PinsAdvice = "agent",
+): string | undefined {
+  const oversized = items
+    .filter((item) => item.kind !== "skill" && !item.id?.startsWith("skill:") && item.bytes > PIN_FILE_WARNING_BYTES)
+    .toSorted((a, b) => b.bytes - a.bytes);
+  if (oversized.length === 0) {
+    return undefined;
+  }
+  const named = oversized.map((item) => `${item.label} (${kilobytes(item.bytes, true)})`).join(", ");
+  const plural = oversized.length > 1;
+  const target = plural ? "them" : "it";
+  if (advise === "operator") {
+    return `Over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named} — trim ${target}, or remove ${target} and let the agent search for ${target} instead.`;
+  }
+  return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named} — trim ${target}, or unpin ${target} and search for ${target} instead.`;
+}
+
 /**
  * What an add may do, judged on the session's files, texts and skills as
  * they would stand after it, one size each: refused past `MAX_PINS` of them
- * or past `PINS_REFUSE_BYTES`, warned past `PINS_WARNING_BYTES`. Judged only
- * when a pin is added: a pin already in place is always delivered (operator,
- * 2026-11-10).
+ * or past `PINS_REFUSE_BYTES`, warned past `PINS_WARNING_BYTES` total or when
+ * any individual file or note passes `PIN_FILE_WARNING_BYTES`. Adding is
+ * refused only on count or total; already-pinned files are always delivered
+ * (operator, 2026-11-10) with the same short per-file warning when over 16 KB.
  */
 export function pinsSizeVerdict(
-  sizes: ReadonlyArray<{ label: string; bytes: number }>,
+  sizes: ReadonlyArray<PinSizeItem>,
   advise: PinsAdvice = "agent",
 ): { ok: true; total: number; warning?: string } | { ok: false; message: string } {
   if (sizes.length > MAX_PINS) {
@@ -316,7 +355,8 @@ export function pinsSizeVerdict(
     };
   }
   if (total <= PINS_WARNING_BYTES) {
-    return { ok: true, total };
+    const oversizedWarning = formatOversizedPinsWarning(sizes, advise);
+    return oversizedWarning ? { ok: true, total, warning: oversizedWarning } : { ok: true, total };
   }
   return {
     ok: true,
