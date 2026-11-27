@@ -14,6 +14,7 @@ import {
 } from "../connections/google-workspace-runtime.js";
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
+import { analyzeCompleteShellCommand } from "../infra/exec-approvals-allowlist.js";
 import {
   type ExecHost,
   loadExecApprovals,
@@ -26,7 +27,6 @@ import {
   resolveExecMemoryClass,
   resolveExplicitExecMemoryMiB,
 } from "../infra/exec-memory-class.js";
-import { analyzeCompleteShellCommand } from "../infra/exec-approvals-allowlist.js";
 import { describePermissionFileWrite } from "../infra/exec-permission-files.js";
 import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
