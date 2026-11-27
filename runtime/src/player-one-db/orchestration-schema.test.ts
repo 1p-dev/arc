@@ -23,6 +23,7 @@ import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "./orchestration-schema.js";
+import { migrateAddColumnChecked } from "./orchestration-schema.js";
 import { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } from "./orchestration-store.js";
 
 const require = createRequire(import.meta.url);
@@ -361,6 +362,35 @@ describe("orchestration schema: upgrading an older store", () => {
     expect(db.prepare("SELECT question, recommendation FROM operator_requests").all()).toEqual([
       { question: "Ship it?", recommendation: null },
     ]);
+  });
+
+  it("proves a column it must have is there, tries once more, and stops with the reason when it is not", () => {
+    const attempts: string[] = [];
+    const locked = {
+      exec: (sql: string) => {
+        attempts.push(sql);
+        throw new Error("database is locked");
+      },
+      prepare: () => ({ all: () => [{ name: "id" }] }),
+    } as unknown as DatabaseSync;
+    expect(() => migrateAddColumnChecked(locked, "operator_requests", "pretend", "INTEGER")).toThrow(
+      "could not add operator_requests.pretend",
+    );
+    expect(attempts).toHaveLength(2);
+    const added: string[] = [];
+    let present = false;
+    const second = {
+      exec: (sql: string) => {
+        added.push(sql);
+        if (added.length === 1) {
+          throw new Error("database is locked");
+        }
+        present = true;
+      },
+      prepare: () => ({ all: () => (present ? [{ name: "pretend" }] : [{ name: "id" }]) }),
+    } as unknown as DatabaseSync;
+    expect(() => migrateAddColumnChecked(second, "operator_requests", "pretend", "INTEGER")).not.toThrow();
+    expect(added).toHaveLength(2);
   });
 
   // D-1127: a request a chat of a pretend project raised is stamped when it is made, and the operator's lists leave it out.

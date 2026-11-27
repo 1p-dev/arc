@@ -1396,7 +1396,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "operator_requests", "recommendation", "TEXT");
   // 1 when a chat of a pretend project raised the request (D-1127): decided and written when the request is made, and the
   // operator's own lists leave it out. NULL on every other row and on every row made before the column.
-  migrateAddColumn(db, "operator_requests", "pretend", "INTEGER");
+  migrateAddColumnChecked(db, "operator_requests", "pretend", "INTEGER");
   // When the operator last pressed "Explain more" on a question that waits:
   // the asking chat is asked to explain it, at most once a minute, and the
   // cards say so. NULL until they press it, and again once the asker updates
@@ -1913,6 +1913,22 @@ export function markSyncBaselinesAuthoritative(db: DatabaseSync): void {
   } catch (err) {
     // A record about the store must never stop the store opening.
     console.warn(`[orchestration-store] sync_baselines authority marker failed: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * `migrateAddColumn`, then proof the column is there, with one more try when it is not. `migrateAddColumn` swallows
+ * every error (it cannot tell "already there" from "locked"), so a failed ALTER would leave a half-migrated table that
+ * every query naming the column then fails on. For a column the operator's own lists read, that is worse than a boot
+ * that stops with the reason, so this throws.
+ */
+export function migrateAddColumnChecked(db: DatabaseSync, table: string, column: string, type: string): void {
+  migrateAddColumn(db, table, column, type);
+  if (!hasColumn(db, table, column)) {
+    migrateAddColumn(db, table, column, type);
+  }
+  if (!hasColumn(db, table, column)) {
+    throw new Error(`could not add ${table}.${column}: the database refused the ALTER TABLE`);
   }
 }
 

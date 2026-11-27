@@ -7,7 +7,7 @@ import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { getJournalDb } from "../journal/database.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { newestArcChat } from "./newest-arc.js";
-import { isPretendProject, pretendSettingNotSetUp } from "./pretend.js";
+import { isPretendProject, pretendProjectIdsOf, pretendSettingNotSetUp } from "./pretend.js";
 import { defaultRecordsSources, type RecordsSources } from "./records/sources.js";
 
 /** Pending requests one read of the inbox walks before it stops and says it stopped. */
@@ -50,7 +50,11 @@ export function defaultArcLiveDeps(): ArcLiveDeps {
     isPretendChat: (sessionKey) => isPretendProject(getSessionProjectId(sessionKey)),
     isPretendProject: (projectId) => isPretendProject(projectId),
     pretendSettingNotSetUp: () => pretendSettingNotSetUp(getStartupDegradedState(), loadConfig()),
-    newestArcChat: () => newestArcChat(getJournalDb(), (chat) => isPretendProject(getSessionProjectId(chat))),
+    newestArcChat: () =>
+      newestArcChat(getJournalDb(), {
+        projects: pretendProjectIdsOf(loadConfig()),
+        skipChat: (chat) => isPretendProject(getSessionProjectId(chat)),
+      }),
     newestChatOf: (projectId) =>
       sessionIndexList({
         projectId,
