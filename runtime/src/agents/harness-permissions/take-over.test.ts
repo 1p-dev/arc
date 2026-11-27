@@ -38,7 +38,7 @@ const { decideHarnessTakeOver, harnessTakeOverOffered, HARNESS_TAKE_OVER_CONFIRM
 const { toolCallConfirmOf } = await import("../confirm/call.js");
 const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
 const { turnProvenanceStamp } = await import("../../sessions/message-origin.js");
-const { outsideLabelTakeOverOffered } = await import("../tools/policy/take-over-offer.js");
+const { outsideLabelTakeOnAllowed, outsideLabelTakeOverOffered } = await import("../tools/policy/take-over-offer.js");
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 
 const cfg = { agents: { list: [{ id: "main" }, { id: "arc-manager" }] } } as unknown as PlayerOneConfig;
@@ -344,6 +344,14 @@ describe("work relayed from outside, by the kind of person it came from (Frank, 
 
   it("is offered for a harness send only, never a call on the operator's computer or browser", () => {
     expect(outsideLabelTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(false);
+    // The rule itself, with no switch, which a device call asks behind its own: the same answer by source kind.
+    expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET })).toBe(true);
+    for (const kind of NEVER_TAKEN_ON) {
+      expect(
+        outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: false, origin: { origin: kind, passedOn: true } }),
+      ).toBe(false);
+    }
+    expect(outsideLabelTakeOnAllowed({ sessionKey: LEAD, sandboxed: true, origin: FROM_TICKET })).toBe(false);
     expect(
       outsideLabelTakeOverOffered({ sessionKey: LEAD, sandboxed: false, origin: FROM_TICKET, harnessMessage: true }),
     ).toBe(true);
