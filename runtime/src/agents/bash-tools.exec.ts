@@ -110,6 +110,9 @@ import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult, ToolInputError } from "./tools/common.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
+import { selectExecNode } from "./bash-tools.exec-node-select.js";
+import { listNodes } from "./tools/nodes-utils.js";
 import { deviceTakeOverRefusal } from "./tools/policy/device-take-over.js";
 import { resolveOperatorDeviceRefusal } from "./tools/policy/operator-devices.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
@@ -704,6 +707,14 @@ export function createExecTool(
               tool: "exec",
               args: given as Record<string, unknown>,
               surface: "computer",
+              // The computer the command will run on, picked as `executeNodeHostCommand` picks it.
+              computerName: async () => {
+                const selection = selectExecNode({
+                  nodes: await listNodes({}),
+                  query: defaults?.node?.trim() || params.node?.trim(),
+                });
+                return selection.ok ? resolveShownDeviceName(selection.node) : undefined;
+              },
             })
           : undefined;
         if (refusal) {

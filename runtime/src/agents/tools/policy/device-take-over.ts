@@ -90,7 +90,12 @@ const SECRET_PATH_PARTS: ReadonlySet<string> = new Set([
   ".git-credentials",
   ".npmrc",
   ".pypirc",
+  ".claude",
+  ".codex",
+  ".gemini",
+  ".cursor",
   "keychains",
+  "keyrings",
   "credentials",
   "protect",
   "vault",
@@ -107,9 +112,15 @@ const SECRET_PATH_SEQUENCES: readonly string[] = [
   "bitwarden",
   "keepass",
   "lastpass",
+  // VS Code's (and its forks') secret store.
+  "code/user/globalstorage",
+  "code - insiders/user/globalstorage",
+  "cursor/user/globalstorage",
 ];
 const SECRET_FILE_NAMES =
-  /^(\.env(\..*)?|cookies(-journal)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
+  /^(\.env(\..*)?|cookies(-journal)?|login data(-journal)?|web data|local state|key[34]\.db|logins\.json|cert9\.db|\.?[^/]*_history(\.txt)?|\.history|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/u;
+/** A Windows 8.3 short name (`SSH~1`): which long name it stands for cannot be told here, so it is treated as one. */
+const SHORT_NAME = /~\d+$/u;
 
 /** Pure. Whether a path names a place credentials are kept (`SECRET_PATH_PARTS`), or a file of them. */
 export function pathHoldsSecrets(path: unknown): boolean {
@@ -121,11 +132,12 @@ export function pathHoldsSecrets(path: unknown): boolean {
     .toLowerCase()
     .replace(/\\/gu, "/")
     .split("/")
-    .map((part) => part.trim())
-    .filter((part) => part !== "" && part !== ".");
+    // Windows opens `.ssh.` and `.ssh ` as `.ssh`, and `id_rsa:stream` as a stream of `id_rsa`: match what it opens.
+    .map((part, index) => (index === 0 ? part : part.replace(/:.*$/u, "")).trim().replace(/[. ]+$/u, ""))
+    .filter((part) => part !== "");
   const joined = `/${parts.join("/")}/`;
   return (
-    parts.some((part) => SECRET_PATH_PARTS.has(part) || SECRET_FILE_NAMES.test(part)) ||
+    parts.some((part) => SECRET_PATH_PARTS.has(part) || SECRET_FILE_NAMES.test(part) || SHORT_NAME.test(part)) ||
     SECRET_PATH_SEQUENCES.some((sequence) => joined.includes(`/${sequence}/`))
   );
 }
@@ -205,7 +217,7 @@ class CardQuotes {
 
 /**
  * Pure. What will happen, in the operator's words, for the card; every outside value shown whole (`visibleOnCard`).
- * `computer` is the name the paired list shows for the computer the call names (`shownComputerName`), when known.
+ * `computer` is the name the operator sees for the computer the call will reach, as its tool resolves it, when known.
  */
 export function deviceCallInPlainWords(
   tool: string,
@@ -260,10 +272,20 @@ function sentenceOf(tool: string, args: Record<string, unknown>, q: CardQuotes, 
     }
   }
   switch (action) {
-    case "input_click":
+    case "input_click": {
+      const at = placeOf(args.element, args.find, args.x, args.y, q);
+      return `Click${at ? ` ${at}` : ""} in the focused window on ${on}`;
+    }
     case "input_drag":
-    case "input_scroll":
-      return `Click, drag or scroll in the focused window on ${on}`;
+      return (
+        `Drag from ${placeOf(args.fromElement, undefined, xOf(args.from), yOf(args.from), q, "")?? "the pointer"} ` +
+        `to ${placeOf(args.toElement, undefined, xOf(args.to), yOf(args.to), q, "")?? "(no place given)"} in the focused window on ${on}`
+      );
+    case "input_scroll": {
+      const by = [args.dx, args.dy].some((n) => typeof n === "number") ? ` by ${q.quote({ dx: args.dx, dy: args.dy }, "amount")}` : "";
+      const at = placeOf(args.element, args.find, undefined, undefined, q);
+      return `Scroll${at ? ` ${at}` : ""}${by} in the focused window on ${on}`;
+    }
     case "input_type":
       return `Type ${q.quote(args.text, "text")} into the focused window on ${on}`;
     case "input_key":
@@ -314,6 +336,35 @@ function actSentence(request: Record<string, unknown>, q: CardQuotes, on: string
   }
 }
 
+function xOf(point: unknown): unknown {
+  return point && typeof point === "object" ? (point as { x?: unknown }).x : undefined;
+}
+
+function yOf(point: unknown): unknown {
+  return point && typeof point === "object" ? (point as { y?: unknown }).y : undefined;
+}
+
+/** Where a click or drag lands, as the call says: the element it names, what it finds, or the point. */
+function placeOf(
+  element: unknown,
+  find: unknown,
+  x: unknown,
+  y: unknown,
+  q: CardQuotes,
+  pointWord = "at ",
+): string | undefined {
+  if (element !== undefined && element !== null && rawOf(element)?.trim()) {
+    return q.quote(element, "element");
+  }
+  if (find !== undefined && find !== null && rawOf(find)?.trim()) {
+    return q.quote(find, "element");
+  }
+  if (typeof x === "number" && typeof y === "number") {
+    return `${pointWord}${x},${y}`;
+  }
+  return undefined;
+}
+
 /** Pure. A list of input steps in words: each step's kind, and what it types, presses or chooses. */
 function stepsInWords(steps: unknown): string | undefined {
   if (!Array.isArray(steps)) {
@@ -337,23 +388,9 @@ const SOURCE_IN_PLAIN_WORDS = "a contact's direct message";
 export type DeviceTakeOverDeps = {
   now?: () => number;
   record?: typeof recordConfirmedCall;
-  /** The name the paired list shows for the computer a call names (or the default one). Read from the gateway. */
-  shownComputerName?: (query: string | undefined) => Promise<string | undefined>;
   /** The operator's answer on the card: true for yes. The exec approval card by default. */
   askOperator?: (ask: { id: string; line: string; turn: OperatorDeviceTurn; agentId?: string }) => Promise<boolean>;
 };
-
-/** The name the operator sees for a paired computer, from the paired list; undefined when it cannot be told. */
-async function shownComputerNameFromList(query: string | undefined): Promise<string | undefined> {
-  try {
-    const nodes = await listNodes({});
-    const nodeId = resolveNodeIdFromList(nodes, query, true);
-    const node = nodes.find((candidate) => candidate.nodeId === nodeId);
-    return node ? resolveShownDeviceName(node) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The sessions with a take-on card waiting for the operator: one at a time each, so no session floods them. */
 const cardsWaiting = new Set<string>();
@@ -395,6 +432,11 @@ export async function deviceTakeOverRefusal(
     tool: "exec" | "browser" | "nodes";
     args: Record<string, unknown>;
     surface: "computer" | "browser";
+    /**
+     * The name the operator sees for the computer this call will actually reach, as the tool itself resolves it (the
+     * bound node, the configured host, the one Sidekick picks); undefined when it cannot be told.
+     */
+    computerName?: () => Promise<string | undefined>;
   },
   deps: DeviceTakeOverDeps = {},
 ): Promise<string | undefined> {
@@ -441,7 +483,7 @@ export async function deviceTakeOverRefusal(
     let yes = false;
     try {
       const agent = params.turn.agentId?.trim() || "This agent";
-      const shown = await (deps.shownComputerName ?? shownComputerNameFromList)(text(own.node) ?? text(own.nodeId));
+      const shown = await params.computerName?.().catch(() => undefined);
       const words = deviceCallInPlainWords(params.tool, own, shown ? { shown } : undefined);
       yes = await (deps.askOperator ?? askOnExecApprovalCard)({
         id: randomUUID(),

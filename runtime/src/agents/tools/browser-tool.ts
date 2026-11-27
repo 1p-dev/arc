@@ -446,6 +446,13 @@ async function resolveBrowserNodeTarget(params: {
           tool: "browser",
           args: params.callArgs,
           surface: "browser",
+          // The browser this call names, as the lines below resolve it.
+          computerName: async () => {
+            const nodes = await browserToolDeps.listNodes({});
+            const nodeId = resolveNodeIdFromList(nodes, requested, false);
+            const node = nodes.find((entry) => entry.nodeId === nodeId);
+            return node ? browserNodeName(node) : undefined;
+          },
         })
       : deviceRefusal;
   if (refusal) {

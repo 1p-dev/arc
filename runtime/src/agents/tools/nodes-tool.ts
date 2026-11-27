@@ -29,6 +29,7 @@ import { resolveImageSanitizationLimits } from "../model-image-limits.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { fitImageBase64ToLimits, sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 import { createNodeCallQueue } from "./node-call-queue.js";
 import {
@@ -313,6 +314,31 @@ async function resolveSidekickComputer(
  * path tells them their companion is old, so the picker is handed this
  * function rather than writing its own.
  */
+/**
+ * The name the operator sees for the computer a `nodes` call will reach, resolved as the call itself resolves it: the
+ * node it names, or the Sidekick computer its action picks. Undefined when it cannot be told (the card then names the
+ * computer in the agent's words, `device-take-over.ts`).
+ */
+export async function nodesCallComputerName(args: Record<string, unknown>): Promise<string | undefined> {
+  try {
+    const gatewayOpts = readGatewayCallOptions(args);
+    const node = typeof args.node === "string" && args.node.trim() ? args.node : undefined;
+    const action = typeof args.action === "string" ? args.action.trim() : "";
+    const command =
+      (INPUT_ACTION_COMMANDS as Record<string, string | undefined>)[action] ??
+      (FILES_ACTION_COMMANDS as Record<string, string | undefined>)[action] ??
+      (NODE_READ_ACTION_COMMANDS as Record<string, string | undefined>)[action];
+    const resolved = node
+      ? await resolveNode(gatewayOpts, node)
+      : command
+        ? pickSidekickComputer(await listNodes(gatewayOpts), command, sidekickUndeclaredMessage)
+        : undefined;
+    return resolved ? resolveShownDeviceName(resolved) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function sidekickUndeclaredMessage(node: NodeListNode, command: string): string | null {
   const label = SIDEKICK_CONTROL_CAPABILITY_LABEL[command] ?? SIDEKICK_FILES_CAPABILITY_LABEL[command];
   const generic = undeclaredCommandMessage(node, command, label);
