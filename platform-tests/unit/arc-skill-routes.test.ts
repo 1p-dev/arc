@@ -169,7 +169,7 @@ describe("arc skill routes", () => {
         "It works: a fresh agent given only the repo finds where to start and names the important rules",
         "testing it or coding in it before the index is finished and healthy is forbidden.",
       );
-      pins("skill-data/arc-setup", "start the setup division first (`arc-coding-setup`)");
+      pins("skill-data/arc-setup", "get each repo ready first (`arc-coding-setup`)");
       pins("skill-data/arc-coding", "Each repository ready before any coding division starts: `arc-coding-setup`");
       pins("skill-data/arc-lead", "A coding division only sends autonomous work to a repo marked ready");
     });

@@ -1,6 +1,6 @@
 ---
 name: arc-coding-setup
-description: "Experimental: arcs are not in production use yet. Getting an arc's repos ready before any autonomous coding: the setup division that comes first, the audit of the agents and rules the arc will follow, the checklist each repo passes on evidence, and the readiness report that hands over to training. Load from arc-setup when the work is code."
+description: "Experimental: arcs are not in production use yet. Getting an arc's repos ready before any autonomous coding: who does it, sized to the work, the audit of the agents and rules the arc will follow, the checklist each repo passes on evidence, and the readiness report that hands over to training. Load from arc-setup when the work is code."
 tier: deferred
 tags: [arc, coding, setup, readiness, repository, agents-md, dev-skills, build, ci, memory, audit, rules]
 ---
@@ -11,14 +11,14 @@ tags: [arc, coding, setup, readiness, repository, agents-md, dev-skills, build, 
 
 Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. A medium or large repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.
 
-## The setup division
+## Who does it
 
-- When an arc involves code, a setup division comes before any coding division, getting each repo ready with its owner.
-- One lead and one worker, taking the repos one at a time: first the rules audit, then the checklist. The lead reviews each change with the worker and gives the reason.
+- Size it to the work. For one repo or a few, a single worker does it under the existing lead; a setup division with its own lead only when there are many.
+- First the rules audit, then the checklist, repo by repo, before any coding. The lead reviews each change with the worker and gives the reason.
 - The owner confirms before anything changes. Reports and proposals to them are short, like a normal chat: no walls of text.
 - A repo passes on evidence, a link or result per line. A session that did not do the setup checks it and confirms the pass.
 - A repo not ready gets no coding division; the operator may still work on it.
-- Once every repo passes and the rules are agreed, the division writes its readiness report (checklists with evidence, the agreed rules, memory lists), saves its lessons and ends. Training starts from that report.
+- Once every repo passes and the rules are agreed, the worker writes the readiness report (checklists with evidence, the agreed rules, memory lists), saves its lessons, and setup ends. Training starts from that report.
 
 ## The rules audit
 
