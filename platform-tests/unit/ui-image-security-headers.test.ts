@@ -18,11 +18,14 @@ import {
 } from "../../runtime/src/gateway/control-ui-routing.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../../runtime/src/gateway/sidekick-extension-origins.js";
 import {
+  ASSET_ORIGIN_SHELL_URI,
+  ASSET_SOURCES_VAR,
   generate,
   MISSING_FILE_URI,
   SPA_SHELL_URI,
   TENANT_ANCESTORS_VAR,
   UI_FALLBACK_VAR,
+  UI_SHELL_VAR,
   UNKNOWN_ROUTE_URI,
 } from "../../runtime/scripts/generate-ui-nginx-policy.js";
 
@@ -134,18 +137,27 @@ function parseMap(conf: string, variable: string): NginxMap {
   return { source: at[1].replace(/^"|"$/gu, ""), entries, fallback };
 }
 
+/**
+ * The app shell a map value names, with no UI asset origin switched on: the shell variable is its map's default
+ * then (/index.html), which is how every case below reads the image as it serves today. The on-state is
+ * ui-image-asset-origin.test.ts.
+ */
+function offState(value: string): string {
+  return value === UI_SHELL_VAR ? parseMap(OUT.maps, UI_SHELL_VAR.slice(1)).fallback : value;
+}
+
 function evaluate(map: NginxMap, input: string): string {
   for (const e of map.entries) {
     if (e.regex === null && e.key === input) {
-      return e.value;
+      return offState(e.value);
     }
   }
   for (const e of map.entries) {
     if (e.regex?.test(input)) {
-      return e.value;
+      return offState(e.value);
     }
   }
-  return map.fallback;
+  return offState(map.fallback);
 }
 
 const routeMap = parseMap(OUT.maps, "sidekick_presentation");
@@ -159,7 +171,11 @@ const fallbackMap = parseMap(OUT.maps, UI_FALLBACK_VAR.slice(1));
 function headersFor(requestUri: string): { csp: string; xfo: string | undefined } {
   const presentation = evaluate(routeMap, requestUri);
   const worker = evaluate(workerMap, requestUri);
-  const csp = evaluate(cspMap, `${presentation}${worker}`).replace(TENANT_ANCESTORS_VAR, "").replace(/ +;/gu, ";");
+  // Both variables as nginx expands them with no chart drop-in and no asset origin: empty.
+  const csp = evaluate(cspMap, `${presentation}${worker}`)
+    .replace(TENANT_ANCESTORS_VAR, "")
+    .replaceAll(ASSET_SOURCES_VAR, "")
+    .replace(/ +;/gu, ";");
   const xfo = evaluate(xfoMap, presentation);
   return { csp, xfo: xfo || undefined };
 }
@@ -503,8 +519,9 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
   it("answers an unknown route with the shell and the status kept at 404", () => {
     const block = exactLocation(UNKNOWN_ROUTE_URI);
     expect(block).toContain("internal;");
-    // Not `error_page 404 = /index.html`, which would turn the shell back into a 200.
-    expect(block).toContain(`error_page 404 ${SPA_SHELL_URI};`);
+    // Not `error_page 404 = /index.html`, which would turn the shell back into a 200. The shell is the variable
+    // the fallback map uses too: /index.html, or the copy on the UI asset origin once that is switched on.
+    expect(block).toContain(`error_page 404 ${UI_SHELL_VAR};`);
     expect(block).toMatch(/return 404;/u);
     expect(block).toContain(HEADERS_INCLUDE);
   });
@@ -528,7 +545,11 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
       const head = block.slice(0, block.indexOf("{")).trim();
       const body = directives(block.slice(0, block.indexOf("}")));
       const cache = body.split("\n").filter((l) => l.includes("add_header Cache-Control"));
-      const servesShellOr404 = head === "/" || head === `= ${UNKNOWN_ROUTE_URI}` || head === `= ${MISSING_FILE_URI}`;
+      const servesShellOr404 =
+        head === "/" ||
+        head === `= ${UNKNOWN_ROUTE_URI}` ||
+        head === `= ${MISSING_FILE_URI}` ||
+        head === `= ${ASSET_ORIGIN_SHELL_URI}`;
       for (const line of cache) {
         expect(line.trim().endsWith(" always;"), `${head}: ${line.trim()}`).toBe(servesShellOr404);
       }
@@ -537,7 +558,7 @@ describe("a path nothing resolves is told apart from a page (#9)", () => {
 
   it("names internal locations that are neither routes nor files", () => {
     // Otherwise a fallback could land on a URI the map sends somewhere else.
-    for (const uri of [UNKNOWN_ROUTE_URI, MISSING_FILE_URI]) {
+    for (const uri of [UNKNOWN_ROUTE_URI, MISSING_FILE_URI, ASSET_ORIGIN_SHELL_URI]) {
       expect(classifyUiMiss(uri), uri).toBe("unknown-route");
     }
   });

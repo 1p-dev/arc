@@ -107,8 +107,11 @@ fi
 # "default" is the locked UI, "10" a Sidekick presentation (it was "1" before
 # the worker key joined it), "01" the worker script. Older maps say "1".
 if [ -n "${POLICY_MAPS_TEXT:-}" ]; then
-  GENERATED_LOCKED="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    default  "\(default-src.*\)";$/\1/p')"
-  GENERATED_SIDEKICK="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    10\{0,1\} \{1,\}"\(default-src.*\)";$/\1/p' | sed 's/\$player_one_tenant_frame_ancestors//')"
+  # $player_one_ui_asset_sources is empty unless the start script switched a UI
+  # asset origin on (ui/nginx/40-player-one-ui-asset-origin.sh), which this
+  # smoke's container does not set.
+  GENERATED_LOCKED="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    default  "\(default-src.*\)";$/\1/p' | sed 's/\$player_one_ui_asset_sources//g')"
+  GENERATED_SIDEKICK="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    10\{0,1\} \{1,\}"\(default-src.*\)";$/\1/p' | sed 's/\$player_one_tenant_frame_ancestors//; s/\$player_one_ui_asset_sources//g')"
   GENERATED_WORKER="$(printf '%s\n' "$POLICY_MAPS_TEXT" | sed -n 's/^    01 \{1,\}"\(default-src.*\)";$/\1/p')"
 fi
 GENERATED_LOCKED="${GENERATED_LOCKED:-}"
@@ -431,6 +434,67 @@ EOF
   rm -f "$hdr"
 done
 rm -f "$prev_body"
+
+# The UI asset origin (ui/nginx/40-player-one-ui-asset-origin.sh). This
+# container starts without PLAYER_ONE_UI_ASSET_ORIGIN, so the start script must
+# have written nothing, and everything above is the image as it serves today.
+# Then the on-state nginx must serve: the switch files written as the script
+# writes them after a passing check (no CDN is reachable from here, and the
+# check itself is the unit test's), a reload, and the shell and its policy
+# read back. Image mode only: it needs to write inside the container.
+if [ -n "$IMAGE" ]; then
+  echo "== the UI asset origin"
+  if docker exec "$NAME" sh -c 'ls /tmp/player-one-ui/*.conf' >/dev/null 2>&1; then
+    echo "FAIL the start script switched an asset origin on with PLAYER_ONE_UI_ASSET_ORIGIN unset" >&2
+    fails=$((fails + 1))
+  fi
+  ao="https://assets.example.com"
+  docker exec -e AO="$ao" "$NAME" sh -c '
+    set -e
+    p="$(cat /etc/nginx/player-one/asset-origin/placeholder)"
+    mkdir -p /tmp/player-one-ui
+    sed "s|$p|$AO|g" /etc/nginx/player-one/asset-origin/index.html > /tmp/player-one-ui/index.html
+    printf "on  \"/__player_one_ui/asset-origin-shell\";\n" > /tmp/player-one-ui/shell.conf
+    printf "on  \" %s\";\n" "$AO" > /tmp/player-one-ui/asset-sources.conf
+    nginx -t 2>&1 && nginx -s reload'
+  sleep 1
+  ao_body="$(curl -sS -H "Accept-Encoding: identity" "${BASE}/chat/main")"
+  ao_csp="$(csp_of /chat/main)"
+  case "$ao_body" in
+    *"src=\"${ao}/assets/"*) echo "ok   the shell points at ${ao}" ;;
+    *) echo "FAIL the shell does not point at ${ao} once switched on" >&2; fails=$((fails + 1)) ;;
+  esac
+  for d in script-src style-src font-src connect-src media-src; do
+    case "; ${ao_csp}" in
+      *"; ${d} "*"${ao}"*) echo "ok   ${d} lists ${ao}" ;;
+      *) echo "FAIL ${d} does not list ${ao}: ${ao_csp}" >&2; fails=$((fails + 1)) ;;
+    esac
+  done
+  ao_root_code="$(curl -sS -o /dev/null -w '%{http_code}' "${BASE}/")"
+  ao_root="$(curl -sS -H "Accept-Encoding: identity" "${BASE}/")"
+  ao_404="$(curl -sS -o /dev/null -w '%{http_code}' "${BASE}/this-path-does-not-exist-xyz123")"
+  if [ "$ao_root_code" != 200 ] || [ "$ao_root" != "$ao_body" ]; then
+    echo "FAIL / is not the same shell once switched on (${ao_root_code})" >&2
+    fails=$((fails + 1))
+  fi
+  if [ "$ao_404" != 404 ]; then
+    echo "FAIL an unknown route answered ${ao_404} with the asset origin on" >&2
+    fails=$((fails + 1))
+  fi
+  ao_file="$(mktemp)"
+  printf '%s' "$ao_body" > "$ao_file"
+  for h in $(inline_script_hashes "$ao_file"); do
+    case "$ao_csp" in
+      *"'${h}'"*) echo "ok   the on-state CSP pins ${h}" ;;
+      *) echo "FAIL the on-state CSP does not pin ${h}" >&2; fails=$((fails + 1)) ;;
+    esac
+  done
+  rm -f "$ao_file"
+  # Off again: the files gone, a reload, and / is today's shell under today's policy.
+  docker exec "$NAME" sh -c 'rm -f /tmp/player-one-ui/*.conf /tmp/player-one-ui/index.html && nginx -s reload'
+  sleep 1
+  check "/" "$GENERATED_LOCKED" "DENY" 200
+fi
 
 
 if [ "$fails" -gt 0 ]; then
