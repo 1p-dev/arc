@@ -146,6 +146,13 @@ import { olderSidekickFor, readSidekickFeatures, type SidekickFeatures } from ".
 import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
 import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
+import {
+  PHONE_GATEWAY_TIMEOUT_MS,
+  PHONE_INVOKE_TIMEOUT_MS,
+  phoneDocumentsResult,
+  phonePhotosResult,
+  phoneRequester,
+} from "./nodes-tool.phone.js";
 import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -163,6 +170,9 @@ const NODES_TOOL_ACTIONS = [
   "camera_list",
   "camera_clip",
   "photos_latest",
+  "photos_pick",
+  "documents_pick",
+  "calendar_events",
   "screen_record",
   "screen_capture",
   "displays",
@@ -221,6 +231,8 @@ const MEDIA_INVOKE_ACTIONS = {
   "camera.snap": "camera_snap",
   "camera.clip": "camera_clip",
   "photos.latest": "photos_latest",
+  "photos.pick": "photos_pick",
+  "documents.pick": "documents_pick",
   "screen.record": "screen_record",
   // A raw invoke of screen.capture would put a whole PNG in the transcript as
   // base64. The dedicated action writes it to disk and hands back MEDIA:<path>.
@@ -244,13 +256,20 @@ async function invokeNodeCommandPayload(params: {
   commandParams?: Record<string, unknown>;
   /** The chat that asked, so a later mode change on this computer can reach it. */
   sessionKey?: string;
+  /** How long the node has to answer; the gateway's thirty seconds when unset. */
+  invokeTimeoutMs?: number;
 }): Promise<unknown> {
   const nodeId = params.nodeId ?? (await resolveNodeId(params.gatewayOpts, params.node));
   recordNodeUse({ nodeId, sessionKey: params.sessionKey });
-  const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", params.gatewayOpts, {
+  const gatewayOpts =
+    params.invokeTimeoutMs && !params.gatewayOpts.timeoutMs
+      ? { ...params.gatewayOpts, timeoutMs: params.invokeTimeoutMs + 5_000 }
+      : params.gatewayOpts;
+  const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
     nodeId,
     command: params.command,
     params: params.commandParams ?? {},
+    ...(params.invokeTimeoutMs ? { timeoutMs: params.invokeTimeoutMs } : {}),
     idempotencyKey: crypto.randomUUID(),
   });
   return raw?.payload ?? {};
@@ -1321,6 +1340,18 @@ const NodesToolSchema = Type.Object({
   content: Type.Optional(Type.String({ description: "fs_write: the text to write." })),
   append: Type.Optional(Type.Boolean({ description: "fs_write: add to the end instead of replacing the file." })),
   createDirs: Type.Optional(Type.Boolean({ description: "fs_write: create missing parent folders." })),
+  // a phone: photos_latest, photos_pick, documents_pick, location_get, calendar_events
+  reason: Type.Optional(
+    Type.String({
+      maxLength: 500,
+      description:
+        "Why, in one line. photos_*, documents_pick, location_get, calendar_events on a phone: a short sentence the person reads on their phone before they decide.",
+    }),
+  ),
+  startISO: Type.Optional(Type.String({ description: "calendar_events: from when (ISO 8601). Defaults to now." })),
+  endISO: Type.Optional(
+    Type.String({ description: "calendar_events: until when (ISO 8601). Defaults to a week after startISO." }),
+  ),
   // location_get
   maxAgeMs: Type.Optional(Type.Number()),
   locationTimeoutMs: Type.Optional(Type.Number()),
@@ -1340,7 +1371,6 @@ const NodesToolSchema = Type.Object({
   invokeCommand: Type.Optional(Type.String()),
   invokeParamsJson: Type.Optional(Type.String()),
   confirm: Type.Optional(Type.String({ maxLength: 200, description: "Token from a confirm-required reply." })),
-  reason: Type.Optional(Type.String({ maxLength: 500, description: "Why, in one line." })),
 });
 
 export function createNodesTool(options?: {
@@ -1380,6 +1410,7 @@ export function createNodesTool(options?: {
     ownerOnly: true,
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/rename/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
+      "On the user's phone (Sidekick iOS or Android, platform ios or android): photos_latest (the newest photos, limit), photos_pick (one photo the person picks), documents_pick (one file the person picks), location_get and calendar_events (startISO, endISO, limit) are all it answers; give reason, which the person reads on the phone. Each kind is off until the person allows it on the phone, and may ask them first: a refusal that starts \"not allowed on this phone\" or a decline is the person's answer, so tell them and do not retry. " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
@@ -1595,88 +1626,95 @@ export function createNodesTool(options?: {
                 ? params.quality
                 : DEFAULT_PHOTOS_QUALITY;
             recordNodeUse({ nodeId, sessionKey });
-            const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
-              nodeId,
-              command: "photos.latest",
-              params: {
-                limit,
-                maxWidth,
-                quality,
-              },
-              idempotencyKey: crypto.randomUUID(),
-            });
-            const payload =
-              raw?.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload)
-                ? (raw.payload as Record<string, unknown>)
-                : {};
-            const photos = Array.isArray(payload.photos) ? payload.photos : [];
-
-            if (photos.length === 0) {
-              const result: AgentToolResult<unknown> = {
-                content: [],
-                details: [],
-              };
-              return await sanitizeToolResultImages(result, "nodes:photos_latest", imageSanitization);
-            }
-
-            const content: AgentToolResult<unknown>["content"] = [];
-            const details: Array<Record<string, unknown>> = [];
-
-            for (const [index, photoRaw] of photos.entries()) {
-              const photo = parseCameraSnapPayload(photoRaw);
-              const normalizedFormat = photo.format.toLowerCase();
-              if (normalizedFormat !== "jpg" && normalizedFormat !== "jpeg" && normalizedFormat !== "png") {
-                throw new Error(`unsupported photos.latest format: ${photo.format}`);
-              }
-              const isJpeg = normalizedFormat === "jpg" || normalizedFormat === "jpeg";
-              const filePath = cameraTempPath({
-                kind: "snap",
-                ext: isJpeg ? "jpg" : "png",
-                id: crypto.randomUUID(),
-              });
-              await writeCameraPayloadToFile({
-                filePath,
-                payload: photo,
-                expectedHost: resolvedNode.remoteIp,
-                invalidPayloadMessage: "invalid photos.latest payload",
-              });
-
-              // Same contract as camera_snap: the text report always lands,
-              // inline image data only when the model can see it.
-              content.push({ type: "text", text: `MEDIA:${filePath}` });
-              if (options?.modelHasVision && photo.base64) {
-                content.push({
-                  type: "image",
-                  data: photo.base64,
-                  mimeType: imageMimeFromFormat(photo.format) ?? (isJpeg ? "image/jpeg" : "image/png"),
-                });
-              }
-
-              const createdAt =
-                photoRaw && typeof photoRaw === "object" && !Array.isArray(photoRaw)
-                  ? (photoRaw as Record<string, unknown>).createdAt
-                  : undefined;
-              details.push({
-                index,
-                path: filePath,
-                width: photo.width,
-                height: photo.height,
-                ...(typeof createdAt === "string" ? { createdAt } : {}),
-              });
-            }
-
-            const result: AgentToolResult<unknown> = {
-              content,
-              details: {
-                photos: details,
-                media: {
-                  mediaUrls: details
-                    .map((entry) => entry.path)
-                    .filter((path): path is string => typeof path === "string"),
+            const raw = await callGatewayTool<{ payload: unknown }>(
+              "node.invoke",
+              gatewayOpts.timeoutMs ? gatewayOpts : { ...gatewayOpts, timeoutMs: PHONE_GATEWAY_TIMEOUT_MS },
+              {
+                nodeId,
+                command: "photos.latest",
+                params: {
+                  limit,
+                  maxWidth,
+                  quality,
+                  ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
                 },
+                timeoutMs: PHONE_INVOKE_TIMEOUT_MS,
+                idempotencyKey: crypto.randomUUID(),
               },
-            };
-            return await sanitizeToolResultImages(result, "nodes:photos_latest", imageSanitization);
+            );
+            return await phonePhotosResult({
+              payload: raw?.payload,
+              label: "nodes:photos_latest",
+              remoteIp: resolvedNode.remoteIp,
+              modelHasVision: options?.modelHasVision,
+              imageSanitization,
+            });
+          }
+          case "photos_pick": {
+            const node = readStringParam(params, "node", { required: true });
+            const resolvedNode = await resolveNode(gatewayOpts, node);
+            const payload = await invokeNodeCommandPayload({
+              gatewayOpts,
+              sessionKey,
+              nodeId: resolvedNode.nodeId,
+              command: "photos.pick",
+              commandParams: {
+                maxWidth:
+                  typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth)
+                    ? params.maxWidth
+                    : DEFAULT_PHOTOS_MAX_WIDTH,
+                quality:
+                  typeof params.quality === "number" && Number.isFinite(params.quality)
+                    ? params.quality
+                    : DEFAULT_PHOTOS_QUALITY,
+                ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
+              },
+              invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
+            });
+            return await phonePhotosResult({
+              payload,
+              label: "nodes:photos_pick",
+              remoteIp: resolvedNode.remoteIp,
+              modelHasVision: options?.modelHasVision,
+              imageSanitization,
+            });
+          }
+          case "documents_pick": {
+            const node = readStringParam(params, "node", { required: true });
+            const payload = await invokeNodeCommandPayload({
+              gatewayOpts,
+              sessionKey,
+              node,
+              command: "documents.pick",
+              commandParams: phoneRequester({
+                agentId,
+                config: options?.config,
+                reason: readStringParam(params, "reason"),
+              }),
+              invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
+            });
+            return await phoneDocumentsResult(payload);
+          }
+          case "calendar_events": {
+            const node = readStringParam(params, "node", { required: true });
+            const startISO = readStringParam(params, "startISO");
+            const endISO = readStringParam(params, "endISO");
+            const payload = await invokeNodeCommandPayload({
+              gatewayOpts,
+              sessionKey,
+              node,
+              command: "calendar.events",
+              commandParams: {
+                ...(startISO ? { startISO } : {}),
+                ...(endISO ? { endISO } : {}),
+                ...(typeof params.limit === "number" && Number.isFinite(params.limit)
+                  ? { limit: Math.floor(params.limit) }
+                  : {}),
+                ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
+              },
+              invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
+            });
+            return jsonResult(payload);
           }
           case "camera_list":
           case "notifications_list":
@@ -2098,7 +2136,9 @@ export function createNodesTool(options?: {
                 maxAgeMs,
                 desiredAccuracy,
                 timeoutMs: locationTimeoutMs,
+                ...phoneRequester({ agentId, config: options?.config, reason: readStringParam(params, "reason") }),
               },
+              invokeTimeoutMs: PHONE_INVOKE_TIMEOUT_MS,
             });
             return jsonResult(payload);
           }

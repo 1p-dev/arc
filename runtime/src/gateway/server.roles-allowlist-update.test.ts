@@ -246,7 +246,7 @@ describe("gateway node command allowlist", () => {
       const emptyNodeId = await getConnectedNodeId();
       const missingRes = await rpcReq(ws, "node.invoke", {
         nodeId: emptyNodeId,
-        command: "canvas.snapshot",
+        command: "location.get",
         params: {},
         idempotencyKey: "allowlist-2",
       });
@@ -262,7 +262,7 @@ describe("gateway node command allowlist", () => {
         });
       allowedClient = await connectNodeClientWithPairing({
         port,
-        commands: ["canvas.snapshot"],
+        commands: ["location.get"],
         instanceId: "node-allowed",
         displayName: "node-allowed",
         onEvent: (evt) => {
@@ -276,7 +276,7 @@ describe("gateway node command allowlist", () => {
 
       const invokeResP = rpcReq(ws, "node.invoke", {
         nodeId: allowedNodeId,
-        command: "canvas.snapshot",
+        command: "location.get",
         params: { format: "png" },
         idempotencyKey: "allowlist-3",
       });
@@ -294,7 +294,7 @@ describe("gateway node command allowlist", () => {
 
       const invokeNullResP = rpcReq(ws, "node.invoke", {
         nodeId: allowedNodeId,
-        command: "canvas.snapshot",
+        command: "location.get",
         params: { format: "png" },
         idempotencyKey: "allowlist-null-payloadjson",
       });
@@ -328,7 +328,7 @@ describe("gateway node command allowlist", () => {
     try {
       iosClient = await connectNodeClientWithPairing({
         port,
-        commands: ["canvas.snapshot"],
+        commands: ["location.get"],
         platform: "ios",
         deviceFamily: "iPhone",
         instanceId: "node-platform-pin",
@@ -398,7 +398,7 @@ describe("gateway node command allowlist", () => {
       try {
         client = await connectNodeClientWithPairing({
           port,
-          commands: ["system.run", "canvas.snapshot"],
+          commands: ["system.run", "location.get"],
           platform: testCase.platform,
           deviceFamily: testCase.deviceFamily,
           instanceId: displayName,
@@ -414,7 +414,7 @@ describe("gateway node command allowlist", () => {
             },
             { timeout: 2_000, interval: 10 },
           )
-          .toEqual(["canvas.snapshot"]);
+          .toEqual(["location.get"]);
 
         const node = await findConnectedNode();
         const nodeId = node?.nodeId ?? "";

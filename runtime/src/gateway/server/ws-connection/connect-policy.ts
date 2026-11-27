@@ -1,4 +1,5 @@
 import { resolveControlUiAllowInsecureAuth } from "../../../config/gateway-control-ui-defaults.js";
+import { GATEWAY_CLIENT_IDS } from "../../protocol/client-info.js";
 import type { ConnectParams } from "../../protocol/index.js";
 import type { GatewayRole } from "../../role-policy.js";
 import { roleCanSkipDeviceIdentity } from "../../role-policy.js";
@@ -123,4 +124,28 @@ export function evaluateMissingDeviceIdentity(params: {
     return { kind: "reject-unauthorized" };
   }
   return { kind: "reject-device-required" };
+}
+
+/**
+ * Whether a connect asks only to add the node role to a Sidekick phone that is
+ * already paired as a chat client (Sidekick Mobile phase 8). Such a phone holds
+ * `operator.pairing`, so it could approve the request itself from its chat
+ * connection; asking the person to approve it again elsewhere adds nothing. The
+ * phone authenticated with its own node token (`device-token`), which only an
+ * operator of this instance can have minted for it (`device.token.rotate`).
+ */
+export function isPhoneNodeRoleUpgrade(params: {
+  role: GatewayRole;
+  clientId: string;
+  authMethod: string | undefined;
+  pairedRoles: readonly string[];
+  pairedScopes: readonly string[];
+}): boolean {
+  return (
+    params.role === "node" &&
+    (params.clientId === GATEWAY_CLIENT_IDS.IOS_APP || params.clientId === GATEWAY_CLIENT_IDS.ANDROID_APP) &&
+    params.authMethod === "device-token" &&
+    params.pairedRoles.includes("operator") &&
+    (params.pairedScopes.includes("operator.pairing") || params.pairedScopes.includes("operator.admin"))
+  );
 }

@@ -97,6 +97,7 @@ import { type ConnectAuthState, resolveConnectAuthDecision, resolveConnectAuthSt
 import { formatGatewayAuthFailureMessage } from "./auth-messages.js";
 import {
   evaluateMissingDeviceIdentity,
+  isPhoneNodeRoleUpgrade,
   isTrustedProxyControlUiOperatorAuth,
   resolveControlUiAuthPolicy,
   shouldSkipControlUiPairing,
@@ -914,6 +915,7 @@ export function attachGatewayWsMessageHandler(params: {
           };
           const requirePairing = async (
             reason: "not-paired" | "role-upgrade" | "scope-upgrade" | "metadata-upgrade",
+            opts?: { phoneNode?: boolean },
           ) => {
             // [patch:g1] A device an operator has revoked must NOT silently
             // re-pair. Without this, the bootstrap auto-approve below would let a
@@ -977,7 +979,13 @@ export function attachGatewayWsMessageHandler(params: {
             // from earlier failed attempts would otherwise downgrade a legitimate
             // bootstrap auto-pair to "pairing required". The bootstrap token is
             // proof of authorisation, so approve regardless of the merged flag.
-            const autoApprove = pairing.request.silent === true || allowBootstrapAutoPair;
+            //
+            // A Sidekick phone that is already paired as a chat client, and
+            // could approve this request itself (it holds operator.pairing),
+            // adds the node role without a second approval: one device, two
+            // roles (Sidekick Mobile phase 8). Only the node role, only for a
+            // phone app's client id, only with the device's own node token.
+            const autoApprove = pairing.request.silent === true || allowBootstrapAutoPair || opts?.phoneNode === true;
             if (autoApprove) {
               // A device connected right now with the same machine id is a
               // clone of one image, not a reinstall, so its row is kept. One
@@ -1092,7 +1100,14 @@ export function attachGatewayWsMessageHandler(params: {
               }
             } else if (!allowedRoles.has(role)) {
               logUpgradeAudit("role-upgrade", pairedRoles, pairedScopes);
-              const ok = await requirePairing("role-upgrade");
+              const phoneNode = isPhoneNodeRoleUpgrade({
+                role,
+                clientId: connectParams.client.id,
+                authMethod,
+                pairedRoles,
+                pairedScopes,
+              });
+              const ok = await requirePairing("role-upgrade", { phoneNode });
               if (!ok) {
                 return;
               }
