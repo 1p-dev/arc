@@ -23,6 +23,7 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
   listNodes: mocks.listNodes,
 }));
 
+import { changeMachine } from "../machines/store.js";
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { createExecTool } from "./bash-tools.exec.js";
@@ -186,6 +187,50 @@ describe("host=node against a Sidekick computer", () => {
     const invoke = mocks.callGatewayTool.mock.calls.at(-1)?.[2] as { nodeId: string; command: string };
     expect(invoke.nodeId).toBe("sidekick-2");
     expect(invoke.command).toBe("shell.run");
+  });
+
+  it("resolves a sidekick computer by its machines list name when the node list calls it something else", async () => {
+    mocks.listNodes.mockResolvedValue([
+      {
+        nodeId: "sidekick-9",
+        displayName: "host.example.com",
+        platform: "windows",
+        connected: true,
+        commands: ["shell.run", "shell.close"],
+      },
+    ]);
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: {
+        runId: "r-machine-alias",
+        status: "exited",
+        exitCode: 0,
+        stdout: "ok\n",
+        stderr: "",
+        shell: { name: "bash" },
+        session: { state: "new", idleTimeoutMs: 1_800_000 },
+        substitutedRefs: [],
+      },
+    });
+    const now = Date.now();
+    await changeMachine("frank-pc", () => ({
+      write: {
+        name: "frank-pc",
+        kind: "sidekick",
+        nodeId: "sidekick-9",
+        setup: [],
+        notes: "",
+        provenance: { createdBy: "main", createdAt: now, updatedBy: "main", updatedAt: now },
+      },
+      result: true,
+    }));
+    try {
+      await executeNodeHostCommand(params({ requestedNode: "frank-pc" }));
+      const invoke = mocks.callGatewayTool.mock.calls.at(-1)?.[2] as { nodeId: string; command: string };
+      expect(invoke.nodeId).toBe("sidekick-9");
+      expect(invoke.command).toBe("shell.run");
+    } finally {
+      await changeMachine("frank-pc", () => ({ remove: true, result: true }));
+    }
   });
 });
 

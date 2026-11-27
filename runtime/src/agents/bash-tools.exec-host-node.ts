@@ -15,6 +15,7 @@ import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
+import { listMachines } from "../machines/store.js";
 import { type ExecApprovalGrant, renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
@@ -107,7 +108,18 @@ export async function executeNodeHostCommand(
     // states. 0.3.213 probe, abnormality 2.
     throw new PlatformRefusalError(nodeHostUnavailableRefusal({ configuredHost: params.configuredHost }).message);
   }
-  const selection = selectExecNode({ nodes, query: nodeQuery });
+  let selection = selectExecNode({ nodes, query: nodeQuery });
+  if (!selection.ok && nodeQuery?.trim()) {
+    let machines: ReturnType<typeof listMachines> | undefined;
+    try {
+      machines = listMachines();
+    } catch {
+      machines = undefined;
+    }
+    if (machines && machines.length > 0) {
+      selection = selectExecNode({ nodes, query: nodeQuery, machines });
+    }
+  }
   if (!selection.ok) {
     // Nodes are paired but the request cannot be served by any of them. The
     // selector's own sentence says which (named, ambiguous, or none capable);
