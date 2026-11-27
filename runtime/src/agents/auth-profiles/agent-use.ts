@@ -28,17 +28,27 @@ export function carriesAgentUseSwitch(entry: AuthProfileCredential | undefined):
   return entry?.type === "oauth" || entry?.type === "token" || entry?.type === "machine";
 }
 
-/** What `provider`'s own source says of its accounts' switch: its catalogue file, else its harness's sign-in hook. */
+/**
+ * What `provider`'s own source says of its accounts' switch, field by field: the default from its catalogue file, else
+ * its harness's sign-in hook; the note (and the hook's links with the hook's note) the same way. Undefined when neither
+ * says anything, so the default is on.
+ */
 export function agentUseProviderFacts(provider: string): AgentUseProviderFacts | undefined {
   const account = curatedProviderAccount(provider);
-  if (account?.agentUseDefault || account?.agentUseNote) {
-    return {
-      ...(account.agentUseDefault ? { default: account.agentUseDefault } : {}),
-      ...(account.agentUseNote ? { note: account.agentUseNote } : {}),
-    };
-  }
   const key = normalizeProviderIdForAuth(provider);
-  return harnessSignIns().find(([, signIn]) => normalizeProviderIdForAuth(signIn.provider) === key)?.[1].agentUseSwitch;
+  const hook = harnessSignIns().find(([, signIn]) => normalizeProviderIdForAuth(signIn.provider) === key)?.[1]
+    .agentUseSwitch;
+  const byDefault = account?.agentUseDefault ?? hook?.default;
+  const note = account?.agentUseNote ?? hook?.note;
+  const noteLinks = account?.agentUseNote ? undefined : hook?.noteLinks;
+  if (!byDefault && !note) {
+    return undefined;
+  }
+  return {
+    ...(byDefault ? { default: byDefault } : {}),
+    ...(note ? { note } : {}),
+    ...(note && noteLinks ? { noteLinks } : {}),
+  };
 }
 
 /** The switch of a sign-in account of `provider` with this setting. */
