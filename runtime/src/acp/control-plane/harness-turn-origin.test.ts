@@ -94,4 +94,26 @@ describe("the origin a harness turn records", () => {
     await input.onTurnSettled?.({ failed: false, cancelled: true });
     expect(readHarnessTurnOrigin(HARNESS).runId).toBeUndefined();
   });
+
+  // A-1127-11: a person's own chat is held with the turn for the pool, and the row records it as the turn starts so a
+  // restart's resume of it keeps the verdict; any other turn carries neither.
+  it("holds and records a person's own chat, and nothing for any other turn", async () => {
+    const own = withHarnessTurnOrigin(
+      { cfg: {}, sessionKey: HARNESS, text: "go", mode: "prompt", requestId: "run-8" },
+      OPERATOR,
+      { personsOwnChat: true },
+    );
+    expect(own.ownChatTurn).toBe(true);
+    await own.onTurnStart?.();
+    expect(readHarnessTurnOrigin(HARNESS).personsOwnChat).toBe(true);
+    await own.onTurnSettled?.({ failed: false, cancelled: false });
+    expect(readHarnessTurnOrigin(HARNESS).personsOwnChat).toBeUndefined();
+    const other = withHarnessTurnOrigin(
+      { cfg: {}, sessionKey: HARNESS, text: "go", mode: "prompt", requestId: "run-9" },
+      OPERATOR,
+    );
+    expect(other.ownChatTurn).toBeUndefined();
+    await other.onTurnStart?.();
+    expect(readHarnessTurnOrigin(HARNESS).personsOwnChat).toBeUndefined();
+  });
 });

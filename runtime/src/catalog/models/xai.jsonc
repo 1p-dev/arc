@@ -39,6 +39,8 @@
   "account": {
     "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
     "plan": "oauth",
+    // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
+    "agentUseDefault": "on",
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).

@@ -107,6 +107,8 @@ export type AcpRunTurnInput = {
    * records it, so that turn's end can say who cut it.
    */
   sentBy?: string;
+  /** The turn is a person's own message in its chat: the row records it as the turn starts (`SessionAcpMeta.ownChatTurn`). */
+  ownChatTurn?: boolean;
   /**
    * Asked when the turn takes the session, before `onTurnStart`: true leaves
    * the turn unrun, with no hook called. For a check that must see the

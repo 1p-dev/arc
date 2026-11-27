@@ -70,6 +70,8 @@ import {
   MachineWeekLeftBar,
 } from "@/components/settings/machine-sign-in/MachineSignInRowParts";
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
+import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
+import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -147,6 +149,8 @@ type ProviderInfo = {
   lastSignIn?: LastSignIn;
   /** A sign-in held on a computer (`type: "machine"`, Google Antigravity): what its row shows (onboard.status). */
   machineSignIn?: MachineSignInRow;
+  /** Its "Let my agents use it" switch, on a row a coding harness can use (onboard.status); absent elsewhere. */
+  agentUse?: AgentUseView;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -541,8 +545,9 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, machineSignIn: rawMachine, ...rest } = row;
+        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, machineSignIn: rawMachine, agentUse: rawAgentUse, ...rest } = row;
         const machineSignIn = parseMachineSignInRow(rawMachine);
+        const agentUse = parseAgentUse(rawAgentUse);
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
         const kinds = parseProviderOfferKinds(catalogueKinds);
@@ -560,6 +565,7 @@ export function ProvidersSection({
           ...(accountKind ? { accountKind } : {}),
           ...(lastSignIn ? { lastSignIn } : {}),
           ...(machineSignIn ? { machineSignIn } : {}),
+          ...(agentUse ? { agentUse } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -1147,6 +1153,31 @@ export function ProvidersSection({
       );
     },
     [],
+  );
+
+  // An account's "Let my agents use it" switch (A-1127-11): the operator's own call, recorded as theirs.
+  const [settingAgentUse, setSettingAgentUse] = useState<string | null>(null);
+  const handleSetAgentUse = useCallback(
+    async (p: ProviderInfo, allowed: boolean) => {
+      setSettingAgentUse(p.id);
+      try {
+        const res = await gw.request("providers.setAgentUse", { profileId: p.id, allowed });
+        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+        const setting = (res.payload as { agentUse?: AgentUseView["setting"] }).agentUse;
+        setProviders((current) =>
+          current.map((row) =>
+            row.id === p.id && row.agentUse
+              ? { ...row, agentUse: { ...row.agentUse, allowed, ...(setting ? { setting } : {}) } }
+              : row,
+          ),
+        );
+      } catch (err) {
+        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setSettingAgentUse(null);
+      }
+    },
+    [gw],
   );
 
   const handleDisableAccount = useCallback(
@@ -1802,6 +1833,16 @@ export function ProvidersSection({
             closedSummary={ownDifference}
           />
         ) : null}
+        {p.agentUse ? (
+          /* Beside Used for: that decides which jobs the account does, this whether agents may use it. */
+          <AccountAgentUse
+            profileId={p.id}
+            accountName={accountName(p)}
+            agentUse={p.agentUse}
+            busy={settingAgentUse === p.id}
+            onChange={(allowed) => void handleSetAgentUse(p, allowed)}
+          />
+        ) : null}
                   {/* Refresh message row -- animates into view. A failure
                       stays until dismissed, so its reason can be read. */}
                   {refreshMsg[p.id] && (
@@ -2109,6 +2150,9 @@ export function ProvidersSection({
           accountKind={detailProvider.accountKind}
           uses={usedFor[detailProvider.id]?.rows}
           onlyHarness={usedFor[detailProvider.id]?.onlyHarness}
+          agentUse={providers.find((row) => row.id === detailProvider.id)?.agentUse}
+          onSetAgentUse={(allowed) => void handleSetAgentUse(detailProvider, allowed)}
+          settingAgentUse={settingAgentUse === detailProvider.id}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"

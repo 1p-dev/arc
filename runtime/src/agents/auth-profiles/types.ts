@@ -1,4 +1,5 @@
 import type { AccountPlace, AccountYes, RoutableKind } from "../../canon/account-routability.js";
+import type { AgentUseSetting } from "../../canon/agent-use.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
@@ -256,6 +257,13 @@ export type AuthProfileStore = {
    * a recorded yes (canon `placeWithOperatorYes`); absent, the places alone answer, as before.
    */
   accountYesSince?: number;
+  /**
+   * Each sign-in account's "Let my agents use it" switch, where somebody set it (canon `agent-use.ts`): whether
+   * coding-harness agents may use it, who set it and when. Kept here, beside the operator's other intent per account,
+   * and not on the credential, so a refresh, a reconnect or a sign-in read that writes the credential anew never drops
+   * it. An account with no entry takes its provider's default. Written only by `agent-use.ts` in this folder.
+   */
+  agentUse?: Record<string, AgentUseSetting>;
 };
 
 /** One account's entry in {@link AuthProfileStore.accountKindPlaces}. */

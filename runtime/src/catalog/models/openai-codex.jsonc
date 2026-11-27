@@ -82,6 +82,8 @@
   "account": {
     "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
     "plan": "always",
+    // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11, 27 Nov 2026).
+    "agentUseDefault": "on",
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
   // together).

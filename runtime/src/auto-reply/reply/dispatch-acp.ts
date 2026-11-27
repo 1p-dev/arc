@@ -10,7 +10,9 @@ import { isSessionIdentityPending, resolveSessionIdentityFromMeta } from "../../
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
 import {
+  harnessAgentUseRefusal,
   harnessTurnOutsideRefusal,
+  isPersonsOwnChatTurn,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
@@ -297,6 +299,13 @@ export async function tryDispatchAcpReply(params: {
     if (scheduledRefusal) {
       throw new Error(scheduledRefusal);
     }
+    // An account whose "Let my agents use it" switch is off takes only a person's own chat (A-1127-11).
+    const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
+    const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
+    const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });
+    if (agentUseRefusal) {
+      throw new Error(agentUseRefusal);
+    }
     if (!params.ctx.MediaUnderstanding?.length) {
       try {
         await applyMediaUnderstanding({
@@ -405,6 +414,7 @@ export async function tryDispatchAcpReply(params: {
               : {}),
           },
           turnOrigin,
+          { personsOwnChat },
         ),
       );
     } finally {

@@ -38,3 +38,12 @@ describe("harnessDeliveryFields", () => {
     ]);
   });
 });
+
+describe("a send the agent-use switch refuses (A-1127-11)", () => {
+  it("tells the sender the refusal, in the switch's sentence", () => {
+    expect(harnessDeliveryFields({ refused: "gem runs on an account whose switch is off." })).toEqual({
+      harnessDelivery: "refused",
+      harnessDeliveryNote: "gem runs on an account whose switch is off.",
+    });
+  });
+});

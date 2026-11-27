@@ -456,6 +456,7 @@ const ADVERTISED = [
   "providers.setAccountName",
   "providers.setAccountOrder",
   "providers.setAccountPlace",
+  "providers.setAgentUse",
   "providers.setEnabled",
   "providers.test",
   "providers.testAccount",

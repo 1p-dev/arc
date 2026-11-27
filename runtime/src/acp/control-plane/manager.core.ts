@@ -1310,6 +1310,7 @@ export class AcpSessionManager {
         cfg: input.cfg,
         sessionKey,
         state: "running",
+        ownChatTurn: input.ownChatTurn === true,
         clearLastError: true,
       });
 
@@ -2445,6 +2446,8 @@ export class AcpSessionManager {
     endWait?: boolean;
     /** The hash of a hand-over this turn delivered: it is no longer pending. */
     handOverDelivered?: string;
+    /** For a turn starting: whether it is a person's own chat (`SessionAcpMeta.ownChatTurn`); carried otherwise. */
+    ownChatTurn?: boolean;
   }): Promise<void> {
     await this.writeSessionMeta({
       cfg: params.cfg,
@@ -2475,6 +2478,7 @@ export class AcpSessionManager {
           ...(params.state === "running" || params.endWait ? {} : carryHarnessWait(base)),
           ...operatorPromptPendingField(params.operatorPromptPending ?? base.operatorPromptPending),
           ...(params.handOverDelivered ? { handOverHash: params.handOverDelivered } : carryHandOver(base)),
+          ...((params.ownChatTurn ?? base.ownChatTurn === true) ? { ownChatTurn: true as const } : {}),
         };
         if (params.lastError?.trim()) {
           next.lastError = params.lastError.trim();

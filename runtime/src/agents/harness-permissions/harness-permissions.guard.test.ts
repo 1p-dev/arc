@@ -102,6 +102,8 @@ const RULES_DEFINED_HERE = [
   "harnessSessionHasArcMcp",
   "harnessFolderReachSettings",
   "harnessScopeVerdict",
+  "harnessAgentUseRefusal",
+  "isPersonsOwnChatTurn",
 ];
 /** Names a rule had before it moved into the folder; they must not come back. */
 const RETIRED_NAMES = [

@@ -127,6 +127,20 @@ export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): bo
     }
   }
 
+  // And the agent-use switch: an account added again later under the same id starts on its default.
+  if (store.agentUse) {
+    for (const profileId of Object.keys(store.agentUse)) {
+      if (!(profileId in store.profiles)) {
+        delete store.agentUse[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.agentUse).length === 0) {
+      store.agentUse = undefined;
+      changed = true;
+    }
+  }
+
   const storeWithAccounts = store as StoreWithAccounts;
   const accounts = storeWithAccounts.accounts;
   if (accounts && typeof accounts === "object" && !Array.isArray(accounts)) {

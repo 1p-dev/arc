@@ -725,7 +725,7 @@ export function createAgentChatRuntime(
     // sender is told which (24 Nov 2026: "accepted" alone read as delivered for half an hour).
     const outlook =
       action === "send" && exchange.incoming.toSessionKey
-        ? harnessDeliveryOutlook({
+        ? await harnessDeliveryOutlook({
             cfg: context.cfg,
             sessionKey: exchange.incoming.toSessionKey,
             inputProvenance: outgoingDescriptor.provenance,

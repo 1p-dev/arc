@@ -38,7 +38,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
 import { fenceSessionForHalt } from "./halt-fence.js";
 import { keptHaltedInputs } from "./halted-inputs.js";
-import { harnessDriverStamp } from "./harness-permissions/index.js";
+import { harnessAgentUseRefusal, harnessDriverStamp } from "./harness-permissions/index.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { isSessionRunQueued, type QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
@@ -1449,6 +1449,18 @@ export async function steerControlledSubagentRun(params: {
     clientMessageId: `steer:${crypto.randomUUID()}`,
     inputProvenance: controllerInputProvenance(params.controller, params.entry.childSessionKey),
   });
+  // The harness agent's account takes only a person's own chat (A-1127-11): a controller's steer is refused, and the
+  // running turn is left as it was, never cut for a restart that would be refused too.
+  if (joined === "agent-use-off") {
+    return {
+      status: "forbidden",
+      runId: params.entry.runId,
+      sessionKey: params.entry.childSessionKey,
+      error:
+        (await harnessAgentUseRefusal({ sessionKey: params.entry.childSessionKey, origin: { passedOn: true } })) ??
+        "This harness agent's account does not let agents give it work.",
+    };
+  }
   if (joined === "injected") {
     return {
       status: "accepted",

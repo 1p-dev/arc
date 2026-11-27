@@ -915,6 +915,13 @@ export interface RemovedEntry {
 }
 
 /**
+ * The values of `account.agentUseDefault`: the canon's (`canon/agent-use.ts`, `AGENT_USE_DEFAULTS`), restated because
+ * this module imports nothing but Node built-ins, and pinned to it by `canon/agent-use.test.ts`.
+ */
+export const CATALOGUE_AGENT_USE_DEFAULTS = ["on", "off"] as const;
+export type CatalogueAgentUseDefault = (typeof CATALOGUE_AGENT_USE_DEFAULTS)[number];
+
+/**
  * What an operator is told about a provider's account, and what the account can
  * switch. Optional; a provider sets only what applies to it.
  */
@@ -957,6 +964,14 @@ export interface ProviderAccount {
    * `true` is never written.
    */
   unattended?: false;
+  /**
+   * Whether a coding-harness agent may use one of this provider's accounts while nobody has set the account's own
+   * "Let my agents use it" switch (canon `agent-use.ts`): `off` for a plan whose terms want a person driving it. Absent:
+   * the canon's fail-safe table decides. An older runtime drops the field.
+   */
+  agentUseDefault?: CatalogueAgentUseDefault;
+  /** Plain text shown beside that switch: why a provider's terms matter for it. */
+  agentUseNote?: string;
 }
 
 /**
@@ -1568,7 +1583,16 @@ const THINKING_OFF_FIELDS = ["type", "maxEffort"] as const;
 const SIGN_IN_FIELDS = ["clientVersion"] as const;
 const FAST_KINDS = ["service-tier", "model-id", "speed"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
-const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan", "planUnlessDeclined", "unattended"] as const;
+const ACCOUNT_FIELDS = [
+  "termsNote",
+  "billingNote",
+  "accountPlan",
+  "plan",
+  "planUnlessDeclined",
+  "unattended",
+  "agentUseDefault",
+  "agentUseNote",
+] as const;
 const LINK_FIELDS = [...PROVIDER_PAGE_LINKS, "modelsEndpoint"] as const;
 const MODELS_ENDPOINT_FIELDS = ["url", "auth"] as const;
 /** The longest link a provider file may carry. */
@@ -2670,7 +2694,7 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   if (Object.keys(value).length === 0) {
     errors.push(`${at} is empty; leave it out instead`);
   }
-  for (const field of ["termsNote", "billingNote"] as const) {
+  for (const field of ["termsNote", "billingNote", "agentUseNote"] as const) {
     if (value[field] !== undefined && !isNonEmptyString(value[field])) {
       errors.push(`${at}.${field} must be non-empty plain text`);
     }
@@ -2693,6 +2717,9 @@ function checkAccount(value: unknown, at: string, errors: string[]): void {
   }
   if (value.unattended !== undefined && value.unattended !== false) {
     errors.push(`${at}.unattended must be false (leave it out when unattended use is allowed)`);
+  }
+  if (value.agentUseDefault !== undefined) {
+    checkOneOf(value.agentUseDefault, CATALOGUE_AGENT_USE_DEFAULTS, `${at}.agentUseDefault`, errors);
   }
 }
 

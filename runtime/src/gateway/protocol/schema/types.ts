@@ -145,6 +145,7 @@ export type ProvidersUsedForParams = SchemaType<"ProvidersUsedForParams">;
 export type ProvidersUsedForResult = SchemaType<"ProvidersUsedForResult">;
 export type ProvidersConfirmPlacesParams = SchemaType<"ProvidersConfirmPlacesParams">;
 export type ProvidersConfirmPlacesResult = SchemaType<"ProvidersConfirmPlacesResult">;
+export type ProvidersSetAgentUseParams = SchemaType<"ProvidersSetAgentUseParams">;
 export type ProvidersRedeemPlaceGrantParams = SchemaType<"ProvidersRedeemPlaceGrantParams">;
 export type ProvidersTestParams = SchemaType<"ProvidersTestParams">;
 export type ProvidersDiscoverParams = SchemaType<"ProvidersDiscoverParams">;

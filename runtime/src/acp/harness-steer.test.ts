@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => {
     readTurnOrigin: vi.fn(),
     readHarnessTurnOrigin: vi.fn(),
     harnessTurnOutsideRefusal: vi.fn(),
+    harnessAgentUseRefusal: vi.fn(async (): Promise<string | undefined> => undefined),
     advanceTeamChatTurnChain: vi.fn(),
     readAcpSessionEntry: vi.fn(),
     isGatewayDraining: vi.fn(() => false),
@@ -43,6 +44,7 @@ vi.mock("../agents/turn-origin.js", () => ({
 vi.mock("../agents/harness-permissions/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/harness-permissions/index.js")>()),
   harnessTurnOutsideRefusal: hoisted.harnessTurnOutsideRefusal,
+  harnessAgentUseRefusal: hoisted.harnessAgentUseRefusal,
 }));
 vi.mock("../sessions/team-chat-turn-chain.js", () => ({
   advanceTeamChatTurnChain: hoisted.advanceTeamChatTurnChain,
@@ -84,7 +86,33 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.hasLiveTurn.mockReturnValue(false);
   hoisted.readAcpSessionEntry.mockReturnValue(undefined);
+  hoisted.harnessAgentUseRefusal.mockResolvedValue(undefined);
   readyHarness();
+});
+
+// A-1127-11: a controller agent's steer into a person's own running turn is no person's own chat, so it joins nothing
+// while the harness agent's account has its "Let my agents use it" switch off.
+describe("a steer while the harness agent's account is off", () => {
+  const CONTROLLER: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, origin: "operator" };
+
+  it("is agent-use-off, asked on the steer's own turn, and nothing is sent", async () => {
+    hoisted.readTurnOrigin.mockReturnValue({ origin: "operator", passedOn: true });
+    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: { origin: "operator", passedOn: true } });
+    hoisted.harnessAgentUseRefusal.mockResolvedValue("gem runs on an account whose switch is off.");
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "change course", inputProvenance: CONTROLLER }),
+    ).resolves.toBe("agent-use-off");
+    expect(hoisted.harnessAgentUseRefusal).toHaveBeenCalledWith({
+      sessionKey: HARNESS,
+      origin: { origin: "operator", passedOn: true },
+      inputProvenance: CONTROLLER,
+    });
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("joins the turn while the switch lets it", async () => {
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("injected");
+  });
 });
 
 describe("steerIntoHarnessTurn", () => {
@@ -339,42 +367,52 @@ describe("a steered message keeps its own origin and authority, never the runnin
 describe("harnessDeliveryOutlook", () => {
   const outlook = () => harnessDeliveryOutlook({ cfg, sessionKey: HARNESS });
 
-  it("a running turn that can take the message joins it", () => {
-    expect(outlook()).toBe("joins-turn");
+  it("a running turn that can take the message joins it", async () => {
+    expect(await outlook()).toBe("joins-turn");
   });
 
-  it("a running turn without steering means a turn of its own", () => {
+  it("a running turn without steering means a turn of its own", async () => {
     hoisted.runningTurnOffersSteering.mockReturnValue(false);
-    expect(outlook()).toBe("own-turn");
+    expect(await outlook()).toBe("own-turn");
   });
 
-  it("a running turn of another origin means a turn of its own", () => {
+  it("a running turn of another origin means a turn of its own", async () => {
     hoisted.readTurnOrigin.mockReturnValue({ origin: "contact", passedOn: false });
-    expect(outlook()).toBe("own-turn");
+    expect(await outlook()).toBe("own-turn");
   });
 
-  it("a draining gateway means a turn of its own: the send waits for the next process", () => {
+  it("a draining gateway means a turn of its own: the send waits for the next process", async () => {
     hoisted.isGatewayDraining.mockReturnValueOnce(true);
-    expect(outlook()).toBe("own-turn");
+    expect(await outlook()).toBe("own-turn");
   });
 
-  it("a harness between turns, with one about to start, says the message joins the next turn", () => {
+  it("a harness between turns, with one about to start, says the message joins the next turn", async () => {
     hoisted.hasRunningTurn.mockReturnValue(false);
     hoisted.hasLiveTurn.mockReturnValue(true);
-    expect(outlook()).toBe("next-turn");
+    expect(await outlook()).toBe("next-turn");
     hoisted.isGatewayDraining.mockReturnValueOnce(true);
-    expect(outlook()).toBe("own-turn");
+    expect(await outlook()).toBe("own-turn");
   });
 
-  it("an idle harness or no harness says nothing", () => {
+  it("an idle harness or no harness says nothing", async () => {
     hoisted.hasRunningTurn.mockReturnValue(false);
-    expect(outlook()).toBeUndefined();
+    expect(await outlook()).toBeUndefined();
     hoisted.resolveSession.mockReturnValue({ kind: "none", sessionKey: HARNESS });
-    expect(outlook()).toBeUndefined();
+    expect(await outlook()).toBeUndefined();
   });
 
-  it("only reads the gate: nothing is sent", () => {
-    outlook();
+  // A-1127-11: the outlook asks the same agent-use rule the steer does, so a steer it would refuse is never announced
+  // as joining a turn; the sender is told the refusal instead.
+  it("is the refusal, with its sentence, when the harness agent's account takes only a person's own chat", async () => {
+    hoisted.harnessAgentUseRefusal.mockResolvedValue("gem runs on an account whose switch is off.");
+    expect(await outlook()).toEqual({ refused: "gem runs on an account whose switch is off." });
+    hoisted.hasRunningTurn.mockReturnValue(false);
+    hoisted.hasLiveTurn.mockReturnValue(true);
+    expect(await outlook()).toEqual({ refused: "gem runs on an account whose switch is off." });
+  });
+
+  it("only reads the gate: nothing is sent", async () => {
+    await outlook();
     expect(hoisted.steerTurn).not.toHaveBeenCalled();
   });
 });

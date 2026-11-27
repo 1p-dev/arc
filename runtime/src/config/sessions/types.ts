@@ -125,6 +125,12 @@ export type SessionAcpMeta = {
    */
   operatorPromptPending?: true;
   /**
+   * The turn this session last started was a person's own message in its chat (A-1127-11,
+   * `harness-permissions/agent-use.ts`): written as the turn starts (`AcpRunTurnInput.ownChatTurn`), so that turn's
+   * resume after a restart keeps that verdict. Absent for any other turn.
+   */
+  ownChatTurn?: true;
+  /**
    * A hash of the hand-over this harness agent's session was last given (`acp/control-plane/manager.hand-over.ts`):
    * in its system prompt at its first start, or at the head of a turn. A harness keeps its first start's prompt
    * through every resume, so a resume compares the hand-over its files make now with this. Absent for a session whose

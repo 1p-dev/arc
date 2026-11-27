@@ -26,11 +26,15 @@ import { type TurnOrigin, turnProvenanceStamp } from "../../sessions/message-ori
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
 
-/** A harness session's current turn: its run and its origin, as the MCP door reads them. */
-export type HarnessTurn = { runId?: string; origin: TurnOrigin };
+/**
+ * A harness session's current turn: its run and its origin, as the MCP door reads them, and whether its door found it
+ * a person's own message in this chat (`isPersonsOwnChatTurn`), which the harness's pool reads (A-1127-11). Never true
+ * between turns or for a turn nobody recorded.
+ */
+export type HarnessTurn = { runId?: string; origin: TurnOrigin; personsOwnChat?: true };
 
 const currentRunOfSession = resolveGlobalSingleton(Symbol.for("player-one.acp.harnessTurnRuns"), () => ({
-  bySession: new Map<string, { runId: string; origin: TurnOrigin }>(),
+  bySession: new Map<string, { runId: string; origin: TurnOrigin; personsOwnChat: boolean }>(),
 })).bySession;
 
 const slotOf = (sessionKey: string): string => sessionKey.trim().toLowerCase();
@@ -40,7 +44,12 @@ const slotOf = (sessionKey: string): string => sessionKey.trim().toLowerCase();
  * go. A newer turn of the same session replaces an older one, and letting the
  * older go never clears the newer's.
  */
-export function holdHarnessTurnOrigin(params: { sessionKey: string; runId: string; origin: TurnOrigin }): () => void {
+export function holdHarnessTurnOrigin(params: {
+  sessionKey: string;
+  runId: string;
+  origin: TurnOrigin;
+  personsOwnChat?: boolean;
+}): () => void {
   const runId = params.runId.trim();
   const slot = slotOf(params.sessionKey);
   if (!runId || !slot) {
@@ -50,7 +59,7 @@ export function holdHarnessTurnOrigin(params: { sessionKey: string; runId: strin
   // With the scheduled jobs it descends from, so what the harness sends on its session MCP carries them too.
   const origin: TurnOrigin = { ...turnProvenanceStamp(params.origin), passedOn: params.origin.passedOn };
   const releaseRun = holdRunTurnOrigin(runId, origin, params.sessionKey);
-  const held = { runId, origin };
+  const held = { runId, origin, personsOwnChat: params.personsOwnChat === true };
   currentRunOfSession.set(slot, held);
   return () => {
     releaseRun();
@@ -63,7 +72,13 @@ export function holdHarnessTurnOrigin(params: { sessionKey: string; runId: strin
 /** The session's current turn, or an unstamped one (outside) when none is running. */
 export function readHarnessTurnOrigin(sessionKey: string): HarnessTurn {
   const held = currentRunOfSession.get(slotOf(sessionKey));
-  return held ? { runId: held.runId, origin: { ...held.origin } } : { origin: { passedOn: true } };
+  return held
+    ? {
+        runId: held.runId,
+        origin: { ...held.origin },
+        ...(held.personsOwnChat ? { personsOwnChat: true as const } : {}),
+      }
+    : { origin: { passedOn: true } };
 }
 
 /**
@@ -86,13 +101,23 @@ export function readHarnessReportTurn(sessionKey: string): HarnessTurn {
  * A turn's input with its origin held from the moment it takes the session to
  * the moment it gives it back, around whatever hooks the caller set.
  */
-export function withHarnessTurnOrigin(input: AcpRunTurnInput, origin: TurnOrigin): AcpRunTurnInput {
+export function withHarnessTurnOrigin(
+  input: AcpRunTurnInput,
+  origin: TurnOrigin,
+  facts: { personsOwnChat?: boolean } = {},
+): AcpRunTurnInput {
   let release: (() => void) | undefined;
   return {
     ...input,
+    ...(facts.personsOwnChat ? { ownChatTurn: true } : {}),
     onTurnStart: async () => {
       release?.();
-      release = holdHarnessTurnOrigin({ sessionKey: input.sessionKey, runId: input.requestId, origin });
+      release = holdHarnessTurnOrigin({
+        sessionKey: input.sessionKey,
+        runId: input.requestId,
+        origin,
+        ...(facts.personsOwnChat ? { personsOwnChat: true } : {}),
+      });
       await input.onTurnStart?.();
     },
     onTurnSettled: async (outcome) => {
