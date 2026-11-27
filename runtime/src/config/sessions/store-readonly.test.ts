@@ -8,6 +8,7 @@ import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { captureEnv } from "../../test-utils/env.js";
 import type { PlayerOneConfig } from "../types.js";
 import { readSessionStoreOverviewReadOnly, readSessionStoreReadOnly } from "./store-read.js";
+import { withReadOnlySessionsDb } from "./store-sqlite-readonly.js";
 import { loadSessionStoreSummary } from "./store-summary.js";
 
 function seedMigratedSessionsDb(params: {
@@ -143,6 +144,13 @@ describe("read-only session store readers on SQLite instances", () => {
 
     const sentry = resolveWhatsAppSentryRecipients(cfg);
     expect(sentry).toEqual({ recipients: ["+15550001111"], source: "session-single" });
+
+    // Read-only opens configure a short busy_timeout so concurrent gateway writes do not force immediate fallback.
+    const busyTimeout = withReadOnlySessionsDb(storePath, ({ db }) => {
+      const row = db.prepare("PRAGMA busy_timeout;").get() as Record<string, unknown> | undefined;
+      return row ? Object.values(row)[0] : undefined;
+    });
+    expect(busyTimeout).toEqual({ ok: true, value: 200 });
   });
 
   it("returns empty objects for an empty or missing sessions.db without creating files", () => {

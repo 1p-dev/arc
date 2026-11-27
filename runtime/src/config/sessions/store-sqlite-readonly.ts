@@ -60,10 +60,14 @@ export type ReadOnlySessionsDbContext = {
   hasAnyRowsInNamespace: () => boolean;
 };
 
+const READ_ONLY_BUSY_TIMEOUT_MS = 200;
+
 /**
- * Open `sessions.db` strictly read-only (`{ readOnly: true }`) with zero locks,
- * zero migrations, and zero side effects. Fails open to `{ ok: false }` whenever
- * SQLite or the DB file is unavailable so callers fall back to legacy JSON.
+ * Open `sessions.db` strictly read-only (`{ readOnly: true }`) with a short
+ * `busy_timeout`, no write locks, and no migrations. Note that opening a
+ * cleanly closed WAL database read-only still causes SQLite to create harmless
+ * `-wal`/`-shm` sidecars. Fails open to `{ ok: false }` whenever SQLite or the
+ * DB file is unavailable so callers fall back to legacy JSON.
  */
 export function withReadOnlySessionsDb<T>(
   storePath: string,
@@ -77,6 +81,7 @@ export function withReadOnlySessionsDb<T>(
   try {
     const { DatabaseSync } = requireNodeSqlite();
     db = new DatabaseSync(dbPath, { readOnly: true });
+    db.exec(`PRAGMA busy_timeout = ${READ_ONLY_BUSY_TIMEOUT_MS};`);
     const hasTable = db
       .prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'sessions' LIMIT 1`)
       .get();

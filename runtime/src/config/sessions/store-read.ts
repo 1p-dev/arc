@@ -48,7 +48,7 @@ function parseReadOnlyEntry(raw: string, updatedAtColumn: unknown): SessionEntry
  * computes exact session count and latest `updatedAt` via an index-only SQLite
  * aggregate (zero JSON parsing when `recentLimit` is 0), and deserialises at
  * most `recentLimit` newest rows. Opens `sessions.db` strictly read-only (no
- * locks, no migrations) and falls back to `sessions.json` if SQLite is
+ * write locks, no migrations) and falls back to `sessions.json` if SQLite is
  * unavailable or the namespace has not migrated yet.
  */
 export function readSessionStoreOverviewReadOnly(
