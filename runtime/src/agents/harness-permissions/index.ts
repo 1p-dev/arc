@@ -192,6 +192,13 @@ export {
 export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {
+  decideHarnessTakeOver,
+  harnessTakeOverOffered,
+  HARNESS_TAKE_OVER_CONFIRM_KIND,
+  withQuotedText,
+} from "./take-over.js";
+export { readRecentInboundTexts } from "./take-over-inbound.js";
+export {
   agentConfirmsHarnessSettings,
   harnessChangeTightens,
   type HarnessPermissionRefusal,
