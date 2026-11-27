@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   findIndexHtmlEntryScript,
-  parseUiAssetOrigin,
   resolveUiAssetOriginSetting,
   rewriteIndexHtmlAssetUrls,
   UI_ASSET_ORIGIN_ENV,
 } from "./control-ui-asset-origin.js";
-import { buildControlUiCspHeader, computeInlineScriptHashes } from "./control-ui-csp.js";
+import { buildControlUiCspHeader, computeInlineScriptHashes, parseUiAssetOrigin } from "./control-ui-csp.js";
 
 const ORIGIN = "https://assets.example.com";
 
@@ -132,6 +131,16 @@ describe("findIndexHtmlEntryScript", () => {
     expect(findIndexHtmlEntryScript("<script src='/assets/a.js'></script>")).toBeNull();
     expect(findIndexHtmlEntryScript('<script type="module" src="/other/a.js"></script>')).toBeNull();
     expect(findIndexHtmlEntryScript('<!-- <script type="module" src="/assets/a.js"></script> -->')).toBeNull();
+  });
+});
+
+describe("control-ui-csp.ts imports nothing of the runtime", () => {
+  // The UI image's policy stage copies it file by file, and the CSP gate's stand-in server loads it under
+  // node --experimental-strip-types, which cannot resolve a `.js` import of a `.ts` file.
+  it("has no relative import", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const source = await readFile(new URL("./control-ui-csp.ts", import.meta.url), "utf8");
+    expect(source.match(/^import .* from "\.{1,2}\//gmu) ?? []).toEqual([]);
   });
 });
 

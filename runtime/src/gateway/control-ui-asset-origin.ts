@@ -12,43 +12,9 @@
  * index.html, its CSP and its ETag are exactly what they were before.
  */
 
+import { parseUiAssetOrigin } from "./control-ui-csp.js";
+
 export const UI_ASSET_ORIGIN_ENV = "PLAYER_ONE_UI_ASSET_ORIGIN";
-
-const DNS_HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-
-export type UiAssetOriginParse = { ok: true; origin: string } | { ok: false; reason: string };
-
-/**
- * An origin only: `https://host[:port]`, nothing after it, not even a slash.
- * The value goes into a CSP source list and into every asset URL of
- * index.html, so anything that is not exactly its own origin is refused rather
- * than tidied: a path would be dropped by the CSP and kept by the rewrite, and
- * the two would disagree.
- */
-export function parseUiAssetOrigin(raw: string): UiAssetOriginParse {
-  const value = raw.trim();
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return { ok: false, reason: "not a URL" };
-  }
-  if (url.protocol !== "https:") {
-    return { ok: false, reason: "not https" };
-  }
-  if (url.username || url.password) {
-    return { ok: false, reason: "carries credentials" };
-  }
-  // The URL parser takes `;`, `,` and quotes in a host (`https://a.com;x` is an origin to it), and each of those
-  // would end or split a CSP source list. Only a DNS name of letters, digits, hyphens and dots is an asset origin.
-  if (!DNS_HOSTNAME.test(url.hostname)) {
-    return { ok: false, reason: "host is not a plain DNS name" };
-  }
-  if (value !== url.origin) {
-    return { ok: false, reason: "not an origin alone (no path, query, trailing slash or upper case)" };
-  }
-  return { ok: true, origin: url.origin };
-}
 
 export type UiAssetOriginSetting =
   | { kind: "unset" }
