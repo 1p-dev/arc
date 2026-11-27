@@ -71,6 +71,8 @@ export type PendingMidTurnSteer = {
   summaryLine?: string;
   /** Overflow summary previously folded into this steer, carried forward if this steer is itself evicted. */
   overflowSummary?: PendingMidTurnSteerOverflowSummary;
+  /** Inside operator steers are never dropped or evicted by queue `cap`. */
+  exemptFromCap?: boolean;
   onDrained?: () => void | Promise<void>;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   /** The steer was taken back before pi read it: nothing of it reached the model or the transcript. */

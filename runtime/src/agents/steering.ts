@@ -202,20 +202,26 @@ export function isSessionTurnLaneBusy(sessionId: string, sessionKey?: string): b
   return isEmbeddedPiRunActive(sessionId);
 }
 
+export type SteerDropReason = "dropped_new" | "evicted";
+
 /**
  * Queue `cap` and `drop` policy applied to mid-turn steers on a session so a
- * burst cannot grow pi's steering queue without bound.
+ * burst from outside sources cannot grow pi's steering queue without bound.
+ * Inside operator steers (`exemptFromCap: true`) are never dropped or evicted.
  */
 export type SteerQueuePolicy = {
   cap?: number;
   dropPolicy?: QueueDropPolicy;
   /** Short single-line summary recorded if this steer is evicted under `dropPolicy: "summarize"`. */
   summaryLine?: string;
+  /** Inside operator steers are never dropped or evicted by queue `cap`. */
+  exemptFromCap?: boolean;
   /**
-   * Called when this steer is dropped due to `cap` / `drop` (either immediately
-   * under `"new"`, or later evicted before drain under `"old"` / `"summarize"`).
+   * Called when this steer is dropped due to `cap` / `drop`:
+   * - `"dropped_new"`: refused before pushing under `"new"` (or when unsteer is unavailable).
+   * - `"evicted"`: previously queued steer evicted from pi's queue under `"old"` / `"summarize"` before drain.
    */
-  onDropped?: () => void | Promise<void>;
+  onDropped?: (reason: SteerDropReason) => void | Promise<void>;
 };
 
 type SteerPushParams = {
@@ -238,12 +244,15 @@ type SteerPushParams = {
   queuePolicy?: SteerQueuePolicy;
 };
 
-function runDroppedCallback(cb?: () => void | Promise<void>): void {
+function runDroppedCallback(
+  cb: ((reason: SteerDropReason) => void | Promise<void>) | undefined,
+  reason: SteerDropReason,
+): void {
   if (!cb) {
     return;
   }
   try {
-    const result = cb();
+    const result = cb(reason);
     if (result && typeof result.catch === "function") {
       void result.catch(() => undefined);
     }
@@ -303,8 +312,9 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   const { sessionId, messages, steerOptions, steerId, nextRun, queuePolicy } = params;
   const buildMessages = (overflowSummary?: string): readonly EmbeddedSteerMessage[] =>
     typeof messages === "function" ? messages(overflowSummary) : messages;
+  const exemptFromCap = queuePolicy?.exemptFromCap === true;
   const cap =
-    typeof queuePolicy?.cap === "number" && Number.isFinite(queuePolicy.cap) && queuePolicy.cap > 0
+    !exemptFromCap && typeof queuePolicy?.cap === "number" && Number.isFinite(queuePolicy.cap) && queuePolicy.cap > 0
       ? Math.floor(queuePolicy.cap)
       : undefined;
   const dropPolicy: QueueDropPolicy = queuePolicy?.dropPolicy ?? "summarize";
@@ -316,13 +326,12 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   // not_streaming by the next run until max_wait; with quiet re-offers only the
   // first reason would have been logged, and the second was the diagnosis.
   let lastRefusal: MidTurnSteerRejectReason | undefined;
-  let droppedByPolicy = false;
   let armedOverflow: PendingMidTurnSteerOverflowSummary | undefined;
+  const onEvictedCallback = queuePolicy?.onDropped ? () => queuePolicy.onDropped?.("evicted") : undefined;
   const push = (): boolean => {
     attempts += 1;
     const isFirstAttempt = attempts === 1;
     lastReason = undefined;
-    droppedByPolicy = false;
     let foldedOverflow: PendingMidTurnSteerOverflowSummary | undefined;
     const baseMessages = buildMessages();
     const refs = steerEmbeddedPiMessages(sessionId, baseMessages, {
@@ -349,12 +358,18 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
                     summaryLines: [...armedOverflow.summaryLines],
                   }
                 : { droppedCount: 0, summaryLines: [] };
-              const pending = getPendingMidTurnSteersForSession(sessionId);
+              const pending = getPendingMidTurnSteersForSession(sessionId).filter(
+                (entry) => entry.exemptFromCap !== true,
+              );
               let remaining = pending.length;
               if (remaining >= cap) {
                 if (dropPolicy === "new") {
-                  droppedByPolicy = true;
-                  runDroppedCallback(queuePolicy?.onDropped);
+                  lastReason = "queue_cap";
+                  lastRefusal = "queue_cap";
+                  if (isFirstAttempt) {
+                    steerOptions.onRejected?.("queue_cap");
+                  }
+                  runDroppedCallback(queuePolicy?.onDropped, "dropped_new");
                   return null;
                 }
                 for (const candidate of pending) {
@@ -374,12 +389,17 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
                     continue;
                   }
                   // Cannot evict from pi's queue (stopping or unsteer unavailable): fail safe
-                  // by dropping the incoming steer so pi's steering queue stays bounded by cap.
+                  // by refusing the incoming steer so pi's steering queue stays bounded by cap
+                  // and the caller falls back to a followup turn.
                   break;
                 }
                 if (remaining >= cap) {
-                  droppedByPolicy = true;
-                  runDroppedCallback(queuePolicy?.onDropped);
+                  lastReason = "queue_cap";
+                  lastRefusal = "queue_cap";
+                  if (isFirstAttempt) {
+                    steerOptions.onRejected?.("queue_cap");
+                  }
+                  runDroppedCallback(queuePolicy?.onDropped, "dropped_new");
                   return null;
                 }
               }
@@ -419,10 +439,11 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         refs: refs ?? [ref],
         ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
         ...(foldedOverflow ? { overflowSummary: foldedOverflow } : {}),
+        ...(exemptFromCap ? { exemptFromCap: true } : {}),
         onDrained: params.onDrained,
         onLost: params.onLost,
         ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
-        ...(queuePolicy?.onDropped ? { onDropped: queuePolicy.onDropped } : {}),
+        ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
       });
     }
     // Reached from both routes: this synchronous attempt and the armed
@@ -437,27 +458,27 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   if (push()) {
     return true;
   }
-  if (droppedByPolicy) {
-    return true;
-  }
   if (!nextRun) {
     return false;
   }
-  // An origin mismatch is an authority refusal, not a timing one: the run that
-  // rejected it is not this steer's run, and waiting cannot make it so.
-  if (lastReason === "origin_mismatch") {
+  // Authority and cap refusals are not timing windows: the caller falls back
+  // to a followup turn of its own rather than arming.
+  if (lastReason === "origin_mismatch" || lastReason === "queue_cap") {
     return false;
   }
   if (!isSessionTurnLaneBusy(sessionId, nextRun.sessionKey)) {
     return false;
   }
   if (cap !== undefined) {
-    const pendingCount = getPendingMidTurnSteersForSession(sessionId).length;
+    const pendingCount = getPendingMidTurnSteersForSession(sessionId).filter(
+      (entry) => entry.exemptFromCap !== true,
+    ).length;
     let armedCount = countArmedSteersForSession(sessionId);
     if (pendingCount + armedCount >= cap) {
       if (dropPolicy === "new") {
-        runDroppedCallback(queuePolicy?.onDropped);
-        return true;
+        steerOptions.onRejected?.("queue_cap");
+        runDroppedCallback(queuePolicy?.onDropped, "dropped_new");
+        return false;
       }
       const overflow: PendingMidTurnSteerOverflowSummary = { droppedCount: 0, summaryLines: [] };
       while (armedCount > 0 && pendingCount + armedCount >= cap) {
@@ -485,14 +506,17 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     sessionId,
     push: () => {
       const pushed = push();
-      if (pushed || droppedByPolicy) {
+      if (pushed) {
         armedWithdrawHooks.delete(armedId);
       }
-      return pushed || droppedByPolicy;
+      return pushed;
     },
-    // A re-offer refused for authority (the turn that started is not one this steer may join) ends the wait at
-    // once, as the first offer's would have: waiting out that turn cannot make it this steer's.
-    laneBusy: () => lastReason !== "origin_mismatch" && isSessionTurnLaneBusy(sessionId, nextRun.sessionKey),
+    // A re-offer refused for authority or cap ends the wait at once so the caller
+    // falls back to a followup turn of its own.
+    laneBusy: () =>
+      lastReason !== "origin_mismatch" &&
+      lastReason !== "queue_cap" &&
+      isSessionTurnLaneBusy(sessionId, nextRun.sessionKey),
     lastRefusal: () => lastRefusal,
     onExpired: () => {
       armedWithdrawHooks.delete(armedId);
@@ -500,7 +524,8 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     },
     ...(queuePolicy?.summaryLine ? { summaryLine: queuePolicy.summaryLine } : {}),
     ...(armedOverflow ? { overflowSummary: armedOverflow } : {}),
-    ...(queuePolicy?.onDropped ? { onDropped: queuePolicy.onDropped } : {}),
+    ...(exemptFromCap ? { exemptFromCap: true } : {}),
+    ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
     armedAt: Date.now(),
   });
   nextRun.onArmed?.();
@@ -649,12 +674,16 @@ export function steerIntoActiveRun(
       }),
     })),
   ];
-  const resolvedQueuePolicy = opts?.queuePolicy
-    ? {
-        ...opts.queuePolicy,
-        summaryLine: opts.queuePolicy.summaryLine ?? displayText ?? text,
-      }
-    : undefined;
+  const outsideInput = steerInputIsOutside(source, opts?.inputProvenance);
+  const exemptFromCap = opts?.queuePolicy?.exemptFromCap ?? !outsideInput;
+  const resolvedQueuePolicy: SteerQueuePolicy | undefined =
+    opts?.queuePolicy || exemptFromCap
+      ? {
+          ...opts?.queuePolicy,
+          exemptFromCap,
+          summaryLine: opts?.queuePolicy?.summaryLine ?? displayText ?? text,
+        }
+      : undefined;
   return pushOrArmSteer({
     sessionId,
     messages: (overflowSummary?: string) => [

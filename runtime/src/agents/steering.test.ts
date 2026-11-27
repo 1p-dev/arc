@@ -511,9 +511,9 @@ describe("a harness session's report and the owner's turn", () => {
 });
 
 describe("mid-turn steering queue cap and drop policy", () => {
-  function createQueueBackedHandle(overrides: Partial<RunHandle> = {}) {
+  function createQueueBackedHandle(origin: MessageOrigin = "contact", overrides: Partial<RunHandle> = {}) {
     const queue: Array<{ content: string; details?: Record<string, unknown> }> = [];
-    const handle = heldRunHandle("operator", {
+    const handle = heldRunHandle(origin, {
       steerCustom: (message) => {
         const record = { role: "custom", ...message };
         queue.push(record);
@@ -541,47 +541,72 @@ describe("mid-turn steering queue cap and drop policy", () => {
   });
 
   const operatorProvenance = { kind: "external_user" as const, origin: "operator" as const };
+  const outsideProvenance = { kind: "external_user" as const, origin: "contact" as const };
 
-  it("drops the incoming steer under dropPolicy=new once cap is reached", () => {
-    const { handle, queue } = createQueueBackedHandle();
+  it("never drops or evicts inside operator steers even past an explicit cap", () => {
+    const { handle, queue } = createQueueBackedHandle("operator");
+    setActiveEmbeddedRun("cap-operator", handle, "agent:main:main");
+    const dropped = [vi.fn(), vi.fn(), vi.fn()];
+
+    for (const [idx, text] of ["one", "two", "three"].entries()) {
+      expect(
+        steerIntoActiveRun("cap-operator", text, {
+          sessionKey: "agent:main:main",
+          inputProvenance: operatorProvenance,
+          queuePolicy: { cap: 1, dropPolicy: idx === 1 ? "new" : "old", onDropped: dropped[idx] },
+        }),
+      ).toBe(true);
+    }
+
+    expect(queue).toHaveLength(3);
+    expect(dropped[0]).not.toHaveBeenCalled();
+    expect(dropped[1]).not.toHaveBeenCalled();
+    expect(dropped[2]).not.toHaveBeenCalled();
+  });
+
+  it("refuses an incoming outside steer with queue_cap under dropPolicy=new once cap is reached", () => {
+    const { handle, queue } = createQueueBackedHandle("contact");
     setActiveEmbeddedRun("cap-new", handle, "agent:main:main");
     const dropped = [vi.fn(), vi.fn(), vi.fn()];
+    const rejectedThird = vi.fn();
 
     expect(
       steerIntoActiveRun("cap-new", "first", {
         sessionKey: "agent:main:main",
-        inputProvenance: operatorProvenance,
+        inputProvenance: outsideProvenance,
         queuePolicy: { cap: 2, dropPolicy: "new", onDropped: dropped[0] },
       }),
     ).toBe(true);
     expect(
       steerIntoActiveRun("cap-new", "second", {
         sessionKey: "agent:main:main",
-        inputProvenance: operatorProvenance,
+        inputProvenance: outsideProvenance,
         queuePolicy: { cap: 2, dropPolicy: "new", onDropped: dropped[1] },
       }),
     ).toBe(true);
     expect(
       steerIntoActiveRun("cap-new", "third", {
         sessionKey: "agent:main:main",
-        inputProvenance: operatorProvenance,
+        inputProvenance: outsideProvenance,
+        onRejected: rejectedThird,
         queuePolicy: { cap: 2, dropPolicy: "new", onDropped: dropped[2] },
       }),
-    ).toBe(true);
+    ).toBe(false);
 
     expect(queue).toHaveLength(2);
     expect(queue.map((item) => item.content)).toEqual([
       expect.stringContaining("first"),
       expect.stringContaining("second"),
     ]);
+    expect(rejectedThird).toHaveBeenCalledWith("queue_cap");
     expect(dropped[0]).not.toHaveBeenCalled();
     expect(dropped[1]).not.toHaveBeenCalled();
-    expect(dropped[2]).toHaveBeenCalledTimes(1);
+    expect(dropped[2]).toHaveBeenCalledWith("dropped_new");
     expect(__testingPendingSteers.size()).toBe(2);
   });
 
-  it("evicts the oldest queued steer from pi's queue under dropPolicy=old", () => {
-    const { handle, queue } = createQueueBackedHandle();
+  it("evicts the oldest queued outside steer from pi's queue under dropPolicy=old", () => {
+    const { handle, queue } = createQueueBackedHandle("contact");
     setActiveEmbeddedRun("cap-old", handle, "agent:main:main");
     const dropped = [vi.fn(), vi.fn(), vi.fn()];
 
@@ -589,7 +614,7 @@ describe("mid-turn steering queue cap and drop policy", () => {
       expect(
         steerIntoActiveRun("cap-old", text, {
           sessionKey: "agent:main:main",
-          inputProvenance: operatorProvenance,
+          inputProvenance: outsideProvenance,
           queuePolicy: { cap: 2, dropPolicy: "old", onDropped: dropped[idx] },
         }),
       ).toBe(true);
@@ -600,14 +625,14 @@ describe("mid-turn steering queue cap and drop policy", () => {
       expect.stringContaining("second"),
       expect.stringContaining("third"),
     ]);
-    expect(dropped[0]).toHaveBeenCalledTimes(1);
+    expect(dropped[0]).toHaveBeenCalledWith("evicted");
     expect(dropped[1]).not.toHaveBeenCalled();
     expect(dropped[2]).not.toHaveBeenCalled();
     expect(__testingPendingSteers.size()).toBe(2);
   });
 
-  it("evicts oldest and folds a clean summary into model content (not displayText) under dropPolicy=summarize, even across repeated drops at cap=1", () => {
-    const { handle, queue } = createQueueBackedHandle();
+  it("evicts oldest outside steer (firing onDropped before fold) and folds summary into model content under dropPolicy=summarize", () => {
+    const { handle, queue } = createQueueBackedHandle("contact");
     setActiveEmbeddedRun("cap-sum", handle, "agent:main:main");
     const dropped = [vi.fn(), vi.fn(), vi.fn()];
 
@@ -616,15 +641,15 @@ describe("mid-turn steering queue cap and drop policy", () => {
         steerIntoActiveRun("cap-sum", text, {
           sessionKey: "agent:main:main",
           displayText: text,
-          inputProvenance: operatorProvenance,
+          inputProvenance: outsideProvenance,
           queuePolicy: { cap: 1, dropPolicy: "summarize", summaryLine: text, onDropped: dropped[idx] },
         }),
       ).toBe(true);
     }
 
     expect(queue).toHaveLength(1);
-    expect(dropped[0]).toHaveBeenCalledTimes(1);
-    expect(dropped[1]).toHaveBeenCalledTimes(1);
+    expect(dropped[0]).toHaveBeenCalledWith("evicted");
+    expect(dropped[1]).toHaveBeenCalledWith("evicted");
     expect(dropped[2]).not.toHaveBeenCalled();
     const kept = queue[0];
     expect(kept.content).toContain("[Queue overflow] Dropped 2 steered messages due to cap.");
@@ -636,7 +661,7 @@ describe("mid-turn steering queue cap and drop policy", () => {
   });
 
   it("does not evict existing queued steers when an incoming steer is refused by the run's authority gate", () => {
-    const { handle, queue } = createQueueBackedHandle();
+    const { handle, queue } = createQueueBackedHandle("operator");
     setActiveEmbeddedRun("cap-auth", handle, "agent:main:main");
     const droppedFirst = vi.fn();
 
@@ -653,7 +678,7 @@ describe("mid-turn steering queue cap and drop policy", () => {
     expect(
       steerIntoActiveRun("cap-auth", "outside msg", {
         sessionKey: "agent:main:main",
-        inputProvenance: { kind: "external_user", origin: "contact" },
+        inputProvenance: outsideProvenance,
         onRejected: rejected,
         queuePolicy: { cap: 1, dropPolicy: "old" },
       }),
@@ -665,28 +690,31 @@ describe("mid-turn steering queue cap and drop policy", () => {
     expect(queue[0]?.content).toContain("owner msg");
   });
 
-  it("fails safe by dropping the incoming steer if unsteer is unavailable", () => {
-    const { handle, queue } = createQueueBackedHandle({ unsteer: undefined });
+  it("fails safe by refusing with queue_cap if unsteer is unavailable", () => {
+    const { handle, queue } = createQueueBackedHandle("contact", { unsteer: undefined });
     setActiveEmbeddedRun("cap-no-unsteer", handle, "agent:main:main");
     const droppedIncoming = vi.fn();
+    const rejectedIncoming = vi.fn();
 
     expect(
       steerIntoActiveRun("cap-no-unsteer", "first", {
         sessionKey: "agent:main:main",
-        inputProvenance: operatorProvenance,
+        inputProvenance: outsideProvenance,
         queuePolicy: { cap: 1, dropPolicy: "old" },
       }),
     ).toBe(true);
     expect(
       steerIntoActiveRun("cap-no-unsteer", "second", {
         sessionKey: "agent:main:main",
-        inputProvenance: operatorProvenance,
+        inputProvenance: outsideProvenance,
+        onRejected: rejectedIncoming,
         queuePolicy: { cap: 1, dropPolicy: "old", onDropped: droppedIncoming },
       }),
-    ).toBe(true);
+    ).toBe(false);
 
     expect(queue).toHaveLength(1);
     expect(queue[0]?.content).toContain("first");
-    expect(droppedIncoming).toHaveBeenCalledTimes(1);
+    expect(rejectedIncoming).toHaveBeenCalledWith("queue_cap");
+    expect(droppedIncoming).toHaveBeenCalledWith("dropped_new");
   });
 });

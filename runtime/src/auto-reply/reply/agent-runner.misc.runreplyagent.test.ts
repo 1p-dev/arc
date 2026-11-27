@@ -286,8 +286,10 @@ describe("runReplyAgent deferred webchat steering", () => {
         mode: "steer" | "steer-backlog" | "collect" | "followup";
         debounceMs?: number;
         cap?: number;
+        capExplicit?: boolean;
         dropPolicy?: "old" | "new" | "summarize";
       };
+      withoutSteerHooks?: boolean;
     } = { isStreaming: true },
   ) {
     const effectiveRunId = runState.runId ?? "client-run-deferred";
@@ -370,15 +372,19 @@ describe("runReplyAgent deferred webchat steering", () => {
             runId: effectiveRunId,
             abortSignal: abortController.signal,
             onAgentRunStart,
-            midTurnSteer: {
-              origin: { provider: "webchat" },
-              sessionKey: "agent:main:main",
-              onAccepted,
-              onRejected,
-              onInterrupted,
-              onDrained,
-              onLost,
-            },
+            ...(runState.withoutSteerHooks
+              ? {}
+              : {
+                  midTurnSteer: {
+                    origin: { provider: "webchat" },
+                    sessionKey: "agent:main:main",
+                    onAccepted,
+                    onRejected,
+                    onInterrupted,
+                    onDrained,
+                    onLost,
+                  },
+                }),
           },
           typing,
           sessionCtx,
@@ -512,10 +518,145 @@ describe("runReplyAgent deferred webchat steering", () => {
     }
   });
 
-  it("respects resolvedQueue cap and drop policy on the steer path without falling back to followup", async () => {
+  it("keeps steers unbounded when no cap is explicitly configured, and never drops Frank's webchat or DM steers past an explicit cap", async () => {
+    const queue: object[] = [];
+    const makeHandle = (runId: string) => ({
+      ...createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" }),
+      runId,
+      steerCustom: vi.fn((message: Record<string, unknown>) => {
+        const record = { role: "custom", ...message };
+        queue.push(record);
+        return record;
+      }),
+      unsteer: vi.fn((refs: readonly object[]) => {
+        const indexes = refs.map((ref) => queue.indexOf(ref));
+        if (indexes.every((idx) => idx >= 0)) {
+          for (const idx of indexes.toSorted((a, b) => b - a)) {
+            queue.splice(idx, 1);
+          }
+          return "withdrawn" as const;
+        }
+        return "read" as const;
+      }),
+    });
+    const contactHandle = makeHandle("held-contact-unbounded");
+    const releaseContact = holdRunTurnOrigin(
+      "held-contact-unbounded",
+      { origin: "contact", passedOn: true },
+      "agent:main:main",
+    );
+    setActiveEmbeddedRun(sessionId, contactHandle, "agent:main:main");
+
+    try {
+      // 1. Default cap (capExplicit unset): outside steers remain unbounded as today.
+      const out1 = createDeferredRun(
+        {},
+        {
+          isStreaming: true,
+          owner: false,
+          runId: "unbounded-1",
+          resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "new" },
+        },
+      );
+      const out2 = createDeferredRun(
+        {},
+        {
+          isStreaming: true,
+          owner: false,
+          runId: "unbounded-2",
+          resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "new" },
+        },
+      );
+      const p1 = out1.run();
+      const p2 = out2.run();
+      await vi.waitFor(() => expect(queue).toHaveLength(2));
+      expect(out1.onAccepted).toHaveBeenCalledTimes(1);
+      expect(out2.onAccepted).toHaveBeenCalledTimes(1);
+      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+
+      flushPendingMidTurnSteersForSession(sessionId, () => true, "ended");
+      await Promise.all([p1, p2]);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, contactHandle, "agent:main:main");
+      releaseContact();
+    }
+
+    queue.length = 0;
+    const operatorHandle = makeHandle("held-operator-cap-exempt");
+    const releaseOperator = holdRunTurnOrigin(
+      "held-operator-cap-exempt",
+      { origin: "operator", passedOn: true },
+      "agent:main:main",
+    );
+    setActiveEmbeddedRun(sessionId, operatorHandle, "agent:main:main");
+
+    try {
+      // 2. Frank's webchat steers past an explicit cap=1 are never dropped or evicted.
+      const frank1 = createDeferredRun(
+        {},
+        {
+          isStreaming: true,
+          owner: true,
+          runId: "frank-web-1",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "new" },
+        },
+      );
+      const frank2 = createDeferredRun(
+        {},
+        {
+          isStreaming: true,
+          owner: true,
+          runId: "frank-web-2",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "old" },
+        },
+      );
+      const pf1 = frank1.run();
+      const pf2 = frank2.run();
+      await vi.waitFor(() => expect(queue).toHaveLength(2));
+      expect(frank1.onAccepted).toHaveBeenCalledTimes(1);
+      expect(frank2.onAccepted).toHaveBeenCalledTimes(1);
+      expect(operatorHandle.unsteer).not.toHaveBeenCalled();
+
+      // 3. Frank's channel DM steers (no midTurnSteer hooks) past an explicit cap=1 are never dropped.
+      const frankDm1 = createDeferredRun(
+        {},
+        {
+          isStreaming: true,
+          owner: true,
+          withoutSteerHooks: true,
+          runId: "frank-dm-1",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "new" },
+        },
+      );
+      const frankDm2 = createDeferredRun(
+        {},
+        {
+          isStreaming: true,
+          owner: true,
+          withoutSteerHooks: true,
+          runId: "frank-dm-2",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "old" },
+        },
+      );
+      await frankDm1.run();
+      await frankDm2.run();
+      expect(queue).toHaveLength(4);
+      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+
+      flushPendingMidTurnSteersForSession(sessionId, () => true, "ended");
+      await Promise.all([pf1, pf2]);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, operatorHandle, "agent:main:main");
+      releaseOperator();
+    }
+  });
+
+  it("requeues outside steers that hit an explicit cap under new, old, and summarize without ever settling as cancelled", async () => {
+    runQueuedFollowupImmediately();
     const queue: object[] = [];
     const handle = {
       ...createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" }),
+      runId: "held-contact-cap",
       steerCustom: vi.fn((message: Record<string, unknown>) => {
         const record = { role: "custom", ...message };
         queue.push(record);
@@ -532,13 +673,20 @@ describe("runReplyAgent deferred webchat steering", () => {
         return "read" as const;
       }),
     };
+    const release = holdRunTurnOrigin("held-contact-cap", { origin: "contact", passedOn: true }, "agent:main:main");
     setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
 
     try {
-      // dropPolicy="new" at cap=1: second steer is dropped (cancelled), never accepted or requeued.
+      // Explicit cap=1, dropPolicy="new": first outside steer joins pi's queue; second is refused
+      // with "queue_cap" and falls back to enqueueFollowupRun (requeued as its own turn, never cancelled).
       const first = createDeferredRun(
         {},
-        { isStreaming: true, runId: "steer-cap-1", resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "new" } },
+        {
+          isStreaming: true,
+          owner: false,
+          runId: "outside-cap-1",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "new" },
+        },
       );
       const firstPromise = first.run();
       await vi.waitFor(() => {
@@ -548,37 +696,45 @@ describe("runReplyAgent deferred webchat steering", () => {
 
       const second = createDeferredRun(
         {},
-        { isStreaming: true, runId: "steer-cap-2", resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "new" } },
+        {
+          isStreaming: true,
+          owner: false,
+          runId: "outside-cap-2",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "new" },
+        },
       );
-      const secondErr = await second.run().then(
-        () => undefined,
-        (err: unknown) => err,
-      );
-      expect(isQueuedFollowupCancelledError(secondErr)).toBe(true);
+      await second.run();
       expect(second.onAccepted).not.toHaveBeenCalled();
-      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+      expect(second.onRejected).toHaveBeenCalledWith("queue_cap");
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
       expect(queue).toHaveLength(1);
 
-      // dropPolicy="old" at cap=1: third steer evicts first (cancels first) and keeps queue length at 1.
+      vi.mocked(enqueueFollowupRun).mockClear();
+
+      // Explicit cap=1, dropPolicy="summarize": third outside steer evicts first from pi's queue;
+      // first is requeued as its own turn (never cancelled, never lost) before folding summary into third.
       const third = createDeferredRun(
         {},
-        { isStreaming: true, runId: "steer-cap-3", resolvedQueue: { mode: "steer", cap: 1, dropPolicy: "old" } },
+        {
+          isStreaming: true,
+          owner: false,
+          runId: "outside-cap-3",
+          resolvedQueue: { mode: "steer", cap: 1, capExplicit: true, dropPolicy: "summarize" },
+        },
       );
       const thirdPromise = third.run();
-      const firstErr = await firstPromise.then(
-        () => undefined,
-        (err: unknown) => err,
-      );
-      expect(isQueuedFollowupCancelledError(firstErr)).toBe(true);
+      await firstPromise;
+      expect(first.onRejected).toHaveBeenCalledWith("queue_cap");
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
       expect(third.onAccepted).toHaveBeenCalledTimes(1);
       expect(queue).toHaveLength(1);
-      expect(enqueueFollowupRun).not.toHaveBeenCalled();
 
       flushPendingMidTurnSteersForSession(sessionId, () => true, "ended");
       await thirdPromise;
       expect(third.onDrained).toHaveBeenCalledTimes(1);
     } finally {
       clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+      release();
     }
   });
 

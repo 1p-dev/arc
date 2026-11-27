@@ -40,7 +40,8 @@ export type EmbeddedSteerRejectReason =
   | "not_streaming"
   | "compacting"
   | "origin_mismatch"
-  | "operator_waiting";
+  | "operator_waiting"
+  | "queue_cap";
 
 /**
  * What became of a request to take a steered batch back out of its run

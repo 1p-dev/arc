@@ -12,6 +12,8 @@ import {
   cancelArmedMidTurnSteer,
   isSessionTurnLaneBusy,
   type MidTurnSteerRejectReason,
+  type SteerDropReason,
+  steerInputIsOutside,
   steerIntoActiveRun,
 } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
@@ -350,19 +352,6 @@ export async function runReplyAgent(params: {
       steerHooks && steerRunId
         ? () => rejectSteerSettlement?.(new QueuedFollowupCancelledError(steerRunId, "cancelled"))
         : undefined;
-    let droppedByQueuePolicy = false;
-    const onDropped = () => {
-      droppedByQueuePolicy = true;
-      if (steerHooks && steerRunId) {
-        rejectSteerSettlement?.(new QueuedFollowupCancelledError(steerRunId, "cancelled"));
-      }
-    };
-    const steerQueuePolicy = {
-      cap: resolvedQueue.cap,
-      dropPolicy: resolvedQueue.dropPolicy,
-      summaryLine: followupRun.summaryLine ?? followupRun.prompt,
-      onDropped,
-    };
     // The origin its door gives the message, which the steer check reads: a contact's never joins an inside turn.
     const steerProvenance = stampSteerProvenance(followupRun.run);
     // The message as a turn of its own after all: the run ended before its seam, or no run took it while armed. It
@@ -378,6 +367,38 @@ export async function runReplyAgent(params: {
         true,
       );
       return { enqueued, deferred };
+    };
+    // Queue cap on the steer path applies ONLY when explicitly configured (never
+    // DEFAULT_QUEUE_CAP) and ONLY to outside sources: an inside operator steer
+    // (owner or inside provenance) is never dropped or evicted. An evicted outside
+    // steer is requeued as its own turn (like onExpired) before any summary fold,
+    // never settled as `cancelled`.
+    const isInsideOperatorSteer =
+      followupRun.run.senderIsOwner === true || !steerInputIsOutside("user", steerProvenance);
+    const explicitSteerCap =
+      !isInsideOperatorSteer && resolvedQueue.capExplicit === true ? resolvedQueue.cap : undefined;
+    const onDropped = (reason: SteerDropReason) => {
+      if (reason !== "evicted") {
+        return;
+      }
+      if (steerHooks) {
+        void settleSteer(async () => {
+          steerHooks.onRejected?.("queue_cap");
+          const { enqueued, deferred } = await requeueAsOwnTurn();
+          if (enqueued && deferred) {
+            await deferred.completion;
+          }
+        });
+      } else {
+        void requeueAsOwnTurn();
+      }
+    };
+    const steerQueuePolicy = {
+      ...(explicitSteerCap !== undefined ? { cap: explicitSteerCap } : {}),
+      dropPolicy: resolvedQueue.dropPolicy,
+      summaryLine: followupRun.summaryLine ?? followupRun.prompt,
+      exemptFromCap: isInsideOperatorSteer,
+      onDropped,
     };
     // A refusal is the client's to hear only when the message does not join this turn after all: one armed for the
     // turn that is starting is on its way in, and "it will be sent next" would be wrong.
@@ -469,9 +490,10 @@ export async function runReplyAgent(params: {
             origin: steerOrigin,
             inputProvenance: steerProvenance,
             queuePolicy: {
-              cap: resolvedQueue.cap,
+              ...(explicitSteerCap !== undefined ? { cap: explicitSteerCap } : {}),
               dropPolicy: resolvedQueue.dropPolicy,
               summaryLine: followupRun.summaryLine ?? followupRun.prompt,
+              exemptFromCap: isInsideOperatorSteer,
             },
           },
     );
@@ -527,10 +549,8 @@ export async function runReplyAgent(params: {
       }
     }
     if (steered && pureSteer) {
-      if (!droppedByQueuePolicy) {
-        steerHooks?.onAccepted?.();
-        await touchActiveSessionEntry();
-      }
+      steerHooks?.onAccepted?.();
+      await touchActiveSessionEntry();
       typing.cleanup();
       await steerSettlement;
       return undefined;
