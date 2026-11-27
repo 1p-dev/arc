@@ -681,7 +681,6 @@ describe("1p.db schema", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
     migratePlayerOneDb(db);
-    db.exec("DROP INDEX idx_session_index_harness_root");
     db.exec("ALTER TABLE session_index DROP COLUMN harnessMode");
     db.prepare("INSERT INTO session_index (sessionKey, createdAt, updatedAt) VALUES (?, ?, ?)").run(
       "agent:claude:acp:one",
@@ -695,6 +694,34 @@ describe("1p.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "harnessMode", type: "TEXT", notnull: 0 })]),
     );
     expect(db.prepare("SELECT harnessMode FROM session_index").get()).toEqual({ harnessMode: null });
+    db.close();
+  });
+
+  it("drops the retired idx_session_index_harness_root index on upgrade and stays idempotent (T-6ba319d295fe)", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migratePlayerOneDb(db);
+    db.exec("CREATE INDEX idx_session_index_harness_root ON session_index(rootKey) WHERE harnessMode IS NOT NULL");
+    expect(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_harness_root'")
+        .get(),
+    ).toEqual({ name: "idx_session_index_harness_root" });
+
+    migratePlayerOneDb(db);
+    expect(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_harness_root'")
+        .get(),
+    ).toBeUndefined();
+
+    // Re-running migration stays idempotent when the index is already gone.
+    migratePlayerOneDb(db);
+    expect(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_harness_root'")
+        .get(),
+    ).toBeUndefined();
     db.close();
   });
 
@@ -1250,7 +1277,6 @@ describe("1p.db schema", () => {
       "idx_session_index_agent_session_id",
       "idx_session_index_agent_updated_recency",
       "idx_session_index_global_recency",
-      "idx_session_index_harness_root",
       "idx_session_index_helpers_recency",
       "idx_session_index_kind_recency",
       "idx_session_index_leads_recency",

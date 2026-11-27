@@ -405,9 +405,8 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(rootKey, leadKey, sessionKey);
     CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
       ON session_index(chatKind, lastTextAt DESC, sessionKey);
-    -- The harness chats an agent's chats started (chat-catalog/agent-scope.ts).
-    CREATE INDEX IF NOT EXISTS idx_session_index_harness_root
-      ON session_index(rootKey) WHERE harnessMode IS NOT NULL;
+    -- Retired after #214 (chat-catalog/agent-scope.ts no longer widens agent views by harnessMode + rootKey; T-6ba319d295fe).
+    DROP INDEX IF EXISTS idx_session_index_harness_root;
   `);
 }
 

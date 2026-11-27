@@ -154,6 +154,37 @@ describe("harness chats in the default view", () => {
     sessionIndexSetLineage("agent:claude:acp:early", { leadKey: LEAD, rootKey: LEAD, depth: 1 });
     expect(keys({ agentId: "claude", kinds: ["chat"] })).toContain("agent:claude:acp:early");
   });
+
+  it("keeps a moved claude harness chat under claude only, and moves a one-shot helper with its root (T-6ba319d295fe)", () => {
+    const manager = "agent:manager:subagent:move-mgr";
+    const movedTyped = "agent:claude:acp:moved-typed";
+    const movedOnce = "agent:claude:acp:moved-once";
+    start(manager, { rootKey: LEAD, depth: 1, leadKey: LEAD });
+    start(movedTyped, { rootKey: LEAD, depth: 1, leadKey: LEAD }, "persistent");
+    start(movedOnce, { rootKey: LEAD, depth: 1, leadKey: LEAD }, "oneshot");
+
+    // Move the persistent claude chat under a sub-manager in the same tree, then under another agent's root.
+    sessionIndexSetLineage(movedTyped, { leadKey: manager, rootKey: LEAD, depth: 2 });
+    expect(keys({ agentId: "claude", kinds: ["chat"] })).toContain(movedTyped);
+    expect(keys({ agentId: "main", kinds: ["chat"] })).not.toContain(movedTyped);
+    expect(keys({ agentId: "manager", kinds: ["chat"] })).not.toContain(movedTyped);
+
+    sessionIndexSetLineage(movedTyped, { leadKey: OTHER_LEAD, rootKey: OTHER_LEAD, depth: 1 });
+    expect(keys({ agentId: "claude", kinds: ["chat"] })).toContain(movedTyped);
+    expect(keys({ agentId: "claude" })).toContain(movedTyped);
+    expect(keys({ agentId: "main", kinds: ["chat"] })).not.toContain(movedTyped);
+    expect(keys({ agentId: "coder", kinds: ["chat"] })).not.toContain(movedTyped);
+    expect(keys({ agentId: "coder" })).not.toContain(movedTyped);
+    expect(sessionIndexCount({ agentId: "claude", kinds: ["chat"] })).toBe(2);
+    expect(sessionIndexCount({ agentId: "coder", kinds: ["chat"] })).toBe(1);
+
+    // A moved one-shot claude helper follows its new rootKey in Helpers and stays under claude's own Helpers.
+    sessionIndexSetLineage(movedOnce, { leadKey: OTHER_LEAD, rootKey: OTHER_LEAD, depth: 1 });
+    expect(keys({ agentId: "main", kinds: ["helper"] })).not.toContain(movedOnce);
+    expect(keys({ agentId: "coder", kinds: ["helper"] })).toContain(movedOnce);
+    expect(keys({ agentId: "claude", kinds: ["helper"] })).toContain(movedOnce);
+    expect(keys({ agentId: "claude", kinds: ["chat"] })).not.toContain(movedOnce);
+  });
 });
 
 /**
