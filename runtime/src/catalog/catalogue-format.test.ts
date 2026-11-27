@@ -217,6 +217,28 @@ describe("the strict schema", () => {
     expect(errorsOf(providerFile({ account: { plan: "oauth", accountPlan: true } }))).toEqual([]);
   });
 
+  it("accepts the agent-use note's links only with the note, as a label and 1 to 5 https links", () => {
+    const note = { billingNote: "Plan billing.", agentUseDefault: "off", agentUseNote: "Why the terms matter." };
+    const links = { label: "Their answers", urls: ["https://example.com/a", "https://example.com/b"] };
+    const result = read(providerFile({ account: { ...note, agentUseNoteLinks: links } }));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.account).toEqual({ ...note, agentUseNoteLinks: links });
+    const at = "fixture-provider.account.agentUseNoteLinks";
+    expect(errorsOf(providerFile({ account: { billingNote: "Plan billing.", agentUseNoteLinks: links } }))).toEqual([
+      `${at} follow agentUseNote, and there is none`,
+    ]);
+    const bad = (value: unknown) => errorsOf(providerFile({ account: { ...note, agentUseNoteLinks: value } }));
+    expect(bad("https://example.com/a")).toEqual([`${at} must be an object of label and urls`]);
+    expect(bad({ urls: links.urls })).toEqual([`${at}: missing "label"`]);
+    expect(bad({ ...links, label: " " })).toEqual([`${at}.label must be non-empty plain text`]);
+    expect(bad({ ...links, extra: 1 })).toEqual([`${at}: unknown field "extra"`]);
+    expect(bad({ ...links, urls: [] })).toEqual([`${at}.urls must be a list of 1 to 5 links`]);
+    expect(bad({ ...links, urls: Array.from({ length: 6 }, (_, i) => `https://example.com/${i}`) })).toEqual([
+      `${at}.urls must be a list of 1 to 5 links`,
+    ]);
+    expect(bad({ ...links, urls: ["http://example.com/a"] })).toEqual([`${at}.urls[0] must be an https URL`]);
+  });
+
   it("gates an account block no older lenient runtime could read (publish only; the runtime reads it)", () => {
     const check = (account: Record<string, unknown> | undefined) =>
       checkAccountReadableByLenientRuntimes({
