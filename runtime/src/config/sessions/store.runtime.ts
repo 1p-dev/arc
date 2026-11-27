@@ -1,6 +1,1 @@
-export {
-  mutateSessionStoreEntry,
-  updateSessionStore,
-  updateSessionStoreEntry,
-  upsertSessionStoreEntry,
-} from "./store.js";
+export { mutateSessionStoreEntry, updateSessionStoreEntry, upsertSessionStoreEntry } from "./store.js";

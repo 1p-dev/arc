@@ -234,7 +234,7 @@ describe("native chat transcript mutations", () => {
 
     expect(responses.every((response) => response?.ok === false)).toBe(true);
     expect(readFileSync(ghostTranscriptPath, "utf8")).toBe(before);
-    expect(Object.keys(SessionStore.loadAll(ghostStorePath, "test"))).toEqual([ghostKey]);
+    expect(SessionStore.keys(ghostStorePath)).toEqual([ghostKey]);
   });
 
   it("forks through sessions.db title authority and the real Project/catalogue services", async () => {
@@ -637,7 +637,7 @@ describe("coding-harness chats keep their own context, so fork, rewind and delet
 
   it.each(methods)("%s refuses a harness chat with one sentence and leaves the transcript alone", async (method) => {
     const before = readFileSync(harnessTranscriptPath, "utf8");
-    const keysBefore = Object.keys(SessionStore.loadAll(storePath, "test")).toSorted();
+    const keysBefore = SessionStore.keys(storePath).toSorted();
 
     const response = await invoke(method, refused[method]);
 
@@ -648,7 +648,7 @@ describe("coding-harness chats keep their own context, so fork, rewind and delet
     });
     expect(readFileSync(harnessTranscriptPath, "utf8")).toBe(before);
     // A fork would have added a chat.
-    expect(Object.keys(SessionStore.loadAll(storePath, "test")).toSorted()).toEqual(keysBefore);
+    expect(SessionStore.keys(storePath).toSorted()).toEqual(keysBefore);
   });
 
   it.each(methods)("%s still works on an ordinary chat with the same transcript", async (method) => {

@@ -271,20 +271,17 @@ describe("SessionStore provider", () => {
     ).toBe("deleted");
   });
 
-  it("holds competing writers until a failed commit check restores the previous store", async () => {
+  it("holds competing writers until a failed commit check restores the previous entry", async () => {
     const key = "agent:main:commit-rollback-race";
     await SessionStore.upsert(storePath, key, entry("generation-one", 1));
     let competingWrite: Promise<SessionEntry | null> | undefined;
     let competingWriterSessionId: string | undefined;
 
     await expect(
-      SessionStore.updateWithCommit({
+      SessionStore.mutateWithCommit({
         storePath,
-        caller: "test",
-        mutate: (store) => {
-          store[key] = entry("generation-two", 2);
-          return store[key];
-        },
+        sessionKey: key,
+        mutate: () => entry("generation-two", 2),
         commit: () => {
           competingWrite = SessionStore.update(storePath, key, async (current) => {
             competingWriterSessionId = current.sessionId;

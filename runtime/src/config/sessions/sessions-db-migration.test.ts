@@ -8,10 +8,9 @@ import {
   dbCountEntries,
   dbGetMeta,
   dbListEntriesWithAcp,
-  dbListCombinedEntriesPage,
+  dbListCombinedEntriesChunk,
   dbReadChildKeysByParents,
   dbReadEntriesByParent,
-  dbReadEntriesByParents,
   dbReadEntry,
   dbUpsertEntry,
   migrationMarkerKey,
@@ -149,9 +148,6 @@ describe("sessions sqlite store", () => {
       [newManager, "agent:main:subagent:moved", "reportsTo"],
       [oldManager, "agent:main:subagent:stayed", "spawnedBy"],
     ]);
-    expect(dbReadEntriesByParents([mainStore], [oldManager]).map((row) => row.sessionKey)).toEqual([
-      "agent:main:subagent:stayed",
-    ]);
   });
 
   it("fills reportsTo once from spawnedBy, else parentSessionKey, keeping one a row already has", async () => {
@@ -221,7 +217,7 @@ describe("sessions sqlite store", () => {
       "agent:main:subagent:stayed": entry("stayed", 2, { spawnedBy: oldManager }),
     });
     const listed = (parent: string) =>
-      dbListCombinedEntriesPage({
+      dbListCombinedEntriesChunk({
         namespaces: [{ namespace: "main", agentPrefix: "main" }],
         spawnedBy: [parent],
       }).rows.map((row) => row.sessionKey);

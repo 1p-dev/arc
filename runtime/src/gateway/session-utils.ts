@@ -540,8 +540,8 @@ function mergeSessionEntryIntoCombined(params: {
  * The point-query surface, in `config/sessions/store.ts`: `getSessionEntry` /
  * `resolveSessionEntryByKey` for one key, `getManySessionEntries` for a bounded
  * set, `findSessionEntriesBySessionId` / `findSessionEntriesByLabel` /
- * `findSessionEntriesByCanonicalKey` for a lookup, `findSessionEntriesByParents`
- * for relationships, and `listCombinedSessionEntriesPage` for a page.
+ * `findSessionEntriesByCanonicalKey` for a lookup, `findChildKeysByParents`
+ * for relationships, and `listCombinedSessionEntriesChunk` for a page.
  */
 export function loadCombinedSessionStoreForGateway(
   cfg: PlayerOneConfig,

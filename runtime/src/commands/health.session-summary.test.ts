@@ -20,7 +20,6 @@ let testConfig: Record<string, unknown> = {};
 let storeRows: TestRow[] = [];
 let listPageCalls: Array<{ limit?: number; order?: string }> = [];
 let forEachCalls = 0;
-let loadAllCalls = 0;
 let getHealthSnapshot: typeof import("./health.js").getHealthSnapshot;
 
 const rowsNewestFirst = () => storeRows.toSorted((a, b) => b.entry.updatedAt - a.entry.updatedAt);
@@ -29,7 +28,6 @@ beforeEach(async () => {
   vi.resetModules();
   listPageCalls = [];
   forEachCalls = 0;
-  loadAllCalls = 0;
 
   vi.doMock("../config/config.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../config/config.js")>();
@@ -56,13 +54,9 @@ beforeEach(async () => {
           const rows = (opts.limit != null && opts.limit >= 0 ? ordered.slice(0, opts.limit) : ordered) as never;
           return { rows, corruptRows: [], scanned: (rows as unknown[]).length };
         },
-        // The scans this summary must never perform again.
+        // The scan this summary must never perform again.
         forEach: () => {
           forEachCalls += 1;
-        },
-        loadAll: () => {
-          loadAllCalls += 1;
-          return {};
         },
       },
     };
@@ -100,7 +94,6 @@ describe("health snapshot session summary", () => {
     expect(snap.sessions.count).toBe(5_000);
     // The guard that matters: no whole-store traversal at any size.
     expect(forEachCalls).toBe(0);
-    expect(loadAllCalls).toBe(0);
     expect(listPageCalls).toHaveLength(1);
     const limit = listPageCalls[0]?.limit;
     expect(limit).toBeDefined();
@@ -121,7 +114,6 @@ describe("health snapshot session summary", () => {
     expect(snap.sessions.count).toBe(50_000);
     expect(listPageCalls[0]?.limit).toBe(smallStoreLimit);
     expect(forEachCalls).toBe(0);
-    expect(loadAllCalls).toBe(0);
   });
 
   it("returns the five most recent sessions, newest first", async () => {
@@ -182,6 +174,5 @@ describe("health snapshot session summary", () => {
     expect(snap.sessions.count).toBe(0);
     expect(snap.sessions.recent).toEqual([]);
     expect(forEachCalls).toBe(0);
-    expect(loadAllCalls).toBe(0);
   });
 });

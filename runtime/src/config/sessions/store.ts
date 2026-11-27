@@ -48,11 +48,9 @@ import {
   dbSelectExpiredCronRunRows,
   dbCountCombinedEntries,
   dbListCombinedEntriesChunk,
-  dbListCombinedEntriesPage,
   dbReadEntriesByLabel,
   dbReadEntriesByParent,
   dbReadChildKeysByParents,
-  dbReadEntriesByParents,
   dbReadEntriesBySessionFile,
   dbReadEntriesBySessionId,
   dbReadEntriesBySessionIds,
@@ -75,7 +73,6 @@ import {
   type SessionCombinedChunk,
   type SessionCombinedCursor,
   type SessionCombinedListFilter,
-  type SessionCombinedListPage,
   type SessionDbNamespacedRow,
   type SessionParentRelation,
   type SessionDbRow,
@@ -92,7 +89,6 @@ import {
   getActiveSessionMaintenanceWarning,
   pruneStaleEntries,
   resolveMaintenanceConfig,
-  rotateSessionFile,
   SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE,
   type ResolvedSessionMaintenanceConfig,
   type SessionMaintenanceWarning,
@@ -223,19 +219,6 @@ export function clearSessionStoreCacheForTest(): void {
   LOCK_QUEUES.clear();
 }
 
-/** Expose lock queue size for tests. */
-export function getSessionStoreLockQueueSizeForTest(): number {
-  return LOCK_QUEUES.size;
-}
-
-export async function withSessionStoreLockForTest<T>(
-  storePath: string,
-  fn: () => Promise<T>,
-  opts: SessionStoreLockOptions = {},
-): Promise<T> {
-  return await withSessionStoreLock(storePath, fn, opts);
-}
-
 type LoadSessionStoreOptions = {
   skipCache?: boolean;
   /** Return the cached store without a defensive clone; caller must not mutate. */
@@ -253,7 +236,7 @@ type LoadSessionStoreOptions = {
 // caller is the one-time importer `ensureSessionStoreMigrated`. SQLite is the
 // authoritative runtime backend; nothing else should read the legacy file. The
 // deliberately verbose name makes any stray caller obvious at a glance / in grep.
-export function importLegacySessionStoreJsonFile(storePath: string): Record<string, SessionEntry> {
+function importLegacySessionStoreJsonFile(storePath: string): Record<string, SessionEntry> {
   const maxReadAttempts = process.platform === "win32" ? 3 : 1;
   const retryBuf = maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
   let lastError: unknown;
@@ -1013,46 +996,6 @@ export function findSessionEntriesBySessionIds(
   });
 }
 
-export type SessionParentLookupBatchEntry = SessionParentLookupEntry & {
-  /** The stored lead (`reportsTo`, `spawnedBy` or `parentSessionKey`), not canonicalised. */
-  parentKey: string;
-  relation: SessionParentRelation;
-};
-
-/**
- * Child entries for MANY parents at once, one indexed statement instead of one
- * per parent. A listing needs every returned row's children; at a page of 200
- * the per-parent form is 400 round trips.
- */
-export function findSessionEntriesByParents(
-  targets: readonly SessionParentLookupTarget[],
-  parentSessionKeys: readonly string[],
-): SessionParentLookupBatchEntry[] {
-  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
-  for (const target of targets) {
-    ensureSessionStoreMigrated(target.storePath);
-    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
-  }
-  return dbReadEntriesByParents(
-    [...targetByNamespace.values()].map((target) => target.storePath),
-    parentSessionKeys,
-  ).flatMap((row) => {
-    const target = targetByNamespace.get(row.namespace);
-    return target
-      ? [
-          {
-            agentId: target.agentId,
-            storePath: target.storePath,
-            sessionKey: row.sessionKey,
-            entry: row.entry,
-            parentKey: row.parentKey,
-            relation: row.relation,
-          },
-        ]
-      : [];
-  });
-}
-
 export type { SessionCombinedChunk, SessionCombinedCursor } from "./sessions-db.js";
 
 export type SessionChildKeyLookupEntry = {
@@ -1144,11 +1087,6 @@ export function listCombinedSessionEntriesChunk(params: {
   return { ...chunk, targetByNamespace };
 }
 
-export type SessionCombinedPageResult = SessionCombinedListPage & {
-  /** The lookup target each row came from, for canonicalisation by the caller. */
-  targetByNamespace: Map<string, SessionParentLookupTarget>;
-};
-
 /**
  * Whether the combined SQL listing can serve a request, or the caller must
  * fall back to the whole-map read.
@@ -1169,33 +1107,6 @@ export function canListCombinedSessionEntries(targets: readonly SessionParentLoo
     }
   }
   return dbSupportsCombinedListing();
-}
-
-/**
- * One page of the combined gateway listing, filtered, ordered and counted in
- * SQL across every agent store. Deserialises only the rows it returns.
- */
-export function listCombinedSessionEntriesPage(params: {
-  targets: readonly SessionParentLookupTarget[];
-  filter: Omit<SessionCombinedListFilter, "namespaces">;
-  page?: { limit?: number; offset?: number };
-}): SessionCombinedPageResult {
-  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
-  for (const target of params.targets) {
-    ensureSessionStoreMigrated(target.storePath);
-    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
-  }
-  const page = dbListCombinedEntriesPage(
-    {
-      ...params.filter,
-      namespaces: [...targetByNamespace.entries()].map(([namespace, target]) => ({
-        namespace,
-        agentPrefix: target.agentId,
-      })),
-    },
-    params.page ?? {},
-  );
-  return { ...page, targetByNamespace };
 }
 
 /**
@@ -1430,7 +1341,6 @@ export {
   getActiveSessionMaintenanceWarning,
   pruneStaleEntries,
   resolveMaintenanceConfig,
-  rotateSessionFile,
   SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE,
 };
 export type { ResolvedSessionMaintenanceConfig, SessionMaintenanceWarning };
@@ -1610,6 +1520,13 @@ export async function saveSessionStore(
   });
 }
 
+/**
+ * @deprecated Whole-store read-modify-write materialises and rewrites every
+ * session row in the namespace. Kept exported on the public plugin SDK surface
+ * for backwards compatibility; prefer `updateSessionStoreEntry` /
+ * `mutateSessionStoreEntry` (single row) or `updateSessionStoreKeys` (bounded
+ * key set).
+ */
 export async function updateSessionStore<T>(
   storePath: string,
   caller: string,
@@ -1633,12 +1550,6 @@ export async function updateSessionStore<T>(
   });
 }
 
-/**
- * Run one whole-store mutation and its synchronous commit check under the same
- * session-store lock. If the check throws, restore the exact pre-mutation map
- * before releasing the lock so no same-store writer can observe a partial
- * cross-store transition.
- */
 /**
  * Read-modify-write a BOUNDED set of session keys under the store lock (#735).
  *
@@ -1671,9 +1582,8 @@ export async function updateSessionStoreKeys<T>(params: {
   /**
    * Runs after the write, inside the lock. If it throws, the bounded keys are
    * restored to exactly what they held before the mutation and the error is
-   * rethrown -- the bounded counterpart of `updateSessionStoreWithCommit`, for a
-   * cross-store transition that must not be observable half-applied. Only the
-   * bounded keys need restoring, because only they could have changed.
+   * rethrown, so a cross-store transition is never observable half-applied.
+   * Only the bounded keys need restoring, because only they could have changed.
    */
   commit?: (result: T) => void;
   allowDropAcpMetaSessionKeys?: string[];
@@ -1751,37 +1661,6 @@ export async function updateSessionStoreKeys<T>(params: {
         }
         throw error;
       }
-    }
-    return result;
-  });
-}
-
-export async function updateSessionStoreWithCommit<T>(params: {
-  storePath: string;
-  caller: string;
-  mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
-  commit: (result: T) => void;
-  opts?: SaveSessionStoreOptions;
-}): Promise<T> {
-  return await withSessionStoreLock(params.storePath, async () => {
-    const store = loadSessionStore(params.storePath, params.caller);
-    const before = structuredClone(store);
-    const previousAcpByKey = collectAcpMetadataSnapshot(store);
-    const result = await params.mutate(store);
-    preserveExistingAcpMetadata({
-      previousAcpByKey,
-      nextStore: store,
-      allowDropSessionKeys: params.opts?.allowDropAcpMetaSessionKeys,
-    });
-    await saveSessionStoreUnlocked(params.storePath, store, params.opts);
-    try {
-      params.commit(result);
-    } catch (error) {
-      await saveSessionStoreUnlocked(params.storePath, before, {
-        ...params.opts,
-        skipMaintenance: true,
-      });
-      throw error;
     }
     return result;
   });
@@ -2428,8 +2307,7 @@ export async function restoreSessionStoreEntryIfAbsent(params: {
  * Point-write one entry and run a synchronous cross-store commit check before
  * releasing the session-store lock. If the check refuses the write, restore
  * the exact previous entry (or remove a newly-created entry) under that same
- * lock. This is the O(1) generation-transition counterpart to
- * `updateSessionStoreWithCommit`.
+ * lock.
  */
 export async function mutateSessionStoreEntryWithCommit(params: {
   storePath: string;
