@@ -1015,8 +1015,9 @@ export const ForgePackOpenInput = {
 // --- Workspace file operations ---
 
 /**
- * The two fields a workspace tool takes to confirm an unusual call (A-1126-37), in a few words each: the step is
- * never described on the tool surface (Frank, 26 Nov 2026 20:14). The confirm-required reply says what to send.
+ * The two fields a tool takes to confirm an unusual call (A-1126-37: the workspace tools; A-1127-07: the harness
+ * settings), in a few words each: the step is never described on the tool surface (Frank, 26 Nov 2026 20:14). The
+ * confirm-required reply says what to send (`agents/confirm/call.ts`).
  */
 export const CALL_CONFIRM_PROPERTIES = {
   confirm: { type: "string", maxLength: 200, description: "Token from a confirm-required reply." },
