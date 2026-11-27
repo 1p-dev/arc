@@ -9,12 +9,12 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { loadProviderUsageSummaryCached } from "../../infra/provider-usage.js";
 import type {
   CostUsageSummary,
+  CostUsageTotals,
   SessionDailyModelUsage,
   SessionMessageCounts,
   SessionModelUsage,
 } from "../../infra/session-cost-usage.js";
 import {
-  loadCostUsageSummary,
   loadSessionCostSummary,
   loadSessionUsageTimeSeries,
   discoverAllSessions,
@@ -38,25 +38,17 @@ import {
   listUsageEvents,
   listUsageRollups,
   meteringChangedAt,
+  summariseCostUsageRollups,
   usageDay,
   USAGE_LOG_MAX_LIMIT,
   type UsageRollupRow,
 } from "../usage-db/store.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
-const COST_USAGE_CACHE_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type DateRange = { startMs: number; endMs: number };
 type DateInterpretation = { mode: "utc" | "gateway" } | { mode: "specific"; utcOffsetMinutes: number };
-
-type CostUsageCacheEntry = {
-  summary?: CostUsageSummary;
-  updatedAt?: number;
-  inFlight?: Promise<CostUsageSummary>;
-};
-
-const costUsageCache = new Map<string, CostUsageCacheEntry>();
 
 function resolveSessionUsageFileOrRespond(
   key: string,
@@ -299,58 +291,6 @@ async function discoverAllSessionsForUsage(params: {
   return results.flat().toSorted((a, b) => b.mtime - a.mtime);
 }
 
-async function loadCostUsageSummaryCached(params: {
-  startMs: number;
-  endMs: number;
-  config: ReturnType<typeof loadConfig>;
-}): Promise<CostUsageSummary> {
-  const cacheKey = `${params.startMs}-${params.endMs}`;
-  const now = Date.now();
-  const cached = costUsageCache.get(cacheKey);
-  if (cached?.summary && cached.updatedAt && now - cached.updatedAt < COST_USAGE_CACHE_TTL_MS) {
-    return cached.summary;
-  }
-
-  if (cached?.inFlight) {
-    if (cached.summary) {
-      return cached.summary;
-    }
-    return await cached.inFlight;
-  }
-
-  const entry: CostUsageCacheEntry = cached ?? {};
-  const inFlight = loadCostUsageSummary({
-    startMs: params.startMs,
-    endMs: params.endMs,
-    config: params.config,
-  })
-    .then((summary) => {
-      costUsageCache.set(cacheKey, { summary, updatedAt: Date.now() });
-      return summary;
-    })
-    .catch((err) => {
-      if (entry.summary) {
-        return entry.summary;
-      }
-      throw err;
-    })
-    .finally(() => {
-      const current = costUsageCache.get(cacheKey);
-      if (current?.inFlight === inFlight) {
-        current.inFlight = undefined;
-        costUsageCache.set(cacheKey, current);
-      }
-    });
-
-  entry.inFlight = inFlight;
-  costUsageCache.set(cacheKey, entry);
-
-  if (entry.summary) {
-    return entry.summary;
-  }
-  return await inFlight;
-}
-
 // Exposed for unit tests (kept as a single export to avoid widening the public API surface).
 export const __test = {
   parseDateParts,
@@ -361,8 +301,6 @@ export const __test = {
   parseDays,
   parseDateRange,
   discoverAllSessionsForUsage,
-  loadCostUsageSummaryCached,
-  costUsageCache,
 };
 
 export type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult };
@@ -671,7 +609,6 @@ export const usageHandlers: GatewayRequestHandlers = {
     );
   },
   "usage.cost": async ({ respond, params }) => {
-    const config = loadConfig();
     const { startMs, endMs } = parseDateRange({
       startDate: params?.startDate,
       endDate: params?.endDate,
@@ -679,7 +616,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       mode: params?.mode,
       utcOffset: params?.utcOffset,
     });
-    const summary = await loadCostUsageSummaryCached({ startMs, endMs, config });
+    const summary: CostUsageSummary = summariseCostUsageRollups({ startMs, endMs });
     respond(true, summary, undefined);
   },
   "sessions.usage": async ({ respond, params }) => {
@@ -857,8 +794,8 @@ export const usageHandlers: GatewayRequestHandlers = {
     const toolAggregateMap = new Map<string, number>();
     const byModelMap = new Map<string, SessionModelUsage>();
     const byProviderMap = new Map<string, SessionModelUsage>();
-    const byAgentMap = new Map<string, CostUsageSummary["totals"]>();
-    const byChannelMap = new Map<string, CostUsageSummary["totals"]>();
+    const byAgentMap = new Map<string, CostUsageTotals>();
+    const byChannelMap = new Map<string, CostUsageTotals>();
     const dailyAggregateMap = new Map<
       string,
       {
@@ -883,7 +820,7 @@ export const usageHandlers: GatewayRequestHandlers = {
     >();
     const modelDailyMap = new Map<string, SessionDailyModelUsage>();
 
-    const emptyTotals = (): CostUsageSummary["totals"] => ({
+    const emptyTotals = (): CostUsageTotals => ({
       input: 0,
       output: 0,
       cacheRead: 0,
@@ -896,7 +833,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       cacheWriteCost: 0,
       missingCostEntries: 0,
     });
-    const mergeTotals = (target: CostUsageSummary["totals"], source: CostUsageSummary["totals"]) => {
+    const mergeTotals = (target: CostUsageTotals, source: CostUsageTotals) => {
       target.input += source.input;
       target.output += source.output;
       target.cacheRead += source.cacheRead;

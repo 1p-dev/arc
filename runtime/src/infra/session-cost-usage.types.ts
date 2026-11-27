@@ -51,7 +51,12 @@ export type CostUsageTotals = {
   missingCostEntries: number;
 };
 
-export type CostUsageDailyEntry = CostUsageTotals & {
+export type CostUsageSummaryTotals = Omit<CostUsageTotals, "missingCostEntries"> & {
+  /** Omitted by rollup-backed summaries (rollups do not track unpriced turns separately). */
+  missingCostEntries?: number;
+};
+
+export type CostUsageDailyEntry = CostUsageSummaryTotals & {
   date: string;
 };
 
@@ -59,7 +64,7 @@ export type CostUsageSummary = {
   updatedAt: number;
   days: number;
   daily: CostUsageDailyEntry[];
-  totals: CostUsageTotals;
+  totals: CostUsageSummaryTotals;
 };
 
 export type SessionDailyUsage = {

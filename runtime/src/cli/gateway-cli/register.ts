@@ -60,11 +60,11 @@ function renderCostUsageSummary(summary: CostUsageSummary, days: number, rich: b
   const totalCost = formatUsd(summary.totals.totalCost) ?? "$0.00";
   const totalTokens = formatTokenCount(summary.totals.totalTokens) ?? "0";
   const lines = [
-    colorize(rich, theme.heading, `Usage cost (${days} days)`),
+    colorize(rich, theme.heading, `Usage cost (${days} days, UTC)`),
     `${colorize(rich, theme.muted, "Total:")} ${totalCost} · ${totalTokens} tokens`,
   ];
 
-  if (summary.totals.missingCostEntries > 0) {
+  if ((summary.totals.missingCostEntries ?? 0) > 0) {
     lines.push(`${colorize(rich, theme.muted, "Missing entries:")} ${summary.totals.missingCostEntries}`);
   }
 
@@ -72,7 +72,9 @@ function renderCostUsageSummary(summary: CostUsageSummary, days: number, rich: b
   if (latest) {
     const latestCost = formatUsd(latest.totalCost) ?? "$0.00";
     const latestTokens = formatTokenCount(latest.totalTokens) ?? "0";
-    lines.push(`${colorize(rich, theme.muted, "Latest day:")} ${latest.date} · ${latestCost} · ${latestTokens} tokens`);
+    lines.push(
+      `${colorize(rich, theme.muted, "Latest day (UTC):")} ${latest.date} · ${latestCost} · ${latestTokens} tokens`,
+    );
   }
 
   return lines;

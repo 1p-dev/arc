@@ -451,6 +451,93 @@ export function listUsageRollups(params: {
   }));
 }
 
+export type CostUsageTotalsSnapshot = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+  totalCost: number;
+  inputCost: number;
+  outputCost: number;
+  cacheReadCost: number;
+  cacheWriteCost: number;
+  /** Rollups do not count unpriced turns separately, so this field is omitted rather than reporting 0. */
+  missingCostEntries?: number;
+};
+
+export type CostUsageDailySnapshot = CostUsageTotalsSnapshot & {
+  date: string;
+};
+
+export type CostUsageSummarySnapshot = {
+  updatedAt: number;
+  days: number;
+  daily: CostUsageDailySnapshot[];
+  totals: CostUsageTotalsSnapshot;
+};
+
+const COST_SUMMARY_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Aggregate daily (UTC) and range-total cost usage from indexed rollups
+ * (`session-turn` and `system-call`). Replaces the old transcript-directory
+ * scan behind `usage.cost` and `/usage cost`, with no in-memory cache.
+ * `missingCostEntries` is omitted because rollups do not record unpriced turns
+ * separately from zero-cost turns.
+ */
+export function summariseCostUsageRollups(params: { startMs: number; endMs: number }): CostUsageSummarySnapshot {
+  const rows = listUsageRollups({ ...params, source: ["session-turn", "system-call"] });
+
+  const emptyTotals = (): CostUsageTotalsSnapshot => ({
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    totalCost: 0,
+    inputCost: 0,
+    outputCost: 0,
+    cacheReadCost: 0,
+    cacheWriteCost: 0,
+  });
+
+  const add = (target: CostUsageTotalsSnapshot, row: UsageRollupRow): void => {
+    target.input += row.inputTokens;
+    target.output += row.outputTokens;
+    target.cacheRead += row.cacheReadTokens;
+    target.cacheWrite += row.cacheWriteTokens;
+    target.totalTokens += row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+    target.totalCost += row.costUsd;
+  };
+
+  const totals = emptyTotals();
+  const byDay = new Map<string, CostUsageTotalsSnapshot>();
+  for (const row of rows) {
+    add(totals, row);
+    let bucket = byDay.get(row.day);
+    if (!bucket) {
+      bucket = emptyTotals();
+      byDay.set(row.day, bucket);
+    }
+    add(bucket, row);
+  }
+
+  const daily: CostUsageDailySnapshot[] = [...byDay.entries()]
+    .toSorted((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, bucket]) => ({ date, ...bucket }));
+
+  const rangeMs = Math.max(0, Math.abs(params.endMs - params.startMs));
+  const days = Math.max(1, Math.ceil(rangeMs / COST_SUMMARY_DAY_MS));
+
+  return {
+    updatedAt: Date.now(),
+    days,
+    daily,
+    totals,
+  };
+}
+
 /**
  * Drop per-call rows outside the rolling window, then oldest-first over the row
  * ceiling. Rollups are untouched, so aggregate history never shrinks: only the
