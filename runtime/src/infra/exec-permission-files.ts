@@ -1097,23 +1097,143 @@ const SYSTEM_PROGRAM_PATH = /^\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+$/u;
  * program that name finds (`PATH=`, `LD_PRELOAD=`).
  */
 function recognisedCall(call: Call, words: ShellWord[]): boolean {
-  const { program, programWord } = call;
+  return reachedByName(call, words) && (judgedProgram(call.program) || READ_ONLY_PROGRAMS.has(call.program));
+}
+
+/** The call runs the program its name finds: a plain name or a system path, nothing re-pointing it. */
+function reachedByName(call: Call, words: ShellWord[]): boolean {
+  const { programWord } = call;
   if (programWord.opaque || programWord.glob) {
     return false;
   }
   if (programWord.text.includes("/") && !SYSTEM_PROGRAM_PATH.test(programWord.text)) {
     return false;
   }
-  const repointed = words.some(
+  return !words.some(
     (word) =>
       isAssignment(word) && isExecAffectingEnvVarName(word.text.slice(0, word.text.indexOf("=")).replace(/\+$/u, "")),
   );
-  return !repointed && (judgedProgram(program) || READ_ONLY_PROGRAMS.has(program));
+}
+
+/**
+ * The `gh` commands whose options here carry only text posted to GitHub (a
+ * body, a title or subject, a comment, release notes), as `gh <command> --help`
+ * lists them (gh 2.97). None of these commands writes a local file it is
+ * handed, so even a misread option (a value taken for an option name) at worst
+ * hands gh a file to read or upload, never one to write.
+ */
+const GH_TEXT_OPTIONS: ReadonlyArray<[RegExp, readonly string[]]> = [
+  [/^(?:pr|issue) comment$|^pr review$/u, ["-b", "--body"]],
+  [/^(?:pr|issue) (?:create|edit)$/u, ["-t", "--title", "-b", "--body"]],
+  [/^pr merge$/u, ["-t", "--subject", "-b", "--body"]],
+  [/^(?:pr|issue) (?:close|reopen)$/u, ["-c", "--comment"]],
+  [/^release (?:create|edit)$/u, ["-t", "--title", "-n", "--notes"]],
+];
+
+/** `git commit`'s long options: those that take the next word, and those that take none. */
+const GIT_COMMIT_VALUED = new Set(
+  "--reuse-message --reedit-message --fixup --squash --file --author --date --template --cleanup --trailer --pathspec-from-file".split(" "),
+);
+const GIT_COMMIT_FLAGS = new Set(
+  "--all --patch --interactive --dry-run --short --branch --porcelain --long --null --signoff --no-signoff --no-verify --verify --allow-empty --allow-empty-message --edit --no-edit --amend --no-post-rewrite --include --only --reset-author --quiet --verbose --status --no-status --untracked-files --gpg-sign --no-gpg-sign --pathspec-file-nul".split(" "),
+);
+
+/** The words of `git commit` that are its message (`-m`, `-am`, `-m<text>`, `--message[=]`); none on an option it does not know. */
+function gitMessageWords(args: ShellWord[]): ShellWord[] {
+  const found: ShellWord[] = [];
+  for (let i = 0; i < args.length && args[i].text !== "--"; i += 1) {
+    const text = args[i].text;
+    if (!isOption(args[i])) {
+      continue;
+    }
+    if (text.startsWith("--")) {
+      if (text === "--message") {
+        found.push(args[i + 1]);
+        i += 1;
+      } else if (text.startsWith("--message=")) {
+        found.push(args[i]);
+      } else if (GIT_COMMIT_VALUED.has(text)) {
+        i += 1;
+      } else if (!text.includes("=") && !GIT_COMMIT_FLAGS.has(text)) {
+        return [];
+      }
+      continue;
+    }
+    // A cluster of short options; the first that takes a value ends it.
+    for (const [j, letter] of [...text.slice(1)].entries()) {
+      if ("apsneiovqz".includes(letter)) {
+        continue;
+      }
+      // `-u` and `-S` take a value only when it is attached.
+      if (letter === "u" || letter === "S") {
+        break;
+      }
+      if (!"mCcFt".includes(letter)) {
+        return [];
+      }
+      const attached = j + 2 < text.length;
+      if (letter === "m") {
+        found.push(attached ? args[i] : args[i + 1]);
+      }
+      i += attached ? 0 : 1;
+      break;
+    }
+  }
+  return found;
+}
+
+/** The words of a `gh` command that are text options' values (`--body x`, `-bx`, `--body=x`). */
+function ghTextWords(args: ShellWord[]): ShellWord[] {
+  let i = 0;
+  // Only `-R/--repo <owner/repo>` may come before the command.
+  for (; args[i] && isOption(args[i]); i += 1) {
+    const text = args[i].text;
+    if (text === "-R" || text === "--repo") {
+      i += 1;
+    } else if (!text.startsWith("--repo=") && !/^-R./u.test(text)) {
+      return [];
+    }
+  }
+  const command = `${args[i]?.text} ${args[i + 1]?.text}`;
+  const options = GH_TEXT_OPTIONS.find(([pattern]) => pattern.test(command))?.[1] ?? [];
+  const found: ShellWord[] = [];
+  for (let j = i + 2; j < args.length && args[j].text !== "--"; j += 1) {
+    const text = args[j].text;
+    if (options.includes(text)) {
+      found.push(args[j + 1]);
+      j += 1;
+    } else if (options.some((name) => text.startsWith(name.startsWith("--") ? `${name}=` : name) && text !== name)) {
+      found.push(args[j]);
+    }
+  }
+  return found;
+}
+
+/**
+ * The words of a command that are only text a known program sends somewhere:
+ * a `git commit` message, a `gh` body or title. A permission file mentioned in
+ * one is not the program's to write (`gh pr comment 1 --body "~/.1p/1p.json is
+ * refused"`). Only `gh` and `git` reached by name, with no
+ * launcher, no re-pointing assignment and (for git) no global option.
+ */
+function textOnlyWords(simple: ShellSimpleCommand): Set<ShellWord | undefined> {
+  const call = resolveCall(simple.words);
+  if (!call || call.wrapped || !reachedByName(call, simple.words)) {
+    return new Set();
+  }
+  if (call.program === "git" && call.args[0]?.text === "commit") {
+    return new Set(gitMessageWords(call.args.slice(1)));
+  }
+  return new Set(call.program === "gh" ? ghTextWords(call.args) : []);
 }
 
 /** The permission file a command names through its own words or redirect targets: resolved, or as text. */
 function commandNamesFile(simple: ShellSimpleCommand, scan: Scan): string | null {
-  const words = [...simple.words, ...simple.redirects.map((redirect) => redirect.target)];
+  const textOnly = textOnlyWords(simple);
+  const words = [
+    ...simple.words.filter((word) => !textOnly.has(word)),
+    ...simple.redirects.map((redirect) => redirect.target),
+  ];
   for (const word of words) {
     const hit = wordNames(word, scan);
     if (hit) {
