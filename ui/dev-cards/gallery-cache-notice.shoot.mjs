@@ -1,7 +1,8 @@
 /**
  * The end-of-chat cache line (A-1126-39) in a real browser, on the shell gallery's chat page (the real Thread over the
  * stand-in gateway, `gallery-shell-gateway.ts`, whose `cache=` parameter sets the chat's compaction read): the
- * countdown, the last two minutes in seconds, gone quiet with New chat, and tidied up. Each state is checked and shot;
+ * summarising countdown and summarised where idle is at work, and where it is off the cold countdown, the last two
+ * minutes in seconds and gone quiet with New chat; the Help sidebar's lines, with no links. Each state is checked and shot;
  * typing hides the line and an emptied box brings it back; "Change this" opens Chat settings at the idle setting,
  * marked. A chat under 200k tokens at the countdown's moment shows no line (Frank, 26 Nov 2026 23:39). The line's mark
  * is in the avatar column on a desktop and an accent edge on a phone (23:48), and its arrival is sampled frame by frame
@@ -21,12 +22,15 @@ if (!base || !out) throw new Error("usage: gallery-cache-notice.shoot.mjs <base-
 mkdirSync(out, { recursive: true });
 
 const QUIET = "This chat has gone quiet, so your next message will take a little longer and cost more. A new chat is cheaper.";
+const SUMMARISED = "Earlier messages were summarised while you were away, so your next reply is quick and cheap.";
+// A-1127-03: where idle summarising is at work, the line says it will summarise; where it is off, the cold line.
 const CASES = [
+  { cache: "summarising", kind: "summarising", text: /In (10m|9m), earlier messages will be summarised to keep this chat quick and cheap\./ },
+  { cache: "summarised", kind: "summarised", text: SUMMARISED },
   { cache: "countdown", kind: "countdown", text: "This chat goes quiet in 5m" },
   // Read once the arrival has played, so a second or two may have gone.
   { cache: "seconds", kind: "countdown", text: /This chat goes quiet in 1m(30|29|28)s/ },
   { cache: "quiet", kind: "quiet", text: QUIET, newChat: true },
-  { cache: "tidied", kind: "tidied", text: "This chat was tidied up while you were away, so your next message is quick and cheap." },
 ];
 
 const browser = await chromium.launch();
@@ -67,7 +71,7 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
       await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=${c.cache}`, { waitUntil: "load", timeout: 60_000 });
       const line = page.locator("[data-cache-notice]");
       await line.waitFor({ timeout: 20_000 });
-      if (c.cache === "countdown") await page.screenshot({ path: path.join(out, `cache-notice-arriving-${viewport.name}.png`) });
+      if (c.cache === "summarising") await page.screenshot({ path: path.join(out, `cache-notice-arriving-${viewport.name}.png`) });
       await page.waitForTimeout(450);
       const arrival = await page.evaluate(() => window.__cacheArrival);
       console.log(`ARRIVAL ${viewport.name}/${c.cache} ${JSON.stringify(arrival.filter((_, i, all) => i % 3 === 0 || i === all.length - 1))}`);
@@ -110,7 +114,7 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
       await page.keyboard.press("Backspace");
       await page.waitForTimeout(300);
       check((await line.count()) === 1, `${viewport.name}/${c.cache}: not back once the box is empty`);
-      if (c.cache === "quiet" && viewport.name === "desktop") {
+      if (c.cache === "summarised" && viewport.name === "desktop") {
         await page.getByRole("link", { name: "Change this" }).click();
         const idle = page.getByRole("dialog").locator('[data-settings-item="idle"]');
         await idle.waitFor({ timeout: 15_000 });
@@ -126,25 +130,57 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 860 }, { name: "
       await context.close();
     }
   }
-  // The countdown's moment on a chat of 120k tokens: no line, since only a chat of 200k or more is warned.
-  const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.name === "phone" ? 2 : 1 });
+  // No line: the cold countdown's moment on a chat of 120k tokens (only a chat of 200k or more is warned), and a chat
+  // where idle is at work but under its threshold, so nothing will happen.
+  for (const cache of ["small", "under"]) {
+    const context = await browser.newContext({ viewport, deviceScaleFactor: viewport.name === "phone" ? 2 : 1 });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => errors.push(`${viewport.name}/${cache}: ${error.message}`));
+    try {
+      await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=${cache}`, { waitUntil: "load", timeout: 60_000 });
+      await page.getByRole("textbox").last().waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(3000);
+      const shown = await page.locator("[data-cache-notice]").count();
+      console.log(`CASE ${viewport.name}/${cache} ${JSON.stringify({ shown })}`);
+      check(shown === 0, `${viewport.name}/${cache}: a line where none belongs`);
+      if (cache === "small") await page.screenshot({ path: path.join(out, `cache-notice-small-${viewport.name}.png`) });
+    } catch (error) {
+      failed = true;
+      console.log(`FAIL ${viewport.name}/${cache}: ${String(error.message).split("\n")[0]}`);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+// The Help sidebar (the chat settings gallery's real SiteAssistPanel, `?help=1`): its lines, with no links.
+for (const cache of ["summarising", "summarised"]) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
-  page.on("pageerror", (error) => errors.push(`${viewport.name}/small: ${error.message}`));
+  page.on("pageerror", (error) => errors.push(`sidebar/${cache}: ${error.message}`));
   try {
-    await page.goto(`${base}/dev-cards/gallery-shell.html?page=chat&cache=small`, { waitUntil: "load", timeout: 60_000 });
-    await page.getByRole("textbox").last().waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(3000);
-    const shown = await page.locator("[data-cache-notice]").count();
-    console.log(`CASE ${viewport.name}/small ${JSON.stringify({ shown })}`);
-    check(shown === 0, `${viewport.name}/small: a line on a chat under 200k tokens`);
-    await page.screenshot({ path: path.join(out, `cache-notice-small-${viewport.name}.png`) });
+    await page.goto(`${base}/dev-cards/gallery-chat-settings.html?help=1&cache=${cache}`, { waitUntil: "load", timeout: 60_000 });
+    const line = page.locator("[data-site-assist-panel] [data-cache-notice]");
+    await line.waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(450);
+    const facts = await line.evaluate((el) => ({
+      kind: el.getAttribute("data-cache-notice"),
+      text: el.textContent,
+      links: el.querySelectorAll("a").length,
+    }));
+    console.log(`CASE sidebar/${cache} ${JSON.stringify(facts)}`);
+    check(facts.kind === cache, `sidebar/${cache}: kind ${facts.kind}`);
+    check(facts.links === 0, `sidebar/${cache}: ${facts.links} links in the sidebar`);
+    await line.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(out, `cache-notice-sidebar-${cache}.png`) });
   } catch (error) {
     failed = true;
-    console.log(`FAIL ${viewport.name}/small: ${String(error.message).split("\n")[0]}`);
+    console.log(`FAIL sidebar/${cache}: ${String(error.message).split("\n")[0]}`);
   } finally {
     await context.close();
   }
 }
+
 
 await browser.close();
 console.log(errors.length ? `errors:\n${errors.join("\n")}` : "no page errors");

@@ -19,10 +19,11 @@ describe("resolveCompactionSettings", () => {
     ).toEqual({
       trigger: { percent: 95 },
       summary: { tokens: 10_000 },
-      idle: { enabled: true, percent: 60 },
+      // Frank, 27 Nov 2026 00:40: idle summarises past 30% by default (A-1127-03).
+      idle: { enabled: true, percent: 30 },
       source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
     });
-    // Idle is on by default only once the chat's last turn shows it is the operator's.
+    // Idle is on by default only once the chat's turns show it is the operator's.
     expect(resolveCompactionSettings({ config: undefined, sessionKey: CHAT }).idle.enabled).toBe(false);
   });
 
@@ -72,7 +73,7 @@ describe("resolveCompactionSettings", () => {
       sessionKey: "agent:main:subagent:worker",
     });
 
-    expect(resolved.idle).toEqual({ enabled: true, percent: 60 });
+    expect(resolved.idle).toEqual({ enabled: true, percent: 30 });
     expect(resolved.source.idleEnabled).toBe("config");
   });
 });
@@ -107,6 +108,9 @@ const OWNER_ON_TELEGRAM = {
   messageChannel: "telegram",
   inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
 };
+
+/** The mark the runtime stores with the operator's own turn (run/session-last-turn-store.ts). */
+const OPERATOR_WROTE = { operatorTurnAt: 1_795_000_000_000 };
 
 describe("isCompactionIdleOnByDefault", () => {
   it.each([
@@ -166,9 +170,62 @@ describe("isCompactionIdleOnByDefault", () => {
       on: false,
     },
     {
-      name: "a chat another agent's session wrote to last",
+      name: "a chat another agent's session wrote to last, where the operator never wrote",
       key: CHAT,
       entry: lastTurnBy({ ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } }),
+      on: false,
+    },
+    // A-1127-03 (Frank, 27 Nov 2026 00:38, "idle chat should be the new default mode for chats"): a person's chat
+    // stays theirs when an agent writes into it or a scheduled run is the last turn.
+    {
+      name: "the operator's chat another agent's session wrote to last",
+      key: CHAT,
+      entry: lastTurnBy({ ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } }, OPERATOR_WROTE),
+      on: true,
+    },
+    {
+      name: "the operator's chat a scheduled run wrote to last",
+      key: CHAT,
+      entry: lastTurnBy({ trigger: "cron", senderIsOwner: true }, OPERATOR_WROTE),
+      on: true,
+    },
+    {
+      name: "the operator's chat a contact wrote to last",
+      key: "agent:main:telegram:direct:42",
+      entry: lastTurnBy({ ...OWNER_ON_TELEGRAM, senderIsOwner: false }, { chatType: "direct", ...OPERATOR_WROTE }),
+      on: false,
+    },
+    {
+      name: "the operator's chat an app on the HTTP API wrote to last",
+      key: CHAT,
+      entry: lastTurnBy(
+        { ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "external_user", sourceChannel: "openai-http" } },
+        OPERATOR_WROTE,
+      ),
+      on: false,
+    },
+    {
+      name: "the operator's chat another instance wrote to last",
+      key: CHAT,
+      entry: lastTurnBy(
+        { trigger: "user", inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" } },
+        OPERATOR_WROTE,
+      ),
+      on: false,
+    },
+    {
+      name: "a group the operator once wrote in, an agent last",
+      key: "agent:main:telegram:group:-100",
+      entry: lastTurnBy(
+        { ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } },
+        { chatType: "group", ...OPERATOR_WROTE },
+      ),
+      on: false,
+    },
+    {
+      name: "a sub-agent's session the operator wrote in",
+      key: "agent:main:subagent:worker",
+      entry: lastTurnBy({ ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } }, OPERATOR_WROTE),
       on: false,
     },
     { name: "a chat with no last turn yet", key: CHAT, entry: undefined, on: false },
@@ -218,6 +275,37 @@ describe("isCompactionIdleOnByDefault", () => {
     { name: "a run with no session", key: undefined, entry: lastTurnBy(OPERATOR_IN_WEB_CHAT), on: false },
   ])("is $on for $name", ({ key, entry, on }) => {
     expect(isCompactionIdleOnByDefault(key, entry)).toBe(on);
+  });
+
+  // A-1127-03, the Arc lead's list: idle summarises by default in every chat a person starts, at 30%, and stays off in
+  // every session an agent starts unless its own setting or the configuration turns it on.
+  const AN_AGENT_LAST = { ...OPERATOR_IN_WEB_CHAT, inputProvenance: { kind: "inter_session" } };
+  it.each([
+    { name: "the main web chat", key: "agent:main:main" },
+    { name: "the Help sidebar's chat", key: "agent:main:aa:5d1c0a52-7b0e-4c37-9a51-0f3c2f3b9e11" },
+    { name: "a person's chat with another agent", key: "agent:arc-coder:aa:0b6f4c8e-2f1d-4f6a-8d0e-3c9b1a7e5f20" },
+  ])("is on at 30% for $name, by the operator's turn and after an agent's message", ({ key }) => {
+    for (const entry of [lastTurnBy(OPERATOR_IN_WEB_CHAT, OPERATOR_WROTE), lastTurnBy(AN_AGENT_LAST, OPERATOR_WROTE)]) {
+      expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle).toEqual({
+        enabled: true,
+        percent: 30,
+      });
+    }
+  });
+
+  it.each([
+    { name: "a sub-agent's session", key: "agent:arc-coder:subagent:a2a-3f2b", over: {} },
+    { name: "a teammate start", key: "agent:main:aa:7a1e", over: { spawnedBy: "agent:arc-manager:main" } },
+    { name: "a coding harness's chat", key: "agent:arc-coder:acp:09c5c458", over: {} },
+    { name: "a scheduled run", key: "agent:main:cron:nightly:run:abc", over: {} },
+  ])("stays off for $name unless set", ({ key, over }) => {
+    const entry = lastTurnBy(AN_AGENT_LAST, over);
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle.enabled).toBe(false);
+    const set = { ...entry, compaction: { idle: { enabled: true, percent: 35 } } };
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry: set }).idle).toEqual({
+      enabled: true,
+      percent: 35,
+    });
   });
 
   it("still lets a session's own setting turn idle on for a chat driven from outside", () => {

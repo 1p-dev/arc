@@ -231,6 +231,9 @@ export function useChatReplyStuck() { return useContext(ChatReplyStuckContext); 
 
 /** Whether this chat's agent runs on another installation, as the provider asked `isRemoteAgent`. */
 const ChatAgentIsRemoteContext = createContext<boolean>(false);
+/** The surface this chat is drawn on, as its presence reports it: "webchat", or "site-assist" in the Help sidebar. */
+const ChatPresenceSurfaceContext = createContext<string>("webchat");
+export function useChatPresenceSurface() { return useContext(ChatPresenceSurfaceContext); }
 export function useChatAgentIsRemote() { return useContext(ChatAgentIsRemoteContext); }
 
 /**
@@ -1657,6 +1660,7 @@ export function AgentRuntimeProvider({
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
       <ChatCompactionContext.Provider value={isCompacting}>
+      <ChatPresenceSurfaceContext.Provider value={presenceSurface ?? "webchat"}>
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
       <ChatReplyStuckContext.Provider value={replyStuck && isRunning}>
@@ -1678,6 +1682,7 @@ export function AgentRuntimeProvider({
       </ChatReplyStuckContext.Provider>
       </ChatRemoteReplyWaitingContext.Provider>
       </ChatAgentIsRemoteContext.Provider>
+      </ChatPresenceSurfaceContext.Provider>
       </ChatCompactionContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>

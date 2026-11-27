@@ -11,15 +11,19 @@ import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettings
 import { useGateway } from "@/gateway/hooks";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { useChatPresenceSurface } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { cacheNoticeAt, nextCacheNoticeChangeMs, simpleTime, type CacheLifetimeInput, type CacheNotice } from "@/lib/cache-notice";
 import { cn } from "@/lib/utils";
 
 /** Chat settings at this chat's "While idle" compaction setting (`?settings=compaction/settings/idle`). */
 export const IDLE_SETTING_ADDRESS = "compaction/settings/idle";
 
-/** Frank's words for the line at zero (26 Nov 2026 22:48, via the Arc lead), exactly. */
+/** Where idle summarising is at work (Frank, 27 Nov 2026 00:38-00:40, via the Arc lead): before the check, and after it. */
+export const summarisingWords = (time: string) => `In ${time}, earlier messages will be summarised to keep this chat quick and cheap.`;
+export const SUMMARISED_WORDS = "Earlier messages were summarised while you were away, so your next reply is quick and cheap.";
+/** Where it is not: Frank's words for the line at zero (26 Nov 2026 22:48), exactly; the Help sidebar's leave out the new chat. */
 export const QUIET_WORDS = "This chat has gone quiet, so your next message will take a little longer and cost more. A new chat is cheaper.";
-export const TIDIED_WORDS = "This chat was tidied up while you were away, so your next message is quick and cheap.";
+export const QUIET_WORDS_IN_SIDEBAR = "This chat has gone quiet, so your next message will take a little longer and cost more.";
 export const countdownWords = (time: string) => `This chat goes quiet in ${time}: after that your next message takes a little longer and costs more.`;
 
 type CacheFacts = {
@@ -27,7 +31,13 @@ type CacheFacts = {
   lastRequestStartedAt: number | null;
   lastRequestPromptTokens: number | null;
   idleCompactedAt: number | null;
+  idleAtWork: boolean;
+  idleCheckAt: number | null;
 };
+
+/** After a reply, the idle timer arms its check as the turn is stored; a read that came first asks again this soon. */
+const ARMING_REREAD_MS = 15_000;
+const ARMING_REREADS = 3;
 
 /** A new chat with this chat's agent: `/chat` for the default agent, else `/chat/<agentId>` (web-ui-pages). */
 export function newChatPathFor(sessionKey: string): string {
@@ -36,12 +46,13 @@ export function newChatPathFor(sessionKey: string): string {
 }
 
 /**
- * The line at the end of a web chat about its prompt cache (A-1126-39, `lib/cache-notice.ts` has the rule): a
- * countdown to when the chat goes quiet, then a line suggesting a new chat, or, once the idle timer compacted the chat,
- * a line saying it was tidied up. The countdown and the quiet line are for a large chat only (200k prompt tokens on its
- * last request, `CACHE_NOTICE_MIN_PROMPT_TOKENS`); the tidied line shows whatever the size. It is the page's own: never in the transcript, never sent to the agent. It goes while
- * the person types and comes back when the box is empty again, and never shows while a reply runs. "Change this" opens
- * Chat settings at the chat's idle compaction setting.
+ * The line at the end of a web chat about its prompt cache (A-1126-39, A-1127-03; `lib/cache-notice.ts` has the rule).
+ * Where idle summarising is at work and will run, a countdown to it, then a line saying earlier messages were
+ * summarised. Where it is not, a countdown to when a large chat goes quiet, then a line suggesting a new chat. It is the
+ * page's own: never in the transcript, never sent to the agent. It goes while the person types and comes back when the
+ * box is empty again, and never shows while a reply runs. "Change this" opens Chat settings at the chat's idle
+ * setting. In the Help sidebar the line has no links: the panel has no Chat settings of its own and a new chat would
+ * leave the page (A-1127-03, "it opens new chat in another window").
  *
  * It reads the chat's compaction settings (`sessions.compaction.get`: the cache's lifetime on the last request's route
  * when that request started and how large it was, and the idle timer's last check), and the past compactions when the timer's own
@@ -75,6 +86,8 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
         lastRequestStartedAt: read.idle.lastRequestStartedAt,
         lastRequestPromptTokens: read.idle.lastRequestPromptTokens, // secret-scan-ok -- token count
         idleCompactedAt,
+        idleAtWork: read.idle.applies,
+        idleCheckAt: read.idle.nextCheckAt,
       });
       setNow(Date.now());
     } catch {
@@ -90,6 +103,17 @@ export function CacheNoticeLine({ sessionKey }: { sessionKey: string }) {
       alive.current = false;
     };
   }, [load]);
+
+  // Idle at work with no check armed yet, just after a request: the timer may arm it a moment after the read.
+  const rereads = useRef({ for: null as number | null, count: 0 });
+  useEffect(() => {
+    if (!facts?.idleAtWork || facts.idleCheckAt !== null || facts.lastRequestStartedAt === null) return;
+    if (rereads.current.for !== facts.lastRequestStartedAt) rereads.current = { for: facts.lastRequestStartedAt, count: 0 };
+    if (rereads.current.count >= ARMING_REREADS) return;
+    rereads.current.count += 1;
+    const timer = setTimeout(() => void load(), ARMING_REREAD_MS);
+    return () => clearTimeout(timer);
+  }, [facts, load]);
 
   // A reply that ends is a new last request.
   const wasRunning = useRef(running);
@@ -199,6 +223,19 @@ function bodyFace(): string {
 /** The room's open and close: a row reveal (ui-motion, 200 to 250 ms, no bounce). */
 const CACHE_NOTICE_REVEAL_S = 0.22;
 
+function wordsFor(notice: Exclude<CacheNotice, null>, inSidebar: boolean): string {
+  switch (notice.kind) {
+    case "summarising":
+      return summarisingWords(simpleTime(notice.remainingMs));
+    case "summarised":
+      return SUMMARISED_WORDS;
+    case "countdown":
+      return countdownWords(simpleTime(notice.remainingMs));
+    case "quiet":
+      return inSidebar ? QUIET_WORDS_IN_SIDEBAR : QUIET_WORDS;
+  }
+}
+
 function NoticeBody({
   notice,
   shown,
@@ -217,8 +254,9 @@ function NoticeBody({
   const outboard = useContext(OutboardAvatarsContext);
   const squeezed = useContext(CompactLayoutContext);
   const gutter = outboard && !squeezed;
-  const words = notice.kind === "tidied" ? TIDIED_WORDS : notice.kind === "quiet" ? QUIET_WORDS : countdownWords(simpleTime(notice.remainingMs));
-  const Icon = notice.kind === "tidied" ? Sparkles : Clock;
+  const inSidebar = useChatPresenceSurface() === "site-assist";
+  const words = wordsFor(notice, inSidebar);
+  const Icon = notice.kind === "summarised" ? Sparkles : Clock;
   const linkClass = "underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm";
   const away = shown ? undefined : -1;
   return (
@@ -240,11 +278,12 @@ function NoticeBody({
           <Icon className="size-4 text-info" strokeWidth={2} />
         </span>
       ) : null}
-      {/* A change of state (the countdown to quiet) crossfades its words, 150 ms. */}
+      {/* A change of state (the countdown to quiet, or to summarised) crossfades its words, 150 ms. */}
       <span key={notice.kind} className="animate-in fade-in-0 duration-150">
         {words}
-      </span>{" "}
-      {notice.kind === "quiet" ? (
+      </span>
+      {inSidebar ? null : " "}
+      {notice.kind === "quiet" && !inSidebar ? (
         <>
           <Link to={newChatPathFor(sessionKey)} className={linkClass} tabIndex={away}>
             New chat
@@ -252,7 +291,7 @@ function NoticeBody({
           {" · "}
         </>
       ) : null}
-      {settings.available ? (
+      {settings.available && !inSidebar ? (
         <Link to={settings.linkTo(IDLE_SETTING_ADDRESS)} state={settings.linkState} className={linkClass} tabIndex={away}>
           Change this
         </Link>

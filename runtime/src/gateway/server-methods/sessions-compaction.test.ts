@@ -141,7 +141,8 @@ describe("sessions.compaction.get", () => {
       trigger: { requestedTokens: 96_500, effectiveTokens: 96_500 },
       // An 8,192-token output limit asks for half of it, as Ollama's default does.
       summary: { targetTokens: 4_096, replyRoomTokens: 8_192, cappedByOutputLimit: true },
-      idleThresholdTokens: 72_000,
+      // 30%, idle's default, of the same room.
+      idleThresholdTokens: 51_000,
     });
   });
 
@@ -239,10 +240,10 @@ describe("sessions.compaction.get", () => {
       resolveCompactionCharsPerToken,
     );
     expect(answer.idle.thresholdTokens).toBe(
-      compactionThresholdTokens({ percent: 60, contextWindowTokens: 50_000, basePromptTokens: base }), // secret-scan-ok -- token count
+      compactionThresholdTokens({ percent: 30, contextWindowTokens: 50_000, basePromptTokens: base }), // secret-scan-ok -- token count
     );
     // The current model's own figure is unchanged.
-    expect(answer.onModel.idleThresholdTokens).toBe(72_000);
+    expect(answer.onModel.idleThresholdTokens).toBe(51_000);
   });
 
   it("shows the idle timer's next and last check of the session", () => {
