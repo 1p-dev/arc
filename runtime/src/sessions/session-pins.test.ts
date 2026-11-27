@@ -105,7 +105,7 @@ describe("the size check when a pin is added", () => {
     expect(verdict).toEqual({
       ok: true,
       total: 22 * 1024,
-      warning: "Pinned over 16 KB: arc/working-note.md (18 KB) — trim it, or unpin it and search for it instead.",
+      warning: "Pinned over 16 KB: arc/working-note.md (18 KB). Trim it, or unpin it and search for it instead.",
     });
 
     // Just past 16 KB rounds up so it never reads as the limit itself.
@@ -118,7 +118,7 @@ describe("the size check when a pin is added", () => {
       { label: "arc/a.md", bytes: 20 * 1024 },
     ]);
     expect(two.ok && two.warning).toBe(
-      "Pinned over 16 KB: arc/a.md (20 KB), arc/b.md (17 KB) — trim them, or unpin them and search for them instead.",
+      "Pinned over 16 KB: arc/a.md (20 KB), arc/b.md (17 KB). Trim them, or unpin them and search for them instead.",
     );
 
     // A bundled skill over 16 KB is not warned by the per-file note budget.
@@ -130,7 +130,7 @@ describe("the size check when a pin is added", () => {
     // Operator advice avoids the bare word "pin".
     const forOperator = pinsSizeVerdict([{ label: "arc/working-note.md", bytes: 18 * 1024 }], "operator");
     expect(forOperator.ok && forOperator.warning).toBe(
-      "Over 16 KB: arc/working-note.md (18 KB) — trim it, or remove it and let the agent search for it instead.",
+      "Over 16 KB: arc/working-note.md (18 KB). Trim it, or remove it and let the agent search for it instead.",
     );
     expect(forOperator.ok && forOperator.warning).not.toMatch(/\b(un)?pins?\b/i);
 

@@ -310,9 +310,9 @@ export function formatOversizedPinsWarning(
   const plural = oversized.length > 1;
   const target = plural ? "them" : "it";
   if (advise === "operator") {
-    return `Over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named} — trim ${target}, or remove ${target} and let the agent search for ${target} instead.`;
+    return `Over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. Trim ${target}, or remove ${target} and let the agent search for ${target} instead.`;
   }
-  return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named} — trim ${target}, or unpin ${target} and search for ${target} instead.`;
+  return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. Trim ${target}, or unpin ${target} and search for ${target} instead.`;
 }
 
 /**

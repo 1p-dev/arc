@@ -219,7 +219,7 @@ describe("the pinned-files text", () => {
     expect(prepared).toBeDefined();
     expect(prepared?.text).toContain(bigBody);
     expect(prepared?.text).toContain(
-      "Pinned over 16 KB: arc/WORKING.md (18 KB) — trim it, or unpin it and search for it instead.",
+      "Pinned over 16 KB: arc/WORKING.md (18 KB). Trim it, or unpin it and search for it instead.",
     );
     expect(pinnedCopyBlocks(prepared?.text ?? "").map((block) => block.key)).toEqual(["arc/WORKING.md"]);
 
