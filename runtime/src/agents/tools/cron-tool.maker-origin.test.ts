@@ -17,7 +17,10 @@ import { creatorOriginOfSessionRow } from "../../sessions/session-origin.js";
 
 const { callGatewayMock } = vi.hoisted(() => ({ callGatewayMock: vi.fn() }));
 vi.mock("../../gateway/call.js", () => ({ callGateway: (opts: unknown) => callGatewayMock(opts) }));
-vi.mock("../agent-scope.js", () => ({ resolveSessionAgentId: () => "agent-123" }));
+vi.mock("../agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agent-scope.js")>()),
+  resolveSessionAgentId: () => "agent-123",
+}));
 
 const { createCronTool: createRealCronTool } = await import("./cron-tool.js");
 

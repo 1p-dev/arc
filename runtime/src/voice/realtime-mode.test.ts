@@ -27,7 +27,10 @@ const { agentName, agentScope, instructions, operator, jail, cardFacts, timeZone
 }));
 
 vi.mock("../agents/agent-name.js", () => agentName);
-vi.mock("../agents/agent-scope.js", () => agentScope);
+vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
+  ...agentScope,
+}));
 vi.mock("../agents/prompt-config/instruction-files.js", () => instructions);
 vi.mock("../agents/prompt/operator-section.js", () => operator);
 vi.mock("../agents/policy/local-resource-principal.js", () => jail);

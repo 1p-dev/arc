@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   loadProviderUsageSummaryCached: vi.fn(async (): Promise<UsageSummary> => ({ updatedAt: 1, providers: [] })),
 }));
 
-vi.mock("../agents/agent-scope.js", () => ({ resolveAgentDir: mocks.resolveAgentDir }));
+vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
+  resolveAgentDir: mocks.resolveAgentDir,
+}));
 vi.mock("../agents/model-auth.js", () => ({
   hasAvailableAuthForProvider: mocks.hasAvailableAuthForProvider,
 }));

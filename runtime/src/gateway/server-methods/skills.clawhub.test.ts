@@ -20,7 +20,8 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   writeConfigFile: vi.fn(),
 }));
 
-vi.mock("../../agents/agent-scope.js", () => ({
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   listAgentIds: vi.fn(() => ["main"]),
   resolveDefaultAgentId: () => resolveDefaultAgentIdMock(),
   resolveAgentWorkspaceDir: () => resolveAgentWorkspaceDirMock(),

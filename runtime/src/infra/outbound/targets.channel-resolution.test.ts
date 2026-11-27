@@ -31,7 +31,8 @@ vi.mock("../../channels/plugins/index.js", () => ({
   normalizeChannelId: normalizeChannel,
 }));
 
-vi.mock("../../agents/agent-scope.js", () => ({
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   resolveDefaultAgentId: () => "main",
   resolveAgentWorkspaceDir: () => TEST_WORKSPACE_ROOT,
 }));

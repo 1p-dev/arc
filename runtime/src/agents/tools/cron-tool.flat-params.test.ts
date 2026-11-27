@@ -4,7 +4,8 @@ const { callGatewayToolMock } = vi.hoisted(() => ({
   callGatewayToolMock: vi.fn(),
 }));
 
-vi.mock("../agent-scope.js", () => ({
+vi.mock("../agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agent-scope.js")>()),
   resolveSessionAgentId: () => "agent-123",
 }));
 
