@@ -3,6 +3,7 @@ import path from "node:path";
 import type { BrowserProfileConfig, PlayerOneConfig } from "../config/config.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { deriveDefaultBrowserCdpPortRange } from "../config/port-defaults.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveUserPath } from "../utils.js";
 import { resolvePlayerOneUserDataDir } from "./chrome.js";
 import { parseHttpUrl, resolveProfile } from "./config.js";
@@ -40,8 +41,11 @@ export type DeleteProfileResult = {
   ok: true;
   profile: string;
   deleted: boolean;
+  /** Present when the profile was removed from config and memory, but its local data folder could not be moved to Trash. */
+  leftBehindDir?: string;
 };
 
+const log = createSubsystemLogger("browser").child("profiles");
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 const cdpPortRange = (resolved: {
@@ -114,6 +118,20 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       if (driver === "existing-session") {
         throw new BrowserValidationError(
           "driver=existing-session does not accept cdpUrl; it attaches via the Chrome MCP auto-connect flow",
+        );
+      }
+    }
+
+    // Refuse creating a local managed profile over an existing user-data folder
+    // (for example one left behind by a failed Trash move) so a new profile with
+    // the same name cannot silently inherit old cookies or sign-ins.
+    if (!rawCdpUrl && driver !== "existing-session") {
+      const userDataDir = resolvePlayerOneUserDataDir(name);
+      const profileDir = path.dirname(userDataDir);
+      if (fs.existsSync(userDataDir) || fs.existsSync(profileDir)) {
+        const existingDir = fs.existsSync(userDataDir) ? userDataDir : profileDir;
+        throw new BrowserConflictError(
+          `browser profile data directory already exists for "${name}" (${existingDir}); remove or move it before reusing this profile name`,
         );
       }
     }
@@ -245,27 +263,42 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     }
 
     let deleted = false;
+    let leftBehindDir: string | undefined;
     const resolved = resolveProfile(state.resolved, name);
 
-    if (resolved?.cdpIsLoopback && resolved.driver === "player-one") {
-      try {
-        await ctx.forProfile(name).stopRunningBrowser();
-      } catch {
-        // ignore
-      }
+    try {
+      if (resolved?.cdpIsLoopback && resolved.driver === "player-one") {
+        try {
+          await ctx.forProfile(name).stopRunningBrowser();
+        } catch {
+          // ignore
+        }
 
-      const userDataDir = resolvePlayerOneUserDataDir(name, resolved.userDataDir);
-      const profileDir = path.dirname(userDataDir);
-      if (fs.existsSync(profileDir)) {
-        await movePathToTrash(profileDir);
-        deleted = true;
+        const userDataDir = resolvePlayerOneUserDataDir(name, resolved.userDataDir);
+        const profileDir = path.dirname(userDataDir);
+        if (fs.existsSync(profileDir)) {
+          try {
+            await movePathToTrash(profileDir);
+            deleted = true;
+          } catch (err) {
+            leftBehindDir = profileDir;
+            log.warn(
+              `deleted browser profile "${name}" from config, but could not move its data folder to Trash (${profileDir}): ${String(err)}`,
+            );
+          }
+        }
       }
+    } finally {
+      delete state.resolved.profiles[name];
+      state.profiles.delete(name);
     }
 
-    delete state.resolved.profiles[name];
-    state.profiles.delete(name);
-
-    return { ok: true, profile: name, deleted };
+    return {
+      ok: true,
+      profile: name,
+      deleted,
+      ...(leftBehindDir ? { leftBehindDir } : {}),
+    };
   };
 
   return {

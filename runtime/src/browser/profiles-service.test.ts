@@ -33,6 +33,19 @@ vi.mock("./trash.js", () => ({
   movePathToTrash: vi.fn(async (targetPath: string) => targetPath),
 }));
 
+const warnMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => ({
+    child: () => ({
+      warn: warnMock,
+      info: vi.fn(),
+      debug: vi.fn(),
+      error: vi.fn(),
+    }),
+  }),
+}));
+
 vi.mock("./chrome.js", () => ({
   resolvePlayerOneUserDataDir: vi.fn(() => "/tmp/player-one-test/player-one/user-data"),
 }));
@@ -80,6 +93,8 @@ describe("BrowserProfilesService", () => {
     ({ resolveBrowserConfig } = await import("./config.js"));
     ({ createBrowserProfilesService } = await import("./profiles-service.js"));
     vi.clearAllMocks();
+    warnMock.mockReset();
+    vi.mocked(resolvePlayerOneUserDataDir).mockReturnValue("/tmp/player-one-test/player-one/user-data");
   });
 
   it("allocates next local port for new profiles", async () => {
@@ -347,5 +362,67 @@ describe("BrowserProfilesService", () => {
     expect(result.deleted).toBe(false);
     expect(ctx.forProfile).not.toHaveBeenCalled();
     expect(movePathToTrash).not.toHaveBeenCalled();
+  });
+
+  it("drops the profile from memory, warns, and names the left-behind folder when movePathToTrash throws", async () => {
+    const resolved = resolveBrowserConfig({
+      profiles: {
+        work: { cdpPort: 18801, color: "#0066CC" },
+      },
+    });
+    const { ctx, state } = createCtx(resolved);
+    state.profiles.set("work", {} as never);
+
+    vi.mocked(loadConfig).mockReturnValue({
+      browser: {
+        defaultProfile: "player-one",
+        profiles: {
+          "player-one": { cdpPort: 18800, color: "#FF4500" },
+          work: { cdpPort: 18801, color: "#0066CC" },
+        },
+      },
+    });
+
+    const tempDir = fs.mkdtempSync(path.join("/tmp", "player-one-profile-trash-fail-"));
+    const userDataDir = path.join(tempDir, "work", "user-data");
+    const profileDir = path.dirname(userDataDir);
+    fs.mkdirSync(userDataDir, { recursive: true });
+    vi.mocked(resolvePlayerOneUserDataDir).mockReturnValueOnce(userDataDir);
+    vi.mocked(movePathToTrash).mockRejectedValueOnce(new Error("EACCES: permission denied"));
+
+    const service = createBrowserProfilesService(ctx);
+    const result = await service.deleteProfile("work");
+
+    expect(result).toEqual({
+      ok: true,
+      profile: "work",
+      deleted: false,
+      leftBehindDir: profileDir,
+    });
+    expect(state.resolved.profiles.work).toBeUndefined();
+    expect(state.profiles.has("work")).toBe(false);
+    expect(writeConfigFile).toHaveBeenCalledTimes(1);
+    expect(warnMock).toHaveBeenCalledWith(expect.stringContaining(profileDir));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("refuses createProfile when the managed user-data folder for that name already exists", async () => {
+    const resolved = resolveBrowserConfig({});
+    const { ctx, state } = createCtx(resolved);
+    vi.mocked(loadConfig).mockReturnValue({ browser: { profiles: {} } });
+
+    const tempDir = fs.mkdtempSync(path.join("/tmp", "player-one-profile-leftover-"));
+    const userDataDir = path.join(tempDir, "work", "user-data");
+    fs.mkdirSync(userDataDir, { recursive: true });
+    vi.mocked(resolvePlayerOneUserDataDir).mockReturnValueOnce(userDataDir);
+
+    const service = createBrowserProfilesService(ctx);
+    await expect(service.createProfile({ name: "work" })).rejects.toThrow(
+      new RegExp(`already exists for "work".*${userDataDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+
+    expect(writeConfigFile).not.toHaveBeenCalled();
+    expect(state.resolved.profiles.work).toBeUndefined();
+    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 });

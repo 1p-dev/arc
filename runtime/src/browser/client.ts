@@ -200,6 +200,7 @@ export type BrowserDeleteProfileResult = {
   ok: true;
   profile: string;
   deleted: boolean;
+  leftBehindDir?: string;
 };
 
 export async function browserDeleteProfile(
