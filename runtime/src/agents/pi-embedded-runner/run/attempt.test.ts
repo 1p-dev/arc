@@ -11,6 +11,7 @@ import {
   composeSystemPromptWithHookContext,
   persistSessionsYieldContextMessage,
   isOllamaCompatProvider,
+  modelSupportsDeferredToolUniverse,
   prependSystemPromptAddition,
   queueSessionsYieldInterruptMessage,
   resolveAttemptFsWorkspaceOnly,
@@ -1015,6 +1016,38 @@ describe("progressive tool response wrapper ordering", () => {
 
     expect(finalToolCall.name).toBe("tools_load");
     expect(finalToolCall.arguments).toEqual({ tools: ["web_search"], call: { query: "Malta" } });
+  });
+});
+
+describe("modelSupportsDeferredToolUniverse (A-1125-72)", () => {
+  it("disables deferred tool universe on Bedrock Converse routes even if compat sets the flag", () => {
+    expect(
+      modelSupportsDeferredToolUniverse({
+        api: "bedrock-converse-stream",
+        compat: { supportsDeferredToolUniverse: true },
+      }),
+    ).toBe(false);
+    expect(
+      modelSupportsDeferredToolUniverse({
+        api: "player-one-bedrock-shaped:amazon-bedrock:https%3A%2F%2Fbedrock-runtime.us-east-1.amazonaws.com:off",
+        compat: { supportsDeferredToolUniverse: true },
+      }),
+    ).toBe(false);
+  });
+
+  it("enables deferred tool universe for anthropic-messages rows that set the flag", () => {
+    expect(
+      modelSupportsDeferredToolUniverse({
+        api: "anthropic-messages",
+        compat: { supportsDeferredToolUniverse: true },
+      }),
+    ).toBe(true);
+    expect(
+      modelSupportsDeferredToolUniverse({
+        api: "anthropic-messages",
+        compat: {},
+      }),
+    ).toBe(false);
   });
 });
 
