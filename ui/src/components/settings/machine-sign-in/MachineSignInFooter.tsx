@@ -9,6 +9,7 @@ import { useStartChat } from "@/hooks/useStartChat";
 import {
   ANTIGRAVITY_SETUP_SKILL,
   antigravitySignInAgainPrompt,
+  MACHINE_SIGN_IN_NO_QUOTA_LINE,
   machineUsageGroups,
   onlyHarnessLabel,
   type MachineSignInStatus,
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 /**
  * Under the Accounts row of a sign-in held on a computer (plan A-1126-42): its
  * usage, group by group with reset times, each bar saying what is LEFT (Frank,
- * 26 Nov 2026); "Sign in again", which opens a chat with the assistant on the
+ * 26 Nov 2026), or, with no reading (Google shares none), the line that says so; "Sign in again", which opens a chat with the assistant on the
  * antigravity-setup skill, since only Google's app on that computer can sign
  * in; and its Used for, one fixed row for the one harness it serves.
  */
@@ -60,7 +61,11 @@ export function MachineSignInFooter({
             </div>
           ))}
         </div>
-      ) : null}
+      ) : (
+        <p className="text-xs text-muted-foreground" data-machine-usage-unshared>
+          {MACHINE_SIGN_IN_NO_QUOTA_LINE}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"

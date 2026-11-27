@@ -185,7 +185,7 @@ function AccountHeader({
             {subtitle.join("\u00a0· ")}
           </span>
         ) : null}
-        {/* A harness sign-in's plan is the one its session named ("Google AI Ultra"), else the runtime's inference from its limits ("Pro or Ultra (inferred)"). */}
+        {/* A harness sign-in's plan is the one its session named ("Google AI Ultra"), kept on its account. */}
         <AccountTags
           plan={account ? planTierLabel(account) : chip.provider?.signIn ? chip.provider.plan : undefined}
           uses={uses}

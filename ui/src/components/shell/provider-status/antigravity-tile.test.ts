@@ -5,7 +5,7 @@ import { headerChipTileState, tileCaptionText, tileValueText } from "./tile-stat
 
 /**
  * An Antigravity CLI sign-in's tile (A-1126-41): one per usage entry the runtime sends for it, named by its computer,
- * drawn from its stored /usage read, Paused while it rests, and "Not read yet" before any read.
+ * showing the plan a session named (Google shares no quota left), and Paused while its account rests.
  */
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
@@ -47,11 +47,14 @@ describe("an Antigravity CLI sign-in's tile", () => {
     expect(withSignIn).toHaveLength(without.length + 1);
   });
 
-  it("says Not read yet before any read", () => {
-    const [chip] = chipsFor([signIn()]);
-    const state = headerChipTileState(chip, chipCooldown({}, chip));
+  it("shows the plan a session named, never Not read yet: Google shares no reading to wait for", () => {
+    const [named] = chipsFor([signIn({ plan: "Google AI Ultra" })]);
+    const namedState = headerChipTileState(named, chipCooldown({}, named));
+    expect(namedState).toEqual({ kind: "unshared", plan: "Google AI Ultra" });
+    expect(tileValueText(namedState)).toBe("Google AI Ultra");
 
-    expect(tileValueText(state)).toBe("Not read yet");
+    const [unnamed] = chipsFor([signIn()]);
+    expect(tileValueText(headerChipTileState(unnamed, chipCooldown({}, unnamed)))).toBe("Signed in");
   });
 
   it("shows the most-used limit of the last read, and when it was read", () => {
