@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { listSidekickLineNodes, setSidekickPromptNodeSource, type SidekickLineNode } from "./sidekick-node-prompt.js";
 import {
+  isOperatorDeviceEntry,
+  OPERATOR_DEVICE_ENTRY_PLACEHOLDER,
   planSidekickLineEntries,
   readLastSidekickStates,
   sidekickModeRollupKey,
@@ -231,7 +233,7 @@ describe("listSidekickLineNodes", () => {
 });
 
 describe("withoutOperatorDeviceEntries", () => {
-  it("takes out every entry that describes the operator's paired devices, and nothing else", () => {
+  it("replaces every entry that describes the operator's paired devices with a fixed placeholder of the same shape, and touches nothing else", () => {
     const line = sidekickEntry("n-pc", { computer: "Frank's PC", line: PC.line }, PC.line);
     const windowAttached = buildSystemEntryMessage({
       type: "system-notice",
@@ -245,26 +247,57 @@ describe("withoutOperatorDeviceEntries", () => {
     });
     const restart = buildSystemEntryMessage({ type: "gateway-restart", text: "restarted" });
 
-    expect(withoutOperatorDeviceEntries([USER, line, windowAttached, otherSurface, restart, ASSISTANT])).toEqual([
-      USER,
-      otherSurface,
-      restart,
-      ASSISTANT,
-    ]);
+    const masked = withoutOperatorDeviceEntries([USER, line, windowAttached, otherSurface, restart, ASSISTANT]);
+    expect(masked).toHaveLength(6);
+    expect(masked[0]).toBe(USER);
+    expect(masked[3]).toBe(otherSurface);
+    expect(masked[4]).toBe(restart);
+    expect(masked[5]).toBe(ASSISTANT);
+
+    for (const [slot, original] of [
+      [masked[1], line],
+      [masked[2], windowAttached],
+    ] as const) {
+      expect(isOperatorDeviceEntry(slot)).toBe(false);
+      expect(slot).toMatchObject({
+        role: "user",
+        content: `[system] ${OPERATOR_DEVICE_ENTRY_PLACEHOLDER}`,
+        timestamp: original.timestamp,
+        provenance: { kind: "internal_system" },
+        playerOneSystem: { type: "system-notice", severity: "info", forwardToModel: true },
+      });
+      const serialized = JSON.stringify(slot);
+      expect(serialized).not.toContain("Sidekick");
+      expect(serialized).not.toContain("sidekick");
+      expect(serialized).not.toContain("Frank");
+      expect(serialized).not.toContain("n-pc");
+    }
+
+    // Running again over already-masked history is a no-op (same array reference).
+    expect(withoutOperatorDeviceEntries(masked)).toBe(masked);
   });
 
-  it("returns the same array when there is nothing to take out, so the payload is untouched", () => {
+  it("returns the same array when there is nothing to replace, so the payload is untouched", () => {
     const messages = [USER, ASSISTANT];
     expect(withoutOperatorDeviceEntries(messages)).toBe(messages);
   });
 
-  it("takes out a surface entry written before the rename, under its old surface name (ruling 45)", () => {
+  it("replaces a surface entry written before the rename, under its old surface name (ruling 45)", () => {
     // Literal on purpose: the surface an older Sidekick reported, as stored.
     const oldBrowser = buildSystemEntryMessage({
       type: "system-notice",
       text: "Surface attached: rider-browser",
       data: { source: "surface", surface: "rider-browser", event: "attached", instanceId: "b1" },
     });
-    expect(withoutOperatorDeviceEntries([USER, oldBrowser, ASSISTANT])).toEqual([USER, ASSISTANT]);
+    const masked = withoutOperatorDeviceEntries([USER, oldBrowser, ASSISTANT]);
+    expect(masked).toHaveLength(3);
+    expect(masked[0]).toBe(USER);
+    expect(masked[2]).toBe(ASSISTANT);
+    expect(JSON.stringify(masked[1])).not.toContain("rider-browser");
+    expect(masked[1]).toMatchObject({
+      role: "user",
+      content: `[system] ${OPERATOR_DEVICE_ENTRY_PLACEHOLDER}`,
+      playerOneSystem: { type: "system-notice", severity: "info", forwardToModel: true },
+    });
   });
 });

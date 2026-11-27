@@ -1045,15 +1045,18 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     });
     await Promise.resolve(denied({} as never, { messages: [sidekickEntry, question] } as never, {} as never));
     const [, deniedContext] = baseFn.mock.calls[0] ?? [];
-    const deniedMessages = (deniedContext as { messages: Array<{ content: unknown }> }).messages;
+    const deniedMessages = (deniedContext as { messages: Array<{ role?: unknown; content: unknown }> }).messages;
     expect(JSON.stringify(deniedMessages)).not.toContain("Sidekick");
+    expect(JSON.stringify(deniedMessages)).not.toContain("Frank");
     expect(deniedMessages.at(-1)?.content).toEqual(question.content);
 
     const allowed = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]));
     await Promise.resolve(allowed({} as never, { messages: [sidekickEntry, question] } as never, {} as never));
     const [, allowedContext] = baseFn.mock.calls[1] ?? [];
-    const allowedMessages = (allowedContext as { messages: unknown[] }).messages;
+    const allowedMessages = (allowedContext as { messages: Array<{ role?: unknown; content: unknown }> }).messages;
     expect(JSON.stringify(allowedMessages)).toContain("Sidekick on Frank's PC");
+    // Same history shape: the placeholder occupies the exact message slot and role.
+    expect(deniedMessages.map((m) => m.role)).toEqual(allowedMessages.map((m) => m.role));
   });
 
   it("drops malformed assistant tool calls from outbound context before provider replay", async () => {

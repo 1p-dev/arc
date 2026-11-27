@@ -25,6 +25,7 @@ import { createAnthropicNativeCacheControlWrapper } from "../proxy-stream-wrappe
 import { createRunToolPlan, type RunToolPlan } from "../run-tool-plan.js";
 import { dropThinkingBlocks } from "../thinking.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
+import { resolveAttemptHistoryForTurn } from "./attempt-prompt-isolation.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./attempt.js";
 
 /**
@@ -225,7 +226,7 @@ function plannedTools(): ToolSet {
 }
 
 /** The provider half of the stack `run/attempt.ts` builds for a direct Anthropic model, in its order. */
-function providerStack(policy: TranscriptPolicy, toolSet: ToolSet): StreamFn {
+function providerStack(policy: TranscriptPolicy, toolSet: ToolSet, sidekickEntriesHidden = false): StreamFn {
   let fn: StreamFn = streamSimple as unknown as StreamFn;
   fn = createAnthropicNativeCacheControlWrapper(fn, CACHE_PARAMS, toolSet.plan);
   fn = createAnthropicEffortWrapper(fn, "high");
@@ -248,7 +249,9 @@ function providerStack(policy: TranscriptPolicy, toolSet: ToolSet): StreamFn {
         options,
       );
   }
-  return wrapStreamFnSanitizeMalformedToolCalls(fn, toolSet.names, policy);
+  return wrapStreamFnSanitizeMalformedToolCalls(fn, toolSet.names, policy, {
+    dropOperatorDeviceEntries: sidekickEntriesHidden,
+  });
 }
 
 async function capturePayload(stack: StreamFn, context: Parameters<StreamFn>[1]): Promise<Payload> {
@@ -299,6 +302,8 @@ type Turn = {
   steer?: AgentMessage[];
   /** Steered into the loop while the model answers call `atCall` (0-based), as a mid-turn message is. */
   midTurn?: { atCall: number; message: AgentMessage };
+  /** True for a stranger, voice caller or non-owner turn whose model may not read operator device entries (#810). */
+  sidekickEntriesHidden?: boolean;
 };
 
 type CapturedRequest = { label: string; payload: Payload };
@@ -318,7 +323,7 @@ async function runOnce(params: {
   runId: string;
 }): Promise<CapturedRequest[]> {
   const { turn, transcript } = params;
-  const stack = providerStack(params.policy, params.toolSet);
+  const stack = providerStack(params.policy, params.toolSet, turn.sidekickEntriesHidden === true);
   const requests: CapturedRequest[] = [];
   let call = 0;
   // Assigned before the first call; the stream function only runs inside prompt().
@@ -374,10 +379,13 @@ async function runOnce(params: {
  * Everything `run/attempt.ts` puts between the session file and pi's state.
  * The transcript is read through JSON, as a run reads the session file.
  */
-async function replay(transcript: SessionManager, policy: TranscriptPolicy, _turn: Turn): Promise<AgentMessage[]> {
+async function replay(transcript: SessionManager, policy: TranscriptPolicy, turn: Turn): Promise<AgentMessage[]> {
   const fromFile = JSON.parse(JSON.stringify(transcript.buildSessionContext().messages)) as AgentMessage[];
   const prior = await sanitizeSessionHistory({
-    messages: fromFile,
+    messages: resolveAttemptHistoryForTurn({
+      messages: fromFile,
+      sidekickEntriesHidden: turn.sidekickEntriesHidden === true,
+    }),
     modelApi: model.api,
     modelId: model.id,
     provider: model.provider,
@@ -626,6 +634,70 @@ describe("the cached prefix is append-only for every kind of injected turn (A-11
         ).toBe(true);
       }
       expect(JSON.stringify((requests.at(-1) as CapturedRequest).payload)).toContain('"tool_reference"');
+    });
+
+    it("hidden operator-device entries keep the same history shape and stay byte-identical across hidden turns (#810)", async () => {
+      const requests = await chat({
+        policy: policyOf(),
+        seed: (transcript) => {
+          transcript.appendMessage(
+            buildSystemEntryMessage({
+              type: "sidekick-mode-changed",
+              text: "[Sidekick on Sam's PC: Full access]",
+              rollupKey: "sidekick-mode:n-pc",
+              modelContextLimit: 1,
+              data: { nodeId: "n-pc", computer: "Sam's PC", mode: "full-access" },
+              now: 1_000,
+            }) as never,
+          );
+          transcript.appendMessage({ role: "user", content: "Check the build.", timestamp: 1_001 } as never);
+          transcript.appendMessage(answerTurn("Build is green.") as never);
+          transcript.appendMessage(
+            buildSystemEntryMessage({
+              type: "gateway-restart",
+              text: "Gateway restarted cleanly.",
+              now: 1_002,
+            }) as never,
+          );
+        },
+        turns: [
+          { label: "owner turn", prompt: "Owner follow-up.", script: [answerTurn("Owner reply.")] },
+          {
+            label: "hidden turn 1",
+            prompt: "Stranger question.",
+            sidekickEntriesHidden: true,
+            script: [answerTurn("Stranger reply 1.")],
+          },
+          {
+            label: "hidden turn 2",
+            prompt: "Another stranger question.",
+            sidekickEntriesHidden: true,
+            script: [answerTurn("Stranger reply 2.")],
+          },
+        ],
+      });
+
+      const [ownerReq, hiddenReq1, hiddenReq2] = requests;
+      expect(ownerReq).toBeDefined();
+      expect(hiddenReq1).toBeDefined();
+      expect(hiddenReq2).toBeDefined();
+
+      // Privacy: no device details leak on hidden turns.
+      expect(JSON.stringify(hiddenReq1.payload)).not.toContain("Sidekick");
+      expect(JSON.stringify(hiddenReq1.payload)).not.toContain("Sam's PC");
+      expect(JSON.stringify(hiddenReq1.payload)).not.toContain("Full access");
+
+      // History shape stays identical between the owner turn and the hidden turn:
+      // the device entry slot stays in place, so later messages (including the
+      // later gateway-restart system entry) do not shift index or gain the
+      // one-time system explanation.
+      const ownerMessages = serialisedMessages(ownerReq.payload);
+      const hiddenMessages1 = serialisedMessages(hiddenReq1.payload);
+      expect(hiddenMessages1.length).toBeGreaterThan(ownerMessages.length);
+      expect(hiddenMessages1.slice(1, ownerMessages.length)).toEqual(ownerMessages.slice(1));
+
+      // Consecutive hidden turns keep the entire cached prefix byte-identical.
+      expectCachedPrefixKept(hiddenReq1, hiddenReq2);
     });
   });
 
