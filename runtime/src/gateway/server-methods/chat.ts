@@ -17,8 +17,8 @@ import {
   queuePendingChatAbortPersistence,
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
-import { abortEmbeddedPiRunFor, findActiveEmbeddedRunForChat } from "../../agents/pi-embedded-runner/runs.js";
 import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.js";
+import { abortEmbeddedPiRunFor, findActiveEmbeddedRunForChat } from "../../agents/pi-embedded-runner/runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, dropGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
@@ -492,12 +492,14 @@ function stopChatRunNoClientStarted(params: {
   sessionKey: string;
   canonicalKey: string;
   runId?: string;
+  /** Runs this Stop already stopped through their client's controller, which leaves the map as it stops them. */
+  alreadyStopped?: readonly string[];
 }): string | undefined {
   if (!connectionStopsAsOperator(params.client, params.requester)) {
     return undefined;
   }
   const run = findActiveEmbeddedRunForChat([params.sessionKey, params.canonicalKey]);
-  if (!run?.runId || params.context.chatAbortControllers.has(run.runId)) {
+  if (!run?.runId || params.context.chatAbortControllers.has(run.runId) || params.alreadyStopped?.includes(run.runId)) {
     return undefined;
   }
   if (params.runId && params.runId !== run.runId) {
@@ -1180,6 +1182,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         requester,
         sessionKey: rawSessionKey,
         canonicalKey: abortQueueKey,
+        alreadyStopped: res.runIds,
       });
       respond(true, {
         ok: true,
