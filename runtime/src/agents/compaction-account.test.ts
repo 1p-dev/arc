@@ -152,15 +152,52 @@ describe("resolveCompactionAccount", () => {
     ).toEqual({ profileId: "kimi:sub1" });
   });
 
-  it("handles unplaced sessions safely on agent turns without landing on an off-for-agents account", () => {
+  it("validates overrides against the chat order: falls back to {} on a person's own chat, skips on an agent turn", () => {
+    // Gone or out-of-order override: falls back to {} on a person's own chat so the compactor can pick, skips on an agent turn.
+    const gone = makeEntry({ authProfileOverride: "anthropic:gone", authProfileOverrideSource: "user" });
+    expect(
+      resolveCompactionAccount({ cfg, entry: gone, provider: "anthropic", agentDir, personsOwnChat: true }),
+    ).toEqual({});
+    expect(
+      resolveCompactionAccount({ cfg, entry: gone, provider: "anthropic", agentDir, personsOwnChat: false }),
+    ).toEqual({ skip: "account_unavailable" });
+
+    // Override of another provider: ignored by resolveSessionAccount, so own chat falls back to {} and agent turn picks from chat order.
+    const wrongProvider = makeEntry({ authProfileOverride: "zai:work", authProfileOverrideSource: "user" });
+    expect(
+      resolveCompactionAccount({ cfg, entry: wrongProvider, provider: "anthropic", agentDir, personsOwnChat: true }),
+    ).toEqual({});
+    expect(
+      resolveCompactionAccount({ cfg, entry: wrongProvider, provider: "anthropic", agentDir, personsOwnChat: false }),
+    ).toEqual({ profileId: "anthropic:d2" });
+
+    // Out-of-order auto override: falls back to {} on own chat, skips on agent turn.
+    mockState.order = ["anthropic:d4"];
+    const outOfOrder = makeEntry({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" });
+    expect(
+      resolveCompactionAccount({ cfg, entry: outOfOrder, provider: "anthropic", agentDir, personsOwnChat: true }),
+    ).toEqual({});
+    expect(
+      resolveCompactionAccount({ cfg, entry: outOfOrder, provider: "anthropic", agentDir, personsOwnChat: false }),
+    ).toEqual({ skip: "account_unavailable" });
+  });
+
+  it("for an agent turn on an unplaced session, always names the first ready allowed chat account (never {}) and skips when none is left", () => {
     const unplaced = makeEntry({});
 
-    // All accounts in order are allowed for agents -> returns {} (compactor picks as before).
+    // Even when all accounts in order are allowed for agents, always pass the first ready one explicitly, never {}.
     expect(
       resolveCompactionAccount({ cfg, entry: unplaced, provider: "anthropic", agentDir, personsOwnChat: false }),
-    ).toEqual({});
+    ).toEqual({ profileId: "anthropic:d2" });
+
+    // First account cooling down -> passes the next ready allowed account.
+    mockState.cooled = ["anthropic:d2"];
+    expect(
+      resolveCompactionAccount({ cfg, entry: unplaced, provider: "anthropic", agentDir, personsOwnChat: false }),
+    ).toEqual({ profileId: "anthropic:d4" });
 
     // Mix of off-for-agents and allowed accounts -> picks the first ready allowed account so getApiKeyForModel never touches d2.
+    mockState.cooled = [];
     mockState.store.agentUse = {
       "anthropic:d2": { allowed: false, by: "operator", at: "2026-11-27T00:00:00.000Z" },
     };
@@ -184,8 +221,16 @@ describe("resolveCompactionAccount", () => {
       resolveCompactionAccount({ cfg, entry: unplaced, provider: "anthropic", agentDir, personsOwnChat: true }),
     ).toEqual({});
 
-    // Empty order (keyless/local provider) -> returns {} so compactor resolves ambient/local auth as before.
+    // Empty chat order while provider has stored profiles -> skips (never returns {}); missing provider -> skips.
     mockState.order = [];
+    expect(
+      resolveCompactionAccount({ cfg, entry: unplaced, provider: "anthropic", agentDir, personsOwnChat: false }),
+    ).toEqual({ skip: "account_unavailable" });
+    expect(
+      resolveCompactionAccount({ cfg, entry: unplaced, provider: undefined, agentDir, personsOwnChat: false }),
+    ).toEqual({ skip: "account_unavailable" });
+
+    // Keyless/local provider with zero stored profiles -> returns {} for ambient/synthetic auth.
     expect(
       resolveCompactionAccount({ cfg, entry: unplaced, provider: "ollama", agentDir, personsOwnChat: false }),
     ).toEqual({});

@@ -5,6 +5,7 @@ import { resolveSessionAccount } from "../sessions/session-account.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { agentsMayUseAccount } from "./auth-profiles/agent-use.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
+import { listProfilesForProvider } from "./auth-profiles/profiles.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
 
 const log = createSubsystemLogger("agents/compaction-account");
@@ -22,10 +23,15 @@ export type CompactionAccountDecision = { profileId?: string } | { skip: "accoun
  * account would skip the order and its cooldowns (`getApiKeyForModel`), and naming none would take a sibling with the
  * whole context uncached.
  *
+ * Overrides are validated against the provider's chat order (keeping a user-chosen override via `named`): on a person's
+ * own chat (`personsOwnChat: true`), a stale override (gone, wrong provider, or out of order) falls back to `{}` so the
+ * compactor can pick for their own turn rather than failing on a deleted profile; on an agent turn (`personsOwnChat !==
+ * true`, fail-closed default), an invalid or off-for-agents override skips with `account_unavailable`.
+ *
  * When compaction runs for anything other than a person's own chat (`personsOwnChat !== true`, fail-closed default),
- * each sign-in account's "Let my agents use it" switch (`agents/auth-profiles/agent-use.ts`) is enforced too: an
- * override or recorded account whose switch is off skips with `account_unavailable` rather than lending the account or
- * moving to a sibling, and an unplaced session picks only among accounts agents may use (or skips if none can serve).
+ * each sign-in account's "Let my agents use it" switch (`agents/auth-profiles/agent-use.ts`) is enforced on every path,
+ * and an unplaced session always names the first ready account in the chat order that agents may use (never `{}`, so
+ * the compactor cannot read a wider list), skipping with `account_unavailable` if none is left.
  */
 export function resolveCompactionAccount(params: {
   cfg: PlayerOneConfig;
@@ -43,21 +49,25 @@ export function resolveCompactionAccount(params: {
   const account = resolveSessionAccount(params.entry, provider);
 
   if (!account) {
-    if (personsOwnChat || !provider) {
+    if (personsOwnChat) {
       return {};
+    }
+    if (!provider) {
+      return { skip: "account_unavailable" };
     }
     try {
       const store = ensureAuthProfileStore(params.agentDir);
       const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider, routableFor: "chat" });
-      if (order.length === 0) {
-        return {};
+      const candidate = order.find(
+        (profileId) => agentsMayUseAccount(store, profileId) && !isProfileInCooldown(store, profileId),
+      );
+      if (candidate) {
+        return { profileId: candidate };
       }
-      const allowed = order.filter((profileId) => agentsMayUseAccount(store, profileId));
-      if (allowed.length === order.length) {
-        return {};
-      }
-      const candidate = allowed.find((profileId) => !isProfileInCooldown(store, profileId));
-      return candidate ? { profileId: candidate } : { skip: "account_unavailable" };
+      // If the provider has any stored profiles (kept out of chat, off for agents, or cooling), never return {} to the
+      // compactor (which could read a wider list). Only a provider with no stored accounts at all (local Ollama,
+      // host-cloud Bedrock/Vertex, test harness) falls through to {} for keyless/ambient auth.
+      return listProfilesForProvider(store, provider).length === 0 ? {} : { skip: "account_unavailable" };
     } catch (error) {
       log.warn(`evt=compaction_account_unread error=${error instanceof Error ? error.name : typeof error}`);
       return { skip: "account_unavailable" };
@@ -65,12 +75,25 @@ export function resolveCompactionAccount(params: {
   }
 
   if (account.source === "override-user" || account.source === "override-auto") {
-    if (personsOwnChat) {
-      return { profileId: account.profileId };
+    if (!provider) {
+      return personsOwnChat ? {} : { skip: "account_unavailable" };
     }
     try {
       const store = ensureAuthProfileStore(params.agentDir);
-      return agentsMayUseAccount(store, account.profileId)
+      // A user-chosen override may name a kept-out account (`named`), matching `resolveSessionAuthProfileOverride`;
+      // an account that is gone, belongs to another provider, or is out of the chat order is invalid.
+      const order = resolveAuthProfileOrder({
+        cfg: params.cfg,
+        store,
+        provider,
+        routableFor: "chat",
+        ...(account.source === "override-user" ? { named: [account.profileId] } : {}),
+      });
+      const inOrder = order.includes(account.profileId);
+      if (personsOwnChat) {
+        return inOrder ? { profileId: account.profileId } : {};
+      }
+      return inOrder && agentsMayUseAccount(store, account.profileId)
         ? { profileId: account.profileId }
         : { skip: "account_unavailable" };
     } catch (error) {

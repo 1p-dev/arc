@@ -165,6 +165,9 @@ describe("chat.compact", () => {
         promptTokens: 5,
       },
     };
+    const operatorAdminClient = {
+      connect: { scopes: ["operator.admin"] },
+    } as unknown as import("./types.js").GatewayClient;
     const fallbackAccount = async (entry: Record<string, unknown>) => {
       loadSessionEntry.mockReturnValue({
         cfg: {},
@@ -175,7 +178,7 @@ describe("chat.compact", () => {
         legacyKey: undefined,
       });
       compactEmbeddedPiSession.mockClear();
-      await call({ sessionKey: SESSION_KEY });
+      await call({ sessionKey: SESSION_KEY }, operatorAdminClient);
       const deps = requestSessionCompaction.mock.calls.at(-1)?.[1] as { fallback: (id: string) => Promise<unknown> };
       const result = await deps.fallback("cmp-2");
       const args = compactEmbeddedPiSession.mock.calls[0]?.[0] as { authProfileId?: string } | undefined;
@@ -199,10 +202,10 @@ describe("chat.compact", () => {
     accounts.cooled = [];
     accounts.order = ["anthropic:d4"];
     expect(await fallbackAccount({ lastTurn })).toMatchObject(skipped);
-    // The session's chosen account is passed as it always was.
+    // An invalid override (gone or out of order) falls back to {} on the operator's own turn so the compactor can pick.
     expect(await fallbackAccount({ lastTurn, authProfileOverride: "anthropic:gone" })).toMatchObject({
       ran: true,
-      account: "anthropic:gone",
+      account: undefined,
     });
     accounts.order = ["anthropic:d2", "anthropic:d4"];
   });
@@ -256,9 +259,12 @@ describe("chat.compact", () => {
     } as unknown as import("./types.js").GatewayClient;
     const skipped = { ran: false, result: { ok: false, compacted: false, reason: "account_unavailable" } };
 
-    // Non-operator (internal operator.write) cannot compact on an off-for-agents account (recorded or override).
+    // Non-operator (internal operator.write) cannot compact on an off-for-agents account (recorded or override),
+    // skips on an invalid override, and for an unplaced session always names the first ready allowed account (never undefined).
     expect(await runFallback({ lastTurn }, internalWriteClient)).toMatchObject(skipped);
     expect(await runFallback({ authProfileOverride: "anthropic:d2" }, internalWriteClient)).toMatchObject(skipped);
+    expect(await runFallback({ authProfileOverride: "anthropic:gone" }, internalWriteClient)).toMatchObject(skipped);
+    expect(await runFallback({}, internalWriteClient)).toMatchObject({ ran: true, account: "anthropic:d4" });
 
     // Operator's own UI connection (operator.admin) may compact on their off-for-agents account.
     expect(await runFallback({ lastTurn }, operatorAdminClient)).toMatchObject({

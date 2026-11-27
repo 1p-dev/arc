@@ -215,7 +215,16 @@ describe("handleCompactCommand account selection", () => {
     expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: "anthropic:d2" }));
   });
 
-  it("never lets an unplaced session compact on an off-for-agents account during an agent turn", async () => {
+  it("for an agent turn on an unplaced session, passes the first ready allowed chat account and skips when none is left", async () => {
+    // First ready allowed account is named explicitly (never undefined).
+    accounts.order = ["anthropic:d2", "anthropic:d4"];
+    const agentReady = makeParams({ entry: {}, agentTurn: true });
+    await handleCompactCommand(agentReady, true);
+    expect(compactEmbeddedPiSession).toHaveBeenCalledOnce();
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: "anthropic:d2" }));
+    compactEmbeddedPiSession.mockClear();
+
+    // Only account in order has agent-use off -> skips, never calls compactEmbeddedPiSession.
     accounts.store = {
       version: 1,
       profiles: {
@@ -232,5 +241,18 @@ describe("handleCompactCommand account selection", () => {
 
     expect(compactEmbeddedPiSession).not.toHaveBeenCalled();
     expect(result?.reply?.text).toContain("account_unavailable");
+  });
+
+  it("falls back to {} on a person's own /compact when authProfileOverride is gone or out of order", async () => {
+    accounts.order = ["anthropic:d4"];
+    const params = makeParams({
+      entry: { authProfileOverride: "anthropic:gone", authProfileOverrideSource: "user" },
+      agentTurn: false,
+    });
+
+    await handleCompactCommand(params, true);
+
+    expect(compactEmbeddedPiSession).toHaveBeenCalledOnce();
+    expect(compactEmbeddedPiSession).toHaveBeenCalledWith(expect.objectContaining({ authProfileId: undefined }));
   });
 });
