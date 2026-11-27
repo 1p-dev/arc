@@ -103,9 +103,25 @@ export class HarnessRequestError extends Error {
 /** An MCP server a session serves over the connection: its answer to one `mcp/message`. */
 export type McpOverAcpServer = (envelope: McpEnvelope) => Promise<McpOutcome>;
 
+/** How long a stop waits for the adapter to answer `session/close` before it ends the process. */
+export const HARNESS_CLOSE_GRACE_MS = 2_000;
+
+/** The methods that take up a session already made, by the `sessionId` they name. */
+const SESSION_TAKEN_UP: ReadonlySet<string> = new Set(["session/load", "session/resume"]);
+
+function isSessionParams(value: unknown): value is { sessionId: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { sessionId?: unknown }).sessionId === "string"
+  );
+}
+
 export class HarnessConnection {
   private readonly listeners = new Map<string, SessionListener>();
   private readonly mcpServers = new Map<string, McpOverAcpServer>();
+  /** The ACP sessions open on it: made or taken up here, and not closed since. */
+  private readonly openSessions = new Set<string>();
   private ended: string | undefined;
   private peer!: AcpRpcPeer;
   /** The adapter's `initialize` answer: its capabilities, its auth methods and its own name and version. */
@@ -117,6 +133,8 @@ export class HarnessConnection {
     readonly label: string,
     /** What the client says it can do beyond files and terminals, which it never serves (`client-capabilities.ts`). */
     private readonly extraCapabilities: Fields = {},
+    /** How long a stop waits for the adapter to close its sessions before it ends the process. */
+    private readonly closeGraceMs: number = HARNESS_CLOSE_GRACE_MS,
   ) {}
 
   /** Starts the adapter over `transport` and initializes it; on any failure the adapter is stopped again. */
@@ -125,9 +143,11 @@ export class HarnessConnection {
     launch: AcpLaunch;
     label: string;
     clientCapabilities?: Fields;
+    /** How long a stop waits for `session/close`; `HARNESS_CLOSE_GRACE_MS` unless a test gives its own. */
+    closeGraceMs?: number;
   }): Promise<HarnessConnection> {
     const channel = await params.transport.open(params.launch);
-    const connection = new HarnessConnection(channel, params.label, params.clientCapabilities);
+    const connection = new HarnessConnection(channel, params.label, params.clientCapabilities, params.closeGraceMs);
     try {
       await connection.start();
       return connection;
@@ -277,8 +297,19 @@ export class HarnessConnection {
     if (this.ended) {
       throw new Error(`${this.label}: ${this.ended}`);
     }
+    const sessionId = isSessionParams(params) ? params.sessionId : undefined;
+    if (method === "session/close" && sessionId !== undefined) {
+      // Closed or not, it is not closed again at the stop.
+      this.openSessions.delete(sessionId);
+    }
     try {
-      return await this.peer.request<T>(method, params);
+      const result = await this.peer.request<T>(method, params);
+      if (method === "session/new" && isSessionParams(result)) {
+        this.openSessions.add(result.sessionId);
+      } else if (SESSION_TAKEN_UP.has(method) && sessionId !== undefined) {
+        this.openSessions.add(sessionId);
+      }
+      return result;
     } catch (error) {
       throw this.explain(error, method);
     }
@@ -300,10 +331,31 @@ export class HarnessConnection {
     return this.channel.ownsProcess?.(params) ?? false;
   }
 
-  /** Ends the adapter and everything it started. */
+  /**
+   * Ends the adapter and everything it started. An adapter that can close a session (`sessionCapabilities.close`) is
+   * first sent `session/close` for each session still open on it, and given `closeGraceMs` to answer, so it can save
+   * and end them itself: a Windows computer ends a process at once, with no signal to catch.
+   */
   async stop(): Promise<void> {
+    await this.closeOpenSessions();
     this.end("stopped");
     await this.channel.stop();
+  }
+
+  /** Sends `session/close` for every session still open, and waits for the answers or the grace, whichever is first. */
+  private async closeOpenSessions(): Promise<void> {
+    if (this.ended || this.openSessions.size === 0 || !this.hasSessionCapability("close")) {
+      return;
+    }
+    const closing = Promise.allSettled(
+      [...this.openSessions].map((sessionId) => this.request("session/close", { sessionId })),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const grace = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.closeGraceMs);
+    });
+    await Promise.race([closing, grace]);
+    clearTimeout(timer);
   }
 
   private end(reason: string): void {
