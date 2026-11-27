@@ -6259,6 +6259,44 @@
       "hasChildren": false
     },
     {
+      "path": "arc",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Live arc",
+      "help": "How Live arc picks and fences the arc it shows. Operator-only: an agent's config write that changes this section is refused.",
+      "hasChildren": true
+    },
+    {
+      "path": "arc.pretendProjectIds",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Pretend Arc Projects",
+      "help": "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
+      "hasChildren": true
+    },
+    {
+      "path": "arc.pretendProjectIds.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "audio",
       "kind": "core",
       "type": "object",

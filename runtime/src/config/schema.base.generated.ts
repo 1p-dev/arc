@@ -10183,6 +10183,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
         },
         additionalProperties: false,
       },
+      arc: {
+        type: "object",
+        properties: {
+          pretendProjectIds: {
+            maxItems: 20,
+            type: "array",
+            items: {
+              type: "string",
+              minLength: 1,
+              maxLength: 100,
+            },
+          },
+        },
+        additionalProperties: false,
+      },
       skills: {
         type: "object",
         properties: {
@@ -13093,6 +13108,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "mcp.servers.*.resident": {
       label: "MCP Server Tools On Every Turn",
       help: "Attach this server's tools to every agent turn (default: false). Without it an agent finds the server's tools by search and attaches them by loading, like any other tool, so they cost nothing on turns that do not use them.",
+      tags: ["advanced"],
+    },
+    arc: {
+      label: "Live arc",
+      help: "How Live arc picks and fences the arc it shows. Operator-only: an agent's config write that changes this section is refused.",
+      tags: ["advanced"],
+    },
+    "arc.pretendProjectIds": {
+      label: "Pretend Arc Projects",
+      help: "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
       tags: ["advanced"],
     },
     signedRequests: {
