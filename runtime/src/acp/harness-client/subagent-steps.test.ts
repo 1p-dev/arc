@@ -234,6 +234,33 @@ describe("Antigravity CLI's subagents as helper sessions", () => {
     expect(recorded).toHaveLength(1);
   });
 
+  it("keeps a child its parent waits on running through the parent's waiting text, and ends it with the turn", () => {
+    // A live agy-pc chat's rows (27 Nov 2026): the parent said it was waiting, then read the child's reply and went on,
+    // all in one prompt; the child ran on its own role (not `self`) and sent no step of its own. Its role and brief are
+    // the call's; the rest of its input is not in the rows, so `TypeName` here is a stand-in for any role but `self`.
+    const { subagents, recorded, turn, hear } = parent();
+    const say = (text: string) => hear({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    hear(parentCall("call_4154910954576944900", "Run mcp_player-one_context_search"));
+    hear(parentCall("call_4154910954576941275", "Run mcp_player-one_journal"));
+    hear({
+      ...invoke("call_4154910954576941746", "Word Counter", "object"),
+      rawInput: { Prompt: "Count the words in: the quick brown fox", Role: "Word Counter", TypeName: "researcher" },
+    });
+    hear(invoked("call_4154910954576941746"));
+    say("Waiting for the Word Counter subagent to reply.");
+    hear({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Subagent returned the count." } });
+    hear(parentCall("call_13161645588250233326", "Run mcp_player-one_journal"));
+    say('The Word Counter subagent answered: There are 4 words in "the quick brown fox".');
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.params.inheritsParentModel).toBeUndefined();
+    expect(recorded[0]?.statuses).toEqual([{ status: "running" }]);
+    expect(ids(turn)).toContain("call_13161645588250233326");
+
+    subagents.turnEnded("done");
+    expect(recorded[0]?.statuses).toEqual([{ status: "running" }, { status: "done" }]);
+  });
+
   it("gives a second subagent in the same turn its own helper, in the order the calls came", () => {
     const { subagents, recorded, hear } = parent();
     hear(invoke("call_a", "JavaScript App Developer"));
