@@ -169,6 +169,39 @@ describe("route: nodes tool", () => {
     });
     expect(names.some((name) => name === "nodes" || name === "oc_nodes")).toBe(true);
   });
+
+  it("keeps the nodes tool stable across a teammate turn and an operator turn in the same session, refusing calls on the denied turn", async () => {
+    const TEAMMATE_CHAT = "agent:main:subagent:a2a-cache-stable-nodes";
+    const teammateTurn: Turn = {
+      sessionKey: TEAMMATE_CHAT,
+      messageProvider: "internal",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+      provenance: { kind: "inter_session", sourceSessionKey: OWN_CHAT, sourceTool: "teammate" },
+    };
+    const operatorTurn: Turn = {
+      sessionKey: TEAMMATE_CHAT,
+      messageProvider: "webchat",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+    };
+
+    expect(toolNames(teammateTurn)).toEqual(toolNames(operatorTurn));
+    const deniedNodes = toolNamed(teammateTurn, "nodes", "oc_nodes");
+    await expect(deniedNodes.execute("teammate-nodes-status", { action: "status" })).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    await expect(
+      deniedNodes.execute("teammate-nodes-run", { action: "run", node: "pc", command: ["ls"] }),
+    ).rejects.toThrow(/passed on from a turn/);
+    expect(listNodes).not.toHaveBeenCalled();
+
+    const allowedNodes = toolNamed(operatorTurn, "nodes", "oc_nodes");
+    await expect(
+      allowedNodes.execute("operator-nodes-run", { action: "run", node: "pc", command: ["ls"] }),
+    ).rejects.toThrow(/no nodes available/i);
+    expect(listNodes).toHaveBeenCalled();
+  });
 });
 
 describe("route: browser tool on a person's own browser", () => {
@@ -312,7 +345,13 @@ describe("route: a hosted chat relaying through a local agent by team chat", () 
     await expect(exec.execute("relay-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /passed on from a turn/,
     );
-    expect(toolNames(relayed)).not.toContain("oc_nodes");
+    // Keeping the nodes tool in the local chat's tool list preserves prompt-cache stability across turns;
+    // every call on the relayed turn is still refused before touching any device.
+    const nodes = toolNamed(relayed, "nodes", "oc_nodes");
+    await expect(nodes.execute("relay-nodes-status", { action: "status" })).rejects.toThrow(/passed on from a turn/);
+    await expect(nodes.execute("relay-nodes-run", { action: "run", node: "pc", command: ["ls"] })).rejects.toThrow(
+      /passed on from a turn/,
+    );
     const browser = toolNamed(relayed, "browser", "oc_browser");
     await expect(browser.execute("relay-browser", { action: "tabs", node: "Brave on Windows" })).rejects.toThrow(
       REFUSED_BROWSER,

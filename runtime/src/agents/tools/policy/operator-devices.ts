@@ -178,6 +178,34 @@ export function insideTurnDrives(
   return turnIsInside(params.turn) && insideSessionMayDrive(params.sessionKey, deps);
 }
 
+/**
+ * Whether this SESSION itself may never reach the operator's paired devices,
+ * regardless of which turn is running in it: a hosted chat, a non-local
+ * (sandboxed) agent, a coding harness session, or a shared/contact chat.
+ *
+ * Used when assembling `nodes` (`player-one-tools.ts`) so the tool block stays
+ * byte-identical across turns of one session (for example, a teammate turn
+ * followed by an operator turn, or a phone call followed by a typed turn),
+ * while `withOperatorDeviceCheckAtCall` still enforces the full per-turn
+ * inside rule (`resolveOperatorDeviceDenial`) on every call.
+ */
+export function resolveSessionOperatorDeviceDenial(
+  turn: Pick<OperatorDeviceTurn, "sessionKey" | "agentId" | "spawnedBy">,
+): OperatorDeviceDenial | undefined {
+  const sessionKey = turn.sessionKey?.trim() || undefined;
+  if (chatIsHosted(turn)) {
+    return "hosted-chat";
+  }
+  const agentId = turn.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
+  if (agentId && resolveAgentLocalResourcePrincipal(agentId) !== "local") {
+    return "not-local-agent";
+  }
+  if (sessionKey && !insideSessionMayDrive(sessionKey)) {
+    return sessionDenial(sessionKey);
+  }
+  return undefined;
+}
+
 /** Why this turn may not reach the operator's paired devices, or undefined when it may: the inside rule, for every surface. */
 export function resolveOperatorDeviceDenial(turn: OperatorDeviceTurn): OperatorDeviceDenial | undefined {
   const sessionKey = turn.sessionKey?.trim() || undefined;
