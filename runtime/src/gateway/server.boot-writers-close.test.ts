@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { resolvePlayerOneConfigPath } from "../canon/paths.js";
+import { isEventLoopMonitorRunning } from "../infra/event-loop-monitor.js";
 import { DENIED_TOOLS } from "./player-one-registrations/tool-deny.js";
 import { getFreePort, installGatewayTestHooks, startGatewayServer } from "./test-helpers.js";
 
@@ -83,6 +84,7 @@ describe("gateway close and its boot's background writers", () => {
     await closing;
 
     expect(gate.events).toEqual(["writer-stopped", "close-returned"]);
+    expect(isEventLoopMonitorRunning()).toBe(false);
     const after = configState();
     expect(after).toBe(before);
     const denied = after === null ? [] : ((JSON.parse(after) as { tools?: { deny?: string[] } }).tools?.deny ?? []);

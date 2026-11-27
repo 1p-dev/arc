@@ -2,7 +2,7 @@ import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import { resolveCronTimezone } from "../schedule.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../types.js";
-import { cancelActiveRun } from "./active-runs.js";
+import { cancelActiveRun, cancelAllActiveRuns } from "./active-runs.js";
 import { normalizeCronCreateDeliveryInput } from "./initial-delivery.js";
 import {
   applyJobPatch,
@@ -109,6 +109,9 @@ export async function start(state: CronServiceState) {
     state.deps.log.info({ enabled: false }, "cron: disabled");
     return;
   }
+  if (state.stopped) {
+    return;
+  }
 
   // Before the catch-up, not after: the reaper's cadence must not wait on a
   // startup replay of missed jobs, and its first pass is a minute out anyway.
@@ -117,7 +120,13 @@ export async function start(state: CronServiceState) {
   const startupInterruptedJobIds = new Set<string>();
   let droppedOnStart: string[] = [];
   await locked(state, async () => {
+    if (state.stopped) {
+      return;
+    }
     await ensureLoaded(state, { skipRecompute: true });
+    if (state.stopped) {
+      return;
+    }
     droppedOnStart = dropJobsOnStart(state);
     const jobs = state.store?.jobs ?? [];
     for (const job of jobs) {
@@ -134,6 +143,9 @@ export async function start(state: CronServiceState) {
       await persist(state);
     }
   });
+  if (state.stopped) {
+    return;
+  }
   for (const jobId of droppedOnStart) {
     unlinkScheduledTaskFromProjects(state, jobId);
     emit(state, { jobId, action: "removed" });
@@ -149,17 +161,29 @@ export async function start(state: CronServiceState) {
   } catch {
     /* fail open: run the catch-up */
   }
+  if (state.stopped) {
+    return;
+  }
   if (skipCatchup) {
     state.deps.log.warn({}, "cron: startup missed-job catch-up skipped (safe mode); jobs re-evaluate on regular ticks");
   } else {
     await runMissedJobs(state, { skipJobIds: startupInterruptedJobIds });
   }
+  if (state.stopped) {
+    return;
+  }
 
   await locked(state, async () => {
+    if (state.stopped) {
+      return;
+    }
     // Startup catch-up already persisted the latest in-memory store state, and
     // this path runs before the scheduler begins servicing regular timer ticks.
     // Avoid an extra reload/write cycle on startup.
     await ensureLoaded(state, { skipRecompute: true });
+    if (state.stopped) {
+      return;
+    }
     // With the catch-up skipped (safe mode), the full recompute would advance
     // past-due recurring slots to their NEXT occurrence without execution —
     // silently dropping the missed runs (#13992 bug class). Maintenance-only
@@ -169,6 +193,9 @@ export async function start(state: CronServiceState) {
     const changed = skipCatchup ? recomputeNextRunsForMaintenance(state) : recomputeNextRuns(state);
     if (changed) {
       await persist(state);
+    }
+    if (state.stopped) {
+      return;
     }
     armTimer(state);
     state.deps.log.info(
@@ -215,8 +242,10 @@ function dropJobsOnStart(state: CronServiceState): string[] {
 }
 
 export function stop(state: CronServiceState) {
+  state.stopped = true;
   stopTimer(state);
   stopSessionReaper(state);
+  cancelAllActiveRuns(state, "scheduler stopped");
 }
 
 export async function status(state: CronServiceState) {

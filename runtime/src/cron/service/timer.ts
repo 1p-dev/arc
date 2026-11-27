@@ -757,6 +757,9 @@ export function armTimer(state: CronServiceState) {
     clearTimeout(state.timer);
   }
   state.timer = null;
+  if (state.stopped) {
+    return;
+  }
   if (!state.deps.cronEnabled) {
     state.deps.log.debug({}, "cron: armTimer skipped - scheduler disabled");
     return;
@@ -798,6 +801,10 @@ export function armTimer(state: CronServiceState) {
 function armRunningRecheckTimer(state: CronServiceState) {
   if (state.timer) {
     clearTimeout(state.timer);
+  }
+  state.timer = null;
+  if (state.stopped) {
+    return;
   }
   state.timer = setTimeout(() => {
     runCronTimerPass(state);
@@ -909,6 +916,9 @@ export function stopSessionReaper(state: CronServiceState) {
 }
 
 export async function onTimer(state: CronServiceState) {
+  if (state.stopped) {
+    return;
+  }
   if (state.running) {
     // Re-arm the timer so the scheduler keeps ticking even when a job is
     // still executing.  Without this, a long-running job (e.g. an agentTurn
@@ -1209,8 +1219,11 @@ async function planStartupCatchup(
 ): Promise<StartupCatchupPlan> {
   const maxImmediate = Math.max(0, state.deps.maxMissedJobsPerRestart ?? DEFAULT_MAX_MISSED_JOBS_PER_RESTART);
   return locked(state, async () => {
+    if (state.stopped) {
+      return { candidates: [], deferredJobIds: [] };
+    }
     await ensureLoaded(state, { skipRecompute: true });
-    if (!state.store) {
+    if (state.stopped || !state.store) {
       return { candidates: [], deferredJobIds: [] };
     }
 
@@ -1261,6 +1274,9 @@ async function executeStartupCatchupPlan(
 ): Promise<TimedCronRunOutcome[]> {
   const outcomes: TimedCronRunOutcome[] = [];
   for (const candidate of plan.candidates) {
+    if (state.stopped) {
+      break;
+    }
     outcomes.push(await runStartupCatchupCandidate(state, candidate));
   }
   return outcomes;
@@ -1320,6 +1336,22 @@ async function applyStartupCatchupOutcomes(
 
     for (const result of outcomes) {
       applyOutcomeToStoredJob(state, result);
+    }
+
+    // If stop() cut startup catch-up short before every planned candidate ran,
+    // clear the runningAtMs markers planStartupCatchup stamped on the ones that
+    // never started so the next boot does not treat them as crashed runs.
+    if (outcomes.length < plan.candidates.length) {
+      const finishedIds = new Set(outcomes.map((result) => result.jobId));
+      for (const candidate of plan.candidates) {
+        if (finishedIds.has(candidate.jobId)) {
+          continue;
+        }
+        const job = state.store.jobs.find((entry) => entry.id === candidate.jobId);
+        if (job) {
+          job.state.runningAtMs = undefined;
+        }
+      }
     }
 
     if (plan.deferredJobIds.length > 0) {

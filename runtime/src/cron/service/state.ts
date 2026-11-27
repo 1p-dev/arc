@@ -209,6 +209,7 @@ export type CronServiceState = {
    * has no job at all. Owned by ./timer.ts.
    */
   reaperUnregister: (() => void) | null;
+  stopped: boolean;
   running: boolean;
   op: Promise<unknown>;
   warnedDisabled: boolean;
@@ -228,6 +229,7 @@ export function createCronServiceState(deps: CronServiceDeps): CronServiceState 
     store: null,
     timer: null,
     reaperUnregister: null,
+    stopped: false,
     running: false,
     op: Promise.resolve(),
     warnedDisabled: false,

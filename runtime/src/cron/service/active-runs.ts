@@ -100,3 +100,20 @@ export function cancelActiveRun(state: CronServiceState, jobId: string, reason: 
   }
   return true;
 }
+
+/**
+ * Abort every in-flight execution owned by this scheduler (used when the
+ * scheduler stops while startup catch-up or due jobs are still running).
+ */
+export function cancelAllActiveRuns(state: CronServiceState, reason: string): number {
+  const entries = [...state.activeRuns.entries()];
+  state.activeRuns.clear();
+  let cancelled = 0;
+  for (const [, controller] of entries) {
+    if (!controller.signal.aborted) {
+      controller.abort(cancelledRunMessage(reason));
+      cancelled += 1;
+    }
+  }
+  return cancelled;
+}

@@ -298,4 +298,66 @@ describe("Cron cancellation stops in-flight work", () => {
 
     cron.stop();
   });
+
+  it("cancels an in-flight start() catch-up, clears unstarted running markers, and does not arm the timer", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const firstJob = createDueIsolatedJob({ id: "catchup-1", nowMs: now, nextRunAtMs: now - 10_000 });
+    const secondJob = createDueIsolatedJob({ id: "catchup-2", nowMs: now, nextRunAtMs: now - 5_000 });
+    await writeCronJobs(store.storePath, [firstJob, secondJob]);
+
+    const runner = createParkedRunner();
+    const state = createCronServiceState({
+      storePath: store.storePath,
+      cronEnabled: true,
+      log: createNoopLogger(),
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob: runner.runIsolatedAgentJob,
+    });
+    const { start, stop } = await import("./service/ops.js");
+
+    const startPromise = start(state);
+    await runner.started;
+
+    stop(state);
+    await startPromise;
+
+    expect(runner.aborted()).toBe(true);
+    expect(runner.abortReason()).toBe("cron: run cancelled (scheduler stopped)");
+    // Only the first catch-up job started; the second was never dispatched.
+    expect(runner.runIsolatedAgentJob).toHaveBeenCalledTimes(1);
+    // Neither the job timer nor the session reaper remains armed after stop().
+    expect(state.timer).toBeNull();
+    expect(state.reaperUnregister).toBeNull();
+    // Unstarted candidate had its runningAtMs marker cleared before settling.
+    expect(state.store?.jobs.find((job) => job.id === "catchup-2")?.state.runningAtMs).toBeUndefined();
+  });
+
+  it("ignores start() when stop() has already been called", async () => {
+    vi.useRealTimers();
+    const store = makeStorePath();
+    const now = Date.now();
+    const due = createDueIsolatedJob({ id: "before-start", nowMs: now, nextRunAtMs: now - 10_000 });
+    await writeCronJobs(store.storePath, [due]);
+
+    const runIsolatedAgentJob = vi.fn(async () => ({ status: "ok" as const, summary: "ran" }));
+    const state = createCronServiceState({
+      storePath: store.storePath,
+      cronEnabled: true,
+      log: createNoopLogger(),
+      enqueueSystemEvent: vi.fn(),
+      requestSentryNow: vi.fn(),
+      runIsolatedAgentJob,
+    });
+    const { start, stop } = await import("./service/ops.js");
+
+    stop(state);
+    await start(state);
+
+    expect(runIsolatedAgentJob).not.toHaveBeenCalled();
+    expect(state.timer).toBeNull();
+    expect(state.reaperUnregister).toBeNull();
+  });
 });

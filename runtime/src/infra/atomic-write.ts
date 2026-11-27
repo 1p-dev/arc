@@ -47,14 +47,63 @@ async function renameWithContentionRetry(tmp: string, target: string): Promise<v
  * Concurrent atomic writes to the same target degrade to last-write-wins. Where a
  * lost update matters, serialise the callers (see `persistMounts` in host-site.ts).
  */
-export async function writeFileAtomic(target: string, data: string): Promise<void> {
+export async function writeFileAtomic(target: string, data: string | Uint8Array): Promise<void> {
   await fs.mkdir(path.dirname(target), { recursive: true });
   const tmp = uniqueTempPath(target);
   try {
-    await fs.writeFile(tmp, data, "utf-8");
+    if (typeof data === "string") {
+      await fs.writeFile(tmp, data, "utf-8");
+    } else {
+      await fs.writeFile(tmp, data);
+    }
     await renameWithContentionRetry(tmp, target);
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw err;
+  }
+}
+
+/**
+ * Create a file atomically only if it does not already exist: fill a unique temp
+ * file, then hard-link it onto the target (`link(2)` fails with EEXIST without
+ * overwriting). Falls back to `wx` only on filesystems that refuse hard links.
+ * Returns true if created, false if the target already existed.
+ */
+export async function writeFileAtomicIfMissing(target: string, data: string | Uint8Array): Promise<boolean> {
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  const tmp = uniqueTempPath(target);
+  try {
+    if (typeof data === "string") {
+      await fs.writeFile(tmp, data, "utf-8");
+    } else {
+      await fs.writeFile(tmp, data);
+    }
+    try {
+      await fs.link(tmp, target);
+      return true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") {
+        return false;
+      }
+      if (code === "EPERM" || code === "EXDEV" || code === "ENOSYS" || code === "ENOTSUP" || code === "EOPNOTSUPP") {
+        try {
+          if (typeof data === "string") {
+            await fs.writeFile(target, data, { encoding: "utf-8", flag: "wx" });
+          } else {
+            await fs.writeFile(target, data, { flag: "wx" });
+          }
+          return true;
+        } catch (wxErr) {
+          if ((wxErr as NodeJS.ErrnoException).code === "EEXIST") {
+            return false;
+          }
+          throw wxErr;
+        }
+      }
+      throw err;
+    }
+  } finally {
+    await fs.rm(tmp, { force: true }).catch(() => {});
   }
 }

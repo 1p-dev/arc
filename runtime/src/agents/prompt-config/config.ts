@@ -23,6 +23,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
+import { writeFileAtomic, writeFileAtomicIfMissing } from "../../infra/atomic-write.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { NANO_BASELINE, SANDBOX_REQUIRED, SECURITY } from "../agent-profiles/layers.js";
@@ -1271,28 +1272,17 @@ export async function readPromptConfig(workspaceDir: string): Promise<PromptConf
   }
 }
 
-/** Write prompt-config.json to a workspace directory. Invalidates cache for that workspace. */
+/** Write prompt-config.json to a workspace directory atomically. Invalidates cache for that workspace. */
 export async function writePromptConfig(workspaceDir: string, config: PromptConfig): Promise<void> {
-  await fs.writeFile(path.join(workspaceDir, PROMPT_CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf-8");
+  await writeFileAtomic(path.join(workspaceDir, PROMPT_CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n");
   // Invalidate cache
   configCache.delete(workspaceDir);
 }
 
-/** Write prompt-config.json only if it doesn't already exist. Returns true if written. */
+/** Write prompt-config.json atomically only if it doesn't already exist. Returns true if written. */
 export async function writePromptConfigIfMissing(workspaceDir: string, config: PromptConfig): Promise<boolean> {
   const filePath = path.join(workspaceDir, PROMPT_CONFIG_FILENAME);
-  try {
-    await fs.writeFile(filePath, JSON.stringify(config, null, 2) + "\n", {
-      encoding: "utf-8",
-      flag: "wx",
-    });
-    return true;
-  } catch (err: any) {
-    if (err.code === "EEXIST") {
-      return false;
-    }
-    throw err;
-  }
+  return await writeFileAtomicIfMissing(filePath, JSON.stringify(config, null, 2) + "\n");
 }
 
 /**
