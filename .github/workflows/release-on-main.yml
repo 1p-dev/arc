@@ -14,6 +14,7 @@ permissions:
 jobs:
   on_main:
     name: tag is on main
+    # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
     runs-on: [self-hosted, runner-host]
     steps:
       - name: Not a tag push

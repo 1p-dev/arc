@@ -26,6 +26,7 @@ jobs:
     # Docker builds on the build box's KVM slot (runner-host); the push uses
     # only this job's GITHUB_TOKEN, which ends with the job (Frank, 27 Nov 2026:
     # Linux builds off GitHub-hosted runners).
+    # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
     runs-on: [self-hosted, runner-host]
     permissions:
       contents: read
