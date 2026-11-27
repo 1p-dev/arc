@@ -21,7 +21,7 @@ import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
-import { openHarnessPool } from "./harness-pool/pool.js";
+import { openHarnessPool, type HarnessPool } from "./harness-pool/pool.js";
 import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
@@ -734,12 +734,18 @@ export async function handleProtocolProxyChatRequest(
       resolve: async (request) =>
         await resolveRequestModel(request, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
-    // A harness's key is served from its harness's own list of accounts, as on every route, and falls along its
-    // routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
+    // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
+    // along its routing profile when no account there can serve the asked model now (`harness-pool/translated.ts`).
+    let servingPool: HarnessPool | undefined;
     resolved = await servedFromHarnessList({
       resolved,
       apiKeyId: opts.apiKey?.id,
       cfg: opts.cfg,
+      ...(caller ? { caller } : {}),
+      request: { headers: req.headers, body },
+      onPool: (chosen) => {
+        servingPool = chosen;
+      },
       resolveModel: async (ref) =>
         await resolveRequestModel({ model: ref }, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
@@ -773,6 +779,7 @@ export async function handleProtocolProxyChatRequest(
         startedAt,
         prompt,
       });
+      await servingPool?.served(resolved.profileId);
       const { text, toolCalls } = textAndToolCalls(message);
       replyJson(res, 200, {
         id: `chatcmpl_${randomUUID()}`,
@@ -859,6 +866,7 @@ export async function handleProtocolProxyChatRequest(
           startedAt,
           prompt,
         });
+        await servingPool?.served(resolved.profileId);
         writeChunk([{ index: 0, delta: {}, finish_reason: finishReason(event.message) }]);
         writeChunk([], openAiUsage(event.message.usage));
       } else if (event.type === "error") {
@@ -1063,11 +1071,17 @@ export async function handleProtocolProxyResponsesRequest(
       return;
     }
     // Translated: a harness's key is served from its harness's own list of accounts all the same.
+    let servingPool: HarnessPool | undefined;
     resolved = await servedFromHarnessList({
       resolved,
       apiKeyId: opts.apiKey?.id,
       cfg: opts.cfg,
+      ...(caller ? { caller } : {}),
+      request: { headers: req.headers, body },
       ...(pool && requested?.provider === resolved.model.provider ? { pool } : {}),
+      onPool: (chosen) => {
+        servingPool = chosen;
+      },
       resolveModel: async (ref) =>
         await resolveRequestModel({ model: ref }, opts.cfg, undefined, { harness: caller?.harness !== undefined }),
     });
@@ -1101,6 +1115,7 @@ export async function handleProtocolProxyResponsesRequest(
         startedAt,
         prompt,
       });
+      await servingPool?.served(resolved.profileId);
       const id = `resp_${randomUUID()}`;
       replyJson(
         res,
@@ -1228,6 +1243,7 @@ export async function handleProtocolProxyResponsesRequest(
       startedAt,
       prompt,
     });
+    await servingPool?.served(resolved.profileId);
     if (textStarted || outputByIndex.length === 0) {
       if (textOutputIndex === undefined) {
         textOutputIndex = nextOutputIndex++;
