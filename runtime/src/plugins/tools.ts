@@ -1,11 +1,13 @@
+import { isKnownCoreToolId } from "../agents/tool-catalog.js";
 import { normalizeToolName } from "../agents/tool-policy.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { isReservedToolName } from "../agents/tools/policy/tool-name-sentinels.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
-import { coreToolFactories } from "./core-registrations.js";
+import { coreToolFactories, isCoreToolFactoryName } from "./core-registrations.js";
 import { loadPlayerOnePlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
+import { getOperatorExtensions } from "./operator-extensions/state.js";
 import { mayBuildUnderName, operatorToolClaimant } from "./operator-extensions/tool-names.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey, getGatewayPluginToolRegistry } from "./runtime.js";
 import { setPluginToolMeta } from "./tool-provenance.js";
@@ -43,22 +45,26 @@ export function resolvePluginTools(params: {
   allowGatewaySubagentBinding?: boolean;
   env?: NodeJS.ProcessEnv;
 }): AnyAgentTool[] {
-  // Fast path: when plugins are effectively disabled, avoid discovery/jiti entirely.
-  // This matters a lot for unit tests and for tool construction hot paths.
   const env = params.env ?? process.env;
   const effectiveConfig = applyTestPluginDefaults(params.context.config ?? {}, env);
   const normalized = normalizePluginsConfig(effectiveConfig.plugins);
-  if (!normalized.enabled) {
-    return [];
-  }
 
+  // Fast path: when plugins are effectively disabled, avoid discovery/jiti
+  // unless an operator package carries code (or a registry is already active).
+  // Core tool factories and operator packages still run -- the tenant switch
+  // cannot remove either (install-extensions lock).
   const activeRegistry = getActivePluginRegistry();
   const gatewayRegistry = params.allowGatewaySubagentBinding ? getGatewayPluginToolRegistry() : null;
-  const registry = gatewayRegistry
+  const existingRegistry = gatewayRegistry
     ? gatewayRegistry
     : !params.allowGatewaySubagentBinding && getActivePluginRegistryKey() && activeRegistry
       ? activeRegistry
-      : loadPlayerOnePlugins({
+      : null;
+  const shouldLoadRegistry = normalized.enabled || getOperatorExtensions().packages.some((pkg) => pkg.hasCode);
+  const registry = existingRegistry
+    ? existingRegistry
+    : shouldLoadRegistry
+      ? loadPlayerOnePlugins({
           config: effectiveConfig,
           workspaceDir: params.context.workspaceDir,
           runtimeOptions: params.allowGatewaySubagentBinding
@@ -70,11 +76,27 @@ export function resolvePluginTools(params: {
             : undefined,
           env,
           logger: createPluginLoaderLogger(log),
-        });
+        })
+      : null;
+
+  const coreFactories = coreToolFactories();
+  const registryTools = registry?.tools ?? [];
+  // Operator packages' tools come after core factories, so a same-name
+  // conflict below keeps core first, then the operator copy. When plugins are
+  // disabled, tenant/bundled entries are excluded even if an already-active or
+  // pinned registry carries them. A claimed name is refused to every other
+  // plugin even when the claimant builds nothing in this run
+  // (operator-extensions/tool-names.ts). A stable partition: within each tier
+  // the registration order holds.
+  const operatorEntries = registryTools.filter((entry) => entry.operatorExtension === true);
+  const otherEntries = normalized.enabled ? registryTools.filter((entry) => entry.operatorExtension !== true) : [];
+  if (coreFactories.length === 0 && operatorEntries.length === 0 && otherEntries.length === 0) {
+    return [];
+  }
 
   const tools: AnyAgentTool[] = [];
   const existing = params.existingToolNames ?? new Set<string>();
-  const existingNormalized = new Set(Array.from(existing, (tool) => normalizeToolName(tool)));
+  const existingNormalized = new Set(Array.from(existing, (tool) => normalizeToolName(tool)).filter(Boolean));
   const allowlist = normalizeAllowlist(params.toolAllowlist);
   const blockedPlugins = new Set<string>();
 
@@ -85,21 +107,14 @@ export function resolvePluginTools(params: {
   // winning a core name let it replace a tool a sandboxed agent's jail admits.
   // The core list is keyed by tool name at registration, so a second module
   // graph or a hot re-registration adds nothing to it (core-registrations.ts).
-  const coreEntries = coreToolFactories().map((factory) => ({
+  const coreEntries = coreFactories.map((factory) => ({
     pluginId: CORE_TOOLS_PROVENANCE_ID,
     source: "core",
     names: [] as string[],
     optional: false,
     pluginInstance: undefined,
     factory,
-  })) as unknown as typeof registry.tools;
-  // Operator packages' tools come next, so a same-name conflict below keeps
-  // the operator copy. A claimed name is refused to every other plugin even
-  // when the claimant builds nothing in this run (operator-extensions/
-  // tool-names.ts). A stable partition: within each tier the registration
-  // order holds.
-  const operatorEntries = registry.tools.filter((entry) => entry.operatorExtension === true);
-  const otherEntries = registry.tools.filter((entry) => entry.operatorExtension !== true);
+  })) as unknown as typeof registryTools;
   const entries = [...coreEntries, ...operatorEntries, ...otherEntries];
   for (const [index, entry] of entries.entries()) {
     const isCore = index < coreEntries.length;
@@ -107,11 +122,11 @@ export function resolvePluginTools(params: {
       continue;
     }
     const pluginIdKey = normalizeToolName(entry.pluginId);
-    if (existingNormalized.has(pluginIdKey)) {
+    if (!isCore && existingNormalized.has(pluginIdKey)) {
       const message = `plugin id conflicts with core tool name (${entry.pluginId})`;
       if (!params.suppressNameConflicts) {
         log.error(message);
-        registry.diagnostics.push({
+        registry?.diagnostics.push({
           level: "error",
           pluginId: entry.pluginId,
           source: entry.source,
@@ -148,12 +163,22 @@ export function resolvePluginTools(params: {
       continue;
     }
     const nameSet = new Set<string>();
+    const nameSetNormalized = new Set<string>();
     for (const tool of list) {
-      if (nameSet.has(tool.name) || existing.has(tool.name)) {
+      const normalizedName = normalizeToolName(tool.name);
+      const shadowsCoreOrAlias =
+        !isCore &&
+        Boolean(normalizedName) &&
+        (nameSetNormalized.has(normalizedName) ||
+          existingNormalized.has(normalizedName) ||
+          isKnownCoreToolId(normalizedName) ||
+          isCoreToolFactoryName(normalizedName) ||
+          isCoreToolFactoryName(`oc_${normalizedName}`));
+      if (nameSet.has(tool.name) || existing.has(tool.name) || shadowsCoreOrAlias) {
         const message = `plugin tool name conflict (${entry.pluginId}): ${tool.name}`;
         if (!params.suppressNameConflicts) {
           log.error(message);
-          registry.diagnostics.push({
+          registry?.diagnostics.push({
             level: "error",
             pluginId: entry.pluginId,
             source: entry.source,
@@ -167,7 +192,12 @@ export function resolvePluginTools(params: {
       if (isReservedToolName(tool.name)) {
         const message = `plugin tool name is reserved (${entry.pluginId}): ${tool.name}`;
         log.error(message);
-        registry.diagnostics.push({ level: "error", pluginId: entry.pluginId, source: entry.source, message });
+        registry?.diagnostics.push({
+          level: "error",
+          pluginId: entry.pluginId,
+          source: entry.source,
+          message,
+        });
         continue;
       }
       // The grant follows an operator tool's name, so only its claimant may
@@ -177,11 +207,20 @@ export function resolvePluginTools(params: {
         const message = `plugin tool name conflict (${entry.pluginId}): ${tool.name} is operator package ${operatorToolClaimant(tool.name)}'s tool`;
         if (!params.suppressNameConflicts) {
           log.error(message);
-          registry.diagnostics.push({ level: "error", pluginId: entry.pluginId, source: entry.source, message });
+          registry?.diagnostics.push({
+            level: "error",
+            pluginId: entry.pluginId,
+            source: entry.source,
+            message,
+          });
         }
         continue;
       }
       nameSet.add(tool.name);
+      if (normalizedName) {
+        nameSetNormalized.add(normalizedName);
+        existingNormalized.add(normalizedName);
+      }
       existing.add(tool.name);
       setPluginToolMeta(tool, {
         pluginId: entry.pluginId,

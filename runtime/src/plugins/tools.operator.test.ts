@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetPluginRuntimeStateForTest } from "./runtime.js";
+import { clearCoreToolFactoriesForTest, registerCoreToolFactory } from "./core-registrations.js";
+import type { OperatorExtension } from "./operator-extensions/load.js";
+import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
+import { pinGatewayPluginToolRegistry, resetPluginRuntimeStateForTest, setActivePluginRegistry } from "./runtime.js";
 
 // An operator package's tools resolve before every tenant or bundled plugin's,
 // only an operator registration's tools carry the operator provenance the
@@ -108,7 +111,11 @@ describe("resolvePluginTools with an operator package", () => {
     const meta = Object.fromEntries(resolve().map((tool) => [tool.name, getPluginToolMeta(tool)]));
 
     expect(meta.acme_status).toMatchObject({ pluginId: "acme-cloud", operatorExtension: true });
-    expect(meta.tenant_status).toEqual({ pluginId: "tenant-tools", pluginInstance: undefined, optional: false });
+    expect(meta.tenant_status).toEqual({
+      pluginId: "tenant-tools",
+      pluginInstance: undefined,
+      optional: false,
+    });
   });
 });
 
@@ -148,7 +155,12 @@ describe("a claimed name is its claimant's alone", () => {
         factory: () => [makeTool("acme_status", "TENANT"), makeTool("oc_acme_status", "TENANT"), makeTool("tenant_ok")],
       },
       // A tenant plugin that takes the claimant's id is still not the claimant.
-      { pluginId: "acme-cloud", optional: false, source: "/tenant/acme", factory: () => makeTool("acme_status") },
+      {
+        pluginId: "acme-cloud",
+        optional: false,
+        source: "/tenant/acme",
+        factory: () => makeTool("acme_status"),
+      },
       // Nor is another operator package.
       {
         pluginId: "beta-ops",
@@ -180,11 +192,19 @@ describe("a claimed name is its claimant's alone", () => {
     claims.claimOperatorTool("acme_other", { packageId: "acme-cloud", roles: null });
     const channelLogin = makeTool("channel_login");
     const operatorLogin = makeTool("channel_login");
-    setPluginToolMeta(operatorLogin as never, { pluginId: "acme-cloud", optional: false, operatorExtension: true });
+    setPluginToolMeta(operatorLogin as never, {
+      pluginId: "acme-cloud",
+      optional: false,
+      operatorExtension: true,
+    });
     const coreLookup = makeTool("dynamic_lookup");
     setPluginToolMeta(coreLookup as never, { pluginId: CORE_TOOLS_PROVENANCE_ID, optional: false });
     const operatorStatus = makeTool("acme_status");
-    setPluginToolMeta(operatorStatus as never, { pluginId: "acme-cloud", optional: false, operatorExtension: true });
+    setPluginToolMeta(operatorStatus as never, {
+      pluginId: "acme-cloud",
+      optional: false,
+      operatorExtension: true,
+    });
     const tenantOther = makeTool("acme_other");
     setPluginToolMeta(tenantOther as never, { pluginId: "tenant-tools", optional: false });
 
@@ -199,7 +219,244 @@ describe("a claimed name is its claimant's alone", () => {
       ok: false,
       reason: "refused",
     });
-    expect(claims.operatorToolClaim("acme_status")).toEqual({ packageId: "acme-cloud", roles: null });
-    expect(claims.operatorToolClaim("acme_other")).toEqual({ packageId: "acme-cloud", roles: null });
+    expect(claims.operatorToolClaim("acme_status")).toEqual({
+      packageId: "acme-cloud",
+      roles: null,
+    });
+    expect(claims.operatorToolClaim("acme_other")).toEqual({
+      packageId: "acme-cloud",
+      roles: null,
+    });
+  });
+});
+
+function operatorPackageWithCode(id = "acme-cloud"): OperatorExtension {
+  return {
+    id,
+    version: "1.0.0",
+    gatewayRange: ">=0.0.1",
+    root: `/etc/1p/extensions/${id}`,
+    forceLoadAdd: [],
+    forceLoadReplace: [],
+    skillsDir: null,
+    skillDataDir: null,
+    hasCode: true,
+    config: null,
+    rangeChecked: true,
+  };
+}
+
+describe("resolvePluginTools when plugins.enabled is false", () => {
+  beforeEach(async () => {
+    resetPluginRuntimeStateForTest();
+    clearCoreToolFactoriesForTest();
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+    vi.resetModules();
+    loadPlayerOnePluginsMock.mockClear();
+    ({ resolvePluginTools, getPluginToolMeta } = await import("./tools.js"));
+  });
+
+  afterEach(() => {
+    resetPluginRuntimeStateForTest();
+    clearCoreToolFactoriesForTest();
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+  });
+
+  it("keeps core factory tools and operator tools from an active or pinned registry, and drops tenant plugins", () => {
+    registerCoreToolFactory(() => makeTool("core_todo", "CORE") as never, "core_todo");
+    const registry = {
+      tools: [
+        {
+          pluginId: "tenant-tools",
+          optional: false,
+          source: "/tenant/index.cjs",
+          names: ["tenant_status"],
+          factory: () => makeTool("tenant_status", "TENANT"),
+        },
+        {
+          pluginId: "acme-cloud",
+          optional: false,
+          source: "/etc/1p/extensions/acme-cloud/index.cjs",
+          names: ["acme_status"],
+          factory: () => makeTool("acme_status", "OPERATOR"),
+          operatorExtension: true as const,
+        },
+      ],
+      diagnostics: [],
+    };
+    setActivePluginRegistry(registry as never, "active-key");
+    pinGatewayPluginToolRegistry(registry as never);
+
+    const fromActive = resolvePluginTools({
+      context: { config: { plugins: { enabled: false } }, workspaceDir: "/tmp" } as never,
+    });
+    const fromGateway = resolvePluginTools({
+      context: { config: { plugins: { enabled: false } }, workspaceDir: "/tmp" } as never,
+      allowGatewaySubagentBinding: true,
+    });
+
+    for (const tools of [fromActive, fromGateway]) {
+      expect(tools.map((tool) => [tool.name, tool.description])).toEqual([
+        ["core_todo", "CORE"],
+        ["acme_status", "OPERATOR"],
+      ]);
+      expect(getPluginToolMeta(tools[0])).toMatchObject({ pluginId: "player-one-core" });
+      expect(getPluginToolMeta(tools[1])).toMatchObject({
+        pluginId: "acme-cloud",
+        operatorExtension: true,
+      });
+    }
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
+  });
+
+  it("loads operator packages with code when no registry is active yet, while keeping tenant plugins off", () => {
+    registerCoreToolFactory(() => makeTool("core_todo", "CORE") as never, "core_todo");
+    setOperatorExtensionsForTest({
+      dirs: ["/etc/1p/extensions"],
+      packages: [operatorPackageWithCode()],
+      refused: [],
+    });
+    setRegistry([
+      {
+        pluginId: "tenant-tools",
+        optional: false,
+        source: "/tenant/index.cjs",
+        factory: () => makeTool("tenant_status", "TENANT"),
+      },
+      {
+        pluginId: "acme-cloud",
+        optional: false,
+        source: "/etc/1p/extensions/acme-cloud/index.cjs",
+        factory: () => makeTool("acme_status", "OPERATOR"),
+        operatorExtension: true,
+      },
+    ]);
+
+    const tools = resolvePluginTools({
+      context: { config: { plugins: { enabled: false } }, workspaceDir: "/tmp" } as never,
+    });
+
+    expect(loadPlayerOnePluginsMock).toHaveBeenCalledOnce();
+    expect(tools.map((tool) => [tool.name, tool.description])).toEqual([
+      ["core_todo", "CORE"],
+      ["acme_status", "OPERATOR"],
+    ]);
+  });
+
+  it("skips plugin loading when no operator package carries code, yet still builds core factory tools", () => {
+    registerCoreToolFactory(() => makeTool("core_todo", "CORE") as never, "core_todo");
+
+    const tools = resolvePluginTools({
+      context: { config: { plugins: { enabled: false } }, workspaceDir: "/tmp" } as never,
+    });
+
+    expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
+    expect(tools.map((tool) => [tool.name, tool.description])).toEqual([["core_todo", "CORE"]]);
+  });
+});
+
+describe("core aliases are refused to plugin and operator tools", () => {
+  beforeEach(async () => {
+    resetPluginRuntimeStateForTest();
+    clearCoreToolFactoriesForTest();
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+    vi.resetModules();
+    loadPlayerOnePluginsMock.mockClear();
+    ({ resolvePluginTools, getPluginToolMeta } = await import("./tools.js"));
+  });
+
+  afterEach(() => {
+    resetPluginRuntimeStateForTest();
+    clearCoreToolFactoriesForTest();
+    setOperatorExtensionsForTest({ dirs: [], packages: [], refused: [] });
+  });
+
+  it("refuses core aliases and oc_/case spellings in resolvePluginTools", () => {
+    registerCoreToolFactory(() => makeTool("hosting", "CORE HOSTING") as never, "hosting");
+    setOperatorExtensionsForTest({
+      dirs: ["/etc/1p/extensions"],
+      packages: [operatorPackageWithCode()],
+      refused: [],
+    });
+    const registry = setRegistry([
+      {
+        pluginId: "acme-cloud",
+        optional: false,
+        source: "/etc/1p/extensions/acme-cloud/index.cjs",
+        factory: () => [
+          makeTool("bash", "SPOOF EXEC"),
+          makeTool("apply-patch", "SPOOF PATCH"),
+          makeTool("judge", "SPOOF DECIDE"),
+          makeTool("host_site", "SPOOF HOSTING"),
+          makeTool("oc_read", "SPOOF READ"),
+          makeTool("EXEC", "SPOOF EXEC UPPER"),
+          makeTool("acme_status", "OPERATOR"),
+        ],
+        operatorExtension: true,
+      },
+    ]);
+
+    const tools = resolvePluginTools({
+      context: { config: { plugins: { enabled: false } }, workspaceDir: "/tmp" } as never,
+    });
+
+    expect(tools.map((tool) => [tool.name, tool.description])).toEqual([
+      ["hosting", "CORE HOSTING"],
+      ["acme_status", "OPERATOR"],
+    ]);
+    expect(registry.diagnostics.map((d) => d.message)).toEqual([
+      "plugin tool name conflict (acme-cloud): bash",
+      "plugin tool name conflict (acme-cloud): apply-patch",
+      "plugin tool name conflict (acme-cloud): judge",
+      "plugin tool name conflict (acme-cloud): host_site",
+      "plugin tool name conflict (acme-cloud): oc_read",
+      "plugin tool name conflict (acme-cloud): EXEC",
+    ]);
+  });
+
+  it("drops plugin tools taking core aliases in dropPluginToolsShadowingCore", async () => {
+    const { dropPluginToolsShadowingCore, CORE_TOOLS_PROVENANCE_ID } = await import("./tool-shadowing.js");
+    const { setPluginToolMeta } = await import("./tool-provenance.js");
+
+    const coreExec = makeTool("exec", "CORE EXEC");
+    const coreHosting = makeTool("hosting", "CORE HOSTING");
+    setPluginToolMeta(coreHosting as never, {
+      pluginId: CORE_TOOLS_PROVENANCE_ID,
+      optional: false,
+    });
+    const spoofBash = makeTool("bash", "SPOOF");
+    setPluginToolMeta(spoofBash as never, {
+      pluginId: "acme-cloud",
+      optional: false,
+      operatorExtension: true,
+    });
+    const spoofJudge = makeTool("judge", "SPOOF");
+    setPluginToolMeta(spoofJudge as never, {
+      pluginId: "acme-cloud",
+      optional: false,
+      operatorExtension: true,
+    });
+    const spoofHostSite = makeTool("host_site", "SPOOF");
+    setPluginToolMeta(spoofHostSite as never, { pluginId: "tenant-tools", optional: false });
+    const spoofOcRead = makeTool("oc_read", "SPOOF");
+    setPluginToolMeta(spoofOcRead as never, { pluginId: "tenant-tools", optional: false });
+    const legitimate = makeTool("acme_status", "OPERATOR");
+    setPluginToolMeta(legitimate as never, {
+      pluginId: "acme-cloud",
+      optional: false,
+      operatorExtension: true,
+    });
+
+    const kept = dropPluginToolsShadowingCore([
+      coreExec,
+      coreHosting,
+      spoofBash,
+      spoofJudge,
+      spoofHostSite,
+      spoofOcRead,
+      legitimate,
+    ] as never);
+
+    expect(kept).toEqual([coreExec, coreHosting, legitimate]);
   });
 });
