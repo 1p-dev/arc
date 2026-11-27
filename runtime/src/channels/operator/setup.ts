@@ -90,7 +90,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- requests raised in a pretend project ---------------------------------
   // A question a chat of a pretend project asks stays in that project: no channel, and off the operator's own lists
   // (`pretend-origin.ts`, D-1127).
-  setOperatorPretendOrigin(pretendOriginOf);
+  setOperatorPretendOrigin((source) => pretendOriginOf(source));
 
   // -- outbound sender --------------------------------------------------
   // Route every configured operator target through Player One's standard

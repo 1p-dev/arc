@@ -14,8 +14,16 @@ import { loadConfig } from "../../config/config.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import type { OperatorRequestSource } from "./registry.js";
 
+/** What the check reads: the live config and the project a chat is filed in. Passed in, so a test needs no mock of either store. */
+export type PretendOriginDeps = {
+  config: () => Parameters<typeof pretendProjectIdsOf>[0];
+  projectOfChat: (sessionKey: string) => string;
+};
+
+const STORES: PretendOriginDeps = { config: () => loadConfig(), projectOfChat: getSessionProjectId };
+
 /** Was the request raised by a chat of a pretend project. Throws when the config cannot be read: the caller fails closed. */
-export function pretendOriginOf(source: OperatorRequestSource): boolean {
+export function pretendOriginOf(source: OperatorRequestSource, deps: PretendOriginDeps = STORES): boolean {
   if (source.kind !== "agent") {
     return false;
   }
@@ -23,6 +31,6 @@ export function pretendOriginOf(source: OperatorRequestSource): boolean {
   if (!chat) {
     return false;
   }
-  const pretend = pretendProjectIdsOf(loadConfig());
-  return pretend.size > 0 && pretend.has(getSessionProjectId(chat));
+  const pretend = pretendProjectIdsOf(deps.config());
+  return pretend.size > 0 && pretend.has(deps.projectOfChat(chat));
 }
