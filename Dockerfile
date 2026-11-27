@@ -408,6 +408,10 @@ COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
+# Ship repository licence and third-party notices with the compiled runtime.
+# NOTICE cites LICENSE and runtime/LICENSE by path, so preserve those relative paths under /app.
+COPY --chown=node:node LICENSE NOTICE ./
+COPY --chown=node:node runtime/LICENSE ./runtime/LICENSE
 # Bundled content (skills, skill-data, templates, docs, flow backbones,
 # release notes) plus the skills-index.json the build chain bakes: gateway
 # assets since ruling R4. Every layout answers `<package root>/assets/<dir>`
