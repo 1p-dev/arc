@@ -915,12 +915,17 @@ function sqlStringAt(text: string): { value: string; rest: string } | null {
  */
 function sqlFileWrite(sql: string, known: boolean, scan: Scan): string | null {
   const literalHit = (value: string) => wordHits(sqliteWord(value, known), scan);
+  // load_extension() loads code, as `.load` does: what it runs is not in the line.
+  if (/\bload_extension\s*\(/iu.test(sql)) {
+    return SQLITE_SCRIPT_LABEL;
+  }
   for (const match of sql.matchAll(/\bwritefile\s*\(/giu)) {
     const literal = sqlStringAt(sql.slice((match.index ?? 0) + match[0].length));
     if (!literal || !/^\s*,/u.test(literal.rest)) {
       return SQLITE_PATH_LABEL;
     }
-    const hit = literalHit(literal.value);
+    // With a mode (`writefile('~/.1p', NULL, 16877)`) it makes or changes a folder, so a folder that holds one counts too.
+    const hit = literalHit(literal.value) ?? wordHolds(sqliteWord(literal.value, known), scan);
     if (hit) {
       return hit;
     }
