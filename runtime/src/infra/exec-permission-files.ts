@@ -811,8 +811,9 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
       statements.push({ text: args[i + 1]?.text ?? "", known: args[i + 1]?.opaque === false });
       i += 1;
     } else if (option === "-init" || option === "-A" || option.startsWith("-A")) {
-      // A script file or an archive command: what it does is not in the line.
-      return firstHit(operandWords, scan) ?? scan.named ?? wordHits(args[i + 1] ?? OPAQUE, scan);
+      // A script file or an archive command: what it does is not in the line,
+      // and a script can write any file (`writefile()`), so it is refused.
+      return SQLITE_SCRIPT_LABEL;
     } else if (SQLITE_VALUED.has(option)) {
       i += 1;
     } else if (SQLITE_TWO_VALUED.has(option)) {
@@ -833,16 +834,22 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
   let local = scan;
   const databaseHit = () => (database ? wordHits(database, local) : null) ?? scan.named;
   const sql: string[] = [];
+  let sqlKnown = true;
   for (const { line, known } of statements.flatMap((statement) =>
     statement.text.split("\n").map((line) => ({ line, known: statement.known })),
   )) {
     const trimmed = line.trim();
     if (!trimmed.startsWith(".")) {
       sql.push(line);
+      sqlKnown &&= known;
       continue;
     }
     const [name = "", ...rest] = sqliteTokens(trimmed);
     const kinds = sqliteDotKinds(name.slice(1));
+    if (kinds.has("script")) {
+      // `.read` runs a script and `.load` an extension: either can write any file.
+      return SQLITE_SCRIPT_LABEL;
+    }
     if (kinds.has("runs")) {
       const hit = writesIn(rest.join(" "), { ...local, depth: local.depth + 1 }) ?? databaseHit();
       if (hit) {
@@ -880,7 +887,94 @@ function sqliteWrite(args: ShellWord[], simple: ShellSimpleCommand, scan: Scan):
       local = { ...local, cwds: null };
     }
   }
-  return SQL_WRITES.some((pattern) => pattern.test(sql.join("\n"))) ? databaseHit() : null;
+  return sqlFileWrite(sql.join("\n"), sqlKnown, local) ?? (SQL_WRITES.some((pattern) => pattern.test(sql.join("\n"))) ? databaseHit() : null);
+}
+
+/** A write through a script or extension sqlite runs, which can reach any file. */
+const SQLITE_SCRIPT_LABEL = "a protected file, through a script or extension sqlite runs";
+/** A write to a file whose path sqlite builds as it runs (`writefile('/x/' || 'y', ...)`). */
+const SQLITE_PATH_LABEL = "a protected file, through a path sqlite builds as it runs";
+
+/** The text of a SQL string literal at the start of `text` ('a''b' is a'b), and what follows it; null when it starts with anything else. */
+function sqlStringAt(text: string): { value: string; rest: string } | null {
+  const match = /^\s*'((?:[^']|'')*)'/u.exec(text);
+  return match ? { value: (match[1] ?? "").replace(/''/gu, "'"), rest: text.slice(match[0].length) } : null;
+}
+
+/**
+ * The files SQL writes beyond its database (T-94754ee8a15f, the review of
+ * #523): the shell's `writefile(path, data)` writes any file, `edit(value,
+ * editor)` runs an editor command, `VACUUM INTO path` writes a copy, and an
+ * `ATTACH`ed database is written by the SQL that writes after it. A path that
+ * is one plain string literal is judged where it lands; any other expression
+ * (`'/x/' || 'y'`, a column, a parameter) builds it as sqlite runs, so the
+ * write is refused.
+ */
+function sqlFileWrite(sql: string, known: boolean, scan: Scan): string | null {
+  const literalHit = (value: string) => wordHits(sqliteWord(value, known), scan);
+  for (const match of sql.matchAll(/\bwritefile\s*\(/giu)) {
+    const literal = sqlStringAt(sql.slice((match.index ?? 0) + match[0].length));
+    if (!literal || !/^\s*,/u.test(literal.rest)) {
+      return SQLITE_PATH_LABEL;
+    }
+    const hit = literalHit(literal.value);
+    if (hit) {
+      return hit;
+    }
+  }
+  for (const match of sql.matchAll(/\bedit\s*\(/giu)) {
+    // edit(value, editor) runs the editor as a shell command; without one it runs $VISUAL or $EDITOR.
+    const after = sql.slice((match.index ?? 0) + match[0].length);
+    const comma = /^(?:\s*'(?:[^']|'')*'|[^,()']+)\s*,/u.exec(after);
+    const editor = comma ? sqlStringAt(after.slice(comma[0].length)) : null;
+    if (comma && (!editor || !/^\s*\)/u.test(editor.rest))) {
+      return SQLITE_PATH_LABEL;
+    }
+    const hit = editor
+      ? writesIn(editor.value, { ...scan, depth: scan.depth + 1 })
+      : /(?:^|[\s;&|])(?:VISUAL|EDITOR)=/u.test(scan.whole)
+        ? SQLITE_PATH_LABEL
+        : null;
+    if (hit) {
+      return hit;
+    }
+  }
+  for (const match of sql.matchAll(/\bvacuum\b(?:\s+[\w"`[\]]+)?\s+into\b/giu)) {
+    const literal = sqlStringAt(sql.slice((match.index ?? 0) + match[0].length));
+    // Only a literal the statement ends on is the file; `'/x/' || 'y'` is built as it runs.
+    const hit = literal && /^\s*(?:;|$)/u.test(literal.rest) ? literalHit(literal.value) : SQLITE_PATH_LABEL;
+    if (hit) {
+      return hit;
+    }
+  }
+  const attached: string[] = [];
+  let unknownAttach = false;
+  for (const match of sql.matchAll(/\battach\s+(?:database\s+)?/giu)) {
+    const literal = sqlStringAt(sql.slice((match.index ?? 0) + match[0].length));
+    if (literal && /^\s+as\b/iu.test(literal.rest)) {
+      attached.push(literal.value);
+    } else {
+      unknownAttach = true;
+    }
+  }
+  if (attached.length === 0 && !unknownAttach) {
+    return null;
+  }
+  // The SQL that writes, besides the ATTACH itself, may write any attached database.
+  const writes = SQL_WRITES.some((pattern) => pattern.test(sql.replace(/\battach\s+(?:database\s+)?/giu, "")));
+  if (!writes) {
+    return null;
+  }
+  if (unknownAttach) {
+    return SQLITE_PATH_LABEL;
+  }
+  for (const value of attached) {
+    const hit = literalHit(value);
+    if (hit) {
+      return hit;
+    }
+  }
+  return null;
 }
 
 /** sqlite3's options that take the next word, and those that take two. */
@@ -888,7 +982,7 @@ const SQLITE_VALUED = new Set(["-newline", "-nullvalue", "-separator", "-vfs", "
 const SQLITE_TWO_VALUED = new Set(["-heap", "-lookaside", "-pagecache"]);
 
 /** What each dot command that matters does: write a destination file, change the database, run something, open or move. */
-const SQLITE_DOT_COMMANDS: ReadonlyArray<[string, "writes" | "changes" | "runs" | "opens" | "moves"]> = [
+const SQLITE_DOT_COMMANDS: ReadonlyArray<[string, "writes" | "changes" | "runs" | "opens" | "moves" | "script"]> = [
   ["backup", "writes"],
   ["save", "writes"],
   ["clone", "writes"],
@@ -899,8 +993,8 @@ const SQLITE_DOT_COMMANDS: ReadonlyArray<[string, "writes" | "changes" | "runs" 
   ["www", "runs"],
   ["restore", "changes"],
   ["import", "changes"],
-  ["read", "changes"],
-  ["load", "changes"],
+  ["read", "script"],
+  ["load", "script"],
   ["archive", "changes"],
   ["ar", "changes"],
   ["recover", "changes"],
