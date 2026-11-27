@@ -830,13 +830,23 @@ const NEW_AGENT_TOOLS_PARAM = {
 } as const;
 
 /**
+ * The two fields a tool takes to confirm an unusual call (A-1126-37: the workspace tools; A-1127-07: the harness
+ * settings), in a few words each: the step is never described on the tool surface (Frank, 26 Nov 2026 20:14). The
+ * confirm-required reply says what to send (`agents/confirm/call.ts`).
+ */
+export const CALL_CONFIRM_PROPERTIES = {
+  confirm: { type: "string", maxLength: 200, description: "Token from a confirm-required reply." },
+  reason: { type: "string", maxLength: 500, description: "Why, in one line." },
+} as const;
+
+/**
  * A harness agent (plan `harness-agents`, part 2): an agent whose chats run on
  * a coding harness. Checked once in `agents/agent-harness/creation.ts`.
  */
 const NEW_AGENT_HARNESS_PARAM = {
   type: "object",
   description:
-    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Another machine is the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is the harness (claude for Claude Code, codex for Codex, kimi, opencode, gemini, copilot). It always runs through Arc's endpoint, on the accounts of its harness's list (Admin, Harnesses). routingProfile is the routing profile its sessions take their models from (routing action=profiles lists them; default its harness's own). mayChange is folder (its own folder, the default), nothing (read-only, where the harness has that) or anything (install tools and change any file, its sandbox off; on this installation the container is the limit). model is its default model and models the ones it may use, as provider/model; effort its default effort, one of the levels its harness takes; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
   properties: {
     name: { type: "string", enum: [...CREATABLE_HARNESSES] },
     routingProfile: { type: "string" },
@@ -922,6 +932,7 @@ export const AgentCreateInput = {
     profile: NEW_AGENT_PROFILE_PARAM,
     tools: NEW_AGENT_TOOLS_PARAM,
     harness: NEW_AGENT_HARNESS_PARAM,
+    ...CALL_CONFIRM_PROPERTIES,
   },
 } as const;
 
@@ -981,6 +992,7 @@ export const AgentForgeInput = {
     profile: NEW_AGENT_PROFILE_PARAM,
     tools: NEW_AGENT_TOOLS_PARAM,
     harness: NEW_AGENT_HARNESS_PARAM,
+    ...CALL_CONFIRM_PROPERTIES,
     knowledge: {
       type: "array",
       description:
@@ -1014,15 +1026,6 @@ export const ForgePackOpenInput = {
 
 // --- Workspace file operations ---
 
-/**
- * The two fields a tool takes to confirm an unusual call (A-1126-37: the workspace tools; A-1127-07: the harness
- * settings), in a few words each: the step is never described on the tool surface (Frank, 26 Nov 2026 20:14). The
- * confirm-required reply says what to send (`agents/confirm/call.ts`).
- */
-export const CALL_CONFIRM_PROPERTIES = {
-  confirm: { type: "string", maxLength: 200, description: "Token from a confirm-required reply." },
-  reason: { type: "string", maxLength: 500, description: "Why, in one line." },
-} as const;
 
 export const WorkspaceListFilesInput = {
   type: "object",

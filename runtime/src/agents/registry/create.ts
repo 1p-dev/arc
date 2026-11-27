@@ -40,6 +40,7 @@ import {
   type SkillNameResolves,
 } from "../skills/declared-skills.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
 import { isCoreAgentId } from "./agent-entry-canon.js";
 import { persistPreloadSkills } from "./preload-skills.js";
@@ -340,7 +341,13 @@ export function createAgentCreateTool(
           ? undefined
           : await planHarnessCreation(
               { harness: harnessParam, profile: profileParam, tools: toolsParam, skills, preloadSkills, sandbox },
-              options.creator ?? { kind: "agent", sessionKey: options.sessionKey, runId: options.runId },
+              options.creator ?? {
+                kind: "agent",
+                sessionKey: options.sessionKey,
+                runId: options.runId,
+                // What the harness block would set that a trusted agent confirms (A-1127-07).
+                confirm: { ...toolCallConfirmOf("agent_create", params), items: [] },
+              },
               defaultHarnessCreationDeps(),
             );
       if (harnessCreation && !harnessCreation.ok) {

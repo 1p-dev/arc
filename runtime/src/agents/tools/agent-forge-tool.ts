@@ -1,3 +1,4 @@
+import { toolCallConfirmOf } from "../confirm/call.js";
 import { resolveCreationProjectIds } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { planCreationProfile } from "../agent-profiles/creation.js";
@@ -240,7 +241,13 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         preferredId: spec.id,
         emitAction: "agent_forge",
         projectIds,
-        creator: { kind: "agent", sessionKey, runId: deps.runId },
+        creator: {
+          kind: "agent",
+          sessionKey,
+          runId: deps.runId,
+          // What the harness block would set that a trusted agent confirms (A-1127-07).
+          confirm: { ...toolCallConfirmOf("agent_forge", params), items: [] },
+        },
       });
       if (!outcome.ok) {
         return toolText({
