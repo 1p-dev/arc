@@ -10,6 +10,7 @@
  */
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { type ComputerPlatform, platformOf } from "../../machines/platform.js";
 
 /** The computer a harness agent runs on, as its start resolved it (lane C's `HarnessAgentMachine`), and its reach. */
 export type HarnessComputerPlan = { name: string; nodeId: string; reach: "folder" | "computer" };
@@ -25,19 +26,10 @@ export type HarnessComputerFacts = {
 
 export type HarnessComputerVerdict = { ok: true; reach: "folder" | "computer" } | { ok: false; error: string };
 
-type Platform = "linux" | "macos" | "windows" | "unknown";
+type Platform = ComputerPlatform;
 
-/** The computer's platform as its Sidekick names it, in Arc's words. */
-export function platformOf(value: string | undefined): Platform {
-  const text = (value ?? "").trim().toLowerCase();
-  if (/^(win32|windows)/u.test(text)) {
-    return "windows";
-  }
-  if (/^(darwin|mac)/u.test(text)) {
-    return "macos";
-  }
-  return text.startsWith("linux") ? "linux" : "unknown";
-}
+/** The computer's platform as its Sidekick names it, in Arc's words (`machines/platform.ts`). */
+export { platformOf };
 
 /** Where a harness's own sandbox runs: Claude Code's on Linux (bubblewrap) and macOS (Seatbelt). */
 const SANDBOXED_PLATFORMS: ReadonlySet<Platform> = new Set(["linux", "macos"]);
