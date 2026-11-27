@@ -12,7 +12,7 @@ import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { isRegisteredAgentId } from "../agent-scope.js";
-import { harnessTargetRefusal } from "../harness-permissions/index.js";
+import { harnessTakeOverAvailable, harnessTargetRefusal } from "../harness-permissions/index.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
@@ -136,6 +136,12 @@ function describeUnreachableTarget(cfg: PlayerOneConfig, targetAgentId: string):
 export async function checkAgentChatTargetAccess(params: {
   context: AgentChatToolContext;
   targetSessionKey: string;
+  /**
+   * A send whose caller offers the take-over of a harness send refused for its outside label alone (`runtime.ts`).
+   * Such a refusal is left to it, when the take-over is open (`harnessTakeOverAvailable`). The caller asks this check
+   * again before anything is sent, with the origin the message then goes out with.
+   */
+  harnessTakeOver?: boolean;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
   // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
@@ -172,16 +178,27 @@ export async function checkAgentChatTargetAccess(params: {
     };
   }
   // A coding harness meets the guards its start meets (`harness-permissions/drive.ts`).
+  const harnessSender = {
+    sessionKey: params.context.requesterSessionKey,
+    sandboxed: params.context.requesterSandboxed,
+    origin: params.context.senderOrigin,
+  };
   const harnessRefusal = await harnessTargetRefusal({
     cfg: params.context.cfg,
     targetSessionKey: params.targetSessionKey,
-    sender: {
-      sessionKey: params.context.requesterSessionKey,
-      sandboxed: params.context.requesterSandboxed,
-      origin: params.context.senderOrigin,
-    },
+    sender: harnessSender,
   });
-  if (harnessRefusal) {
+  if (
+    harnessRefusal &&
+    !(
+      params.harnessTakeOver === true &&
+      (await harnessTakeOverAvailable({
+        cfg: params.context.cfg,
+        targetSessionKey: params.targetSessionKey,
+        sender: harnessSender,
+      }))
+    )
+  ) {
     return { ok: false, status: "forbidden", error: harnessRefusal };
   }
   const sandbox = resolveSandboxRuntimeStatus({
@@ -211,6 +228,8 @@ export async function resolveAgentChatTarget(params: {
   label?: string;
   agentId?: string;
   callGateway?: GatewayCaller;
+  /** A send that offers a harness take-over (`checkAgentChatTargetAccess`). */
+  harnessTakeOver?: boolean;
 }): Promise<{ ok: true; target: AgentChatTarget } | { ok: false; status: string; error: string; sessionKey?: string }> {
   const gatewayCall = params.callGateway ?? callGateway;
   const sessionKeyParam = params.sessionKey?.trim();
@@ -333,6 +352,7 @@ export async function resolveAgentChatTarget(params: {
   const access = await checkAgentChatTargetAccess({
     context: params.context,
     targetSessionKey: visible.key,
+    ...(params.harnessTakeOver ? { harnessTakeOver: true } : {}),
   });
   if (!access.ok) {
     return { ...access, sessionKey: visible.displayKey };

@@ -491,6 +491,8 @@ export function createAgentChatRuntime(
       deps,
       forceNew: action === "start",
       projectChecked: startProjectId !== undefined,
+      // A harness send refused for its outside label alone reaches the take-over step below, not a refusal here.
+      ...(action === "send" && options.takeOverTool ? { harnessTakeOver: true } : {}),
     });
     if (!resolved.ok) {
       return resolved.result;
