@@ -27,7 +27,8 @@ export type HarnessComputerVerdict = { ok: true; reach: "folder" | "computer" } 
 
 type Platform = "linux" | "macos" | "windows" | "unknown";
 
-function platformOf(value: string | undefined): Platform {
+/** The computer's platform as its Sidekick names it, in Arc's words. */
+export function platformOf(value: string | undefined): Platform {
   const text = (value ?? "").trim().toLowerCase();
   if (/^(win32|windows)/u.test(text)) {
     return "windows";
@@ -40,6 +41,15 @@ function platformOf(value: string | undefined): Platform {
 
 /** Where a harness's own sandbox runs: Claude Code's on Linux (bubblewrap) and macOS (Seatbelt). */
 const SANDBOXED_PLATFORMS: ReadonlySet<Platform> = new Set(["linux", "macos"]);
+
+/** Why a harness does not start on a Windows computer yet: the one sentence, for the check and the place resolver. */
+export function harnessWindowsRefusal(
+  definition: Pick<HarnessDefinition, "displayName">,
+  name: string,
+  agentId: string,
+): string {
+  return `${definition.displayName} cannot start on ${name} yet: on Windows its adapter starts through cmd.exe, which Sidekick never runs a harness through. Choose a Linux or macOS computer, or this installation, for ${agentId}.`;
+}
 
 export function checkHarnessComputer(params: {
   definition: HarnessDefinition;
@@ -57,10 +67,7 @@ export function checkHarnessComputer(params: {
   }
   const platform = platformOf(facts.platform);
   if (platform === "windows") {
-    return {
-      ok: false,
-      error: `${definition.displayName} cannot start on ${name} yet: on Windows its adapter starts through cmd.exe, which Sidekick never runs a harness through. Choose a Linux or macOS computer, or this installation, for ${agentId}.`,
-    };
+    return { ok: false, error: harnessWindowsRefusal(definition, name, agentId) };
   }
   // Arc's MCP reaches every harness there, or the harness does not start there (Frank, 21 Nov 2026: "they should ALL
   // be working the same way or they're not working"): a bridged harness needs Sidekick to carry its relay.
