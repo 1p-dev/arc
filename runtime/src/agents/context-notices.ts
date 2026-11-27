@@ -1,8 +1,10 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { SessionPin } from "../sessions/session-pins.js";
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import type { CompactionGenerationScan } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { compactionPoint, describeContextFill, formatTokens } from "./compaction-warning.js";
+import { formatPreCompactionPinsReminder } from "./pins/pre-compaction-pins.js";
 import { turnOriginIsOperator } from "./pins/turn-origin-is-operator.js";
 import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
 
@@ -117,7 +119,11 @@ export function turnMayPin(turn: { runId?: string }): boolean {
  * can take are named. The skill step reads the same for every session: the
  * runtime cannot tell an interactive operator from a background one.
  */
-export function buildContextNoticeText(notice: ContextNotice, actions: ContextNoticeActions): string {
+export function buildContextNoticeText(
+  notice: ContextNotice,
+  actions: ContextNoticeActions,
+  triggeredPins?: readonly SessionPin[],
+): string {
   const fill = `Your ${describeContextFill(notice.usedTokens, notice)}.`;
   const remaining = formatTokens(notice.remainingTokens);
   const housekeeping = [
@@ -149,7 +155,9 @@ export function buildContextNoticeText(notice: ContextNotice, actions: ContextNo
     ];
   }
   const body = next.filter(Boolean).join(" ");
-  return `[Context notice]\n${fill}${body ? `\n\n${body}` : ""}`;
+  // 60% intentionally does not mention compaction; 80% and 90% carry pre-compaction pin reminders.
+  const reminder = notice.mark >= 80 ? formatPreCompactionPinsReminder(triggeredPins) : undefined;
+  return `[Context notice]\n${fill}${body ? `\n\n${body}` : ""}${reminder ? `\n\n${reminder}` : ""}`;
 }
 
 /**
@@ -180,6 +188,8 @@ export function emitContextNotice(params: {
   model: string;
   notice: ContextNotice;
   actions: ContextNoticeActions;
+  /** Pre-compaction pins due for reminder on 80%/90% notices. */
+  triggeredPins?: readonly SessionPin[];
   /** A tool batch and another model call follow the reply that passed the mark. */
   callFollows: boolean;
   deps?: PassiveEntryDeps & { readMarker?: (transcriptPath: string) => string };
@@ -188,6 +198,7 @@ export function emitContextNotice(params: {
   const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
   const readMarker =
     params.deps?.readMarker ?? ((transcriptPath: string) => readLatestCompletedCompactionMarker({ transcriptPath }));
+  const triggeredPins = params.notice.mark >= 80 ? params.triggeredPins : undefined;
   const deliver = (passive: PassiveDelivery) => {
     const append = params.deps?.append ?? passive.appendSystemEntryInSessionLane;
     const steer = params.callFollows ? params.deps?.steer : () => false;
@@ -196,9 +207,14 @@ export function emitContextNotice(params: {
         sessionKey: params.sessionKey,
         idempotencyKey: `context-notice:${params.sessionKey}:${params.generation}:${params.notice.mark}`,
         type: "context-notice",
-        text: buildContextNoticeText(params.notice, params.actions),
+        text: buildContextNoticeText(params.notice, params.actions, triggeredPins),
         severity: "info",
-        data: { ...params.notice, model: params.model, generation: params.generation },
+        data: {
+          ...params.notice,
+          model: params.model,
+          generation: params.generation,
+          ...(triggeredPins && triggeredPins.length > 0 ? { triggeredPins: triggeredPins.map((pin) => pin.id) } : {}),
+        },
       },
       {
         ...(steer ? { steer } : {}),

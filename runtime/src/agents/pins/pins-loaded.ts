@@ -9,7 +9,15 @@
  */
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { loadedPinId, type PinnedBy, type SessionPin, withoutPin, withPin } from "../../sessions/session-pins.js";
+import {
+  loadedPinId,
+  type PinnedBy,
+  type PinTrigger,
+  type SessionPin,
+  withoutPin,
+  withPin,
+  withPinTriggers,
+} from "../../sessions/session-pins.js";
 import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
 import { renderForceLoadedSkill } from "../prompt/skills-sections.js";
 import { currentSkillName, skillNameNow } from "../skills/renamed-skills.js";
@@ -23,14 +31,30 @@ import type { PinContext, PinsRefusal } from "./pins-service.js";
 import { writeSessionPins } from "./pins-store.js";
 
 /** Record who pinned a skill or a tool its loader now holds, unless a pin already says. */
-async function stampLoaded(ctx: PinContext, kind: "skill" | "tool", names: readonly string[]) {
+async function stampLoaded(
+  ctx: PinContext,
+  kind: "skill" | "tool",
+  names: readonly string[],
+  opts?: { triggers?: PinTrigger[]; updateTriggers?: boolean },
+) {
   return await writeSessionPins({
     cfg: ctx.cfg,
     sessionKey: ctx.sessionKey,
     change: (pins) =>
       names.reduce(
         (next, name) =>
-          withPin(next, { id: loadedPinId(kind, name), kind, value: name, by: ctx.pinnedBy, at: ctx.now }).pins,
+          withPin(
+            next,
+            {
+              id: loadedPinId(kind, name),
+              kind,
+              value: name,
+              ...(kind === "skill" && opts?.triggers && opts.triggers.length > 0 ? { triggers: opts.triggers } : {}),
+              by: ctx.pinnedBy,
+              at: ctx.now,
+            },
+            kind === "skill" ? { updateTriggers: opts?.updateTriggers } : undefined,
+          ).pins,
         pins,
       ),
   });
@@ -112,19 +136,74 @@ export async function loadSkillPin(
   ctx: PinContext,
   name: string,
   replaces: readonly string[] = [],
+  opts?: { triggers?: PinTrigger[]; updateTriggers?: boolean },
 ): Promise<{ ok: true; pin: SessionPin; alreadyPinned: boolean } | PinsRefusal> {
   const loaded = await loadSkill(resolveAgentIdFromSessionKey(ctx.sessionKey), ctx.sessionKey, name, replaces);
   if (loaded === "no-entry") {
     return { ok: false, message: "The session has no stored record yet." };
   }
   const id = loadedPinId("skill", name);
-  const stamped = await stampLoaded(ctx, "skill", [name]);
+  const stamped = await stampLoaded(ctx, "skill", [name], opts);
   const pin = stamped.ok ? stamped.pins.find((held) => held.id === id) : undefined;
   return {
     ok: true,
-    pin: pin ?? { id, kind: "skill", value: name, by: ctx.pinnedBy, at: ctx.now },
+    pin: pin ?? {
+      id,
+      kind: "skill",
+      value: name,
+      ...(opts?.triggers && opts.triggers.length > 0 ? { triggers: opts.triggers } : {}),
+      by: ctx.pinnedBy,
+      at: ctx.now,
+    },
     alreadyPinned: loaded === "present",
   };
+}
+
+/** Update triggers on a currently loaded skill (recording a pin entry if it was loaded via skills_load). */
+export async function updateLoadedSkillPinTriggers(
+  ctx: PinContext,
+  entry: SessionEntry,
+  name: string,
+  triggers: readonly PinTrigger[],
+): Promise<{ pin: SessionPin; changed: boolean } | undefined | PinsRefusal> {
+  if (!(entry.loadedSkills ?? []).includes(name)) {
+    return undefined;
+  }
+  const id = loadedPinId("skill", name);
+  let target: SessionPin | undefined;
+  let changed = false;
+  const written = await writeSessionPins({
+    cfg: ctx.cfg,
+    sessionKey: ctx.sessionKey,
+    change: (pins) => {
+      const existing = withPinTriggers(pins, id, triggers);
+      if (existing.target) {
+        target = existing.target;
+        changed = existing.changed;
+        return existing.changed ? existing.pins : null;
+      }
+      if (triggers.length === 0) {
+        target = { id, kind: "skill", value: name, by: ctx.pinnedBy, at: ctx.now };
+        changed = false;
+        return null;
+      }
+      const created: SessionPin = {
+        id,
+        kind: "skill",
+        value: name,
+        triggers: [...triggers],
+        by: ctx.pinnedBy,
+        at: ctx.now,
+      };
+      target = created;
+      changed = true;
+      return [...pins, created];
+    },
+  });
+  if (!written.ok) {
+    return written;
+  }
+  return target ? { pin: target, changed } : undefined;
 }
 
 export type ToolPinResult = {

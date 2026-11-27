@@ -140,6 +140,7 @@ import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "..
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { readPreCompactionPinsForSession } from "../../pins/pre-compaction-pins.js";
 import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
@@ -4162,9 +4163,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 pin: reachable("pins") && turnMayPin({ runId: params.runId }),
                 skill: reachable("write"),
               };
+              const triggeredPins = notice.mark >= 80 ? readPreCompactionPinsForSession(warningSessionKey) : [];
               log.info(
                 `context notice: mark=${notice.mark} pct=${notice.pct} used=${notice.usedTokens} ` +
-                  `limit=${notice.compactionTriggerTokens} callFollows=${callFollows} runId=${params.runId}`,
+                  `limit=${notice.compactionTriggerTokens} callFollows=${callFollows} runId=${params.runId}` +
+                  (triggeredPins.length > 0 ? ` triggeredPins=${triggeredPins.length}` : ""),
               );
               emitContextNotice({
                 sessionKey: warningSessionKey,
@@ -4174,6 +4177,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 model: `${params.provider.trim()}/${params.modelId.trim()}`,
                 notice,
                 actions,
+                ...(triggeredPins.length > 0 ? { triggeredPins } : {}),
                 callFollows,
               });
             };
@@ -4193,6 +4197,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                   if (!warningSessionKey || !generation || playerOneCompactionScheduler?.getPendingRequest()) {
                     return;
                   }
+                  const triggeredPins = readPreCompactionPinsForSession(warningSessionKey);
                   emitCompactionWarning({
                     sessionKey: warningSessionKey,
                     sessionFile: params.sessionFile,
@@ -4202,6 +4207,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     model: params.modelId,
                     projectedTokens,
                     boundaries: compactionBoundaries ?? boundaries,
+                    ...(triggeredPins.length > 0 ? { triggeredPins } : {}),
                     callFollows: warningCallFollows,
                   });
                 },

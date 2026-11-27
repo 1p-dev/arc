@@ -3,8 +3,8 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MAX_PINS } from "../../sessions/pinned-files.js";
-import { PIN_KINDS, type PinKind } from "../../sessions/session-pins.js";
-import { addPin, listPins, type PinContext, removePin } from "../pins/pins-service.js";
+import { PIN_KINDS, PIN_TRIGGERS, type PinKind, readPinTriggers } from "../../sessions/session-pins.js";
+import { addPin, listPins, type PinContext, removePin, updatePinTriggers } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
@@ -34,14 +34,16 @@ const log = createSubsystemLogger("agents/pins");
 const DESCRIPTION =
   "Pin files, texts, skills and tools to your own session, so they stay with it through every compaction. " +
   "action=add with kind and value: file (a path in your workspace or your project's workspace) and text (the text itself) are given in full at the start of your next run and again after every compaction; skill (a skill name) is kept in the prompt, as skills_load with persistent keeps it, and is not sent again while this chat already holds its text; tool (a tool name or toolset id) is loaded, as tools_load loads it. " +
-  "action=list shows every pin with its id, who pinned it and when, and the size of each file, text and skill. action=remove takes an id from list. add and remove answer with the pins as they stand after. " +
+  'Optional triggers on file, text or skill (e.g. ["pre-compaction"]) make the runtime remind you before compaction and require confirmedPins on oc_subagents compact; action=update changes triggers on an existing pin by id. ' +
+  "action=list shows every pin with its id, triggers, who pinned it and when, and the size of each file, text and skill. action=remove takes an id from list. add, update and remove answer with the pins as they stand after. " +
   `Up to ${MAX_PINS} files, texts and skills, at most 150 KB together; past 64 KB you are warned, because every pin is given again after each compaction. Tools count towards neither. To change a pinned file, edit it. ` +
   "To pin for a session you start, hand it the pins in teammate start.";
 
 const PinsInput = Type.Object(
   {
-    action: stringEnum(["list", "add", "remove"] as const, {
-      description: "list: every pin. add: pin one thing. remove: unpin one, by id.",
+    action: stringEnum(["list", "add", "update", "remove"] as const, {
+      description:
+        "list: every pin. add: pin one thing. update: set triggers on a pin by id. remove: unpin one, by id.",
     }),
     kind: optionalStringEnum(PIN_KINDS, { description: "add (required): file, text, skill or tool." }),
     value: Type.Optional(
@@ -50,7 +52,13 @@ const PinsInput = Type.Object(
         description: "add (required): a workspace path, the text, a skill name, or a tool name or toolset id.",
       }),
     ),
-    id: Type.Optional(Type.String({ minLength: 1, description: "remove (required): the pin's id from list." })),
+    triggers: Type.Optional(
+      Type.Array(stringEnum(PIN_TRIGGERS), {
+        description:
+          'add/update: optional triggers for a file, text or skill (currently ["pre-compaction"]; [] clears triggers). Never tools.',
+      }),
+    ),
+    id: Type.Optional(Type.String({ minLength: 1, description: "update/remove (required): the pin's id from list." })),
   },
   { additionalProperties: false },
 );
@@ -84,12 +92,35 @@ async function act(params: Record<string, unknown>, ctx: PinContext): Promise<Re
       ? { ...(await removePin(ctx, id)) }
       : { ok: false, message: "remove needs id: the pin's id from pins(action=list)." };
   }
+  if (params.action === "update") {
+    if (!id) {
+      return { ok: false, message: "update needs id: the pin's id from pins(action=list)." };
+    }
+    const parsedTriggers = readPinTriggers(params.triggers);
+    if (!parsedTriggers.ok || !parsedTriggers.specified) {
+      return {
+        ok: false,
+        message: parsedTriggers.ok
+          ? "update needs triggers: an array of trigger names (or [] to clear)."
+          : parsedTriggers.message,
+      };
+    }
+    return { ...(await updatePinTriggers(ctx, id, parsedTriggers.triggers)) };
+  }
   const value = typeof params.value === "string" ? params.value : "";
   if (!PIN_KINDS.includes(params.kind as PinKind) || !value.trim()) {
     return { ok: false, message: "add needs kind (file, text, skill or tool) and value." };
   }
+  const parsedTriggers = readPinTriggers(params.triggers, params.kind as PinKind);
+  if (!parsedTriggers.ok) {
+    return { ok: false, message: parsedTriggers.message };
+  }
   return {
-    ...(await addPin(ctx, { kind: params.kind as PinKind, value: params.kind === "text" ? value : value.trim() })),
+    ...(await addPin(ctx, {
+      kind: params.kind as PinKind,
+      value: params.kind === "text" ? value : value.trim(),
+      ...(parsedTriggers.specified ? { triggers: parsedTriggers.triggers } : {}),
+    })),
   };
 }
 

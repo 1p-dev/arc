@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ChatSettingsPageProps } from "../contract";
 import { AddPinnedItem } from "./AddPinnedItem";
 import { PinnedIntro } from "./PinnedIntro";
+import type { PinnedTrigger } from "./pins-answer";
 import { addedStatus } from "./pinned-words";
 import { usePinnedItems } from "./usePinnedItems";
 
@@ -15,9 +16,9 @@ export default function AddPinnedItemPage({ sessionKey, readOnly }: ChatSettings
   const { load, busy, retry, add } = usePinnedItems(sessionKey);
   const [status, setStatus] = useState<string | null>(null);
 
-  const onAdd = async (kind: "file" | "text", value: string) => {
+  const onAdd = async (kind: "file" | "text", value: string, triggers?: readonly PinnedTrigger[]) => {
     setStatus(null);
-    const answer = await add(kind, value);
+    const answer = await add(kind, value, triggers);
     if (answer.ok === true) setStatus(addedStatus(kind, answer.alreadyPinned));
     return answer;
   };

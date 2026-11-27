@@ -3,11 +3,12 @@ import { Loader2, Plus } from "lucide-react";
 import { SubsectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { utf8ByteLength } from "@/lib/bytes";
 import { cn } from "@/lib/utils";
-import type { PinnedPlace, PinsChangeAnswer } from "./pins-answer";
+import type { PinnedPlace, PinnedTrigger, PinsChangeAnswer } from "./pins-answer";
 import { textTooLongText } from "./pinned-words";
 import { PinnedFileField } from "./PinnedFileField";
 
@@ -40,16 +41,18 @@ export function AddPinnedItem({
   /** The files, texts and skills the chat holds now. */
   counted: number;
   busy: boolean;
-  onAdd: (kind: Mode, value: string) => Promise<PinsChangeAnswer>;
+  onAdd: (kind: Mode, value: string, triggers?: readonly PinnedTrigger[]) => Promise<PinsChangeAnswer>;
 }) {
   const headingId = useId();
   const fieldId = useId();
   const hintId = useId();
+  const triggerId = useId();
   const [mode, setMode] = useState<Mode>(place.filesRefused ? "text" : "file");
   // The button's spinner waits as a page's loader does, so a quick add never flickers it.
   const showBusy = useDelayedTrue(busy, LOADER_DELAY_MS);
   const [path, setPath] = useState("");
   const [text, setText] = useState("");
+  const [remindBeforeCompaction, setRemindBeforeCompaction] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const value = mode === "file" ? path.trim() : text;
@@ -64,7 +67,8 @@ export function AddPinnedItem({
     if (!canAdd) return;
     setProblem(null);
     const sent = value;
-    const answer = await onAdd(mode, sent);
+    const triggers: PinnedTrigger[] | undefined = remindBeforeCompaction ? ["pre-compaction"] : undefined;
+    const answer = await onAdd(mode, sent, triggers);
     if (answer.ok === false) {
       setProblem(answer.message);
       return;
@@ -72,6 +76,7 @@ export function AddPinnedItem({
     // Cleared only if it still holds what was sent: anything typed while the add was in flight stays.
     if (mode === "file") setPath((current) => (current.trim() === sent ? "" : current));
     else setText((current) => (current === sent ? "" : current));
+    setRemindBeforeCompaction(false);
   };
 
   const hint =
@@ -174,6 +179,23 @@ export function AddPinnedItem({
               >
                 {hint}
               </p>
+              <div className="flex items-start justify-between gap-3 pt-2">
+                <div className="min-w-0 space-y-0.5">
+                  <label htmlFor={triggerId} className="block cursor-pointer text-sm font-medium leading-5 text-foreground">
+                    Remind before compaction
+                  </label>
+                  <p className="text-xs leading-[18px] text-muted-foreground">
+                    Ask the agent to review and confirm this item before compacting.
+                  </p>
+                </div>
+                <Switch
+                  id={triggerId}
+                  checked={remindBeforeCompaction}
+                  disabled={busy}
+                  data-pinned-pre-compaction-toggle
+                  onCheckedChange={setRemindBeforeCompaction}
+                />
+              </div>
             </div>
           )}
           {problem ? (

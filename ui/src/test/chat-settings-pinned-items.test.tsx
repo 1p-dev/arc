@@ -20,7 +20,16 @@ import AddPinnedItemPage from "@/components/chat-settings/pinned/AddPinnedItemPa
 import PinnedItemsPage from "@/components/chat-settings/pinned/PinnedItemsPage";
 import { CHAT_SETTINGS_AREAS } from "@/components/chat-settings/tabs";
 
-type Row = { id: string; kind: string; value: string; bytes?: number; pinnedBy: unknown; pinnedAt: string | null; unreadable?: string };
+type Row = {
+  id: string;
+  kind: string;
+  value: string;
+  triggers?: string[];
+  bytes?: number;
+  pinnedBy: unknown;
+  pinnedAt: string | null;
+  unreadable?: string;
+};
 
 const HOUR = 3_600_000;
 const LIMITS = { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024, textBytes: 64 * 1024 };
@@ -58,9 +67,26 @@ beforeEach(() => {
       if (addAnswer) return { ok: true, payload: addAnswer(params) };
       const kind = params.kind as string;
       const value = params.value as string;
-      const row: Row = { id: `${kind}:new${rows.length}`, kind, value, bytes: kind === "file" ? 6_120 : value.length, pinnedBy: "you", pinnedAt: new Date().toISOString() };
+      const triggers = Array.isArray(params.triggers) ? (params.triggers as string[]) : undefined;
+      const row: Row = {
+        id: `${kind}:new${rows.length}`,
+        kind,
+        value,
+        ...(triggers && triggers.length > 0 ? { triggers } : {}),
+        bytes: kind === "file" ? 6_120 : value.length,
+        pinnedBy: "you",
+        pinnedAt: new Date().toISOString(),
+      };
       rows = [...rows.filter((held) => held.kind === "file" || held.kind === "text"), row, ...rows.filter((held) => held.kind === "skill" || held.kind === "tool")];
       return { ok: true, payload: { ok: true, pin: row, note: "", ...state() } };
+    }
+    if (method === "pins.update") {
+      const target = rows.find((row) => row.id === params.id);
+      if (!target) return { ok: true, payload: { ok: false, code: "refused", message: "No pin has that id." } };
+      const triggers = Array.isArray(params.triggers) ? (params.triggers as string[]) : [];
+      const next = triggers.length > 0 ? { ...target, triggers } : { ...target, triggers: undefined };
+      rows = rows.map((row) => (row.id === target.id ? next : row));
+      return { ok: true, payload: { ok: true, pin: next, note: "", ...state() } };
     }
     if (method === "pins.remove") {
       const removed = rows.find((row) => row.id === params.id);
@@ -465,5 +491,74 @@ describe("removing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove arc/DIRECTIVE.md" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The change could not be saved. Check the connection and try again.");
     expect(rowValues("Files and texts")).toHaveLength(3);
+  });
+});
+
+describe("pre-compaction reminder toggle and badge", () => {
+  it("shows the Before compaction badge on triggered items and toggles triggers via pins.update, never on tools", async () => {
+    rows[0] = { ...rows[0], triggers: ["pre-compaction"] };
+    await renderTab();
+
+    const firstRow = document.querySelector('[data-pinned-item="file:aaaa0001"]') as HTMLElement;
+    expect(within(firstRow).getByText("Before compaction")).toBeInTheDocument();
+    const firstSwitch = within(firstRow).getByRole("switch", { name: "Remind before compaction for arc/DIRECTIVE.md" });
+    expect(firstSwitch).toHaveAttribute("aria-checked", "true");
+
+    const toolRow = document.querySelector('[data-pinned-item="tool:web_fetch"]') as HTMLElement;
+    expect(within(toolRow).queryByRole("switch")).toBeNull();
+    expect(within(toolRow).queryByText("Before compaction")).toBeNull();
+
+    fireEvent.click(firstSwitch);
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "pins.update")?.params).toEqual({
+        sessionKey: KEY,
+        id: "file:aaaa0001",
+        triggers: [],
+      }),
+    );
+    await waitFor(() => expect(within(firstRow).queryByText("Before compaction")).toBeNull());
+    expect(document.querySelector("[data-pinned-status]")?.textContent).toBe(
+      "Pre-compaction reminder turned off for arc/DIRECTIVE.md.",
+    );
+
+    const skillRow = document.querySelector('[data-pinned-item="skill:writing-style"]') as HTMLElement;
+    const skillSwitch = within(skillRow).getByRole("switch", { name: "Remind before compaction for writing-style" });
+    fireEvent.click(skillSwitch);
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === "pins.update").at(-1)?.params).toEqual({
+        sessionKey: KEY,
+        id: "skill:writing-style",
+        triggers: ["pre-compaction"],
+      }),
+    );
+    await waitFor(() => expect(within(skillRow).getByText("Before compaction")).toBeInTheDocument());
+  });
+
+  it("read-only chats keep the Before compaction badge without offering switches", async () => {
+    rows[0] = { ...rows[0], triggers: ["pre-compaction"] };
+    await renderTab(true);
+    const firstRow = document.querySelector('[data-pinned-item="file:aaaa0001"]') as HTMLElement;
+    expect(within(firstRow).getByText("Before compaction")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("Add page sends triggers when Remind before compaction is turned on and resets after adding", async () => {
+    await renderAdd();
+    const toggle = screen.getByRole("switch", { name: "Remind before compaction" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "File path" }), { target: { value: "docs/glossary.md" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add file" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "pins.add")?.params).toEqual({
+        sessionKey: KEY,
+        kind: "file",
+        value: "docs/glossary.md",
+        triggers: ["pre-compaction"],
+      }),
+    );
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
   });
 });

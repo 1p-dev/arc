@@ -19,7 +19,16 @@ import type { ResponseFrame } from "../src/gateway/types";
 export type PinsScenario = "default" | "empty" | "sandbox" | "harness" | "heavy";
 
 type By = "you" | "loaded" | { sessionKey: string; label?: string };
-type Item = { id: string; kind: "file" | "text" | "skill" | "tool"; value: string; bytes?: number; by: By; at: number | null };
+type Trigger = "pre-compaction";
+type Item = {
+  id: string;
+  kind: "file" | "text" | "skill" | "tool";
+  value: string;
+  triggers?: Trigger[];
+  bytes?: number;
+  by: By;
+  at: number | null;
+};
 
 const LIMITS = { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024, textBytes: 64 * 1024 };
 const WORKSPACE_ID = "ws-gallery";
@@ -46,6 +55,7 @@ function initial(sessionKey: string, scenario: PinsScenario): Item[] {
       id: "file:3fa1c2d0",
       kind: "file",
       value: "arc/DIRECTIVE.md",
+      triggers: ["pre-compaction"],
       by: { sessionKey: "agent:main:arc", label: "Arc coordinator" },
       at: now - 50 * HOUR,
     },
@@ -76,6 +86,7 @@ function rowOf(item: Item) {
     id: item.id,
     kind: item.kind,
     value,
+    ...(item.triggers && item.triggers.length > 0 ? { triggers: item.triggers } : {}),
     ...(item.kind === "tool" ? {} : { bytes: sizeOf(item) }),
     pinnedBy: item.by,
     pinnedAt: item.at === null ? null : new Date(item.at).toISOString(),
@@ -135,6 +146,9 @@ export function installPinsRuntime(gateway: GatewayClient, sessionKey: string, s
       case "pins.add": {
         const kind = params.kind as Item["kind"];
         const value = String(params.value ?? "");
+        const triggers = Array.isArray(params.triggers)
+          ? (params.triggers.filter((trigger) => trigger === "pre-compaction") as Trigger[])
+          : undefined;
         if (kind === "file") {
           const refusal = pathRefusal(value);
           if (refusal) return refuse(method, `${JSON.stringify(value)} ${refusal}.`);
@@ -142,8 +156,20 @@ export function installPinsRuntime(gateway: GatewayClient, sessionKey: string, s
         }
         if (kind === "text" && !value.trim()) return refuse(method, "A text pin needs the text itself, not empty.");
         const held = items.find((item) => item.kind === kind && item.value === value);
-        if (held) return reply(method, { ok: true, alreadyPinned: true, note: "", ...stateOf(items) });
-        const item: Item = { id: `${kind}:${(0x1000_0000 + (next += 1)).toString(16)}`, kind, value, by: "you", at: Date.now() };
+        if (held) {
+          if (triggers !== undefined) {
+            held.triggers = triggers.length > 0 ? triggers : undefined;
+          }
+          return reply(method, { ok: true, alreadyPinned: true, pin: rowOf(held), note: "", ...stateOf(items) });
+        }
+        const item: Item = {
+          id: `${kind}:${(0x1000_0000 + (next += 1)).toString(16)}`,
+          kind,
+          value,
+          ...(triggers && triggers.length > 0 ? { triggers } : {}),
+          by: "you",
+          at: Date.now(),
+        };
         const after = [...items, item];
         if (counted(after).length > LIMITS.pins) {
           return refuse(method, "A session holds at most 20 pinned files, texts and skills together. Remove one first.");
@@ -156,6 +182,16 @@ export function installPinsRuntime(gateway: GatewayClient, sessionKey: string, s
             ? `The pinned files, texts and skills come to ${Math.round((total / 1024) * 10) / 10} KB, past 64 KB. Every pin is given again in full after each compaction, so this much is taken from every context window. Reorganize them if you can.`
             : undefined;
         return reply(method, { ok: true, pin: rowOf(item), note: "", ...(warning ? { warning } : {}), ...stateOf(items) });
+      }
+      case "pins.update": {
+        const target = items.find((item) => item.id === params.id);
+        if (!target) return refuse(method, `No pin on this session has the id ${JSON.stringify(params.id)}.`);
+        if (target.kind === "tool") return refuse(method, "Tools cannot carry triggers: only files, texts and skills can have triggers.");
+        const triggers = Array.isArray(params.triggers)
+          ? (params.triggers.filter((trigger) => trigger === "pre-compaction") as Trigger[])
+          : [];
+        target.triggers = triggers.length > 0 ? triggers : undefined;
+        return reply(method, { ok: true, pin: rowOf(target), note: "", ...stateOf(items) });
       }
       case "pins.remove": {
         const removed = items.find((item) => item.id === params.id);

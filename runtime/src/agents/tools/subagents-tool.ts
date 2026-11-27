@@ -1,8 +1,14 @@
 import { Type } from "@sinclair/typebox";
 import type { SubagentTargetResolution } from "../../auto-reply/reply/subagents-utils.js";
 import { loadConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { type AgentCompactionOffer, offerRunAgentCompaction } from "../pi-embedded-runner/run/agent-compaction-seam.js";
+import {
+  formatPinPreview,
+  formatPreCompactionPinsList,
+  readPreCompactionPinsForSession,
+} from "../pins/pre-compaction-pins.js";
 import { optionalStringEnum } from "../schema/typebox.js";
 import { parseStatusLine, writeSessionStatusLine } from "../session-status-line.js";
 import {
@@ -69,7 +75,15 @@ const SubagentsToolSchema = Type.Object({
         "list: show the sessions beside this one, under the same manager, each with what it is for, its state, its status line, and the label and session key to message it by.",
     }),
   ),
+  confirmedPins: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      description:
+        "compact: ids of this session's pre-compaction pinned directives you have reviewed and followed before compacting.",
+    }),
+  ),
 });
+
+const subagentsLog = createSubsystemLogger("agents/subagents");
 
 const COMPACT_REFUSALS: Record<Exclude<AgentCompactionOffer, { accepted: true }>["reason"], string> = {
   no_live_run:
@@ -87,13 +101,60 @@ const COMPACT_REFUSALS: Record<Exclude<AgentCompactionOffer, { accepted: true }>
  * without the run's facts (the HTTP `/tools/invoke` route) names no turn of its
  * own, and its request would be recorded as the agent's (review finding 9).
  */
-function compactOwnSession(params: { runId?: string; sessionKeys: readonly string[]; sessionKey: string }) {
-  const offer = params.runId ? offerRunAgentCompaction(params.sessionKeys) : undefined;
+function compactOwnSession(params: {
+  runId?: string;
+  sessionKeys: readonly string[];
+  sessionKey: string;
+  confirmedPins?: unknown;
+}) {
+  if (!params.runId) {
+    return { status: "error", action: "compact", reason: "no_live_run", error: COMPACT_REFUSALS.no_live_run };
+  }
+  const requiredPins = readPreCompactionPinsForSession(params.sessionKey);
+  if (requiredPins.length > 0) {
+    const confirmed = new Set(
+      Array.isArray(params.confirmedPins)
+        ? params.confirmedPins
+            .filter((value): value is string => typeof value === "string")
+            .map((value) => value.trim())
+            .filter(Boolean)
+        : [],
+    );
+    const missing = requiredPins.filter((pin) => !confirmed.has(pin.id));
+    if (missing.length > 0) {
+      const requiredIds = requiredPins.map((pin) => pin.id);
+      return {
+        status: "error",
+        action: "compact",
+        reason: "unconfirmed_pins",
+        sessionKey: params.sessionKey,
+        unconfirmedPins: missing.map((pin) => ({
+          id: pin.id,
+          kind: pin.kind,
+          label: pin.kind === "text" ? formatPinPreview(pin.value) : pin.value,
+        })),
+        requiredConfirmedPins: requiredIds,
+        error:
+          `Compaction paused: confirm these pre-compaction pinned directives first (review or read them if not in view, and follow them), then call compact again with confirmedPins: ${JSON.stringify(requiredIds)}.\n` +
+          formatPreCompactionPinsList(missing),
+      };
+    }
+  }
+  const offer = offerRunAgentCompaction(params.sessionKeys);
   if (offer?.accepted) {
+    const confirmedIds = requiredPins.map((pin) => pin.id);
+    if (confirmedIds.length > 0) {
+      subagentsLog.info("agent compaction confirmed pre-compaction pins", {
+        evt: "compact-confirmed-pins",
+        session: params.sessionKey,
+        confirmedPins: confirmedIds,
+      });
+    }
     return {
       status: "ok",
       action: "compact",
       sessionKey: params.sessionKey,
+      ...(confirmedIds.length > 0 ? { confirmedPins: confirmedIds } : {}),
       text:
         "Compaction runs once this batch of tool calls finishes: before your next model call, or as your turn ends " +
         "if this batch ends it. You then continue from the summary, with anything pinned to this session given " +
@@ -129,7 +190,12 @@ export function createSubagentsTool(opts?: {
       if (action === "compact") {
         const self = resolvedController.callerSessionKey;
         return jsonResult(
-          compactOwnSession({ runId: opts?.runId, sessionKeys: [opts?.agentSessionKey ?? "", self], sessionKey: self }),
+          compactOwnSession({
+            runId: opts?.runId,
+            sessionKeys: [opts?.agentSessionKey ?? "", self],
+            sessionKey: self,
+            confirmedPins: params.confirmedPins,
+          }),
         );
       }
       const reach = resolveSubagentReach({

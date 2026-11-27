@@ -93,6 +93,18 @@ const TeammateToolSchema = Type.Object({
         "start only. Tool names or toolset ids loaded for the new session, within its agent's tool policy. A tool named on its own that cannot load fails the start; a toolset's tools the agent may not have are left out and named in the result.",
     }),
   ),
+  pinTriggers: Type.Optional(
+    Type.Object(
+      {
+        "pre-compaction": Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "start only. Triggers on initial pins: pre-compaction names pinnedFiles, pinnedText or skills the session must confirm before compacting.",
+      },
+    ),
+  ),
   headline: Type.Optional(
     Type.String({
       description: `start and send: give each one a few plain words for lists, no ids or paths, at most ${HEADLINE_MAX_CHARS} characters. E.g. Delete guard fix ready.`,

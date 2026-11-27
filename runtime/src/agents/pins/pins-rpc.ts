@@ -17,15 +17,21 @@ import { ErrorCodes, errorShape } from "../../gateway/protocol/index.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
-import { OPERATOR_PINNER, PIN_KINDS, type PinKind } from "../../sessions/session-pins.js";
+import { OPERATOR_PINNER, PIN_KINDS, type PinKind, readPinTriggers } from "../../sessions/session-pins.js";
 import { pinsOperatorView } from "./pins-operator-view.js";
-import { addPin, listPins, type PinContext, removePin } from "./pins-service.js";
+import { addPin, listPins, type PinContext, removePin, updatePinTriggers } from "./pins-service.js";
 
-export const PINS_RPC_METHODS = { list: "pins.list", add: "pins.add", remove: "pins.remove" } as const;
+export const PINS_RPC_METHODS = {
+  list: "pins.list",
+  add: "pins.add",
+  update: "pins.update",
+  remove: "pins.remove",
+} as const;
 
 const PARAMS: Record<string, ReadonlySet<string>> = {
   [PINS_RPC_METHODS.list]: new Set(["sessionKey"]),
-  [PINS_RPC_METHODS.add]: new Set(["sessionKey", "kind", "value"]),
+  [PINS_RPC_METHODS.add]: new Set(["sessionKey", "kind", "value", "triggers"]),
+  [PINS_RPC_METHODS.update]: new Set(["sessionKey", "id", "triggers"]),
   [PINS_RPC_METHODS.remove]: new Set(["sessionKey", "id"]),
 };
 
@@ -86,11 +92,32 @@ export function createPinsHandlers(): GatewayRequestHandlers {
       const listed = await listPins(ctx);
       return listed.ok ? { ...listed, ...pinsOperatorView(ctx.cfg, ctx.sessionKey, entry) } : listed;
     }),
-    [PINS_RPC_METHODS.add]: handler(PINS_RPC_METHODS.add, ({ kind, value }, ctx) =>
-      PIN_KINDS.includes(kind as PinKind) && typeof value === "string" && value
-        ? addPin(ctx, { kind: kind as PinKind, value })
-        : "pins.add needs kind (file, text, skill or tool) and value.",
-    ),
+    [PINS_RPC_METHODS.add]: handler(PINS_RPC_METHODS.add, ({ kind, value, triggers }, ctx) => {
+      if (!PIN_KINDS.includes(kind as PinKind) || typeof value !== "string" || !value) {
+        return "pins.add needs kind (file, text, skill or tool) and value.";
+      }
+      const parsedTriggers = readPinTriggers(triggers, kind as PinKind);
+      if (!parsedTriggers.ok) {
+        return parsedTriggers.message;
+      }
+      return addPin(ctx, {
+        kind: kind as PinKind,
+        value,
+        ...(parsedTriggers.specified ? { triggers: parsedTriggers.triggers } : {}),
+      });
+    }),
+    [PINS_RPC_METHODS.update]: handler(PINS_RPC_METHODS.update, ({ id, triggers }, ctx) => {
+      if (typeof id !== "string" || !id) {
+        return "pins.update needs id: the pin's id from pins.list.";
+      }
+      const parsedTriggers = readPinTriggers(triggers);
+      if (!parsedTriggers.ok || !parsedTriggers.specified) {
+        return parsedTriggers.ok
+          ? "pins.update needs triggers: an array of trigger names (or [] to clear)."
+          : parsedTriggers.message;
+      }
+      return updatePinTriggers(ctx, id, parsedTriggers.triggers);
+    }),
     [PINS_RPC_METHODS.remove]: handler(PINS_RPC_METHODS.remove, ({ id }, ctx) =>
       typeof id === "string" && id ? removePin(ctx, id) : "pins.remove needs id: the pin's id from pins.list.",
     ),

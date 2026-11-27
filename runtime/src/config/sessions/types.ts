@@ -207,6 +207,9 @@ export type SessionParticipant = {
 /** Who chose a chat's pinned model when it was not the operator: an agent through its `models` tool, or Auto. */
 export type ModelInitiatedBy = "agent" | "auto";
 
+/** Lifecycle events on which the runtime reminds the session to review and confirm a pin. */
+export type PinTrigger = "pre-compaction";
+
 /**
  * One pin on a session (`sessions/session-pins.ts`). A file or a text is the
  * pin itself. A skill or a tool is loaded in `loadedSkills` or `loadedTools`,
@@ -217,6 +220,8 @@ export type SessionPin = {
   kind: "file" | "text" | "skill" | "tool";
   /** A workspace path, the text, a skill name or a tool name. */
   value: string;
+  /** Optional lifecycle triggers (files, texts and skills only; never tools). */
+  triggers?: PinTrigger[];
   /** The session that pinned it, by key and its label then, or the operator (the gateway's `pins.*`). */
   by: { sessionKey: string; label?: string } | { operator: true };
   /** When, epoch milliseconds. */

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./player-one-tools.subagents.test-harness.js";
+import type { SessionPin } from "../sessions/session-pins.js";
 import { createPlayerOneCompactionScheduler } from "./compaction-scheduler.js";
 import {
   agentCompactionHoldsSeam,
@@ -7,7 +8,16 @@ import {
   requestAgentCompaction,
   resetRunAgentCompactionHandlersForTests,
 } from "./pi-embedded-runner/run/agent-compaction-seam.js";
-import { createSubagentsTool } from "./tools/subagents-tool.js";
+
+const pinStoreMock = vi.hoisted(() => ({
+  pinsBySession: new Map<string, { pins?: SessionPin[]; loadedSkills?: string[] }>(),
+}));
+vi.mock("./pins/pins-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./pins/pins-store.js")>()),
+  readPinTargetEntry: (sessionKey: string) => pinStoreMock.pinsBySession.get(sessionKey),
+}));
+
+const { createSubagentsTool } = await import("./tools/subagents-tool.js");
 
 // `oc_subagents` action `compact`: an agent starts a compaction of its own
 // session, and only its own (private-repo/1p/plans/compaction/sections/01-ownership.md).
@@ -15,14 +25,19 @@ import { createSubagentsTool } from "./tools/subagents-tool.js";
 const CALLER = "agent:main:dashboard:writer";
 const OTHER = "agent:main:dashboard:reviewer";
 
-async function compact(agentSessionKey: string, run: { runId?: string } = { runId: "run-own" }) {
+async function compact(
+  agentSessionKey: string,
+  run: { runId?: string } = { runId: "run-own" },
+  extraArgs: Record<string, unknown> = {},
+) {
   const tool = createSubagentsTool({ agentSessionKey, sandboxed: false, ...run });
-  const result = await tool.execute("call-1", { action: "compact" });
+  const result = await tool.execute("call-1", { action: "compact", ...extraArgs });
   return (result as { details: Record<string, unknown> }).details;
 }
 
 afterEach(() => {
   resetRunAgentCompactionHandlersForTests();
+  pinStoreMock.pinsBySession.clear();
 });
 
 describe("oc_subagents action compact", () => {
@@ -61,6 +76,92 @@ describe("oc_subagents action compact", () => {
     registerRunAgentCompaction([CALLER], own);
     expect(await compact(CALLER, {})).toMatchObject({ status: "error", reason: "no_live_run" });
     expect(own).not.toHaveBeenCalled();
+  });
+
+  it("refuses once when pre-compaction pins are unconfirmed, then compacts once confirmedPins covers them all", async () => {
+    const own = vi.fn(() => ({ accepted: true as const }));
+    registerRunAgentCompaction([CALLER], own);
+    pinStoreMock.pinsBySession.set(CALLER, {
+      loadedSkills: ["arc-operator-chat"],
+      pins: [
+        {
+          id: "file:1111aaaa",
+          kind: "file",
+          value: "arc/checklist.md",
+          triggers: ["pre-compaction"],
+          by: { operator: true },
+          at: 1,
+        },
+        {
+          id: "skill:arc-operator-chat",
+          kind: "skill",
+          value: "arc-operator-chat",
+          triggers: ["pre-compaction"],
+          by: { operator: true },
+          at: 2,
+        },
+        {
+          id: "text:2222bbbb",
+          kind: "text",
+          value: "Ordinary note without a trigger.",
+          by: { operator: true },
+          at: 3,
+        },
+      ],
+    });
+
+    const first = await compact(CALLER);
+    expect(first).toMatchObject({
+      status: "error",
+      action: "compact",
+      reason: "unconfirmed_pins",
+      requiredConfirmedPins: ["file:1111aaaa", "skill:arc-operator-chat"],
+    });
+    expect(String(first.error)).toContain("arc/checklist.md");
+    expect(String(first.error)).toContain("arc-operator-chat");
+    expect(own).not.toHaveBeenCalled();
+
+    const partial = await compact(CALLER, { runId: "run-own" }, { confirmedPins: ["file:1111aaaa"] });
+    expect(partial).toMatchObject({
+      status: "error",
+      reason: "unconfirmed_pins",
+      unconfirmedPins: [{ id: "skill:arc-operator-chat", kind: "skill", label: "arc-operator-chat" }],
+    });
+    expect(own).not.toHaveBeenCalled();
+
+    const confirmed = await compact(
+      CALLER,
+      { runId: "run-own" },
+      { confirmedPins: ["file:1111aaaa", "skill:arc-operator-chat"] },
+    );
+    expect(confirmed).toMatchObject({
+      status: "ok",
+      action: "compact",
+      sessionKey: CALLER,
+      confirmedPins: ["file:1111aaaa", "skill:arc-operator-chat"],
+    });
+    expect(own).toHaveBeenCalledOnce();
+  });
+
+  it("compacts without confirmedPins when the session only has ordinary pins", async () => {
+    const own = vi.fn(() => ({ accepted: true as const }));
+    registerRunAgentCompaction([CALLER], own);
+    pinStoreMock.pinsBySession.set(CALLER, {
+      pins: [
+        {
+          id: "file:3333cccc",
+          kind: "file",
+          value: "notes/context.md",
+          by: { operator: true },
+          at: 1,
+        },
+      ],
+    });
+
+    const result = await compact(CALLER);
+    expect(result).toMatchObject({ status: "ok", action: "compact", sessionKey: CALLER });
+    expect(result.confirmedPins).toBeUndefined();
+    expect(own).toHaveBeenCalledOnce();
   });
 });
 

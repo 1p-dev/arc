@@ -26,7 +26,9 @@ import {
   loadedPinId,
   type PinKind,
   type PinnedBy,
+  type PinTrigger,
   pinsSizeVerdict,
+  readPinTriggers,
   readSessionPins,
   readTextPin,
   samePin,
@@ -40,6 +42,7 @@ import {
   type PinSize,
   placeFilePins,
   removeDeliveredPin,
+  updateDeliveredPinTriggers,
   writeDeliveredPins,
 } from "./pins-files.js";
 import {
@@ -49,6 +52,7 @@ import {
   removeLoadedPin,
   resolveSkillPin,
   skillSizes,
+  updateLoadedSkillPinTriggers,
 } from "./pins-loaded.js";
 import { readPinTargetEntry } from "./pins-store.js";
 
@@ -78,6 +82,7 @@ export type PinRow = {
   id: string;
   kind: PinKind;
   value: string;
+  triggers?: PinTrigger[];
   bytes?: number;
   unreadable?: string;
   pinnedBy: "you" | "operator" | "loaded" | { sessionKey: string; label?: string };
@@ -88,7 +93,7 @@ export type PinRow = {
 export type PinsState = { pins: PinRow[]; totalBytes: number };
 
 /** A pin, or a skill or tool a loader holds with no pin record: the session loaded it itself. */
-type Listed = Pick<SessionPin, "id" | "kind" | "value"> & Partial<Pick<SessionPin, "by" | "at">>;
+type Listed = Pick<SessionPin, "id" | "kind" | "value"> & Partial<Pick<SessionPin, "triggers" | "by" | "at">>;
 
 function rowOf(pin: Listed, actor: PinnedBy, size?: PinSize): PinRow {
   const value = pin.kind === "text" && pin.value.length > 200 ? `${pin.value.slice(0, 200)}...` : pin.value;
@@ -97,6 +102,7 @@ function rowOf(pin: Listed, actor: PinnedBy, size?: PinSize): PinRow {
     id: pin.id,
     kind: pin.kind,
     value,
+    ...(pin.triggers && pin.triggers.length > 0 ? { triggers: pin.triggers } : {}),
     ...(size ? { bytes: size.bytes } : {}),
     ...(size?.unreadable ? { unreadable: size.unreadable } : {}),
     pinnedBy: !by ? "loaded" : samePinner(by, actor) ? "you" : "operator" in by ? "operator" : by,
@@ -199,6 +205,12 @@ async function weighDelivered(
   };
 }
 
+type SkillAddItem = {
+  name: string;
+  triggers?: PinTrigger[];
+  updateTriggers?: boolean;
+};
+
 /**
  * Add files, texts and skills as one add: what `pins add` and `teammate`
  * start share. Those not pinned yet are judged together with every file,
@@ -209,9 +221,9 @@ async function addCounted(
   ctx: PinContext,
   entry: SessionEntry,
   items: readonly DeliveredItem[],
-  skillNames: readonly string[],
+  skillItems: readonly SkillAddItem[],
   atStart = false,
-): Promise<{ ok: true; pins: SessionPin[]; fresh: number; warning?: string } | PinsRefusal> {
+): Promise<{ ok: true; pins: SessionPin[]; fresh: number; updated: number; warning?: string } | PinsRefusal> {
   const weighed =
     items.length > 0
       ? await weighDelivered(ctx, entry, items)
@@ -219,15 +231,19 @@ async function addCounted(
   if (!weighed.ok) {
     return weighed;
   }
-  const skills: Array<{ name: string; size: PinSize }> = [];
-  for (const requested of skillNames) {
-    const skill = await resolveSkillPin(ctx, entry, requested);
+  const skills: Array<{ name: string; size: PinSize; triggers?: PinTrigger[]; updateTriggers?: boolean }> = [];
+  for (const requested of skillItems) {
+    const skill = await resolveSkillPin(ctx, entry, requested.name);
     if (!skill.ok) {
       return skill;
     }
     // A retired name and its successor in one start are one skill.
     if (!skills.some((held) => held.name === skill.name)) {
-      skills.push(skill);
+      skills.push({
+        ...skill,
+        ...(requested.triggers !== undefined ? { triggers: requested.triggers } : {}),
+        ...(requested.updateTriggers ? { updateTriggers: true } : {}),
+      });
     }
   }
   // What the session holds, as the names that answer now: a retired name held is its successor.
@@ -241,23 +257,38 @@ async function addCounted(
     return verdict;
   }
   const written =
-    items.length > 0 ? await writeDeliveredPins(ctx, weighed.items) : { ok: true as const, added: [], existing: [] };
+    items.length > 0
+      ? await writeDeliveredPins(ctx, weighed.items)
+      : { ok: true as const, added: [], existing: [], updated: [] };
   if (!written.ok) {
     return written;
   }
-  const pins = [...written.added, ...written.existing];
+  const pins = [...written.added, ...written.updated, ...written.existing];
+  let updatedCount = written.updated.length;
   for (const skill of skills) {
     const replaces = [...held].filter(([name, now]) => now === skill.name && name !== now).map(([name]) => name);
-    const loaded = await loadSkillPin(ctx, skill.name, replaces);
+    const loaded = await loadSkillPin(ctx, skill.name, replaces, {
+      ...(skill.triggers !== undefined ? { triggers: skill.triggers } : {}),
+      ...(skill.updateTriggers ? { updateTriggers: true } : {}),
+    });
     if (!loaded.ok) {
       return loaded;
     }
+    if (loaded.alreadyPinned && skill.updateTriggers) {
+      updatedCount += 1;
+    }
     pins.push(loaded.pin);
   }
-  return { ok: true, pins, fresh: fresh.length, ...(verdict?.warning ? { warning: verdict.warning } : {}) };
+  return {
+    ok: true,
+    pins,
+    fresh: fresh.length,
+    updated: updatedCount,
+    ...(verdict?.warning ? { warning: verdict.warning } : {}),
+  };
 }
 
-export type PinInput = { kind: PinKind; value: string };
+export type PinInput = { kind: PinKind; value: string; triggers?: PinTrigger[] };
 
 export type PinAdded = {
   ok: true;
@@ -275,6 +306,10 @@ export type PinAdded = {
 /** Add one pin: a file, a text, a skill or a tool. */
 export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded | PinsRefusal> {
   const { kind } = input;
+  const parsedTriggers = readPinTriggers(input.triggers, kind);
+  if (!parsedTriggers.ok) {
+    return parsedTriggers;
+  }
   if (kind === "tool") {
     const result = await addToolPins(ctx, [input.value]);
     const refused = [...result.refused, ...result.dropped];
@@ -295,10 +330,11 @@ export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded
   if (!entry || (read && !read.ok)) {
     return read && !read.ok ? read : NO_RECORD;
   }
+  const triggerOpts = parsedTriggers.specified ? { triggers: parsedTriggers.triggers, updateTriggers: true } : {};
   const added =
     kind === "skill"
-      ? await addCounted(ctx, entry, [], [input.value])
-      : await addCounted(ctx, entry, [{ kind, value: read?.value ?? input.value }], []);
+      ? await addCounted(ctx, entry, [], [{ name: input.value, ...triggerOpts }])
+      : await addCounted(ctx, entry, [{ kind, value: read?.value ?? input.value, ...triggerOpts }], []);
   if (!added.ok) {
     return added;
   }
@@ -311,13 +347,72 @@ export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded
     ...(added.fresh === 0 ? { alreadyPinned: true as const } : {}),
     ...(added.warning ? { warning: added.warning } : {}),
     note:
-      kind !== "skill"
-        ? `Given in full at the start of ${whose} next run, and again after every compaction.`
-        : ctx.self
-          ? "In your prompt from your next turn, or after the next compaction if this chat already holds it in full. To read it now, use skills_load."
-          : "In its prompt from its next turn.",
+      added.fresh === 0 && added.updated > 0
+        ? "Updated the triggers on this pinned item."
+        : kind !== "skill"
+          ? `Given in full at the start of ${whose} next run, and again after every compaction.`
+          : ctx.self
+            ? "In your prompt from your next turn, or after the next compaction if this chat already holds it in full. To read it now, use skills_load."
+            : "In its prompt from its next turn.",
     ...state,
   };
+}
+
+/** Update the triggers on an existing file, text or skill pin by id. */
+export async function updatePinTriggers(
+  ctx: PinContext,
+  id: string,
+  rawTriggers: unknown,
+): Promise<({ ok: true; pin: PinRow; note: string } & PinsState) | PinsRefusal> {
+  const notFound: PinsRefusal = {
+    ok: false,
+    message: `No pin on this session has the id ${JSON.stringify(id)}. List them with pins(action=list).`,
+  };
+  const entry = readPinTargetEntry(ctx.sessionKey);
+  const colon = id.indexOf(":");
+  const kind = id.slice(0, colon) as PinKind;
+  if (!entry || colon < 1 || !["file", "text", "skill", "tool"].includes(kind)) {
+    return notFound;
+  }
+  const parsedTriggers = readPinTriggers(rawTriggers, kind);
+  if (!parsedTriggers.ok) {
+    return parsedTriggers;
+  }
+  const triggers = parsedTriggers.specified ? parsedTriggers.triggers : [];
+  if (kind === "tool") {
+    return { ok: false, message: "Tools cannot carry triggers: only files, texts and skills can have triggers." };
+  }
+  const updated =
+    kind === "skill"
+      ? await updateLoadedSkillPinTriggers(ctx, entry, id.slice(colon + 1), triggers)
+      : await updateDeliveredPinTriggers(ctx, id, triggers);
+  if (!updated) {
+    return notFound;
+  }
+  if ("ok" in updated) {
+    return updated;
+  }
+  const state = await stateNow(ctx);
+  return {
+    ok: true,
+    pin: state.pins.find((row) => row.id === updated.pin.id) ?? rowOf(updated.pin, ctx.pinnedBy),
+    note: triggers.length > 0 ? `Updated triggers (${triggers.join(", ")}).` : "Cleared triggers on this pinned item.",
+    ...state,
+  };
+}
+
+/** Resolve any triggers attached to a hand-over item at session start. */
+function handOverTriggersFor(
+  handOver: SessionHandOver,
+  kind: "file" | "text" | "skill",
+  value: string,
+): PinTrigger[] | undefined {
+  const triggers: PinTrigger[] = [];
+  const entries = handOver.pinTriggers?.["pre-compaction"];
+  if (entries?.some((target) => target === value || target === `${kind}:${value}`)) {
+    triggers.push("pre-compaction");
+  }
+  return triggers.length > 0 ? triggers : undefined;
 }
 
 /**
@@ -337,10 +432,20 @@ export async function pinHandOver(
     return NO_RECORD;
   }
   const items: DeliveredItem[] = [
-    ...(handOver.pinnedFiles ?? []).map((value) => ({ kind: "file" as const, value })),
-    ...(handOver.pinnedText ?? []).map((value) => ({ kind: "text" as const, value })),
+    ...(handOver.pinnedFiles ?? []).map((value) => {
+      const triggers = handOverTriggersFor(handOver, "file", value);
+      return { kind: "file" as const, value, ...(triggers ? { triggers } : {}) };
+    }),
+    ...(handOver.pinnedText ?? []).map((value) => {
+      const triggers = handOverTriggersFor(handOver, "text", value);
+      return { kind: "text" as const, value, ...(triggers ? { triggers } : {}) };
+    }),
   ];
-  const added = await addCounted(ctx, entry, items, handOver.skills ?? [], true);
+  const skills: SkillAddItem[] = (handOver.skills ?? []).map((name) => {
+    const triggers = handOverTriggersFor(handOver, "skill", name);
+    return { name, ...(triggers ? { triggers } : {}) };
+  });
+  const added = await addCounted(ctx, entry, items, skills, true);
   if (!added.ok) {
     return added;
   }
@@ -374,10 +479,11 @@ async function addInherited(ctx: PinContext, pin: Listed): Promise<{ fresh: bool
   if (!entry) {
     return NO_RECORD;
   }
+  const triggers = pin.triggers && pin.triggers.length > 0 ? pin.triggers : undefined;
   const added =
     pin.kind === "skill"
-      ? await addCounted(ctx, entry, [], [pin.value])
-      : await addCounted(ctx, entry, [{ kind: pin.kind, value: pin.value }], []);
+      ? await addCounted(ctx, entry, [], [{ name: pin.value, ...(triggers ? { triggers } : {}) }])
+      : await addCounted(ctx, entry, [{ kind: pin.kind, value: pin.value, ...(triggers ? { triggers } : {}) }], []);
   return added.ok ? { fresh: added.fresh > 0, ...(added.warning ? { warning: added.warning } : {}) } : added;
 }
 

@@ -9,6 +9,7 @@ import {
   itemName,
   limitText,
   totalText,
+  triggerUpdatedStatus,
   unreadableText,
 } from "@/components/chat-settings/pinned/pinned-words";
 import { pathFromRoot, suggestionQuery } from "@/components/chat-settings/pinned/useWorkspaceFileSuggestions";
@@ -20,8 +21,16 @@ describe("reading pins.list", () => {
     const answer = readPinsListAnswer({
       ok: true,
       pins: [
-        { id: "file:1", kind: "file", value: "a.md", bytes: 10, pinnedBy: "you", pinnedAt: "2026-11-13T10:00:00.000Z" },
-        { id: "tool:x", kind: "tool", value: "x", pinnedBy: "loaded", pinnedAt: null },
+        {
+          id: "file:1",
+          kind: "file",
+          value: "a.md",
+          triggers: ["pre-compaction", "unknown"],
+          bytes: 10,
+          pinnedBy: "you",
+          pinnedAt: "2026-11-13T10:00:00.000Z",
+        },
+        { id: "tool:x", kind: "tool", value: "x", triggers: ["pre-compaction"], pinnedBy: "loaded", pinnedAt: null },
       ],
       totalBytes: 10,
       limits: { pins: 20, bytes: 153_600, warningBytes: 65_536, textBytes: 65_536 },
@@ -31,8 +40,26 @@ describe("reading pins.list", () => {
       ok: true,
       list: {
         items: [
-          { id: "file:1", kind: "file", value: "a.md", bytes: 10, unreadable: null, pinnedBy: { by: "you" }, pinnedAt: "2026-11-13T10:00:00.000Z" },
-          { id: "tool:x", kind: "tool", value: "x", bytes: null, unreadable: null, pinnedBy: { by: "loaded" }, pinnedAt: null },
+          {
+            id: "file:1",
+            kind: "file",
+            value: "a.md",
+            triggers: ["pre-compaction"],
+            bytes: 10,
+            unreadable: null,
+            pinnedBy: { by: "you" },
+            pinnedAt: "2026-11-13T10:00:00.000Z",
+          },
+          {
+            id: "tool:x",
+            kind: "tool",
+            value: "x",
+            triggers: [],
+            bytes: null,
+            unreadable: null,
+            pinnedBy: { by: "loaded" },
+            pinnedAt: null,
+          },
         ],
         totalBytes: 10,
         limits: { pins: 20, bytes: 153_600, warningBytes: 65_536, textBytes: 65_536 },
@@ -55,7 +82,16 @@ describe("reading pins.list", () => {
       totalBytes: "lots",
     });
     expect(answer?.ok && answer.list.items).toEqual([
-      { id: "file:3", kind: "file", value: "c.md", bytes: 0, unreadable: null, pinnedBy: { by: "session", sessionKey: "agent:main:arc", label: "Arc" }, pinnedAt: null },
+      {
+        id: "file:3",
+        kind: "file",
+        value: "c.md",
+        triggers: [],
+        bytes: 0,
+        unreadable: null,
+        pinnedBy: { by: "session", sessionKey: "agent:main:arc", label: "Arc" },
+        pinnedAt: null,
+      },
     ]);
     expect(answer?.ok && answer.list.totalBytes).toBe(0);
     expect(answer?.ok && answer.list.limits).toBeNull();
@@ -133,10 +169,16 @@ describe("the words", () => {
   });
 
   it("names a text by its first words and a file by its path", () => {
-    const base = { id: "x", bytes: 1, unreadable: null, pinnedBy: { by: "you" as const }, pinnedAt: null };
+    const base = { id: "x", triggers: [], bytes: 1, unreadable: null, pinnedBy: { by: "you" as const }, pinnedAt: null };
     expect(itemName({ ...base, kind: "file", value: "notes/brief.md" })).toBe("notes/brief.md");
     expect(itemName({ ...base, kind: "text", value: "Short\nnote" })).toBe("“Short note”");
     expect(itemName({ ...base, kind: "text", value: "A".repeat(60) })).toBe(`“${"A".repeat(40)}…”`);
+    expect(triggerUpdatedStatus({ ...base, kind: "file", value: "notes/brief.md" }, true)).toBe(
+      "Pre-compaction reminder turned on for notes/brief.md.",
+    );
+    expect(triggerUpdatedStatus({ ...base, kind: "file", value: "notes/brief.md" }, false)).toBe(
+      "Pre-compaction reminder turned off for notes/brief.md.",
+    );
   });
 
   // A file a writer was replacing as the runtime read it is not a link or a protected file.
