@@ -123,7 +123,8 @@ export const ANTIGRAVITY_HARNESS = {
     binary: "agy",
     binaryPaths: [],
     // Google's installer puts it here, which Sidekick's PATH need not hold: Arc finds it and launches it by full path.
-    computerHomePaths: [".local/bin/agy"],
+    // On Windows it is a bare `.exe` that is not on PATH either (host.example.com, 27 Nov 2026).
+    computerPaths: { posix: [".local/bin/agy"], windows: ["%LOCALAPPDATA%\\agy\\bin\\agy.exe"] },
     version: "1.5.18",
     downloads: {
       manifest: MANIFEST,
@@ -158,6 +159,8 @@ export const ANTIGRAVITY_HARNESS = {
   },
   acp: {
     command: "agy acp --disable-telemetry",
+    // Its Windows build is a bare `.exe`, started with the same arguments, no shell (host.example.com, 27 Nov 2026).
+    windows: { command: "agy.exe", args: ["acp", "--disable-telemetry"] },
     process: "per-session",
     // Its subagents have no ACP session: its `invoke_subagent` step (kind `other`, input `{ Prompt, Role, TypeName,
     // Workspace }`) completes at once with no output, and the child's steps then come on the parent's session, their
@@ -207,6 +210,7 @@ export const ANTIGRAVITY_HARNESS = {
   instructionFile: "GEMINI.md",
   // Its `plan` mode is not yet seen to refuse a write, so it has no read-only flag; nor a sandbox for `folder` reach.
   reach: {},
+  runsOn: ["linux", "macos", "windows"],
   mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, quirks: [] },
   reporting: {
     maker: "Google",

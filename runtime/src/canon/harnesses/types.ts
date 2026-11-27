@@ -194,6 +194,9 @@ export type HarnessNoticeKind = "usage-limit" | "rate-limit";
  */
 export type HarnessOwnModel = { value: string; name: string; catalogue?: string; levels: readonly string[] };
 
+/** A kind of paired computer a harness runs on. */
+export type HarnessComputerOs = "linux" | "macos" | "windows";
+
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
@@ -228,13 +231,16 @@ export type HarnessDefinition = {
     /** Where an image bakes the binary, checked before the runtime's PATH. */
     binaryPaths: readonly string[];
     /**
-     * For a harness set up by hand on a paired computer: where its maker's installer puts the binary there, under the
-     * home of the account Sidekick runs as (`.local/bin/agy`). Arc looks there first, then on that account's login
-     * shell's PATH, and launches it by the absolute path it found, since Sidekick's own PATH need not hold either
-     * (`acp/harness-client/computer-cli.ts`). Absent, the computer resolves the bare name itself, as for every other
-     * harness.
+     * For a harness set up by hand on a paired computer: where its maker's installer puts the binary there, per kind
+     * of computer. Arc looks there first, then on that account's login shell's PATH, and launches it by the absolute
+     * path it found, since Sidekick's own PATH need not hold either (`acp/harness-client/computer-cli.ts`). Absent, the
+     * computer resolves the bare name itself, as for every other harness.
+     *
+     * - `posix`: relative to the home of the account Sidekick runs as (`.local/bin/agy`), on Linux, macOS and WSL.
+     * - `windows`: each starts with `%LOCALAPPDATA%`, `%APPDATA%` or `%USERPROFILE%` (`%LOCALAPPDATA%\agy\bin\agy.exe`).
+     *   Expanding them is the computer's place's job (`acp/harness-client/place/`); nothing reads them yet.
      */
-    computerHomePaths?: readonly string[];
+    computerPaths?: { posix?: readonly string[]; windows?: readonly string[] };
     /**
      * The exact version `harness_setup` installs, for a harness whose sessions run its own CLI (`agents/harnesses/
      * cli-install.ts`): the one its ACP facts were seen with (`acp.verifiedWith`). A harness whose sessions need its CLI
@@ -254,6 +260,12 @@ export type HarnessDefinition = {
   acp: {
     /** The command that starts its ACP adapter. */
     command: string;
+    /**
+     * How its adapter starts on a Windows computer, where `command` does not: the executable (a `.exe`, never a
+     * `.cmd`, `.bat` or `.ps1` shim, which would run through `cmd.exe`) and its arguments, as an argv with no shell.
+     * Absent for a harness with no Windows launch. Data only: nothing reads it yet, and Windows stays refused.
+     */
+    windows?: { command: string; args: readonly string[] };
     /** The adapter's npm package and version (an exact pin or a range) when the command runs one through npx. */
     adapter?: { package: string; version: string };
     /** The session mode Arc sets on Linux when nothing else named one. */
@@ -438,6 +450,11 @@ export type HarnessDefinition = {
   /** How it is given folders beyond its working folder (its home, decision 6). */
   extraFolders?: HarnessSettingDelivery;
   reach: HarnessReach;
+  /**
+   * The kinds of paired computer it can run on (WSL counts as Linux). Data only for now: the computer's check
+   * (`agents/harness-permissions/computer.ts`) still refuses Windows for every harness.
+   */
+  runsOn?: readonly HarnessComputerOs[];
   mcp: {
     /** How Arc's own MCP reaches its sessions. */
     arcMcp: HarnessArcMcpRoute;

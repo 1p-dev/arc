@@ -56,6 +56,7 @@ export const OPENCODE_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "build" },
   },
+  runsOn: ["linux", "macos"],
   mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
   reporting: {
     maker: "OpenCode",
