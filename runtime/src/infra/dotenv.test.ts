@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { __testing, loadDotEnv, loadDotEnvAtBoot } from "./dotenv.js";
+import { __testing, isSetByStateDirDotEnv, loadDotEnv, loadDotEnvAtBoot } from "./dotenv.js";
 
 async function writeEnvFile(filePath: string, contents: string) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -107,6 +107,30 @@ describe("loadDotEnv", () => {
         expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
         expect(process.env.FOO).toBeUndefined();
         expect(process.env.BAR).toBe("from-state");
+      });
+    });
+  });
+
+  it("tells a name the state dir's .env supplied from one the process started with", async () => {
+    // A host-only setting (PLAYER_ONE_UI_ASSET_ORIGIN) must not be set by the file, the one place below the host
+    // an agent could reach.
+    await withIsolatedEnvAndCwd(async () => {
+      await withDotEnvFixture(async ({ stateDir }) => {
+        await writeEnvFile(
+          path.join(stateDir, ".env"),
+          "PLAYER_ONE_UI_ASSET_ORIGIN=https://agent-picked.example.com\nFROM_HOST=file\n",
+        );
+        delete process.env.PLAYER_ONE_UI_ASSET_ORIGIN;
+        process.env.FROM_HOST = "host";
+
+        expect(isSetByStateDirDotEnv("PLAYER_ONE_UI_ASSET_ORIGIN")).toBe(false);
+        loadDotEnvAtBoot({ quiet: true });
+
+        expect(process.env.PLAYER_ONE_UI_ASSET_ORIGIN).toBe("https://agent-picked.example.com");
+        expect(isSetByStateDirDotEnv("PLAYER_ONE_UI_ASSET_ORIGIN")).toBe(true);
+        expect(process.env.FROM_HOST).toBe("host");
+        expect(isSetByStateDirDotEnv("FROM_HOST")).toBe(false);
+        expect(isSetByStateDirDotEnv("NEVER_SET")).toBe(false);
       });
     });
   });
