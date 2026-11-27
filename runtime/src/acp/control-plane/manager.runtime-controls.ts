@@ -205,10 +205,11 @@ export async function applyManagerRuntimeControls(params: {
    * undefined when they cannot be known. Absent: no check, as for a backend with no harness definitions.
    */
   offeredEfforts?: () => Promise<readonly string[] | undefined>;
-  /** Test seam; defaults to the host platform. */
+  /** Test seam; defaults to the OS of the session's place, as its runtime says, else this host's. */
   platform?: NodeJS.Platform;
 }): Promise<{ modelNotice?: string; currentModel?: string }> {
-  const platform = params.platform ?? process.platform;
+  // Linux is spelt the same by Node and by a place (`acp/harness-client/place/`), which is all that is asked of it.
+  const platform = params.platform ?? params.runtime.placeOs?.({ handle: params.handle }) ?? process.platform;
   let options = resolveRuntimeOptionsFromMeta(params.meta);
   // The effort the harness runs at is the level on the rule's entry, clamped to
   // what the model can express, the same clamp every attempt applies. Absent,

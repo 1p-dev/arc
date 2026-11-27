@@ -47,6 +47,7 @@ import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { GatewayPlace } from "./place/gateway-place.js";
 import { SidekickPosixPlace } from "./place/sidekick-posix-place.js";
+import type { PlaceOs } from "./place/types.js";
 import { HarnessConnectionPool } from "./pool.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
@@ -126,12 +127,15 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private readonly mcp: ArcMcpHolders;
   private readonly sessionDeps: LiveSessionDeps;
   private readonly definitionOf: (agent: string | undefined) => HarnessDefinition | undefined;
+  /** This installation as a place (`place/gateway-place.ts`). */
+  private readonly gateway: GatewayPlace;
 
   constructor(private readonly deps: ArcHarnessRuntimeDeps = {}) {
     this.definitionOf = deps.definitionOf ?? harnessDefinitionOf;
+    this.gateway = new GatewayPlace(deps.transport ? { transport: deps.transport } : {});
     this.pool = new HarnessConnectionPool({
       // This installation as a place (`place/gateway-place.ts`): the local transport, or the one a test gives.
-      transport: new GatewayPlace(deps.transport ? { transport: deps.transport } : {}),
+      transport: this.gateway,
       ...(deps.idleMs !== undefined ? { idleMs: deps.idleMs } : {}),
     });
     this.mcp = {
@@ -142,11 +146,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
     this.sessionDeps = {
       connect: (params) => this.pool.connect(params),
       release: (connection, poolKey) => this.pool.release(connection, poolKey),
-      arcMcp: ({ plan, overAcp, computerSide }) =>
-        arcMcpFor({
+      arcMcp: async ({ plan, overAcp, computerSide }) =>
+        await arcMcpFor({
           sessionKey: plan.sessionKey,
           definition: plan.definition,
           onComputer: computerSide !== undefined,
+          node: await (computerSide?.where ?? this.gateway).findNode(),
           overAcp,
           holders: this.mcp,
         }),
@@ -537,6 +542,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
   deliversSystemPrompt(input: { agent: string }): boolean {
     const via = this.definitionOf(input.agent)?.systemPrompt.via;
     return via !== undefined && via !== "first-prompt";
+  }
+
+  placeOs(input: { handle: AcpRuntimeHandle }): PlaceOs {
+    return (this.sessions.get(input.handle.sessionKey)?.computerPlace ?? this.gateway).facts.os;
   }
 
   async cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void> {

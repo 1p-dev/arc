@@ -232,6 +232,9 @@ export interface AcpRuntime {
 
   setMode?(input: { handle: AcpRuntimeHandle; mode: string }): Promise<void>;
 
+  /** The operating system of the place the session's adapter runs in, or undefined when it cannot say. */
+  placeOs?(input: { handle: AcpRuntimeHandle }): "linux" | "macos" | "windows" | "unknown" | undefined;
+
   setConfigOption?(input: { handle: AcpRuntimeHandle; key: string; value: string }): Promise<void>;
 
   /** How the backend launches `agent`, or undefined when it cannot say. */

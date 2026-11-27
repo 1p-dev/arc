@@ -9,9 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import { harnessEndpointHome } from "../../../agents/harnesses/endpoint-home.js";
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
-import { runComputerCommand, runComputerNodeScript } from "../computer-node-script.js";
 import { LocalProcessTransport } from "../transport-local.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
+import { runOverTransport } from "./run.js";
 import type {
   HarnessPlace,
   PlaceCommand,
@@ -24,6 +24,7 @@ import type {
 } from "./types.js";
 
 const GATEWAY_PATHS: PlacePaths = {
+  sep: path.sep,
   join: (...parts) => path.join(...parts),
   isAbsolute: (value) => path.isAbsolute(value),
   // The agent's home here is its workspace, which the start target resolves and proves (`start-target.ts`).
@@ -66,12 +67,24 @@ export class GatewayPlace implements HarnessPlace {
     return await this.transport.open(launch);
   }
 
+  /** Runs in the gateway's home when no folder is named. Nothing calls it here yet. */
   async run(command: PlaceCommand, options: PlaceRunOptions): Promise<PlaceRunResult> {
-    if ("script" in command) {
-      return await runComputerNodeScript({ transport: this.transport, ...command, ...options });
-    }
-    const [name, ...args] = command.argv;
-    return await runComputerCommand({ transport: this.transport, command: name, args, ...options });
+    return await runOverTransport({
+      transport: this.transport,
+      node: await this.findNode(),
+      defaultCwd: os.homedir(),
+      command,
+      options,
+    });
+  }
+
+  /** The gateway's own Node, as Arc's MCP bridge here has always been started with. */
+  async findNode(): Promise<string> {
+    return process.execPath;
+  }
+
+  async home(): Promise<string> {
+    return os.homedir();
   }
 
   /** Here the launch resolves the CLI itself (`launch.ts`), by its install or by name. */

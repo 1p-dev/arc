@@ -17,7 +17,8 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { NodeProcessStreamError } from "../../infra/node-process-stream-call.js";
 import { SIDEKICK_STREAM_SPAWN_FAILED } from "../../infra/sidekick-process-stream.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
-import { runComputerCommand } from "./computer-node-script.js";
+import { posixHostOver } from "./place/posix.js";
+import type { PlaceHelperHost, PlaceRunResult } from "./place/types.js";
 import type { AcpTransport } from "./transport.js";
 
 /** The shell the look runs in: by absolute path, since the PATH is what cannot be trusted. */
@@ -42,7 +43,12 @@ export const COMPUTER_CLI_SCRIPT = [
 ].join("\n");
 
 type Definition = Pick<HarnessDefinition, "displayName" | "install" | "setupSkill">;
-export type ComputerCliWhere = { transport: AcpTransport; computer: { nodeId: string; name: string } };
+export type ComputerCliWhere = {
+  transport: AcpTransport;
+  /** The computer's place, whose run is used; a POSIX one over `transport` when left out. */
+  place?: PlaceHelperHost;
+  computer: { nodeId: string; name: string };
+};
 
 const found = new Map<string, Promise<string>>();
 
@@ -71,15 +77,21 @@ function notInstalled(definition: Definition, computer: string): AcpRuntimeError
 
 async function look(definition: Definition, where: ComputerCliWhere): Promise<string> {
   const { binary } = definition.install;
-  let result: Awaited<ReturnType<typeof runComputerCommand>>;
+  let result: PlaceRunResult;
   try {
-    result = await runComputerCommand({
-      transport: where.transport,
-      command: COMPUTER_CLI_SHELL,
-      args: ["-c", COMPUTER_CLI_SCRIPT, "sh", binary, ...(definition.install.computerHomePaths ?? [])],
-      maxAnswerBytes: MAX_ANSWER_BYTES,
-      timeoutMs: LOOK_TIMEOUT_MS,
-    });
+    result = await (where.place ?? posixHostOver(where.transport)).run(
+      {
+        argv: [
+          COMPUTER_CLI_SHELL,
+          "-c",
+          COMPUTER_CLI_SCRIPT,
+          "sh",
+          binary,
+          ...(definition.install.computerHomePaths ?? []),
+        ],
+      },
+      { maxAnswerBytes: MAX_ANSWER_BYTES, timeoutMs: LOOK_TIMEOUT_MS },
+    );
   } catch (error) {
     // No POSIX shell there (a Windows computer): the computer resolves the bare name itself, as before.
     if (isComputerSpawnFailure(error)) {
@@ -94,7 +106,7 @@ async function look(definition: Definition, where: ComputerCliWhere): Promise<st
   if (
     result.code !== 0 ||
     !answer.startsWith("/") ||
-    /[\n\r\0]/u.test(answer) ||
+    ["\n", "\r", "\u0000"].some((character) => answer.includes(character)) ||
     path.posix.basename(answer) !== binary
   ) {
     throw new AcpRuntimeError(

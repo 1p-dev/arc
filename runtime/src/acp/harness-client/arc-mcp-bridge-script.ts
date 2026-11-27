@@ -184,10 +184,12 @@ input.on("close", () => {
 export function arcMcpBridgeServer(params: {
   relayPath: string;
   onComputer: boolean;
+  /** The Node its place names (`place.findNode()`); without one, as above. */
+  node?: string;
 }): Extract<AcpRuntimeMcpServer, { command: string }> {
   return {
     name: ARC_MCP_SERVER_NAME,
-    command: params.onComputer ? "node" : process.execPath,
+    command: params.node ?? (params.onComputer ? "node" : process.execPath),
     args: ["--input-type=module", "-e", ARC_MCP_BRIDGE_SCRIPT],
     env: [{ name: HARNESS_ARC_MCP_RELAY_ENV, value: params.relayPath }],
   };

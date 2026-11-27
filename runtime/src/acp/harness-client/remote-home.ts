@@ -8,8 +8,9 @@
  * (lane E's review, item 13). The id is checked before it goes, so no path can be made of it.
  */
 
-import { runComputerNodeScript } from "./computer-node-script.js";
 import { HarnessRequestError } from "./connection.js";
+import { posixHostOver } from "./place/posix.js";
+import type { PlaceHelperHost } from "./place/types.js";
 import type { AcpTransport } from "./transport.js";
 
 /** The folder, under the account's home, that holds every harness agent's own folder on that computer. */
@@ -32,21 +33,26 @@ const SCRIPT = [
 /** The agent's own folder on the computer `transport` reaches: made when it is not there, by its absolute path. */
 export async function ensureRemoteAgentHome(params: {
   transport: AcpTransport;
+  /** The computer's place, whose run and paths are used; a POSIX one over `transport` when left out. */
+  place?: PlaceHelperHost;
   agentId: string;
   timeoutMs?: number;
 }): Promise<string> {
   if (!AGENT_ID.test(params.agentId)) {
     throw new Error(`"${params.agentId}" is not an agent id a folder can be made for.`);
   }
-  const { code, answer, stderr } = await runComputerNodeScript({
-    transport: params.transport,
-    script: SCRIPT,
-    args: [params.agentId],
-    maxAnswerBytes: MAX_ANSWER_BYTES,
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-  });
+  const place = params.place ?? posixHostOver(params.transport);
+  const { code, answer, stderr } = await place.run(
+    { script: SCRIPT, args: [params.agentId] },
+    { maxAnswerBytes: MAX_ANSWER_BYTES, ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}) },
+  );
   const home = answer.trim();
-  if (code !== 0 || !home.startsWith("/") || !home.endsWith(`/${REMOTE_AGENTS_FOLDER.join("/")}/${params.agentId}`)) {
+  const { sep } = place.paths;
+  if (
+    code !== 0 ||
+    !place.paths.isAbsolute(home) ||
+    !home.endsWith(`${sep}${[...REMOTE_AGENTS_FOLDER, params.agentId].join(sep)}`)
+  ) {
     throw new HarnessRequestError(
       `The agent's folder could not be made on that computer (exit ${code ?? "none"}). Is Node.js installed there for the account Sidekick runs as?`,
       { cause: undefined, ...(stderr ? { stderr } : {}) },

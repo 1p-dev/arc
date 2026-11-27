@@ -30,16 +30,21 @@ async function readAll(stream: ReadableStream<Uint8Array>, maxBytes: number): Pr
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Runs `node -e <script> <args...>` in `/` on the computer, with `input` on its stdin; answers its exit and output. */
+/**
+ * Runs `<node> -e <script> <args...>` in `cwd` on the computer, with `input` on its stdin; answers its exit and output.
+ * The place (`place/`) names the Node and the folder: neither is assumed here.
+ */
 export async function runComputerNodeScript(params: {
   transport: AcpTransport;
+  node: string;
   script: string;
   args: readonly string[];
+  cwd: string;
   input?: Uint8Array;
   maxAnswerBytes: number;
   timeoutMs?: number;
 }): Promise<ComputerNodeScriptResult> {
-  return await runComputerCommand({ ...params, command: "node", args: ["-e", params.script, ...params.args] });
+  return await runComputerCommand({ ...params, command: params.node, args: ["-e", params.script, ...params.args] });
 }
 
 /**
@@ -51,8 +56,8 @@ export async function runComputerCommand(params: {
   transport: AcpTransport;
   command: string;
   args: readonly string[];
-  /** Where it runs; `/` unless the caller knows a folder of its own there. */
-  cwd?: string;
+  /** Where it runs: the place's choice (`place/`). */
+  cwd: string;
   input?: Uint8Array;
   maxAnswerBytes: number;
   timeoutMs?: number;
@@ -61,7 +66,7 @@ export async function runComputerCommand(params: {
     command: params.command,
     args: [...params.args],
     env: {},
-    cwd: params.cwd || "/",
+    cwd: params.cwd,
   });
   const timer = setTimeout(() => void channel.stop(), params.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {

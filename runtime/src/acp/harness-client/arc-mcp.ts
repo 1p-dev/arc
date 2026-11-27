@@ -52,8 +52,8 @@ export type ArcMcpForSession = {
  * as a local server that takes the relay's socket from the harness's own environment. Nothing secret: the fixed script
  * and the flag. Copilot CLI's `local` type, with every tool allowed.
  */
-export function arcMcpLaunchArgs(flag: string, onComputer: boolean): string[] {
-  const { name, command, args } = arcMcpBridgeServer({ relayPath: "", onComputer });
+export function arcMcpLaunchArgs(flag: string, onComputer: boolean, node?: string): string[] {
+  const { name, command, args } = arcMcpBridgeServer({ relayPath: "", onComputer, ...(node ? { node } : {}) });
   return [flag, JSON.stringify({ mcpServers: { [name]: { type: "local", command, args, tools: ["*"] } } })];
 }
 
@@ -89,6 +89,8 @@ export async function arcMcpFor(params: {
   definition: HarnessDefinition;
   /** The session runs on a paired computer. */
   onComputer: boolean;
+  /** The Node the session's place starts Arc's bridge with (`place.findNode()`). */
+  node?: string;
   /** Arc's MCP inside the session's ACP connection, for an `over-acp` harness. */
   overAcp: ArcMcpOverAcp | undefined;
   holders: ArcMcpHolders;
@@ -104,9 +106,17 @@ export async function arcMcpFor(params: {
   const relay = arcMcpRelayOf(holders, sessionKey);
   await relay.prepare();
   const launchFlag = definition.mcp.launchFlag;
-  const launchArgs = launchFlag ? arcMcpLaunchArgs(launchFlag, params.onComputer) : undefined;
+  const launchArgs = launchFlag ? arcMcpLaunchArgs(launchFlag, params.onComputer, params.node) : undefined;
   const servers = (relayPath: string | undefined): AcpRuntimeMcpServer[] =>
-    relayPath && !launchArgs ? [arcMcpBridgeServer({ relayPath, onComputer: params.onComputer })] : [];
+    relayPath && !launchArgs
+      ? [
+          arcMcpBridgeServer({
+            relayPath,
+            onComputer: params.onComputer,
+            ...(params.node ? { node: params.node } : {}),
+          }),
+        ]
+      : [];
   if (params.onComputer) {
     return {
       servers,

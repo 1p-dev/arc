@@ -74,6 +74,7 @@ export async function prepareHarnessOpen(params: {
             // A process of its own took its environment when it started: its key files are told in words.
             keyFiles: ownProcess ? {} : computerSide.keyFileEnvironment(),
             harnessesRoot: computerSide.harnessesRoot(place),
+            paths: computerSide.where.paths,
           },
         }
       : {}),

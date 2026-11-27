@@ -21,8 +21,9 @@
  * account owns.
  */
 
-import { runComputerNodeScript } from "./computer-node-script.js";
 import { HarnessRequestError } from "./connection.js";
+import { posixHostOver } from "./place/posix.js";
+import type { PlaceHelperHost } from "./place/types.js";
 import { REMOTE_HARNESSES_FOLDER } from "./remote-folder.js";
 import { REMOTE_ENDPOINT_FOLDER } from "./session-facts.js";
 import type { AcpTransport } from "./transport.js";
@@ -74,6 +75,8 @@ export type RemoteAgentHome = { harness: string; folder: string };
 /** Deletes the homes on the computer `transport` reaches; answers the harnesses whose home was there and went. */
 export async function removeRemoteHarnessAgentHomes(params: {
   transport: AcpTransport;
+  /** The computer's place, whose run is used; a POSIX one over `transport` when left out. */
+  place?: PlaceHelperHost;
   homes: readonly RemoteAgentHome[];
   timeoutMs?: number;
 }): Promise<string[]> {
@@ -85,13 +88,10 @@ export async function removeRemoteHarnessAgentHomes(params: {
       throw new Error(`${JSON.stringify(home.folder)} is not one folder of ${JSON.stringify(home.harness)}'s homes.`);
     }
   }
-  const { code, answer, stderr } = await runComputerNodeScript({
-    transport: params.transport,
-    script: SCRIPT,
-    args: params.homes.flatMap((home) => [home.harness, home.folder]),
-    maxAnswerBytes: MAX_ANSWER_BYTES,
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-  });
+  const { code, answer, stderr } = await (params.place ?? posixHostOver(params.transport)).run(
+    { script: SCRIPT, args: params.homes.flatMap((home) => [home.harness, home.folder]) },
+    { maxAnswerBytes: MAX_ANSWER_BYTES, ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}) },
+  );
   let removed: unknown;
   try {
     removed = JSON.parse(answer);

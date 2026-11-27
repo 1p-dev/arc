@@ -9,7 +9,6 @@
  */
 
 import { createHash } from "node:crypto";
-import path from "node:path";
 import { type HarnessEndpointSpawn, harnessEndpointSpawn } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
@@ -23,6 +22,8 @@ import {
 import { readHarnessKeyFileEnvironment } from "../../vault/harness-key-file-registry.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
 import type { HarnessSessionFacts } from "./delivery.js";
+import { POSIX_PATHS } from "./place/posix.js";
+import type { PlacePaths } from "./place/types.js";
 import { harnessSessionSecrets } from "./session-secrets.js";
 
 /**
@@ -34,13 +35,7 @@ export const HARNESS_SESSION_TAG_ENV = "PLAYER_ONE_HARNESS_SESSION";
 /** The variables of a harness session's key files, which carry a path and nothing else. */
 const KEY_FILE_ENV = /^P1_KEY_FILE_[A-Z0-9_]+$/u;
 
-/** The folder of a harness's settings homes in Arc's folder for it on a computer (`remote-folder.ts`). */
-export const REMOTE_ENDPOINT_FOLDER = "arc-endpoint";
-
-/** The harness's root of settings homes on a computer whose folder of Arc's for harnesses is `harnessesRoot`. */
-export function remoteEndpointRoot(harnessesRoot: string, harness: string): string {
-  return path.posix.join(harnessesRoot, harness, REMOTE_ENDPOINT_FOLDER);
-}
+export { REMOTE_ENDPOINT_FOLDER } from "./place/folders.js";
 
 /** A short tag of a session key, the same for every read. */
 export function harnessSessionTag(sessionKey: string): string {
@@ -101,7 +96,13 @@ export function readHarnessSessionFacts(params: {
    * A session on a paired computer: the public endpoints it calls, its key files' paths there, and the folder there
    * that holds Arc's folders for harnesses (`remote-folder.ts`), its settings homes among them.
    */
-  remote?: { endpoints: Record<string, string> | undefined; keyFiles: Record<string, string>; harnessesRoot: string };
+  remote?: {
+    endpoints: Record<string, string> | undefined;
+    keyFiles: Record<string, string>;
+    harnessesRoot: string;
+    /** The computer's paths (its place's); a POSIX computer's when left out. */
+    paths?: PlacePaths;
+  };
   /**
    * Whether the session reports to the harness's maker and loads its maker's connectors, as it starts
    * (`gateway/harness-pool/reporting.ts`). Off, the harness's opt-outs from its definition are set here, on any
@@ -115,7 +116,9 @@ export function readHarnessSessionFacts(params: {
     // On a computer every surface is at the public address, or there is none to call (no address: no endpoint).
     access && params.remote ? { ...access, endpoints: params.remote.endpoints ?? {} } : access,
     // And its settings home is Arc's folder for it there.
-    params.remote ? remoteEndpointRoot(params.remote.harnessesRoot, params.definition.id) : undefined,
+    params.remote
+      ? (params.remote.paths ?? POSIX_PATHS).endpointHome(params.definition.id, params.remote.harnessesRoot)
+      : undefined,
     resolveAgentIdFromSessionKey(params.sessionKey),
     params.reporting.reporting,
   );

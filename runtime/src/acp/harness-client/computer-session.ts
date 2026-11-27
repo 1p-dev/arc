@@ -11,7 +11,6 @@
  * (`remote-folder.ts`).
  */
 
-import path from "node:path";
 import type { HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -91,13 +90,13 @@ export class HarnessComputerSide {
     }
     this.home ??= await this.where.ensureAgentHome(resolveAgentIdFromSessionKey(sessionKey));
     // `<home>/.player-one/agents/<id>` less `agents/<id>`: `.player-one`, which every agent's folder there is under.
-    const processCwd = this.home.split("/").slice(0, -REMOTE_AGENTS_FOLDER.length).join("/") || "/";
+    const processCwd = this.where.paths.join(this.home, ...REMOTE_AGENTS_FOLDER.map(() => ".."));
     return { cwd: this.home, processCwd, reach: verdict.reach };
   }
 
   /** The folder that holds Arc's folders for harnesses on the computer, beside the agents' own (`remote-folder.ts`). */
   harnessesRoot(place: ComputerPlace): string {
-    return path.posix.join(place.processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
+    return this.where.paths.join(place.processCwd, REMOTE_HARNESSES_FOLDER[REMOTE_HARNESSES_FOLDER.length - 1]);
   }
 
   /**
