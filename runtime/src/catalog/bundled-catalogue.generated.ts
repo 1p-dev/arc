@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 224,
-  "news": "## New models\\n\\nNewest first:\\n\\n- **Gemini 4 Neon**, on Google: frontier Gemini 4 reasoning with fast end-to-end task completion, between Gemini 4 Hydrogen and Gemini 4 Carbon.\\n- **Gemini 4 Hydrogen**, on Google: Google's everyday Gemini 4 model for coding and agentic work, and its recommended upgrade from Gemini 3.8 Flash.",
+  "revision": 225,
+  "news": null,
   "newsHistory": [
+    {
+      "revision": 224,
+      "text": "## New models\\n\\nNewest first:\\n\\n- **Gemini 4 Neon**, on Google: frontier Gemini 4 reasoning with fast end-to-end task completion, between Gemini 4 Hydrogen and Gemini 4 Carbon.\\n- **Gemini 4 Hydrogen**, on Google: Google's everyday Gemini 4 model for coding and agentic work, and its recommended upgrade from Gemini 3.8 Flash."
+    },
     {
       "revision": 223,
       "text": "## GitHub Copilot\\n\\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is."
@@ -39,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "647e1811879daaed4dad7a1fdc90833c21fe67160f739abd32e60899fa4fc379",
-      "url": "anthropic.647e1811879daaed.json"
+      "sha256": "5bb9f23e200801b38494fdf2a11a1059681327cef7b50a5f849a65bbb4843351",
+      "url": "anthropic.5bb9f23e200801b3.json"
     },
     {
       "id": "openai",
@@ -49,13 +53,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai-codex",
-      "sha256": "4587fef77b647e336f3db8bcd073ececbbcd2402189cf91ae1bb9109c7c65a5c",
-      "url": "openai-codex.4587fef77b647e33.json"
+      "sha256": "3b4c23a973cedfbe028ece86f8e54342eff72b6277f31675bdae2577d9ec4695",
+      "url": "openai-codex.3b4c23a973cedfbe.json"
     },
     {
       "id": "xai",
-      "sha256": "5a6f4cfb226ddd36f84e7ab1c75721d26d87e0f04cdfe9aa34494c2b1adc6aee",
-      "url": "xai.5a6f4cfb226ddd36.json"
+      "sha256": "190fd1d5f1783073f5e0a9721cb9f3aa5a329bbda75e6f06532841f5535e249b",
+      "url": "xai.190fd1d5f1783073.json"
     },
     {
       "id": "google",
@@ -79,8 +83,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "kimi",
-      "sha256": "20298c60f7c67c9c42cb95a6bd9ede8e81588c286860f87f3850eaa395ad9709",
-      "url": "kimi.20298c60f7c67c9c.json"
+      "sha256": "76b1329e0aeca3d94845de465564efbd2fa0d2148b9c91e8e688aaff33c6ffb9",
+      "url": "kimi.76b1329e0aeca3d9.json"
     },
     {
       "id": "fal",
@@ -194,8 +198,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "980cbdc9878213bafd52b3d2529cf1f0e20dbdacbb0022aebce964782ccfd3e9",
-      "url": "github-copilot.980cbdc9878213ba.json"
+      "sha256": "d20988b6128c8fccece73eee921d605139c7c8d7cada0b5d3d0fb19e054db907",
+      "url": "github-copilot.d20988b6128c8fcc.json"
     },
     {
       "id": "amazon-bedrock",
@@ -1050,7 +1054,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "account": {
     "billingNote": "A Claude Pro or Max sign-in uses your plan's usage limits, shared with Claude. An API key is billed per token at standard API rates.",
-    "plan": "oauth"
+    "plan": "oauth",
+    "agentUseDefault": "on"
   },
   "billing": {
     "perToken": true,
@@ -2178,7 +2183,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "account": {
     "billingNote": "Usage draws on your ChatGPT plan's Codex usage limits. Past them, Plus and Pro can buy credits to keep working.",
-    "plan": "always"
+    "plan": "always",
+    "agentUseDefault": "on"
   },
   "billing": {
     "perToken": false,
@@ -2531,7 +2537,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "account": {
     "billingNote": "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",
-    "plan": "oauth"
+    "plan": "oauth",
+    "agentUseDefault": "on"
   },
   "billing": {
     "perToken": true,
@@ -4984,7 +4991,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "termsNote": "Kimi Code is a plan for coding, used in coding agents such as Claude Code; changing the client's identity breaks its terms and can suspend the membership.",
     "unattended": false,
     "billingNote": "Usage draws on your Kimi Code plan's quota, which refreshes on a rolling window across all your keys and devices. Extra Usage, if you turn it on, is billed per use.",
-    "plan": "always"
+    "plan": "always",
+    "agentUseDefault": "off",
+    "agentUseNote": "Kimi's plan is for your own interactive use. If your agents hand it work, Kimi may limit or close access on this account."
   },
   "billing": {
     "perToken": false,
@@ -13238,7 +13247,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "termsNote": "Since 24 April 2026, GitHub may train AI models on your Copilot Free, Pro, Pro+ and Max interactions (inputs, outputs and code context) unless you opt out in your GitHub Copilot settings. It doesn't train on Copilot Business or Enterprise data.",
     "billingNote": "Usage draws on your Copilot plan's allowance. Past it, usage is billed per token only within a budget you set, or that your admins allow; otherwise Copilot pauses until the next cycle.",
-    "plan": "always"
+    "plan": "always",
+    "agentUseDefault": "on"
   },
   "billing": {
     "perToken": false,

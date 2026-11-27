@@ -22,12 +22,16 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 224,
-  "news": "## New models\n\nNewest first:\n\n- **Gemini 4 Neon**, on Google: frontier Gemini 4 reasoning with fast end-to-end task completion, between Gemini 4 Hydrogen and Gemini 4 Carbon.\n- **Gemini 4 Hydrogen**, on Google: Google's everyday Gemini 4 model for coding and agentic work, and its recommended upgrade from Gemini 3.8 Flash.",
+  "revision": 225,
+  "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
   // publish gate refuses one that drops or edits a published item, unless that publish passes --replace-news.
   "newsHistory": [
+    {
+      "revision": 224,
+      "text": "## New models\n\nNewest first:\n\n- **Gemini 4 Neon**, on Google: frontier Gemini 4 reasoning with fast end-to-end task completion, between Gemini 4 Hydrogen and Gemini 4 Carbon.\n- **Gemini 4 Hydrogen**, on Google: Google's everyday Gemini 4 model for coding and agentic work, and its recommended upgrade from Gemini 3.8 Flash.",
+    },
     {
       "revision": 223,
       "text": "## GitHub Copilot\n\n- **GitHub Copilot can be added on Accounts** with a fine-grained GitHub token that has the Copilot Requests permission.\n- **Claude Sonnet 5.5** is now on GitHub Copilot and its default, in place of Claude Sonnet 5.\n- **GPT-4.1** is back on GitHub Copilot: it draws no AI credits, and it is the one model Copilot Free serves to Player One.\n- GPT-5.3-Codex, GPT-6.1 Terra, GPT-6.2 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Grok 4.7 are no longer served through Copilot's API, so a chat or setting that names one moves to the nearest model that is.",
