@@ -13,6 +13,11 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntr
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { refuseTranscriptLink } from "../sessions/transcript-file.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
+import {
+  createDirectProviderAccountFailureReporter,
+  isAbortLikeError,
+  toDirectProviderError,
+} from "./cooldown/provider-account-failure.js";
 import { getApiKeyForModel, requireApiKeyUnlessAwsSdk } from "./model-auth.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 import { streamSimple } from "./pi-api-registry.js";
@@ -254,6 +259,13 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     routableFor: "chat",
   });
   const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, model.provider); // secret-scan-ok: resolved credential, no literal
+  const accountFailureReporter = createDirectProviderAccountFailureReporter({
+    provider: model.provider,
+    profileId: apiKeyInfo.profileId,
+    modelId: model.id,
+    cfg: params.cfg,
+    agentDir: params.agentDir,
+  });
 
   const chunker =
     params.opts?.onBlockReply && params.blockReplyChunking
@@ -290,70 +302,77 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     cfg: params.cfg,
     ...(params.resolvedThinkLevel ? { thinking: params.resolvedThinkLevel } : {}),
   });
-  const stream = streamSimple(
-    sendModel,
-    {
-      systemPrompt: buildBtwSystemPrompt(),
-      messages: [
-        ...messages,
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: buildBtwQuestionPrompt(params.question, inFlightPrompt),
-            },
-          ],
-          timestamp: Date.now(),
-        },
-      ],
-    },
-    {
-      apiKey,
-      reasoning: resolveSimpleThinkingLevel(params.resolvedThinkLevel),
-      signal: params.opts?.abortSignal,
-    },
-  );
-
   let finalEvent:
     | Extract<AssistantMessageEvent, { type: "done" }>
     | Extract<AssistantMessageEvent, { type: "error" }>
     | undefined;
 
-  for await (const event of stream) {
-    finalEvent = event.type === "done" || event.type === "error" ? event : finalEvent;
+  try {
+    const stream = streamSimple(
+      sendModel,
+      {
+        systemPrompt: buildBtwSystemPrompt(),
+        messages: [
+          ...messages,
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: buildBtwQuestionPrompt(params.question, inFlightPrompt),
+              },
+            ],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      {
+        apiKey,
+        reasoning: resolveSimpleThinkingLevel(params.resolvedThinkLevel),
+        signal: params.opts?.abortSignal,
+      },
+    );
 
-    if (!assistantStarted && (event.type === "text_start" || event.type === "start")) {
-      assistantStarted = true;
-      await params.opts?.onAssistantMessageStart?.();
-    }
+    for await (const event of stream) {
+      finalEvent = event.type === "done" || event.type === "error" ? event : finalEvent;
 
-    if (event.type === "text_delta") {
-      sawTextEvent = true;
-      answerText += event.delta;
-      chunker?.append(event.delta);
-      if (chunker && params.resolvedBlockStreamingBreak === "text_end") {
-        chunker.drain({ force: false, emit: (chunk) => void emitBlockChunk(chunk) });
+      if (!assistantStarted && (event.type === "text_start" || event.type === "start")) {
+        assistantStarted = true;
+        await params.opts?.onAssistantMessageStart?.();
       }
-      continue;
-    }
 
-    if (event.type === "text_end" && chunker && params.resolvedBlockStreamingBreak === "text_end") {
-      chunker.drain({ force: true, emit: (chunk) => void emitBlockChunk(chunk) });
-      continue;
-    }
-
-    if (event.type === "thinking_delta") {
-      reasoningText += event.delta;
-      if (params.resolvedReasoningLevel !== "off") {
-        await params.opts?.onReasoningStream?.({ text: reasoningText, isReasoning: true });
+      if (event.type === "text_delta") {
+        sawTextEvent = true;
+        answerText += event.delta;
+        chunker?.append(event.delta);
+        if (chunker && params.resolvedBlockStreamingBreak === "text_end") {
+          chunker.drain({ force: false, emit: (chunk) => void emitBlockChunk(chunk) });
+        }
+        continue;
       }
-      continue;
-    }
 
-    if (event.type === "thinking_end" && params.resolvedReasoningLevel !== "off") {
-      await params.opts?.onReasoningEnd?.();
+      if (event.type === "text_end" && chunker && params.resolvedBlockStreamingBreak === "text_end") {
+        chunker.drain({ force: true, emit: (chunk) => void emitBlockChunk(chunk) });
+        continue;
+      }
+
+      if (event.type === "thinking_delta") {
+        reasoningText += event.delta;
+        if (params.resolvedReasoningLevel !== "off") {
+          await params.opts?.onReasoningStream?.({ text: reasoningText, isReasoning: true });
+        }
+        continue;
+      }
+
+      if (event.type === "thinking_end" && params.resolvedReasoningLevel !== "off") {
+        await params.opts?.onReasoningEnd?.();
+      }
     }
+  } catch (err) {
+    if (!params.opts?.abortSignal?.aborted && !isAbortLikeError(err)) {
+      await accountFailureReporter?.report(err);
+    }
+    throw err;
   }
 
   if (chunker && params.resolvedBlockStreamingBreak !== "text_end" && chunker.hasBuffered()) {
@@ -363,6 +382,11 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
 
   if (finalEvent?.type === "error") {
     const message = collectTextContent(finalEvent.error.content);
+    const isAborted =
+      params.opts?.abortSignal?.aborted || finalEvent.reason === "aborted" || finalEvent.error.stopReason === "aborted";
+    if (!isAborted) {
+      await accountFailureReporter?.report(toDirectProviderError(finalEvent.error, message || "BTW failed."));
+    }
     throw new Error(message || finalEvent.error.errorMessage || "BTW failed.");
   }
 

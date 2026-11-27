@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import {
   type AuthProfileFailureReason,
   type AuthProfileStore,
+  ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
 } from "../auth-profiles.js";
@@ -37,6 +38,14 @@ export type ProviderAccountFailureReporterParams = {
   agentDir?: string;
   runId?: string;
   now?: () => number;
+  /**
+   * Optional allowlist of profile failure reasons permitted to bench the
+   * profile via `markAuthProfileFailure`. Direct/background callers pass
+   * {@link DIRECT_CALLER_BENCH_REASONS} so a request-shape `format` 400 or
+   * `unknown` failure from a side call cannot bench or escalate the shared
+   * cooldown counter of the operator's main account.
+   */
+  allowedBenchReasons?: ReadonlySet<AuthProfileFailureReason>;
 };
 
 export type ProviderAccountFailureReportOptions = {
@@ -61,6 +70,7 @@ export type ProviderAccountFailureReporter = {
 };
 
 const reporterDeps = {
+  ensureAuthProfileStore,
   markAuthProfileFailure,
   markProfileProbeFloor,
   noteGenuineProviderRateLimitAsync,
@@ -77,6 +87,7 @@ export const MIN_PROBE_FLOOR_MS = 30_000;
 
 export const providerAccountFailureTesting = {
   setDepsForTest(overrides: Partial<typeof reporterDeps> | null) {
+    reporterDeps.ensureAuthProfileStore = overrides?.ensureAuthProfileStore ?? ensureAuthProfileStore;
     reporterDeps.markAuthProfileFailure = overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
     reporterDeps.markProfileProbeFloor = overrides?.markProfileProbeFloor ?? markProfileProbeFloor;
     reporterDeps.noteGenuineProviderRateLimitAsync =
@@ -121,7 +132,14 @@ async function recordProviderAccountFailure(
   error: unknown,
   options?: ProviderAccountFailureReportOptions,
 ): Promise<ProviderAccountFailureVerdict> {
-  const verdict = options?.verdict ?? classifyProviderAccountFailure(error);
+  const rawVerdict = options?.verdict ?? classifyProviderAccountFailure(error);
+  const profileFailureReason =
+    rawVerdict.profileFailureReason &&
+    (!params.allowedBenchReasons || params.allowedBenchReasons.has(rawVerdict.profileFailureReason))
+      ? rawVerdict.profileFailureReason
+      : null;
+  const verdict: ProviderAccountFailureVerdict =
+    profileFailureReason === rawVerdict.profileFailureReason ? rawVerdict : { ...rawVerdict, profileFailureReason };
   if (options?.injected) {
     // The durable-write refusal: an injected verdict routes but never records.
     return verdict;
@@ -210,6 +228,116 @@ export function createProviderAccountFailureReporter(
   return {
     report(error, options) {
       reported ??= recordProviderAccountFailure(params, error, options);
+      return reported;
+    },
+  };
+}
+
+/**
+ * Account-specific failure reasons that a direct/background provider call
+ * (`/btw`, auto-title, topic-label, TTS summary) is allowed to bench on an
+ * auth profile. Deliberately excludes `format` (a side call sending a
+ * parameter a model refuses, such as thinking/temperature/maxTokens, must not
+ * bench or escalate the shared counter on the operator's main account),
+ * `unknown`, `timeout`, and provider-wide signals.
+ */
+export const DIRECT_CALLER_BENCH_REASONS: ReadonlySet<AuthProfileFailureReason> = new Set([
+  "rate_limit",
+  "billing",
+  "auth",
+  "auth_permanent",
+  "session_expired",
+]);
+
+export type DirectProviderAccountFailureReporterParams = {
+  provider: string;
+  /**
+   * The exact auth profile that supplied the request's credential. Left unset
+   * for keyless/env calls (e.g. host AWS credentials or local Ollama), in
+   * which case no reporter is returned so no unrelated account can be cooled.
+   */
+  profileId?: string;
+  modelId?: string;
+  cfg?: PlayerOneConfig;
+  agentDir?: string;
+  runId?: string;
+  now?: () => number;
+  allowedBenchReasons?: ReadonlySet<AuthProfileFailureReason>;
+};
+
+/** True when an error is a local cancellation/abort rather than a provider account failure. */
+export function isAbortLikeError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const name = (error as { name?: unknown }).name;
+  return name === "AbortError" || name === "APIUserAbortError";
+}
+
+/**
+ * Preserve the original provider error object (so structured fields such as
+ * `status`, `code`, and `retryAfterMs` survive into `describeFailoverError`)
+ * while falling back to an Error carrying `assistantError` as `cause` only
+ * when the object has no message or errorMessage of its own.
+ */
+export function toDirectProviderError(assistantError: unknown, fallbackMessage: string): unknown {
+  if (assistantError && typeof assistantError === "object") {
+    const record = assistantError as { message?: unknown; errorMessage?: unknown };
+    if (
+      (typeof record.message === "string" && record.message.trim().length > 0) ||
+      (typeof record.errorMessage === "string" && record.errorMessage.trim().length > 0)
+    ) {
+      return assistantError;
+    }
+    return new Error(fallbackMessage, { cause: assistantError });
+  }
+  return new Error(fallbackMessage);
+}
+
+/**
+ * Create a lazy, attempt-scoped account-failure reporter for a direct provider
+ * call (`completeSimple` / `streamSimple`) outside the embedded runner loop.
+ *
+ * Returns `undefined` when no auth `profileId` was resolved for the call so
+ * keyless calls never touch the auth-profile store. Loads the store lazily on
+ * the first `report()` call so healthy calls pay no disk I/O, restricts
+ * benching to {@link DIRECT_CALLER_BENCH_REASONS}, and memoizes the first
+ * report so one failed attempt is recorded at most once.
+ */
+export function createDirectProviderAccountFailureReporter(
+  params: DirectProviderAccountFailureReporterParams,
+): ProviderAccountFailureReporter | undefined {
+  const profileId = params.profileId?.trim();
+  if (!profileId) {
+    return undefined;
+  }
+  let inner: ProviderAccountFailureReporter | undefined;
+  let reported: Promise<ProviderAccountFailureVerdict> | undefined;
+  return {
+    report(error, options) {
+      reported ??= (async () => {
+        if (!inner) {
+          let store: AuthProfileStore;
+          try {
+            store = reporterDeps.ensureAuthProfileStore(params.agentDir);
+          } catch {
+            // Fail-open: store lookup errors must never mask the provider failure.
+            return options?.verdict ?? classifyProviderAccountFailure(error);
+          }
+          inner = createProviderAccountFailureReporter({
+            provider: params.provider,
+            profileId,
+            modelId: params.modelId,
+            store,
+            cfg: params.cfg,
+            agentDir: params.agentDir,
+            runId: params.runId,
+            now: params.now,
+            allowedBenchReasons: params.allowedBenchReasons ?? DIRECT_CALLER_BENCH_REASONS,
+          });
+        }
+        return await inner.report(error, options);
+      })();
       return reported;
     },
   };

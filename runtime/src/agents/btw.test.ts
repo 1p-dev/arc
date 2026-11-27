@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../config/sessions.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { providerAccountFailureTesting } from "./cooldown/provider-account-failure.js";
 
 const streamSimpleMock = vi.fn();
 const buildSessionContextMock = vi.fn();
@@ -15,6 +17,21 @@ const requireApiKeyMock = vi.fn();
 const resolveSessionAuthProfileOverrideMock = vi.fn();
 const getActiveEmbeddedRunSnapshotMock = vi.fn();
 const diagDebugMock = vi.fn();
+const ensureAuthProfileStoreMock = vi.fn();
+const markAuthProfileFailureMock = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const markProfileProbeFloorMock = vi.fn(async (_params: { profileId: string; until: number }) => {});
+const noteGenuineProviderRateLimitAsyncMock = vi.fn(async (_params: { provider: string; profileId: string }) => {});
+
+function makeTwoAccountStore(): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "key-a" },
+      "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "key-b" },
+    },
+    usageStats: {},
+  } as AuthProfileStore;
+}
 
 vi.mock("./pi-api-registry.js", () => {
   return {
@@ -65,6 +82,11 @@ vi.mock("./auth-profiles/session-override.js", () => ({
   resolveSessionAuthProfileOverride: (...args: unknown[]) => resolveSessionAuthProfileOverrideMock(...args),
 }));
 
+vi.mock("./auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-profiles.js")>()),
+  ensureAuthProfileStore: (...args: unknown[]) => ensureAuthProfileStoreMock(...args),
+}));
+
 vi.mock("../logging/diagnostic.js", () => ({
   diagnosticLogger: {
     debug: (...args: unknown[]) => diagDebugMock(...args),
@@ -108,6 +130,10 @@ describe("runBtwSideQuestion", () => {
     resolveSessionAuthProfileOverrideMock.mockReset();
     getActiveEmbeddedRunSnapshotMock.mockReset();
     diagDebugMock.mockReset();
+    ensureAuthProfileStoreMock.mockReset();
+    markAuthProfileFailureMock.mockReset();
+    markProfileProbeFloorMock.mockReset();
+    noteGenuineProviderRateLimitAsyncMock.mockReset();
 
     buildSessionContextMock.mockReturnValue({
       messages: [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 }],
@@ -122,6 +148,19 @@ describe("runBtwSideQuestion", () => {
     requireApiKeyMock.mockReturnValue("secret");
     resolveSessionAuthProfileOverrideMock.mockResolvedValue("profile-1");
     getActiveEmbeddedRunSnapshotMock.mockReturnValue(undefined);
+    ensureAuthProfileStoreMock.mockReturnValue(makeTwoAccountStore());
+    markAuthProfileFailureMock.mockResolvedValue(undefined);
+    markProfileProbeFloorMock.mockResolvedValue(undefined);
+    noteGenuineProviderRateLimitAsyncMock.mockResolvedValue(undefined);
+    providerAccountFailureTesting.setDepsForTest({
+      markAuthProfileFailure: markAuthProfileFailureMock,
+      markProfileProbeFloor: markProfileProbeFloorMock,
+      noteGenuineProviderRateLimitAsync: noteGenuineProviderRateLimitAsyncMock,
+    } as unknown as Parameters<typeof providerAccountFailureTesting.setDepsForTest>[0]);
+  });
+
+  afterEach(() => {
+    providerAccountFailureTesting.setDepsForTest(null);
   });
 
   it("streams blocks without persisting BTW data to disk", async () => {
@@ -767,5 +806,283 @@ describe("runBtwSideQuestion", () => {
     expect((context as { messages?: Array<{ role?: string }> }).messages).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ role: "toolResult" })]),
     );
+  });
+
+  it("reports a stream error event once against the resolved account only", async () => {
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockReturnValueOnce(
+      makeAsyncEvents([
+        {
+          type: "error",
+          reason: "error",
+          error: {
+            role: "assistant",
+            content: [],
+            provider: "anthropic",
+            api: "anthropic-messages",
+            model: "claude-sonnet-4-5",
+            stopReason: "error",
+            errorMessage: "429 rate_limit_error: rate limit exceeded",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            timestamp: Date.now(),
+          },
+        },
+      ]),
+    );
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("429 rate_limit_error");
+
+    expect(markAuthProfileFailureMock).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailureMock.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "anthropic:acct-a",
+      reason: "rate_limit",
+    });
+    expect(noteGenuineProviderRateLimitAsyncMock).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsyncMock.mock.calls[0]?.[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:acct-a",
+    });
+  });
+
+  it("reports a thrown streamSimple failure once against the resolved account", async () => {
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockImplementationOnce(() => {
+      throw new Error("429 rate limit exceeded");
+    });
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("429 rate limit exceeded");
+
+    expect(markAuthProfileFailureMock).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsyncMock).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsyncMock.mock.calls[0]?.[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:acct-a",
+    });
+  });
+
+  it("never cools an account when BTW is aborted by caller signal or stream abort event", async () => {
+    const abortController = new AbortController();
+    abortController.abort();
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockImplementationOnce(() => {
+      throw Object.assign(new Error("429 stale body on aborted request"), { name: "AbortError" });
+    });
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: { abortSignal: abortController.signal },
+        isNewSession: false,
+      }),
+    ).rejects.toThrow();
+
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockReturnValueOnce(
+      makeAsyncEvents([
+        {
+          type: "error",
+          reason: "aborted",
+          error: {
+            role: "assistant",
+            content: [],
+            provider: "anthropic",
+            api: "anthropic-messages",
+            model: "claude-sonnet-4-5",
+            stopReason: "aborted",
+            errorMessage: "Request was aborted",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            timestamp: Date.now(),
+          },
+        },
+      ]),
+    );
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("Request was aborted");
+
+    expect(markAuthProfileFailureMock).not.toHaveBeenCalled();
+    expect(noteGenuineProviderRateLimitAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves status and retryAfterMs on stream error events and skips benching on format 400", async () => {
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockReturnValueOnce(
+      makeAsyncEvents([
+        {
+          type: "error",
+          reason: "error",
+          error: {
+            role: "assistant",
+            content: [],
+            provider: "anthropic",
+            api: "anthropic-messages",
+            model: "claude-sonnet-4-5",
+            stopReason: "error",
+            status: 400,
+            errorMessage: "400 invalid_request_error: thinking parameter not supported",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            timestamp: Date.now(),
+          },
+        },
+      ]),
+    );
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("400 invalid_request_error");
+
+    expect(markAuthProfileFailureMock).not.toHaveBeenCalled();
+    expect(markProfileProbeFloorMock).not.toHaveBeenCalled();
+
+    getApiKeyForModelMock.mockResolvedValueOnce({
+      apiKey: "secret-a",
+      mode: "api-key",
+      source: "profile:anthropic:acct-a",
+      profileId: "anthropic:acct-a",
+    });
+    streamSimpleMock.mockReturnValueOnce(
+      makeAsyncEvents([
+        {
+          type: "error",
+          reason: "error",
+          error: {
+            role: "assistant",
+            content: [],
+            provider: "anthropic",
+            api: "anthropic-messages",
+            model: "claude-sonnet-4-5",
+            stopReason: "error",
+            status: 429,
+            retryAfterMs: 45_000,
+            errorMessage: "rate limit exceeded",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            timestamp: Date.now(),
+          },
+        },
+      ]),
+    );
+
+    await expect(
+      runBtwSideQuestion({
+        cfg: {} as never,
+        agentDir: "/tmp/agent",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        question: "What happened?",
+        sessionEntry: createSessionEntry(),
+        resolvedReasoningLevel: "off",
+        opts: {},
+        isNewSession: false,
+      }),
+    ).rejects.toThrow("rate limit exceeded");
+
+    expect(markAuthProfileFailureMock).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloorMock).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloorMock.mock.calls[0]?.[0]).toMatchObject({ profileId: "anthropic:acct-a" });
+    expect(noteGenuineProviderRateLimitAsyncMock).toHaveBeenCalledTimes(1);
   });
 });

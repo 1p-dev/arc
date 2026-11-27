@@ -5,12 +5,35 @@
  * runs at the provider's own default. The router's answer is faked here; the
  * need tier's own tests pin what it picks.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
+import { providerAccountFailureTesting } from "../agents/cooldown/provider-account-failure.js";
 
 const mocks = vi.hoisted(() => ({
   completeSimple: vi.fn(),
   resolveModelForJob: vi.fn(),
+  ensureAuthProfileStore: vi.fn(),
+}));
+
+const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const markProfileProbeFloor = vi.fn(async (_params: { profileId: string; until: number }) => {});
+const noteGenuineProviderRateLimitAsync = vi.fn(async (_params: { provider: string; profileId: string }) => {});
+
+function makeTwoAccountStore(): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "mini:acct-a": { type: "api_key", provider: MINI.provider, key: "key-a" },
+      "mini:acct-b": { type: "api_key", provider: MINI.provider, key: "key-b" },
+    },
+    usageStats: {},
+  } as AuthProfileStore;
+}
+
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: mocks.ensureAuthProfileStore,
 }));
 
 vi.mock("../agents/pi-api-registry.js", () => ({ completeSimple: mocks.completeSimple, streamSimple: vi.fn() }));
@@ -66,6 +89,19 @@ beforeEach(() => {
     ref: { provider: MINI.provider, model: MINI.id },
     thinking: "low",
   });
+  mocks.ensureAuthProfileStore.mockReset().mockReturnValue(makeTwoAccountStore());
+  markAuthProfileFailure.mockReset().mockResolvedValue(undefined);
+  markProfileProbeFloor.mockReset().mockResolvedValue(undefined);
+  noteGenuineProviderRateLimitAsync.mockReset().mockResolvedValue(undefined);
+  providerAccountFailureTesting.setDepsForTest({
+    markAuthProfileFailure,
+    markProfileProbeFloor,
+    noteGenuineProviderRateLimitAsync,
+  } as unknown as Parameters<typeof providerAccountFailureTesting.setDepsForTest>[0]);
+});
+
+afterEach(() => {
+  providerAccountFailureTesting.setDepsForTest(null);
 });
 
 describe("the spoken-reply summariser's model", () => {
@@ -145,5 +181,107 @@ describe("the spoken-reply summariser's model", () => {
   it("is nothing when nothing is connected, and the summary is refused", async () => {
     mocks.resolveModelForJob.mockReturnValue(undefined);
     await expect(summarise()).rejects.toThrow("no model provider is connected");
+  });
+
+  it("reports a thrown genuine rate limit once against the resolved summary account only", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({
+      apiKey: "key-a",
+      source: "profile:mini:acct-a",
+      mode: "api-key",
+      profileId: "mini:acct-a",
+    });
+    mocks.completeSimple.mockRejectedValueOnce(new Error("429 rate_limit_error: rate limit exceeded"));
+
+    await expect(summarise()).rejects.toThrow("429 rate_limit_error");
+
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailure.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "mini:acct-a",
+      reason: "rate_limit",
+    });
+    expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsync.mock.calls[0]?.[0]).toMatchObject({
+      provider: MINI.provider,
+      profileId: "mini:acct-a",
+    });
+  });
+
+  it("reports a stopReason error once against the resolved summary account", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({
+      apiKey: "key-a",
+      source: "profile:mini:acct-a",
+      mode: "api-key",
+      profileId: "mini:acct-a",
+    });
+    mocks.completeSimple.mockResolvedValueOnce({
+      content: [],
+      stopReason: "error",
+      errorMessage: "429 rate limit exceeded",
+    });
+
+    await expect(summarise()).rejects.toThrow("No summary returned");
+
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsync.mock.calls[0]?.[0]).toMatchObject({
+      provider: MINI.provider,
+      profileId: "mini:acct-a",
+    });
+  });
+
+  it("never cools an account when summarization times out", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({
+      apiKey: "key-a",
+      source: "profile:mini:acct-a",
+      mode: "api-key",
+      profileId: "mini:acct-a",
+    });
+    mocks.completeSimple.mockRejectedValueOnce(
+      Object.assign(new Error("The operation was aborted"), { name: "AbortError" }),
+    );
+
+    await expect(summarise()).rejects.toThrow("Summarization timed out");
+
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+    expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+  });
+
+  it("cools nothing on a format 400 and preserves retryAfterMs on stopReason 429", async () => {
+    const { getApiKeyForModel } = await import("../agents/model-auth.js");
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({
+      apiKey: "key-a",
+      source: "profile:mini:acct-a",
+      mode: "api-key",
+      profileId: "mini:acct-a",
+    });
+    mocks.completeSimple.mockRejectedValueOnce(
+      Object.assign(new Error("400 invalid_request_error: max_tokens unsupported"), { status: 400 }),
+    );
+    await expect(summarise()).rejects.toThrow("400 invalid_request_error");
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+    expect(markProfileProbeFloor).not.toHaveBeenCalled();
+
+    vi.mocked(getApiKeyForModel).mockResolvedValueOnce({
+      apiKey: "key-a",
+      source: "profile:mini:acct-a",
+      mode: "api-key",
+      profileId: "mini:acct-a",
+    });
+    mocks.completeSimple.mockResolvedValueOnce({
+      content: [],
+      stopReason: "error",
+      status: 429,
+      retryAfterMs: 45_000,
+      errorMessage: "rate limit exceeded",
+    });
+    await expect(summarise()).rejects.toThrow("No summary returned");
+
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloor).toHaveBeenCalledTimes(1);
+    expect(markProfileProbeFloor.mock.calls[0]?.[0]).toMatchObject({ profileId: "mini:acct-a" });
+    expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
 });

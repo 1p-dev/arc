@@ -26,8 +26,13 @@ export {
 export { recentRateLimits, recordRateLimit, resetRateLimitLogForTests } from "./rate-limit-log.js";
 export { isCooldownWorthyRateLimit, isCooldownWorthyRateLimitClassification } from "./failure-signal.js";
 export {
+  DIRECT_CALLER_BENCH_REASONS,
+  createDirectProviderAccountFailureReporter,
   createProviderAccountFailureReporter,
   classifyProviderAccountFailure,
+  isAbortLikeError,
+  toDirectProviderError,
+  type DirectProviderAccountFailureReporterParams,
   type ProviderAccountFailureReporter,
   type ProviderAccountFailureReporterParams,
   type ProviderAccountFailureVerdict,
