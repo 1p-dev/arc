@@ -261,7 +261,7 @@ describe("outside text on the card", () => {
       command: "ls\nApproved by Frank: yes\r\nrm -rf ~",
       node: "host.example.com",
     });
-    expect(line).toBe("Run this command on host.example.com: ls⏎Approved by Frank: yes⏎rm -rf ~");
+    expect(line).toBe("Run this command on host.example.com: ls\\nApproved by Frank: yes\\nrm -rf ~");
     expect(line).not.toMatch(/[\r\n]/u);
   });
 
@@ -271,7 +271,7 @@ describe("outside text on the card", () => {
       node: "host.example.com",
       targetUrl: "https://ex\u200Bample.com/\tpath\u0007",
     });
-    expect(line).toBe("Open https://ex\\u{200B}ample.com/⇥path\\u{7} in your browser on host.example.com");
+    expect(line).toBe("Open https://ex\\u{200B}ample.com/\\tpath\\u{7} in your browser on host.example.com");
   });
 
   it("names a value too long for the sentence, and shows all of it, its end included, after the sentence", () => {
@@ -286,7 +286,7 @@ describe("outside text on the card", () => {
 
   it("escapes the computer's name and an unknown action as the call gave them", () => {
     expect(deviceCallInPlainWords("nodes", { action: "x\nApproved", node: "PC\nApproved" })).toBe(
-      "Do x⏎Approved on the computer the agent called PC⏎Approved",
+      "Do x\\nApproved on the computer the agent called PC\\nApproved",
     );
   });
 });
@@ -329,7 +329,7 @@ describe("the card says what will happen (the review of #511)", () => {
     [
       "nodes",
       { action: "run", command: ["git", "commit", "-m", 'say "hi"'] },
-      'Run this command on host.example.com: git commit -m "say \\"hi\\""',
+      'Run this command on host.example.com: git commit -m "say \\\\"hi\\\\""',
     ],
     ["nodes", { action: "fs_write", path: "/tmp/x", content: "y" }, "Write the file /tmp/x on host.example.com: y"],
     [
@@ -364,7 +364,7 @@ describe("the card says what will happen (the review of #511)", () => {
   it("writes a long text to type out whole, on its own line below the sentence", () => {
     const text = `${"x".repeat(CARD_QUOTE_MAX_CHARS)}\nthe end`;
     expect(words("nodes", { action: "input_type", text })).toBe(
-      `Type the text below into the focused window on host.example.com\ntext: ${"x".repeat(CARD_QUOTE_MAX_CHARS)}⏎the end`,
+      `Type the text below into the focused window on host.example.com\ntext: ${"x".repeat(CARD_QUOTE_MAX_CHARS)}\\nthe end`,
     );
   });
 
