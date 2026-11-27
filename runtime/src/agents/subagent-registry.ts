@@ -746,45 +746,49 @@ function resumeSubagentRun(runId: string) {
   if (entry.cleanupCompletedAt) {
     return;
   }
+  const now = Date.now();
   // Skip entries that have exhausted their retry budget or expired (#18264).
   if ((entry.announceRetryCount ?? 0) >= MAX_ANNOUNCE_RETRY_COUNT) {
-    logAnnounceGiveUp(entry, "retry-limit");
-    entry.cleanupCompletedAt = Date.now();
-    persistSubagentRuns();
-    if (entry.cleanup === "keep") {
-      startSweeper();
-    }
+    scheduleResumeGiveUp(runId, entry, "retry-limit", now);
     return;
   }
   if (
     entry.expectsCompletionMessage !== true &&
     typeof entry.endedAt === "number" &&
-    Date.now() - entry.endedAt > ANNOUNCE_EXPIRY_MS
+    now - entry.endedAt > ANNOUNCE_EXPIRY_MS
   ) {
-    logAnnounceGiveUp(entry, "expiry");
-    entry.cleanupCompletedAt = Date.now();
-    persistSubagentRuns();
-    if (entry.cleanup === "keep") {
-      startSweeper();
-    }
+    scheduleResumeGiveUp(runId, entry, "expiry", now);
     return;
   }
-  if (
-    entry.expectsCompletionMessage === true &&
-    entry.cleanupHandled === true &&
-    typeof entry.endedAt === "number" &&
-    Date.now() - entry.endedAt > ANNOUNCE_COMPLETION_HARD_EXPIRY_MS
-  ) {
-    logAnnounceGiveUp(entry, "expiry");
-    entry.cleanupCompletedAt = Date.now();
-    persistSubagentRuns();
-    if (entry.cleanup === "keep") {
-      startSweeper();
+  if (entry.expectsCompletionMessage === true && entry.cleanupHandled === true && typeof entry.endedAt === "number") {
+    const remainingMs = entry.endedAt + ANNOUNCE_COMPLETION_HARD_EXPIRY_MS - now;
+    if (remainingMs < 0) {
+      scheduleResumeGiveUp(runId, entry, "expiry", now);
+      return;
     }
+    // Keep `cleanupHandled` true across restarts so a crash after announce
+    // delivery never sends a duplicate completion message; arm a timer for the
+    // remaining hard-expiry window so the run settles instead of staying wedged
+    // until the next boot.
+    setTimeout(() => {
+      resumedRuns.delete(runId);
+      resumeSubagentRun(runId);
+    }, remainingMs + 1).unref?.();
+    resumedRuns.add(runId);
     return;
+  }
+  if (entry.expectsCompletionMessage !== true && entry.cleanupHandled === true && typeof entry.endedAt === "number") {
+    const remainingMs = entry.endedAt + ANNOUNCE_EXPIRY_MS - now;
+    if (remainingMs >= 0) {
+      setTimeout(() => {
+        resumedRuns.delete(runId);
+        resumeSubagentRun(runId);
+      }, remainingMs + 1).unref?.();
+      resumedRuns.add(runId);
+      return;
+    }
   }
 
-  const now = Date.now();
   const delayMs = resolveAnnounceRetryDelayMs(entry.announceRetryCount ?? 0);
   const earliestRetryAt = (entry.lastAnnounceRetryAt ?? 0) + delayMs;
   if (entry.expectsCompletionMessage === true && entry.lastAnnounceRetryAt && now < earliestRetryAt) {
@@ -1158,20 +1162,11 @@ async function finalizeSubagentCleanup(runId: string, cleanup: "delete" | "keep"
   }
 
   if (deferredDecision.kind === "give-up") {
-    entry.wakeOnDescendantSettle = undefined;
-    entry.fallbackFrozenResultText = undefined;
-    entry.fallbackFrozenResultCapturedAt = undefined;
-    const shouldDeleteAttachments = cleanup === "delete" || !entry.retainAttachmentsOnKeep;
-    if (shouldDeleteAttachments) {
-      await safeRemoveAttachmentsDir(entry);
-    }
-    const completionReason = resolveCleanupCompletionReason(entry);
-    await emitCompletionEndedHookIfNeeded(entry, completionReason);
-    logAnnounceGiveUp(entry, deferredDecision.reason);
-    completeCleanupBookkeeping({
+    await giveUpSubagentCleanup({
       runId,
       entry,
-      cleanup: "keep",
+      cleanup,
+      reason: deferredDecision.reason,
       completedAt: now,
     });
     return;
@@ -1189,6 +1184,63 @@ async function finalizeSubagentCleanup(runId: string, cleanup: "delete" | "keep"
   setTimeout(() => {
     resumeSubagentRun(runId);
   }, deferredDecision.resumeDelayMs).unref?.();
+}
+
+async function giveUpSubagentCleanup(params: {
+  runId: string;
+  entry: SubagentRunRecord;
+  cleanup: "delete" | "keep";
+  reason: "retry-limit" | "expiry";
+  completedAt: number;
+}): Promise<void> {
+  const { runId, entry, cleanup, reason, completedAt } = params;
+  entry.wakeOnDescendantSettle = undefined;
+  entry.fallbackFrozenResultText = undefined;
+  entry.fallbackFrozenResultCapturedAt = undefined;
+  const shouldDeleteAttachments = cleanup === "delete" || !entry.retainAttachmentsOnKeep;
+  if (shouldDeleteAttachments && entry.attachmentsDir) {
+    await safeRemoveAttachmentsDir(entry);
+  }
+  const completionReason = resolveCleanupCompletionReason(entry);
+  if (
+    entry.expectsCompletionMessage === true &&
+    shouldEmitEndedHookForRun({
+      entry,
+      reason: completionReason,
+    })
+  ) {
+    await emitCompletionEndedHookIfNeeded(entry, completionReason);
+  }
+  logAnnounceGiveUp(entry, reason);
+  completeCleanupBookkeeping({
+    runId,
+    entry,
+    cleanup: "keep",
+    completedAt,
+  });
+}
+
+function scheduleResumeGiveUp(
+  runId: string,
+  entry: SubagentRunRecord,
+  reason: "retry-limit" | "expiry",
+  completedAt: number,
+) {
+  resumedRuns.add(runId);
+  // Mark cleanup in-flight synchronously so sibling completions calling
+  // `retryDeferredCompletedAnnounces` cannot re-enter give-up while async
+  // attachment removal or ended hooks are still awaiting.
+  entry.cleanupHandled = true;
+  void giveUpSubagentCleanup({
+    runId,
+    entry,
+    cleanup: entry.cleanup,
+    reason,
+    completedAt,
+  }).catch((err) => {
+    defaultRuntime.log(`[warn] subagent resume give-up failed (${runId}): ${String(err)}`);
+    resumedRuns.delete(runId);
+  });
 }
 
 async function emitCompletionEndedHookIfNeeded(entry: SubagentRunRecord, reason: SubagentLifecycleEndedReason) {
@@ -1239,7 +1291,6 @@ function completeCleanupBookkeeping(params: {
 }
 
 function retryDeferredCompletedAnnounces(excludeRunId?: string) {
-  const now = Date.now();
   for (const [runId, entry] of subagentRuns.entries()) {
     if (excludeRunId && runId === excludeRunId) {
       continue;
@@ -1251,18 +1302,6 @@ function retryDeferredCompletedAnnounces(excludeRunId?: string) {
       continue;
     }
     if (suppressAnnounceForSteerRestart(entry)) {
-      continue;
-    }
-    // Force-expire stale non-completion announces; completion-message flows can
-    // stay pending while descendants run for a long time.
-    const endedAgo = now - (entry.endedAt ?? now);
-    if (entry.expectsCompletionMessage !== true && endedAgo > ANNOUNCE_EXPIRY_MS) {
-      logAnnounceGiveUp(entry, "expiry");
-      entry.cleanupCompletedAt = now;
-      persistSubagentRuns();
-      if (entry.cleanup === "keep") {
-        startSweeper();
-      }
       continue;
     }
     resumedRuns.delete(runId);

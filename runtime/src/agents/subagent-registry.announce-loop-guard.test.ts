@@ -42,6 +42,20 @@ vi.mock("./subagent-announce.js", () => ({
   runSubagentAnnounceFlow: vi.fn().mockResolvedValue(false),
 }));
 
+const removeAttachmentsDir = vi.fn().mockResolvedValue(undefined);
+vi.mock("./subagent-attachments.js", () => ({
+  removeAttachmentsDir,
+}));
+
+const emitSubagentEndedHookOnce = vi.fn().mockResolvedValue(true);
+vi.mock("./subagent-registry-completion.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./subagent-registry-completion.js")>();
+  return {
+    ...actual,
+    emitSubagentEndedHookOnce,
+  };
+});
+
 const loadSubagentRegistryFromDisk = vi.fn(() => new Map());
 const saveSubagentRegistryToDisk = vi.fn();
 
@@ -228,5 +242,164 @@ describe("announce loop guard (#18264)", () => {
     expect(stored?.cleanupCompletedAt).toBeUndefined();
     expect(stored?.announceRetryCount).toBe(1);
     expect(stored?.lastAnnounceRetryAt).toBeTypeOf("number");
+  });
+
+  test("completion-message run with cleanupHandled=true at 29m defers give-up until 30m without re-announcing", async () => {
+    announceFn.mockClear();
+    removeAttachmentsDir.mockClear();
+    emitSubagentEndedHookOnce.mockClear();
+    registry.resetSubagentRegistryForTests();
+
+    const now = Date.now();
+    const runId = "test-completion-29m";
+    loadSubagentRegistryFromDisk.mockReturnValue(
+      new Map([
+        [
+          runId,
+          {
+            runId,
+            childSessionKey: "agent:main:subagent:child-1",
+            requesterSessionKey: "agent:main:main",
+            requesterDisplayKey: "main",
+            task: "completion run restored at 29m",
+            cleanup: "keep" as const,
+            createdAt: now - 30 * 60_000,
+            startedAt: now - 29.5 * 60_000,
+            endedAt: now - 29 * 60_000,
+            cleanupHandled: true,
+            expectsCompletionMessage: true,
+            attachmentsDir: "/tmp/att-29m",
+          },
+        ],
+      ]),
+    );
+
+    registry.initSubagentRegistry();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const beforeExpiry = registry.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === runId);
+    expect(announceFn).not.toHaveBeenCalled();
+    expect(beforeExpiry?.cleanupCompletedAt).toBeUndefined();
+    expect(emitSubagentEndedHookOnce).not.toHaveBeenCalled();
+    expect(removeAttachmentsDir).not.toHaveBeenCalled();
+
+    // Crossing the 30m hard-expiry boundary settles the run automatically.
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+
+    const afterExpiry = registry.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === runId);
+    expect(announceFn).not.toHaveBeenCalled();
+    expect(afterExpiry?.cleanupCompletedAt).toBeDefined();
+    expect(removeAttachmentsDir).toHaveBeenCalledWith("/tmp/att-29m");
+    expect(emitSubagentEndedHookOnce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entry: expect.objectContaining({ runId }),
+      }),
+    );
+  });
+
+  test("completion-message run with cleanupHandled=true at 31m gives up immediately via finalize path", async () => {
+    announceFn.mockClear();
+    removeAttachmentsDir.mockClear();
+    emitSubagentEndedHookOnce.mockClear();
+    registry.resetSubagentRegistryForTests();
+
+    const now = Date.now();
+    const runId = "test-completion-31m";
+    loadSubagentRegistryFromDisk.mockReturnValue(
+      new Map([
+        [
+          runId,
+          {
+            runId,
+            childSessionKey: "agent:main:subagent:child-1",
+            requesterSessionKey: "agent:main:main",
+            requesterDisplayKey: "main",
+            task: "completion run restored at 31m",
+            cleanup: "keep" as const,
+            createdAt: now - 32 * 60_000,
+            startedAt: now - 31.5 * 60_000,
+            endedAt: now - 31 * 60_000,
+            cleanupHandled: true,
+            expectsCompletionMessage: true,
+            attachmentsDir: "/tmp/att-31m",
+          },
+        ],
+      ]),
+    );
+
+    registry.initSubagentRegistry();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const stored = registry.listSubagentRunsForRequester("agent:main:main").find((r) => r.runId === runId);
+    expect(announceFn).not.toHaveBeenCalled();
+    expect(stored?.cleanupCompletedAt).toBeDefined();
+    expect(removeAttachmentsDir).toHaveBeenCalledWith("/tmp/att-31m");
+    expect(emitSubagentEndedHookOnce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entry: expect.objectContaining({ runId }),
+      }),
+    );
+  });
+
+  test("resume give-up on retry-limit and expiry removes unretained attachments and emits deferred ended hook", async () => {
+    announceFn.mockClear();
+    removeAttachmentsDir.mockClear();
+    emitSubagentEndedHookOnce.mockClear();
+    registry.resetSubagentRegistryForTests();
+
+    const now = Date.now();
+    loadSubagentRegistryFromDisk.mockReturnValue(
+      new Map([
+        [
+          "test-retry-finalize",
+          {
+            runId: "test-retry-finalize",
+            childSessionKey: "agent:main:subagent:retry-budget",
+            requesterSessionKey: "agent:main:main",
+            requesterDisplayKey: "main",
+            task: "retry-limit completion run",
+            cleanup: "keep" as const,
+            createdAt: now - 5 * 60_000,
+            startedAt: now - 4 * 60_000,
+            endedAt: now - 3 * 60_000,
+            announceRetryCount: 3,
+            expectsCompletionMessage: true,
+            attachmentsDir: "/tmp/att-retry-unretained",
+          },
+        ],
+        [
+          "test-expiry-retained",
+          {
+            runId: "test-expiry-retained",
+            childSessionKey: "agent:main:subagent:expired-child",
+            requesterSessionKey: "agent:main:main",
+            requesterDisplayKey: "main",
+            task: "expired run with retained attachments",
+            cleanup: "keep" as const,
+            createdAt: now - 15 * 60_000,
+            startedAt: now - 14 * 60_000,
+            endedAt: now - 10 * 60_000,
+            expectsCompletionMessage: false,
+            attachmentsDir: "/tmp/att-retained",
+            retainAttachmentsOnKeep: true,
+          },
+        ],
+      ]),
+    );
+
+    registry.initSubagentRegistry();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const runs = registry.listSubagentRunsForRequester("agent:main:main");
+    expect(runs.find((r) => r.runId === "test-retry-finalize")?.cleanupCompletedAt).toBeDefined();
+    expect(runs.find((r) => r.runId === "test-expiry-retained")?.cleanupCompletedAt).toBeDefined();
+    expect(removeAttachmentsDir).toHaveBeenCalledTimes(1);
+    expect(removeAttachmentsDir).toHaveBeenCalledWith("/tmp/att-retry-unretained");
+    expect(emitSubagentEndedHookOnce).toHaveBeenCalledTimes(1);
+    expect(emitSubagentEndedHookOnce).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entry: expect.objectContaining({ runId: "test-retry-finalize" }),
+      }),
+    );
   });
 });
