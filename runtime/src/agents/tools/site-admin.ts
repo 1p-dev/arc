@@ -11,6 +11,9 @@
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import * as path from "path";
+import { arcChangeRefusal } from "../../arc-live/pretend-confirm.js";
+import { ARC_AGENT_WRITE_REFUSAL } from "../../arc-live/pretend-guard.js";
+import { newPretendIds, newPretendIdsNotHeld, pretendProjectIdsOf } from "../../arc-live/pretend.js";
 // The config path is resolved lazily through the runtime canon so it honours
 // PLAYER_ONE_CONFIG_PATH and PLAYER_ONE_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/1p.json`, NOT `~/.1p/1p.json`). Use the getter
@@ -23,14 +26,18 @@ import {
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
-import type { PlayerOneConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { isBlockedObjectKey } from "../../config/prototype-keys.js";
+import { resolveMainSessionKeyFromConfig } from "../../config/sessions/main-session.runtime.js";
+import { ArcSchema } from "../../config/zod-schema.arc.js";
 import { CRON_STORE_MOVE_REFUSAL, CRON_STORE_PATH } from "../../cron/store-move-guard.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
+import { getProject, getSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -44,6 +51,7 @@ import {
 } from "../../update-gate/index.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
 import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
@@ -233,7 +241,11 @@ const SiteAdminInput = {
     reason: {
       type: "string",
       description:
-        "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
+        "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat'). With confirm: one line on why.",
+    },
+    confirm: {
+      type: "string",
+      description: "A confirm token, when the tool asks for one.",
     },
     outcome: {
       type: "string",
@@ -1025,6 +1037,7 @@ export function applyConfigOp(
   section: string,
   updates: Record<string, any>,
   replace = false,
+  opts?: { arcConfirmed?: boolean },
 ):
   | { ok: true; section: string; updated: string[]; unchanged: string[]; skipped: string[] }
   | { ok: false; error: string; message: string } {
@@ -1063,6 +1076,11 @@ export function applyConfigOp(
       error: "operator_only",
       message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
     };
+  }
+  // Which projects are pretend is the operator's (`arc-live/pretend-guard.ts`); a single update_config on it asks for a
+  // confirm first (`arc-live/pretend-confirm.ts`), and no batch makes it.
+  if (section === "arc" && !opts?.arcConfirmed) {
+    return { ok: false, error: "operator_only", message: `Refusing update_config: ${ARC_AGENT_WRITE_REFUSAL}.` };
   }
   // Where the scheduler keeps its jobs is the operator's (`cron/store-move-guard.ts`).
   if (section === "cron" && Object.hasOwn(updates, "store")) {
@@ -1308,7 +1326,31 @@ function writeErr(error: unknown) {
   return err(code, message, details);
 }
 
-export function createSiteAdminTool(sessionKey?: string) {
+/** What the tool asks of the stores beyond the config file, for a change to the pretend projects. */
+export type SiteAdminDeps = {
+  /** Whether a project id is one this instance holds. */
+  projectHeld: (projectId: string) => boolean;
+  /** Whether this chat is filed in a project the config names as pretend. Throws when that cannot be told. */
+  chatInPretendProject: (sessionKey: string) => boolean;
+  /** The projects that may never be named pretend: the Default Project, and the one that holds the operator's own chat. */
+  neverPretend: () => ReadonlySet<string>;
+};
+
+function projectHeldInStore(projectId: string): boolean {
+  try {
+    return getProject(projectId) !== null;
+  } catch {
+    return false;
+  }
+}
+
+const SITE_ADMIN_STORES: SiteAdminDeps = {
+  projectHeld: projectHeldInStore,
+  chatInPretendProject: (sessionKey) => pretendProjectIdsOf(loadConfig()).has(getSessionProjectId(sessionKey)),
+  neverPretend: () => new Set([DEFAULT_PROJECT_ID, getSessionProjectId(resolveMainSessionKeyFromConfig())]),
+};
+
+export function createSiteAdminTool(sessionKey?: string, runId?: string, deps: SiteAdminDeps = SITE_ADMIN_STORES) {
   return {
     name: "site_admin",
     label: "Site Administration",
@@ -1442,7 +1484,63 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "update_config": {
-          const result = applyConfigOp(config, section!, updates!, params.replace === true);
+          // The pretend projects are the operator's: a change goes ahead only after the confirm step, and the write
+          // below is then the ordinary one (`arc-live/pretend-confirm.ts`).
+          let arcConfirmed = false;
+          if (section === "arc") {
+            const trial = structuredClone(config);
+            const probe = applyConfigOp(trial, section, updates ?? {}, params.replace === true, { arcConfirmed: true });
+            if (!probe.ok) {
+              return err(probe.error, probe.message);
+            }
+            // A value that is no list of project ids is refused before a token is made for it.
+            const shape = ArcSchema.safeParse(trial.arc);
+            if (!shape.success) {
+              return err("invalid_param", `arc: ${shape.error.issues[0]?.message ?? "not a list of project ids"}`);
+            }
+            // A project id no project holds (a typo, a name, another case) would read as success and fence nothing.
+            const notHeld = newPretendIdsNotHeld(config, trial, deps.projectHeld);
+            if (notHeld.length > 0) {
+              return err("invalid_param", `arc: ${notHeld.join(", ")} is not the id of a project on this instance.`);
+            }
+            // A token is bound to a chat and a run: with either missing it could be used in another run.
+            if (!sessionKey || !runId) {
+              return err("operator_only", `Refusing update_config: ${ARC_AGENT_WRITE_REFUSAL}.`);
+            }
+            // A chat of a pretend project is a test, and a test cannot take its own fence off or put a real project
+            // under one; and no chat may name the Default Project or the project of the operator's own chat. Decided
+            // here, from the stores, never from what the call says; a store that cannot be read refuses.
+            try {
+              if (deps.chatInPretendProject(sessionKey)) {
+                return err(
+                  "operator_only",
+                  "Refusing update_config: a chat filed in a pretend project cannot change which projects are pretend.",
+                );
+              }
+              const never = deps.neverPretend();
+              const named = newPretendIds(config, trial).filter((id) => never.has(id));
+              if (named.length > 0) {
+                return err(
+                  "invalid_param",
+                  `arc: ${named.join(", ")} cannot be a pretend project (it is the Default Project or the project that holds the operator's own chat).`,
+                );
+              }
+            } catch {
+              return err("operator_only", "Refusing update_config: the projects could not be checked.");
+            }
+            const refused = arcChangeRefusal({
+              before: config,
+              after: trial,
+              call: toolCallConfirmOf("site_admin", params),
+              sessionKey,
+              runId,
+            });
+            if (refused) {
+              return err(refused.error, refused.message);
+            }
+            arcConfirmed = true;
+          }
+          const result = applyConfigOp(config, section!, updates!, params.replace === true, { arcConfirmed });
           if (!result.ok) {
             return err(result.error, result.message);
           }

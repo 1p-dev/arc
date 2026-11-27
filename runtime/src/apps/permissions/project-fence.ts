@@ -43,6 +43,7 @@ import type { ErrorShape } from "../../gateway/protocol/schema/types.js";
 import type { AppConnectionMark } from "../app-credential.js";
 import { appIsThisInstallations } from "./access.js";
 import { appConnectionOf, type AppMarkedClient } from "./identity.js";
+import { pretendRefusal } from "./pretend-fence.js";
 import { readTouches } from "./project-touch.js";
 
 export const APP_OUTSIDE_PROJECT_CODE = "app_outside_project";
@@ -73,6 +74,13 @@ export type AppProjectLookup = {
    * a handler reads as a chat under a name no table knows.
    */
   filedProjectOfSession?: (sessionKey: string) => string | null;
+  /**
+   * Is this a project the config names as pretend (`pretend-fence.ts`). Absent from a stand-in lookup, which has none.
+   * It throws when the config cannot be read, and the fence then refuses the call.
+   */
+  isPretendProject?: (projectId: string) => boolean;
+  /** The chat that asked this operator request, from the stored request; none when it has no chat or is not there. */
+  sessionOfRequest?: (requestId: string) => string | null | undefined;
 };
 
 /** The gate's answer: refused, or allowed with the parameters to hand the handler when the fence pinned a project. */
@@ -312,6 +320,10 @@ export function appProjectScope(
     // else the call names is judged against it. A call that names none stays on the app's current project.
     const named = appIsThisInstallations(app) ? namedProject(sent) : undefined;
     if (named !== undefined && named !== project) {
+      // An app held in a pretend project does not switch away by naming another (`pretend-fence.ts`).
+      if (lookup.isPretendProject?.(project)) {
+        return outside("an app in a pretend project names no other project");
+      }
       if (!lookup.isProject?.(named)) {
         return outside("the call names a project the store does not hold");
       }
@@ -321,6 +333,16 @@ export function appProjectScope(
       return outside("the call's project is not one the store holds");
     }
     refusal = refusalOf(method, params, sent, app, lookup, project);
+    // A call that holds to a pretend project is held inside it: its methods and the answers it may make are narrower.
+    if (!refusal && lookup.isPretendProject?.(project)) {
+      const why = pretendRefusal({
+        method,
+        sent,
+        sessionInProject: (key) => appSessionInProject(app, key, lookup, project),
+        sessionOfRequest: lookup.sessionOfRequest,
+      });
+      refusal = why ? outside(why) : null;
+    }
   } catch {
     // A store read that fails is no answer, and no answer is a refusal: the fence fails closed.
     return outside("the project could not be checked");

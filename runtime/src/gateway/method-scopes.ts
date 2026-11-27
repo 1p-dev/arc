@@ -313,6 +313,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // (arc-live/records/handler.ts); writes nothing, and the handler answers
     // only the operator's own connection.
     "arc.records.list",
+    // Which arc Live arc opens on for a project, and whether it is a pretend one (arc-live/target.ts): reads
+    // the config and the chat catalogue, writes nothing, and the handler answers only the operator's own connection.
+    "arc.target",
     // A session's pins, listed for the operator; `pins.add` and `pins.remove` are WRITE below.
     "pins.list",
     // Operator diagnostics (plugin-registered). These only measure or read, so

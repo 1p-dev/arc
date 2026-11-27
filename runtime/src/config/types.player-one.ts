@@ -1,6 +1,7 @@
 import type { AcpConfig } from "./types.acp.js";
 import type { AgentBinding, AgentsConfig } from "./types.agents.js";
 import type { ApprovalsConfig } from "./types.approvals.js";
+import type { ArcConfig } from "./types.arc.js";
 import type { AuthConfig } from "./types.auth.js";
 import type { DiagnosticsConfig, LoggingConfig, SessionConfig, WebConfig } from "./types.base.js";
 import type { BrowserConfig } from "./types.browser.js";
@@ -116,6 +117,7 @@ export type PlayerOneConfig = {
   memory?: MemoryConfig;
   mcp?: McpConfig;
   signedRequests?: SignedRequestsConfig;
+  arc?: ArcConfig;
 };
 
 export type ConfigValidationIssue = {

@@ -589,7 +589,12 @@ export function installCoreAgentTools(): void {
   );
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.
-  api.registerTool((ctx: any) => createSiteAdminTool(typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined));
+  api.registerTool((ctx: any) =>
+    createSiteAdminTool(
+      typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+      typeof ctx?.runId === "string" ? ctx.runId : undefined,
+    ),
+  );
   api.registerTool((ctx: any) => createServeFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createHostSiteTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));

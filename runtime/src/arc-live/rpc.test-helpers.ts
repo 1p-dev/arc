@@ -86,7 +86,21 @@ export function inboxRequest(fields: Partial<OperatorRequest> = {}): OperatorReq
 
 export async function liveDeps(
   journal: Array<Partial<NewJournalEntry>> = [],
-  options: { rows?: SessionTeamRow[]; truncated?: boolean; requests?: OperatorRequest[] } = {},
+  options: {
+    rows?: SessionTeamRow[];
+    truncated?: boolean;
+    requests?: OperatorRequest[];
+    /** The project ids the config names as pretend, and each project's newest lead chat. */
+    pretend?: string[];
+    newestChats?: Record<string, string>;
+    /** The top chat of the newest arc that is not a pretend one. */
+    newestArc?: string;
+    /** The chats filed in a pretend project, and the request ids raised from them. */
+    pretendChats?: string[];
+    pretendRequests?: string[];
+    /** The pretend setting was dropped at boot and not set again. */
+    notSetUp?: boolean;
+  } = {},
 ) {
   const { db, store } = memoryJournal();
   for (const row of journal) {
@@ -105,10 +119,17 @@ export async function liveDeps(
     chatKnown: (sessionKey) => rows.some((row) => row.key === sessionKey),
     journalDb: () => db,
     records: () => Promise.reject(new Error("this test reads no record repo")),
-    pendingRequests: (limit) => {
+    pendingRequests: (limit, includePretend) => {
       inboxReads.push(limit);
-      return (options.requests ?? []).slice(0, limit);
+      return (options.requests ?? [])
+        .filter((request) => includePretend || !(options.pretendRequests ?? []).includes(request.id))
+        .slice(0, limit);
     },
+    isPretendChat: (sessionKey) => (options.pretendChats ?? []).includes(sessionKey),
+    isPretendProject: (projectId) => (options.pretend ?? []).includes(projectId),
+    pretendSettingNotSetUp: () => options.notSetUp === true,
+    newestChatOf: (projectId) => options.newestChats?.[projectId] ?? null,
+    newestArcChat: () => options.newestArc ?? null,
   };
   return { deps, asked, inboxReads };
 }

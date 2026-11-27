@@ -97,6 +97,7 @@ const ADVERTISED = [
   "arc.move",
   // A live arc for the operator's pages (arc-live/rpc.ts).
   "arc.records.list",
+  "arc.target",
   "arc.needs",
   "arc.tree",
   "arc.waiting",

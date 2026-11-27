@@ -134,6 +134,8 @@ const BASE_RELOAD_RULES_TAIL: ReloadRule[] = [
   // switching a destination off restarted the gateway (mai, 2026-11-01).
   { prefix: "mcp", kind: "none" },
   { prefix: "signedRequests", kind: "none" },
+  // The pretend projects are read from the live snapshot on every app call (`arc-live/pretend.ts`).
+  { prefix: "arc", kind: "none" },
   { prefix: "plugins", kind: "restart" },
   { prefix: "ui", kind: "none" },
   { prefix: "gateway", kind: "restart" },

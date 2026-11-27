@@ -75,7 +75,7 @@ export function listOwnQuestions(sessionKey: string): OperatorRequest[] {
   if (!caller) {
     return [];
   }
-  return listOperatorRequests({ status: "pending", limit: 500 }).filter(
+  return listOperatorRequests({ status: "pending", limit: 500, includePretend: true }).filter(
     (request) => asksForAnswer(request) && operatorRequestSourceChat(request.source) === caller,
   );
 }

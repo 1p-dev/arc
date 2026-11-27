@@ -974,6 +974,9 @@ export const FIELD_HELP: Record<string, string> = {
     "Named MCP server definitions. Player One stores them in its own config and runtime adapters decide which transports are supported at execution time.",
   "mcp.servers.*.resident":
     "Attach this server's tools to every agent turn (default: false). Without it an agent finds the server's tools by search and attaches them by loading, like any other tool, so they cost nothing on turns that do not use them.",
+  arc: "How Live arc picks and fences the arc it shows. Operator-only: an agent's config write that changes this section is refused.",
+  "arc.pretendProjectIds":
+    "Project ids whose Live arc is a pretend one, built from that project's own records (a test project). An app opened in one reaches nothing outside it: it cannot answer a question another project asked, nor name another project. Empty by default; changing it applies at once.",
   signedRequests:
     "Services this instance signs HTTP requests to with its own Ed25519 identity, so no shared secret is needed. Operator-only: an agent's config write that changes this section is refused.",
   "signedRequests.destinations":

@@ -181,6 +181,11 @@ export type OperatorRequest = {
    * through at once for the new words. A replace is a new request, with none.
    */
   explainRequestedAt?: string;
+  /**
+   * Raised by a chat of a pretend project (D-1127), decided when it was made and kept: it was stored for the app
+   * only, and the operator's own lists leave it out (`listOperatorRequests`, `includePretend`).
+   */
+  pretend?: true;
 };
 
 /**
@@ -330,6 +335,8 @@ type OperatorRegistryState = {
   openChatAgentExists: ((agentId: string) => boolean) | null;
   /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
   inlineWaits: Set<string>;
+  /** How a request is told to be a pretend project's (`pretend-origin.ts`); none until setup wires it. */
+  pretendOrigin?: ((source: OperatorRequestSource) => boolean) | null;
 };
 
 /**
@@ -423,6 +430,19 @@ export function setOperatorOutboundSender(sender: OperatorOutboundSender | null)
 
 export function setOperatorConfigReader(reader: (() => OperatorConfig) | null): void {
   state.configReader = reader;
+}
+
+/**
+ * How the registry tells a request raised by a chat of a pretend project (`pretend-origin.ts`, D-1127), asked once, when
+ * the request is made: it is stored for the app only and stamped `pretend`, and the operator's own lists leave it out.
+ * Without it nothing is pretend.
+ */
+export function setOperatorPretendOrigin(check: ((source: OperatorRequestSource) => boolean) | null): void {
+  state.pretendOrigin = check;
+}
+
+function raisedInPretendProject(source: OperatorRequestSource): boolean {
+  return state.pretendOrigin?.(source) === true;
 }
 
 export function registerOperatorSourceCallback(kind: OperatorRequestSource["kind"], cb: OperatorSourceCallback): void {
@@ -659,6 +679,7 @@ type Row = {
   escalatedAt?: string | null;
   recommendation?: string | null;
   explainRequestedAt?: string | null;
+  pretend?: number | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -689,6 +710,7 @@ function rowToRequest(row: Row): OperatorRequest {
     ...(row.remindAt ? { remindAt: row.remindAt } : {}),
     ...(row.escalatedAt ? { escalatedAt: row.escalatedAt } : {}),
     ...(row.explainRequestedAt ? { explainRequestedAt: row.explainRequestedAt } : {}),
+    ...(row.pretend === 1 ? { pretend: true as const } : {}),
   };
 }
 
@@ -859,7 +881,10 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     // Enforced here, where the row is made, so no caller can keep an urgent question off the channels.
     throw new Error("quiet_refused_for_critical: a critical question goes to the operator's channels");
   }
-  const channels = quiet ? ["in-app"] : resolveChannelList(urgency, params.channels);
+  // A question raised by a chat of a pretend project stays in that project: no channel, whatever its urgency, and no
+  // reminder to push it later (`pretend-origin.ts`).
+  const pretend = raisedInPretendProject(params.source);
+  const channels = quiet || pretend ? ["in-app"] : resolveChannelList(urgency, params.channels);
   const now = new Date();
   const createdAt = now.toISOString();
   // An agent's question gets a deadline even when it names none, so the
@@ -867,9 +892,10 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const timeoutMs =
     params.timeoutMs ?? (expectReply && params.source.kind === "agent" ? AGENT_ASK_DEFAULT_TTL_MS : undefined);
   const deadline = timeoutMs ? new Date(now.getTime() + timeoutMs).toISOString() : null;
-  const remindAt = quiet
-    ? new Date(now.getTime() + quietReminderDelayMs(quiet.remindAfterMs, timeoutMs)).toISOString()
-    : null;
+  const remindAt =
+    quiet && !pretend
+      ? new Date(now.getTime() + quietReminderDelayMs(quiet.remindAfterMs, timeoutMs)).toISOString()
+      : null;
 
   const id = generateRequestId();
   const token = generateToken();
@@ -895,6 +921,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     createdAt,
     deadline: deadline ?? undefined,
     ...(remindAt ? { remindAt } : {}),
+    ...(pretend ? { pretend: true as const } : {}),
   };
 
   const db = getDb();
@@ -907,8 +934,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, recommendation, pretend)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -927,6 +954,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         options ? JSON.stringify(options) : null,
         remindAt,
         recommendation ?? null,
+        pretend ? 1 : null,
       ),
     );
 
@@ -1943,14 +1971,23 @@ export function listOperatorRequests(
     after?: OperatorRequestCursor;
     /** Only the notices the bell still shows, newest first (#880). */
     unreadNotices?: boolean;
+    /**
+     * Also the requests raised by chats of a pretend project. Left out unless asked for: every list is the
+     * operator's own (Alerts, the bell, Activity, a harness's decisions), and only the pretend arc's Now and a
+     * chat's own questions ask for them (`pretend-origin.ts`).
+     */
+    includePretend?: boolean;
   } = {},
 ): OperatorRequest[] {
   const db = getDb();
   const limit = params.limit ?? 100;
+  // The pretend ones were stamped when they were made, so the operator's lists leave them out in the query itself: a
+  // page is still a page, and no project or config is read here.
+  const own = params.includePretend ? "" : " AND pretend IS NULL";
   if (params.unreadNotices) {
     return (
       db
-        .prepare("SELECT * FROM operator_requests WHERE noticeUnread = 1 ORDER BY createdAt DESC LIMIT ?")
+        .prepare(`SELECT * FROM operator_requests WHERE noticeUnread = 1${own} ORDER BY createdAt DESC LIMIT ?`)
         .all(...sqlParams(limit)) as Row[]
     ).map(rowToRequest);
   }
@@ -1959,7 +1996,7 @@ export function listOperatorRequests(
     const rows = db
       .prepare(
         `SELECT * FROM operator_requests
-          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}
+          WHERE (createdAt > ? OR (createdAt = ? AND id > ?))${params.status ? " AND status = ?" : ""}${own}
           ORDER BY createdAt ASC, id ASC
           LIMIT ?`,
       )
@@ -1969,10 +2006,12 @@ export function listOperatorRequests(
   const rows = params.status
     ? (db
         .prepare(
-          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""} ORDER BY createdAt DESC LIMIT ?`,
+          `SELECT * FROM operator_requests WHERE status = ?${params.status === "pending" ? ` AND ${BEFORE_DEADLINE}` : ""}${own} ORDER BY createdAt DESC LIMIT ?`,
         )
         .all(...sqlParams(params.status, ...(params.status === "pending" ? [nowIsoString()] : []), limit)) as Row[])
-    : (db.prepare("SELECT * FROM operator_requests ORDER BY createdAt DESC LIMIT ?").all(...sqlParams(limit)) as Row[]);
+    : (db
+        .prepare(`SELECT * FROM operator_requests WHERE 1 = 1${own} ORDER BY createdAt DESC LIMIT ?`)
+        .all(...sqlParams(limit)) as Row[]);
   return rows.map(rowToRequest);
 }
 

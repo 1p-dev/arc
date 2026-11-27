@@ -23,6 +23,7 @@ import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "./orchestration-schema.js";
+import { migrateAddColumnChecked } from "./orchestration-schema.js";
 import { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } from "./orchestration-store.js";
 
 const require = createRequire(import.meta.url);
@@ -360,6 +361,58 @@ describe("orchestration schema: upgrading an older store", () => {
     expect(columns(db, "operator_requests")).toContain("recommendation");
     expect(db.prepare("SELECT question, recommendation FROM operator_requests").all()).toEqual([
       { question: "Ship it?", recommendation: null },
+    ]);
+  });
+
+  it("proves a column it must have is there, tries once more, and stops with the reason when it is not", () => {
+    const attempts: string[] = [];
+    const locked = {
+      exec: (sql: string) => {
+        attempts.push(sql);
+        throw new Error("database is locked");
+      },
+      prepare: () => ({ all: () => [{ name: "id" }] }),
+    } as unknown as DatabaseSync;
+    expect(() => migrateAddColumnChecked(locked, "operator_requests", "pretend", "INTEGER")).toThrow(
+      "could not add operator_requests.pretend",
+    );
+    expect(attempts).toHaveLength(2);
+    const added: string[] = [];
+    let present = false;
+    const second = {
+      exec: (sql: string) => {
+        added.push(sql);
+        if (added.length === 1) {
+          throw new Error("database is locked");
+        }
+        present = true;
+      },
+      prepare: () => ({ all: () => (present ? [{ name: "pretend" }] : [{ name: "id" }]) }),
+    } as unknown as DatabaseSync;
+    expect(() => migrateAddColumnChecked(second, "operator_requests", "pretend", "INTEGER")).not.toThrow();
+    expect(added).toHaveLength(2);
+  });
+
+  // D-1127: a request a chat of a pretend project raised is stamped when it is made, and the operator's lists leave it out.
+  it("gives the operator's requests a pretend column, empty on the requests already made", () => {
+    const older: DatabaseSync = new Sqlite(dbFile);
+    older.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL, context TEXT, source TEXT NOT NULL,
+        urgency TEXT NOT NULL DEFAULT 'normal', channels TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending', answer TEXT, answeredAt TEXT, answeredVia TEXT, answeredFrom TEXT,
+        createdAt TEXT NOT NULL, deadline TEXT, timedOutAt TEXT, cancelledAt TEXT, cancelReason TEXT,
+        options TEXT, remindAt TEXT, escalatedAt TEXT, recommendation TEXT, explainRequestedAt TEXT
+      );
+      INSERT INTO operator_requests (id, token, question, source, createdAt)
+        VALUES ('r-1', 'k-1', 'Ship it?', '{}', '2026-11-25T10:00:00.000Z');
+    `);
+    older.close();
+
+    const db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toContain("pretend");
+    expect(db.prepare("SELECT question, pretend FROM operator_requests").all()).toEqual([
+      { question: "Ship it?", pretend: null },
     ]);
   });
 
