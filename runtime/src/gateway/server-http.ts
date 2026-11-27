@@ -436,11 +436,17 @@ type GatewayRegistryLookup =
  * disowned it and the plugin answered `unknown_or_expired`. Every one of those
  * arrived as the same support ticket. Owning the name lets us say which it is.
  *
- * Inactive rows are only claimed for agent- and runtime-created endpoints, the
- * same scope the dispatch branch takes over. Config-source rows stay with the
- * mapping path, which is their source of truth -- claiming those here would
- * answer for an endpoint `hooks.mappings` still legitimately serves.
+ * Inactive rows are only claimed here for agent- and runtime-created endpoints,
+ * the same scope the dispatch branch takes over. Config-source rows stay on the
+ * shared-bearer path and check their disabled override after bearer auth, so
+ * unauthenticated requests never learn whether a disabled config hook exists.
  */
+const ENDPOINT_DISABLED_RESPONSE = {
+  status: 403,
+  error: "endpoint_disabled",
+  reason: "this webhook exists but is currently disabled; re-enable it to accept requests",
+} as const;
+
 function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now()): GatewayRegistryLookup | null {
   try {
     const active = resolveEndpoint(name, nowMs);
@@ -454,9 +460,7 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
     if (!row.enabled) {
       return {
         kind: "inactive",
-        status: 403,
-        error: "endpoint_disabled",
-        reason: "this webhook exists but is currently disabled; re-enable it to accept requests",
+        ...ENDPOINT_DISABLED_RESPONSE,
       };
     }
     if (typeof row.expiresAt === "number" && row.expiresAt <= nowMs) {
@@ -468,6 +472,24 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
       };
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Honour an operator's UI disable override on a config-source webhook row
+ * (`source = "config"`). Runs after shared-bearer auth so unauthenticated
+ * callers cannot probe disabled config hook names, and fails open if the
+ * registry is unavailable.
+ */
+function findDisabledConfigHookEndpoint(name: string): typeof ENDPOINT_DISABLED_RESPONSE | null {
+  try {
+    const row = getEndpointByName(name); // excludes revoked rows
+    if (!row || row.source !== "config" || row.enabled) {
+      return null;
+    }
+    return ENDPOINT_DISABLED_RESPONSE;
   } catch {
     return null;
   }
@@ -779,6 +801,17 @@ export function createHooksRequestHandler(
       return true;
     }
     hookAuthLimiter.reset(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
+
+    const disabledConfigHook = findDisabledConfigHookEndpoint(subPath);
+    if (disabledConfigHook) {
+      sendJson(res, disabledConfigHook.status, {
+        ok: false,
+        error: disabledConfigHook.error,
+        reason: disabledConfigHook.reason,
+        name: subPath,
+      });
+      return true;
+    }
 
     const body = await readJsonBody(req, hooksConfig.maxBodyBytes);
     if (!body.ok) {
