@@ -17,7 +17,8 @@ vi.mock("../../../gateway/loopback/client.js", () => ({
     throw new Error("reached the gateway");
   },
 }));
-vi.mock("../../../a2a/conversation/hosted-turn.js", () => ({
+vi.mock("../../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../a2a/conversation/hosted-turn.js")>()),
   resolveA2aHostedTurn: (key: string) => key.includes(":hosted:"),
 }));
 vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
@@ -133,8 +134,9 @@ describe("the Trash tools' turn gate", () => {
       mocks.reached.mockClear();
       const result = (await (tool.build(ctx).execute as Execute)("call-1", { ...tool.params })) as { error?: unknown };
       expect(["operator_only", "sandboxed_agent", "caller_identity_required"], tool.name).not.toContain(result.error);
-      // The trash tool checks its keys against the Trash before any gateway call; the recovery tools go straight there.
-      if (tool.name !== "trash") {
+      // The trash tool checks its keys against the Trash before any gateway call, and oc_sessions_adopt runs
+      // directly on the in-process session-restore seam; the remaining recovery tools go straight to the gateway.
+      if (tool.name !== "trash" && tool.name !== "oc_sessions_adopt") {
         expect(mocks.reached, tool.name).toHaveBeenCalled();
       }
     }

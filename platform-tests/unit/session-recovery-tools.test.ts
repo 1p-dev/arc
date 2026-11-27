@@ -15,30 +15,14 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
 const gateway = vi.hoisted(() => ({ request: vi.fn() }));
-const files = vi.hoisted(() => ({
-  loadSessionMeta: vi.fn(),
-  resolveSessionFile: vi.fn(),
-  readTranscript: vi.fn(),
-}));
 const events = vi.hoisted(() => ({ emitSessionIndexUpdated: vi.fn() }));
 
 vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => ({
-  // importOriginal plus one override: the recovery tools reach the runtime
+  // importOriginal plus one override: repoint/reload/delete reach the runtime
   // through the loopback client, and there is no runtime in a unit test.
   ...(await importOriginal<Record<string, unknown>>()),
   withLoopbackGateway: async (run: (client: { request: typeof gateway.request }) => unknown) =>
     run({ request: gateway.request }),
-}));
-
-vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
-  // importOriginal plus overrides: parseAgentIdFromKey stays real.
-  ...(await importOriginal<Record<string, unknown>>()),
-  loadSessionMeta: files.loadSessionMeta,
-  resolveSessionFile: files.resolveSessionFile,
-}));
-vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  readTranscript: files.readTranscript,
 }));
 
 vi.mock("../../runtime/src/agents/tools/sessions/trash-turn-gate.js", () => ({
@@ -51,6 +35,8 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   ...events,
 }));
 
+import { resolveSessionTranscriptPath } from "../../runtime/src/config/sessions.js";
+import { sessionStorePathForAgent } from "../../runtime/src/sessions/session-restore.js";
 import { SessionStore } from "player-one/plugin-sdk/config-runtime";
 import { putTrashItem } from "player-one/plugin-sdk/chat-catalog";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
@@ -91,9 +77,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   testNo += 1;
   setDbPathForTests(nodePath.join(stateDir, `orchestration-${testNo}.db`));
-  files.loadSessionMeta.mockResolvedValue({ sessionId: "sid-adopted" });
-  files.resolveSessionFile.mockResolvedValue(nodePath.join(stateDir, "sid-adopted.jsonl"));
-  files.readTranscript.mockResolvedValue({ entries: [], total: 3 });
 });
 
 afterEach(() => {
@@ -114,9 +97,26 @@ function calls(method?: string) {
   return gateway.request.mock.calls.filter(([m]) => !method || m === method);
 }
 
-const listedRow = (key: string, extra: Record<string, unknown> = {}) => ({
-  sessions: [{ key, sessionId: "sid-adopted", kind: "direct", model: "m1", updatedAt: 1_750_000_000_000, ...extra }],
-});
+function writeMainTranscript(
+  sessionId: string,
+  messages: Array<{ role: "user" | "assistant"; content: string }> = [
+    { role: "user", content: "Derived" },
+    { role: "assistant", content: "middle" },
+    { role: "assistant", content: "last" },
+  ],
+): string {
+  const filePath = resolveSessionTranscriptPath(sessionId, "main");
+  nodeFs.mkdirSync(nodePath.dirname(filePath), { recursive: true });
+  nodeFs.writeFileSync(
+    filePath,
+    [
+      JSON.stringify({ type: "session", version: 3, id: sessionId, timestamp: "2026-07-15T10:00:00.000Z", cwd: "/w" }),
+      ...messages.map((message) => JSON.stringify({ type: "message", message })),
+    ].join("\n") + "\n",
+    "utf8",
+  );
+  return filePath;
+}
 
 
 /** The operator's own chat on main, which the gate (mocked above) lets through. */
@@ -198,32 +198,32 @@ describe("oc_sessions_adopt", () => {
     expect(gateway.request).not.toHaveBeenCalled();
   });
 
-  it("repoints with create, imports the catalogue row from sessions.list and the transcript count, and publishes adopt", async () => {
-    const key = "agent:bay:aa:adopted";
-    answer({
-      "sessions.repoint": { key, sessionId: "sid-adopted", created: true, previousSessionId: undefined },
-      "sessions.list": listedRow(key, { label: " Named by hand ", derivedTitle: "Derived", lastMessagePreview: "last" }),
+  it("adopts through the restore seam without loopback RPCs, preserves an existing label, and publishes adopt", async () => {
+    const key = `agent:main:aa:adopted-${testNo}`;
+    const sid = `sid-adopted-${testNo}`;
+    writeMainTranscript(sid);
+    await SessionStore.upsert(sessionStorePathForAgent("main"), key, {
+      sessionId: sid,
+      label: " Named by hand ",
+      model: "m1",
+      updatedAt: 1_750_000_000_000,
     });
-    expect(await tool.execute("3", { key, sessionId: "sid-adopted", skipExistenceCheck: true })).toEqual({
+    expect(await tool.execute("3", { key, sessionId: sid, skipExistenceCheck: true })).toEqual({
       status: "ok",
       key,
-      sessionId: "sid-adopted",
-      created: true,
-      previousSessionId: undefined,
+      sessionId: sid,
+      created: false,
+      previousSessionId: sid,
       indexed: true,
       messageCount: 3,
       title: "Named by hand",
       kind: "direct",
     });
-    expect(calls()).toEqual([
-      ["sessions.repoint", { key, sessionId: "sid-adopted", create: true, skipExistenceCheck: true }],
-      ["sessions.list", { search: key, limit: 10, includeDerivedTitles: true, includeLastMessage: true }],
-    ]);
-    expect(files.readTranscript).toHaveBeenCalledWith(nodePath.join(stateDir, "sid-adopted.jsonl"), { messagesOnly: true, limit: 0 });
+    expect(gateway.request).not.toHaveBeenCalled();
     expect(sessionIndexGet(key)).toMatchObject({
       sessionKey: key,
-      sessionId: "sid-adopted",
-      agentId: "bay",
+      sessionId: sid,
+      agentId: "main",
       title: "Named by hand",
       titleSource: "user",
       kind: "direct",
@@ -232,22 +232,33 @@ describe("oc_sessions_adopt", () => {
       firstText: "Derived",
       lastText: "last",
     });
-    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith(key, { action: "adopt", agentId: "bay", sessionId: "sid-adopted", messageCount: 3 });
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith(key, { action: "adopt", agentId: "main", sessionId: sid, messageCount: 3 });
   });
 
-  it("takes the derived title when there is no label, and reports an unlisted adoption as a catalogue failure", async () => {
-    const key = "agent:main:aa:derived";
-    answer({ "sessions.repoint": { key, sessionId: "sid-adopted" }, "sessions.list": listedRow(key, { derivedTitle: "From text" }) });
-    expect(await tool.execute("4", { key, sessionId: "sid-adopted" })).toMatchObject({ status: "ok", created: false, title: "From text" });
+  it("takes the derived title when there is no label, and refuses a generation conflict", async () => {
+    const key = `agent:main:aa:derived-${testNo}`;
+    const sid = `sid-derived-${testNo}`;
+    writeMainTranscript(sid, [
+      { role: "user", content: "From text" },
+      { role: "assistant", content: "Reply" },
+    ]);
+    expect(await tool.execute("4", { key, sessionId: sid })).toMatchObject({
+      status: "ok",
+      created: true,
+      title: "From text",
+      messageCount: 2,
+    });
     expect(sessionIndexGet(key)).toMatchObject({ titleSource: "derived" });
 
-    answer({ "sessions.repoint": { key: "other" }, "sessions.list": { sessions: [] } });
-    expect(await tool.execute("5", { key: "agent:main:aa:missing", sessionId: "sid-adopted" })).toEqual({
+    const otherSid = `sid-other-${testNo}`;
+    writeMainTranscript(otherSid);
+    expect(await tool.execute("5", { key, sessionId: otherSid })).toMatchObject({
       status: "error",
       error: "gateway_error",
-      message: "session was adopted but 1p.db chat-catalogue import failed: adopted session was not returned by sessions.list: other",
+      message: expect.stringContaining("entry_exists_with_different_sessionId"),
     });
     expect(events.emitSessionIndexUpdated).toHaveBeenCalledTimes(1);
+    expect(gateway.request).not.toHaveBeenCalled();
   });
 });
 
@@ -264,14 +275,15 @@ describe("oc_sessions_batch", () => {
     expect(gateway.request).not.toHaveBeenCalled();
   });
 
-  it("runs every op on one connection, keeps going past failures and totals the outcome", async () => {
-    const adopted = "agent:main:aa:adopt";
+  it("runs every op on one connection, adopts through the restore seam, keeps going past failures and totals the outcome", async () => {
+    const adopted = `agent:main:aa:adopt-${testNo}`;
+    const sidAdopted = `sid-batch-adopt-${testNo}`;
+    writeMainTranscript(sidAdopted);
     answer({
       "sessions.repoint": (params: { key: string }) =>
         params.key === "agent:main:aa:boom"
           ? (() => { throw new Error("store locked"); })()
-          : { key: params.key, sessionId: "sid-adopted", previousSessionId: "prev", created: params.key === adopted },
-      "sessions.list": (params: { search: string }) => listedRow(params.search),
+          : { key: params.key, sessionId: sidAdopted, previousSessionId: "prev", created: false },
       "chat.abort": { aborted: false },
       "session_group.get": (params: { key: string }) => ({
         activeKey: params.key,
@@ -283,8 +295,8 @@ describe("oc_sessions_batch", () => {
       ops: [
         { do: "repoint", key: "  " },
         { do: "adopt", key: "agent:main:aa:no-sid" },
-        { do: "repoint", key: "agent:main:aa:rp", sessionId: "sid-adopted", skipExistenceCheck: true },
-        { do: "adopt", key: adopted, sessionId: "sid-adopted" },
+        { do: "repoint", key: "agent:main:aa:rp", sessionId: sidAdopted, skipExistenceCheck: true },
+        { do: "adopt", key: adopted, sessionId: sidAdopted },
         { do: "delete", key: "agent:main:aa:gone" },
         { do: "delete", key: "agent:main:aa:trash" },
         { do: "rename", key: "agent:main:aa:odd" },
@@ -297,8 +309,8 @@ describe("oc_sessions_batch", () => {
       results: [
         { key: "", do: "repoint", ok: false, error: "missing key" },
         { key: "agent:main:aa:no-sid", do: "adopt", ok: false, error: "missing sessionId" },
-        { key: "agent:main:aa:rp", do: "repoint", ok: true, sessionId: "sid-adopted", previousSessionId: "prev", created: false },
-        { key: adopted, do: "adopt", ok: true, sessionId: "sid-adopted", previousSessionId: "prev", created: true },
+        { key: "agent:main:aa:rp", do: "repoint", ok: true, sessionId: sidAdopted, previousSessionId: "prev", created: false },
+        { key: adopted, do: "adopt", ok: true, sessionId: sidAdopted, previousSessionId: undefined, created: true },
         { key: "agent:main:aa:gone", do: "delete", ok: false, deleted: false, alreadyAbsent: false, error: "not_found: no session matched this key (nothing deleted)" },
         { key: "agent:main:aa:trash", do: "delete", ok: true, deleted: true, alreadyAbsent: false },
         { key: "agent:main:aa:odd", do: "rename", ok: false, error: "unsupported op: rename" },
@@ -306,11 +318,10 @@ describe("oc_sessions_batch", () => {
       ],
     });
     expect(calls("sessions.repoint").map(([, p]) => p)).toEqual([
-      { key: "agent:main:aa:rp", sessionId: "sid-adopted", skipExistenceCheck: true },
-      { key: adopted, sessionId: "sid-adopted", create: true },
+      { key: "agent:main:aa:rp", sessionId: sidAdopted, skipExistenceCheck: true },
       { key: "agent:main:aa:boom", sessionId: "s" },
     ]);
-    expect(sessionIndexGet(adopted)).toMatchObject({ sessionId: "sid-adopted", messageCount: 3 });
+    expect(sessionIndexGet(adopted)).toMatchObject({ sessionId: sidAdopted, messageCount: 3 });
   });
 });
 
@@ -329,10 +340,16 @@ describe("oc_sessions_recover_all", () => {
   });
 
   it("selects by phase, always skips restore_from_archive, and answers without a gateway when nothing is selected", async () => {
-    const actions = [action("repoint", 1), action("adopt", 1), action("delete", 1), action("restore_from_archive", 1, { archive: "/a" })];
+    const adoptSid = `sid-recover-${testNo}`;
+    writeMainTranscript(adoptSid);
+    const actions = [
+      action("repoint", 1),
+      action("adopt", 1, { key: `agent:main:aa:adopt-${testNo}`, sessionId: adoptSid }),
+      action("delete", 1),
+      action("restore_from_archive", 1, { archive: "/a" }),
+    ];
     answer({
-      "sessions.repoint": (p: { key: string }) => ({ key: p.key, sessionId: "sid-adopted" }),
-      "sessions.list": (p: { search: string }) => listedRow(p.search),
+      "sessions.repoint": (p: { key: string }) => ({ key: p.key, sessionId: adoptSid }),
       "chat.abort": {},
       "session_group.get": (p: { key: string }) => ({ activeKey: p.key, members: [{ key: p.key, sessionId: "sid-d", childKeys: [] }] }),
       "trash.move": { moved: true, items: [] },
@@ -376,11 +393,12 @@ describe("oc_sessions_recover_all", () => {
 
 describe("oc_sessions_restore_from_archive", () => {
   const tool = createSessionsRestoreFromArchiveTool();
-  const sid = "0b1e6c2a-1111-2222-3333-444444444444";
+  let sid: string;
   let dir: string;
 
   beforeEach(() => {
-    dir = nodePath.join(stateDir, `archives-${testNo}`);
+    sid = `0b1e6c2a-1111-2222-3333-${String(testNo).padStart(12, "0")}`;
+    dir = nodePath.join(stateDir, "agents", "main", "sessions");
     nodeFs.mkdirSync(dir, { recursive: true });
   });
 
@@ -472,14 +490,9 @@ describe("oc_sessions_restore_from_archive", () => {
     expect(gateway.request).not.toHaveBeenCalled();
   });
 
-  it("renames the generation into place, adopts it with create, and imports the catalogue row", async () => {
-    const key = "agent:main:aa:restored";
+  it("renames the generation into place and adopts it through the restore seam without loopback RPCs", async () => {
+    const key = `agent:main:aa:restored-${testNo}`;
     const archive = writeArchive(`${sid}.jsonl.reset.2026-06-08T12-20-53.328Z`);
-    files.resolveSessionFile.mockResolvedValue(nodePath.join(dir, `${sid}.jsonl`));
-    answer({
-      "sessions.repoint": { key, sessionId: sid, created: true },
-      "sessions.list": { sessions: [{ key, sessionId: sid, kind: "direct", derivedTitle: "Back again" }] },
-    });
     expect(await tool.execute("9", { key, archive, sessionId: sid })).toEqual({
       status: "ok",
       key,
@@ -489,36 +502,31 @@ describe("oc_sessions_restore_from_archive", () => {
       renamedFrom: archive,
       renamedTo: nodePath.join(dir, `${sid}.jsonl`),
       indexed: true,
-      messageCount: 3,
-      title: "Back again",
+      messageCount: 1,
+      title: "hi",
       kind: "direct",
     });
-    expect(calls("sessions.repoint")).toEqual([["sessions.repoint", { key, sessionId: sid, create: true }]]);
+    expect(gateway.request).not.toHaveBeenCalled();
     expect(nodeFs.existsSync(archive)).toBe(false);
     expect(nodeFs.existsSync(nodePath.join(dir, `${sid}.jsonl`))).toBe(true);
-    expect(sessionIndexGet(key)).toMatchObject({ sessionId: sid, title: "Back again", titleSource: "derived" });
+    expect(sessionIndexGet(key)).toMatchObject({ sessionId: sid, title: "hi", titleSource: "derived" });
   });
 
-  it("rolls the rename back when the store write fails, and keeps it when only the catalogue import fails", async () => {
-    const key = "agent:main:aa:rollback";
+  it("rolls the rename back when adoption refuses a generation conflict", async () => {
+    const key = `agent:main:aa:rollback-${testNo}`;
     const archive = writeArchive(`${sid}.jsonl.reset.3`);
-    answer({});
-    expect(await tool.execute("10", { key, archive, sessionId: sid })).toEqual({
+    await SessionStore.upsert(sessionStorePathForAgent("main"), key, {
+      sessionId: "different-live-session",
+      updatedAt: Date.now(),
+    });
+    expect(await tool.execute("10", { key, archive, sessionId: sid })).toMatchObject({
       status: "error",
       error: "adopt_failed",
-      message: "Unexpected RPC: sessions.repoint",
+      message: expect.stringContaining("entry_exists_with_different_sessionId"),
     });
     expect(nodeFs.existsSync(archive)).toBe(true);
     expect(nodeFs.existsSync(nodePath.join(dir, `${sid}.jsonl`))).toBe(false);
-
-    answer({ "sessions.repoint": { key, sessionId: sid }, "sessions.list": { sessions: [] } });
-    expect(await tool.execute("11", { key, archive, sessionId: sid })).toEqual({
-      status: "error",
-      error: "chat_catalogue_error",
-      message: `Session was restored and adopted, but the 1p.db chat catalogue could not be updated: adopted session was not returned by sessions.list: ${key}`,
-    });
-    expect(nodeFs.existsSync(archive)).toBe(false);
-    expect(nodeFs.existsSync(nodePath.join(dir, `${sid}.jsonl`))).toBe(true);
+    expect(gateway.request).not.toHaveBeenCalled();
   });
 
   it("refuses a sessionId that is a path, before anything is renamed", async () => {
@@ -536,8 +544,34 @@ describe("oc_sessions_restore_from_archive", () => {
       message: `sessionId must be a session id (the JSONL filename), not '${escaped}'.`,
     });
     expect(nodeFs.existsSync(archive)).toBe(true);
-    expect(nodeFs.existsSync(nodePath.join(stateDir, "escaped-restore.jsonl"))).toBe(false);
+    expect(nodeFs.existsSync(nodePath.join(nodePath.dirname(dir), "escaped-restore.jsonl"))).toBe(false);
     expect(gateway.request).not.toHaveBeenCalled();
+  });
+
+  it("refuses an archive outside the canonical sessions dir with target JSONL not found and rolls back the rename", async () => {
+    const key = `agent:main:aa:outside-${testNo}`;
+    const outsideDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "outside-archive-"));
+    const archive = nodePath.join(outsideDir, `${sid}.jsonl.reset.5`);
+    const derived = nodePath.join(outsideDir, `${sid}.jsonl`);
+    nodeFs.writeFileSync(
+      archive,
+      `${JSON.stringify({ type: "session", id: sid })}\n{"message":{"role":"user","content":"outside"}}\n`,
+    );
+
+    try {
+      expect(await tool.execute("13", { key, archive, sessionId: sid })).toMatchObject({
+        status: "error",
+        error: "adopt_failed",
+        message: expect.stringContaining(`target JSONL not found for sessionId=${sid}`),
+      });
+      expect(nodeFs.existsSync(archive)).toBe(true);
+      expect(nodeFs.existsSync(derived)).toBe(false);
+      expect(SessionStore.get(sessionStorePathForAgent("main"), key)).toBeUndefined();
+      expect(sessionIndexGet(key)).toBeNull();
+      expect(gateway.request).not.toHaveBeenCalled();
+    } finally {
+      nodeFs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });
 
