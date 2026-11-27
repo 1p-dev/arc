@@ -7,6 +7,7 @@ import {
   buildFcmPushMessage,
   type PushInstanceFacts,
   type PushNotification,
+  type PushRequestShape,
 } from "./notification.js";
 import type { PushOutbox } from "./outbox.js";
 import type { PushProviders, PushSendOutcome } from "./providers.js";
@@ -77,6 +78,8 @@ export type OperatorPushRequest = {
   chatId?: string;
   /** The question or the notice, for a phone that may show its first line. */
   previewSource?: string;
+  /** For a question: whether it offers options, and which, so the phone can answer from the banner. */
+  request?: PushRequestShape;
 };
 
 export type PushTestResult = {
@@ -231,6 +234,7 @@ export function createPushService(deps: PushServiceDeps): PushService {
           requestId: request.requestId,
           ...(request.chatId ? { chatId: request.chatId } : {}),
           ...(request.previewSource ? { previewSource: request.previewSource } : {}),
+          ...(request.kind === "request" && request.request ? { request: request.request } : {}),
         });
       });
       return true;

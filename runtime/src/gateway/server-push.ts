@@ -127,6 +127,14 @@ export function startGatewayPush(params: GatewayPushParams): PushService {
           chatId: operatorRequestSourceChat(request.source),
           // The question alone: a request's context can run to paragraphs and is not a first line.
           previewSource: request.question,
+          // What the phone needs to answer from the banner: the options, or that it wants words.
+          ...(expectReply
+            ? {
+                request: request.options?.length
+                  ? { kind: "choice" as const, options: request.options }
+                  : { kind: "text" as const },
+              }
+            : {}),
         });
       },
     }),

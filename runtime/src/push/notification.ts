@@ -31,7 +31,20 @@ export type PushNotification = {
   previewSource?: string;
   /** How many chats hold something unread, when the instance knows. */
   badge?: number;
+  /**
+   * What kind of answer a request wants, so the phone can offer it on the
+   * notification itself: a button per option for a choice of three or fewer,
+   * otherwise the app opens at the request. Only for `request`.
+   */
+  request?: PushRequestShape;
 };
+
+export type PushRequestShape =
+  | { kind: "choice"; /** The options' own words, as the question offers them. */ options: string[] }
+  | { kind: "text" };
+
+/** The most options a notification offers as buttons. The phone apps count the same way. */
+export const PUSH_MAX_OPTION_BUTTONS = 3;
 
 /** The body when no preview is allowed. English, as the rest of the runtime's own lines are. */
 export const PUSH_FIXED_BODY: Record<PushNotificationKind, string> = {
@@ -117,13 +130,40 @@ export function pushCollapseId(notification: PushNotification): string {
   return createHash("sha256").update(subject).digest("hex").slice(0, 32);
 }
 
-/** The fields a tap needs to open the right place, as both wire shapes carry them. */
+/**
+ * The iOS notification category, which decides the buttons on the banner. The
+ * phone registers the same names: `messages` (Reply), `requests` (Open), and
+ * `request.op:<id>` for a choice of three or fewer, whose buttons carry the
+ * options' words (the app registers one such category per pending question it
+ * knows). A notice and a test have none: a tap opens the app.
+ */
+export function pushApnsCategory(notification: PushNotification): string | undefined {
+  if (notification.kind === "reply") {
+    return "messages";
+  }
+  if (notification.kind !== "request" || !notification.requestId) {
+    return undefined;
+  }
+  const options = notification.request?.kind === "choice" ? notification.request.options : [];
+  return options.length > 0 && options.length <= PUSH_MAX_OPTION_BUTTONS
+    ? `request.op:${notification.requestId}`
+    : "requests";
+}
+
+/**
+ * The fields a tap or a button needs, as both wire shapes carry them. Every
+ * value is a string (FCM requires it), so the options are a JSON list in a
+ * string; the phones read either form.
+ */
 function customFields(notification: PushNotification, facts: PushInstanceFacts): Record<string, string> {
+  const request = notification.kind === "request" ? notification.request : undefined;
   return {
     ...(facts.instanceOrigin ? { instance: facts.instanceOrigin } : {}),
     ...(notification.chatId ? { chatId: notification.chatId } : {}),
     ...(notification.requestId ? { requestId: notification.requestId } : {}),
     kind: notification.kind,
+    ...(request ? { requestKind: request.kind } : {}),
+    ...(request?.kind === "choice" ? { options: JSON.stringify(request.options) } : {}),
   };
 }
 
@@ -148,12 +188,14 @@ export function buildApnsPushMessage(
   facts: PushInstanceFacts,
 ): ApnsPushMessage {
   const collapseId = pushCollapseId(notification);
+  const category = pushApnsCategory(notification);
   return {
     family: "apns",
     payload: {
       aps: {
         alert: { title: notification.title, body: pushBodyFor(notification, registration, facts) },
         sound: "default",
+        ...(category ? { category } : {}),
         // The chat groups its notifications; a request from no chat groups with the other requests.
         "thread-id": notification.chatId ?? ANDROID_CHANNEL_REQUESTS,
         ...(typeof notification.badge === "number" ? { badge: notification.badge } : {}),

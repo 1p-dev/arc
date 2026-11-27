@@ -116,7 +116,13 @@ describe("a finished reply", () => {
 
     expect(sent).toHaveLength(1);
     expect(apnsPayloadOf(sent[0])).toEqual({
-      aps: { alert: { title: "Ready", body: "New message" }, sound: "default", "thread-id": CHAT, badge: 2 },
+      aps: {
+        alert: { title: "Ready", body: "New message" },
+        sound: "default",
+        "thread-id": CHAT,
+        badge: 2,
+        category: "messages",
+      },
       instance: "https://arc.example.com",
       chatId: CHAT,
       kind: "reply",
@@ -352,7 +358,12 @@ describe("an operator request", () => {
     expect(queued).toBe(true);
     expect(sent).toHaveLength(2);
     expect(apnsPayloadOf(sent.find((entry) => entry.registration.deviceId === "iphone"))).toEqual({
-      aps: { alert: { title: "Ready", body: "Needs your answer" }, sound: "default", "thread-id": CHAT },
+      aps: {
+        alert: { title: "Ready", body: "Needs your answer" },
+        sound: "default",
+        "thread-id": CHAT,
+        category: "requests",
+      },
       instance: "https://arc.example.com",
       chatId: CHAT,
       requestId: "op_1",

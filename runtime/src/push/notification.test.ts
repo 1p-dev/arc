@@ -4,6 +4,7 @@ import {
   buildFcmPushMessage,
   previewLine,
   PUSH_PREVIEW_MAX_CHARS,
+  pushApnsCategory,
   pushCollapseId,
   type PushInstanceFacts,
   type PushNotification,
@@ -42,6 +43,7 @@ describe("the APNs payload", () => {
         aps: {
           alert: { title: "Ready", body: "New message" },
           sound: "default",
+          category: "messages",
           "thread-id": CHAT,
           badge: 3,
         },
@@ -87,6 +89,36 @@ describe("the APNs payload", () => {
   it("leaves the instance out when none is configured, and never sends an empty one", () => {
     const { payload } = buildApnsPushMessage(reply, noPreview, { ...closed, instanceOrigin: undefined });
     expect(payload).not.toHaveProperty("instance");
+  });
+});
+
+describe("answering from the notification", () => {
+  const question: PushNotification = { ...request, request: { kind: "choice", options: ["Yes", "No"] } };
+
+  it("a choice of three or fewer gets its own category and carries its options", () => {
+    const { payload } = buildApnsPushMessage(question, noPreview, closed);
+    expect(payload).toMatchObject({
+      aps: { category: "request.op:op_123" },
+      requestId: "op_123",
+      requestKind: "choice",
+      options: JSON.stringify(["Yes", "No"]),
+    });
+    expect(pushApnsCategory(question)).toBe("request.op:op_123");
+  });
+
+  it("a question that wants words, or more options than fit, opens the app", () => {
+    expect(pushApnsCategory({ ...request, request: { kind: "text" } })).toBe("requests");
+    expect(pushApnsCategory({ ...request, request: { kind: "choice", options: ["a", "b", "c", "d"] } })).toBe(
+      "requests",
+    );
+    expect(pushApnsCategory(request)).toBe("requests");
+    expect(pushApnsCategory({ kind: "notice", title: "Arc", requestId: "op_9" })).toBeUndefined();
+  });
+
+  it("the FCM data carries the same, every value a string", () => {
+    const { data } = buildFcmPushMessage(question, noPreview, closed).message as { data: Record<string, unknown> };
+    expect(data).toMatchObject({ requestKind: "choice", options: '["Yes","No"]' });
+    expect(Object.values(data).every((value) => typeof value === "string")).toBe(true);
   });
 });
 
