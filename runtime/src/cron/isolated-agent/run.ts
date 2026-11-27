@@ -964,7 +964,20 @@ export async function runCronIsolatedAgentTurn(params: {
     return withRunSession({ status: "error", error: "cron isolated run returned no result" });
   }
   const finalRunResult = runResult;
-  if (didAgentRunAnswerSuccessfully(finalRunResult)) {
+  // Stopped from outside while it ran, by the chat's Stop or the operator's message that may not join it
+  // (T-0133da574a66, T-c205449d02e8): its turn ends as a stopped turn ends, never as a failed request. On mai at
+  // 00:26:40 on 27 Nov such a run ended with "LLM request failed" and model switches in the chat.
+  if (finalRunResult.meta.aborted === true && !didAgentRunAnswerSuccessfully(finalRunResult)) {
+    if (!lifecycleEnded) {
+      terminalError.cancel();
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: { phase: "end", startedAt: runStartedAt, endedAt: Date.now(), aborted: true },
+      });
+      lifecycleEnded = true;
+    }
+  } else if (didAgentRunAnswerSuccessfully(finalRunResult)) {
     if (!lifecycleEnded) {
       emitAgentEvent({
         runId,

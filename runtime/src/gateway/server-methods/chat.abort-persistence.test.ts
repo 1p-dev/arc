@@ -9,6 +9,11 @@ import {
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { createActiveRun, createChatAbortContext, invokeChatAbortHandler } from "./chat.abort.test-helpers.js";
 
+/** A row's key for one stop of a run: the run, the stop's time, and which row (`chat-abort-persistence.ts`). */
+function isStopKey(key: unknown, runId: string, part: "assistant" | "abort-notice"): boolean {
+  return typeof key === "string" && key.startsWith(`${runId}:`) && key.endsWith(`:${part}`);
+}
+
 type TranscriptLine = {
   message?: Record<string, unknown>;
 };
@@ -125,7 +130,7 @@ describe("chat abort transcript persistence", () => {
     expect(sessionOpenSpy).not.toHaveBeenCalled();
     sessionOpenSpy.mockRestore();
     expect(
-      (await readTranscriptLines(transcriptPath)).some((line) => line.message?.idempotencyKey === `${runId}:assistant`),
+      (await readTranscriptLines(transcriptPath)).some((line) => isStopKey(line.message?.idempotencyKey, runId, "assistant")),
     ).toBe(false);
     flushPendingAbortPersistence({ transcriptPath, sessionId, runIds: [runId] });
 
@@ -146,13 +151,13 @@ describe("chat abort transcript persistence", () => {
       .map((line) => line.message)
       .filter(
         (message): message is Record<string, unknown> =>
-          Boolean(message) && message?.idempotencyKey === `${runId}:assistant`,
+          Boolean(message) && isStopKey(message?.idempotencyKey, runId, "assistant"),
       );
 
     expect(persisted).toHaveLength(1);
     expect(persisted[0]).toMatchObject({
       stopReason: "stop",
-      idempotencyKey: `${runId}:assistant`,
+      idempotencyKey: expect.stringMatching(new RegExp(`^${runId}:\\d+:assistant$`)),
       playerOneAbort: {
         aborted: true,
         origin: "rpc",
@@ -199,13 +204,13 @@ describe("chat abort transcript persistence", () => {
     const lines = await readTranscriptLines(transcriptPath);
     const runAPersisted = lines
       .map((line) => line.message)
-      .find((message) => message?.idempotencyKey === "run-a:assistant");
+      .find((message) => isStopKey(message?.idempotencyKey, "run-a", "assistant"));
     const runBPersisted = lines
       .map((line) => line.message)
-      .find((message) => message?.idempotencyKey === "run-b:assistant");
+      .find((message) => isStopKey(message?.idempotencyKey, "run-b", "assistant"));
 
     expect(runAPersisted).toMatchObject({
-      idempotencyKey: "run-a:assistant",
+      idempotencyKey: expect.stringMatching(/^run-a:\d+:assistant$/u),
       playerOneAbort: {
         aborted: true,
         origin: "rpc",
@@ -219,7 +224,7 @@ describe("chat abort transcript persistence", () => {
     for (const abortedRunId of ["run-a", "run-b"]) {
       const notice = lines
         .map((line) => line.message)
-        .find((message) => message?.idempotencyKey === `${abortedRunId}:abort-notice`);
+        .find((message) => isStopKey(message?.idempotencyKey, abortedRunId, "abort-notice"));
       expect(notice).toMatchObject({
         content: [{ type: "text", text: "[Response interrupted by user]" }],
         playerOneSystem: {
@@ -269,10 +274,10 @@ describe("chat abort transcript persistence", () => {
     const lines = await readTranscriptLines(transcriptPath);
     const persisted = lines
       .map((line) => line.message)
-      .find((message) => message?.idempotencyKey === "run-stop-1:assistant");
+      .find((message) => isStopKey(message?.idempotencyKey, "run-stop-1", "assistant"));
 
     expect(persisted).toMatchObject({
-      idempotencyKey: "run-stop-1:assistant",
+      idempotencyKey: expect.stringMatching(/^run-stop-1:\d+:assistant$/u),
       playerOneAbort: {
         aborted: true,
         origin: "stop-command",
@@ -306,7 +311,7 @@ describe("chat abort transcript persistence", () => {
     const lines = await readTranscriptLines(transcriptPath);
     const persisted = lines
       .map((line) => line.message)
-      .find((message) => message?.idempotencyKey === `${runId}:assistant`);
+      .find((message) => isStopKey(message?.idempotencyKey, runId, "assistant"));
     expect(persisted).toBeUndefined();
 
     // A Stop landing during the tool phase has no buffered text, but the
@@ -314,7 +319,7 @@ describe("chat abort transcript persistence", () => {
     // nothing and the next-turn model never learns it was stopped.
     const notice = lines
       .map((line) => line.message)
-      .find((message) => message?.idempotencyKey === `${runId}:abort-notice`);
+      .find((message) => isStopKey(message?.idempotencyKey, runId, "abort-notice"));
     expect(notice).toMatchObject({
       content: [{ type: "text", text: "[Response interrupted by user]" }],
       playerOneSystem: {
