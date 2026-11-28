@@ -1,4 +1,4 @@
-import { appIsTheOperator } from "../apps/permissions/index.js";
+import { appIsTheOperator, isAppClient } from "../apps/permissions/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import type { GatewayClient } from "./server-methods/types.js";
 
@@ -21,4 +21,16 @@ export function isOperatorChatConnection(client: GatewayClient | null | undefine
     return false;
   }
   return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
+}
+
+/**
+ * Is this connection directly the operator's own browser chat UI, excluding all Arc apps
+ * (even apps minted on this installation)? Used by credential-binding endpoints that must
+ * only run from the operator's Connections page.
+ */
+export function isDirectOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
+  if (isAppClient(client)) {
+    return false;
+  }
+  return isOperatorChatConnection(client);
 }

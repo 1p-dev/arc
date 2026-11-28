@@ -23,6 +23,7 @@ import { formCard } from "../ui-cards/form-card.js";
 import { CHANNEL_CONNECT_PACKS } from "./channel-packs.js";
 import { CLOUD_DRIVE_DESCRIPTORS } from "./cloud-drive/adapter.js";
 import { connectCard } from "./connect-card.js";
+import { CUSTOM_OAUTH_CONNECTION_MANIFEST } from "./custom-oauth/manifest.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
 import { PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST } from "./player-one-test-service.js";
@@ -31,6 +32,7 @@ import type { ConnectionManifest } from "./types.js";
 const MANIFESTS: ConnectionManifest[] = [
   GOOGLE_WORKSPACE_CONNECTION_MANIFEST,
   MICROSOFT_365_CONNECTION_MANIFEST,
+  CUSTOM_OAUTH_CONNECTION_MANIFEST,
   PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST,
   ...CLOUD_DRIVE_DESCRIPTORS.map((descriptor) => descriptor.manifest),
 ];

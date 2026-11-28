@@ -38,6 +38,13 @@ export function listVaultProvenanceSources(provenance: VaultItemProvenance | und
 export const USER_PROMPT_CAPTURE_SOURCE_TYPE = "user-prompt";
 
 /**
+ * The provenance source type written exclusively by the operator Connections page when binding an existing
+ * owner-captured Vault client to custom OAuth endpoints. Accepted only by custom-oauth (never by
+ * `hasUserPromptCaptureSource` or any other connection adapter) and protected as operator-only on metadata edits.
+ */
+export const CUSTOM_OAUTH_BOUND_SOURCE_TYPE = "custom-oauth-bound";
+
+/**
  * The tags a user_prompt capture writes beside its provenance. They are labels for search, never proof: an agent's
  * import could once carry them (`exec` `vaultImport` tags), so a check reads `hasUserPromptCaptureSource` instead,
  * an agent's import refuses them, and adding one to an item that is not a capture is the operator's alone.
@@ -200,7 +207,9 @@ export function operatorOnlyMetadataChange(
   const sourceAfter = after.provenance?.sourceType;
   if (
     sourceAfter !== sourceBefore &&
-    (PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "") || sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE)
+    (PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "") ||
+      sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE ||
+      sourceAfter?.trim() === CUSTOM_OAUTH_BOUND_SOURCE_TYPE)
   ) {
     return "source";
   }

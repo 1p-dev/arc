@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { connectCard } from "../../connections/connect-card.js";
+import { CUSTOM_OAUTH_ADAPTER_ID } from "../../connections/custom-oauth/config.js";
 import { ConnectionFailure, type ConnectionFailureCode } from "../../connections/failures.js";
 import { GOOGLE_WORKSPACE_SERVICES } from "../../connections/google-workspace-config.js";
 import { isConnectionOwnerAgent } from "../../connections/owner-agent.js";
@@ -495,7 +496,7 @@ export function createConnectionsTool(
         }
 
         if (action === "start") {
-          if (!credentialRef) {
+          if (!credentialRef && adapter !== CUSTOM_OAUTH_ADAPTER_ID) {
             return failure(
               "credential_ref_required",
               "A native Vault reference is required to start a connection.",
@@ -505,7 +506,12 @@ export function createConnectionsTool(
           }
           return jsonResult({
             status: "ok",
-            ...(await runtime.start({ adapter, credentialRef, options, caller: context })),
+            ...(await runtime.start({
+              adapter,
+              ...(credentialRef ? { credentialRef } : {}),
+              options,
+              caller: context,
+            })),
           });
         }
         if (action === "status") {

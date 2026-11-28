@@ -6,6 +6,7 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
 import { captureVaultMaterial } from "@/gateway/vaultApi";
 import {
+  buildCustomOAuthCapturePayload,
   canDrawSteps,
   firstProblem,
   initialValues,
@@ -13,16 +14,20 @@ import {
   safeLink,
   textList,
   type ConnectionManifest,
+  type CustomOAuthNormalizedConfig,
   type FieldValues,
   type Requirements,
+  type VaultClientOption,
 } from "./connection-model";
 import { CredentialsStep } from "./connect/CredentialsStep";
+import { CustomOAuthReview } from "./connect/CustomOAuthReview";
 import { OptionsStep } from "./connect/OptionsStep";
 import { Connected, SignIn } from "./connect/SignInOutcome";
 import { BrandButton, BrandMark, Progress } from "./connect/brand";
 import { brandOf } from "./connect/brand-model";
 
 const POLL_MS = 2500;
+const CUSTOM_OAUTH_ADAPTER_ID = "custom-oauth";
 
 /** The states a sign-in does not come back from, in words for the person. */
 const STATUS_WORDS: Record<string, string> = {
@@ -31,8 +36,16 @@ const STATUS_WORDS: Record<string, string> = {
   not_found: "This sign-in is no longer known here. Start it again.",
 };
 
+const ERROR_CODE_WORDS: Record<string, string> = {
+  pkce_verifier_missing: "Arc restarted or this sign-in session expired before finishing. Start again from this page.",
+  issuer_mismatch: "The provider's issuer did not match the configured authorization server. Check your endpoints and try again.",
+  missing_refresh_token:
+    "The provider did not return a refresh token. Ensure offline access is requested (for Google, add access_type=offline&prompt=consent under More options) and try again.",
+};
+
 type Phase =
   | { kind: "form"; index: number }
+  | { kind: "review"; config: CustomOAuthNormalizedConfig }
   | { kind: "sign-in"; connectionId: string; authorizationUrl: string }
   | { kind: "done"; accountEmail?: string };
 
@@ -59,6 +72,7 @@ export function ConnectDialog({
   onAskAssistant: (prompt?: string) => void;
 }) {
   const gw = useGateway();
+  const isCustomOAuth = manifest.id === CUSTOM_OAUTH_ADAPTER_ID;
   const brand = useMemo(() => brandOf(manifest), [manifest]);
   const steps = useMemo(
     () => manifest.setup.steps.filter((step) => !reconnect || step.stage !== "credentials"),
@@ -68,10 +82,34 @@ export function ConnectDialog({
   const [phase, setPhase] = useState<Phase>({ kind: "form", index: 0 });
   const [values, setValues] = useState<FieldValues>(() => initialValues(steps));
   const [requirements, setRequirements] = useState<Requirements | null>(null);
+  const [vaultClientMode, setVaultClientMode] = useState<"capture" | "existing">("capture");
+  const [vaultClients, setVaultClients] = useState<VaultClientOption[]>([]);
+  const [loadingVaultClients, setLoadingVaultClients] = useState(false);
+  const [selectedVaultClientId, setSelectedVaultClientId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(Boolean(reconnect));
   const triedReconnect = useRef(false);
+
+  // For custom OAuth, load owner-captured Vault items so the owner may reuse an existing client.
+  useEffect(() => {
+    if (!isCustomOAuth || reconnect) return;
+    let active = true;
+    setLoadingVaultClients(true);
+    void gw
+      .request("connections.vaultClients", {})
+      .then((res) => {
+        if (!active || !res.ok) return;
+        const payload = res.payload as { items?: VaultClientOption[] };
+        setVaultClients(Array.isArray(payload.items) ? payload.items : []);
+      })
+      .finally(() => {
+        if (active) setLoadingVaultClients(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [gw, isCustomOAuth, reconnect]);
 
   const begin = async (credentialItemId: string, options: Record<string, unknown>) => {
     const res = await gw.request("connections.start", { adapter: manifest.id, credentialItemId, options });
@@ -115,7 +153,7 @@ export function ConnectDialog({
         setError(
           status.errorCode === "missing_scopes"
             ? `The app did not grant every permission it needs${asked.length ? `: ${asked.join(", ")}` : ""}. Turn them on in the provider's console and save them, then connect again.`
-            : STATUS_WORDS[status.status],
+            : (status.errorCode && ERROR_CODE_WORDS[status.errorCode]) || STATUS_WORDS[status.status],
         );
         setPhase({ kind: "form", index: 0 });
       }
@@ -129,24 +167,101 @@ export function ConnectDialog({
 
   const step = phase.kind === "form" ? steps[phase.index] : undefined;
 
+  const confirmCustomOAuth = async (config: CustomOAuthNormalizedConfig) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const credentialsStep = steps.find((entry) => entry.stage === "credentials");
+      const held = credentialsStep?.form.fields.find((field) => field.type === "secret");
+      const clientId = typeof values.clientId === "string" && values.clientId.trim() ? values.clientId.trim() : undefined;
+
+      if (vaultClientMode === "existing") {
+        if (!selectedVaultClientId) {
+          throw new Error("Select a saved Vault client item, or switch to entering your client secret.");
+        }
+        const bound = await gw.request("connections.bindCustomOAuthClient", {
+          sourceItemId: selectedVaultClientId,
+          ...(clientId ? { clientId } : {}),
+          config,
+        });
+        if (!bound.ok) throw new Error(bound.error?.message ?? "Could not bind the selected Vault client.");
+        const payload = bound.payload as { credentialItemId?: unknown };
+        if (typeof payload.credentialItemId !== "string" || !payload.credentialItemId) {
+          throw new Error("The server did not return a Vault item for the bound client.");
+        }
+        await begin(payload.credentialItemId, {});
+        return;
+      }
+
+      const heldValue = held ? values[held.id] : undefined;
+      const rawSecret = typeof heldValue === "string" ? heldValue : "";
+      if (!held?.persist) throw new Error("This step has nothing to save.");
+      const captureBody = buildCustomOAuthCapturePayload({ rawSecret, clientId, config });
+      const baseUrl = gw.httpBaseUrl;
+      const token = gw.token; // secret-scan-ok
+      if (!baseUrl || !token) throw new Error("Reconnect to the runtime and try again.");
+      const captured = await captureVaultMaterial(baseUrl, token, captureBody, {
+        operation: "user-prompt",
+        agentId: ownerAgentId,
+        promptId: `connections-page:${manifest.id}`,
+        fieldId: held.id,
+        fieldLabel: held.label,
+        persist: { ...held.persist, title: `${config.name} client` },
+      });
+      setValues((current) => ({ ...current, [held.id]: "" }));
+      const itemId = captured.persisted?.ref.id;
+      if (!itemId) throw new Error("The client credentials were not saved.");
+      // Endpoints, scopes, and access are locked inside the Vault item; start takes no endpoint options.
+      await begin(itemId, {});
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That did not work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async () => {
-    if (!step || phase.kind !== "form") return;
-    const problem = firstProblem(step, values);
-    if (problem) {
-      setError(problem);
+    if (phase.kind === "review") {
+      await confirmCustomOAuth(phase.config);
       return;
+    }
+    if (!step || phase.kind !== "form") return;
+    if (!(isCustomOAuth && step.stage === "credentials" && vaultClientMode === "existing")) {
+      const problem = firstProblem(step, values);
+      if (problem) {
+        setError(problem);
+        return;
+      }
     }
     setBusy(true);
     setError(null);
     try {
       const options = optionsFrom(steps.slice(0, phase.index + 1), values);
       if (reconnect && phase.index === steps.length - 1) {
-        await begin(reconnect.itemId, options);
+        await begin(reconnect.itemId, isCustomOAuth ? {} : options);
       } else if (step.stage === "options") {
         const res = await gw.request("connections.requirements", { adapter: manifest.id, options });
         if (!res.ok) throw new Error(res.error?.message ?? "These answers could not be used.");
         setRequirements(res.payload as Requirements);
         setPhase({ kind: "form", index: phase.index + 1 });
+      } else if (isCustomOAuth) {
+        const normalized = requirements?.normalized;
+        if (!normalized) {
+          throw new Error("Return to the previous step to validate your endpoints first.");
+        }
+        if (vaultClientMode === "existing") {
+          if (!selectedVaultClientId) {
+            throw new Error("Select a saved Vault item, or switch to entering your client secret.");
+          }
+        } else {
+          const held = step.form.fields.find((field) => field.type === "secret");
+          const heldValue = held ? values[held.id] : undefined;
+      const rawSecret = typeof heldValue === "string" ? heldValue : "";
+          const clientId = typeof values.clientId === "string" ? values.clientId : undefined;
+          // Validate JSON/clientId syntax locally before moving to the Review & Confirm screen.
+          buildCustomOAuthCapturePayload({ rawSecret, clientId, config: normalized });
+        }
+        setPhase({ kind: "review", config: normalized });
       } else {
         const held = step.form.fields.find((field) => field.type === "secret");
         const value = held ? values[held.id] : undefined;
@@ -179,13 +294,28 @@ export function ConnectDialog({
   const title =
     phase.kind === "done"
       ? `${brand.label} is connected`
-      : phase.kind === "form" && step
-        ? step.form.title
-        : `Sign in with ${brand.name}`;
-  const description = phase.kind === "form" && step?.form.description ? step.form.description : undefined;
+      : phase.kind === "review"
+        ? `Confirm ${phase.config.name}`
+        : phase.kind === "form" && step
+          ? step.form.title
+          : `Sign in with ${brand.name}`;
+  const description =
+    phase.kind === "review"
+      ? "Confirm the exact endpoints, scopes, and HTTP access before locking them into Vault."
+      : phase.kind === "form" && step?.form.description
+        ? step.form.description
+        : undefined;
   // Without a colour of its own the accents fall back to the theme's ring, which reads in both themes.
   const style = { "--brand": brand.accent ?? "hsl(var(--ring))" } as CSSProperties;
-  const stage = phase.kind === "form" ? phase.index : phase.kind === "sign-in" ? steps.length : steps.length + 1;
+  const stage =
+    phase.kind === "form"
+      ? phase.index
+      : phase.kind === "review"
+        ? Math.max(0, steps.length - 1)
+        : phase.kind === "sign-in"
+          ? steps.length
+          : steps.length + 1;
+  const selectedVaultClient = vaultClients.find((item) => item.id === selectedVaultClientId);
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -226,6 +356,15 @@ export function ConnectDialog({
             />
           ) : phase.kind === "sign-in" ? (
             <SignIn brand={brand} authorizationUrl={phase.authorizationUrl} />
+          ) : phase.kind === "review" ? (
+            <CustomOAuthReview
+              config={phase.config}
+              clientSourceLabel={
+                vaultClientMode === "existing"
+                  ? `Existing Vault item: ${selectedVaultClient?.title ?? selectedVaultClientId}`
+                  : "New owner capture (encrypted into Vault together with these endpoints)"
+              }
+            />
           ) : step?.stage === "credentials" ? (
             <CredentialsStep
               brand={brand}
@@ -233,6 +372,24 @@ export function ConnectDialog({
               requirements={requirements}
               values={values}
               onChange={(id, value) => setValues((current) => ({ ...current, [id]: value }))}
+              vaultPicker={
+                isCustomOAuth
+                  ? {
+                      mode: vaultClientMode,
+                      onModeChange: (mode) => {
+                        setError(null);
+                        setVaultClientMode(mode);
+                      },
+                      items: vaultClients,
+                      loading: loadingVaultClients,
+                      selectedItemId: selectedVaultClientId,
+                      onSelectItem: (id) => {
+                        setError(null);
+                        setSelectedVaultClientId(id);
+                      },
+                    }
+                  : undefined
+              }
             />
           ) : step ? (
             <OptionsStep
@@ -260,14 +417,17 @@ export function ConnectDialog({
             </Button>
           )}
           <div className="flex gap-2 sm:justify-end">
-            {phase.kind === "form" && phase.index > 0 && !reconnect && (
+            {((phase.kind === "form" && phase.index > 0) || phase.kind === "review") && !reconnect && (
               <Button
                 size="sm"
                 variant="outline"
                 disabled={busy}
                 onClick={() => {
                   setError(null);
-                  setPhase({ kind: "form", index: phase.index - 1 });
+                  setPhase({
+                    kind: "form",
+                    index: phase.kind === "review" ? Math.max(0, steps.length - 1) : phase.index - 1,
+                  });
                 }}
               >
                 Back
@@ -276,10 +436,12 @@ export function ConnectDialog({
             {phase.kind === "done" ? (
               <BrandButton branded={Boolean(brand.accent)} onClick={onClose}>Done</BrandButton>
             ) : (
-              drawable && !preparing && phase.kind === "form" && step && (
+              drawable &&
+              !preparing &&
+              (phase.kind === "review" || (phase.kind === "form" && step)) && (
                 <BrandButton branded={Boolean(brand.accent)} disabled={busy} onClick={() => void submit()}>
                   {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                  {step.form.submitLabel ?? "Continue"}
+                  {phase.kind === "review" ? "Confirm & continue to sign in" : (step?.form.submitLabel ?? "Continue")}
                 </BrandButton>
               )
             )}

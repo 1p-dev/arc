@@ -250,6 +250,8 @@ export type ConnectionOAuthCallbackInput = {
   state?: string;
   code?: string;
   error?: string;
+  /** RFC 9207 authorization server issuer identifier, when returned by the provider. */
+  iss?: string;
 };
 
 export type ConnectionOAuthCallbackResult = {
@@ -306,6 +308,16 @@ export type ConnectionMailboxAccessToken = {
 export type ConnectionAccount = {
   adapter: string;
   label: string;
+  /** User-chosen display name for adapters that hold multiple distinct services (such as custom OAuth). */
+  displayName?: string;
+  /** Pinned API host and path prefix (non-secret summary, e.g. `youtube.googleapis.com/youtube/v3/`). */
+  apiTarget?: string;
+  /** Pinned HTTP method access level (`readonly` = GET/HEAD filter, `readwrite` = full REST methods). */
+  access?: "readonly" | "readwrite";
+  /** Granted (or requested) OAuth scopes, non-secret summary. */
+  scopes?: string[];
+  /** True when the connection has an RFC 7009 revocation endpoint configured. */
+  revocationConfigured?: boolean;
   connectionRef: ConnectionRef;
   accountEmail?: string;
   projectId?: string;
@@ -326,7 +338,7 @@ export type ConnectionRuntime = {
   requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
   start(params: {
     adapter: string;
-    credentialRef: VaultRef;
+    credentialRef?: VaultRef;
     options: Record<string, unknown>;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
@@ -379,12 +391,22 @@ export type ConnectionRuntime = {
   }): Promise<ConnectionMailboxAccessToken>;
 };
 
+export type ConnectionGuardedFetchResult = {
+  response: Response;
+  release: () => Promise<void>;
+};
+
 export type ConnectionAdapter = {
   id: string;
   manifest: ConnectionManifest;
   requirements(options: Record<string, unknown>): Promise<Record<string, unknown>>;
   start(input: {
     credentialRef: VaultRef;
+    options: Record<string, unknown>;
+    caller: ConnectionCallerContext;
+  }): Promise<Record<string, unknown>>;
+  /** Optional start path when no Vault credentialRef was supplied (for example agent handoff to the Connections page). */
+  startWithoutCredential?(input: {
     options: Record<string, unknown>;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
@@ -399,7 +421,24 @@ export type ConnectionAdapter = {
   checkUsable?(input: { item: ConnectionItemView }): Promise<void>;
   /** A short-lived token for the gateway's own call to the provider. Absent, no direct request. */
   requestToken?(input: { item: ConnectionItemView }): Promise<string>;
+  /** Optional SSRF-guarded outbound fetcher for adapters with user-configured API hosts. */
+  requestFetch?(this: void, url: string, init: RequestInit, timeoutMs: number): Promise<ConnectionGuardedFetchResult>;
+  /** When true, `providerRequest` also rejects `//`, `.`, control chars, and encoded `%2e`/`%2f`/`%5c` in paths. */
+  strictRequestPath?: boolean;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
+  /** Per-item use spec for adapters whose pinned host, path prefixes, and methods live inside each Vault bundle. */
+  useForItem?(input: {
+    item: ConnectionItemView;
+    capability: string;
+    access?: ConnectionAccess;
+    transport?: "structured" | "proxy";
+  }): Promise<ConnectionUseSpec>;
+  /** Optional non-secret display summary read from a connected item for `connections list`. */
+  describeAccount?(input: {
+    item: ConnectionItemView;
+  }): Promise<
+    Partial<Pick<ConnectionAccount, "displayName" | "apiTarget" | "access" | "scopes" | "revocationConfigured">>
+  >;
   authorizeUse?(input: {
     item: ConnectionItemView;
     capability: string;

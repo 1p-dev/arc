@@ -7,12 +7,17 @@ import { loadConfig } from "../../config/config.js";
 import { resolveConnectionCallbackUrl } from "../../connections/callback-url.js";
 import { CHANNEL_CONNECT_PACKS } from "../../connections/channel-packs.js";
 import { connectionUsers } from "../../connections/connection-users.js";
+import { bindExistingVaultClientForCustomOAuth } from "../../connections/custom-oauth/adapter.js";
+import { connectionOperatorContext } from "../../connections/google-workspace-config.js";
 import { connectionOwnerAgentId } from "../../connections/owner-agent.js";
 import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
+import { getVaultService } from "../../vault/runtime.js";
 import type { VaultRef } from "../../vault/types.js";
+import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -148,5 +153,62 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       }
       return users.length > 0 ? { ...record(result), restarted: users } : result;
     });
+  },
+  "connections.vaultClients": async ({ client, respond }) => {
+    if (!isDirectOperatorChatConnection(client)) {
+      refuse(respond, "Only the operator's Connections page may list Vault OAuth clients.");
+      return;
+    }
+    try {
+      const vault = await getVaultService();
+      const items = await vault.listItems(connectionOperatorContext());
+      const clients = items
+        .filter(
+          (item) =>
+            item.status === "active" &&
+            item.expiresAt === undefined &&
+            item.metadata.exposure !== "legacy-exposed" &&
+            (item.metadata.kind === "credential-bundle" || item.metadata.kind === "secret-text") &&
+            hasUserPromptCaptureSource(item.metadata),
+        )
+        .map((item) => ({
+          id: item.id,
+          title: item.metadata.title,
+          kind: item.metadata.kind,
+          ...(item.projectId ? { projectId: item.projectId } : {}),
+          updatedAt: item.updatedAt,
+        }))
+        .toSorted((left, right) => right.updatedAt - left.updatedAt || left.title.localeCompare(right.title));
+      respond(true, { items: clients });
+    } catch (error) {
+      refuse(respond, error instanceof Error ? error.message : "Could not list Vault client items.");
+    }
+  },
+  "connections.bindCustomOAuthClient": async ({ client, params, respond }) => {
+    if (!isDirectOperatorChatConnection(client)) {
+      refuse(respond, "Only the operator's Connections page may bind a Vault OAuth client.");
+      return;
+    }
+    const input = record(params);
+    const sourceItemId = text(input.sourceItemId);
+    const clientId = text(input.clientId);
+    const config = record(input.config);
+    if (!sourceItemId) {
+      refuse(respond, "sourceItemId is required");
+      return;
+    }
+    try {
+      const vault = await getVaultService();
+      const bound = await bindExistingVaultClientForCustomOAuth({
+        service: vault,
+        sourceItemId,
+        ...(clientId ? { clientId } : {}),
+        config,
+        ownerAgentId: connectionOwnerAgentId(),
+      });
+      respond(true, bound);
+    } catch (error) {
+      refuse(respond, error instanceof Error ? error.message : "Could not bind Vault client for custom OAuth.");
+    }
   },
 };

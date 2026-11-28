@@ -8,6 +8,10 @@ import {
   createCloudDriveConnectionAdapter,
   type CloudDriveConnectionAdapter,
 } from "./cloud-drive/adapter.js";
+import {
+  createCustomOAuthConnectionAdapter,
+  type CustomOAuthConnectionAdapterDependencies,
+} from "./custom-oauth/adapter.js";
 import { ConnectionFailure } from "./failures.js";
 import { connectionOperatorContext } from "./google-workspace-config.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
@@ -37,7 +41,8 @@ export type ConnectionService = ReturnType<typeof createConnectionService>;
 export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDependencies &
   PlayerOneTestServiceConnectionAdapterDependencies &
   Microsoft365ConnectionAdapterDependencies &
-  ByoOAuthAdapterDependencies & {
+  ByoOAuthAdapterDependencies &
+  CustomOAuthConnectionAdapterDependencies & {
     additionalAdapters?: readonly ConnectionAdapter[];
   };
 
@@ -70,6 +75,9 @@ function connectionRef(value: ConnectionRef): ConnectionRef {
 
 /** The capabilities an adapter will build a use for, which leaves out what it does itself, such as folder sync. */
 function callableCapabilities(adapter: ConnectionAdapter): Array<{ id: string; label: string }> {
+  if (adapter.useForItem) {
+    return adapter.manifest.capabilities.map((capability) => ({ id: capability.id, label: capability.label }));
+  }
   return adapter.manifest.capabilities
     .filter((capability) => {
       try {
@@ -203,6 +211,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
   register(googleWorkspace);
   register(createMicrosoft365ConnectionAdapter(dependencies));
+  register(createCustomOAuthConnectionAdapter(dependencies));
   const cloudDrives = new Map<string, CloudDriveConnectionAdapter>();
   for (const descriptor of CLOUD_DRIVE_DESCRIPTORS) {
     const adapter = createCloudDriveConnectionAdapter(descriptor, dependencies);
@@ -248,21 +257,23 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   }) => {
     const ref = connectionRef(params.connectionRef);
     const adapter = get(ref.adapter);
-    let spec: ConnectionUseSpec;
-    try {
-      spec = adapter.use({
-        capability: params.capability,
-        access: params.access,
-        transport: params.transport,
-      });
-    } catch (error) {
-      throw error instanceof ConnectionFailure
-        ? error
-        : new ConnectionFailure(
-            "missing_capability",
-            error instanceof Error ? error.message : "That is not something this connection gives.",
-            ref.adapter,
-          );
+    let spec: ConnectionUseSpec | undefined;
+    if (!adapter.useForItem) {
+      try {
+        spec = adapter.use({
+          capability: params.capability,
+          access: params.access,
+          transport: params.transport,
+        });
+      } catch (error) {
+        throw error instanceof ConnectionFailure
+          ? error
+          : new ConnectionFailure(
+              "missing_capability",
+              error instanceof Error ? error.message : "That is not something this connection gives.",
+              ref.adapter,
+            );
+      }
     }
     const discovery = agentContext(params.caller, "connections", "resolve a connected account for approved use");
     const vault = dependencies.service ?? (await getVaultService());
@@ -279,6 +290,27 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         `connection '${ref.id}' is not an active ${adapter.manifest.label} account`,
         ref.adapter,
       );
+    }
+    if (adapter.useForItem) {
+      try {
+        spec = await adapter.useForItem({
+          item: access.item,
+          capability: params.capability,
+          access: params.access,
+          transport: params.transport,
+        });
+      } catch (error) {
+        throw error instanceof ConnectionFailure
+          ? error
+          : new ConnectionFailure(
+              "missing_capability",
+              error instanceof Error ? error.message : "That is not something this connection gives.",
+              ref.adapter,
+            );
+      }
+    }
+    if (!spec) {
+      throw new ConnectionFailure("missing_capability", "That is not something this connection gives.", ref.adapter);
     }
     await adapter.checkUsable?.({ item: access.item });
     await adapter.authorizeUse?.({
@@ -320,9 +352,11 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         }
         const manifest = withProviderPack(adapter.manifest);
         const accountEmail = item.metadata.provenance?.accountHint;
+        const described = (await adapter.describeAccount?.({ item: view })) ?? {};
         accounts.push({
           adapter: adapter.id,
           label: manifest.label,
+          ...described,
           connectionRef: { source: "connection", provider: "player-one", adapter: adapter.id, id: item.id },
           ...(accountEmail ? { accountEmail } : {}),
           ...(item.projectId ? { projectId: item.projectId } : {}),
@@ -334,7 +368,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
       }
       return accounts.toSorted(
         (left, right) =>
-          left.label.localeCompare(right.label) || (left.accountEmail ?? "").localeCompare(right.accountEmail ?? ""),
+          left.label.localeCompare(right.label) ||
+          (left.displayName ?? left.accountEmail ?? "").localeCompare(right.displayName ?? right.accountEmail ?? ""),
       );
     },
     requirements: async (params) => {
@@ -344,12 +379,20 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         ...(await adapter.requirements(params.options)),
       };
     },
-    start: async (params) =>
-      await get(params.adapter).start({
+    start: async (params) => {
+      const adapter = get(params.adapter);
+      if (!params.credentialRef) {
+        if (adapter.startWithoutCredential) {
+          return await adapter.startWithoutCredential({ options: params.options, caller: params.caller });
+        }
+        throw new Error("A native Vault reference is required to start this connection.");
+      }
+      return await adapter.start({
         credentialRef: params.credentialRef,
         options: params.options,
         caller: params.caller,
-      }),
+      });
+    },
     status: async (params) =>
       await get(params.adapter).status({
         connectionId: params.connectionId,
@@ -389,6 +432,8 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
             input: params,
             token: async () => await adapter.requestToken!({ item }),
             fetch: dependencies.fetch ?? globalThis.fetch,
+            ...(adapter.requestFetch ? { requestFetch: adapter.requestFetch } : {}),
+            ...(adapter.strictRequestPath ? { strictPath: true } : {}),
             tokenFreeLinks: spec.tokenFreeLinks,
           }),
       );

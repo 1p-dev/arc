@@ -98,6 +98,7 @@ describe("environment-gated Player One OAuth test connection", () => {
     });
     await expect(enabled.runtime.catalogue()).resolves.toEqual([
       expect.objectContaining({ id: "box" }),
+      expect.objectContaining({ id: "custom-oauth" }),
       expect.objectContaining({ id: "dropbox" }),
       expect.objectContaining({ id: "google-workspace" }),
       expect.objectContaining({ id: "microsoft-365" }),

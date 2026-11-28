@@ -1,7 +1,8 @@
+import path from "node:path";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
 import { tokenFreeLinkKeys, withoutTokenFreeLinks, type TokenFreeLinkRule } from "./answer-links.js";
 import { ConnectionFailure } from "./failures.js";
-import type { ConnectionRequestInput, ConnectionRequestResult } from "./types.js";
+import type { ConnectionGuardedFetchResult, ConnectionRequestInput, ConnectionRequestResult } from "./types.js";
 
 /**
  * The gateway's own call to a provider's API under a connection: the common authenticated request.
@@ -39,20 +40,51 @@ function invalid(message: string, adapter: string): never {
   throw new ConnectionFailure("invalid_request", message, adapter);
 }
 
-function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput): URL {
+const ENCODED_PATH_TRAVERSAL = /%(?:2e|2f|5c)/iu;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput, strictPath = false): URL {
   const adapter = input.connectionRef.adapter;
-  const path = input.path.trim();
-  if (!path.startsWith("/") || path.startsWith("//") || /[\s\\#?]/u.test(path) || path.split("/").includes("..")) {
+  const rawPath = input.path.trim();
+  if (
+    !rawPath.startsWith("/") ||
+    rawPath.startsWith("//") ||
+    /[\s\\#?]/u.test(rawPath) ||
+    rawPath.split("/").includes("..")
+  ) {
     invalid(
       "The path must be a plain path on the provider's API that starts with a slash, such as /2/files/list_folder; a query goes in query.",
       adapter,
     );
   }
-  if (!policy.pathPrefixes.some((prefix) => path.startsWith(prefix))) {
+  if (
+    strictPath &&
+    (rawPath.includes("//") ||
+      hasControlChar(rawPath) ||
+      ENCODED_PATH_TRAVERSAL.test(rawPath) ||
+      rawPath.split("/").includes(".") ||
+      path.posix.normalize(rawPath) !== rawPath)
+  ) {
+    invalid(
+      "The path must be a normalized plain path on the provider's API that starts with a slash, with no dot segments or encoded slashes; a query goes in query.",
+      adapter,
+    );
+  }
+  if (!policy.pathPrefixes.some((prefix) => rawPath.startsWith(prefix))) {
     outsideCapability(`That capability reaches only ${policy.pathPrefixes.join(", ")} on ${policy.host}.`, adapter);
   }
-  const url = new URL(`https://${policy.host}${path}`);
-  if (url.hostname !== policy.host || url.pathname !== path) {
+  const url = new URL(`https://${policy.host}${rawPath}`);
+  if (url.hostname !== policy.host || url.pathname !== rawPath) {
     invalid("The path must stay on the provider's API.", adapter);
   }
   for (const [key, value] of Object.entries(input.query ?? {})) {
@@ -118,6 +150,9 @@ export async function providerRequest(input: {
   input: ConnectionRequestInput;
   token: () => Promise<string>;
   fetch: typeof globalThis.fetch;
+  requestFetch?: (url: string, init: RequestInit, timeoutMs: number) => Promise<ConnectionGuardedFetchResult>;
+  /** Enforce strict normalized paths (no `//`, `.`, control chars, or encoded `%2e`/`%2f`/`%5c`). */
+  strictPath?: boolean;
   /** The API's keys whose values open content with no token, from the capability's spec. */
   tokenFreeLinks?: readonly TokenFreeLinkRule[];
 }): Promise<ConnectionRequestResult> {
@@ -127,7 +162,7 @@ export async function providerRequest(input: {
   if (!policy.methods.includes(method)) {
     invalid(`That capability takes ${policy.methods.join(", ")}.`, adapter);
   }
-  const url = requestUrl(policy, input.input);
+  const url = requestUrl(policy, input.input, Boolean(input.strictPath));
   const headers = requestHeaders(input.input);
   const body = input.input.body;
   if (body !== undefined && Buffer.byteLength(body) > Math.min(MAX_REQUEST_BYTES, policy.maxRequestBytes)) {
@@ -139,18 +174,44 @@ export async function providerRequest(input: {
   const token = await input.token();
   headers.set("authorization", `Bearer ${token}`);
   let response: Response;
+  let release: (() => Promise<void>) | undefined;
   try {
-    response = await input.fetch(url, {
-      method,
-      headers,
-      ...(body === undefined ? {} : { body }),
-      redirect: "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    if (input.requestFetch) {
+      const guarded = await input.requestFetch(
+        url.toString(),
+        {
+          method,
+          headers,
+          ...(body === undefined ? {} : { body }),
+          redirect: "error",
+        },
+        REQUEST_TIMEOUT_MS,
+      );
+      response = guarded.response;
+      release = guarded.release;
+    } else {
+      response = await input.fetch(url, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body }),
+        redirect: "error",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    }
+    if (REDIRECT_STATUSES.has(response.status)) {
+      void response.body?.cancel();
+      throw new Error("redirect_refused");
+    }
   } catch {
+    await release?.().catch(() => undefined);
     throw new Error(`${policy.host} could not be reached, or tried to redirect.`);
   }
-  const read = await readBounded(response);
+  let read: { bytes: Uint8Array; truncated: boolean };
+  try {
+    read = await readBounded(response);
+  } finally {
+    await release?.().catch(() => undefined);
+  }
   const { bytes } = read;
   let truncated = read.truncated;
   const contentType = response.headers.get("content-type") ?? undefined;

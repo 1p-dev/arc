@@ -48,6 +48,7 @@ export function createConnectionOAuthHttpHandler(input: {
         state: url.searchParams.get("state") ?? undefined,
         code: url.searchParams.get("code") ?? undefined,
         error: url.searchParams.get("error") ?? undefined,
+        iss: url.searchParams.get("iss") ?? undefined,
       });
       sendHtml(res, result.statusCode, result.html);
     } catch (error) {

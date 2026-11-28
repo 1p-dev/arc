@@ -77,6 +77,11 @@ export type ConnectionManifest = {
 export type ConnectedAccount = {
   adapter: string;
   label: string;
+  displayName?: string;
+  apiTarget?: string;
+  access?: "readonly" | "readwrite";
+  scopes?: string[];
+  revocationConfigured?: boolean;
   connectionRef: { id: string };
   accountEmail?: string;
   enabled: boolean;
@@ -84,6 +89,30 @@ export type ConnectedAccount = {
   connectedAt?: number;
   /** What else signs in with it, such as an email inbox, which a disconnect stops too. */
   usedBy?: Array<{ channel: string; accountId: string; address?: string }>;
+};
+
+export type CustomOAuthNormalizedConfig = {
+  name: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  tokenHost: string;
+  revocationUrl?: string;
+  revocationHost?: string;
+  issuer?: string;
+  requestedScopes: string[];
+  apiHost: string;
+  apiPathPrefixes: string[];
+  access: "readonly" | "readwrite";
+  clientAuthMethod: "body" | "basic";
+  extraAuthorizeParams?: Record<string, string>;
+};
+
+export type VaultClientOption = {
+  id: string;
+  title: string;
+  kind: string;
+  projectId?: string;
+  updatedAt: number;
 };
 
 export type AfterConnect = { title: string; description: string; assistantPrompt: string };
@@ -285,7 +314,71 @@ export type Requirements = {
   permissions?: unknown;
   apis?: unknown;
   guide?: unknown;
+  normalized?: CustomOAuthNormalizedConfig;
 };
+
+/**
+ * Extracts clientId + clientSecret in the browser from pasted/dropped secret text or OAuth
+ * client JSON (`{ client_id, client_secret }`, `{ clientId, clientSecret }`, or Google
+ * `{ web | installed: { client_id, client_secret } }`) so custom-OAuth captures them
+ * together with the owner-confirmed endpoints in a single Vault item.
+ */
+export function buildCustomOAuthCapturePayload(input: {
+  rawSecret: string;
+  clientId?: string;
+  config: CustomOAuthNormalizedConfig;
+}): string {
+  const trimmed = input.rawSecret.trim();
+  if (!trimmed) {
+    throw new Error("Client secret or OAuth client JSON is required.");
+  }
+  let extractedId: string | undefined;
+  let extractedSecret: string | undefined;
+  if (trimmed.startsWith("{")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed) as unknown;
+    } catch {
+      throw new Error("Client JSON could not be parsed.");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Client JSON must be an object.");
+    }
+    const record = parsed as Record<string, unknown>;
+    const readStr = (val: unknown) => (typeof val === "string" && val.trim() ? val.trim() : undefined);
+    extractedId = readStr(record.clientId ?? record.client_id);
+    extractedSecret = readStr(record.clientSecret ?? record.client_secret); // secret-scan-ok: browser-side capture parser
+    if (!extractedId && !extractedSecret) {
+      for (const key of ["web", "installed"] as const) {
+        const wrapped = record[key];
+        if (wrapped && typeof wrapped === "object" && !Array.isArray(wrapped)) {
+          const inner = wrapped as Record<string, unknown>;
+          const id = readStr(inner.client_id ?? inner.clientId);
+          const secret = readStr(inner.client_secret ?? inner.clientSecret); // secret-scan-ok: browser-side capture parser
+          if (id || secret) {
+            extractedId = id;
+            extractedSecret = secret;
+            break;
+          }
+        }
+      }
+    }
+  } else {
+    extractedSecret = trimmed;
+  }
+  if (!extractedSecret) {
+    throw new Error("Client secret is missing from the pasted value or JSON file.");
+  }
+  const clientId = input.clientId?.trim() || extractedId;
+  if (!clientId) {
+    throw new Error("Client ID is required when pasting a plain client secret.");
+  }
+  return JSON.stringify({
+    clientId,
+    clientSecret: extractedSecret,
+    config: input.config,
+  });
+}
 
 export function textList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];

@@ -29,6 +29,7 @@ describe("generic connection service", () => {
 
     await expect(service.runtime.catalogue()).resolves.toEqual([
       expect.objectContaining({ id: "box" }),
+      expect.objectContaining({ id: "custom-oauth" }),
       expect.objectContaining({ id: "dropbox" }),
       expect.objectContaining({
         id: "google-workspace",
@@ -53,6 +54,10 @@ describe("generic connection service", () => {
     });
     const manifests = await service.runtime.catalogue();
     for (const manifest of manifests) {
+      if (manifest.id === "custom-oauth") {
+        expect(manifest.presentation?.group).toBe("accounts");
+        continue;
+      }
       expect(manifest.presentation?.gives.length, manifest.id).toBeGreaterThan(0);
       expect(manifest.presentation?.termsUrl, manifest.id).toMatch(/^https:/);
     }
