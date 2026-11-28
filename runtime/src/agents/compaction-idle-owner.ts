@@ -35,7 +35,7 @@ export function isLastTurnFromOutside(entry: IdleOwnerEntry | undefined): boolea
     return false;
   }
   const kind = (turn.inputProvenance as { kind?: unknown } | undefined)?.kind;
-  return kind !== "inter_session";
+  return kind !== "inter_session" && kind !== "internal_system";
 }
 
 /**
@@ -43,9 +43,9 @@ export function isLastTurnFromOutside(entry: IdleOwnerEntry | undefined): boolea
  * turn (not a scheduled run, a hook's, which runs as one, or a heartbeat's),
  * by the owner, from outside the runtime (not another agent's session or
  * another instance), not through the HTTP API or a coding harness, and not
- * in a group. That leaves the web chat and the owner's own direct chats on a
- * channel. A session with no last turn for its transcript has none to repeat,
- * and answers no.
+ * in a group. That leaves the web chat (including the Admin Help panel) and
+ * the owner's own direct chats on a channel. A session with no last turn for
+ * its transcript has none to repeat, and answers no.
  */
 export function isOperatorsOwnLastTurn(entry: IdleOwnerEntry | undefined): boolean {
   const stored = entry?.lastTurn;
@@ -61,12 +61,24 @@ export function isOperatorsOwnLastTurn(entry: IdleOwnerEntry | undefined): boole
     return false;
   }
   const provenance = turn.inputProvenance;
-  if (!provenance || typeof provenance !== "object") {
-    return false;
-  }
-  const { kind, sourceChannel } = provenance as { kind?: unknown; sourceChannel?: unknown };
-  if (kind !== "external_user" || isHttpApiSourceChannel(sourceChannel) || sourceChannel === MCP_CHANNEL_ID) {
-    return false;
+  if (provenance !== undefined) {
+    if (!provenance || typeof provenance !== "object") {
+      return false;
+    }
+    const { kind, sourceChannel } = provenance as { kind?: unknown; sourceChannel?: unknown };
+    if (kind !== "external_user" || isHttpApiSourceChannel(sourceChannel) || sourceChannel === MCP_CHANNEL_ID) {
+      return false;
+    }
+  } else {
+    // Channel DMs (such as the owner's direct Telegram chat on agent:main:main),
+    // live voice calls and older webchat turns record trigger "user" and
+    // senderIsOwner true without an inputProvenance block; HTTP API, MCP, A2A
+    // and inter_session paths all stamp one. Still require a known surface or
+    // channel and refuse any non-operator channel id.
+    const channel = text(turn.messageChannel) ?? text(turn.messageProvider);
+    if (!channel || isHttpApiSourceChannel(channel) || channel === MCP_CHANNEL_ID || channel === "a2a") {
+      return false;
+    }
   }
   const inGroup = Boolean(text(turn.groupId) || text(turn.groupChannel) || text(turn.groupSpace));
   return !inGroup && entry?.chatType !== "group" && entry?.chatType !== "channel";

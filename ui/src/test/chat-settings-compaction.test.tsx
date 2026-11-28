@@ -152,6 +152,37 @@ describe("the compaction tab's settings", () => {
     expect(region("While idle")).toHaveTextContent("Default: On, past 60%, set for this instance");
   });
 
+  it("shows the 30% built-in default for an operator or Admin chat and 60% for an arc operator chat after migration", async () => {
+    overrides = {
+      defaults: {
+        ...DEFAULTS,
+        idle: { enabled: true, percent: 30 },
+        sources: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
+      },
+    };
+    const { unmount } = await renderTab();
+    const operatorIdle = region("While idle");
+    expect(operatorIdle).toHaveTextContent("Default: On, past 30%. This chat uses it.");
+    expect(operatorIdle).not.toHaveTextContent("set for this instance");
+    expect(within(operatorIdle).getByRole("switch", { name: "Compact while idle" })).toBeChecked();
+    expect(within(operatorIdle).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
+    unmount();
+
+    overrides = {
+      defaults: {
+        ...DEFAULTS,
+        idle: { enabled: true, percent: 60 },
+        sources: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
+      },
+    };
+    await renderTab();
+    const arcIdle = region("While idle");
+    expect(arcIdle).toHaveTextContent("Default: On, past 60%. This chat uses it.");
+    expect(arcIdle).not.toHaveTextContent("set for this instance");
+    expect(within(arcIdle).getByRole("switch", { name: "Compact while idle" })).toBeChecked();
+    expect(within(arcIdle).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
+  });
+
   it("shows the chat's own values over the defaults, with a way back to each default", async () => {
     stored = { trigger: { percent: 50 }, summary: { percent: 5 }, idle: { enabled: false } };
     await renderTab();
