@@ -56,6 +56,7 @@ describe("catalogue inheritsFrom row pointer", () => {
         {
           id: "sonnet-5-5-via-router",
           name: "Sonnet 5.5 (Router)",
+          recommended: true,
           inheritsFrom: "anthropic/claude-sonnet-5-5",
           minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
           api: "anthropic-messages",
