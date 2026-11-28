@@ -137,6 +137,11 @@ function sessionsDbPath(): string {
   return path.join(resolveStateDir(), "sessions.db");
 }
 
+/** The SQLite file path for `sessions.db`, or `":memory:"` under hermetic tests. */
+export function resolveSessionsDbFilePath(): string {
+  return sessionsDbPath();
+}
+
 function comparableDbPath(file: string): string {
   if (file === ":memory:") {
     return file;

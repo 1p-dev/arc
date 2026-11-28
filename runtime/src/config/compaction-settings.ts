@@ -45,6 +45,13 @@ export const DEFAULT_COMPACTION_SUMMARY: CompactionSummarySetting = { tokens: DE
  * which left most chats under it, so they went cold instead.
  */
 export const DEFAULT_COMPACTION_IDLE_PERCENT = 30;
+/**
+ * An arc's operator chat holds intent across every division and stays light by
+ * design, so idle compaction waits until 60% of the room above the base prompt
+ * rather than 30% (Frank, 2026-11-28: "no, arc main operator chats should
+ * default to 60%").
+ */
+export const DEFAULT_ARC_OPERATOR_COMPACTION_IDLE_PERCENT = 60;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);

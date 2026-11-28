@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
+  ARC_OPERATOR_CHAT_SKILL,
   type CompactionSettingsEntry,
+  isArcOperatorChat,
   isCompactionIdleOnByDefault,
   resolveCompactionSettings,
 } from "./compaction-settings.js";
@@ -320,5 +322,180 @@ describe("isCompactionIdleOnByDefault", () => {
     });
     expect(resolved.idle.enabled).toBe(true);
     expect(resolved.source.idleEnabled).toBe("session");
+  });
+
+  it("counts the owner's direct Telegram or pre-provenance webchat turn on agent:main:main without inputProvenance", () => {
+    const telegramOwnerDm = lastTurnBy(
+      { trigger: "user", senderIsOwner: true, messageProvider: "telegram" },
+      { chatType: "direct" },
+    );
+    expect(
+      resolveCompactionSettings({ config: undefined, sessionKey: "agent:main:main", entry: telegramOwnerDm }),
+    ).toMatchObject({
+      idle: { enabled: true, percent: 30 },
+      source: { idleEnabled: "default", idlePercent: "default" },
+    });
+
+    const olderWebchat = lastTurnBy({ trigger: "user", senderIsOwner: true, messageChannel: "webchat" });
+    expect(isCompactionIdleOnByDefault("agent:main:aa:f348cfe4-f672-4a16-9319-73987be4af04", olderWebchat)).toBe(true);
+  });
+
+  it.each([
+    { name: "missing channel and provider", turn: { trigger: "user", senderIsOwner: true }, over: {} },
+    {
+      name: "mcp without inputProvenance",
+      turn: { trigger: "user", senderIsOwner: true, messageChannel: "mcp" },
+      over: {},
+    },
+    {
+      name: "openai-http without inputProvenance",
+      turn: { trigger: "user", senderIsOwner: true, messageChannel: "openai-http" },
+      over: {},
+    },
+    {
+      name: "a2a without inputProvenance",
+      turn: { trigger: "user", senderIsOwner: true, messageProvider: "a2a" },
+      over: {},
+    },
+    {
+      name: "non-owner Telegram DM without inputProvenance",
+      turn: { trigger: "user", senderIsOwner: false, messageProvider: "telegram" },
+      over: { chatType: "direct" as const },
+    },
+    {
+      name: "owner Telegram group without inputProvenance",
+      turn: { trigger: "user", senderIsOwner: true, messageProvider: "telegram", groupId: "-100" },
+      over: { chatType: "group" as const },
+    },
+  ])("does not count $name as the operator's own", ({ turn, over }) => {
+    expect(isCompactionIdleOnByDefault("agent:main:main", lastTurnBy(turn, over))).toBe(false);
+  });
+
+  it("counts the Admin assistant (Help / Site Assist) chat as the operator's own at 30% from default", () => {
+    const adminChatKey = "agent:main:aa:8467f7ec-2e2e-40bf-be24-a24bd3cea2b6";
+    const resolved = resolveCompactionSettings({
+      config: undefined,
+      sessionKey: adminChatKey,
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, OPERATOR_WROTE),
+    });
+    expect(resolved.idle).toEqual({ enabled: true, percent: 30 });
+    expect(resolved.source).toMatchObject({ idleEnabled: "default", idlePercent: "default" });
+  });
+});
+
+describe("isArcOperatorChat and the 60% arc operator idle default", () => {
+  const ARC_CHAT = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
+  const ARC_SKILL_PIN = {
+    id: "pin-arc",
+    kind: "skill" as const,
+    value: ARC_OPERATOR_CHAT_SKILL,
+    by: { operator: true as const },
+    at: 1_795_850_000_000,
+  };
+
+  it("defaults to 60% from built-in default when the top chat carries an active arc-operator-chat skill pin", () => {
+    const entry = lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+      ...OPERATOR_WROTE,
+      pins: [ARC_SKILL_PIN],
+      loadedSkills: [ARC_OPERATOR_CHAT_SKILL],
+    });
+    expect(isArcOperatorChat(ARC_CHAT, entry)).toBe(true);
+    const resolved = resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry });
+    expect(resolved.idle).toEqual({ enabled: true, percent: 60 });
+    expect(resolved.source).toMatchObject({ idleEnabled: "default", idlePercent: "default" });
+  });
+
+  it("defaults to 60% from built-in default for an approved arc top chat or pre-17 Nov top chat with arcTeamsLed", () => {
+    const approved = lastTurnBy(OPERATOR_IN_WEB_CHAT, { ...OPERATOR_WROTE, arcApprovedAt: 1_795_850_000_000 });
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry: approved })).toMatchObject({
+      idle: { enabled: true, percent: 60 },
+      source: { idleEnabled: "default", idlePercent: "default" },
+    });
+
+    const pre17NovTop = lastTurnBy(OPERATOR_IN_WEB_CHAT, { ...OPERATOR_WROTE, arcTeamsLed: ["arc-1"] });
+    expect(isArcOperatorChat(ARC_CHAT, pre17NovTop)).toBe(true);
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: ARC_CHAT, entry: pre17NovTop }).idle).toEqual({
+      enabled: true,
+      percent: 60,
+    });
+  });
+
+  it("lets config and session overrides win over the 60% arc operator default", () => {
+    const entry = lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+      ...OPERATOR_WROTE,
+      pins: [ARC_SKILL_PIN],
+      loadedSkills: [ARC_OPERATOR_CHAT_SKILL],
+    });
+    const fromConfig = resolveCompactionSettings({
+      config: configWith({ idle: { percent: 45 } }),
+      sessionKey: ARC_CHAT,
+      entry,
+    });
+    expect(fromConfig.idle).toEqual({ enabled: true, percent: 45 });
+    expect(fromConfig.source).toMatchObject({ idleEnabled: "default", idlePercent: "config" });
+
+    const fromSession = resolveCompactionSettings({
+      config: configWith({ idle: { percent: 45 } }),
+      sessionKey: ARC_CHAT,
+      entry: { ...entry, compaction: { idle: { percent: 75 } } },
+    });
+    expect(fromSession.idle).toEqual({ enabled: true, percent: 75 });
+    expect(fromSession.source.idlePercent).toBe("session");
+  });
+
+  it.each([
+    {
+      name: "a division lead with arcTeamsLed, arcTeam, role, and reportsTo",
+      key: "agent:arc-lead:aa:lead-1",
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+        ...OPERATOR_WROTE,
+        reportsTo: ARC_CHAT,
+        arcTeam: "arc-1",
+        role: "manager",
+        arcTeamsLed: ["div-runtime"],
+      }),
+    },
+    {
+      name: "a worker or sub-agent carrying the pin",
+      key: "agent:main:subagent:worker-1",
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+        ...OPERATOR_WROTE,
+        pins: [ARC_SKILL_PIN],
+        loadedSkills: [ARC_OPERATOR_CHAT_SKILL],
+      }),
+    },
+    {
+      name: "a chat whose arc-operator-chat pin was dropped from loadedSkills",
+      key: ARC_CHAT,
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+        ...OPERATOR_WROTE,
+        pins: [ARC_SKILL_PIN],
+        loadedSkills: ["other-skill"],
+      }),
+    },
+    {
+      name: "a plain operator chat with no arc marker",
+      key: CHAT,
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, OPERATOR_WROTE),
+    },
+    {
+      name: "an ACP harness session",
+      key: "agent:main:acp:harness-1",
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+        ...OPERATOR_WROTE,
+        arcApprovedAt: 1_795_850_000_000,
+      }),
+    },
+    {
+      name: "an HTTP API session key",
+      key: "agent:main:openai:req-1",
+      entry: lastTurnBy(OPERATOR_IN_WEB_CHAT, {
+        ...OPERATOR_WROTE,
+        arcApprovedAt: 1_795_850_000_000,
+      }),
+    },
+  ])("does not misfire on $name", ({ key, entry }) => {
+    expect(isArcOperatorChat(key, entry)).toBe(false);
+    expect(resolveCompactionSettings({ config: undefined, sessionKey: key, entry }).idle.percent).toBe(30);
   });
 });
