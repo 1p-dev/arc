@@ -151,6 +151,18 @@ describe("operator.notify", () => {
     await call("operator.notify", { message: "hello", urgency: "whenever" }, HARNESS_CLIENT);
     expect(notifySpy.mock.calls.at(-1)?.[0]).toMatchObject({ urgency: "normal" });
   });
+
+  it("refuses workspace:// links a harness API-key caller cannot access", async () => {
+    const beforeCalls = notifySpy.mock.calls.length;
+    const answer = await call(
+      "operator.notify",
+      { message: "See [secret](workspace://ws-private-123/plan.md)", urgency: "normal" },
+      HARNESS_CLIENT,
+    );
+    expect(answer.ok).toBe(false);
+    expect(answer.payload).toMatchObject({ error: "workspace_access_denied" });
+    expect(notifySpy.mock.calls.length).toBe(beforeCalls);
+  });
 });
 
 describe("operator.respondToRequest from a harness", () => {

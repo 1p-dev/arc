@@ -107,6 +107,7 @@
   function createGateway(port) {
     var nextId = 1;
     var pending = {};
+    var pendingCanOpen = {};
     var events = {};
     var statusListeners = [];
     var themeListeners = [];
@@ -134,6 +135,12 @@
         delete pending[msg.id];
         window.clearTimeout(entry.timer);
         entry.resolve({ ok: msg.ok === true, payload: msg.payload, error: msg.error });
+      } else if (msg.t === "canOpenRes") {
+        var checkEntry = pendingCanOpen[msg.id];
+        if (!checkEntry) return;
+        delete pendingCanOpen[msg.id];
+        window.clearTimeout(checkEntry.timer);
+        checkEntry.resolve(msg.allowed === true);
       } else if (msg.t === "evt" && typeof msg.event === "string") {
         call((events[msg.event] || []).slice(), msg.payload);
       } else if (msg.t === "status" && typeof msg.status === "string") {
@@ -212,6 +219,22 @@
         var message = { t: "open", kind: kind, ref: ref };
         if (options && typeof options.draft === "string" && options.draft) message.draft = options.draft;
         port.postMessage(message);
+      },
+      /** Ask the host page whether a workspace:// ref is openable in this app's project; resolves false otherwise. */
+      canOpen: function (kind, ref) {
+        return new Promise(function (resolve) {
+          if (kind !== "workspace" || typeof ref !== "string" || !ref) {
+            resolve(false);
+            return;
+          }
+          var id = "co_" + String(nextId++);
+          var timer = window.setTimeout(function () {
+            delete pendingCanOpen[id];
+            resolve(false);
+          }, REQUEST_TIMEOUT_MS);
+          pendingCanOpen[id] = { resolve: resolve, timer: timer };
+          port.postMessage({ t: "canOpen", id: id, kind: kind, ref: ref });
+        });
       },
       /** Ask the page to open a chat by its session key. */
       openChat: function (sessionKey) {

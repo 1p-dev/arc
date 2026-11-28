@@ -77,6 +77,7 @@ import { FLOW_SOURCE_CHANNEL } from "../../sessions/remote-author.js";
  * surface pin covers the whole list, so the split cannot quietly drop one.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import { parseSkillNames, resolveSkillsForRun, buildSkillsPreamble } from "./runtime/skills-injection.js";
@@ -712,6 +713,14 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (tool.name === "operator_notify") {
       const message = requiredString(input.message, "message");
       const urgency = parseUrgency(input.urgency);
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message], {
+        agentId: run.agentId,
+        sessionId: run.sessionId,
+        projectId: run.projectId,
+      });
+      if (!wsCheck.ok) {
+        throw new Error(`workspace_access_denied: ${wsCheck.message}`);
+      }
       if (isAcceptanceSmokeRun(run)) {
         return {
           tool: tool.name,
@@ -750,6 +759,14 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       const context = typeof input.context === "string" ? input.context : undefined;
       const urgency = parseUrgency(input.urgency);
       const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([question, context], {
+        agentId: run.agentId,
+        sessionId: run.sessionId,
+        projectId: run.projectId,
+      });
+      if (!wsCheck.ok) {
+        throw new Error(`workspace_access_denied: ${wsCheck.message}`);
+      }
       if (isAcceptanceSmokeRun(run)) {
         return {
           tool: tool.name,

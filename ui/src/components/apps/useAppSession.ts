@@ -101,8 +101,9 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const mintRef = address.source === "project" ? address : ({ source: "arc", name, projectId } as const);
         const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
+        const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId);
         const open = createAppOpener({
-          check: pageOpenCheck(uiRequest, () => latest.current.context.projectId),
+          check: openCheck,
           inFrame: () => latest.current.options.frameHasFocus?.() === true,
           open: (ask) => {
             if (!cancelled) latest.current.options.onOpen(ask);
@@ -125,6 +126,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
           },
           relay: {
             onOpen: open,
+            onCanOpen: openCheck,
             onView: (query) => {
               if (!cancelled) latest.current.options.onView?.(query);
             },

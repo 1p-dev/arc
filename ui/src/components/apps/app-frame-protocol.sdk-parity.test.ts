@@ -73,6 +73,7 @@ type Gateway = {
   onStatus: (fn: (status: string) => void) => () => void;
   openChat: (sessionKey: unknown) => void;
   open: (kind: unknown, ref: unknown, options?: unknown) => void;
+  canOpen: (kind: unknown, ref: unknown) => Promise<boolean>;
   setView: (query: unknown) => void;
   popout: () => void;
   onTheme: (fn: (mode: string) => void) => () => void;
@@ -333,11 +334,24 @@ describe("the frame SDK's page context", () => {
     expect(Object.keys(req).sort()).toEqual(["id", "method", "params", "t"]);
   });
 
+  it("checks workspace openability through canOpen and resolves false for non-workspace kinds", async () => {
+    const { sdk, gw } = await connected();
+    await expect(gw.canOpen("chat", "agent:main:main")).resolves.toBe(false);
+    await expect(gw.canOpen("workspace", "")).resolves.toBe(false);
+    expect(sdk.port.postMessage).not.toHaveBeenCalled();
+
+    const pending = gw.canOpen("workspace", "workspace://ws-1/notes.md");
+    const sent = sdk.port.postMessage.mock.calls[0]?.[0] as { t: string; id: string; kind: string; ref: string };
+    expect(sent).toMatchObject({ t: APP_PORT_KINDS.canOpen, kind: "workspace", ref: "workspace://ws-1/notes.md" });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.canOpenRes, id: sent.id, allowed: true } });
+    await expect(pending).resolves.toBe(true);
+  });
+
   it("is named, with every other SDK method, by the typed d.ts that ships beside it", () => {
     expect(DTS).toHaveLength(1);
     const dts = DTS[0];
     for (const name of [
-      "connect", "request", "on", "onStatus", "onTheme", "open", "openChat", "setView", "popout",
+      "connect", "request", "on", "onStatus", "onTheme", "open", "canOpen", "openChat", "setView", "popout",
       "context", "onContextChange", "ContextSnapshot", "instanceId", "theme", "status",
     ]) {
       expect(dts, name).toMatch(new RegExp(`\\b${name}\\b`));

@@ -22,7 +22,10 @@ function WorkspaceQuestionLink({ href, children }: { href: string; children: Rea
   if (!accessible) {
     return <span>{children}</span>;
   }
-  const Icon = workspaceLinkIcon(target);
+  const Icon = workspaceLinkIcon({
+    path: target.path,
+    preview: target.path && !target.path.endsWith("/") ? "standard" : target.preview,
+  });
   const route = workspaceLinkRoute(target);
   const tooltip = target.path || target.workspaceId;
   if (onWorkspaceOpen) {

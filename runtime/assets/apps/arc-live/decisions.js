@@ -249,6 +249,9 @@
             openLink: function (href) {
               question.openHref({ open: ctx.open }, href);
             },
+            checkWorkspace: function (href) {
+              return question.canOpenWorkspace(ctx.gw(), href);
+            },
             send: function (text) {
               return needs.answerRequest(ctx.gw(), item.id, text);
             },

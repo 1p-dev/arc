@@ -137,16 +137,40 @@ export type AppOpenCheck = (ask: AppOpenAsk) => Promise<boolean>;
 export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => string)): AppOpenCheck {
   return async (ask) => {
     if (ask.kind === "link") return true;
-    if (ask.kind === "workspace") {
-      // Viewer's own access decides: workspace.get must succeed on the page's own connection for that exact id.
-      const { workspaceId } = parseWorkspaceHref(ask.ref);
-      if (!workspaceId) return false;
-      const res = await uiRequest("workspace.get", { id: workspaceId });
-      const ws = res.ok ? (res.payload as { workspace?: unknown } | undefined)?.workspace : null;
-      return Boolean(ws && typeof ws === "object" && (ws as { id?: unknown }).id === workspaceId);
-    }
     // The project the host holds when the ask is checked: after a switch it is the new one, not the one the app opened in.
     const projectId = typeof project === "function" ? project() : project;
+    if (ask.kind === "workspace") {
+      // Viewer's own access AND app project fence: workspace.get must succeed for that exact id AND
+      // the workspace must belong to this app's project (project defaultWorkspaceId, linked workspace, instance default,
+      // or global workspace). A workspace from another project is refused.
+      const { workspaceId } = parseWorkspaceHref(ask.ref);
+      if (!workspaceId || !projectId) return false;
+      const res = await uiRequest("workspace.get", { id: workspaceId });
+      const ws = res.ok ? (res.payload as { workspace?: unknown } | undefined)?.workspace : null;
+      if (!ws || typeof ws !== "object" || (ws as { id?: unknown }).id !== workspaceId) return false;
+      if ((ws as { isDefault?: unknown }).isDefault === true) return true;
+      const projectRes = await uiRequest("project.get", { projectId });
+      const proj = projectRes.ok ? (projectRes.payload as { project?: unknown } | undefined)?.project : null;
+      if (proj && typeof proj === "object" && (proj as { defaultWorkspaceId?: unknown }).defaultWorkspaceId === workspaceId) {
+        return true;
+      }
+      const linked = await uiRequest("project.links.list", { projectId, entityType: "workspace" });
+      const links = linked.ok ? (linked.payload as { links?: unknown } | undefined)?.links : null;
+      if (Array.isArray(links) && links.some((link) => (link as { entityId?: unknown } | null)?.entityId === workspaceId)) {
+        return true;
+      }
+      const listed = await uiRequest("workspace.list", {});
+      const rows = listed.ok ? listed.payload : null;
+      if (Array.isArray(rows)) {
+        const match = rows.find((row) => (row as { id?: unknown } | null)?.id === workspaceId) as
+          | { globalAccess?: unknown; isDefault?: unknown }
+          | undefined;
+        if (match && (match.isDefault === true || (typeof match.globalAccess === "string" && match.globalAccess.length > 0))) {
+          return true;
+        }
+      }
+      return false;
+    }
     if (ask.kind === "chat" || ask.kind === "session") {
       const res = await uiRequest("session_index.get", { sessionKey: ask.ref });
       const row = res.ok ? (res.payload as { session?: unknown } | undefined)?.session : null;

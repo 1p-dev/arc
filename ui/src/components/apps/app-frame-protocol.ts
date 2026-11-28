@@ -36,6 +36,8 @@ export const APP_PORT_KINDS = {
   evt: "evt",
   status: "status",
   open: "open",
+  canOpen: "canOpen",
+  canOpenRes: "canOpenRes",
   view: "view",
   popout: "popout",
   theme: "theme",
@@ -84,6 +86,7 @@ export type AppPortRequest = { t: "req"; id: string | number; method: string; pa
 
 export type AppPortMessage =
   | { t: "res"; id: string | number; ok: boolean; payload?: unknown; error?: AppPortError }
+  | { t: "canOpenRes"; id: string | number; allowed: boolean }
   | { t: "evt"; event: string; payload: unknown; seq?: number }
   | { t: "status"; status: AppStatus }
   | { t: "theme"; mode: AppThemeMode }

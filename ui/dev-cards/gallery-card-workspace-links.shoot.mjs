@@ -175,11 +175,12 @@ for (const vp of VIEWPORTS) {
       if (wsNeed) {
         wsNeed.question = "Approve the updated **card workspace links** skill?";
         wsNeed.context =
-          "I recommend **Approve** after reading the skill notes.\n- Notes: [skill-notes.md](workspace://ws-websites/arc/work/skill-notes.md)\n- Checklist: workspace://ws-websites/arc/work/checklist.md\n- PR: https://github.com/1p-dev/arc/pull/599\n\nWith no answer I wait.";
+          "I recommend **Approve** after reading the skill notes.\n- Notes: [skill-notes.md](workspace://ws-websites/arc/work/skill-notes.md)\n- Checklist: workspace://ws-websites/arc/work/checklist.md\n- Restricted (other project): [private-plan.md](workspace://ws-private/plan.md)\n- PR: https://github.com/1p-dev/arc/pull/599\n\nWith no answer I wait.";
       }
       const gw = window.__arcLiveFakeSdk(data);
       const opened = [];
       gw.open = (kind, ref) => opened.push([kind, ref]);
+      gw.canOpen = (kind, ref) => Promise.resolve(kind === "workspace" && typeof ref === "string" && ref.startsWith("workspace://ws-websites/"));
       window.__arcLive = { data, gw, opened };
       window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
     });
