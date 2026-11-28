@@ -14,7 +14,7 @@
  * answer first, "2 more" opened, and "Explain more" pressed), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
- * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM`, `MANY` and `ORG_ONLY` are described where they are read.
+ * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM`, `MANY`, `ORG_ONLY` and `SHOT_SANS` are described where they are read.
  *
  * Then every page beside Now that has a tab in the row (Organization, and each other page once it is built), opened
  * with `?tab=<id>`: `arc-live-<id>-<width>-<theme>.png` at the page (1440), side panel (420) and phone (390) widths in
@@ -84,6 +84,17 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
     put();
     document.addEventListener("DOMContentLoaded", put);
   }, theme);
+  // `SHOT_SANS=1`: the runner has no Inter and no network, and its sans-serif is a monospace face, so a shot meant for
+  // a person (a mockup) draws the app's font stack's place with an ordinary sans instead.
+  if (process.env.SHOT_SANS === "1") {
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        style.textContent = ':root { --font: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif; }';
+        document.head.appendChild(style);
+      });
+    });
+  }
   if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
