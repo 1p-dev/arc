@@ -422,7 +422,7 @@ export type ConnectionAdapter = {
   /** A short-lived token for the gateway's own call to the provider. Absent, no direct request. */
   requestToken?(input: { item: ConnectionItemView }): Promise<string>;
   /** Optional SSRF-guarded outbound fetcher for adapters with user-configured API hosts. */
-  requestFetch?(url: string, init: RequestInit, timeoutMs: number): Promise<ConnectionGuardedFetchResult>;
+  requestFetch?(this: void, url: string, init: RequestInit, timeoutMs: number): Promise<ConnectionGuardedFetchResult>;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   /** Per-item use spec for adapters whose pinned host, path prefixes, and methods live inside each Vault bundle. */
   useForItem?(input: {

@@ -175,7 +175,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     } = {},
   ) {
     const deliver: ConnectionDelivery =
-      opts.deliver ?? vi.fn<ConnectionDelivery>(async () => ({ deliveryId: "d-1", status: "delivered" }));
+      opts.deliver ?? vi.fn<ConnectionDelivery>(async () => ({ deliveryId: "d-1", status: "queued" }));
     const intents = opts.intents ?? intentStore();
     const pkceStore = opts.pkceStore ?? new CustomOAuthPkceStore();
     const service = createConnectionService({
@@ -578,7 +578,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       "state_missing_scopes_1234567890abcdef",
       "state_error_desc_scrub_1234567890abcd",
     ];
-    const deliver = vi.fn<ConnectionDelivery>(async () => ({ deliveryId: "d", status: "delivered" }));
+    const deliver = vi.fn<ConnectionDelivery>(async () => ({ deliveryId: "d", status: "queued" }));
     const { service } = makeService({
       fetch: mockFetch,
       deliver,

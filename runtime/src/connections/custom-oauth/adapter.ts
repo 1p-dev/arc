@@ -228,7 +228,7 @@ function assertStartOptionsAllowed(
     );
   }
   const name = options.name !== undefined && options.name !== "" ? normalizeCustomOAuthName(options.name) : undefined;
-  return { ...(name ? { name } : {}) };
+  return name ? { name } : {};
 }
 
 function customSourceId(intentId: string): string {
