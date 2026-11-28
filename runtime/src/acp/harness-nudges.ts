@@ -70,6 +70,8 @@ export function harnessReuseAdvice(params: {
   if (!params.fromLead || !params.startsTurn || used === undefined || used <= HARNESS_REUSE_WARN_TOKENS) {
     return undefined;
   }
-  log.info(`evt=harness-nudge rule=R3 session=${params.sessionKey} used=${used} size=${params.fill?.size ?? "unknown"}`);
+  log.info(
+    `evt=harness-nudge rule=R3 session=${params.sessionKey} used=${used} size=${params.fill?.size ?? "unknown"}`,
+  );
   return harnessReuseAdviceText(used);
 }

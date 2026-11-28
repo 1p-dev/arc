@@ -3,10 +3,10 @@ import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/p
 import { harnessDeliveryOutlook } from "../../acp/harness-steer.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { callGateway } from "../../gateway/call.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
 import { JOURNAL_LIMITS } from "../../journal/fields.js";
 import { parseHeadlineField } from "../../journal/headline-field.js";
 import { redactSensitiveText } from "../../logging/redact.js";

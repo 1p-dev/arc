@@ -1396,7 +1396,10 @@ describe("agentCommand ACP runtime routing", () => {
       const NEW_BRIEF =
         "[System notice from Arc (new-brief). Not the operator, and not your manager.] New brief: treat it as a fresh start. Search memory (the spaces your lead named, and the repo's) before you open any code.";
 
-      async function briefs(fill: Record<string, unknown> | undefined, sends: Array<"lead-chat" | "lead-start" | "sibling">) {
+      async function briefs(
+        fill: Record<string, unknown> | undefined,
+        sends: Array<"lead-chat" | "lead-start" | "sibling">,
+      ) {
         const sent: string[] = [];
         await withAcpSessionEnvInfo(async ({ storePath }) => {
           const store = JSON.parse(fs.readFileSync(storePath, "utf8")) as Record<string, Record<string, unknown>>;

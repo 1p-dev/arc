@@ -102,9 +102,10 @@ describe("reading a row's fill", () => {
     expect(readHarnessContextFill(undefined)).toBeUndefined();
     expect(readHarnessContextFill({ harnessContextFill: { used: 9 } as never })).toBeUndefined();
     expect(readHarnessContextFill({ harnessContextFill: "full" as never })).toBeUndefined();
-    expect(
-      readHarnessContextFill({ harnessContextFill: { at: 5, turns: 1, used: "lots" } as never }),
-    ).toEqual({ at: 5, turns: 1 });
+    expect(readHarnessContextFill({ harnessContextFill: { at: 5, turns: 1, used: "lots" } as never })).toEqual({
+      at: 5,
+      turns: 1,
+    });
   });
 });
 
