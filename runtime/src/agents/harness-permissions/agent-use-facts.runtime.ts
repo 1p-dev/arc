@@ -10,7 +10,7 @@ import { loadConfig } from "../../config/config.js";
 import { readHarnessPoolList } from "../../gateway/harness-pool/list-store.js";
 import { readMachine } from "../../machines/store.js";
 import { getAgentHarness } from "../agent-harness/store.js";
-import { accountAgentUse, agentUseProviderFacts, agentsMayUseAccount } from "../auth-profiles/agent-use.js";
+import { accountAgentUse, agentsMayUseAccount } from "../auth-profiles/agent-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { harnessSignIn } from "../harnesses/sign-in.js";
 import type { HarnessAgentUseFacts } from "./agent-use.js";
@@ -22,7 +22,7 @@ export async function readHarnessAgentUseFacts(agentId: string): Promise<Harness
   }
   const signIn = harnessSignIn(row.harness);
   if (signIn) {
-    if (!signIn.agentUseSwitch && !agentUseProviderFacts(signIn.provider)) {
+    if (!signIn.agentUseSwitch) {
       return { kind: "untouched" };
     }
     const fixed = { kind: "fixed" as const, accountWords: signIn.accountWords, computer: row.machine ?? agentId };
