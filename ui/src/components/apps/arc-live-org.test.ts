@@ -546,6 +546,54 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect((nodeOf(page.el, ROOT)?.querySelector(".og-name") as HTMLElement).title).toBe("Northwind launch");
   });
 
+  // Ops on mai, 28 Nov 2026: a test chat whose title is a long sentence wrapped to ~8 lines on its card.
+  it("clamps a long card title to two lines with an ellipsis and keeps the full title reachable in tooltips", async () => {
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
+    const name = /(^|\n)\.og-name \{([^}]*)\}/.exec(css)?.[2] ?? "";
+    expect(name).toMatch(/display:\s*-webkit-box/);
+    expect(name).toMatch(/-webkit-box-orient:\s*vertical/);
+    expect(name).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(name).toMatch(/overflow:\s*hidden/);
+    expect(name).toMatch(/text-overflow:\s*ellipsis/);
+    expect(name).toMatch(/overflow-wrap:\s*normal/);
+
+    const longArc = "Verify end-to-end harness steering and recovery across every staging worker without dropping context";
+    const longDiv = "Automated integration verification for multi-division orchestration handoffs and retry timing";
+    const longLeadless = "Unassigned compliance audit checklist for long-running background automation jobs";
+    const map = {
+      ...MAP_ANSWER,
+      repos: [{ name: longLeadless, repo: "example-org/private-repo", divisions: [COMPANY] }],
+    };
+    const { page } = mountOrg(fakeSdk({ "arc.records.list": map }));
+    page.update(
+      {
+        ...READ,
+        tree: {
+          ...TREE,
+          divisions: TREE.divisions.map((d) => (d.id === UI ? { ...d, name: longDiv } : d)),
+          sessions: TREE.sessions.map((s) => (s.key === ROOT ? { ...s, title: longArc } : s)),
+        },
+      },
+      NOW,
+    );
+    await settle();
+
+    const arcNode = nodeOf(page.el, ROOT) as HTMLElement;
+    expect((arcNode.querySelector(".og-name") as HTMLElement).textContent).toBe(longArc);
+    expect((arcNode.querySelector(".og-name") as HTMLElement).title).toBe(longArc);
+    expect((arcNode.querySelector(".og-who-arc") as HTMLElement).title).toBe(`Open agent: ${longArc}`);
+
+    const divNode = nodeOf(page.el, division(UI)) as HTMLElement;
+    expect((divNode.querySelector(".og-name") as HTMLElement).textContent).toBe(longDiv);
+    expect((divNode.querySelector(".og-name") as HTMLElement).title).toBe(longDiv);
+    expect((divNode.querySelector(".og-hit") as HTMLElement).title).toBe(`${longDiv}: open UI manager's chat`);
+
+    const leadlessNode = nodeOf(page.el, division(COMPANY)) as HTMLElement;
+    expect((leadlessNode.querySelector(".og-name") as HTMLElement).textContent).toBe(longLeadless);
+    expect((leadlessNode.querySelector(".og-name") as HTMLElement).title).toBe(longLeadless);
+    expect((leadlessNode.querySelector(".og-hit") as HTMLElement).title).toBe(`${longLeadless}: show its people and chats`);
+  });
+
   it("adds no border, margin, padding, background or width cap of its own: the diagram fills the page's layout, its nodes in the container colour", () => {
     const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
     const rule = (selector: string) => {
