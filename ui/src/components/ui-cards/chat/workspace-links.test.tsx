@@ -88,4 +88,12 @@ describe("chat card workspace:// links (A-1127-20)", () => {
     expect(container.innerHTML).not.toContain("/workspaces/ws-1");
     expect(open).not.toHaveBeenCalled();
   });
+
+  it("fails closed when workspaceLink host is omitted on UiSurface", () => {
+    const { container } = render(<UiSurface card={makeCard(SPEC)} onAction={vi.fn()} readOnly={false} live />);
+    expect(container.querySelectorAll("a")).toHaveLength(0);
+    expect(container.innerHTML).not.toContain("/workspaces/ws-1");
+    expect(container.textContent).toContain("coding-setup.md");
+    expect(container.textContent).toContain("Read the skill first.");
+  });
 });

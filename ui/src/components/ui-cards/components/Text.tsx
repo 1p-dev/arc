@@ -42,7 +42,7 @@ function SafeAnchor({ href, children, ...rest }: ComponentPropsWithoutRef<"a">) 
   if (isWorkspaceHref(address)) {
     const wsId = workspaceIdOfHref(address);
     const route = workspaceHrefRoute(address);
-    if (!wsId || !route || (wsHost.canOpen && !wsHost.canOpen(wsId))) return <span>{children}</span>;
+    if (!wsId || !route || wsHost.canOpen?.(wsId) !== true) return <span>{children}</span>;
     const onClick = wsHost.open
       ? (event: MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault();

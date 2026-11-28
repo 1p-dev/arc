@@ -61,7 +61,7 @@ export default function Card({ child, children, href, accessibility, weight, den
   const address = typeof href === "string" ? href.trim() : "";
   const isWorkspace = isWorkspaceHref(address);
   const wsId = isWorkspace ? workspaceIdOfHref(address) : null;
-  const wsAllowed = !isWorkspace || (wsId !== null && (!wsHost.canOpen || wsHost.canOpen(wsId)));
+  const wsAllowed = !isWorkspace || (wsId !== null && wsHost.canOpen?.(wsId) === true);
   const domHref = isWorkspace ? workspaceHrefRoute(address) : address;
   // Where a control around the card owns its presses (a choice's row, a closed deck, a fanned card), the card is no link.
   const linked = useContext(PictureOpenContext) === "on" && isAllowedLinkHref(address) && wsAllowed && Boolean(domHref);

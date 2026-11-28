@@ -156,7 +156,7 @@ for (const vp of VIEWPORTS) {
     });
     await page.route(`${ARC_ORIGIN}/**`, async (route) => {
       const name = new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html";
-      if (name.startsWith("__avatars__/")) return route.fulfill({ status: 404, body: "" });
+      if (name === "favicon.ico" || name.startsWith("__avatars__/")) return route.fulfill({ status: 204, body: "" });
       const file = name.startsWith("__ui/") ? path.join(shippedDir, path.basename(name)) : path.join(appDir, path.basename(name));
       try {
         await route.fulfill({

@@ -11,7 +11,6 @@ import "../src/components/ui-cards/styles";
 import { MessageCallbacksContext } from "../src/components/assistant-ui/thread/contexts";
 import { QuestionContext, QuestionTitle } from "../src/components/operator/QuestionText";
 import UiSurface, { type UiPress } from "../src/components/ui-cards/UiSurface";
-import { WorkspaceLinkContext } from "../src/components/ui-cards/components/link-policy";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
@@ -174,32 +173,28 @@ function GalleryContent() {
 
       <section className="g-section" data-section="chat-card-owner">
         <p className="g-label">3. Chat UiSurface card (owner view: accessible links open beside chat, denied links plain text)</p>
-        <WorkspaceLinkContext.Provider value={ownerWsHost}>
-          <div
-            data-ui-cards="mount"
-            data-ui-id={CARD_RECORD.uiId}
-            data-state={CARD_RECORD.state}
-            data-frame={cardFrame(CARD_RECORD)}
-            className="ui-card uc-mount uc-frame"
-          >
-            <UiSurface card={CARD_RECORD} onAction={onAction} readOnly={false} density="comfortable" live />
-          </div>
-        </WorkspaceLinkContext.Provider>
+        <div
+          data-ui-cards="mount"
+          data-ui-id={CARD_RECORD.uiId}
+          data-state={CARD_RECORD.state}
+          data-frame={cardFrame(CARD_RECORD)}
+          className="ui-card uc-mount uc-frame"
+        >
+          <UiSurface card={CARD_RECORD} onAction={onAction} workspaceLink={ownerWsHost} readOnly={false} density="comfortable" live />
+        </div>
       </section>
 
       <section className="g-section" data-section="chat-card-readonly">
         <p className="g-label">4. Read-only share UiSurface card (all workspace:// links render as plain text, no route)</p>
-        <WorkspaceLinkContext.Provider value={readOnlyWsHost}>
-          <div
-            data-ui-cards="mount"
-            data-ui-id={`${CARD_RECORD.uiId}_ro`}
-            data-state={CARD_RECORD.state}
-            data-frame={cardFrame(CARD_RECORD)}
-            className="ui-card uc-mount uc-frame"
-          >
-            <UiSurface card={CARD_RECORD} onAction={onAction} readOnly density="comfortable" live />
-          </div>
-        </WorkspaceLinkContext.Provider>
+        <div
+          data-ui-cards="mount"
+          data-ui-id={`${CARD_RECORD.uiId}_ro`}
+          data-state={CARD_RECORD.state}
+          data-frame={cardFrame(CARD_RECORD)}
+          className="ui-card uc-mount uc-frame"
+        >
+          <UiSurface card={CARD_RECORD} onAction={onAction} workspaceLink={readOnlyWsHost} readOnly density="comfortable" live />
+        </div>
       </section>
 
       {opened.length > 0 ? (

@@ -20,7 +20,10 @@ export type WorkspaceLinkHost = {
   open?: (href: string) => void;
 };
 
-export const WorkspaceLinkContext = createContext<WorkspaceLinkHost>({});
+/** Default host fails closed: without an explicit verified host, `workspace://` links stay plain text with no route. */
+export const DENY_WORKSPACE_LINKS: WorkspaceLinkHost = Object.freeze({ canOpen: () => false });
+
+export const WorkspaceLinkContext = createContext<WorkspaceLinkHost>(DENY_WORKSPACE_LINKS);
 
 /** The workspace id named by a validated `workspace://` href, or null for any other address. */
 export function workspaceIdOfHref(address: string): string | null {

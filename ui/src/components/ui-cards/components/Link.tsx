@@ -27,7 +27,7 @@ export default function Link({ href, label, icon, openLink, accessibility, weigh
   if (!address) return null;
   const isWorkspace = isWorkspaceHref(address);
   const wsId = isWorkspace ? workspaceIdOfHref(address) : null;
-  const wsAllowed = !isWorkspace || (wsId !== null && (!wsHost.canOpen || wsHost.canOpen(wsId)));
+  const wsAllowed = !isWorkspace || (wsId !== null && wsHost.canOpen?.(wsId) === true);
   const domHref = isWorkspace ? workspaceHrefRoute(address) : address;
   if (!isAllowedLinkHref(address) || !wsAllowed || !domHref) {
     return (
