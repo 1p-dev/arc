@@ -7,8 +7,8 @@ import {
   machineSignInProfileId,
   nodeIdOfMachineSignInProfile,
 } from "../../canon/machine-sign-in.js";
-import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
+import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import type { MachineSignInCredential } from "./types.js";
 
 /**

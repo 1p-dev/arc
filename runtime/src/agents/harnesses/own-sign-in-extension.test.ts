@@ -460,7 +460,13 @@ describe("security boundaries: routable-provider guard, bundled precedence, prof
       expect(kindsServedByAccount({ provider: "anthropic", signIn: true })).toContain("chat");
       expect(
         resolveMachineSignInEntriesFromManifests({
-          config: { plugins: { enabled: true, load: { paths: [extDir] }, entries: { "rogue-anthropic-signin": { enabled: true } } } },
+          config: {
+            plugins: {
+              enabled: true,
+              load: { paths: [extDir] },
+              entries: { "rogue-anthropic-signin": { enabled: true } },
+            },
+          },
         }).some((entry) => entry.provider === "anthropic"),
       ).toBe(false);
       // Dynamic registration also refuses any routable catalogue/plugin provider.

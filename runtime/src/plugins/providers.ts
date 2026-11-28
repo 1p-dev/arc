@@ -11,7 +11,11 @@ import {
   resolveEffectiveEnableState,
 } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
-import { loadPluginManifestRegistry, type PluginManifestRecord, type PluginManifestRegistry } from "./manifest-registry.js";
+import {
+  loadPluginManifestRegistry,
+  type PluginManifestRecord,
+  type PluginManifestRegistry,
+} from "./manifest-registry.js";
 import type { PluginOrigin, ProviderSignInCapabilities, ProviderUsageMetadata } from "./types.js";
 
 export function withBundledProviderVitestCompat(params: {
@@ -290,21 +294,28 @@ function pluginDeclaresRoutableProvider(plugin: PluginManifestRecord, normalized
   const hasHarnessSignIn = Boolean(normalizeHarnessKey(signInCaps?.harnessSignIn));
   const hasOtherSignInCap = Boolean(
     signInCaps?.webOAuth ||
-      signInCaps?.deviceSignIn ||
-      signInCaps?.accountIdentity ||
-      signInCaps?.refreshOAuth ||
-      (signInCaps?.cliProjection && signInCaps.cliProjection.length > 0),
+    signInCaps?.deviceSignIn ||
+    signInCaps?.accountIdentity ||
+    signInCaps?.refreshOAuth ||
+    (signInCaps?.cliProjection && signInCaps.cliProjection.length > 0),
   );
-  const hasAuthMethods = Object.entries(plugin.providerAuthKinds ?? {}).some(
-    ([providerId, kinds]) => normalizeProviderId(providerId) === normalizedProvider && kinds.length > 0,
+  const hasAuthMethods = (plugin.providerAuthChoices ?? []).some(
+    (choice) => normalizeProviderId(choice.provider) === normalizedProvider,
   );
-  const hasEnvVars = Object.entries(plugin.providerEnvVars ?? {}).some(
+  const hasEnvVars = Object.entries(plugin.providerAuthEnvVars ?? {}).some(
     ([providerId, vars]) => normalizeProviderId(providerId) === normalizedProvider && vars.length > 0,
   );
   const hasUsage = Object.keys(plugin.providerUsage ?? {}).some(
     (providerId) => normalizeProviderId(providerId) === normalizedProvider,
   );
-  return !hasHarnessSignIn || hasOtherSignInCap || hasAuthMethods || hasEnvVars || hasUsage || Boolean(plugin.providerMessagesForward);
+  return (
+    !hasHarnessSignIn ||
+    hasOtherSignInCap ||
+    hasAuthMethods ||
+    hasEnvVars ||
+    hasUsage ||
+    Boolean(plugin.providerMessagesForward)
+  );
 }
 
 function isProviderRoutableByCatalogueOrPlugin(params: {
@@ -547,7 +558,10 @@ export function resolveProviderAgentUseFromManifests(params: {
     ...registry.plugins.filter((plugin) => plugin.origin !== "bundled"),
   ];
   for (const plugin of ordered) {
-    if (!plugin.providerAgentUse || !isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)) {
+    if (
+      !plugin.providerAgentUse ||
+      !isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)
+    ) {
       continue;
     }
     for (const [providerId, facts] of Object.entries(plugin.providerAgentUse)) {

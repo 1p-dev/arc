@@ -13,11 +13,7 @@ import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import { loadAuthProfileStoreForRuntime } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import {
-  clearCliCredentialCaches,
-  type ClaudeCliProvisionResult,
-  type CliProvisionResult,
-} from "./cli-credentials.js";
+import { clearCliCredentialCaches, type ClaudeCliProvisionResult, type CliProvisionResult } from "./cli-credentials.js";
 import { pinnedCliLogin, recordProjectedCliLogin } from "./cli-login-state.js";
 import { findNormalizedProviderValue, normalizeProviderId } from "./provider-id.js";
 
