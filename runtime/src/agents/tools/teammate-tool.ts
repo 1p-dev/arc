@@ -413,6 +413,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               harnessDeliveryNote: details.harnessDeliveryNote,
             }
           : {}),
+        // From its lead, a new turn on a coder carrying a large context: use a fresh one for new work (R3).
+        ...(typeof details.harnessReuseAdvice === "string" ? { harnessReuseAdvice: details.harnessReuseAdvice } : {}),
         // A stopped target its sender cannot resume: the message waits for its lead or the operator, or was not kept
         // (A-1125-42). Left out here, a send to a halted session read as plain "accepted" (A-1125-49).
         ...(details.sessionStopped === true
