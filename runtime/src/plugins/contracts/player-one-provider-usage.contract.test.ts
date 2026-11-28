@@ -28,6 +28,7 @@ describe("player-one-provider usage hook contract", () => {
         provider: "player-one-provider",
         resolveApiKey,
         resolveApiKeyFromConfigAndStore: vi.fn(),
+        resolveOAuthToken: vi.fn(),
       },
     });
     expect(auth).toEqual({ token: testClientKey });
