@@ -180,9 +180,20 @@ export function normalizeApiBaseUrl(value: unknown): {
   apiHost: string;
   apiPathPrefix: string;
 } {
-  const { url, host } = normalizeCustomOAuthEndpointUrl(value, "API base URL");
+  const raw = optionalText(value, MAX_URL_LENGTH);
+  if (!raw || CONTROL_CHARS.test(raw)) {
+    throw new Error("API base URL must be a valid public HTTPS URL.");
+  }
+  const { url, host } = normalizeCustomOAuthEndpointUrl(raw, "API base URL");
+  // Validate the raw path before URL parsing collapses dot segments such as `/v1/../admin/`.
+  const schemeEnd = raw.indexOf("://");
+  const pathStart = schemeEnd >= 0 ? raw.indexOf("/", schemeEnd + 3) : -1;
+  const rawPath = pathStart >= 0 ? raw.slice(pathStart) : "/";
+  const apiPathPrefix = normalizeApiPathPrefix(rawPath);
   const parsed = new URL(url);
-  const apiPathPrefix = normalizeApiPathPrefix(parsed.pathname || "/");
+  if (normalizeApiPathPrefix(parsed.pathname || "/") !== apiPathPrefix) {
+    throw new Error("API base URL path must be normalized with no dot segments.");
+  }
   return {
     apiBaseUrl: `https://${host}${apiPathPrefix}`,
     apiHost: host,
@@ -313,7 +324,11 @@ export function normalizeCustomOAuthConfig(input: Record<string, unknown>): Cust
     const base = normalizeApiBaseUrl(input.apiBaseUrl);
     apiHost = base.apiHost;
     apiPathPrefixes = [base.apiPathPrefix];
-  } else if (typeof input.apiHost === "string" && Array.isArray(input.apiPathPrefixes) && input.apiPathPrefixes.length > 0) {
+  } else if (
+    typeof input.apiHost === "string" &&
+    Array.isArray(input.apiPathPrefixes) &&
+    input.apiPathPrefixes.length > 0
+  ) {
     apiHost = normalizePublicHttpsHost(input.apiHost, "API host");
     const prefixes: string[] = [];
     for (const entry of input.apiPathPrefixes) {

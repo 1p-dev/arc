@@ -1,11 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { withTimeout } from "../../infra/timeout.js";
 import { normalizeScopes, secretValue } from "../byo-oauth/bundle.js";
-import {
-  accountEmailFromIdToken,
-  RECONNECT_ERROR_CODES,
-  type OAuthTokenResult,
-} from "../byo-oauth/token-request.js";
+import { accountEmailFromIdToken, RECONNECT_ERROR_CODES, type OAuthTokenResult } from "../byo-oauth/token-request.js";
 import { readBoundedResponseText } from "../oauth-utils.js";
 import type { CustomOAuthClientAuthMethod } from "./config.js";
 import { guardedCustomOAuthRequest, type CustomOAuthFetchGuardOptions } from "./ssrf-fetch.js";

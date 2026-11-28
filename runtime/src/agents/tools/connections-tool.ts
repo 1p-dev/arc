@@ -506,7 +506,12 @@ export function createConnectionsTool(
           }
           return jsonResult({
             status: "ok",
-            ...(await runtime.start({ adapter, ...(credentialRef ? { credentialRef } : {}), options, caller: context })),
+            ...(await runtime.start({
+              adapter,
+              ...(credentialRef ? { credentialRef } : {}),
+              options,
+              caller: context,
+            })),
           });
         }
         if (action === "status") {

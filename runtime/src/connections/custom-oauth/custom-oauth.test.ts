@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
@@ -11,20 +12,10 @@ import { intentStore } from "../cloud-drive/cloud-drive.test-helpers.js";
 import { projectConnectionBrokerMaterial } from "../material-projector.js";
 import { CONNECTIONS_PAGE_SESSION } from "../runtime.js";
 import { createConnectionService } from "../service.js";
-import {
-  bindExistingVaultClientForCustomOAuth,
-  createCustomOAuthConnectionAdapter,
-} from "./adapter.js";
-import {
-  parseCustomOAuthBundle,
-  serializeCustomOAuthBundle,
-  serializeCustomOAuthCapturedClient,
-} from "./bundle.js";
-import {
-  CUSTOM_OAUTH_ADAPTER_ID,
-  CUSTOM_OAUTH_TOKEN_ENV_ALIAS,
-  normalizeCustomOAuthConfig,
-} from "./config.js";
+import type { ConnectionDelivery } from "../types.js";
+import { bindExistingVaultClientForCustomOAuth, createCustomOAuthConnectionAdapter } from "./adapter.js";
+import { parseCustomOAuthBundle, serializeCustomOAuthBundle, serializeCustomOAuthCapturedClient } from "./bundle.js";
+import { CUSTOM_OAUTH_ADAPTER_ID, CUSTOM_OAUTH_TOKEN_ENV_ALIAS, normalizeCustomOAuthConfig } from "./config.js";
 import { CustomOAuthPkceStore } from "./token-exchange.js";
 
 const PAGE_CALLER = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
@@ -172,16 +163,19 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     );
   }
 
-  function makeService(opts: {
-    fetch?: typeof globalThis.fetch;
-    lookupFn?: Parameters<typeof createCustomOAuthConnectionAdapter>[0]["lookupFn"];
-    pkceStore?: CustomOAuthPkceStore;
-    intents?: ReturnType<typeof intentStore>;
-    deliver?: ReturnType<typeof vi.fn>;
-    stateToken?: () => string;
-    now?: () => number;
-  } = {}) {
-    const deliver = opts.deliver ?? vi.fn(async () => ({ deliveryId: "d-1", status: "delivered" as const }));
+  function makeService(
+    opts: {
+      fetch?: typeof globalThis.fetch;
+      lookupFn?: Parameters<typeof createCustomOAuthConnectionAdapter>[0]["lookupFn"];
+      pkceStore?: CustomOAuthPkceStore;
+      intents?: ReturnType<typeof intentStore>;
+      deliver?: ConnectionDelivery;
+      stateToken?: () => string;
+      now?: () => number;
+    } = {},
+  ) {
+    const deliver: ConnectionDelivery =
+      opts.deliver ?? vi.fn<ConnectionDelivery>(async () => ({ deliveryId: "d-1", status: "delivered" }));
     const intents = opts.intents ?? intentStore();
     const pkceStore = opts.pkceStore ?? new CustomOAuthPkceStore();
     const service = createConnectionService({
@@ -339,9 +333,9 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     let capturedTokenBody = "";
     const apiCalls: Array<{ url: string; method?: string; auth?: string | null }> = [];
     const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input);
+      const url = textFromUnknown(input);
       if (url === "https://oauth2.googleapis.com/token") {
-        capturedTokenBody = String(init?.body ?? "");
+        capturedTokenBody = typeof init?.body === "string" ? init.body : "";
         const params = new URLSearchParams(capturedTokenBody);
         if (params.get("grant_type") === "authorization_code") {
           return new Response(
@@ -384,7 +378,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       options: {},
       caller: PAGE_CALLER,
     });
-    const authUrl = new URL(String(started.authorizationUrl));
+    const authUrl = new URL(textFromUnknown(started.authorizationUrl));
     expect(authUrl.origin + authUrl.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(authUrl.searchParams.get("client_id")).toBe(CLIENT_ID);
     expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
@@ -424,7 +418,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     expect(JSON.stringify(listed)).not.toContain(CLIENT_SECRET);
     expect(JSON.stringify(listed)).not.toContain(REFRESH_TOKEN);
 
-    const ref = listed[0]!.connectionRef;
+    const ref = listed[0].connectionRef;
 
     // Direct GET request succeeds, injects Bearer, and redacts exact echoed token.
     const resp = await service.runtime.request({
@@ -565,17 +559,18 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
 
   it("refuses callback when RFC 9207 iss does not match, when scopes are missing, and scrubs error_description", async () => {
     const saved = await captureClientItem();
-    const mockFetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          access_token: ACCESS_TOKEN, // secret-scan-ok: test fixture
-          refresh_token: REFRESH_TOKEN, // secret-scan-ok: test fixture
-          expires_in: 3600,
-          scope: "openid email",
-        }),
-        { status: 200 },
-      ),
-    ) as unknown as typeof globalThis.fetch;
+    const mockFetch = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: ACCESS_TOKEN, // secret-scan-ok: test fixture
+            refresh_token: REFRESH_TOKEN, // secret-scan-ok: test fixture
+            expires_in: 3600,
+            scope: "openid email",
+          }),
+          { status: 200 },
+        ),
+    );
 
     let seq = 0;
     const states = [
@@ -583,15 +578,20 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       "state_missing_scopes_1234567890abcdef",
       "state_error_desc_scrub_1234567890abcd",
     ];
-    const deliver = vi.fn(async () => ({ deliveryId: "d", status: "delivered" as const }));
+    const deliver = vi.fn<ConnectionDelivery>(async () => ({ deliveryId: "d", status: "delivered" }));
     const { service } = makeService({
       fetch: mockFetch,
       deliver,
-      stateToken: () => states[seq++]!,
+      stateToken: () => states[seq++],
     });
 
     // 1. Wrong iss fails before touching token endpoint.
-    await service.runtime.start({ adapter: CUSTOM_OAUTH_ADAPTER_ID, credentialRef: saved.ref, options: {}, caller: PAGE_CALLER });
+    await service.runtime.start({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      credentialRef: saved.ref,
+      options: {},
+      caller: PAGE_CALLER,
+    });
     const badIss = await service.oauthCallback(CUSTOM_OAUTH_ADAPTER_ID, {
       state: states[0],
       code: "c1",
@@ -601,24 +601,39 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     expect(mockFetch).not.toHaveBeenCalled();
 
     // 2. Missing requested scope fails closed.
-    await service.runtime.start({ adapter: CUSTOM_OAUTH_ADAPTER_ID, credentialRef: saved.ref, options: {}, caller: PAGE_CALLER });
+    await service.runtime.start({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      credentialRef: saved.ref,
+      options: {},
+      caller: PAGE_CALLER,
+    });
     const shortScope = await service.oauthCallback(CUSTOM_OAUTH_ADAPTER_ID, {
       state: states[1],
       code: "c2",
       iss: "https://accounts.google.com",
     });
     expect(shortScope.html).toContain("Permissions missing");
-    const st2 = await service.runtime.status({ adapter: CUSTOM_OAUTH_ADAPTER_ID, connectionId: states[1], caller: PAGE_CALLER });
+    const st2 = await service.runtime.status({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      connectionId: states[1],
+      caller: PAGE_CALLER,
+    });
     expect(st2).toMatchObject({ status: "failed", errorCode: "missing_scopes" });
 
     // 3. Token endpoint error_description never reaches chat or status.
-    mockFetch.mockImplementationOnce(async () =>
-      new Response(
-        JSON.stringify({ error: "invalid_grant", error_description: "SENSITIVE_INTERNAL_PROVIDER_DETAIL_XYZ" }),
-        { status: 400 },
-      ),
+    mockFetch.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({ error: "invalid_grant", error_description: "SENSITIVE_INTERNAL_PROVIDER_DETAIL_XYZ" }),
+          { status: 400 },
+        ),
     );
-    await service.runtime.start({ adapter: CUSTOM_OAUTH_ADAPTER_ID, credentialRef: saved.ref, options: {}, caller: PAGE_CALLER });
+    await service.runtime.start({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      credentialRef: saved.ref,
+      options: {},
+      caller: PAGE_CALLER,
+    });
     const errCb = await service.oauthCallback(CUSTOM_OAUTH_ADAPTER_ID, {
       state: states[2],
       code: "c3",
@@ -647,8 +662,8 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       material: bundleMaterial,
     });
 
-    const mockFetch = vi.fn(async () =>
-      new Response(JSON.stringify({ access_token: ACCESS_TOKEN, expires_in: 3600 }), { status: 200 }), // secret-scan-ok: test fixture
+    const mockFetch = vi.fn(
+      async () => new Response(JSON.stringify({ access_token: ACCESS_TOKEN, expires_in: 3600 }), { status: 200 }), // secret-scan-ok: test fixture
     ) as unknown as typeof globalThis.fetch;
     makeService({ fetch: mockFetch });
 
@@ -734,7 +749,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
 
     let refreshCount = 0;
     const mockFetch = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
+      const url = textFromUnknown(input);
       if (url === "https://oauth2.googleapis.com/token") {
         refreshCount += 1;
         await new Promise((resolve) => setTimeout(resolve, 25));
@@ -744,11 +759,19 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
         );
       }
       events.push("api_call");
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     }) as unknown as typeof globalThis.fetch;
 
     const { service } = makeService({ fetch: mockFetch });
-    const ref = { source: "connection" as const, provider: "player-one" as const, adapter: CUSTOM_OAUTH_ADAPTER_ID, id: item.id };
+    const ref = {
+      source: "connection" as const,
+      provider: "player-one" as const,
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      id: item.id,
+    };
 
     // Fire concurrent `request` + broker projection simultaneously: single-flight means only 1 refresh call.
     const [reqResult, brokerToken] = await Promise.all([
@@ -791,7 +814,12 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     expect(events[1]).toBe("api_call");
 
     const updated = await vault.resolveForIntegration(
-      { principalType: "integration", principalId: CUSTOM_OAUTH_ADAPTER_ID, consumer: CUSTOM_OAUTH_ADAPTER_ID, purpose: "verify" },
+      {
+        principalType: "integration",
+        principalId: CUSTOM_OAUTH_ADAPTER_ID,
+        consumer: CUSTOM_OAUTH_ADAPTER_ID,
+        purpose: "verify",
+      },
       item.id,
     );
     expect(parseCustomOAuthBundle(updated).refreshToken).toBe(ROTATED_REFRESH);
@@ -869,7 +897,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
 
     const revokeCalls: Array<{ url: string; auth?: string | null; body: string }> = [];
     const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input);
+      const url = textFromUnknown(input);
       if (url === "https://oauth2.googleapis.com/token") {
         return new Response(
           JSON.stringify({
@@ -885,7 +913,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
         revokeCalls.push({
           url,
           auth: new Headers(init?.headers).get("authorization"),
-          body: String(init?.body ?? ""),
+          body: typeof init?.body === "string" ? init.body : "",
         });
         return new Response("", { status: 200 });
       }
@@ -895,7 +923,12 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     const { service } = makeService({ fetch: mockFetch });
     const boundRef = { source: "vault" as const, provider: "player-one" as const, id: bound.credentialItemId };
 
-    await service.runtime.start({ adapter: CUSTOM_OAUTH_ADAPTER_ID, credentialRef: boundRef, options: {}, caller: PAGE_CALLER });
+    await service.runtime.start({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      credentialRef: boundRef,
+      options: {},
+      caller: PAGE_CALLER,
+    });
     const cb = await service.oauthCallback(CUSTOM_OAUTH_ADAPTER_ID, { state: STATE, code: "auth-code-basic" });
     expect(cb.statusCode).toBe(200);
 

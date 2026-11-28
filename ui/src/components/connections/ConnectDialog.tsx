@@ -193,7 +193,8 @@ export function ConnectDialog({
         return;
       }
 
-      const rawSecret = held && typeof values[held.id] === "string" ? values[held.id] : "";
+      const heldValue = held ? values[held.id] : undefined;
+      const rawSecret = typeof heldValue === "string" ? heldValue : "";
       if (!held?.persist) throw new Error("This step has nothing to save.");
       const captureBody = buildCustomOAuthCapturePayload({ rawSecret, clientId, config });
       const baseUrl = gw.httpBaseUrl;
@@ -254,7 +255,8 @@ export function ConnectDialog({
           }
         } else {
           const held = step.form.fields.find((field) => field.type === "secret");
-          const rawSecret = held && typeof values[held.id] === "string" ? values[held.id] : "";
+          const heldValue = held ? values[held.id] : undefined;
+      const rawSecret = typeof heldValue === "string" ? heldValue : "";
           const clientId = typeof values.clientId === "string" ? values.clientId : undefined;
           // Validate JSON/clientId syntax locally before moving to the Review & Confirm screen.
           buildCustomOAuthCapturePayload({ rawSecret, clientId, config: normalized });

@@ -86,11 +86,7 @@ export function isCustomOAuthBundle(material: Uint8Array): boolean {
     return false;
   }
   const { provider, clientSecret, refreshToken } = record as Record<string, unknown>;
-  return (
-    provider === CUSTOM_OAUTH_ADAPTER_ID &&
-    typeof clientSecret === "string" &&
-    typeof refreshToken === "string"
-  );
+  return provider === CUSTOM_OAUTH_ADAPTER_ID && typeof clientSecret === "string" && typeof refreshToken === "string";
 }
 
 export function parseCustomOAuthBundle(material: Uint8Array): CustomOAuthBundle {
@@ -222,7 +218,13 @@ export function parseCustomOAuthCapturedClient(material: Uint8Array): CustomOAut
   }
   const clientId = secretValue(record.clientId); // secret-scan-ok: parsed Vault material
   const clientSecret = secretValue(record.clientSecret); // secret-scan-ok: parsed Vault material
-  if (!clientId || !clientSecret || !record.config || typeof record.config !== "object" || Array.isArray(record.config)) {
+  if (
+    !clientId ||
+    !clientSecret ||
+    !record.config ||
+    typeof record.config !== "object" ||
+    Array.isArray(record.config)
+  ) {
     throw invalid();
   }
   const config = normalizeCustomOAuthConfig(record.config as Record<string, unknown>);

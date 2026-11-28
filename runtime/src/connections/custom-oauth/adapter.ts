@@ -1,14 +1,8 @@
 import type { LookupFn } from "../../infra/net/ssrf.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-  VaultStoredItem,
-} from "../../vault/types.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../../vault/types.js";
 import { requireVaultUse } from "../byo-oauth/start.js";
-import { missingRequiredScopes } from "../byo-oauth/token-request.js";
 import {
   callerSession,
   callerVaultContext,
@@ -477,9 +471,7 @@ export function createCustomOAuthConnectionAdapter(
             adapter: CUSTOM_OAUTH_ADAPTER_ID,
             provider: label,
             status,
-            ...(status === "connected"
-              ? { connectionRef: connectionRef(PRINCIPAL, intent.credentialItemId) }
-              : {}),
+            ...(status === "connected" ? { connectionRef: connectionRef(PRINCIPAL, intent.credentialItemId) } : {}),
             ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
             ...(status === "failed" && intent.errorCode ? { errorCode: intent.errorCode } : {}),
           },
@@ -754,8 +746,12 @@ export function createCustomOAuthConnectionAdapter(
     if (!token.refreshToken) {
       throw new Error("missing_refresh_token");
     }
-    if (missingRequiredScopes(token.scopes, config.requestedScopes).length > 0) {
-      throw new Error("missing_scopes");
+    // RFC 6749 §3.3: compare scopes literally when the provider reports them, preserving URL scopes such as Google's.
+    if (token.scopes) {
+      const heldScopes = new Set(token.scopes);
+      if (config.requestedScopes.some((scope) => !heldScopes.has(scope))) {
+        throw new Error("missing_scopes");
+      }
     }
 
     const accountEmail = token.accountEmail;
@@ -786,7 +782,11 @@ export function createCustomOAuthConnectionAdapter(
     try {
       state = stateToken(callback.state ?? "");
     } catch {
-      return page(400, "Invalid connection link", "This Custom OAuth connection link is invalid. You can close this tab.");
+      return page(
+        400,
+        "Invalid connection link",
+        "This Custom OAuth connection link is invalid. You can close this tab.",
+      );
     }
     const currentNow = now();
     const service = await vault();
@@ -798,7 +798,8 @@ export function createCustomOAuthConnectionAdapter(
         "This Custom OAuth connection has expired or does not exist. You can close this tab.",
       );
     }
-    const label = typeof existing.options.name === "string" && existing.options.name ? existing.options.name : "Custom OAuth";
+    const label =
+      typeof existing.options.name === "string" && existing.options.name ? existing.options.name : "Custom OAuth";
     const connectedPage = page(
       200,
       `${label} connected`,
@@ -820,11 +821,7 @@ export function createCustomOAuthConnectionAdapter(
     }
     if (existing.expiresAt <= currentNow) {
       await finishIntent(existing, service, "expired", { errorCode: "expired" });
-      return page(
-        200,
-        "Connection link expired",
-        `Return to Arc and start ${label} again on the Connections page.`,
-      );
+      return page(200, "Connection link expired", `Return to Arc and start ${label} again on the Connections page.`);
     }
 
     const intent = store.claim(CUSTOM_OAUTH_ADAPTER_ID, state, currentNow, PROCESSING_LEASE_MS);
@@ -1101,7 +1098,9 @@ export function createCustomOAuthConnectionAdapter(
 
   async function describeAccount(input: {
     item: ConnectionItemView;
-  }): Promise<Partial<Pick<ConnectionAccount, "displayName" | "apiTarget" | "access" | "scopes" | "revocationConfigured">>> {
+  }): Promise<
+    Partial<Pick<ConnectionAccount, "displayName" | "apiTarget" | "access" | "scopes" | "revocationConfigured">>
+  > {
     try {
       const bundle = await loadConnectedBundle(input.item);
       return {
@@ -1122,7 +1121,9 @@ export function createCustomOAuthConnectionAdapter(
     manifest: CUSTOM_OAUTH_CONNECTION_MANIFEST,
     requirements: async (options) => {
       const cb = callbackUrl();
-      const hasAnyOption = Object.values(options).some((value) => value !== undefined && value !== null && value !== "");
+      const hasAnyOption = Object.values(options).some(
+        (value) => value !== undefined && value !== null && value !== "",
+      );
       const normalized = hasAnyOption ? normalizeCustomOAuthConfig(options) : undefined;
       return {
         callbackUrl: cb,
