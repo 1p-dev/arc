@@ -162,6 +162,7 @@ function isCompatiblePluginIdHint(idHint: string | undefined, manifestId: string
   }
   return (
     normalizedHint === `${manifestId}-provider` ||
+    manifestId === `${normalizedHint}-provider` ||
     normalizedHint === `${manifestId}-plugin` ||
     normalizedHint === `${manifestId}-sandbox` ||
     normalizedHint === `${manifestId}-media-understanding`
