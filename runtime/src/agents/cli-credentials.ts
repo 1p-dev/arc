@@ -473,6 +473,7 @@ export type ClaudeCliProvisionResult =
         | "legacy_scope"
         | "vault_unavailable"
         | "write_failed";
+      scopeSource?: "stored" | "jwt" | "fallback";
     };
 
 /**
@@ -497,6 +498,7 @@ export type CliProvisionResult =
         | "legacy_scope"
         | "vault_unavailable"
         | "write_failed";
+      scopeSource?: "stored" | "jwt" | "fallback";
     };
 
 export function readCodexCliCredentials(options?: {

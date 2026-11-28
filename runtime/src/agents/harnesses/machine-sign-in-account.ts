@@ -8,6 +8,7 @@
  */
 
 import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
   MACHINE_SIGN_IN_METADATA,
   type MachineSignInProvider,
   type MachineSignInStatus,
@@ -21,6 +22,11 @@ import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import type { HarnessSignInChange } from "./types.js";
 
 const log = createSubsystemLogger("agents/machine-sign-in-account");
+
+function accountLogEventPrefix(provider: MachineSignInProvider): string {
+  // Keep Antigravity's historical evt=agy-account-* names intact for logs and checks.
+  return provider === GOOGLE_ANTIGRAVITY_PROVIDER ? "agy-account" : "machine-sign-in";
+}
 
 /** The longest email kept: an address, never a message. */
 const MAX_EMAIL = 254;
@@ -162,7 +168,7 @@ async function applyAndStore(
   const account = machineSignInAccountOf(store, nodeId, provider);
   if (changed && account) {
     log.info(
-      `evt=machine-sign-in-recorded profile=${machineSignInProfileId(nodeId, provider)} status=${account.status} by=${params.change.kind}`,
+      `evt=${accountLogEventPrefix(provider)}-recorded profile=${machineSignInProfileId(nodeId, provider)} status=${account.status} by=${params.change.kind}`,
     );
   }
   return account;
@@ -184,18 +190,19 @@ export async function recordMachineSignIn(
 ): Promise<MachineSignInCredential | undefined> {
   const { provider } = params;
   const profileId = machineSignInProfileId(params.nodeId, provider);
+  const eventPrefix = accountLogEventPrefix(provider);
   try {
     const account = await applyAndStore(params, deps);
     if (params.change.kind === "resting" && account) {
       // The rest is the account's usage cooldown, through that cooldown's own writer, under its own lock.
       const { rest } = params.change;
       await deps.markCooldown({ store: deps.read(), profileId, until: rest.until, reason: rest.reason });
-      log.info(`evt=machine-sign-in-resting profile=${profileId} until=${new Date(rest.until).toISOString()}`);
+      log.info(`evt=${eventPrefix}-resting profile=${profileId} until=${new Date(rest.until).toISOString()}`);
     }
     return account;
   } catch (error) {
     log.warn(
-      `evt=machine-sign-in-unwritten profile=${profileId} error=${error instanceof Error ? error.name : "Error"}`,
+      `evt=${eventPrefix}-unwritten profile=${profileId} error=${error instanceof Error ? error.name : "Error"}`,
     );
     return undefined;
   }

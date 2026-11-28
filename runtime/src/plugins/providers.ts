@@ -1,11 +1,17 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
-import { setMachineSignInProviderResolver } from "../canon/machine-sign-in.js";
+import { setMachineSignInProviderResolver, setRoutableProviderGuard } from "../canon/machine-sign-in.js";
+import { curatedProviderRoutingKinds } from "../catalog/provider-offers.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { ownsConnectableProviderType } from "./catalogue-hook-providers.js";
-import { hasExplicitPluginConfig } from "./config-state.js";
-import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
+import {
+  hasExplicitPluginConfig,
+  normalizePluginsConfig,
+  type NormalizedPluginsConfig,
+  resolveEffectiveEnableState,
+} from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
-import { loadPluginManifestRegistry } from "./manifest-registry.js";
+import { loadPluginManifestRegistry, type PluginManifestRecord, type PluginManifestRegistry } from "./manifest-registry.js";
 import type { PluginOrigin, ProviderSignInCapabilities, ProviderUsageMetadata } from "./types.js";
 
 export function withBundledProviderVitestCompat(params: {
@@ -240,9 +246,98 @@ export function resolveAllSignInPluginScope(
   return buildSignInPluginScope(matched);
 }
 
+function resolveEffectiveManifestConfig(config?: PluginLoadOptions["config"]): PlayerOneConfig {
+  if (config !== undefined) {
+    return config;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    return {};
+  }
+}
+
+function isPluginIncludedForManifestRead(
+  plugin: PluginManifestRecord,
+  effectiveConfig: PlayerOneConfig,
+  normalizedPluginsConfig: NormalizedPluginsConfig,
+): boolean {
+  if (plugin.origin === "bundled") {
+    return true;
+  }
+  if (!normalizedPluginsConfig.enabled) {
+    return false;
+  }
+  return resolveEffectiveEnableState({
+    id: plugin.id,
+    origin: plugin.origin,
+    config: normalizedPluginsConfig,
+    rootConfig: effectiveConfig,
+  }).enabled;
+}
+
+function pluginDeclaresRoutableProvider(plugin: PluginManifestRecord, normalizedProvider: string): boolean {
+  if (!plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider)) {
+    return false;
+  }
+  let signInCaps: ProviderSignInCapabilities | undefined;
+  for (const [providerId, caps] of Object.entries(plugin.providerSignIn ?? {})) {
+    if (normalizeProviderId(providerId) === normalizedProvider) {
+      signInCaps = caps;
+      break;
+    }
+  }
+  const hasHarnessSignIn = Boolean(normalizeHarnessKey(signInCaps?.harnessSignIn));
+  const hasOtherSignInCap = Boolean(
+    signInCaps?.webOAuth ||
+      signInCaps?.deviceSignIn ||
+      signInCaps?.accountIdentity ||
+      signInCaps?.refreshOAuth ||
+      (signInCaps?.cliProjection && signInCaps.cliProjection.length > 0),
+  );
+  const hasAuthMethods = Object.entries(plugin.providerAuthKinds ?? {}).some(
+    ([providerId, kinds]) => normalizeProviderId(providerId) === normalizedProvider && kinds.length > 0,
+  );
+  const hasEnvVars = Object.entries(plugin.providerEnvVars ?? {}).some(
+    ([providerId, vars]) => normalizeProviderId(providerId) === normalizedProvider && vars.length > 0,
+  );
+  const hasUsage = Object.keys(plugin.providerUsage ?? {}).some(
+    (providerId) => normalizeProviderId(providerId) === normalizedProvider,
+  );
+  return !hasHarnessSignIn || hasOtherSignInCap || hasAuthMethods || hasEnvVars || hasUsage || Boolean(plugin.providerMessagesForward);
+}
+
+function isProviderRoutableByCatalogueOrPlugin(params: {
+  provider: string;
+  registry?: PluginManifestRegistry;
+  effectiveConfig?: PlayerOneConfig;
+  normalizedPluginsConfig?: NormalizedPluginsConfig;
+}): boolean {
+  const normalized = normalizeProviderId(params.provider);
+  if (!normalized) {
+    return false;
+  }
+  if (curatedProviderRoutingKinds(normalized).length > 0) {
+    return true;
+  }
+  const effectiveConfig = params.effectiveConfig ?? resolveEffectiveManifestConfig();
+  const normalizedPluginsConfig = params.normalizedPluginsConfig ?? normalizePluginsConfig(effectiveConfig.plugins);
+  const registry = params.registry ?? loadPluginManifestRegistry({ config: effectiveConfig });
+  for (const plugin of registry.plugins) {
+    if (!isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)) {
+      continue;
+    }
+    if (pluginDeclaresRoutableProvider(plugin, normalized)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Machine-held own-sign-in entries declared in discovered plugin manifests
+ * Machine-held own-sign-in entries declared in bundled or enabled plugin manifests
  * (`providerSignIn[providerId].harnessSignIn`), answered without loading JS.
+ * Disabled non-bundled plugins and any provider routable by the catalogue or a plugin are excluded.
  */
 export function resolveMachineSignInEntriesFromManifests(
   params: {
@@ -251,22 +346,33 @@ export function resolveMachineSignInEntriesFromManifests(
     env?: PluginLoadOptions["env"];
   } = {},
 ): Array<{ provider: string; harness: string; pluginId: string; origin: PluginOrigin }> {
+  const effectiveConfig = resolveEffectiveManifestConfig(params.config);
+  const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
   const registry = loadPluginManifestRegistry({
-    config: params.config,
+    config: effectiveConfig,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
   const entries: Array<{ provider: string; harness: string; pluginId: string; origin: PluginOrigin }> = [];
-  for (const plugin of registry.plugins) {
-    if (!plugin.providerSignIn) {
+  const ordered = [
+    ...registry.plugins.filter((plugin) => plugin.origin === "bundled"),
+    ...registry.plugins.filter((plugin) => plugin.origin !== "bundled"),
+  ];
+  for (const plugin of ordered) {
+    if (!plugin.providerSignIn || !isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)) {
       continue;
     }
     for (const [providerId, caps] of Object.entries(plugin.providerSignIn)) {
       const harness = normalizeHarnessKey(caps?.harnessSignIn);
       const provider = normalizeProviderId(providerId);
-      if (provider && harness) {
-        entries.push({ provider, harness, pluginId: plugin.id, origin: plugin.origin });
+      if (
+        !provider ||
+        !harness ||
+        isProviderRoutableByCatalogueOrPlugin({ provider, registry, effectiveConfig, normalizedPluginsConfig })
+      ) {
+        continue;
       }
+      entries.push({ provider, harness, pluginId: plugin.id, origin: plugin.origin });
     }
   }
   return entries;
@@ -348,7 +454,7 @@ export function resolveCliProjectionPluginScope(params: {
   return buildSignInPluginScope(matched);
 }
 
-/** Every CLI-projection harness id declared in plugin manifests (zero JS load). */
+/** Every CLI-projection harness id declared in bundled or enabled plugin manifests (zero JS load). */
 export function resolveCliProjectionHarnessesFromManifests(
   params: {
     config?: PluginLoadOptions["config"];
@@ -356,13 +462,18 @@ export function resolveCliProjectionHarnessesFromManifests(
     env?: PluginLoadOptions["env"];
   } = {},
 ): string[] {
+  const effectiveConfig = resolveEffectiveManifestConfig(params.config);
+  const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
   const registry = loadPluginManifestRegistry({
-    config: params.config,
+    config: effectiveConfig,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
   const harnesses = new Set<string>();
   for (const plugin of registry.plugins) {
+    if (!isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)) {
+      continue;
+    }
     for (const caps of Object.values(plugin.providerSignIn ?? {})) {
       for (const harness of caps?.cliProjection ?? []) {
         const normalized = normalizeHarnessKey(harness);
@@ -375,7 +486,7 @@ export function resolveCliProjectionHarnessesFromManifests(
   return [...harnesses].toSorted((a, b) => a.localeCompare(b));
 }
 
-/** First CLI-projection harness id declared in manifests for `provider`, if any (zero JS load). */
+/** First CLI-projection harness id declared in bundled or enabled manifests for `provider`, if any (zero JS load). */
 export function resolveCliProjectionHarnessForProviderFromManifests(params: {
   provider: string;
   config?: PluginLoadOptions["config"];
@@ -386,12 +497,21 @@ export function resolveCliProjectionHarnessForProviderFromManifests(params: {
   if (!normalizedProvider) {
     return undefined;
   }
+  const effectiveConfig = resolveEffectiveManifestConfig(params.config);
+  const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
   const registry = loadPluginManifestRegistry({
-    config: params.config,
+    config: effectiveConfig,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of registry.plugins) {
+  const ordered = [
+    ...registry.plugins.filter((plugin) => plugin.origin === "bundled"),
+    ...registry.plugins.filter((plugin) => plugin.origin !== "bundled"),
+  ];
+  for (const plugin of ordered) {
+    if (!isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)) {
+      continue;
+    }
     for (const [providerId, caps] of Object.entries(plugin.providerSignIn ?? {})) {
       if (normalizeProviderId(providerId) === normalizedProvider && caps?.cliProjection?.length) {
         const first = normalizeHarnessKey(caps.cliProjection[0]);
@@ -404,7 +524,7 @@ export function resolveCliProjectionHarnessForProviderFromManifests(params: {
   return undefined;
 }
 
-/** Static `providerAgentUse` switch metadata for `provider` from plugin manifests alone (zero JS load). */
+/** Static `providerAgentUse` switch metadata for `provider` from bundled or enabled plugin manifests (zero JS load). */
 export function resolveProviderAgentUseFromManifests(params: {
   provider: string;
   config?: PluginLoadOptions["config"];
@@ -415,13 +535,19 @@ export function resolveProviderAgentUseFromManifests(params: {
   if (!normalizedProvider) {
     return undefined;
   }
+  const effectiveConfig = resolveEffectiveManifestConfig(params.config);
+  const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
   const registry = loadPluginManifestRegistry({
-    config: params.config,
+    config: effectiveConfig,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of registry.plugins) {
-    if (!plugin.providerAgentUse) {
+  const ordered = [
+    ...registry.plugins.filter((plugin) => plugin.origin === "bundled"),
+    ...registry.plugins.filter((plugin) => plugin.origin !== "bundled"),
+  ];
+  for (const plugin of ordered) {
+    if (!plugin.providerAgentUse || !isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig)) {
       continue;
     }
     for (const [providerId, facts] of Object.entries(plugin.providerAgentUse)) {
@@ -434,6 +560,27 @@ export function resolveProviderAgentUseFromManifests(params: {
 }
 
 let resolvingMachineSignInProviders = false;
+setRoutableProviderGuard((provider) => {
+  const normalized = normalizeProviderId(provider);
+  if (!normalized) {
+    return false;
+  }
+  if (curatedProviderRoutingKinds(normalized).length > 0) {
+    return true;
+  }
+  if (resolvingMachineSignInProviders) {
+    return false;
+  }
+  resolvingMachineSignInProviders = true;
+  try {
+    return isProviderRoutableByCatalogueOrPlugin({ provider: normalized });
+  } catch {
+    return false;
+  } finally {
+    resolvingMachineSignInProviders = false;
+  }
+});
+
 setMachineSignInProviderResolver(() => {
   if (resolvingMachineSignInProviders) {
     return [];

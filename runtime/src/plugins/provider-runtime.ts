@@ -878,28 +878,28 @@ function normalizeCliProjections(projection: ProviderPlugin["cliProjection"]): r
   return Array.isArray(projection) ? projection : [projection as ProviderCliProjection];
 }
 
-function preferNonBundled<T extends { pluginId?: string; id: string }>(
+function preferBundled<T extends { pluginId?: string; id: string }>(
   plugins: readonly T[],
   bundledIds: readonly string[],
 ): T[] {
   const bundled = new Set(bundledIds);
+  const bundledPlugins: T[] = [];
   const nonBundled: T[] = [];
-  const rest: T[] = [];
   for (const plugin of plugins) {
     if (bundled.has(plugin.pluginId ?? plugin.id)) {
-      rest.push(plugin);
+      bundledPlugins.push(plugin);
     } else {
       nonBundled.push(plugin);
     }
   }
-  return [...nonBundled, ...rest];
+  return [...bundledPlugins, ...nonBundled];
 }
 
 /**
  * Resolve the extension-registered `harnessSignIn` hook for `harness`.
  * Manifest-scoped: bundled plugins without `providerSignIn[*].harnessSignIn === harness`
- * are never loaded; bundled plugins stay active under `plugins.enabled: false`;
- * disabled non-bundled plugins are never loaded.
+ * are never loaded; bundled plugins win for harnesses they own and stay active under
+ * `plugins.enabled: false`; disabled non-bundled plugins are never loaded.
  */
 export function resolveProviderHarnessSignInWithPlugin(params: {
   harness: string;
@@ -921,7 +921,7 @@ export function resolveProviderHarnessSignInWithPlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of preferNonBundled(plugins, scope.bundledIds)) {
+  for (const plugin of preferBundled(plugins, scope.bundledIds)) {
     const hook = plugin.harnessSignIn;
     if (hook && hook.harness.trim().toLowerCase() === target) {
       return { provider: plugin.id, harnessSignIn: hook };
@@ -932,7 +932,7 @@ export function resolveProviderHarnessSignInWithPlugin(params: {
 
 /**
  * Resolve every extension-registered `harnessSignIn` hook, deduplicated by
- * harness id (non-bundled extensions take precedence over bundled ones).
+ * harness id (bundled extensions win for harnesses they own).
  */
 export function resolveAllProviderHarnessSignInsWithPlugin(
   params: {
@@ -953,7 +953,7 @@ export function resolveAllProviderHarnessSignInsWithPlugin(
   });
   const seen = new Set<string>();
   const resolved: Array<{ provider: string; harnessSignIn: ProviderHarnessSignIn }> = [];
-  for (const plugin of preferNonBundled(plugins, scope.bundledIds)) {
+  for (const plugin of preferBundled(plugins, scope.bundledIds)) {
     const hook = plugin.harnessSignIn;
     const key = hook?.harness.trim().toLowerCase();
     if (!hook || !key || seen.has(key)) {
@@ -967,8 +967,8 @@ export function resolveAllProviderHarnessSignInsWithPlugin(
 
 /**
  * Resolve the extension-registered `cliProjection` hook for `harness`.
- * Bundled providers stay active under `plugins.enabled: false`; disabled
- * non-bundled plugins are never loaded.
+ * Bundled providers win for harnesses they own (e.g. `claude`, `codex`) and stay
+ * active under `plugins.enabled: false`; disabled non-bundled plugins are never loaded.
  */
 export function resolveProviderCliProjectionWithPlugin(params: {
   harness: string;
@@ -990,7 +990,7 @@ export function resolveProviderCliProjectionWithPlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of preferNonBundled(plugins, scope.bundledIds)) {
+  for (const plugin of preferBundled(plugins, scope.bundledIds)) {
     const match = normalizeCliProjections(plugin.cliProjection).find(
       (entry) => entry.harness.trim().toLowerCase() === target,
     );
@@ -1003,8 +1003,8 @@ export function resolveProviderCliProjectionWithPlugin(params: {
 
 /**
  * Resolve the CLI projection harness id for `provider` (used after OAuth refresh).
- * Answered from manifests with zero JS load for bundled plugins; non-bundled
- * plugins fall back to checking their enabled registration.
+ * Answered from manifests with zero JS load for bundled plugins (which win for
+ * providers they own); enabled non-bundled plugins fall back to their registration.
  */
 export function resolveProviderCliProjectionHarnessForProviderWithPlugin(params: {
   provider: string;
@@ -1027,22 +1027,32 @@ export function resolveProviderCliProjectionHarnessForProviderWithPlugin(params:
   if (matching.length === 0) {
     return undefined;
   }
-  if (matching.every((plugin) => plugin.origin === "bundled")) {
-    return resolveCliProjectionHarnessForProviderFromManifests(params);
+  const fromManifest = resolveCliProjectionHarnessForProviderFromManifests(params);
+  if (matching.some((plugin) => plugin.origin === "bundled")) {
+    return fromManifest;
+  }
+  if (fromManifest) {
+    return fromManifest;
   }
   const nonBundledIds = [
     ...new Set(matching.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
   ].toSorted((a, b) => a.localeCompare(b));
-  const bundledIds = [
-    ...new Set(matching.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
-  ].toSorted((a, b) => a.localeCompare(b));
-  const { plugins } = resolveSignInPluginsForScope({
-    scope: { pluginIds: [...new Set([...nonBundledIds, ...bundledIds])], bundledIds },
+  const { enabledIds } = resolveEnabledNonBundledSignInIds({
+    nonBundledIds,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of preferNonBundled(plugins, bundledIds)) {
+  if (enabledIds.length === 0) {
+    return undefined;
+  }
+  const { plugins } = resolveSignInPluginsForScope({
+    scope: { pluginIds: enabledIds, bundledIds: [] },
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  for (const plugin of plugins) {
     if (!matchesProviderId(plugin, normalized)) {
       continue;
     }
@@ -1051,14 +1061,14 @@ export function resolveProviderCliProjectionHarnessForProviderWithPlugin(params:
       return first;
     }
   }
-  return resolveCliProjectionHarnessForProviderFromManifests(params);
+  return undefined;
 }
 
 /**
  * Resolve extension-supplied "Let my agents use it" switch defaults/notes for
  * `provider`. Answered from `providerAgentUse` manifests with zero JS load for
- * bundled providers; non-bundled providers fall back to their enabled plugin's
- * `agentUseSwitch ?? harnessSignIn.agentUseSwitch`.
+ * bundled providers (which win for providers they own); enabled non-bundled
+ * providers fall back to their plugin's `agentUseSwitch ?? harnessSignIn.agentUseSwitch`.
  */
 export function resolveProviderAgentUseSwitchWithPlugin(params: {
   provider: string;
@@ -1081,48 +1091,41 @@ export function resolveProviderAgentUseSwitchWithPlugin(params: {
   if (matching.length === 0) {
     return undefined;
   }
-  if (matching.every((plugin) => plugin.origin === "bundled")) {
-    return resolveProviderAgentUseFromManifests(params);
+  const fromManifest = resolveProviderAgentUseFromManifests(params);
+  if (matching.some((plugin) => plugin.origin === "bundled")) {
+    return fromManifest;
+  }
+  if (fromManifest) {
+    return fromManifest;
   }
   const nonBundledIds = [
     ...new Set(matching.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
   ].toSorted((a, b) => a.localeCompare(b));
-  // Check enabled non-bundled plugins first (manifest before JS load), then bundled manifest.
   const { enabledIds } = resolveEnabledNonBundledSignInIds({
     nonBundledIds,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  if (enabledIds.length > 0) {
-    const enabledSet = new Set(enabledIds);
-    for (const plugin of matching) {
-      if (plugin.origin === "bundled" || !enabledSet.has(plugin.id) || !plugin.providerAgentUse) {
-        continue;
-      }
-      for (const [providerId, facts] of Object.entries(plugin.providerAgentUse)) {
-        if (normalizeProviderId(providerId) === normalized) {
-          return facts;
-        }
-      }
+  if (enabledIds.length === 0) {
+    return undefined;
+  }
+  const { plugins } = resolveSignInPluginsForScope({
+    scope: { pluginIds: enabledIds, bundledIds: [] },
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  for (const plugin of plugins) {
+    if (!matchesProviderId(plugin, normalized)) {
+      continue;
     }
-    const { plugins } = resolveSignInPluginsForScope({
-      scope: { pluginIds: enabledIds, bundledIds: [] },
-      config: params.config,
-      workspaceDir: params.workspaceDir,
-      env: params.env,
-    });
-    for (const plugin of plugins) {
-      if (!matchesProviderId(plugin, normalized)) {
-        continue;
-      }
-      const facts = plugin.agentUseSwitch ?? plugin.harnessSignIn?.agentUseSwitch;
-      if (facts) {
-        return facts;
-      }
+    const facts = plugin.agentUseSwitch ?? plugin.harnessSignIn?.agentUseSwitch;
+    if (facts) {
+      return facts;
     }
   }
-  return resolveProviderAgentUseFromManifests(params);
+  return undefined;
 }
 
 export function resolveProviderWebOAuthWithPlugin(params: {

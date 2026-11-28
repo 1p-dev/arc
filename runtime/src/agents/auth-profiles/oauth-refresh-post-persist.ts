@@ -8,14 +8,15 @@ export async function applyOAuthRefreshPostPersistSideEffects(params: {
   profileId: string;
   store: AuthProfileStore;
 }): Promise<void> {
-  const harness = await resolveProviderCliProjectionHarnessForProviderWithPlugin({ provider: params.provider });
-  if (harness) {
-    try {
+  let harness: string | undefined;
+  try {
+    harness = await resolveProviderCliProjectionHarnessForProviderWithPlugin({ provider: params.provider });
+    if (harness) {
       const { provisionCliFromCanonical } = await import("../claude-cli-provision.js");
       await provisionCliFromCanonical(harness, { store: params.store, onlyIfProfileId: params.profileId });
-    } catch (error) {
-      log.warn(`${harness} CLI reprojection failed after OAuth refresh`, { error });
     }
+  } catch (error) {
+    log.warn(`${harness ?? params.provider} CLI reprojection failed after OAuth refresh`, { error });
   }
 
   // The runtime run loop handles SIGUSR2 as a model/provider cache flush. In a

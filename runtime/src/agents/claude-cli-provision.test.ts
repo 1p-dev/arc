@@ -290,7 +290,8 @@ describe("provisionCliFromCanonical (codex)", () => {
     }
   });
 
-  it("honors CODEX_HOME when no explicit homeDir is passed", async () => {
+  it("writes only to ~/.codex/auth.json and ignores CODEX_HOME (matching base)", async () => {
+    const h = home();
     const customCodexHome = path.join(tmp, "custom-codex-home");
     const store: AuthProfileStore = {
       version: 1,
@@ -304,11 +305,28 @@ describe("provisionCliFromCanonical (codex)", () => {
         },
       },
     };
-    const env = { ...process.env, CODEX_HOME: customCodexHome };
-    const result = await provisionCliFromCanonical("codex", { store, env });
-    expect(result.provisioned).toBe(true);
-    expect(fs.existsSync(path.join(customCodexHome, "auth.json"))).toBe(true);
-    expect(hasCanonicalCliCredentialFile("codex", { env })).toBe(true);
+    const previousCodexHome = process.env.CODEX_HOME;
+    const previousHome = process.env.HOME;
+    process.env.CODEX_HOME = customCodexHome;
+    process.env.HOME = h;
+    try {
+      const result = await provisionCliFromCanonical("codex", { store });
+      expect(result.provisioned).toBe(true);
+      expect(fs.existsSync(path.join(h, ".codex", "auth.json"))).toBe(true);
+      expect(fs.existsSync(path.join(customCodexHome, "auth.json"))).toBe(false);
+      expect(hasCanonicalCliCredentialFile("codex")).toBe(true);
+    } finally {
+      if (previousCodexHome === undefined) {
+        delete process.env.CODEX_HOME;
+      } else {
+        process.env.CODEX_HOME = previousCodexHome;
+      }
+      if (previousHome === undefined) {
+        delete process.env.HOME;
+      } else {
+        process.env.HOME = previousHome;
+      }
+    }
   });
 
   it("returns no_oauth_profile when the harness provider has no OAuth credential", async () => {

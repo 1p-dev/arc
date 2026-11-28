@@ -73,9 +73,10 @@ export function projectCodexCliFile(input: CodexCliOauthInput, ctx: CliProjectio
 
 export const codexCliProjection: ProviderCliProjection = {
   harness: "codex",
+  // Honors `~/.codex` (the default + what tenants use); a custom `CODEX_HOME` is not
+  // followed by the writer (only the reader resolves it), matching base cli-credentials.ts.
   homeName: ".codex",
   stateName: "codex",
-  homeEnv: "CODEX_HOME",
   selectProfile: ({ provider, store }) =>
     store.profiles[CODEX_CLI_PROJECTION_PROFILE_ID]?.type === "oauth" &&
     store.profiles[CODEX_CLI_PROJECTION_PROFILE_ID]?.provider === provider

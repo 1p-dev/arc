@@ -46,7 +46,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
   "src/agents/auth-profiles/store.ts": { branches: 9, machine: "parsed apart; no inline secret; saved as is" },
-  "src/agents/claude-cli-provision.ts": { branches: 1, machine: "OAuth only" },
+  "src/agents/claude-cli-provision.ts": {
+    branches: 2,
+    machine: "OAuth only (default selector + core provider/type ownership guard)",
+  },
   "src/agents/cooldown/usage-provider.ts": { branches: 2, machine: "no key resolved, so no meter read" },
   "src/agents/harnesses/setup-options.ts": { branches: 1, machine: "a catalogue plan, not a credential" },
   "src/agents/model-auth-label.ts": { branches: 2, machine: "its own label" },

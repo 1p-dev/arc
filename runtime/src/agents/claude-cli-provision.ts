@@ -3,6 +3,7 @@ import path from "node:path";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../infra/json-file.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderCliProjectionWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveCliProjectionHarnessesFromManifests } from "../plugins/providers.js";
 import type { CliProjectionFileContext } from "../plugins/types.js";
@@ -11,10 +12,16 @@ import { resolveOAuthCredential } from "../vault/oauth-credentials.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import { loadAuthProfileStoreForRuntime } from "./auth-profiles/store.js";
-import type { AuthProfileStore, OAuthCredential } from "./auth-profiles/types.js";
-import { clearCliCredentialCaches, type ClaudeCliProvisionResult, type CliProvisionResult } from "./cli-credentials.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
+import {
+  clearCliCredentialCaches,
+  type ClaudeCliProvisionResult,
+  type CliProvisionResult,
+} from "./cli-credentials.js";
 import { pinnedCliLogin, recordProjectedCliLogin } from "./cli-login-state.js";
-import { findNormalizedProviderValue } from "./provider-id.js";
+import { findNormalizedProviderValue, normalizeProviderId } from "./provider-id.js";
+
+const log = createSubsystemLogger("agents/auth-profiles");
 
 /**
  * A coding-harness CLI whose login we bridge from the canonical OAuth store.
@@ -49,27 +56,97 @@ export function resolveCanonicalCliHarness(
     : undefined;
 }
 
+function isPathWithin(candidate: string, root: string): boolean {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== "..");
+}
+
+function isStrictlyInside(candidate: string, root: string): boolean {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative !== "" && !relative.startsWith(`..${path.sep}`) && relative !== "..";
+}
+
+function validateHarnessHomeName(homeName: string): string {
+  const trimmed = homeName.trim();
+  if (!trimmed || trimmed === "." || trimmed === ".." || trimmed.includes("/") || trimmed.includes("\\")) {
+    throw new Error(`Invalid CLI projection homeName: ${JSON.stringify(homeName)}`);
+  }
+  return trimmed;
+}
+
+type ScopedCliProjectionFileContext = CliProjectionFileContext & {
+  getLastWriteError: () => string | undefined;
+};
+
 /**
- * Symlink-safe filesystem helpers injected into `ProviderCliProjection` hooks.
- * Resolves through any `~/<dir> -> <stateDir>/<dir>` durability symlink so writes
- * always land atomically on the canonical target with `0600` file / `0700` dir modes.
+ * Symlink-safe, harness-home-confined filesystem helpers injected into `ProviderCliProjection` hooks.
+ * Resolves through any top-level `~/<homeName> -> <stateDir>/<stateName>` durability symlink so writes
+ * always land atomically inside the harness's own home with `0600` file / `0700` dir modes and can
+ * never read or write outside that harness home.
  */
 export function createCliProjectionFileContext(
   homeDir?: string,
-  options?: { homeName?: string; homeEnv?: string; env?: NodeJS.ProcessEnv },
-): CliProjectionFileContext {
-  const baseDir = homeDir ?? resolveUserPath("~");
-  const envHomeDir = !homeDir && options?.homeEnv ? (options.env ?? process.env)[options.homeEnv]?.trim() : undefined;
-  const resolvedEnvHomeDir = envHomeDir ? resolveUserPath(envHomeDir) : undefined;
-  const homePrefix = options?.homeName ? `${options.homeName}/` : undefined;
-  const resolvePath = (relativePath: string) => {
-    if (resolvedEnvHomeDir && homePrefix && relativePath.startsWith(homePrefix)) {
-      return path.join(resolvedEnvHomeDir, relativePath.slice(homePrefix.length));
+  options?: { homeName?: string },
+): ScopedCliProjectionFileContext {
+  const baseDir = path.resolve(homeDir ?? resolveUserPath("~"));
+  const homeName = options?.homeName ? validateHarnessHomeName(options.homeName) : undefined;
+  const expectedHomeDir = homeName ? path.resolve(baseDir, homeName) : baseDir;
+  let lastWriteError: string | undefined;
+
+  const resolveAllowedRoot = (createIfMissing: boolean): string => {
+    if (createIfMissing) {
+      fs.mkdirSync(expectedHomeDir, { recursive: true, mode: 0o700 });
     }
-    return path.join(baseDir, relativePath);
+    try {
+      return fs.realpathSync(expectedHomeDir);
+    } catch {
+      return expectedHomeDir;
+    }
   };
+
+  const assertRelativePathInHome = (relativePath: string): string => {
+    if (path.isAbsolute(relativePath)) {
+      throw new Error(`CLI projection path must be relative to home: ${relativePath}`);
+    }
+    const candidate = path.resolve(baseDir, relativePath);
+    if (!isStrictlyInside(candidate, expectedHomeDir)) {
+      throw new Error(`CLI projection path escapes harness home (${homeName ?? "~"}): ${relativePath}`);
+    }
+    return candidate;
+  };
+
+  const assertFilePathInAllowedRoot = (filePath: string, createRoot: boolean): string => {
+    const resolved = path.resolve(filePath);
+    const allowedRoot = resolveAllowedRoot(createRoot);
+    const inExpected = isStrictlyInside(resolved, expectedHomeDir);
+    const inRealRoot = isStrictlyInside(resolved, allowedRoot);
+    if (!inExpected && !inRealRoot) {
+      throw new Error(`CLI projection file escapes harness home (${homeName ?? "~"}): ${filePath}`);
+    }
+    const parent = path.dirname(resolved);
+    if (fs.existsSync(parent)) {
+      const realParent = fs.realpathSync(parent);
+      if (!isPathWithin(realParent, allowedRoot)) {
+        throw new Error(`CLI projection parent escapes harness home (${homeName ?? "~"}): ${filePath}`);
+      }
+      if (fs.existsSync(resolved)) {
+        const stat = fs.lstatSync(resolved);
+        if (stat.isSymbolicLink()) {
+          const realTarget = fs.realpathSync(resolved);
+          if (!isStrictlyInside(realTarget, allowedRoot)) {
+            throw new Error(`CLI projection symlink escapes harness home (${homeName ?? "~"}): ${filePath}`);
+          }
+        }
+      }
+      return path.join(realParent, path.basename(resolved));
+    }
+    return resolved;
+  };
+
+  const resolvePath = (relativePath: string) => assertRelativePathInHome(relativePath);
   const resolveRealPath = (relativePath: string) => {
-    const credPath = resolvePath(relativePath);
+    const credPath = assertRelativePathInHome(relativePath);
+    const allowedRoot = resolveAllowedRoot(true);
     const dir = path.dirname(credPath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     let realDir = dir;
@@ -78,21 +155,35 @@ export function createCliProjectionFileContext(
     } catch {
       // dir was just created or is unreadable; fall back to the literal path
     }
+    if (!isPathWithin(realDir, allowedRoot)) {
+      throw new Error(`CLI projection directory escapes harness home (${homeName ?? "~"}): ${relativePath}`);
+    }
     return path.join(realDir, path.basename(credPath));
   };
+
   return {
     ...(homeDir !== undefined ? { homeDir } : {}),
     resolvePath,
     resolveRealPath,
-    readJson: (filePath) => loadJsonFile(filePath),
+    readJson: (filePath) => {
+      const safePath = assertFilePathInAllowedRoot(filePath, false);
+      return loadJsonFile(safePath);
+    },
     writeJsonAtomic: (filePath, data) => {
-      saveJsonFileAtomic(filePath, data);
       try {
-        fs.chmodSync(path.dirname(filePath), 0o700);
-      } catch {
-        // best-effort dir hardening
+        const safePath = assertFilePathInAllowedRoot(filePath, true);
+        saveJsonFileAtomic(safePath, data);
+        try {
+          fs.chmodSync(path.dirname(safePath), 0o700);
+        } catch {
+          // best-effort dir hardening
+        }
+      } catch (error) {
+        lastWriteError = error instanceof Error ? error.message : String(error);
+        throw error;
       }
     },
+    getLastWriteError: () => lastWriteError,
   };
 }
 
@@ -113,18 +204,13 @@ export function hasCanonicalCliCredentialFile(
   if (!resolved) {
     return false;
   }
-  return resolved.projection.hasCredentialFile(
-    createCliProjectionFileContext(options?.homeDir, {
-      homeName: resolved.projection.homeName,
-      homeEnv: resolved.projection.homeEnv,
-      env: options?.env,
-    }),
-  );
-}
-
-function isPathWithin(candidate: string, root: string): boolean {
-  const relative = path.relative(path.resolve(root), path.resolve(candidate));
-  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== "..");
+  try {
+    return resolved.projection.hasCredentialFile(
+      createCliProjectionFileContext(options?.homeDir, { homeName: resolved.projection.homeName }),
+    );
+  } catch {
+    return false;
+  }
 }
 
 function resolveActiveCliProfile(params: {
@@ -164,14 +250,16 @@ function resolveActiveCliProfile(params: {
  */
 function ensureDurableCliHome(homeName: string, stateName: string, homeDir?: string): void {
   try {
+    const safeHomeName = validateHarnessHomeName(homeName);
+    const safeStateName = validateHarnessHomeName(stateName);
     const home = homeDir ?? resolveUserPath("~");
     const stateRoot = resolveStateDir(process.env, () => home);
     // Bare-metal: state lives under home (~/.1p) -> home is durable, no symlink.
     if (isPathWithin(stateRoot, home)) {
       return;
     }
-    const durableDir = path.join(stateRoot, stateName);
-    const homeLink = path.join(home, homeName);
+    const durableDir = path.join(stateRoot, safeStateName);
+    const homeLink = path.join(home, safeHomeName);
     fs.mkdirSync(durableDir, { recursive: true });
     try {
       fs.chmodSync(durableDir, 0o700);
@@ -246,34 +334,76 @@ export async function provisionCliFromCanonical(
   if (!profileId) {
     return { provisioned: false, reason: "no_oauth_profile" };
   }
+  // Core enforces credential type and provider ownership regardless of what a hook's
+  // `selectProfile` returned, so no extension can read another provider's OAuth secret.
+  const storedEntry = store.profiles[profileId];
+  if (
+    !storedEntry ||
+    storedEntry.type !== "oauth" ||
+    normalizeProviderId(storedEntry.provider) !== normalizeProviderId(provider)
+  ) {
+    return { provisioned: false, reason: "no_oauth_profile" };
+  }
   if (options?.onlyIfProfileId && options.onlyIfProfileId !== profileId) {
     return { provisioned: false, reason: "profile_not_selected" };
   }
-  const storedCredential = store.profiles[profileId] as OAuthCredential; // secret-scan-ok
   let cred: Awaited<ReturnType<typeof resolveOAuthCredential>>;
   try {
-    cred = await resolveOAuthCredential({ profileId, credential: storedCredential }); // secret-scan-ok
+    cred = await resolveOAuthCredential({ profileId, credential: storedEntry }); // secret-scan-ok
   } catch {
     return { provisioned: false, reason: "vault_unavailable" };
   }
   ensureDurableCliHome(projection.homeName, projection.stateName, options?.homeDir);
 
-  const fileCtx = createCliProjectionFileContext(options?.homeDir, {
-    homeName: projection.homeName,
-    homeEnv: projection.homeEnv,
-    env: options?.env,
-  });
-  const result = projection.projectCredential({
-    ...fileCtx,
-    credential: cred,
-  });
+  const normalizedHarness = harness.trim().toLowerCase();
+  let fileCtx: ScopedCliProjectionFileContext;
+  try {
+    fileCtx = createCliProjectionFileContext(options?.homeDir, { homeName: projection.homeName });
+  } catch (error) {
+    log.warn(`failed to provision ${normalizedHarness} cli credentials`, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { provisioned: false, reason: "write_failed" };
+  }
+  let result: CliProvisionResult;
+  try {
+    result = projection.projectCredential({
+      ...fileCtx,
+      credential: cred, // secret-scan-ok: runtime OAuth credential
+    });
+  } catch (error) {
+    log.warn(`failed to provision ${normalizedHarness} cli credentials`, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { provisioned: false, reason: "write_failed" };
+  }
   if (!result.provisioned) {
+    if (result.reason === "legacy_scope") {
+      log.warn(`refusing to provision ${normalizedHarness} cli credentials with legacy scope`, {
+        ...(result.scopeSource ? { scopeSource: result.scopeSource } : {}),
+      });
+    } else if (result.reason === "write_failed") {
+      log.warn(`failed to provision ${normalizedHarness} cli credentials`, {
+        error: fileCtx.getLastWriteError() ?? "write_failed",
+      });
+    }
     return result;
   }
   // Invalidate cached external-CLI reads so stale pre-projection tokens can never
   // be synced back over the freshly projected canonical credential.
   clearCliCredentialCaches();
   recordProjectedCliLogin(harness, profileId);
+  if (result.scopeSource) {
+    log.info(`provisioned ${normalizedHarness} cli credentials`, {
+      path: result.path,
+      scopeSource: result.scopeSource,
+      expires: new Date(cred.expires).toISOString(),
+    });
+  } else {
+    log.info(`provisioned ${normalizedHarness} cli credentials`, {
+      path: result.path,
+    });
+  }
   return { ...result, profileId };
 }
 

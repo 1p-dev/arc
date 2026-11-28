@@ -1246,8 +1246,6 @@ export type ProviderCliProjection = {
   homeName: string;
   /** Durable state folder under `<stateDir>/` symlinked from `~/<homeName>` on ephemeral-home tenants. */
   stateName: string;
-  /** Optional env var overriding `~/<homeName>` when no explicit `homeDir` is supplied (e.g. "CODEX_HOME"). */
-  homeEnv?: string;
   /** Optional profile selector override (defaults to `ctx.resolveDefault()`). */
   selectProfile?: (ctx: CliProjectionProfileSelectContext) => string | undefined;
   /** Whether the CLI's on-disk credential file is structurally usable (file-only, no keychain prompt). */

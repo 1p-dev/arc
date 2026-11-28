@@ -31,6 +31,7 @@ export type MachineSignInRegistration = string | { provider: string; harness?: s
 
 const extraMachineSignInProviders = new Map<string, string | undefined>();
 let machineSignInProviderResolver: (() => Iterable<MachineSignInRegistration>) | undefined;
+let routableProviderGuard: ((provider: string) => boolean) | undefined;
 
 function normalizeMachineSignInProvider(value: string | undefined): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -44,12 +45,36 @@ function normalizeMachineSignInHarness(value: string | undefined): string | unde
   return normalized || undefined;
 }
 
-/** Register an additional machine sign-in provider id and optional harness id (used by extensions and tests). */
-export function registerMachineSignInProvider(provider: string, harness?: string): void {
-  const normalized = normalizeMachineSignInProvider(provider);
-  if (normalized) {
-    extraMachineSignInProviders.set(normalized, normalizeMachineSignInHarness(harness));
+function isBuiltInMachineSignInProvider(normalized: string): boolean {
+  return (MACHINE_SIGN_IN_PROVIDERS as readonly string[]).includes(normalized);
+}
+
+function isBlockedRoutableProvider(normalized: string): boolean {
+  if (!normalized || isBuiltInMachineSignInProvider(normalized)) {
+    return false;
   }
+  return Boolean(routableProviderGuard?.(normalized));
+}
+
+/**
+ * Wire a guard that identifies providers routable by the catalogue or a plugin without canon importing either.
+ * Any routable provider is refused by `registerMachineSignInProvider` and ignored from dynamic/manifest resolvers.
+ */
+export function setRoutableProviderGuard(guard: ((provider: string) => boolean) | undefined): void {
+  routableProviderGuard = guard;
+}
+
+/**
+ * Register an additional machine sign-in provider id and optional harness id (used by extensions and tests).
+ * Refuses empty ids and any provider routable by the catalogue or a plugin.
+ */
+export function registerMachineSignInProvider(provider: string, harness?: string): boolean {
+  const normalized = normalizeMachineSignInProvider(provider);
+  if (!normalized || isBlockedRoutableProvider(normalized)) {
+    return false;
+  }
+  extraMachineSignInProviders.set(normalized, normalizeMachineSignInHarness(harness));
+  return true;
 }
 
 /** Remove a dynamically registered machine sign-in provider id (primarily for test isolation). */
@@ -74,7 +99,7 @@ function readResolvedEntries(): Array<{ provider: string; harness?: string }> {
   const entries: Array<{ provider: string; harness?: string }> = [];
   for (const raw of machineSignInProviderResolver()) {
     const provider = normalizeMachineSignInProvider(typeof raw === "string" ? raw : raw?.provider);
-    if (!provider) {
+    if (!provider || isBlockedRoutableProvider(provider)) {
       continue;
     }
     const harness = typeof raw === "string" ? undefined : normalizeMachineSignInHarness(raw?.harness);
@@ -87,7 +112,9 @@ function readResolvedEntries(): Array<{ provider: string; harness?: string }> {
 export function listMachineSignInProviders(): string[] {
   const providers = new Set<string>(MACHINE_SIGN_IN_PROVIDERS);
   for (const id of extraMachineSignInProviders.keys()) {
-    providers.add(id);
+    if (!isBlockedRoutableProvider(id)) {
+      providers.add(id);
+    }
   }
   for (const entry of readResolvedEntries()) {
     providers.add(entry.provider);
@@ -100,10 +127,13 @@ export function isMachineSignInProvider(value: string | undefined): value is Mac
   if (!normalized) {
     return false;
   }
-  if (
-    (MACHINE_SIGN_IN_PROVIDERS as readonly string[]).includes(normalized) ||
-    extraMachineSignInProviders.has(normalized)
-  ) {
+  if (isBuiltInMachineSignInProvider(normalized)) {
+    return true;
+  }
+  if (isBlockedRoutableProvider(normalized)) {
+    return false;
+  }
+  if (extraMachineSignInProviders.has(normalized)) {
     return true;
   }
   return readResolvedEntries().some((entry) => entry.provider === normalized);
@@ -112,7 +142,7 @@ export function isMachineSignInProvider(value: string | undefined): value is Mac
 /** Harness id registered for a machine sign-in provider (from dynamic registration or manifest resolver). */
 export function machineSignInHarnessOfProvider(provider: string | undefined): string | undefined {
   const normalized = normalizeMachineSignInProvider(provider);
-  if (!normalized) {
+  if (!normalized || isBlockedRoutableProvider(normalized)) {
     return undefined;
   }
   const direct = extraMachineSignInProviders.get(normalized);
@@ -129,7 +159,7 @@ export function machineSignInProviderOfHarness(harness: string | undefined): str
     return undefined;
   }
   for (const [provider, mappedHarness] of extraMachineSignInProviders.entries()) {
-    if (mappedHarness === normalized) {
+    if (mappedHarness === normalized && !isBlockedRoutableProvider(provider)) {
       return provider;
     }
   }
