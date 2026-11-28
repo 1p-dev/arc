@@ -34,7 +34,6 @@ import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
-import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
@@ -54,6 +53,7 @@ import {
   type SessionInputSteerCallbacks,
 } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
+import { systemInputProvenance } from "./system-input-provenance.js";
 import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
@@ -760,24 +760,9 @@ export function createGatewaySessionInputDeliveryService(params: {
           idempotencyKey: runDispatchId,
           clientMessageId: item.idempotencyKey,
           ...(input.kind === "user" && input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-          // A system entry an earlier turn scheduled carries that turn's
-          // origin (`sessions/message-origin.ts`), on the provenance the
-          // runtime's own entries have.
-          // And the scheduled jobs it reports on, paired with the origin (`turnProvenanceStamp`).
-          ...(input.kind === "system" && (input.origin || input.scheduledJobs?.length)
-            ? {
-                inputProvenance: {
-                  kind: "internal_system" as const,
-                  sourceTool: input.type,
-                  ...turnProvenanceStamp({
-                    origin: input.origin,
-                    passedOn: true,
-                    scheduledJobs: input.scheduledJobs,
-                    scheduledJobMakers: input.scheduledJobMakers,
-                  }),
-                },
-              }
-            : {}),
+          // A system entry that carries an origin (a timer's callback, the operator's own answer) or the scheduled jobs
+          // it reports on starts its turn with that stamp, on the provenance the runtime's own entries have.
+          ...systemInputProvenance(input),
           ...(input.kind === "user" && input.sessionOverrides ? { sessionOverrides: input.sessionOverrides } : {}),
           ...(input.kind === "user" && input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
