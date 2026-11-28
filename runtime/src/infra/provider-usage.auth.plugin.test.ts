@@ -1,23 +1,49 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  replaceRuntimeAuthProfileStoreSnapshots,
+  type AuthProfileStore,
+} from "../agents/auth-profiles.js";
+import type { UsageProviderId } from "./provider-usage.types.js";
 
-const resolveProviderUsageAuthWithPluginMock = vi.fn(async (..._args: unknown[]): Promise<unknown> => null);
+const resolveProviderUsageAuthWithPluginMock = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
+);
 
 vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
   resolveProviderUsageAuthWithPlugin: resolveProviderUsageAuthWithPluginMock,
 }));
 
-let resolveProviderAuths: typeof import("./provider-usage.auth.js").resolveProviderAuths;
+import { resolveProviderAuths } from "./provider-usage.auth.js";
 
 describe("resolveProviderAuths plugin boundary", () => {
-  beforeEach(async () => {
-    vi.resetModules();
+  beforeEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
     resolveProviderUsageAuthWithPluginMock.mockReset();
     resolveProviderUsageAuthWithPluginMock.mockResolvedValue(null);
-    ({ resolveProviderAuths } = await import("./provider-usage.auth.js"));
   });
 
-  it("prefers plugin-owned usage auth when available", async () => {
+  afterEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+  });
+
+  it("skips cold bundled api-key plugins when no stored profile exists", async () => {
+    replaceRuntimeAuthProfileStoreSnapshots([{ store: { version: 1, profiles: {} } as AuthProfileStore }]);
+
+    await expect(resolveProviderAuths({ providers: ["zai"] })).resolves.toEqual([]);
+    expect(resolveProviderUsageAuthWithPluginMock).not.toHaveBeenCalled();
+  });
+
+  it("prefers plugin-owned usage auth when a stored profile is present", async () => {
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: { "zai:default": { type: "api_key", provider: "zai", key: "stored-zai-key" } }, // secret-scan-ok: inert fixture
+        } as AuthProfileStore,
+      },
+    ]);
     resolveProviderUsageAuthWithPluginMock.mockResolvedValueOnce({
       token: "plugin-zai-token",
     });
@@ -35,16 +61,26 @@ describe("resolveProviderAuths plugin boundary", () => {
   });
 
   it("keeps the public plugin API-key resolver synchronous, reading the stored account only", async () => {
-    resolveProviderUsageAuthWithPluginMock.mockImplementationOnce(async (params: any) => {
+    replaceRuntimeAuthProfileStoreSnapshots([{ store: { version: 1, profiles: {} } as AuthProfileStore }]);
+    resolveProviderUsageAuthWithPluginMock.mockImplementationOnce(async (params: unknown) => {
+      const ctx = (
+        params as {
+          context: {
+            resolveApiKeyFromConfigAndStore: (options: { providerIds: string[] }) => string | undefined;
+            resolveApiKey?: (options: { providerIds: string[] }) => Promise<string | undefined>;
+          };
+        }
+      ).context;
       // A key in the environment is never one (one-provider-connection, phase 7): with no stored account, none.
-      const token = params.context.resolveApiKeyFromConfigAndStore({ providerIds: ["zai"] }); // secret-scan-ok: inert fixture
+      const token = ctx.resolveApiKeyFromConfigAndStore({ providerIds: ["zai"] }); // secret-scan-ok: inert fixture
       expect(token).not.toBeInstanceOf(Promise);
       expect(token).toBeUndefined();
+      expect(ctx.resolveApiKey).toBeTypeOf("function");
       return { token: "plugin-own-token" }; // secret-scan-ok: inert fixture
     });
 
-    await expect(resolveProviderAuths({ providers: ["zai"] })).resolves.toEqual([
-      { provider: "zai", token: "plugin-own-token" }, // secret-scan-ok: inert fixture
+    await expect(resolveProviderAuths({ providers: ["custom-usage-provider" as UsageProviderId] })).resolves.toEqual([
+      { provider: "custom-usage-provider", token: "plugin-own-token" }, // secret-scan-ok: inert fixture
     ]);
   });
 });

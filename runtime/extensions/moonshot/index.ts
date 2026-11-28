@@ -1,11 +1,11 @@
 import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "player-one/plugin-sdk/provider-stream";
-import { fetchMoonshotUsage } from "player-one/plugin-sdk/provider-usage";
 import { MOONSHOT_PROVIDER_ID as PROVIDER_ID, resolveConfiguredMoonshotProvider } from "./configured-provider.js";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { applyMoonshotConfig, applyMoonshotConfigCn } from "./onboard.js";
 import { buildMoonshotProvider, moonshotDefaultModelRef } from "./provider-catalog.js";
 import { createKimiWebSearchProvider } from "./src/kimi-web-search-provider.js";
+import { fetchMoonshotUsage } from "./usage.js";
 
 export default defineSingleProviderPluginEntry({
   id: PROVIDER_ID,
@@ -48,9 +48,14 @@ export default defineSingleProviderPluginEntry({
       buildProvider: buildMoonshotProvider,
       allowExplicitBaseUrl: true,
     },
+    usage: { authMode: "api-key", cooldownMeter: false },
     resolveUsageAuth: (ctx) => {
+      const providerIds = [PROVIDER_ID];
+      if (ctx.resolveApiKey) {
+        return ctx.resolveApiKey({ providerIds }).then((apiKey) => (apiKey ? { token: apiKey } : null));
+      }
       const apiKey = ctx.resolveApiKeyFromConfigAndStore({
-        providerIds: [PROVIDER_ID],
+        providerIds,
       });
       return apiKey ? { token: apiKey } : null;
     },

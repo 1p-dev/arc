@@ -5,6 +5,11 @@
     "openai": "OpenAI",
     "openai-codex": "OpenAI Codex"
   },
+  "providerUsage": {
+    "openai-codex": {
+      "authMode": "oauth-accounts"
+    }
+  },
   "providerAuthEnvVars": {
     "openai": ["OPENAI_API_KEY"]
   },

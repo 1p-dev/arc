@@ -54,8 +54,8 @@ export interface CooldownContext {
   /** Wall clock supplied by the caller (epoch ms) -- never read by the strategy. */
   now: number;
   /**
-   * Live usage snapshot from the EXISTING usage fetchers
-   * (`provider-usage.fetch.*`). Meter strategies read `usage.windows`; generic
+   * Live usage snapshot from each provider extension's `fetchUsageSnapshot`
+   * hook. Meter strategies read `usage.windows`; generic
    * ignores it. We never re-fetch usage here -- this is the same normalised
    * `UsageWindow[]` the header chips already consume.
    */

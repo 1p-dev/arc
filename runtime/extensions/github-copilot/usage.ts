@@ -3,10 +3,10 @@ import {
   buildUsageHttpErrorSnapshot,
   clampPercent,
   PROVIDER_LABELS,
+  withTimeout,
   type ProviderUsageSnapshot,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
-import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 
 type CopilotUsageResponse = {
   quota_snapshots?: {

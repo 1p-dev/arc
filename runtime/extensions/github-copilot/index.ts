@@ -191,6 +191,7 @@ export default definePluginEntry({
         });
         return { apiKey: resolved.token, baseUrl: resolved.baseUrl }; // secret-scan-ok: runtime value, no literal
       },
+      usage: { authMode: "oauth-accounts" },
       resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
       fetchUsageSnapshot: async (ctx) => await fetchCopilotUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
     });

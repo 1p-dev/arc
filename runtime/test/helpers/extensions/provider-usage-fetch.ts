@@ -1,1 +1,1 @@
-export { createProviderUsageFetch, makeResponse } from "../../../src/test-utils/provider-usage-fetch.js";
+export { createProviderUsageFetch, makeResponse, toRequestUrl } from "../../../src/test-utils/provider-usage-fetch.js";

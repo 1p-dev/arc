@@ -193,6 +193,17 @@ describe("resolveProviderAuths multi-account fan-out", () => {
   });
 
   it("does not fan out pure-API-key providers (zai stays single)", async () => {
+    resolveProviderUsageAuthWithPluginMock.mockImplementationOnce(async (raw: unknown) => {
+      const ctx = (
+        raw as {
+          context: {
+            resolveApiKeyFromConfigAndStore: (options?: { providerIds?: string[] }) => string | undefined;
+          };
+        }
+      ).context;
+      const token = ctx.resolveApiKeyFromConfigAndStore({ providerIds: ["zai", "z-ai"] }); // secret-scan-ok: resolver call, no literal
+      return token ? { token } : null;
+    });
     seedStore({
       version: 1,
       profiles: {

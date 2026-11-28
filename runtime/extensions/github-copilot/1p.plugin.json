@@ -4,6 +4,11 @@
   "providerLabels": {
     "github-copilot": "GitHub Copilot"
   },
+  "providerUsage": {
+    "github-copilot": {
+      "authMode": "oauth-accounts"
+    }
+  },
   "providerAuthEnvVars": {
     "github-copilot": ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
   },

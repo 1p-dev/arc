@@ -13,9 +13,9 @@ import {
   type ProviderPlugin,
 } from "player-one/plugin-sdk/provider-models";
 import { createOpenAIAttributionHeadersWrapper } from "player-one/plugin-sdk/provider-stream";
-import { fetchCodexUsage } from "player-one/plugin-sdk/provider-usage";
 import { readOpenAIAccountLimit } from "./account-limit.js";
 import { isChatGptSignInConnection } from "./chatgpt-sign-in.js";
+import { fetchCodexUsage } from "./codex-usage.js";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";
 import { buildOpenAICodexResponsesForward } from "./responses-forward.js";
 import { isOpenAIApiBaseUrl } from "./shared.js";
@@ -145,6 +145,7 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
       }
       return normalizeCodexTransport(ctx.model);
     },
+    usage: { authMode: "oauth-accounts" },
     resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
     fetchUsageSnapshot: async (ctx) => await fetchCodexUsage(ctx.token, ctx.accountId, ctx.timeoutMs, ctx.fetchFn),
     // augmentModelCatalog is owned by the player-one plugin

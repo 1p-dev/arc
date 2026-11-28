@@ -289,6 +289,17 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
   });
 
   it("finds a pure API-key provider stored only in a secondary agent dir and keeps at most one unscoped entry", async () => {
+    mocks.resolveProviderUsageAuthWithPlugin.mockImplementation(async (raw: unknown) => {
+      const ctx = (
+        raw as {
+          context: {
+            resolveApiKeyFromConfigAndStore: (options?: { providerIds?: string[] }) => string | undefined;
+          };
+        }
+      ).context;
+      const token = ctx.resolveApiKeyFromConfigAndStore({ providerIds: ["zai", "z-ai"] }); // secret-scan-ok: resolver call, no literal
+      return token ? { token } : null;
+    });
     await writeStore(path.join(root, "agents", "helper-a", "agent"), {
       profiles: {
         "zai:helper-a": { type: "api_key", provider: "zai", key: "zai-key-a" },

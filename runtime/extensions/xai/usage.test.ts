@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { fetchXaiUsage, XAI_BILLING_URL } from "./provider-usage.fetch.xai.js";
+import { createProviderUsageFetch, makeResponse } from "../../test/helpers/extensions/provider-usage-fetch.js";
+import { fetchXaiUsage, XAI_BILLING_URL } from "./usage.js";
 
 // Recorded shapes of the Grok CLI billing read (`config.creditUsagePercent`,
 // `config.currentPeriod`, `config.onDemandUsed` / `onDemandCap`,

@@ -49,6 +49,7 @@ export type PluginManifestRecord = {
   providerAuthEnvVars?: Record<string, string[]>;
   providerCatalogWithoutAuth?: boolean;
   providerLabels?: Record<string, string>;
+  providerUsage?: PluginManifest["providerUsage"];
   providerAuthChoices?: PluginManifest["providerAuthChoices"];
   skills: string[];
   settingsFiles?: string[];
@@ -185,6 +186,7 @@ function buildRecord(params: {
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerCatalogWithoutAuth: params.manifest.providerCatalogWithoutAuth === true ? true : undefined,
     providerLabels: params.manifest.providerLabels,
+    providerUsage: params.manifest.providerUsage,
     providerAuthChoices: params.manifest.providerAuthChoices,
     skills: params.manifest.skills ?? [],
     settingsFiles: [],

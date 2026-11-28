@@ -484,3 +484,43 @@ export async function discardProviderVaultCredential(
   const service = dependencies.service ?? (await getVaultService());
   await service.deleteItem(dependencies.context ?? operatorContext(), parseProviderVaultRef(ref).id);
 }
+
+/**
+ * Resolve the first matching migrated integration secret from Vault, wiping the
+ * decrypted buffer before returning. Returns undefined when Vault is unavailable
+ * or no matching source exists so callers can fall back cleanly.
+ */
+export async function resolveImportedIntegrationSecret(params: {
+  consumer: string;
+  purpose: string;
+  sourceIds: readonly string[];
+  parse?: (raw: string) => string | undefined;
+}): Promise<string | undefined> {
+  try {
+    const service = await getVaultService();
+    const context: VaultAuthorizationContext = {
+      principalType: "integration",
+      principalId: params.consumer,
+      consumer: params.consumer,
+      purpose: params.purpose,
+    };
+    for (const sourceId of params.sourceIds) {
+      const material = await service.resolveImportedForIntegration(context, sourceId);
+      if (!material) {
+        continue;
+      }
+      try {
+        const raw = material.toString("utf8");
+        const parsed = params.parse ? params.parse(raw) : raw.trim() || undefined;
+        if (parsed) {
+          return parsed;
+        }
+      } finally {
+        material.fill(0);
+      }
+    }
+  } catch {
+    // A locked or not-yet-migrated vault leaves the legacy fallback available.
+  }
+  return undefined;
+}

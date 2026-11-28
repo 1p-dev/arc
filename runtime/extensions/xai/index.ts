@@ -2,12 +2,12 @@ import type { ProviderRuntimeModel } from "player-one/plugin-sdk/core";
 import { defineSingleProviderPluginEntry } from "player-one/plugin-sdk/provider-entry";
 import { applyXaiModelCompat } from "player-one/plugin-sdk/provider-models";
 import { createToolStreamWrapper } from "player-one/plugin-sdk/provider-stream";
-import { fetchXaiUsage } from "player-one/plugin-sdk/provider-usage";
 import { xaiDefaultModelRef } from "./model-definitions.js";
 import { applyXaiConfig } from "./onboard.js";
 import { buildXaiProvider } from "./provider-catalog.js";
 import { resolveXaiCatalogueModel } from "./provider-models.js";
 import { createXaiToolCallArgumentDecodingWrapper, createXaiToolPayloadCompatibilityWrapper } from "./stream.js";
+import { fetchXaiUsage } from "./usage.js";
 import { refreshXaiOAuthCredential } from "./xai-oauth.js";
 
 /**
@@ -69,6 +69,7 @@ export default defineSingleProviderPluginEntry({
     refreshOAuth: refreshXaiOAuthCredential,
     // The sign-in's usage meter: its allowance, on-demand usage and prepaid
     // balance from the Grok CLI's billing read. An API key has none.
+    usage: { authMode: "oauth-accounts", signInOnlyMeter: true },
     resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
     fetchUsageSnapshot: async (ctx) => await fetchXaiUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
   },

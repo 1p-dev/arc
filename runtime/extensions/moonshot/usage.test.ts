@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { fetchMoonshotUsage, resolveMoonshotBalanceEndpoint } from "./provider-usage.fetch.moonshot.js";
+import { createProviderUsageFetch, makeResponse } from "../../test/helpers/extensions/provider-usage-fetch.js";
+import { fetchMoonshotUsage, resolveMoonshotBalanceEndpoint } from "./usage.js";
 
 describe("fetchMoonshotUsage", () => {
   it("reads USD available balance from the official .ai endpoint", async () => {

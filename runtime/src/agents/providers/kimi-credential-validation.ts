@@ -1,5 +1,3 @@
-import { resolveMoonshotBalanceEndpoint } from "../../infra/provider-usage.fetch.moonshot.js";
-
 /**
  * Kimi Code's two services, each with its own accounts and console: a key
  * works only on its own region's host. A connection that names no host is on
@@ -21,9 +19,30 @@ const KIMI_CODE_REGIONS = {
 } as const;
 type KimiCodeRegion = keyof typeof KIMI_CODE_REGIONS;
 const KIMI_CODE_MODELS_URL = KIMI_CODE_REGIONS.china.modelsUrl;
-const KIMI_API_AI_BALANCE_URL = "https://api.moonshot.ai/v1/users/me/balance";
-const KIMI_API_CN_BALANCE_URL = "https://api.moonshot.cn/v1/users/me/balance";
+const MOONSHOT_AI_ORIGIN = "https://api.moonshot.ai";
+const MOONSHOT_CN_ORIGIN = "https://api.moonshot.cn";
+const KIMI_API_AI_BALANCE_URL = `${MOONSHOT_AI_ORIGIN}/v1/users/me/balance`;
+const KIMI_API_CN_BALANCE_URL = `${MOONSHOT_CN_ORIGIN}/v1/users/me/balance`;
 const DEFAULT_TIMEOUT_MS = 8000;
+
+function resolveMoonshotBalanceEndpoint(
+  configuredBaseUrl?: string,
+): { url: string; currency: "USD" | "CNY" } | undefined {
+  const candidate = configuredBaseUrl?.trim() || `${MOONSHOT_AI_ORIGIN}/v1`;
+  try {
+    const url = new URL(candidate);
+    const origin = url.origin.toLowerCase();
+    if (origin === MOONSHOT_AI_ORIGIN) {
+      return { url: KIMI_API_AI_BALANCE_URL, currency: "USD" };
+    }
+    if (origin === MOONSHOT_CN_ORIGIN) {
+      return { url: KIMI_API_CN_BALANCE_URL, currency: "CNY" };
+    }
+  } catch {
+    // Invalid and custom endpoints deliberately do not receive a balance probe.
+  }
+  return undefined;
+}
 
 type KimiCredentialSurface = "kimi" | "moonshot";
 

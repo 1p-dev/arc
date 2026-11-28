@@ -86,6 +86,6 @@ export { resolveDefaultSecretProviderAlias } from "../secrets/ref-contract.js";
 export { resolveRequiredHomeDir } from "../infra/home-dir.js";
 export { normalizeOptionalSecretInput, normalizeSecretInput } from "../utils/normalize-secret-input.js";
 export { listKnownProviderAuthEnvVarNames, omitEnvKeysCaseInsensitive } from "../secrets/provider-env-vars.js";
-export { deleteProviderVaultCredentials } from "../vault/provider-credentials.js";
+export { deleteProviderVaultCredentials, resolveImportedIntegrationSecret } from "../vault/provider-credentials.js";
 export { buildOauthProviderAuthResult } from "./provider-auth-result.js";
 export { generatePkceVerifierChallenge, toFormUrlEncoded } from "./oauth-utils.js";

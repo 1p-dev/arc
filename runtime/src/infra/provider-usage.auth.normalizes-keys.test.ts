@@ -16,7 +16,17 @@ import type { ModelDefinitionConfig, ModelProviderConfig } from "../config/types
 // Set before the first path resolution; the decision is cached per-process.
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
-const resolveProviderUsageAuthWithPluginMock = vi.fn(async (..._args: unknown[]) => null);
+const resolveProviderUsageAuthWithPluginMock = vi.fn(async (raw: unknown): Promise<unknown> => {
+  const params = raw as {
+    provider: string;
+    context: {
+      resolveApiKeyFromConfigAndStore: (options?: { providerIds?: string[] }) => string | undefined;
+    };
+  };
+  const providerIds = params.provider === "zai" ? ["zai", "z-ai"] : [params.provider];
+  const token = params.context.resolveApiKeyFromConfigAndStore({ providerIds }); // secret-scan-ok: resolver call, no literal
+  return token ? { token } : null;
+});
 
 vi.mock("../plugins/provider-runtime.js", () => ({
   resolveProviderUsageAuthWithPlugin: resolveProviderUsageAuthWithPluginMock,
@@ -54,8 +64,7 @@ describe("resolveProviderAuths key normalization", () => {
   beforeEach(() => {
     clearConfigCache();
     clearRuntimeAuthProfileStoreSnapshots();
-    resolveProviderUsageAuthWithPluginMock.mockReset();
-    resolveProviderUsageAuthWithPluginMock.mockResolvedValue(null);
+    resolveProviderUsageAuthWithPluginMock.mockClear();
   });
 
   afterEach(() => {
@@ -282,9 +291,9 @@ describe("resolveProviderAuths key normalization", () => {
 
   it.each([
     {
-      name: "extracts google oauth token from JSON payload in token profiles",
+      name: "passes google oauth JSON payload tokens through for the google plugin to parse",
       token: '{"token":"google-oauth-token"}',
-      expectedToken: "google-oauth-token",
+      expectedToken: '{"token":"google-oauth-token"}',
     },
     {
       name: "keeps raw google token when token payload is not JSON",

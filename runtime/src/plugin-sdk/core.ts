@@ -52,6 +52,8 @@ export type {
   ProviderPrepareDynamicModelContext,
   ProviderPrepareRuntimeAuthContext,
   ProviderResolveUsageAuthContext,
+  ProviderUsageAuthMode,
+  ProviderUsageMetadata,
   ProviderResolveDynamicModelContext,
   ProviderNormalizeResolvedModelContext,
   ProviderRuntimeModel,

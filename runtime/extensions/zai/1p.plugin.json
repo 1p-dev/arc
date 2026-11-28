@@ -4,6 +4,11 @@
   "providerLabels": {
     "zai": "Z.AI"
   },
+  "providerUsage": {
+    "zai": {
+      "authMode": "api-key"
+    }
+  },
   "providerAuthEnvVars": {
     "zai": ["ZAI_API_KEY", "Z_AI_API_KEY"]
   },

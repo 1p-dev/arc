@@ -2,11 +2,11 @@ import type { ProviderUsageSnapshot } from "../../../infra/provider-usage.types.
 import type { CooldownContext, CooldownDecision, CooldownStrategy } from "../types.js";
 
 /**
- * The strategy for providers that expose a real usage meter -- Claude and
- * ChatGPT (Codex). It reads the SAME normalised `UsageWindow[]` the existing
- * usage fetchers already produce (`provider-usage.fetch.claude.ts` /
- * `provider-usage.fetch.codex.ts`), so there is no second code path that talks to
- * a provider usage endpoint.
+ * The strategy for providers that expose a real usage meter (such as Claude,
+ * ChatGPT (Codex), and xAI). It reads the SAME normalised `UsageWindow[]` each
+ * provider extension's `fetchUsageSnapshot` hook already produces (e.g.
+ * `extensions/anthropic/usage.ts`, `extensions/openai/usage.ts`), so there is
+ * no second code path that talks to a provider usage endpoint.
  *
  * Trip condition: a maxed window AND nothing else can serve. A usage window at
  * 100% utilisation cools the account down until that window resets

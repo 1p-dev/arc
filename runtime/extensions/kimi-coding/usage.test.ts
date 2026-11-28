@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { fetchKimiCodeUsage, resolveKimiCodeUsageEndpoint } from "./provider-usage.fetch.kimi.js";
+import { createProviderUsageFetch, makeResponse } from "../../test/helpers/extensions/provider-usage-fetch.js";
+import { fetchKimiCodeUsage, resolveKimiCodeUsageEndpoint } from "./usage.js";
 
 describe("fetchKimiCodeUsage", () => {
   it("reads the official weekly and five-hour windows plus Extra Usage balance", async () => {

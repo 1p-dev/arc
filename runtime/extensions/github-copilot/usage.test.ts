@@ -9,6 +9,7 @@ describe("fetchCopilotUsage", () => {
 
     expect(result.error).toBe("HTTP 500");
     expect(result.windows).toHaveLength(0);
+    expect(result.refreshIssue).toBeUndefined();
   });
 
   it("parses premium/chat usage from remaining percentages", async () => {

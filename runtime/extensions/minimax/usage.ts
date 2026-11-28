@@ -1,8 +1,16 @@
-import { isRecord } from "../utils.js";
-import { buildUsageHttpErrorSnapshot, parseFiniteNumber } from "./provider-usage.fetch.shared.js";
-import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
-import type { ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
-import { withTimeout } from "./timeout.js";
+import {
+  buildUsageHttpErrorSnapshot,
+  clampPercent,
+  parseFiniteNumber,
+  PROVIDER_LABELS,
+  withTimeout,
+  type ProviderUsageSnapshot,
+  type UsageWindow,
+} from "player-one/plugin-sdk/provider-usage";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 type MinimaxBaseResp = {
   status_code?: number;

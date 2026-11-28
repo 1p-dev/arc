@@ -3,6 +3,7 @@ import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";
+import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import type { UsageProvider } from "./types.js";
@@ -47,18 +48,14 @@ let loaderOverride: UsageSummaryLoader | null = null;
 const instances = new Map<UsageProviderId, UsageProvider>();
 /** Per-account projections, keyed `${usageId}:${profileId}`. */
 const accountInstances = new Map<string, UsageProvider>();
-const NON_METER_USAGE_PROVIDERS = new Set<UsageProviderId>(["moonshot"]);
-/**
- * Providers whose meter reads a sign-in while an API key of the same provider
- * id has none. xAI's SuperGrok sign-in and its API key are both `xai`, and only
- * the sign-in's Grok CLI billing read exists, so a key account takes the
- * generic burst path and its key is never resolved for a usage read.
- */
-const SIGN_IN_ONLY_METERS = new Set<UsageProviderId>(["xai"]);
 
-function resolveCooldownMeterId(providerType: string): UsageProviderId | undefined {
+function resolveCooldownMeterId(providerType: string, config?: PlayerOneConfig): UsageProviderId | undefined {
   const usageId = resolveUsageProviderId(providerType);
-  return usageId && !NON_METER_USAGE_PROVIDERS.has(usageId) ? usageId : undefined;
+  if (!usageId) {
+    return undefined;
+  }
+  const usageMeta = resolveProviderUsageMetadataFromManifests({ provider: usageId, config });
+  return usageMeta?.cooldownMeter === false ? undefined : usageId;
 }
 
 export function setUsageLoaderForTests(load: UsageSummaryLoader | null): void {
@@ -115,8 +112,8 @@ export function setAccountUsageProviderForTests(resolver: AccountUsageResolver |
  * default fan-out across every account, so a maxed `:work` never touches
  * `:default`'s usage endpoint. The shared orchestrator then keys the result by
  * this profile. Mirrors resolveOAuthTokens (provider-usage.auth.ts)
- * for a single profileId: token via resolveApiKeyForProfile, the OAuth header
- * account id, the gemini token unwrap.
+ * for a single profileId: token via resolveApiKeyForProfile and the OAuth
+ * header account id.
  *
  * A signed-out / unresolvable token yields an empty-token auth -> the load layer
  * returns a no-network signed-out snapshot -> evaluate finds no bounded window
@@ -139,18 +136,6 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
       token = resolved?.apiKey ?? "";
     } catch {
       token = "";
-    }
-    if (usageId === "google-gemini-cli" && token) {
-      // Mirror parseGoogleUsageToken: the stored gemini credential is a JSON
-      // blob carrying the usable token under `.token`.
-      try {
-        const parsed = JSON.parse(token) as { token?: unknown };
-        if (typeof parsed?.token === "string") {
-          token = parsed.token;
-        }
-      } catch {
-        // not JSON -> use the token as-is
-      }
     }
     const auth: ProviderAuth = {
       provider: usageId,
@@ -180,11 +165,12 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
   if (accountResolverOverride) {
     return accountResolverOverride(params);
   }
-  const usageId = resolveCooldownMeterId(params.provider);
+  const usageId = resolveCooldownMeterId(params.provider, params.cfg);
   if (!usageId) {
     return null;
   }
-  if (SIGN_IN_ONLY_METERS.has(usageId) && params.store.profiles[params.profileId]?.type === "api_key") {
+  const usageMeta = resolveProviderUsageMetadataFromManifests({ provider: usageId, config: params.cfg });
+  if (usageMeta?.signInOnlyMeter === true && params.store.profiles[params.profileId]?.type === "api_key") {
     return null;
   }
   const key = `${usageId}:${params.profileId}`;
