@@ -55,7 +55,8 @@ describe("deliverSessionMaintenanceWarning", () => {
     mocks.isDeliverableMessageChannel.mockClear();
     mocks.deliverOutboundPayloads.mockClear();
     mocks.enqueueSystemEvent.mockClear();
-    vi.doMock("../agents/agent-scope.js", () => ({
+    vi.doMock("../agents/agent-scope.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
       resolveSessionAgentId: mocks.resolveSessionAgentId,
     }));
     vi.doMock("../utils/message-channel.js", () => ({
