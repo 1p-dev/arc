@@ -1087,9 +1087,6 @@ export function resolveProviderAgentUseSwitchWithPlugin(params: {
   const nonBundledIds = [
     ...new Set(matching.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
   ].toSorted((a, b) => a.localeCompare(b));
-  const bundledIds = [
-    ...new Set(matching.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
-  ].toSorted((a, b) => a.localeCompare(b));
   // Check enabled non-bundled plugins first (manifest before JS load), then bundled manifest.
   const { enabledIds } = resolveEnabledNonBundledSignInIds({
     nonBundledIds,
