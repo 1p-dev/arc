@@ -128,7 +128,11 @@ describe("Player One auth HTTP handler", () => {
     expect(parseJson(probe)).toEqual({
       gatewayReachable: false,
       gatewayUrl: service.gatewayUrl,
-      signIn: { methods: ["password"] },
+      // What may sign in from a signed-in browser: a phone app reads this before it offers that path.
+      signIn: {
+        methods: ["password"],
+        deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
+      },
     });
     expect(typeof service.gatewayUrl).toBe("string");
 
@@ -1193,6 +1197,34 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  it("takes a phone app at the app's own address, and refuses that address from anything else or dressed up", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const APP = "dev.1p.sidekick:/connect";
+    for (const platform of ["ios", "android"]) {
+      const ok = await requestCode(handler, sessionToken, { ...approval, platform, redirectUri: APP });
+      expect(ok.status, platform).toBe(200);
+    }
+    const stored = Object.values(storedCodes());
+    expect(new Set(stored.map((record) => record.platform))).toEqual(new Set(["android", "ios"]));
+    expect(
+      stored.every((record) => JSON.stringify(record.grant) === JSON.stringify(["node", "operator", "renewal-key"])),
+    ).toBe(true);
+
+    for (const body of [
+      { platform: "macos", redirectUri: APP },
+      { platform: "browser", redirectUri: APP },
+      { platform: "ios", redirectUri: "dev.1p.sidekick:/connect?code=stolen" },
+      { platform: "ios", redirectUri: "dev.1p.sidekick://connect" },
+      { platform: "android", redirectUri: "dev.1p.sidekick.evil:/connect" },
+      { platform: "android", redirectUri: "intent://connect#Intent;scheme=dev.1p.sidekick;end" },
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...approval, ...body });
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
   /**
    * A computer with no browser of its own, a server signing in from a
    * terminal, asks to come back to this page too. The page shows the person
@@ -2128,7 +2160,11 @@ describe("sign in with Player One", () => {
     expect(parseJson(ready)).toEqual({
       gatewayReachable: true,
       gatewayUrl: "wss://gateway.example.test",
-      signIn: { methods: ["platform"], platform: { ready: true } },
+      signIn: {
+        methods: ["platform"],
+        platform: { ready: true },
+        deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
+      },
     });
 
     oidc.status = { ready: false, error: PLAYER_ONE_OIDC_UNAVAILABLE_REASONS.issuer_unreachable };

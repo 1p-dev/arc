@@ -382,8 +382,23 @@ export type GatewayPushApnsConfig = {
   relay?: GatewayPushApnsRelayConfig;
 };
 
+export type GatewayPushFcmConfig = {
+  /** A relay that holds the Firebase service account for this instance (`infra/push-fcm.relay.ts`). */
+  relay?: {
+    baseUrl?: string;
+    timeoutMs?: number;
+  };
+};
+
 export type GatewayPushConfig = {
   apns?: GatewayPushApnsConfig;
+  fcm?: GatewayPushFcmConfig;
+  /**
+   * Whether a phone notification may carry the first line of a reply or a
+   * request. Off unless set: the text would pass through Apple's and Google's
+   * servers. A phone must also ask for it when it registers (`push.register`).
+   */
+  allowPreviews?: boolean;
 };
 
 export type GatewayNodesConfig = {

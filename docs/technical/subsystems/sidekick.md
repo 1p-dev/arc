@@ -55,9 +55,123 @@ Its side panel frames `/sidekick` for the extension ids in `runtime/src/infra/si
 
 An agent reaches the extension only by naming it: every `oc_browser` call that touches a page or a tab names its browser, `node` with the name on its standing line, and a call that names none is refused before anything runs with the browsers it could name (`runtime/src/agents/tools/browser-tool.targets.ts`, 1p-dev/arc#101). Paired devices have unique names, so that name is always enough: of two devices that would show one name, the one in use keeps it and the other is numbered, `Brave on Windows (2)`, by the pairing store (`runtime/src/infra/paired-device-names.ts`, applied in `runtime/src/infra/device-pairing.ts` at pairing and at a connect, at boot for older duplicates, and once by the migration `2026-11-18-paired-device-names-in-use`). A name moves only off a device that is not connected and is stale, so two live browsers never swap names, and a name given by hand is never renamed. An extension cannot read its computer's name, so two Braves on Windows on different computers differ by the number until somebody names them. Each attach carries `chat`, sixteen hex characters of a digest of the session key (`runtime/src/infra/sidekick-chat-token.ts`), so the extension keeps a tab per chat and a new chat starts in the tab in front.
 
+## Push notifications for the phone apps
+
+Sidekick iOS and Sidekick Android are chat clients (`player-one-ios`, `player-one-android`), signed in as [the auth page describes](../runtime/auth.md#browser-sign-in-for-a-companion). When the app is closed, the instance tells the phone about two things through Apple's and Google's push services: an agent's reply in a chat nobody is looking at, and an operator request or an urgent notice. The code is `runtime/src/push/` (what is sent and when), `runtime/src/infra/push-*.ts` (the registrations and the two providers) and `runtime/src/gateway/server-push.ts` (the gateway's wiring).
+
+### What the apps send
+
+Three operator-role methods, each needing `operator.write` and each acting on the calling connection's own paired device and no other. All three are in the hello frame's `features.methods`, so an app on an older instance can tell they are missing.
+
+| Method | Params | Answer |
+| --- | --- | --- |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview? }` | `{ registered: true }` |
+| `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
+| `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
+
+`kind` is `apns` (Apple's production service), `apns-sandbox` or `fcm`. `appId` is `playerone.sidekick`, the id of both the iOS and the Android app and also the APNs topic; the table of apps and the kinds each takes is `runtime/src/infra/push-apps.ts`, and an app id that is not there, or a kind the app does not take, is refused. An APNs token is 32 to 512 hex characters and is stored lower-cased; an FCM token is 16 to 4096 printable characters with no spaces. The schemas refuse unknown properties, so a field added later has to be added here first.
+
+A registration binds the token to the paired device and to the person signed in there (the device's browser session, else the person who approved its sign-in; null when the instance cannot tell). Registering the same token again updates it. A device holds one token per kind and app, so a new token replaces the old one, and a token belongs to one device, so a reinstalled phone takes its token from its old row. `push.unregister` answers false for a token the calling device does not hold. `push.register` succeeds whether or not the instance can send. A connection with no paired device is refused.
+
+`push.selfTest` sends a test notification to every token the calling device registered and waits for the providers' answers, for a "Send a test notification" button. `reason` is the provider's own word for a refusal, or `not-configured` when the instance has no provider for that kind. The older `push.test` is for a paired node's own APNs registration and takes a `nodeId`.
+
+The registrations are in `devices/push-registrations.json` under the state directory, mode 0600, beside the pairing records (`runtime/src/infra/push-registrations.ts`). A registration goes when its device is removed, forgotten, swept as stale or retired by a reinstall, when either of its device tokens is revoked (`runtime/src/infra/device-pairing.ts` removes it in the same call that changes the pairing), and when Apple or Google says the token is gone: APNs 410 or `Unregistered`, APNs 400 `BadDeviceToken`, FCM `UNREGISTERED` or 404.
+
+### What is sent
+
+Every notification carries the custom fields a tap needs: `instance`, this instance's public origin (left out when none is configured); `chatId`, the chat's session key; `requestId`, for an operator request; and `kind`, one of `reply`, `request`, `notice` and `test`.
+
+On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the chat (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
+
+On FCM it is an HTTP v1 message with a `notification` (title, body), `data` holding the custom fields as strings, and `android` with `collapse_key`, `priority` `HIGH`, a `ttl` of a day and a `notification` naming the channel and a `tag`. The channel id is `messages` for a reply and a test, `requests` for a request and a notice; the app creates both.
+
+The collapse id (and the Android tag) is a digest: one per chat for replies, so a later reply replaces an earlier one on the phone, and one per request. There is one notification per finished reply; nothing is batched on the server.
+
+### Privacy
+
+A notification passes through Apple's or Google's servers, which the instance does not control, so by default it carries no message text. The title is the agent's name (the product's name for a request from no agent), and the body is a fixed line: "New message", "Needs your answer", "New notice" or "Test notification". The chat's title is never used, since it is usually the first line somebody typed.
+
+The body carries text only when both of these hold: the registration asked (`preview: true`) and the instance allows it (`gateway.push.allowPreviews`, off unless set). Then it is the first line of the reply, or of the request's question, as plain text: code blocks are left out, markdown is taken off, and it is cut to 140 characters. The source is the reply's own prose or the question a request was raised with, so tool output, a card and a request's context never reach a preview. No token and no message text is logged.
+
+### When a reply notifies
+
+The chat `final` event calls `onChatReplyFinal` (`runtime/src/gateway/server-chat.ts`) for a reply that has text; a run the person stopped never sends that event with text, and one cut by a shutdown says so. `decideReplyPush` (`runtime/src/push/reply-decision.ts`) then refuses, in order: a reply with no text; a stopped run; any chat that is not a person's own (a helper, a scheduled run, a flow run, an API chat: when one of those needs the person it asks through the operator channel); a chat on a channel such as Telegram or WhatsApp, which the channel itself answers; a chat another instance started (a shared or team room, `participantCount` above zero in the catalogue), where the reply answers somebody on the other side; and a chat with a live voice call.
+
+After that it asks who is looking. A reader is a live connection of a chat client (the web UI, a Sidekick chat window, a phone app) that is subscribed to the chat's messages (`sessions.messages.open` or `.subscribe`). A phone is skipped when its own connection is a reader, when a connection of the same person is, and when a reader's person cannot be named (a gateway without sign-in, a connection with no device): a notification for a reply already on somebody's screen is the worse mistake. The surface-presence registry is not asked, because it outlives a closed tab by five minutes. A phone app has to unsubscribe or close its socket when it leaves the foreground, or it counts as reading. A browser tab left open on the chat counts as reading too.
+
+### When a request notifies
+
+The phone is the operator channel's `push` channel; [the channels page](channels.md#the-operator-channel) has the urgency rule. A request goes to every registered phone whoever is reading, with `requestId` and, when a chat asked, `chatId`. The answer comes back through `operator.respondToRequest`, as an in-app answer does; the channel has no reply path of its own.
+
+### Never on the chat path
+
+`replyFinished` and the operator adapter only queue. The work runs on the shared request gate (`runtime/src/push/outbox.ts`): two at a time, at most 100 waiting, each cut off after 15 seconds. A full queue drops new work, and a drop, a timeout, a thrown send and a provider's refusal are each counted and logged (`push-dropped`, `push-timed-out`, `push-failed`, `push-refused`). A finished run is remembered for ten minutes so a repeated `final` cannot notify twice.
+
+### Configuration
+
+Each provider is used directly when the instance holds its credential, else through a relay when a relay address is set, else not at all. The gateway logs one line at start (`[push] phone notification providers`, event `push-providers`) saying which way each goes (`direct`, `relay` or `off`) and why one is off. Credentials are read from the environment only, as the APNs key always was; nothing here is in the Vault.
+
+| Setting | For |
+| --- | --- |
+| `PLAYER_ONE_APNS_TEAM_ID`, `PLAYER_ONE_APNS_KEY_ID`, and `PLAYER_ONE_APNS_PRIVATE_KEY_P8` (or `PLAYER_ONE_APNS_PRIVATE_KEY`, or `PLAYER_ONE_APNS_PRIVATE_KEY_PATH`) | APNs, direct: the team, the key id and the `.p8` signing key |
+| `PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON` or `PLAYER_ONE_FCM_SERVICE_ACCOUNT_PATH` | FCM, direct: the Firebase service account, inline or as a file |
+| `PLAYER_ONE_APNS_RELAY_BASE_URL` or `gateway.push.apns.relay.baseUrl`; `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` or `gateway.push.apns.relay.timeoutMs` | APNs through a relay |
+| `PLAYER_ONE_FCM_RELAY_BASE_URL` or `gateway.push.fcm.relay.baseUrl`; `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` or `gateway.push.fcm.relay.timeoutMs` | FCM through a relay |
+| `PLAYER_ONE_PUSH_RELAY_TOKEN` | The credential both relays know this instance by |
+| `PLAYER_ONE_APNS_RELAY_ALLOW_HTTP`, `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Plain `http` to a relay on loopback, for development |
+| `gateway.push.allowPreviews` | Message previews, off unless `true` |
+
+For FCM direct, the service account signs an RS256 assertion (`node:crypto`, no dependency), trades it at the account's `token_uri` for an access token with the `firebase.messaging` scope, and keeps the token until a minute before it lapses (`runtime/src/infra/push-fcm.ts`). APNs direct goes through the sender the paired nodes already use (`runtime/src/infra/push-apns.ts`).
+
+### The relay contract
+
+A hosted instance holds neither Apple's key nor Google's, so it sends through a relay the platform runs. Both sends are a `POST` of JSON to a path under the relay's base URL, with the same headers:
+
+- `Authorization: Bearer <PLAYER_ONE_PUSH_RELAY_TOKEN>`, left out when the instance was given none. This is how the relay knows which instance is asking.
+- `x-openclaw-gateway-device-id`, `x-openclaw-gateway-signed-at-ms` and `x-openclaw-gateway-signature`: the gateway's device id, the time of signing in milliseconds, and an Ed25519 signature, base64url, over the four lines `openclaw-relay-send-v1`, the device id, the time and the exact body. The device id is the SHA-256 of the gateway's raw public key, so a relay that has been given the key can verify the signature; the names are the ones the node relay send has always used (`runtime/src/canon/legacy-names.ts`).
+
+`POST /v1/push/send`, for APNs with the phone's own token:
+
+```json
+{
+  "token": "<hex device token>",
+  "topic": "playerone.sidekick",
+  "environment": "production",
+  "pushType": "alert",
+  "priority": 10,
+  "collapseId": "<32 hex characters>",
+  "expiresAtSec": 1700086400,
+  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatId>" }, "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }
+}
+```
+
+`environment` is `production` or `sandbox`. The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
+
+`POST /v1/push/fcm/send`, for FCM:
+
+```json
+{ "message": { "token": "<registration token>", "notification": { "title": "Ready", "body": "New message" }, "data": { "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }, "android": { "collapse_key": "<id>", "priority": "HIGH", "ttl": "86400s", "notification": { "channel_id": "messages", "tag": "<id>" } } } }
+```
+
+`message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.
+
+Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
+
+### Not proven
+
+No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. Every send is tested against a stand-in for the provider. The relay does not exist yet; its contract above is what the instance sends.
+
+## The phone apps as nodes
+
+Sidekick iOS and Sidekick Android connect a second time under the device they paired as a chat client, in role `node`, so an agent can ask the phone for four kinds of thing: photos (`photos.latest`, or `photos.pick` for one the person picks), a document the person picks (`documents.pick`), the location once (`location.get`) and the calendar's upcoming events (`calendar.events`). That is the whole iOS and Android allowlist (`PHONE_NODE_COMMANDS` in `runtime/src/gateway/node-command-policy.ts`); contacts, messages, the call log, reminders, motion, notifications, the camera and the canvas stay refused on a phone whatever it declares, unless an operator adds a verb through `gateway.nodes.allowCommands`.
+
+- **Pairing.** The phone asks for a node token on its chat connection (`device.token.rotate`, role `node`, no scopes) and connects with it. Its pairing gains the node role without a second approval, because the phone holds `operator.pairing` and could approve the request itself (`isPhoneNodeRoleUpgrade` in `server/ws-connection/connect-policy.ts`: the node role only, only for `player-one-ios` and `player-one-android`, only with a device token, only on a device already paired as an operator with pairing or admin scope). An instance without this asks for the approval and the phone gives it from its chat connection.
+- **The phone is the gate.** Every kind is off on the phone until the person allows it there (Off, Ask every time, Allowed), and a kind that is off answers `NOT_ALLOWED: not allowed on this phone ...`. The `nodes` tool's phone actions (`photos_latest`, `photos_pick`, `documents_pick`, `location_get`, `calendar_events`) say who asked (`requestedBy: { agentId, agentName }`) and why (`reason`, from the model), which the phone shows when it asks and keeps in its log, and give the phone two minutes to answer so the person has time to decide (`agents/tools/nodes-tool.phone.ts`).
+
 ## Where the pieces are
 
 - Runtime: `runtime/src/infra/sidekick-contract.ts`, `sidekick-mode.ts`, `sidekick-node-prompt.ts`, `sidekick-process-stream.ts` and the `node-process-stream*.ts` it is carried by; `runtime/src/gateway/sidekick-mode-entry.ts`, `player-one-auth-http.ts`, `server-methods/nodes.ts`; `runtime/src/agents/bash-tools.exec-host-node*.ts`, `bash-tools.exec-node-output.ts`, `tools/nodes-tool*.ts`, `nodes-screen-capture.ts`, `nodes-control.ts`, `nodes-files.ts`.
 - Web UI: `ui/src/lib/presentation.ts`, `ui/src/pages/ConnectDevice.tsx`, `ui/src/lib/device-connect.ts`; the panel in `ui/src/pages/SidekickPanel.tsx`, `ui/src/pages/SidekickView.tsx`, `ui/src/components/sidekick/` and `ui/src/lib/sidekick-panel.ts`, with `ui/src/lib/sidekick-frame.ts`, `ui/src/lib/sidekick-frontTab.ts` and `ui/src/components/sidekick/SidekickFrameBridge.tsx` for the extension's frame, with the routes in `ui/src/lib/chat-routes.ts`; the Devices page in `ui/src/pages/Devices.tsx`.
 - Skills the agents use: `sidekick-router` and its children `sidekick-use`, `sidekick-setup`, `sidekick-troubleshoot`, `sidekick-browser-debugging` (their own Chrome or Brave over remote debugging, not recommended; a child of `sidekick-use`), `ui-sidekick-app` (the companion's own UI), `ui-sidekick-panel` (the side panel and chat windows) and `ui-sidekick-browser-panel` (the extension's own panel); `ui-devices` for the Devices page.
+- Phone notifications: `runtime/src/push/` (`service.ts`, `reply-decision.ts`, `notification.ts`, `providers.ts`, `outbox.ts`), `runtime/src/infra/push-apps.ts`, `push-registrations.ts`, `push-fcm.ts`, `push-fcm.relay.ts`, `push-apns.ts`, `push-apns.relay.ts`, `runtime/src/gateway/server-push.ts`, `server-methods/push-registrations.ts`, and `runtime/src/channels/operator/push-routing.ts` with `adapters/push.ts`.
 - Companion: the `sidekick` repository (`core/` for the Rust workspace and its README, which is the wire contract's companion-side statement; `windows/`; `macos/`).

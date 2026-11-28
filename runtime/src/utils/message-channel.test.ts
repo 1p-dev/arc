@@ -35,5 +35,12 @@ describe("message-channel", () => {
     expect(isChatUiClient(controlUi)).toBe(true);
     expect(isWebchatClient(controlUi)).toBe(false);
     expect(isChatUiClient({ id: "gateway-client", mode: "backend" })).toBe(false);
+    // The Sidekick phone apps are chat clients a person types in, as the web UI is.
+    expect(isChatUiClient({ id: "player-one-ios", mode: "ui" })).toBe(true);
+    expect(isChatUiClient({ id: "player-one-android", mode: "ui" })).toBe(true);
+    expect(isWebchatClient({ id: "player-one-ios", mode: "ui" })).toBe(false);
+    // A node on a phone, or the desktop app, is not one.
+    expect(isChatUiClient({ id: "player-one-macos", mode: "ui" })).toBe(false);
+    expect(isChatUiClient({ id: "node-host", mode: "node" })).toBe(false);
   });
 });

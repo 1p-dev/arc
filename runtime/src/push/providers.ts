@@ -1,0 +1,222 @@
+import type { GatewayConfig } from "../config/types.gateway.js";
+import type { DeviceIdentity } from "../infra/device-identity.js";
+import {
+  type ApnsRequestSender,
+  resolveApnsAuthConfigFromEnv,
+  sendApnsNotification,
+  shouldInvalidateApnsRegistration,
+} from "../infra/push-apns.js";
+import {
+  resolveApnsRelayConfigFromEnv,
+  resolvePushRelayToken,
+  sendApnsRelayTokenPush,
+} from "../infra/push-apns.relay.js";
+import type { PushProviderFamily } from "../infra/push-apps.js";
+import {
+  createFcmAccessTokenSource,
+  isFcmTokenGone,
+  resolveFcmServiceAccountFromEnv,
+  sendFcmMessage,
+} from "../infra/push-fcm.js";
+import { resolveFcmRelayConfigFromEnv, sendFcmRelayPush } from "../infra/push-fcm.relay.js";
+import type { PushRegistration } from "../infra/push-registrations.js";
+import type { ApnsPushMessage, BuiltPushMessage, FcmPushMessage } from "./notification.js";
+
+/**
+ * The sender seam: one question, "send this to that phone", answered by APNs
+ * or FCM, each either straight to the provider or through a relay.
+ *
+ * Which way is decided per send from the environment and the config, so a key
+ * added later needs no restart of this module's own:
+ *
+ * - a provider credential in the environment sends direct (a self-hosted
+ *   instance with its own Apple key or Firebase service account);
+ * - otherwise a relay address sends through the relay (a hosted instance, which
+ *   holds neither key);
+ * - otherwise the family is not configured, and nothing is sent.
+ *
+ * APNs goes through the sender the paired nodes already use (`push-apns.ts`,
+ * `push-apns.relay.ts`): the same key signing, the same connection, the same
+ * relay signature. Nothing is forked.
+ */
+
+export type PushTransport = "direct" | "relay";
+
+export type PushSendOutcome =
+  | { ok: true; transport: PushTransport; providerId?: string }
+  | {
+      ok: false;
+      transport: PushTransport;
+      status: number;
+      reason?: string;
+      /** The provider says the token is gone for good: the registration is to be dropped. */
+      gone: boolean;
+    };
+
+export type PushSender = {
+  transport: PushTransport;
+  send: (registration: PushRegistration, message: BuiltPushMessage) => Promise<PushSendOutcome>;
+};
+
+export type PushSenderResolution = { ok: true; value: PushSender } | { ok: false; error: string };
+
+export type PushProviders = {
+  /** The sender for a family right now, or why there is none. */
+  resolve: (family: PushProviderFamily) => Promise<PushSenderResolution>;
+};
+
+export type PushProvidersDeps = {
+  env?: NodeJS.ProcessEnv;
+  loadGatewayConfig?: () => GatewayConfig | undefined;
+  /** Test seams: the APNs HTTP/2 request, every fetch (FCM, Google's token endpoint, both relays), the clock. */
+  apnsRequestSender?: ApnsRequestSender;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  gatewayIdentity?: Pick<DeviceIdentity, "deviceId" | "privateKeyPem">;
+};
+
+/** Apple's reason for a token that is gone, which a relay may pass on with a status of its own. */
+const APNS_GONE_REASON = "Unregistered";
+
+function apnsMessage(message: BuiltPushMessage): ApnsPushMessage {
+  if (message.family !== "apns") {
+    throw new Error("an APNs token was handed an FCM message");
+  }
+  return message;
+}
+
+function fcmMessage(message: BuiltPushMessage): FcmPushMessage {
+  if (message.family !== "fcm") {
+    throw new Error("an FCM token was handed an APNs message");
+  }
+  return message;
+}
+
+function apnsOutcome(
+  transport: PushTransport,
+  result: { ok: boolean; status: number; reason?: string },
+  providerId: string | undefined,
+): PushSendOutcome {
+  if (result.ok) {
+    return { ok: true, transport, providerId };
+  }
+  const gone = shouldInvalidateApnsRegistration(result) || result.reason === APNS_GONE_REASON;
+  return { ok: false, transport, status: result.status, reason: result.reason, gone };
+}
+
+function fcmOutcome(
+  transport: PushTransport,
+  result: { ok: boolean; status: number; reason?: string },
+  providerId: string | undefined,
+): PushSendOutcome {
+  return result.ok
+    ? { ok: true, transport, providerId }
+    : { ok: false, transport, status: result.status, reason: result.reason, gone: isFcmTokenGone(result) };
+}
+
+export function createPushProviders(deps: PushProvidersDeps = {}): PushProviders {
+  const env = deps.env ?? process.env;
+  const gatewayConfig = () => deps.loadGatewayConfig?.();
+  const fcmAccessToken = createFcmAccessTokenSource({ fetchImpl: deps.fetchImpl, now: deps.now }); // secret-scan-ok: the caller's value passed on, no literal
+
+  const resolveApns = async (): Promise<PushSenderResolution> => {
+    const auth = await resolveApnsAuthConfigFromEnv(env);
+    if (auth.ok) {
+      return {
+        ok: true,
+        value: {
+          transport: "direct",
+          send: async (registration, message) => {
+            const { payload, collapseId, expiresAtSec } = apnsMessage(message);
+            const result = await sendApnsNotification({
+              auth: auth.value,
+              registration: {
+                nodeId: registration.deviceId,
+                transport: "direct",
+                token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
+                topic: registration.appId,
+                environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
+                updatedAtMs: registration.updatedAtMs,
+              },
+              payload,
+              delivery: { collapseId, expiresAtSec },
+              requestSender: deps.apnsRequestSender,
+            });
+            return apnsOutcome("direct", result, result.apnsId);
+          },
+        },
+      };
+    }
+    const relay = resolveApnsRelayConfigFromEnv(env, gatewayConfig());
+    if (!relay.ok) {
+      return { ok: false, error: `${auth.error}; ${relay.error}` };
+    }
+    return {
+      ok: true,
+      value: {
+        transport: "relay",
+        send: async (registration, message) => {
+          const { payload, collapseId, expiresAtSec } = apnsMessage(message);
+          const result = await sendApnsRelayTokenPush({
+            relayConfig: relay.value,
+            bearerToken: resolvePushRelayToken(env), // secret-scan-ok: the caller's value passed on, no literal
+            token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
+            topic: registration.appId,
+            environment: registration.kind === "apns-sandbox" ? "sandbox" : "production",
+            pushType: "alert",
+            priority: "10",
+            payload,
+            collapseId,
+            expiresAtSec,
+            gatewayIdentity: deps.gatewayIdentity,
+            fetchImpl: deps.fetchImpl,
+          });
+          return apnsOutcome("relay", result, result.providerId);
+        },
+      },
+    };
+  };
+
+  const resolveFcm = async (): Promise<PushSenderResolution> => {
+    const account = await resolveFcmServiceAccountFromEnv(env);
+    if (account.ok) {
+      return {
+        ok: true,
+        value: {
+          transport: "direct",
+          send: async (_registration, message) => {
+            const result = await sendFcmMessage({
+              account: account.value,
+              accessToken: await fcmAccessToken(account.value),
+              message: fcmMessage(message).message,
+              fetchImpl: deps.fetchImpl,
+            });
+            return fcmOutcome("direct", result, result.messageName);
+          },
+        },
+      };
+    }
+    const relay = resolveFcmRelayConfigFromEnv(env, gatewayConfig());
+    if (!relay.ok) {
+      return { ok: false, error: `${account.error}; ${relay.error}` };
+    }
+    return {
+      ok: true,
+      value: {
+        transport: "relay",
+        send: async (_registration, message) => {
+          const result = await sendFcmRelayPush({
+            relayConfig: relay.value,
+            bearerToken: resolvePushRelayToken(env), // secret-scan-ok: the caller's value passed on, no literal
+            message: fcmMessage(message).message,
+            gatewayIdentity: deps.gatewayIdentity,
+            fetchImpl: deps.fetchImpl,
+          });
+          return fcmOutcome("relay", result, result.providerId);
+        },
+      },
+    };
+  };
+
+  return { resolve: async (family) => (family === "apns" ? await resolveApns() : await resolveFcm()) };
+}

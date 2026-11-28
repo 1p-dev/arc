@@ -65,7 +65,18 @@ export type ApnsPushWakeResult = ApnsPushResult;
 
 type ApnsPushType = "alert" | "background";
 
-type ApnsRequestParams = {
+/**
+ * How a notification behaves once Apple has it. Both are for a notification a
+ * person reads: a wake carries neither, so it is tried once and never stored.
+ */
+export type ApnsDeliveryOptions = {
+  /** `apns-collapse-id`: a later notification with the same id replaces this one on the phone. At most 64 bytes. */
+  collapseId?: string;
+  /** `apns-expiration`, in seconds since the epoch: until then Apple keeps it for a phone that is off. */
+  expiresAtSec?: number;
+};
+
+type ApnsRequestParams = ApnsDeliveryOptions & {
   token: string;
   topic: string;
   environment: ApnsEnvironment;
@@ -78,7 +89,7 @@ type ApnsRequestParams = {
 
 type ApnsRequestResponse = { status: number; apnsId?: string; body: string };
 
-type ApnsRequestSender = (params: ApnsRequestParams) => Promise<ApnsRequestResponse>;
+export type ApnsRequestSender = (params: ApnsRequestParams) => Promise<ApnsRequestResponse>;
 
 type ApnsRegistrationState = {
   registrationsByNodeId: Record<string, ApnsRegistration>;
@@ -603,16 +614,7 @@ export async function resolveApnsAuthConfigFromEnv(
   }
 }
 
-async function sendApnsRequest(params: {
-  token: string;
-  topic: string;
-  environment: ApnsEnvironment;
-  bearerToken: string;
-  payload: object;
-  timeoutMs: number;
-  pushType: ApnsPushType;
-  priority: "10" | "5";
-}): Promise<ApnsRequestResponse> {
+async function sendApnsRequest(params: ApnsRequestParams): Promise<ApnsRequestResponse> {
   const authority =
     params.environment === "production" ? "https://api.push.apple.com" : "https://api.sandbox.push.apple.com";
 
@@ -648,7 +650,11 @@ async function sendApnsRequest(params: {
       "apns-topic": params.topic,
       "apns-push-type": params.pushType,
       "apns-priority": params.priority,
-      "apns-expiration": "0",
+      "apns-expiration":
+        typeof params.expiresAtSec === "number" && Number.isFinite(params.expiresAtSec)
+          ? String(Math.max(0, Math.trunc(params.expiresAtSec)))
+          : "0",
+      ...(params.collapseId ? { "apns-collapse-id": params.collapseId } : {}),
       "content-type": "application/json",
       "content-length": Buffer.byteLength(body).toString(),
     });
@@ -774,6 +780,7 @@ async function sendDirectApnsPush(params: {
   requestSender?: ApnsRequestSender;
   pushType: ApnsPushType;
   priority: "10" | "5";
+  delivery?: ApnsDeliveryOptions;
 }): Promise<ApnsPushResult> {
   const { token, topic, environment, bearerToken } = resolveDirectSendContext({
     auth: params.auth,
@@ -789,6 +796,7 @@ async function sendDirectApnsPush(params: {
     timeoutMs: resolveApnsTimeoutMs(params.timeoutMs),
     pushType: params.pushType,
     priority: params.priority,
+    ...params.delivery,
   });
   return toPushResult({
     registration: params.registration,
@@ -957,6 +965,32 @@ export async function sendApnsBackgroundWake(
     requestSender: directParams.requestSender,
     pushType: "background",
     priority: "5",
+  });
+}
+
+/**
+ * Send a notification a person reads, with the payload the caller built,
+ * straight to Apple. The phone apps' notifications come through here
+ * (`push/providers.ts`): the same token signing, connection and result reading
+ * as the node alert above, with the caller's own `aps` and custom fields.
+ */
+export async function sendApnsNotification(params: {
+  auth: ApnsAuthConfig;
+  registration: DirectApnsRegistration;
+  payload: object;
+  delivery?: ApnsDeliveryOptions;
+  timeoutMs?: number;
+  requestSender?: ApnsRequestSender;
+}): Promise<ApnsPushResult> {
+  return await sendDirectApnsPush({
+    auth: params.auth,
+    registration: params.registration,
+    payload: params.payload,
+    timeoutMs: params.timeoutMs,
+    requestSender: params.requestSender,
+    pushType: "alert",
+    priority: "10",
+    delivery: params.delivery,
   });
 }
 

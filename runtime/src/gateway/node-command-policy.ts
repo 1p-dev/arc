@@ -24,11 +24,8 @@ const CAMERA_DANGEROUS_COMMANDS = ["camera.snap", "camera.clip"];
 const SCREEN_DANGEROUS_COMMANDS = ["screen.record"];
 
 const LOCATION_COMMANDS = ["location.get"];
-const NOTIFICATION_COMMANDS = ["notifications.list"];
-const ANDROID_NOTIFICATION_COMMANDS = [...NOTIFICATION_COMMANDS, "notifications.actions"];
 
 const DEVICE_COMMANDS = ["device.info", "device.status"];
-const ANDROID_DEVICE_COMMANDS = [...DEVICE_COMMANDS, "device.permissions", "device.health"];
 
 const CONTACTS_COMMANDS = ["contacts.search"];
 const CONTACTS_DANGEROUS_COMMANDS = ["contacts.add"];
@@ -36,20 +33,31 @@ const CONTACTS_DANGEROUS_COMMANDS = ["contacts.add"];
 const CALENDAR_COMMANDS = ["calendar.events"];
 const CALENDAR_DANGEROUS_COMMANDS = ["calendar.add"];
 
-const CALL_LOG_COMMANDS = ["callLog.search"];
-
 const REMINDERS_COMMANDS = ["reminders.list"];
 const REMINDERS_DANGEROUS_COMMANDS = ["reminders.add"];
 
 const PHOTOS_COMMANDS = ["photos.latest"];
 
+// What a phone answers (Sidekick Mobile phase 8, decided 2026-11-27): photos
+// (the latest, or one the person picks), a document the person picks, the
+// location once, and the calendar's upcoming events. Nothing else: contacts,
+// messages, the call log, reminders, motion, notifications, the camera and the
+// canvas stay refused on a phone, whatever an app declares. Each of these is
+// still refused by the phone itself until the person allows that kind there
+// (Off by default, Ask every time, Allowed), so the gateway lists the most a
+// phone may be asked and the phone decides. An operator can still add a verb
+// through gateway.nodes.allowCommands.
+export const PHONE_NODE_COMMANDS = [
+  ...PHOTOS_COMMANDS,
+  "photos.pick",
+  "documents.pick",
+  ...LOCATION_COMMANDS,
+  ...CALENDAR_COMMANDS,
+] as const;
+
 const MOTION_COMMANDS = ["motion.activity", "motion.pedometer"];
 
-const SMS_COMMANDS = ["sms.search"];
 const SMS_DANGEROUS_COMMANDS = ["sms.send"];
-
-// iOS nodes don't implement system.run/which, but they do support notifications.
-const IOS_SYSTEM_COMMANDS = [NODE_SYSTEM_NOTIFY_COMMAND];
 
 // A desktop node may implement either exec shape. Allowlisting both costs
 // nothing, because `isNodeCommandAllowed` still requires the node to have
@@ -96,8 +104,8 @@ export type PlatformId = SidekickDesktopPlatform | "ios" | "android" | "unknown"
 // own Sidekick companion is the gate, through the mode and the ticks they
 // chose on its connection page (Off admits nothing, Observe only the options
 // that read, Change things all of them), and a headless node host only ever
-// receives what it declared. Phones keep the opt-in below, because their apps
-// have no such gate.
+// receives what it declared. Phones get only the four kinds below, and the
+// person's choice per kind on the phone is the gate there.
 const DESKTOP_DANGEROUS_COMMANDS = [...SCREEN_DANGEROUS_COMMANDS, ...CAMERA_DANGEROUS_COMMANDS];
 const DESKTOP_DEFAULTS = Object.fromEntries(
   SIDEKICK_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS, ...DESKTOP_DANGEROUS_COMMANDS]]),
@@ -105,33 +113,8 @@ const DESKTOP_DEFAULTS = Object.fromEntries(
 
 const PLATFORM_DEFAULTS: Record<PlatformId, string[]> = {
   ...DESKTOP_DEFAULTS,
-  ios: [
-    ...CANVAS_COMMANDS,
-    ...CAMERA_COMMANDS,
-    ...LOCATION_COMMANDS,
-    ...DEVICE_COMMANDS,
-    ...CONTACTS_COMMANDS,
-    ...CALENDAR_COMMANDS,
-    ...REMINDERS_COMMANDS,
-    ...PHOTOS_COMMANDS,
-    ...MOTION_COMMANDS,
-    ...IOS_SYSTEM_COMMANDS,
-  ],
-  android: [
-    ...CANVAS_COMMANDS,
-    ...CAMERA_COMMANDS,
-    ...LOCATION_COMMANDS,
-    ...ANDROID_NOTIFICATION_COMMANDS,
-    NODE_SYSTEM_NOTIFY_COMMAND,
-    ...ANDROID_DEVICE_COMMANDS,
-    ...CONTACTS_COMMANDS,
-    ...CALENDAR_COMMANDS,
-    ...CALL_LOG_COMMANDS,
-    ...REMINDERS_COMMANDS,
-    ...SMS_COMMANDS,
-    ...PHOTOS_COMMANDS,
-    ...MOTION_COMMANDS,
-  ],
+  ios: [...PHONE_NODE_COMMANDS],
+  android: [...PHONE_NODE_COMMANDS],
   macos: [
     ...CANVAS_COMMANDS,
     ...CAMERA_COMMANDS,

@@ -500,45 +500,42 @@ describe("node subscription manager", () => {
 });
 
 describe("resolveNodeCommandAllowlist", () => {
-  it("includes iOS service commands by default", () => {
-    const allow = resolveNodeCommandAllowlist(
-      {},
-      {
-        platform: "ios 26.0",
-        deviceFamily: "iPhone",
-      },
-    );
+  // A phone answers four kinds and nothing else (Sidekick Mobile phase 8): the
+  // gateway offers exactly those commands to it, and the phone itself refuses
+  // each until the person allows that kind there.
+  const PHONE_COMMANDS = ["photos.latest", "photos.pick", "documents.pick", "location.get", "calendar.events"];
+  const NEVER_ON_A_PHONE = [
+    "contacts.search",
+    "contacts.add",
+    "sms.search",
+    "sms.send",
+    "callLog.search",
+    "reminders.list",
+    "motion.activity",
+    "notifications.list",
+    "device.info",
+    "device.permissions",
+    "camera.list",
+    "camera.snap",
+    "canvas.present",
+    "system.notify",
+    "system.run",
+  ];
 
-    expect(allow.has("device.info")).toBe(true);
-    expect(allow.has("device.status")).toBe(true);
-    expect(allow.has("system.notify")).toBe(true);
-    expect(allow.has("contacts.search")).toBe(true);
-    expect(allow.has("calendar.events")).toBe(true);
-    expect(allow.has("reminders.list")).toBe(true);
-    expect(allow.has("photos.latest")).toBe(true);
-    expect(allow.has("motion.activity")).toBe(true);
-
-    for (const cmd of DEFAULT_DANGEROUS_NODE_COMMANDS) {
-      expect(allow.has(cmd)).toBe(false);
+  it("offers an iPhone exactly the four phone kinds", () => {
+    const allow = resolveNodeCommandAllowlist({}, { platform: "ios 26.0", deviceFamily: "iPhone" });
+    expect([...allow].toSorted()).toEqual([...PHONE_COMMANDS].toSorted());
+    for (const cmd of [...NEVER_ON_A_PHONE, ...DEFAULT_DANGEROUS_NODE_COMMANDS]) {
+      expect([cmd, allow.has(cmd)]).toEqual([cmd, false]);
     }
   });
 
-  it("includes Android notifications and device diagnostics commands by default", () => {
-    const allow = resolveNodeCommandAllowlist(
-      {},
-      {
-        platform: "android 16",
-        deviceFamily: "Android",
-      },
-    );
-
-    expect(allow.has("notifications.list")).toBe(true);
-    expect(allow.has("notifications.actions")).toBe(true);
-    expect(allow.has("device.permissions")).toBe(true);
-    expect(allow.has("device.health")).toBe(true);
-    expect(allow.has("callLog.search")).toBe(true);
-    expect(allow.has("sms.search")).toBe(true);
-    expect(allow.has("system.notify")).toBe(true);
+  it("offers an Android phone exactly the four phone kinds", () => {
+    const allow = resolveNodeCommandAllowlist({}, { platform: "android 16", deviceFamily: "Android" });
+    expect([...allow].toSorted()).toEqual([...PHONE_COMMANDS].toSorted());
+    for (const cmd of NEVER_ON_A_PHONE) {
+      expect([cmd, allow.has(cmd)]).toEqual([cmd, false]);
+    }
   });
 
   it("can explicitly allow dangerous commands via allowCommands", () => {
@@ -582,7 +579,7 @@ describe("resolveNodeCommandAllowlist", () => {
 
     expect(allow.has("system.run")).toBe(false);
     expect(allow.has("system.which")).toBe(false);
-    expect(allow.has("device.info")).toBe(true);
+    expect(allow.has("photos.latest")).toBe(true);
   });
 });
 

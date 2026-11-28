@@ -230,7 +230,16 @@ import {
   NodePairVerifyParamsSchema,
   NodeRenameParamsSchema,
 } from "./nodes.js";
-import { PushTestParamsSchema, PushTestResultSchema } from "./push.js";
+import {
+  PushRegisterParamsSchema,
+  PushRegisterResultSchema,
+  PushSelfTestParamsSchema,
+  PushSelfTestResultSchema,
+  PushTestParamsSchema,
+  PushTestResultSchema,
+  PushUnregisterParamsSchema,
+  PushUnregisterResultSchema,
+} from "./push.js";
 import {
   SecretsReloadParamsSchema,
   SecretsResolveAssignmentSchema,
@@ -312,6 +321,12 @@ export const ProtocolSchemas = {
   NodeInvokeRequestEvent: NodeInvokeRequestEventSchema,
   PushTestParams: PushTestParamsSchema,
   PushTestResult: PushTestResultSchema,
+  PushRegisterParams: PushRegisterParamsSchema,
+  PushRegisterResult: PushRegisterResultSchema,
+  PushUnregisterParams: PushUnregisterParamsSchema,
+  PushUnregisterResult: PushUnregisterResultSchema,
+  PushSelfTestParams: PushSelfTestParamsSchema,
+  PushSelfTestResult: PushSelfTestResultSchema,
   SecretsReloadParams: SecretsReloadParamsSchema,
   SecretsResolveParams: SecretsResolveParamsSchema,
   SecretsResolveAssignment: SecretsResolveAssignmentSchema,

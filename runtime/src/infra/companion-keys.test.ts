@@ -5,6 +5,7 @@ import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import {
   COMPANION_KEY_PREFIX,
   COMPANION_KEY_UNPAIRED_GRACE_MS,
+  companionKeyUserIdForDevice,
   issueCompanionKey,
   lookupCompanionKey,
   revokeCompanionKey,
@@ -130,6 +131,27 @@ describe("companion renewal keys", () => {
       userId: "seed-user",
       deviceId: "sidekick-device-2",
     });
+  });
+
+  it("names the person who signed a device in, without counting as a use of the key", async () => {
+    const baseDir = await createTempDir();
+    await issueCompanionKey({ userId: "sam", deviceId: "sams-phone", baseDir, now: () => 1_000 });
+    await issueCompanionKey({ userId: "alex", deviceId: "alexs-phone", baseDir, now: () => 1_000 });
+    const before = await readStore(baseDir);
+
+    expect(await companionKeyUserIdForDevice(" sams-phone ", baseDir)).toBe("sam");
+    expect(await companionKeyUserIdForDevice("alexs-phone", baseDir)).toBe("alex");
+    expect(await companionKeyUserIdForDevice("a-browser", baseDir)).toBeNull();
+    expect(await companionKeyUserIdForDevice("  ", baseDir)).toBeNull();
+    // Asking who a device belongs to stamps nothing.
+    expect(await readStore(baseDir)).toEqual(before);
+  });
+
+  it("names nobody once the device's key is gone", async () => {
+    const baseDir = await createTempDir();
+    await issueCompanionKey({ userId: "sam", deviceId: "sams-phone", baseDir });
+    await revokeCompanionKeysForDevice("sams-phone", baseDir);
+    expect(await companionKeyUserIdForDevice("sams-phone", baseDir)).toBeNull();
   });
 
   it("survives a store it did not write", async () => {

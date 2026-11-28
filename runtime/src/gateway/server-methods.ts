@@ -101,6 +101,7 @@ import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { providerAgentUseHandlers } from "./server-methods/providers-agent-use.js";
 import { providerPlacesHandlers } from "./server-methods/providers-places.js";
 import { providersHandlers } from "./server-methods/providers.js";
+import { pushRegistrationHandlers } from "./server-methods/push-registrations.js";
 import { pushHandlers } from "./server-methods/push.js";
 import {
   rejectReservedEngramGatewayMutation,
@@ -331,6 +332,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...nodePendingHandlers,
   ...nodeUnpairHandlers,
   ...pushHandlers,
+  ...pushRegistrationHandlers,
   ...sendHandlers,
   ...sidebarHandlers,
   ...usageHandlers,

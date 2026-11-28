@@ -311,7 +311,13 @@ How the runtime finds the search, voice, memory and flow components.
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` | Push relay endpoint. |  | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` | Push relay request timeout. | from config | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_TEAM_ID` | Push notification team id. |  | `runtime/src/infra/push-apns.ts` |
+| `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Allow an unencrypted relay endpoint for Android notifications, on loopback only. | off | `runtime/src/infra/push-fcm.relay.ts` |
+| `PLAYER_ONE_FCM_RELAY_BASE_URL` | Relay endpoint for Android notifications. | from config | `runtime/src/infra/push-fcm.relay.ts` |
+| `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` | Android notification relay request timeout. | from config | `runtime/src/infra/push-fcm.relay.ts` |
+| `PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON` | Firebase service account, inline, for sending Android notifications directly. |  | `runtime/src/infra/push-fcm.ts` |
+| `PLAYER_ONE_FCM_SERVICE_ACCOUNT_PATH` | Path to the Firebase service account file. |  | `runtime/src/infra/push-fcm.ts` |
 | `PLAYER_ONE_MODEL` | Model the flow compiler asks for. | `default` | `runtime/src/flowdown/lib/pass2.ts` |
+| `PLAYER_ONE_PUSH_RELAY_TOKEN` | Credential a push relay knows this instance by, sent as the bearer on a relayed phone notification. |  | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_TOKEN` | Token for that call. |  | `runtime/src/flowdown/lib/pass2.ts` |
 | `PLAYER_ONE_URL` | Endpoint the flow compiler calls for its model pass. | the local runtime | `runtime/src/flowdown/lib/pass2.ts` |
 | `SEARCH_INDEXER_API_KEY` | Key presented to the full-text search service. |  | `runtime/src/search/search-indexer.ts` |

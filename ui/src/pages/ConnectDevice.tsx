@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { Copy, Loader2, Monitor, Puzzle } from "lucide-react";
+import { Copy, Loader2, Monitor, Puzzle, Smartphone } from "lucide-react";
 import { LoginLogo, PLAYER_ONE_SURFACE, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import {
   navigateToRedirect,
   pageOrigin,
   parseDeviceConnectQuery,
+  isPhonePlatform,
+  parseAppRedirect,
   platformLabel,
   showsCodeToPerson,
   type DeviceConnectParse,
@@ -111,6 +113,8 @@ export default function ConnectDevice() {
 
   const { state, codeChallenge, redirectUri, deviceName, platform } = parsed.request;
   const isExtension = platform === "browser";
+  // The Sidekick app on a phone, coming back to its own address: it is a chat app there, not a way into the phone.
+  const isPhoneApp = isPhonePlatform(platform) && parseAppRedirect(redirectUri) !== null;
   const extensionId = extensionIdFromRedirect(redirectUri);
   const showsCode = showsCodeToPerson(parsed.request, ownOrigin);
 
@@ -183,7 +187,7 @@ export default function ConnectDevice() {
       const message = err instanceof Error ? err.message : "";
       const stale = /\b401\b/.test(message);
       if (stale) await offerSignIn();
-      else setError(message || "Could not connect this computer.");
+      else setError(message || (isPhoneApp ? "Could not connect this phone." : "Could not connect this computer."));
       setBusy(null);
     }
   }
@@ -252,13 +256,17 @@ export default function ConnectDevice() {
         <p className="text-sm text-muted-foreground">
           {isExtension
             ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
-            : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
+            : isPhoneApp
+              ? "This signs the Sidekick app on this phone in to this instance as you, so you can chat with your agents there."
+              : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
         </p>
       )}
       <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm text-foreground">
         <div className="flex items-center gap-2">
           {isExtension ? (
             <Puzzle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : isPhonePlatform(platform) ? (
+            <Smartphone className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           ) : (
             <Monitor className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           )}

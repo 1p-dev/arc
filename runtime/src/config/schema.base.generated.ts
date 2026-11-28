@@ -10006,6 +10006,29 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
+              fcm: {
+                type: "object",
+                properties: {
+                  relay: {
+                    type: "object",
+                    properties: {
+                      baseUrl: {
+                        type: "string",
+                      },
+                      timeoutMs: {
+                        type: "integer",
+                        exclusiveMinimum: 0,
+                        maximum: 9007199254740991,
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+                additionalProperties: false,
+              },
+              allowPreviews: {
+                type: "boolean",
+              },
             },
             additionalProperties: false,
           },
@@ -12196,6 +12219,31 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Gateway APNs Relay Timeout (ms)",
       help: "Timeout in milliseconds for relay send requests from the gateway to the APNs relay (default: 10000). Increase for slower relays or networks, or lower to fail wake attempts faster.",
       tags: ["network", "performance"],
+    },
+    "gateway.push.fcm": {
+      label: "Gateway FCM Delivery",
+      help: "Firebase Cloud Messaging settings for the Sidekick Android app's notifications. A direct service account is env-based (PLAYER_ONE_FCM_SERVICE_ACCOUNT_JSON or PLAYER_ONE_FCM_SERVICE_ACCOUNT_PATH); use relay settings when another service holds the Google key.",
+      tags: ["network"],
+    },
+    "gateway.push.fcm.relay": {
+      label: "Gateway FCM Relay",
+      help: "External relay settings for relay-backed FCM sends. The gateway posts the whole FCM message to this relay, signed with its device identity, and the relay forwards it to Google.",
+      tags: ["network"],
+    },
+    "gateway.push.fcm.relay.baseUrl": {
+      label: "Gateway FCM Relay Base URL",
+      help: "Base HTTPS URL for the external FCM relay service. It may be the same service as the APNs relay; PLAYER_ONE_FCM_RELAY_BASE_URL overrides it.",
+      tags: ["network"],
+    },
+    "gateway.push.fcm.relay.timeoutMs": {
+      label: "Gateway FCM Relay Timeout (ms)",
+      help: "Timeout in milliseconds for relay send requests from the gateway to the FCM relay (default: 10000).",
+      tags: ["network", "performance"],
+    },
+    "gateway.push.allowPreviews": {
+      label: "Allow Message Previews in Phone Notifications",
+      help: "Lets a phone notification carry the first line of a reply or a request, for phones that asked for previews. Off by default, because the text then passes through Apple's and Google's servers; when off, a notification says only who it is from and that there is a new message or a request.",
+      tags: ["access", "network"],
     },
     "gateway.http.endpoints.chatCompletions.enabled": {
       label: "OpenAI Chat Completions Endpoint",

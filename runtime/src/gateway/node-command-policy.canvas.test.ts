@@ -17,8 +17,6 @@ const CANVAS_HOST_VERBS = [
 const CANVAS_A2UI_VERBS = ["canvas.a2ui.push", "canvas.a2ui.pushJSONL", "canvas.a2ui.reset"] as const;
 
 const CANVAS_PLATFORMS = [
-  { platform: "ios 26.0", deviceFamily: "iPhone" },
-  { platform: "android 16", deviceFamily: "Android" },
   { platform: "darwin", deviceFamily: "Mac" },
   { platform: "totally-unheard-of", deviceFamily: "" },
 ] as const;
@@ -91,8 +89,9 @@ describe("canvas node commands", () => {
     });
   });
 
-  it("keeps linux and windows nodes away from every canvas verb", () => {
-    for (const platform of ["linux", "windows"]) {
+  it("keeps linux, windows and phone nodes away from every canvas verb", () => {
+    // A phone answers four kinds only (Sidekick Mobile phase 8); the canvas is not one.
+    for (const platform of ["linux", "windows", "ios", "android"]) {
       const allow = resolveNodeCommandAllowlist({}, { platform, deviceFamily: platform });
       for (const verb of [...CANVAS_HOST_VERBS, ...CANVAS_A2UI_VERBS]) {
         expect([platform, verb, allow.has(verb)]).toEqual([platform, verb, false]);

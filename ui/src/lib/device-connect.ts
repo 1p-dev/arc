@@ -30,8 +30,20 @@ export const DEVICE_CONNECT_REDIRECT_HOSTS = ["127.0.0.1", "localhost"];
 export const DEVICE_CONNECT_EXTENSION_HOST = "chromiumapp.org";
 export const DEVICE_CONNECT_EXTENSION_ID = /^[a-p]{32}$/;
 
-export const DEVICE_CONNECT_PLATFORMS = ["windows", "macos", "linux", "browser"] as const;
+export const DEVICE_CONNECT_PLATFORMS = ["windows", "macos", "linux", "browser", "ios", "android"] as const;
 export type DeviceConnectPlatform = (typeof DEVICE_CONNECT_PLATFORMS)[number];
+
+/** The Sidekick phone apps, which collect their code at the app's own address. */
+export function isPhonePlatform(platform: DeviceConnectPlatform): boolean {
+  return platform === "ios" || platform === "android";
+}
+
+/**
+ * The phone app's own address, matched whole. The runtime's copy is
+ * `DEVICE_CODE_APP_REDIRECT` in `runtime/src/infra/device-code.ts`; the two
+ * must agree.
+ */
+export const DEVICE_CONNECT_APP_REDIRECT = "dev.1p.sidekick:/connect";
 
 const STATE_MIN_LENGTH = 16;
 const STATE_MAX_LENGTH = 128;
@@ -65,6 +77,8 @@ export function platformLabel(platform: DeviceConnectPlatform): string {
   if (platform === "windows") return "Windows";
   if (platform === "macos") return "macOS";
   if (platform === "browser") return "Browser extension";
+  if (platform === "ios") return "iPhone";
+  if (platform === "android") return "Android";
   return "Linux";
 }
 
@@ -146,10 +160,21 @@ export function pageOrigin(): string {
 }
 
 /** Either address this page may navigate to, or null. */
+/** The phone app's own address, and nothing that only resembles it. */
+export function parseAppRedirect(raw: string): URL | null {
+  if (raw !== DEVICE_CONNECT_APP_REDIRECT) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
 export function parseDeviceRedirect(raw: string, ownOrigin?: string): URL | null {
   return (
     parseLoopbackRedirect(raw) ??
     parseExtensionRedirect(raw) ??
+    parseAppRedirect(raw) ??
     (ownOrigin ? parseSelfReturnRedirect(raw, ownOrigin) : null)
   );
 }
@@ -206,6 +231,10 @@ export function parseDeviceConnectQuery(
   }
   if (!(DEVICE_CONNECT_PLATFORMS as readonly string[]).includes(platform)) {
     return { reason: "This request names a platform Sidekick does not run on." };
+  }
+  // The app's address is a phone's alone, as the runtime holds too: anything else naming it could not be listening there.
+  if (parseAppRedirect(redirectUri) && !isPhonePlatform(platform as DeviceConnectPlatform)) {
+    return { reason: "This request asks to send you to the Sidekick phone app, and it is not from one." };
   }
   return {
     request: { state, codeChallenge, redirectUri, deviceName, platform: platform as DeviceConnectPlatform },

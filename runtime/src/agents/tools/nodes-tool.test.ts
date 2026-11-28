@@ -600,3 +600,78 @@ describe("createNodesTool Sidekick observe actions", () => {
     );
   });
 });
+
+describe("createNodesTool on a Sidekick phone", () => {
+  beforeEach(() => {
+    gatewayMocks.callGatewayTool.mockReset();
+  });
+
+  it("says who asks and why, and gives the person two minutes to decide", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { photos: [] } });
+    const tool = createNodesTool({ agentSessionKey: "agent:main:main" });
+    await tool.execute("call-1", { action: "photos_latest", node: "phone", reason: "To read the receipt" });
+    const [method, opts, params] = gatewayMocks.callGatewayTool.mock.calls[0] as [
+      string,
+      { timeoutMs?: number },
+      Record<string, unknown>,
+    ];
+    expect(method).toBe("node.invoke");
+    expect(params.command).toBe("photos.latest");
+    expect(params.timeoutMs).toBe(120_000);
+    expect(opts.timeoutMs).toBe(125_000);
+    expect(params.params).toMatchObject({
+      limit: 1,
+      reason: "To read the receipt",
+      requestedBy: { agentId: "main" },
+    });
+  });
+
+  it("asks the phone for one photo the person picks", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({
+      payload: { photos: [{ base64: "ZmFrZQ==", format: "jpeg", width: 800, height: 600 }] },
+    });
+    nodesCameraMocks.cameraTempPath.mockReturnValueOnce("/tmp/picked.jpg");
+    const tool = createNodesTool();
+    const result = await tool.execute("call-1", { action: "photos_pick", node: "phone" });
+    const params = gatewayMocks.callGatewayTool.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(params.command).toBe("photos.pick");
+    expect(params.timeoutMs).toBe(120_000);
+    expect(result?.content).toEqual([{ type: "text", text: "MEDIA:/tmp/picked.jpg" }]);
+  });
+
+  it("reads the calendar's window and keeps a document the person picked as a file", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValueOnce({ payload: { events: [{ title: "Stand-up" }] } });
+    const tool = createNodesTool();
+    const events = await tool.execute("call-1", {
+      action: "calendar_events",
+      node: "phone",
+      startISO: "2026-12-01T00:00:00Z",
+      endISO: "2026-12-02T00:00:00Z",
+      limit: 5,
+    });
+    expect(gatewayMocks.callGatewayTool.mock.calls[0]?.[2]).toMatchObject({
+      command: "calendar.events",
+      params: { startISO: "2026-12-01T00:00:00Z", endISO: "2026-12-02T00:00:00Z", limit: 5 },
+    });
+    expect(JSON.stringify(events?.details)).toContain("Stand-up");
+
+    gatewayMocks.callGatewayTool.mockResolvedValueOnce({
+      payload: { documents: [{ name: "../notes.txt", mimeType: "text/plain", size: 5, base64: "aGVsbG8=" }] },
+    });
+    const picked = await tool.execute("call-2", { action: "documents_pick", node: "phone" });
+    const details = picked?.details as { documents: Array<{ name: string; path: string; size: number }> };
+    expect(details.documents[0]?.name).toBe("notes.txt");
+    expect(details.documents[0]?.size).toBe(5);
+    expect(fs.readFileSync(details.documents[0]?.path ?? "", "utf8")).toBe("hello");
+    fs.rmSync(path.dirname(details.documents[0]?.path ?? ""), { recursive: true, force: true });
+  });
+
+  it("blocks a raw invoke of the phone's media commands", async () => {
+    const tool = createNodesTool();
+    for (const invokeCommand of ["photos.pick", "documents.pick"]) {
+      await expect(tool.execute("call-1", { action: "invoke", node: "phone", invokeCommand })).rejects.toThrow(
+        /blocked to prevent base64 context bloat/,
+      );
+    }
+  });
+});

@@ -1,0 +1,162 @@
+import { companionKeyUserIdForDevice } from "../../infra/companion-keys.js";
+import { getPairedDevice } from "../../infra/device-pairing.js";
+import { checkPushToken, isPushAppId, isPushKind, PUSH_APPS, pushAppTakesKind } from "../../infra/push-apps.js";
+import { registerPushToken, unregisterPushToken } from "../../infra/push-registrations.js";
+import { peekProcessPushService } from "../../push/process.js";
+import type { PushService } from "../../push/service.js";
+import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
+import {
+  ErrorCodes,
+  errorShape,
+  validatePushRegisterParams,
+  validatePushSelfTestParams,
+  validatePushUnregisterParams,
+} from "../protocol/index.js";
+import { respondInvalidParams, respondUnavailableOnThrow } from "./nodes.helpers.js";
+import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
+
+/**
+ * `push.register`, `push.unregister` and `push.selfTest`: a Sidekick phone app
+ * registering its own notification token, taking it back, and asking for a
+ * test notification.
+ *
+ * THE SUBJECT IS ALWAYS THE CALLER'S OWN DEVICE. None of the three takes a
+ * device id: the token is bound to the paired device the connection signed in
+ * as, so an operator connection can register, drop and test its own phone and
+ * nobody else's. A connection with no paired device (a bare token, the CLI)
+ * has nothing to bind a token to and is refused.
+ *
+ * Registering succeeds whether or not this instance can send: a phone should
+ * not be told to try again because an Apple key is missing on the server. What
+ * is configured is said once in the gateway's log at start (`push/service.ts`).
+ */
+
+export type PushRegistrationHandlerDeps = {
+  /** Is this device id paired here? */
+  isPaired: (deviceId: string) => Promise<boolean>;
+  /** The person signed in on the device: by its browser session, else by its renewal key. */
+  userIdOf: (deviceId: string) => Promise<string | null>;
+  register: typeof registerPushToken;
+  unregister: typeof unregisterPushToken;
+  pushService: () => PushService | null;
+};
+
+const defaultDeps: PushRegistrationHandlerDeps = {
+  isPaired: async (deviceId) => (await getPairedDevice(deviceId)) !== null,
+  userIdOf: async (deviceId) =>
+    peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId)?.id ?? (await companionKeyUserIdForDevice(deviceId)),
+  register: registerPushToken,
+  unregister: unregisterPushToken,
+  pushService: peekProcessPushService,
+};
+
+function refuse(respond: RespondFn, message: string): void {
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+}
+
+/** The calling connection's own paired device, or a refusal already sent. */
+async function callerDevice(
+  client: GatewayClient | null,
+  respond: RespondFn,
+  deps: PushRegistrationHandlerDeps,
+): Promise<string | null> {
+  const deviceId = client?.connect?.device?.id?.trim() ?? "";
+  if (!deviceId || !(await deps.isPaired(deviceId))) {
+    refuse(respond, "this connection is not a paired device, so it has no phone to register");
+    return null;
+  }
+  return deviceId;
+}
+
+export function createPushRegistrationHandlers(
+  deps: PushRegistrationHandlerDeps = defaultDeps,
+): GatewayRequestHandlers {
+  return {
+    "push.register": async ({ params, respond, client, context }) => {
+      if (!validatePushRegisterParams(params)) {
+        respondInvalidParams({ respond, method: "push.register", validator: validatePushRegisterParams });
+        return;
+      }
+      const { kind, appId } = params;
+      // The schema's enums already said so; these narrow the types and keep the rule beside its table.
+      if (!isPushKind(kind) || !isPushAppId(appId)) {
+        refuse(respond, "unknown kind or appId");
+        return;
+      }
+      if (!pushAppTakesKind(appId, kind)) {
+        refuse(respond, `${PUSH_APPS[appId].name} (${appId}) does not take a ${kind} token`);
+        return;
+      }
+      const token = checkPushToken(kind, params.token); // secret-scan-ok: the caller's value passed on, no literal
+      if (!token.ok) {
+        refuse(respond, token.error);
+        return;
+      }
+      await respondUnavailableOnThrow(respond, async () => {
+        const deviceId = await callerDevice(client, respond, deps);
+        if (!deviceId) {
+          return;
+        }
+        const registration = await deps.register({
+          deviceId,
+          userId: await deps.userIdOf(deviceId),
+          token: token.token,
+          kind,
+          appId,
+          deviceName: params.deviceName,
+          locale: params.locale,
+          preview: params.preview,
+        });
+        // Never the token: it is the address a notification is sent to.
+        context.logGateway.info(
+          `push token registered device=${deviceId} kind=${kind} appId=${appId} ` +
+            `preview=${registration.preview ? "yes" : "no"} user=${registration.userId ? "known" : "unknown"}`,
+        );
+        respond(true, { registered: true }, undefined);
+      });
+    },
+
+    "push.unregister": async ({ params, respond, client, context }) => {
+      if (!validatePushUnregisterParams(params)) {
+        respondInvalidParams({ respond, method: "push.unregister", validator: validatePushUnregisterParams });
+        return;
+      }
+      await respondUnavailableOnThrow(respond, async () => {
+        const deviceId = await callerDevice(client, respond, deps);
+        if (!deviceId) {
+          return;
+        }
+        const token = params.token.trim(); // secret-scan-ok: the caller's value passed on, no literal
+        // An APNs token is stored lower-cased, and the caller does not say which kind it is dropping.
+        const unregistered =
+          (await deps.unregister({ deviceId, token })) ||
+          (token !== token.toLowerCase() && (await deps.unregister({ deviceId, token: token.toLowerCase() }))); // secret-scan-ok: the caller's value passed on, no literal
+        if (unregistered) {
+          context.logGateway.info(`push token unregistered device=${deviceId}`);
+        }
+        respond(true, { unregistered }, undefined);
+      });
+    },
+
+    "push.selfTest": async ({ params, respond, client }) => {
+      if (!validatePushSelfTestParams(params)) {
+        respondInvalidParams({ respond, method: "push.selfTest", validator: validatePushSelfTestParams });
+        return;
+      }
+      await respondUnavailableOnThrow(respond, async () => {
+        const deviceId = await callerDevice(client, respond, deps);
+        if (!deviceId) {
+          return;
+        }
+        const service = deps.pushService();
+        if (!service) {
+          respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "phone notifications are not running"));
+          return;
+        }
+        respond(true, { results: await service.sendTest(deviceId) }, undefined);
+      });
+    },
+  };
+}
+
+export const pushRegistrationHandlers: GatewayRequestHandlers = createPushRegistrationHandlers();

@@ -1,0 +1,273 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { approveDevicePairing, getPairedDevice, requestDevicePairing } from "../../infra/device-pairing.js";
+import { listPushRegistrations, registerPushToken, unregisterPushToken } from "../../infra/push-registrations.js";
+import type { PushService, PushTestResult } from "../../push/service.js";
+import { authorizeOperatorScopesForMethod, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
+import { ErrorCodes } from "../protocol/index.js";
+import { isRoleAuthorizedForMethod } from "../role-policy.js";
+import { createPushRegistrationHandlers, type PushRegistrationHandlerDeps } from "./push-registrations.js";
+
+/**
+ * The real handlers over the real stores in a temporary state folder: only
+ * "who is signed in on this device" and the notification service are stand-ins.
+ * That the three methods are in the hello frame's `features.methods` is pinned
+ * with every other method's, in `server-methods-list.test.ts`.
+ */
+
+const APNS_TOKEN = "ab".repeat(32);
+const FCM_TOKEN = `cXyZ:APA91b${"Q".repeat(120)}`; // secret-scan-ok: a made-up value for the test
+const METHODS = ["push.register", "push.unregister", "push.selfTest"] as const;
+
+type Answer = { ok: boolean; payload?: unknown; error?: { code: string; message: string } };
+
+let baseDir = "";
+let usersByDevice: Record<string, string> = {};
+let sendTest = vi.fn<PushService["sendTest"]>();
+let serviceRunning = true;
+const info = vi.fn<(message: string) => void>();
+
+function handlers() {
+  const deps: PushRegistrationHandlerDeps = {
+    isPaired: async (deviceId) => (await getPairedDevice(deviceId, baseDir)) !== null,
+    userIdOf: async (deviceId) => usersByDevice[deviceId] ?? null,
+    register: async (params) => await registerPushToken({ ...params, baseDir }),
+    unregister: async (params) => await unregisterPushToken({ ...params, baseDir }),
+    pushService: () => (serviceRunning ? ({ sendTest } as unknown as PushService) : null),
+  };
+  return createPushRegistrationHandlers(deps);
+}
+
+async function call(method: (typeof METHODS)[number], params: unknown, deviceId?: string): Promise<Answer> {
+  let answer: Answer | undefined;
+  const handler = handlers()[method] as unknown as (options: unknown) => Promise<void>;
+  await handler({
+    params,
+    client:
+      deviceId === undefined
+        ? { connect: { role: "operator" } }
+        : { connect: { role: "operator", device: { id: deviceId } } },
+    context: { logGateway: { info } },
+    respond: (ok: boolean, payload?: unknown, error?: Answer["error"]) => {
+      answer = { ok, payload, error };
+    },
+  });
+  if (!answer) {
+    throw new Error(`${method} did not answer`);
+  }
+  return answer;
+}
+
+async function pair(deviceId: string): Promise<void> {
+  const request = await requestDevicePairing(
+    { deviceId, publicKey: `public-key-${deviceId}`, role: "operator", scopes: ["operator.write"] },
+    baseDir,
+  );
+  await approveDevicePairing(request.request.requestId, baseDir);
+}
+
+const iosRegistration = { token: APNS_TOKEN, kind: "apns", appId: "playerone.sidekick" };
+
+beforeEach(async () => {
+  baseDir = await mkdtemp(join(tmpdir(), "player-one-push-handlers-"));
+  usersByDevice = { "sams-phone": "sam" };
+  sendTest = vi.fn<PushService["sendTest"]>(async () => []);
+  serviceRunning = true;
+  info.mockClear();
+  await pair("sams-phone");
+});
+
+describe("who may call the push methods", () => {
+  it.each(METHODS)("%s needs the operator role and the write scope", (method) => {
+    expect(isRoleAuthorizedForMethod("operator", method)).toBe(true);
+    expect(isRoleAuthorizedForMethod("node", method)).toBe(false);
+    expect(resolveRequiredOperatorScopeForMethod(method)).toBe("operator.write");
+    expect(authorizeOperatorScopesForMethod(method, ["operator.write"])).toEqual({ allowed: true });
+    expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+  });
+});
+
+describe("push.register", () => {
+  it("binds the token to the calling connection's paired device and its person", async () => {
+    const answer = await call(
+      "push.register",
+      { ...iosRegistration, deviceName: "Sam's iPhone", locale: "en-GB" },
+      "sams-phone",
+    );
+
+    expect(answer).toEqual({ ok: true, payload: { registered: true }, error: undefined });
+    expect(await listPushRegistrations(baseDir)).toEqual([
+      expect.objectContaining({
+        deviceId: "sams-phone",
+        userId: "sam",
+        token: APNS_TOKEN,
+        kind: "apns",
+        appId: "playerone.sidekick",
+        deviceName: "Sam's iPhone",
+        locale: "en-GB",
+        preview: false,
+      }),
+    ]);
+  });
+
+  it("registering the same token again updates it: one row, with the new preview choice", async () => {
+    await call("push.register", iosRegistration, "sams-phone");
+    const again = await call("push.register", { ...iosRegistration, preview: true }, "sams-phone");
+    expect(again.ok).toBe(true);
+    const rows = await listPushRegistrations(baseDir);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.preview).toBe(true);
+  });
+
+  it("stores an APNs token lower-cased and an FCM token exactly", async () => {
+    await pair("alexs-phone");
+    await call("push.register", { ...iosRegistration, token: APNS_TOKEN.toUpperCase() }, "sams-phone"); // secret-scan-ok: a made-up value for the test
+    await call("push.register", { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick" }, "alexs-phone");
+    expect((await listPushRegistrations(baseDir)).map((row) => row.token)).toEqual([APNS_TOKEN, FCM_TOKEN]);
+  });
+
+  it("the one app id takes an Apple token and an Android token alike", async () => {
+    await pair("alexs-phone");
+    expect((await call("push.register", iosRegistration, "sams-phone")).ok).toBe(true);
+    const android = { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick" };
+    expect((await call("push.register", android, "alexs-phone")).ok).toBe(true);
+    const appIds = (await listPushRegistrations(baseDir)).map((row) => row.appId);
+    expect(appIds).toEqual(["playerone.sidekick", "playerone.sidekick"]);
+  });
+
+  it("a device whose person the instance cannot name still registers", async () => {
+    await pair("a-tablet");
+    expect((await call("push.register", iosRegistration, "a-tablet")).ok).toBe(true);
+    expect((await listPushRegistrations(baseDir))[0]).toMatchObject({ deviceId: "a-tablet", userId: null });
+  });
+
+  it("succeeds though nothing can be sent: the answer does not depend on a provider", async () => {
+    serviceRunning = false;
+    expect(await call("push.register", iosRegistration, "sams-phone")).toMatchObject({
+      ok: true,
+      payload: { registered: true },
+    });
+  });
+
+  it("logs the registration without the token", async () => {
+    await call("push.register", iosRegistration, "sams-phone");
+    expect(info).toHaveBeenCalledWith(
+      "push token registered device=sams-phone kind=apns appId=playerone.sidekick preview=no user=known",
+    );
+    expect(JSON.stringify(info.mock.calls)).not.toContain(APNS_TOKEN);
+  });
+
+  it.each([
+    ["no token", { kind: "apns", appId: "playerone.sidekick" }],
+    ["an empty token", { ...iosRegistration, token: "" }],
+    ["a token that is not a string", { ...iosRegistration, token: 42 }],
+    ["an oversized token", { ...iosRegistration, token: "a".repeat(4097) }],
+    ["an unknown kind", { ...iosRegistration, kind: "webpush" }],
+    ["an app that is not one of ours", { ...iosRegistration, appId: "com.example.other" }],
+    ["an app id that differs only by case", { ...iosRegistration, appId: "PlayerOne.Sidekick" }],
+    ["a property that is not in the contract", { ...iosRegistration, deviceId: "somebody-elses-phone" }],
+    ["a preview that is not a boolean", { ...iosRegistration, preview: "yes" }],
+    ["an oversized device name", { ...iosRegistration, deviceName: "n".repeat(257) }],
+    ["no params at all", undefined],
+  ])("refuses %s, and stores nothing", async (_name, params) => {
+    const answer = await call("push.register", params, "sams-phone");
+    expect(answer.ok).toBe(false);
+    expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+
+  it.each([
+    ["an APNs token that is not hex", { ...iosRegistration, token: "z".repeat(64) }, "not an APNs device token"],
+    [
+      "an FCM token with a line break in it",
+      { token: `${"a".repeat(40)}\r\nx: 1`, kind: "fcm", appId: "playerone.sidekick" },
+      "not an FCM registration token",
+    ],
+  ])("refuses %s and says why", async (_name, params, why) => {
+    const answer = await call("push.register", params, "sams-phone");
+    expect(answer.ok).toBe(false);
+    expect(answer.error?.message).toContain(why);
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+
+  it.each([
+    ["a connection with no device", undefined],
+    ["a device that is not paired here", "a-stranger"],
+    ["a blank device id", "   "],
+  ])("refuses %s: there is no paired device to bind the token to", async (_name, deviceId) => {
+    const answer = await call("push.register", iosRegistration, deviceId);
+    expect(answer).toMatchObject({ ok: false, error: { code: ErrorCodes.INVALID_REQUEST } });
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+});
+
+describe("push.unregister", () => {
+  it("drops the caller's token and says so", async () => {
+    await call("push.register", iosRegistration, "sams-phone");
+    expect(await call("push.unregister", { token: APNS_TOKEN }, "sams-phone")).toMatchObject({
+      ok: true,
+      payload: { unregistered: true },
+    });
+    expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+
+  it("finds an APNs token whatever case the phone sends it in", async () => {
+    await call("push.register", iosRegistration, "sams-phone");
+    const upper = { token: APNS_TOKEN.toUpperCase() }; // secret-scan-ok: a made-up value for the test
+    expect((await call("push.unregister", upper, "sams-phone")).payload).toEqual({ unregistered: true });
+  });
+
+  it("answers false for a token the caller does not hold, and leaves another phone's alone", async () => {
+    await pair("alexs-phone");
+    await call("push.register", iosRegistration, "sams-phone");
+    expect((await call("push.unregister", { token: APNS_TOKEN }, "alexs-phone")).payload).toEqual({
+      unregistered: false,
+    });
+    expect((await call("push.unregister", { token: "never-registered" }, "sams-phone")).payload).toEqual({
+      unregistered: false,
+    });
+    expect(await listPushRegistrations(baseDir)).toHaveLength(1);
+  });
+
+  it.each([
+    ["no token", {}],
+    ["an empty token", { token: "" }],
+    ["a device id beside the token", { token: APNS_TOKEN, deviceId: "sams-phone" }],
+  ])("refuses %s", async (_name, params) => {
+    expect((await call("push.unregister", params, "sams-phone")).error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+  });
+
+  it("refuses a connection that is not a paired device", async () => {
+    expect((await call("push.unregister", { token: APNS_TOKEN }, "a-stranger")).ok).toBe(false);
+  });
+});
+
+describe("push.selfTest", () => {
+  it("tests the calling device's own phone and answers what the providers said", async () => {
+    const results: PushTestResult[] = [{ kind: "apns", appId: "playerone.sidekick", ok: true, transport: "direct" }];
+    sendTest.mockResolvedValue(results);
+    expect(await call("push.selfTest", {}, "sams-phone")).toEqual({ ok: true, payload: { results }, error: undefined });
+    expect(sendTest).toHaveBeenCalledWith("sams-phone");
+  });
+
+  it("takes no device id: a caller cannot make another phone ring", async () => {
+    const answer = await call("push.selfTest", { deviceId: "alexs-phone" }, "sams-phone");
+    expect(answer.error?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(sendTest).not.toHaveBeenCalled();
+  });
+
+  it("refuses a connection that is not a paired device", async () => {
+    expect((await call("push.selfTest", {}, "a-stranger")).ok).toBe(false);
+    expect(sendTest).not.toHaveBeenCalled();
+  });
+
+  it("says the notifications are not running when the gateway started none", async () => {
+    serviceRunning = false;
+    expect((await call("push.selfTest", {}, "sams-phone")).error?.code).toBe(ErrorCodes.UNAVAILABLE);
+  });
+});

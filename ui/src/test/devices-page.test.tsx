@@ -10,6 +10,7 @@
 
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -96,7 +97,11 @@ function pendingRequest(overrides: Record<string, unknown> = {}) {
 }
 
 async function renderPage() {
-  render(<Devices />);
+  render(
+    <MemoryRouter>
+      <Devices />
+    </MemoryRouter>,
+  );
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();
@@ -214,7 +219,11 @@ describe("Devices page", () => {
     it("picks up a request that arrives while the page is open", async () => {
       vi.useFakeTimers();
       state.list = { paired: [], pending: [] };
-      render(<Devices />);
+      render(
+        <MemoryRouter>
+          <Devices />
+        </MemoryRouter>,
+      );
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();

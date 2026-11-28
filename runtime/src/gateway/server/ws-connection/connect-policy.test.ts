@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   evaluateMissingDeviceIdentity,
+  isPhoneNodeRoleUpgrade,
   isTrustedProxyControlUiOperatorAuth,
   resolveControlUiAuthPolicy,
   shouldSkipControlUiPairing,
@@ -328,5 +329,25 @@ describe("ws connect policy", () => {
         }),
       ).toBe(tc.expected);
     }
+  });
+
+  test("adds the node role by itself only to a paired Sidekick phone that could approve it", () => {
+    const phone = {
+      role: "node" as const,
+      clientId: "player-one-ios",
+      authMethod: "device-token",
+      pairedRoles: ["operator"],
+      pairedScopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"],
+    };
+    expect(isPhoneNodeRoleUpgrade(phone)).toBe(true);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, clientId: "player-one-android" })).toBe(true);
+    // Anything else still waits for an approval.
+    expect(isPhoneNodeRoleUpgrade({ ...phone, role: "operator" })).toBe(false);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, clientId: "node-host" })).toBe(false);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, clientId: "player-one-macos" })).toBe(false);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, authMethod: "bootstrap-token" })).toBe(false);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, authMethod: "token" })).toBe(false);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, pairedRoles: [] })).toBe(false);
+    expect(isPhoneNodeRoleUpgrade({ ...phone, pairedScopes: ["operator.read", "operator.write"] })).toBe(false);
   });
 });
