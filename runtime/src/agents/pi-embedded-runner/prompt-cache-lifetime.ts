@@ -4,9 +4,11 @@ import { resolveCacheRetention } from "./anthropic-stream-wrappers.js";
 import { BEDROCK_CONVERSE_API, planBedrockRequest } from "./bedrock-request-shape.js";
 import {
   appliesAnthropicNativeCacheControl,
+  isInterimAnthropicMessagesCuratedModel,
   isOpenRouterAnthropicModel,
   OPENROUTER_ANTHROPIC_CACHE_CONTROL,
   resolveAnthropicNativeCacheControl,
+  resolveExplicitGenericAnthropicCacheRetention,
 } from "./proxy-stream-wrappers.js";
 
 // How long a provider keeps a request in its prompt cache after the request
@@ -198,6 +200,16 @@ export function resolvePromptCacheLifetime(route: PromptCacheRoute): PromptCache
       // https://docs.ollama.com/cloud documents no cache.
       return "none";
     default:
-      return "unknown";
+      // INTERIM: replaced by router step 1's cache split.
+      // Live probing on custom anthropic-messages endpoints confirmed cache reads
+      // within seconds but did not prove 1h TTL retention, so report the proven
+      // default 5m Claude cache lifetime rather than 1h (safe for idle compaction).
+      // Explicit cacheRetention="none" disables cache_control, leaving lifetime "unknown".
+      if (!isInterimAnthropicMessagesCuratedModel(route.provider, route.api, route.modelId)) {
+        return "unknown";
+      }
+      return resolveExplicitGenericAnthropicCacheRetention(route.requestParams) === "none"
+        ? "unknown"
+        : CLAUDE_TTL_MS["5m"];
   }
 }

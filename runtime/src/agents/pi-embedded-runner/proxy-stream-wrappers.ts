@@ -1,5 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
@@ -439,13 +440,44 @@ function replaceAnthropicPayloadCacheControls(
   }
 }
 
-function hasExplicitGenericAnthropicCacheSetting(extraParams: Record<string, unknown> | undefined): boolean {
+/**
+ * Explicit generic Anthropic cache retention setting from `extraParams`
+ * (`cacheRetention` takes precedence over legacy `cacheControlTtl`).
+ */
+export function resolveExplicitGenericAnthropicCacheRetention(
+  extraParams: Record<string, unknown> | undefined,
+): "none" | "short" | "long" | undefined {
   const retention = extraParams?.cacheRetention;
   if (retention === "none" || retention === "short" || retention === "long") {
-    return true;
+    return retention;
   }
   const legacyTtl = extraParams?.cacheControlTtl;
-  return legacyTtl === "5m" || legacyTtl === "1h";
+  if (legacyTtl === "5m") {
+    return "short";
+  }
+  if (legacyTtl === "1h") {
+    return "long";
+  }
+  return undefined;
+}
+
+function hasExplicitGenericAnthropicCacheSetting(extraParams: Record<string, unknown> | undefined): boolean {
+  return resolveExplicitGenericAnthropicCacheRetention(extraParams) !== undefined;
+}
+
+function stripAllAnthropicPayloadCacheControls(payload: Record<string, unknown>): void {
+  visitAnthropicContentBlocks(payload, (block) => {
+    if ("cache_control" in block) {
+      delete block.cache_control;
+    }
+  });
+  if (Array.isArray(payload.tools)) {
+    for (const tool of payload.tools) {
+      if (tool && typeof tool === "object" && !Array.isArray(tool) && "cache_control" in tool) {
+        delete (tool as Record<string, unknown>).cache_control;
+      }
+    }
+  }
 }
 
 /**
@@ -709,16 +741,36 @@ function reportOnce(report: ((drift: RunToolPlanDrift) => void) | undefined): (d
   };
 }
 
+/**
+ * INTERIM: replaced by router step 1's cache split.
+ * Narrow allow for custom or router (non-curated) provider rows talking
+ * `anthropic-messages` with a curated Anthropic model id (for example
+ * `claude-sonnet-5-5`), keyed on wire + curated id with no provider-name
+ * branch in core. Curated non-Anthropic providers (such as `opencode`) keep
+ * their own catalogue policy untouched.
+ */
+export function isInterimAnthropicMessagesCuratedModel(
+  provider: string,
+  api: string | undefined,
+  modelId: string,
+): boolean {
+  return !isCuratedProvider(provider) && api === "anthropic-messages" && isCuratedModel("anthropic", modelId);
+}
+
 // Anthropic-family detection for the tools-only cache wrapper. Direct
 // Anthropic and Vertex use cache_control on a tool definition. Bedrock
 // Converse uses a separate cachePoint entry in toolConfig.tools.
-function isDirectAnthropicFamily(provider: string, modelId: string): boolean {
+function isDirectAnthropicFamily(provider: string, modelId: string, api?: string): boolean {
   const p = provider.toLowerCase();
   const id = modelId.toLowerCase();
   if (p === "anthropic" || p === "anthropic-vertex") {
     return true;
   }
   if (p === "amazon-bedrock" && id.includes("claude")) {
+    return true;
+  }
+  // INTERIM: replaced by router step 1's cache split.
+  if (isInterimAnthropicMessagesCuratedModel(provider, api, modelId)) {
     return true;
   }
   return false;
@@ -740,7 +792,7 @@ function createAnthropicCacheControlWrapper(
     if (
       typeof model.provider !== "string" ||
       typeof model.id !== "string" ||
-      !isDirectAnthropicFamily(model.provider, model.id)
+      !isDirectAnthropicFamily(model.provider, model.id, model.api)
     ) {
       return underlying(model, context, options);
     }
@@ -815,7 +867,7 @@ function createAnthropicMessageCachePlacementWrapper(
     if (
       typeof model.provider !== "string" ||
       typeof model.id !== "string" ||
-      !isDirectAnthropicFamily(model.provider, model.id)
+      !isDirectAnthropicFamily(model.provider, model.id, model.api)
     ) {
       return underlying(model, context, options);
     }
@@ -853,8 +905,13 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
  * extend the TTL to one hour by setting "ttl": "1h" within the cache_control
  * object"), on every model but the Claude 3 ones its rows no longer carry.
  */
-export function appliesAnthropicNativeCacheControl(provider: string, modelId: string): boolean {
-  return provider === "anthropic" || provider === "anthropic-vertex" || isTestHarnessAnthropicModel(provider, modelId);
+export function appliesAnthropicNativeCacheControl(provider: string, modelId: string, api?: string): boolean {
+  return (
+    provider === "anthropic" ||
+    provider === "anthropic-vertex" ||
+    isTestHarnessAnthropicModel(provider, modelId) ||
+    isInterimAnthropicMessagesCuratedModel(provider, api, modelId)
+  );
 }
 
 /**
@@ -883,6 +940,59 @@ export function createAnthropicNativeCacheControlWrapper(
   return nativeCacheControl
     ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl, toolPlan, onPlanDrift)
     : createAnthropicMessageCachePlacementWrapper(underlying, toolPlan, onPlanDrift);
+}
+
+/**
+ * INTERIM: replaced by router step 1's cache split.
+ * Applies Anthropic's curated 1h `cache_control`, system-block split, and
+ * tool-schema cache breakpoint to custom or router (non-curated)
+ * `anthropic-messages` rows serving a curated Anthropic model id, self-gating
+ * on `model.provider` + `model.api`. Explicit generic overrides: `"none"`
+ * disables and strips all `cache_control`, `"short"`/`"5m"` keeps plain 5m,
+ * and `"long"`/`"1h"` (or unset) applies the interim 1h path. Leaves
+ * `RunToolPlan` (`defer_loading`) off until upstream handling is proven.
+ */
+export function createInterimAnthropicMessagesCacheControlWrapper(
+  baseStreamFn: StreamFn | undefined,
+  extraParams: Record<string, unknown> | undefined,
+): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    if (
+      typeof model.provider !== "string" ||
+      typeof model.id !== "string" ||
+      !isInterimAnthropicMessagesCuratedModel(model.provider, model.api, model.id)
+    ) {
+      return underlying(model, context, options);
+    }
+    const explicitRetention = resolveExplicitGenericAnthropicCacheRetention(extraParams);
+    if (explicitRetention === "none") {
+      const originalOnPayload = options?.onPayload;
+      return underlying(model, context, {
+        ...options,
+        cacheRetention: "none",
+        onPayload: (payload) => {
+          if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+            stripAllAnthropicPayloadCacheControls(payload as Record<string, unknown>);
+          }
+          return originalOnPayload?.(payload, model);
+        },
+      } as typeof options);
+    }
+    if (explicitRetention === "short") {
+      const wrapped = createAnthropicMessageCachePlacementWrapper(underlying);
+      return wrapped(model, context, options);
+    }
+    const nativeCacheControl =
+      explicitRetention === "long"
+        ? ({ type: "ephemeral", ttl: "1h" } as const)
+        : (normalizeAnthropicCacheControl(extraParams?.cache_control) ??
+          normalizeAnthropicCacheControl(curatedModelParams("anthropic", model.id)?.cache_control));
+    const wrapped = nativeCacheControl
+      ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl)
+      : createAnthropicMessageCachePlacementWrapper(underlying);
+    return wrapped(model, context, options);
+  };
 }
 
 /**
