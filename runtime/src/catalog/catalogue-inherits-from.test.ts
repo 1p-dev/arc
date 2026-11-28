@@ -27,7 +27,7 @@ function makeCanonicalAnthropicFile(): ProviderFile {
           power: 9,
           speed: 7,
           speedBasis: "measured",
-          outputTokensPerSecond: 80,
+          tokensPerSecond: 80,
         },
         effort: {
           native: "adaptive",
