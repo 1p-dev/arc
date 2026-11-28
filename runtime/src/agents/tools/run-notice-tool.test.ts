@@ -28,6 +28,7 @@ describe("the run_notice tool", () => {
     const d = deps();
     const tool = createRunNoticeTool({ sessionKey: SESSION }, d);
     expect(tool.name).toBe(RUN_NOTICE_TOOL_NAME);
+    expect(tool.description).toContain("bash scripts/runners/notify-result.sh <url> <status>");
     const result = await tool.execute("call", { expires_minutes: 30, sessionKey: "agent:main:main" });
     expect(details(result)).toMatchObject({ status: "ok", url: "https://arc.example.com/webhooks/c2VjcmV0" });
     expect(d.create).toHaveBeenCalledWith(
