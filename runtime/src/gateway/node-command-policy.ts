@@ -38,21 +38,38 @@ const REMINDERS_DANGEROUS_COMMANDS = ["reminders.add"];
 
 const PHOTOS_COMMANDS = ["photos.latest"];
 
-// What a phone answers (Sidekick Mobile phase 8, decided 2026-11-27): photos
-// (the latest, or one the person picks), a document the person picks, the
-// location once, and the calendar's upcoming events. Nothing else: contacts,
-// messages, the call log, reminders, motion, notifications, the camera and the
-// canvas stay refused on a phone, whatever an app declares. Each of these is
-// still refused by the phone itself until the person allows that kind there
-// (Off by default, Ask every time, Allowed), so the gateway lists the most a
-// phone may be asked and the phone decides. An operator can still add a verb
-// through gateway.nodes.allowCommands.
+// What a phone answers (Sidekick Mobile phase 8, decided 2026-11-27, widened
+// 2026-11-28): photos (the latest, or one the person picks), a document the
+// person picks, the location once, the calendar's upcoming events, a new photo
+// the person takes, contacts matching a query that the person picks, the open
+// reminders and a new one the person confirms, the clipboard's text once the
+// person has seen it, and places the person agrees to have watched. Nothing
+// else: messages, the call log, motion, notifications, a silent camera snap and
+// the canvas stay refused on a phone, whatever an app declares. Each of these
+// is still refused by the phone itself until the person allows that kind there
+// (Off by default, Ask every time, Allowed), and the writes (a reminder, a
+// watched place) and the clipboard are shown to the person every time whatever
+// they chose, so the gateway lists the most a phone may be asked and the phone
+// decides. A phone's new reminder is `reminders.propose`, not `reminders.add`:
+// the agent proposes and the person adds it, whereas `reminders.add` (a Mac
+// node writing unattended) stays on the dangerous list and in the deny list a
+// setup writes. A phone without a kind (reminders and places on Android) declares
+// no command for it, and `isNodeCommandAllowed` refuses what is not declared.
+// An operator can still add a verb through gateway.nodes.allowCommands.
 export const PHONE_NODE_COMMANDS = [
   ...PHOTOS_COMMANDS,
   "photos.pick",
   "documents.pick",
   ...LOCATION_COMMANDS,
   ...CALENDAR_COMMANDS,
+  "camera.take",
+  "contacts.pick",
+  ...REMINDERS_COMMANDS,
+  "reminders.propose",
+  "clipboard.read",
+  "place.watch",
+  "place.list",
+  "place.unwatch",
 ] as const;
 
 const MOTION_COMMANDS = ["motion.activity", "motion.pedometer"];
@@ -104,7 +121,7 @@ export type PlatformId = SidekickDesktopPlatform | "ios" | "android" | "unknown"
 // own Sidekick companion is the gate, through the mode and the ticks they
 // chose on its connection page (Off admits nothing, Observe only the options
 // that read, Change things all of them), and a headless node host only ever
-// receives what it declared. Phones get only the four kinds below, and the
+// receives what it declared. Phones get only the phone kinds above, and the
 // person's choice per kind on the phone is the gate there.
 const DESKTOP_DANGEROUS_COMMANDS = [...SCREEN_DANGEROUS_COMMANDS, ...CAMERA_DANGEROUS_COMMANDS];
 const DESKTOP_DEFAULTS = Object.fromEntries(

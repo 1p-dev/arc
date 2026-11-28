@@ -920,3 +920,91 @@ describe("agent request events", () => {
     expect(opts.sessionId).toBeUndefined();
   });
 });
+
+describe("place events from a Sidekick phone", () => {
+  const event = (fields: Record<string, unknown>) => ({
+    event: "place.event",
+    payloadJSON: JSON.stringify({
+      id: "ev-1",
+      placeId: "pl-1",
+      name: "Home",
+      event: "arrived",
+      at: "2026-11-28T18:05:00.000Z",
+      radiusMeters: 150,
+      ...fields,
+    }),
+  });
+
+  beforeEach(() => {
+    deliverSystemSessionInputMock.mockClear();
+    loadSessionEntryMock.mockClear();
+    loadSessionEntryMock.mockImplementation((sessionKey: string) => buildSessionLookup(sessionKey));
+  });
+
+  it("wakes the chat that asked the phone to watch the place", async () => {
+    await handleNodeEvent(buildCtx(), "phone-1", event({ agentId: "main", sessionKey: "agent:main:chat-7" }));
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith({
+      sessionKey: "agent:main:chat-7",
+      idempotencyKey: "place-event:phone-1:ev-1",
+      input: expect.objectContaining({
+        kind: "system",
+        type: "place-event",
+        text: "The person arrived at Home (a place you asked their phone to watch, within 150 m) at 2026-11-28T18:05:00.000Z.",
+        data: expect.objectContaining({ event: "arrived", placeId: "pl-1", nodeId: "phone-1" }),
+      }),
+    });
+  });
+
+  it("falls back to the agent's main chat when the chat is gone or is another agent's", async () => {
+    loadConfigMock.mockReturnValue({
+      session: { mainKey: "agent:main:main" },
+      agents: { list: [{ id: "main", default: true }, { id: "ops" }] },
+    } as PlayerOneConfig);
+    loadSessionEntryMock.mockImplementation((sessionKey: string) =>
+      sessionKey === "agent:main:gone"
+        ? { ...buildSessionLookup(sessionKey), entry: undefined }
+        : buildSessionLookup(sessionKey),
+    );
+    await handleNodeEvent(
+      buildCtx(),
+      "phone-1",
+      event({ agentId: "ops", sessionKey: "agent:main:gone", event: "left" }),
+    );
+    const first = deliverSystemSessionInputMock.mock.calls[0]?.[0];
+    expect(first?.sessionKey).toMatch(/^agent:ops:/);
+    expect(first?.input.text).toContain("The person left Home");
+
+    deliverSystemSessionInputMock.mockClear();
+    await handleNodeEvent(
+      buildCtx(),
+      "phone-1",
+      event({ id: "ev-2", agentId: "ops", sessionKey: "agent:main:chat-7" }),
+    );
+    expect(deliverSystemSessionInputMock.mock.calls[0]?.[0].sessionKey).toMatch(/^agent:ops:/);
+    loadConfigMock.mockReturnValue({ session: { mainKey: "agent:main:main" } } as PlayerOneConfig);
+  });
+
+  it("does not wake an agent this instance does not have, and tells the phone", async () => {
+    const outcome = await handleNodeEvent(buildCtx(), "phone-1", event({ agentId: "stranger" }));
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+    expect(outcome?.refusal.code).toBe("NOT_FOUND");
+  });
+
+  it("wakes the default agent's main chat for an event that names neither a chat nor an agent", async () => {
+    await handleNodeEvent(buildCtx(), "phone-1", event({}));
+    expect(deliverSystemSessionInputMock.mock.calls[0]?.[0].sessionKey).toMatch(/^agent:main:/);
+  });
+
+  it("refuses a payload it cannot read", async () => {
+    for (const bad of [
+      { event: "place.event", payloadJSON: "not json" },
+      event({ event: "wandered", agentId: "main" }),
+      event({ name: "", agentId: "main" }),
+      event({ id: undefined, agentId: "main" }),
+    ]) {
+      const outcome = await handleNodeEvent(buildCtx(), "phone-1", bad);
+      expect(outcome?.refusal.code).toBe("INVALID_REQUEST");
+    }
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+  });
+});
