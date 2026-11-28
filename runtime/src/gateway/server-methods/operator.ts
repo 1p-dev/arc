@@ -57,6 +57,7 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * restates the rule.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { operatorAnswerOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
@@ -425,6 +426,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
       }
       const urgency: Urgency = isUrgency(params?.urgency) ? params.urgency : "normal";
       const identity = resolveCallerIdentity(client);
+      if (identity.kind === "api-key") {
+        // Check workspace:// links against the API-key caller's own access (no agent/project principal).
+        const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message], {});
+        if (!wsCheck.ok) {
+          return respond(false, { error: "workspace_access_denied", message: wsCheck.message });
+        }
+      }
       const source: OperatorRequestSource =
         identity.kind === "api-key"
           ? { kind: "harness", contactId: identity.caller.contactId, displayName: identity.caller.displayName }

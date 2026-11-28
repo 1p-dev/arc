@@ -1,3 +1,8 @@
+import type { WorkspaceCallerContext } from "../../workspaces/access.js";
+import {
+  checkOperatorTextWorkspaceLinksAccess,
+  type WorkspaceLinkAccessChecker,
+} from "../../workspaces/card-workspace-links.js";
 import { normaliseOperatorOptions, recommendationTooLong } from "./choices.js";
 import {
   closedFailure,
@@ -40,6 +45,10 @@ export type AskOwnQuestionParams = {
   remindAfterMs?: number;
   /** A question this ask replaces: it does not count against the chat's open questions. */
   replacing?: string;
+  /** Caller workspace context for checking any `workspace://` links in question/context. */
+  caller?: WorkspaceCallerContext;
+  /** Test seam for workspace link access checks. */
+  checkWorkspaceLink?: WorkspaceLinkAccessChecker;
 };
 
 export type AskedQuestion = {
@@ -79,6 +88,15 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   const open = listOwnQuestions(sessionKey).filter((request) => request.id !== params.replacing);
   if (open.length >= MAX_OPEN_QUESTIONS_PER_CHAT) {
     return { ok: false, error: "too_many_open_questions" };
+  }
+  const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
+  const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
+    [question, params.context],
+    caller,
+    params.checkWorkspaceLink,
+  );
+  if (!workspaceCheck.ok) {
+    return { ok: false, error: "workspace_access_denied", message: workspaceCheck.message };
   }
   const options = params.options === undefined ? undefined : normaliseOperatorOptions(params.options);
   const asked = await askOperator({

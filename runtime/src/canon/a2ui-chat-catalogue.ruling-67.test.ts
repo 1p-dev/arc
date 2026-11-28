@@ -440,7 +440,7 @@ describe("Link: a call (tel:), the places' Call", () => {
       // A control character is refused before the scheme is read, at the same pointer.
       const message = href.includes("\u0000")
         ? "control characters are not allowed"
-        : "a link opens https:, mailto:, tel: or a page in Player One (a path starting with /)";
+        : "a link opens https:, mailto:, tel:, a page in Player One (a path starting with /) or a workspace:// file";
       expect(refusal(link(href)), href).toMatchObject({ path: "/components/0/href", message });
     }
   });

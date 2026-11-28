@@ -15,6 +15,11 @@
  */
 
 import { notifyOperator, type Urgency } from "../../../channels/operator/registry.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import {
+  checkOperatorTextWorkspaceLinksAccess,
+  type WorkspaceLinkAccessChecker,
+} from "../../../workspaces/card-workspace-links.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { PlatformRefusalError } from "../tool-refusal.js";
 
@@ -34,7 +39,12 @@ const OperatorNotifyInput = {
   },
 } as const;
 
-export function createOperatorNotifyTool(agentId?: string, sessionKey?: string) {
+export function createOperatorNotifyTool(
+  agentId?: string,
+  sessionKey?: string,
+  caller?: WorkspaceCallerContext,
+  checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+) {
   return {
     name: "operator_notify",
     label: "Notify Operator",
@@ -52,6 +62,14 @@ export function createOperatorNotifyTool(agentId?: string, sessionKey?: string) 
         );
       }
       const input = params as { message: string; urgency?: Urgency };
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
+        [input.message],
+        caller ?? { agentId, sessionKey },
+        checkWorkspaceLink,
+      );
+      if (!wsCheck.ok) {
+        throw new PlatformRefusalError(`Cannot link a workspace this agent cannot reach (${wsCheck.message}).`);
+      }
 
       // One-way: no reply mark, closed at once, the row kept for audit.
       const { notifiedChannels, failedChannels } = await notifyOperator({

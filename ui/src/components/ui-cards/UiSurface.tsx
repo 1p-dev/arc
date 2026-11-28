@@ -33,6 +33,7 @@ import { CollapsedFieldsContext, useCollapsedFieldsState } from "./components/co
 import { CardChangedContext, useCardEdits, type SaveValues } from "./host/live-sync";
 import { AnsweredSecretsContext, FormDraftContext, SecretsRefusedContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
+import { DENY_WORKSPACE_LINKS, WorkspaceLinkContext, type WorkspaceLinkHost } from "./components/link-policy";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { clearDraft, readDraft, updateDraft } from "./host/draft";
 import { readRemovedFiles, writeRemovedFiles } from "./host/removed-files";
@@ -53,6 +54,8 @@ export type UiSurfaceProps = {
   openLink?: OpenLink;
   /** Opens one of the card's files in a tab beside the chat (components/file-opener.ts); absent where nothing can. */
   openFile?: OpenFile;
+  /** Viewer reachability and tab opener for `workspace://` links inside the card (A-1127-20). */
+  workspaceLink?: WorkspaceLinkHost;
   /** Saves the card's field values for its agent as the person types (host/live-sync.ts); used only while the card can be answered here. */
   saveValues?: SaveValues;
   readOnly?: boolean;
@@ -177,12 +180,14 @@ function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) =
   return mounted;
 }
 
+
 export default function UiSurface({
   card,
   onAction,
   captureSecret,
   openLink,
   openFile,
+  workspaceLink,
   saveValues,
   readOnly = true,
   density = "comfortable",
@@ -313,13 +318,15 @@ export default function UiSurface({
             <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>
               <SecretsRefusedContext.Provider value={card.secretsRefused === true}>
                 <OpenFileContext.Provider value={openFile ?? null}>
-                  <RemovedFilesContext.Provider value={removedFiles}>
-                    <FilesDrawnContext.Provider value={filesDrawn}>
-                      <CollapsedFieldsContext.Provider value={collapsedFields}>
-                        <CardChangedContext.Provider value={edits.state}>{surface ? <SurfaceView surface={surface} /> : null}</CardChangedContext.Provider>
-                      </CollapsedFieldsContext.Provider>
-                    </FilesDrawnContext.Provider>
-                  </RemovedFilesContext.Provider>
+                  <WorkspaceLinkContext.Provider value={workspaceLink ?? DENY_WORKSPACE_LINKS}>
+                    <RemovedFilesContext.Provider value={removedFiles}>
+                      <FilesDrawnContext.Provider value={filesDrawn}>
+                        <CollapsedFieldsContext.Provider value={collapsedFields}>
+                          <CardChangedContext.Provider value={edits.state}>{surface ? <SurfaceView surface={surface} /> : null}</CardChangedContext.Provider>
+                        </CollapsedFieldsContext.Provider>
+                      </FilesDrawnContext.Provider>
+                    </RemovedFilesContext.Provider>
+                  </WorkspaceLinkContext.Provider>
                 </OpenFileContext.Provider>
               </SecretsRefusedContext.Provider>
             </AnsweredSecretsContext.Provider>

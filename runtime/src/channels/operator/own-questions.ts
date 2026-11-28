@@ -41,7 +41,13 @@ const REASON_TEXT: Record<WithdrawReason, string> = {
 };
 
 /** What an action reports when it did not happen; an answered question says what the answer was. */
-export type OwnQuestionFailure = { ok: false; error: string; answer?: string; answeredVia?: string };
+export type OwnQuestionFailure = {
+  ok: false;
+  error: string;
+  message?: string;
+  answer?: string;
+  answeredVia?: string;
+};
 
 export type OwnQuestionResult<T extends object = object> = ({ ok: true } & T) | OwnQuestionFailure;
 

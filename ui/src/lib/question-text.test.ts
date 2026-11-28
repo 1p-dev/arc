@@ -57,11 +57,35 @@ describe("a question's context, read for its card", () => {
       t: "p",
       children: [{ t: "text", text: "Mail " }, { t: "link", href: "mailto:frank@example.com", children: [{ t: "text", text: "me" }] }],
     });
+    expect(
+      questionBlocks(
+        "Read [coding-setup.md](workspace://82b15f74-0491-4c60-b2b7-d8593d3bc6f9/arc/coding-setup.md) or workspace://ws-1/skills/SKILL.md and [the chat](/chat/agent/main/main).",
+      )[0],
+    ).toEqual({
+      t: "p",
+      children: [
+        { t: "text", text: "Read " },
+        {
+          t: "link",
+          href: "workspace://82b15f74-0491-4c60-b2b7-d8593d3bc6f9/arc/coding-setup.md",
+          children: [{ t: "text", text: "coding-setup.md" }],
+        },
+        { t: "text", text: " or " },
+        { t: "link", href: "workspace://ws-1/skills/SKILL.md", children: [{ t: "text", text: "workspace://ws-1/skills/SKILL.md" }] },
+        { t: "text", text: " and " },
+        { t: "link", href: "/chat/agent/main/main", children: [{ t: "text", text: "the chat" }] },
+        { t: "text", text: "." },
+      ],
+    });
   });
 
   it("keeps a link the allow-list refuses as its words, and never makes HTML", () => {
-    expect(questionBlocks("[click](javascript:alert(1)) and [data](data:text/html,x) and http://plain.example.com")).toEqual([
-      { t: "p", children: [{ t: "text", text: "click and data and http://plain.example.com" }] },
+    expect(
+      questionBlocks(
+        "[click](javascript:alert(1)) and [data](data:text/html,x) and [escape](workspace://ws-1/../secret.md) and http://plain.example.com",
+      ),
+    ).toEqual([
+      { t: "p", children: [{ t: "text", text: "click and data and escape and http://plain.example.com" }] },
     ]);
     // A tag is text: the tree holds only strings, and a surface draws it with text nodes.
     expect(questionPlain('<img src=x onerror="alert(1)"> <b>bold</b>')).toBe('<img src=x onerror="alert(1)"> <b>bold</b>');

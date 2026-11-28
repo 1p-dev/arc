@@ -142,8 +142,10 @@ export function workspaceLinkIcon(target: Pick<WorkspaceOpenTarget, "path" | "pr
  */
 export function workspaceLinkRoute(target: WorkspaceOpenTarget): string {
   const base = `/workspaces/${encodeURIComponent(target.workspaceId)}`;
-  const path = target.path?.replace(/\/+$/, "");
+  const rawPath = target.path ?? "";
+  const isFolder = rawPath.endsWith("/");
+  const path = rawPath.replace(/\/+$/, "");
   if (!path) return base;
-  const param = workspaceLinkKind(target) === "folder" ? "path" : "file";
+  const param = isFolder ? "path" : "file";
   return `${base}?${new URLSearchParams({ [param]: path }).toString()}`;
 }

@@ -96,6 +96,8 @@ describe("the Files page for a link, where nothing can open it beside the chat",
     expect(workspaceLinkRoute({ workspaceId: "ws-1", path: "demos/colour playground.html" })).toBe(
       "/workspaces/ws-1?file=demos%2Fcolour+playground.html",
     );
+    expect(workspaceLinkRoute({ workspaceId: "ws-1", path: "build/Makefile" })).toBe("/workspaces/ws-1?file=build%2FMakefile");
+    expect(workspaceLinkRoute({ workspaceId: "ws-1", path: "build/Makefile/" })).toBe("/workspaces/ws-1?path=build%2FMakefile");
     expect(workspaceLinkRoute({ workspaceId: "ws-1", path: "inbox/3fa9c2d1/" })).toBe("/workspaces/ws-1?path=inbox%2F3fa9c2d1");
     expect(workspaceLinkRoute({ workspaceId: "ws 1" })).toBe("/workspaces/ws%201");
   });

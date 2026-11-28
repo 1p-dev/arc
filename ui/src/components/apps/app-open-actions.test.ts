@@ -177,6 +177,29 @@ describe("opening an outside page an app asked for (link)", () => {
       open.mockRestore();
     }
   });
+
+  it("opens a workspace ask in a panel tab beside the chat when onWorkspaceOpen is given, else in a new tab", () => {
+    const wsRef = "workspace://ws-1/arc/coding-setup.md";
+    const onWorkspaceOpen = vi.fn();
+    const { win, open } = watchedWindow();
+    const navigate = vi.fn();
+
+    openInThisWindow({ kind: "workspace", ref: wsRef }, navigate, win as unknown as Window, onWorkspaceOpen);
+    expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: "ws-1", path: "arc/coding-setup.md", preview: undefined });
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+
+    openInThisWindow({ kind: "workspace", ref: wsRef }, navigate, win as unknown as Window);
+    expect(open).toHaveBeenCalledWith("/workspaces/ws-1?file=arc%2Fcoding-setup.md", "_blank", "noopener,noreferrer");
+    expect(navigate).not.toHaveBeenCalled();
+
+    open.mockClear();
+    const opener = sameOriginOpener();
+    const popup = watchedWindow(opener);
+    openFromAppWindow({ kind: "workspace", ref: wsRef }, popup.win as unknown as Window);
+    expect(popup.open).toHaveBeenCalledWith("/workspaces/ws-1?file=arc%2Fcoding-setup.md", "_blank", "noopener,noreferrer");
+    expect(opener.postMessage).not.toHaveBeenCalled();
+  });
 });
 
 describe("an ask handed to the main window, as it reads it", () => {

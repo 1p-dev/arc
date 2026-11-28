@@ -26,7 +26,7 @@
  */
 import { createContext, useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { PictureOpenContext } from "./Image";
-import { isAllowedLinkHref, linkOpens } from "./link-policy";
+import { isAllowedLinkHref, isWorkspaceHref, linkOpens, workspaceHrefRoute, workspaceIdOfHref, WorkspaceLinkContext } from "./link-policy";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface CardProps {
@@ -55,11 +55,16 @@ const OWN_PRESS = "a,button,input";
 export default function Card({ child, children, href, accessibility, weight, density, openLink }: ComponentProps<CardProps>) {
   const depth = useContext(CardDepth);
   const listed = useContext(Listed);
+  const wsHost = useContext(WorkspaceLinkContext);
   const box = useRef<HTMLElement>(null);
   const link = useRef<HTMLAnchorElement>(null);
   const address = typeof href === "string" ? href.trim() : "";
+  const isWorkspace = isWorkspaceHref(address);
+  const wsId = isWorkspace ? workspaceIdOfHref(address) : null;
+  const wsAllowed = !isWorkspace || (wsId !== null && wsHost.canOpen?.(wsId) === true);
+  const domHref = isWorkspace ? workspaceHrefRoute(address) : address;
   // Where a control around the card owns its presses (a choice's row, a closed deck, a fanned card), the card is no link.
-  const linked = useContext(PictureOpenContext) === "on" && isAllowedLinkHref(address);
+  const linked = useContext(PictureOpenContext) === "on" && isAllowedLinkHref(address) && wsAllowed && Boolean(domHref);
   const label = accessibility?.label;
 
   // The link's name: the card's label, else its heading, else its address; read after each draw and again on focus, so
@@ -80,11 +85,12 @@ export default function Card({ child, children, href, accessibility, weight, den
   };
 
   /** The link itself, on Enter or the click handed over above: nothing around the card hears it. */
+  const opener = isWorkspace ? (wsHost.open ?? openLink) : openLink;
   const onLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
     event.stopPropagation();
-    if (!openLink) return;
+    if (!opener) return;
     event.preventDefault();
-    openLink(address);
+    opener(address);
   };
   const face = listed === "face";
   return (
@@ -100,7 +106,16 @@ export default function Card({ child, children, href, accessibility, weight, den
           aria-label={label}
           onClick={linked ? onClick : undefined}
         >
-          {linked ? <a ref={link} className="uc-card-link" href={address} {...linkOpens(address)} onClick={onLinkClick} onFocus={name} /> : null}
+          {linked && domHref ? (
+            <a
+              ref={link}
+              className="uc-card-link"
+              href={domHref}
+              {...(isWorkspace ? { target: "_blank", rel: "noopener noreferrer" } : linkOpens(address))}
+              onClick={onLinkClick}
+              onFocus={name}
+            />
+          ) : null}
           {child ?? children}
         </section>
       </Listed.Provider>

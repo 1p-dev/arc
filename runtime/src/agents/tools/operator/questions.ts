@@ -32,6 +32,11 @@ import {
 } from "../../../channels/operator/own-questions.js";
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../channels/operator/question.js";
 import type { OperatorRequest } from "../../../channels/operator/registry.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import {
+  checkOperatorTextWorkspaceLinksAccess,
+  type WorkspaceLinkAccessChecker,
+} from "../../../workspaces/card-workspace-links.js";
 
 const ACTIONS = ["ask", "list", "update", "replace", "withdraw", "answered_here", "remind"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -136,9 +141,15 @@ const MESSAGES: Record<string, string> = {
   bad_expiry: "expiresInMinutes must be more than 0 and at most 43200 (30 days).",
   no_chat: "questions works only from a chat, so the answer has somewhere to go.",
   too_many_open_questions: `This chat already has ${MAX_OPEN_QUESTIONS_PER_CHAT} open questions. Withdraw or answer some before asking more.`,
+  workspace_access_denied: "You can only link files in workspaces this agent can reach.",
 };
 
-export function createQuestionsTool(agentId?: string, sessionKey?: string) {
+export function createQuestionsTool(
+  agentId?: string,
+  sessionKey?: string,
+  caller?: WorkspaceCallerContext,
+  checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+) {
   return {
     name: "questions",
     label: "Questions",
@@ -151,20 +162,35 @@ export function createQuestionsTool(agentId?: string, sessionKey?: string) {
       if (!action) {
         return fail("bad_action", `action is one of: ${ACTIONS.join(", ")}.`);
       }
-      const caller = sessionKey?.trim();
-      if (!caller) {
+      const callerSession = sessionKey?.trim();
+      if (!callerSession) {
         return fail("no_chat");
       }
-      return await run(action, input, agentId ?? "unknown", caller);
+      const resolvedAgent = agentId ?? "unknown";
+      const workspaceCaller: WorkspaceCallerContext = caller ?? { agentId: resolvedAgent, sessionKey: callerSession };
+      return await run(action, input, resolvedAgent, callerSession, workspaceCaller, checkWorkspaceLink);
     },
   };
 }
 
-async function run(action: Action, input: Input, agentId: string, sessionKey: string) {
+async function run(
+  action: Action,
+  input: Input,
+  agentId: string,
+  sessionKey: string,
+  caller: WorkspaceCallerContext,
+  checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+) {
   const requestId = text(input.requestId);
   switch (action) {
     case "ask": {
-      const asked = await askOwnQuestion({ agentId, sessionKey, ...askFields(input) });
+      const asked = await askOwnQuestion({
+        agentId,
+        sessionKey,
+        caller,
+        checkWorkspaceLink,
+        ...askFields(input),
+      });
       return asked.ok
         ? ok({
             requestId: asked.requestId,
@@ -179,6 +205,17 @@ async function run(action: Action, input: Input, agentId: string, sessionKey: st
     case "list":
       return ok({ questions: listOwnQuestions(sessionKey).map(summary) });
     case "update": {
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
+        [
+          input.question !== undefined ? text(input.question) : undefined,
+          input.context !== undefined ? text(input.context) : undefined,
+        ],
+        caller,
+        checkWorkspaceLink,
+      );
+      if (!wsCheck.ok) {
+        return fail("workspace_access_denied", wsCheck.message);
+      }
       const result = updateOwnQuestion({
         requestId,
         sessionKey,
@@ -190,7 +227,14 @@ async function run(action: Action, input: Input, agentId: string, sessionKey: st
       return result.ok ? ok({ requestId }) : failure(result);
     }
     case "replace": {
-      const replaced = await replaceOwnQuestion({ agentId, sessionKey, requestId, ...askFields(input) });
+      const replaced = await replaceOwnQuestion({
+        agentId,
+        sessionKey,
+        requestId,
+        caller,
+        checkWorkspaceLink,
+        ...askFields(input),
+      });
       return replaced.ok
         ? ok({
             requestId: replaced.requestId,
@@ -257,7 +301,7 @@ function minutes(value: unknown): number | undefined {
 }
 
 function failure(result: OwnQuestionFailure) {
-  return fail(result.error, undefined, {
+  return fail(result.error, result.message, {
     ...(result.answer !== undefined ? { answer: result.answer } : {}),
     ...(result.answeredVia ? { answeredVia: result.answeredVia } : {}),
   });

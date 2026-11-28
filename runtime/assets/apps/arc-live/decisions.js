@@ -247,7 +247,10 @@
           title,
           needs.body(item, {
             openLink: function (href) {
-              ctx.open("link", href);
+              question.openHref({ open: ctx.open }, href);
+            },
+            checkWorkspace: function (href) {
+              return question.canOpenWorkspace(ctx.gw(), href);
             },
             send: function (text) {
               return needs.answerRequest(ctx.gw(), item.id, text);

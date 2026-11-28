@@ -29,8 +29,8 @@ export interface AppResponse<T = unknown> {
   error?: { code: string; message: string };
 }
 
-/** A place in Arc, or `link`: an outside https page, in a new tab with no way back to Arc. */
-export type OpenKind = "chat" | "session" | "agent" | "job" | "link";
+/** A place in Arc, `link` (outside https page in a new tab), or `workspace` (`workspace://` file/folder in a tab). */
+export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace";
 
 export interface AppGateway {
   readonly instanceId: string;
@@ -48,6 +48,8 @@ export interface AppGateway {
    * takes a draft for its composer, never sent. Opens only on the person's own click or key. No answer.
    */
   open(kind: OpenKind, ref: string, options?: { draft?: string }): void;
+  /** Ask the page whether a `workspace://` ref is openable in this app's project (false until confirmed). */
+  canOpen(kind: "workspace", ref: string): Promise<boolean>;
   openChat(sessionKey: string): void;
   /** Say what the app shows now, as a query its address would carry, kept by its place. */
   setView(query: string): void;

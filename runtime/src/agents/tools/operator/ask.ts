@@ -22,6 +22,11 @@ import {
   type OperatorRequest,
   type Urgency,
 } from "../../../channels/operator/registry.js";
+import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
+import {
+  checkOperatorTextWorkspaceLinksAccess,
+  type WorkspaceLinkAccessChecker,
+} from "../../../workspaces/card-workspace-links.js";
 import { RECOMMENDATION_DESCRIPTION, RECOMMENDATION_TOO_LONG } from "./questions.js";
 
 const OperatorAskInput = {
@@ -63,7 +68,12 @@ const OperatorAskInput = {
 const DEFAULT_POLL_MS = 60_000;
 const POLL_INTERVAL_MS = 1_000;
 
-export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
+export function createOperatorAskTool(
+  agentId?: string,
+  sessionKey?: string,
+  caller?: WorkspaceCallerContext,
+  checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+) {
   return {
     name: "operator_ask",
     label: "Ask Operator",
@@ -82,6 +92,14 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
       const recommendation = typeof input.recommendation === "string" ? input.recommendation : undefined;
       if (recommendationTooLong(recommendation)) {
         return ok({ ok: false, error: "recommendation_too_long", message: RECOMMENDATION_TOO_LONG });
+      }
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
+        [input.question, input.context],
+        caller ?? { agentId, sessionKey },
+        checkWorkspaceLink,
+      );
+      if (!wsCheck.ok) {
+        return ok({ ok: false, error: "workspace_access_denied", code: wsCheck.code, message: wsCheck.message });
       }
 
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({

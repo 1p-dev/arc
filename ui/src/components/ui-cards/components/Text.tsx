@@ -10,11 +10,11 @@
  * not used: it needs the gateway and the router (seam S8 forbids both inside
  * a card) and it opens any href.
  */
-import { Fragment, memo, type ComponentPropsWithoutRef, type CSSProperties, type JSX, type ReactNode } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { Fragment, memo, useContext, type ComponentPropsWithoutRef, type CSSProperties, type JSX, type MouseEvent, type ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { isAllowedLinkHref } from "./link-policy";
+import { isAllowedLinkHref, isWorkspaceHref, workspaceHrefRoute, workspaceIdOfHref, WorkspaceLinkContext } from "./link-policy";
 import { toneOf, weightStyle, type ComponentProps, type Tone } from "./types";
 
 export type TextVariant = "h1" | "h2" | "h3" | "h4" | "h5" | "caption" | "body" | "overline";
@@ -29,10 +29,34 @@ export interface TextProps {
 const VARIANTS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "caption", "body", "overline"]);
 const HEADING_TAG: Record<string, keyof JSX.IntrinsicElements> = { h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5" };
 
+function cardUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  if (isWorkspaceHref(trimmed)) return trimmed;
+  return defaultUrlTransform(url);
+}
+
 function SafeAnchor({ href, children, ...rest }: ComponentPropsWithoutRef<"a">) {
-  if (!isAllowedLinkHref(href)) return <span>{children}</span>;
+  const wsHost = useContext(WorkspaceLinkContext);
+  if (!isAllowedLinkHref(href) || typeof href !== "string") return <span>{children}</span>;
+  const address = href.trim();
+  if (isWorkspaceHref(address)) {
+    const wsId = workspaceIdOfHref(address);
+    const route = workspaceHrefRoute(address);
+    if (!wsId || !route || wsHost.canOpen?.(wsId) !== true) return <span>{children}</span>;
+    const onClick = wsHost.open
+      ? (event: MouseEvent<HTMLAnchorElement>) => {
+          event.preventDefault();
+          wsHost.open?.(address);
+        }
+      : undefined;
+    return (
+      <a {...rest} href={route} target="_blank" rel="noopener noreferrer" onClick={onClick}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <a {...rest} href={href} target="_blank" rel="noopener noreferrer">
+    <a {...rest} href={address} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
@@ -100,7 +124,7 @@ const INLINE_PLUGINS = [...PLUGINS, remarkInline];
  */
 export function InlineMarkdown({ source }: { source: string }) {
   return (
-    <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+    <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} urlTransform={cardUrlTransform} unwrapDisallowed>
       {source}
     </ReactMarkdown>
   );
@@ -142,7 +166,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
   if (Heading) {
     return (
       <Heading {...shared}>
-        <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+        <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} urlTransform={cardUrlTransform} unwrapDisallowed>
           {source}
         </ReactMarkdown>
       </Heading>
@@ -151,7 +175,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
   if (kind === "caption" || kind === "overline") {
     return (
       <p {...shared}>
-        <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+        <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} urlTransform={cardUrlTransform} unwrapDisallowed>
           {source}
         </ReactMarkdown>
       </p>
@@ -159,7 +183,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
   }
   return (
     <div {...shared} className="uc-text uc-md">
-      <ReactMarkdown remarkPlugins={PLUGINS} components={BLOCK_COMPONENTS}>
+      <ReactMarkdown remarkPlugins={PLUGINS} components={BLOCK_COMPONENTS} urlTransform={cardUrlTransform}>
         {source}
       </ReactMarkdown>
     </div>

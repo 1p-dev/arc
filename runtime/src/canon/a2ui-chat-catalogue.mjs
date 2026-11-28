@@ -1453,13 +1453,65 @@ function hasAllowedProtocol(value, protocols) {
 /** A call's address: a phone number, an optional leading plus, then digits with spaces, dots, dashes or brackets. */
 const TEL_HREF = /^tel:\+?[(0-9][0-9 ().-]{2,24}$/i;
 
+/** Any C0 control or DEL, refused inside decoded workspace segments so `%0a`/`%00` cannot smuggle controls. */
+// eslint-disable-next-line no-control-regex
+const ANY_CONTROL_CHAR = /[\u0000-\u001F\u007F]/;
+
 /**
- * True when a literal `href` may be opened: `https:`, `mailto:` or `tel:`
- * (LINK_PROTOCOLS), nothing else; a `tel:` only to a phone number, so the
- * dialler is never handed words.
+ * A file or folder in a Workspace (`workspace://<id>` or `workspace://<id>/<path>`, optional `?query`). The id and
+ * every path segment must decode cleanly, hold no `/`, `\` or control character, and never be `.` or `..`; raw
+ * whitespace, backslashes, fragments and empty middle segments (`//`) are refused.
+ */
+export function isWorkspaceHref(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 2048 || hasControlChars(value)) {
+    return false;
+  }
+  const match = /^workspace:\/\/([^/?#\s\\]+)(\/[^?#\s\\]*)?(?:\?[^#\s\\]*)?$/i.exec(value);
+  if (!match) {
+    return false;
+  }
+  let id;
+  try {
+    id = decodeURIComponent(match[1]);
+  } catch {
+    return false;
+  }
+  if (!id || id.trim() !== id || id === "." || id === ".." || /[\\/]/.test(id) || ANY_CONTROL_CHAR.test(id)) {
+    return false;
+  }
+  const rawPath = match[2];
+  if (rawPath === undefined || rawPath === "/") {
+    return true;
+  }
+  const body = rawPath.endsWith("/") ? rawPath.slice(1, -1) : rawPath.slice(1);
+  if (!body) {
+    return false;
+  }
+  for (const rawSeg of body.split("/")) {
+    if (!rawSeg) {
+      return false;
+    }
+    let seg;
+    try {
+      seg = decodeURIComponent(rawSeg);
+    } catch {
+      return false;
+    }
+    if (!seg || seg === "." || seg === ".." || /[\\/]/.test(seg) || ANY_CONTROL_CHAR.test(seg)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * True when a literal `href` may be opened: `https:`, `mailto:`, `tel:`
+ * (LINK_PROTOCOLS), a page inside Player One (`/...`), or a Workspace file
+ * (`workspace://...`); a `tel:` only to a phone number, so the dialler is never
+ * handed words.
  */
 export function isAllowedLinkHref(value) {
-  if (isAppPath(value)) {
+  if (isAppPath(value) || isWorkspaceHref(value)) {
     return true;
   }
   if (!hasAllowedProtocol(value, LINK_PROTOCOLS)) {
@@ -3898,8 +3950,8 @@ function checkProps(component, spec, ctx, actions, generated) {
   if (!failed && (name === "Link" || name === "Card") && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
     ctx.fail(
       propAt("href"),
-      `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")} or a page in Player One (a path starting with /)`,
-      `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Player One such as /chat/...`,
+      `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")}, a page in Player One (a path starting with /) or a workspace:// file`,
+      `allowed: ${LINK_PROTOCOLS.join(", ")}, a path in Player One such as /chat/..., or workspace://<id>/<path>`,
     );
     failed = true;
   }

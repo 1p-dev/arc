@@ -29,6 +29,11 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CardTabPointer } from "@/components/panels/CardTabPointer";
 import { useGateway } from "@/gateway/hooks";
 import { MarkdownAssetsContext } from "@/components/markdown/assets-context";
+import { isWorkspaceHref } from "@/lib/link-allow-list";
+import { parseWorkspaceHref } from "@/lib/workspace-link";
+import { useAccessibleWorkspaces } from "@/lib/workspace-link-access";
+import { workspaceLinkRoute } from "@/lib/workspace-link-kind";
+import type { CardRecord } from "../host/cardRecord";
 import type { UiPress } from "../UiSurface";
 import type { SaveValues } from "../host/live-sync";
 import type { UiResponseEnvelope } from "../host/uiResponse";
@@ -119,6 +124,43 @@ function nonEmpty(values: Record<string, unknown> | undefined): Record<string, u
 
 const NO_CARD: CardLoad = { status: "loading" };
 const noop = () => {};
+
+const WORKSPACE_HREF_IN_TEXT = /workspace:\/\/[^\s<>"'`[\])]+/gi;
+
+/** Collect every unique workspace id referenced by a `workspace://` string anywhere in a card's spec or data. */
+function collectCardWorkspaceIds(record: CardRecord | null): string[] {
+  if (!record) return [];
+  const ids = new Set<string>();
+  const scan = (value: unknown, depth: number) => {
+    if (depth > 16 || value == null) return;
+    if (typeof value === "string") {
+      if (!/workspace:\/\//i.test(value)) return;
+      if (isWorkspaceHref(value.trim())) {
+        const wsId = parseWorkspaceHref(value.trim()).workspaceId;
+        if (wsId) ids.add(wsId);
+        return;
+      }
+      for (const match of value.matchAll(WORKSPACE_HREF_IN_TEXT)) {
+        const candidate = match[0].replace(/[.,;:!?]+$/, "");
+        if (isWorkspaceHref(candidate)) {
+          const wsId = parseWorkspaceHref(candidate).workspaceId;
+          if (wsId) ids.add(wsId);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) scan(item, depth + 1);
+      return;
+    }
+    if (typeof value === "object") {
+      for (const item of Object.values(value as Record<string, unknown>)) scan(item, depth + 1);
+    }
+  };
+  scan(record.spec, 0);
+  scan(record.data, 0);
+  return [...ids];
+}
 
 /**
  * The mount is a `.ui-card` root, so the footer's answered tag, drawn beside the surface rather than
@@ -272,6 +314,26 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
   const openFile = useMemo(
     () => (filesWorkspaceId && onWorkspaceOpen ? (path: string) => onWorkspaceOpen({ workspaceId: filesWorkspaceId, path, preview: "standard" }) : undefined),
     [filesWorkspaceId, onWorkspaceOpen],
+  );
+  // Every `workspace://` link on the card is checked against the viewer's own `workspace.get` access (A-1127-20).
+  // On a read-only share (`!onWorkspaceOpen` and not the chat owner), links stay plain text with no route.
+  const cardWorkspaceIds = useMemo(() => collectCardWorkspaceIds(record), [record]);
+  const isOwnerSession = record ? record.sessionKey === sessionKey : false;
+  const accessibleWorkspaces = useAccessibleWorkspaces(cardWorkspaceIds, !onWorkspaceOpen && !isOwnerSession);
+  const workspaceLink = useMemo(
+    () => ({
+      canOpen: (workspaceId: string) => accessibleWorkspaces.has(workspaceId),
+      open: (href: string) => {
+        const target = parseWorkspaceHref(href.trim());
+        if (!target.workspaceId || !accessibleWorkspaces.has(target.workspaceId)) return;
+        if (onWorkspaceOpen) {
+          onWorkspaceOpen(target);
+          return;
+        }
+        window.open(workspaceLinkRoute(target), "_blank", "noopener,noreferrer");
+      },
+    }),
+    [accessibleWorkspaces, onWorkspaceOpen],
   );
   // Pictures in a card's Markdown field draw from the card's own workspace (card-markdown-assets.ts).
   const markdownAssets = useMemo(() => cardMarkdownAssets(gateway, filesWorkspaceId), [gateway, filesWorkspaceId]);
@@ -498,6 +560,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
                 onAction={send}
                 captureSecret={vault.captureSecret /* secret-scan-ok */}
                 openFile={openFile}
+                workspaceLink={workspaceLink}
                 saveValues={saveValues}
                 readOnly={readOnly}
                 density={density}

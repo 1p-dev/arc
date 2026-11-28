@@ -1,5 +1,6 @@
-import { isAllowedLinkHref, MAX_HREF_CHARS } from "@/lib/link-allow-list";
+import { isAllowedLinkHref, isWorkspaceHref, MAX_HREF_CHARS } from "@/lib/link-allow-list";
 import { chatPathForSessionKey, parseChatRoute } from "@/lib/chat-routes";
+import { parseWorkspaceHref } from "@/lib/workspace-link";
 import { APP_PORT_KINDS } from "./app-frame-protocol";
 import type { UiRequest } from "./app-session";
 
@@ -31,10 +32,10 @@ import type { UiRequest } from "./app-session";
 
 export const APP_OPEN_KEY_MAX_CHARS = 512;
 export const APP_OPEN_DRAFT_MAX_CHARS = 500;
-export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link"] as const;
+export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace"] as const;
 export type AppOpenKind = (typeof APP_OPEN_KINDS)[number];
-/** The kinds that open a place in Arc. A `link` is an outside page and never becomes a path here (`openLink`). */
-export type AppPlaceKind = Exclude<AppOpenKind, "link">;
+/** The kinds that open a place in Arc. `link` and `workspace` open their own targets (`openLink`, `openWorkspace`). */
+export type AppPlaceKind = Exclude<AppOpenKind, "link" | "workspace">;
 
 export type AppOpenAsk = { kind: AppOpenKind; ref: string; draft?: string };
 
@@ -81,10 +82,19 @@ function readSessionKey(ref: string): string | null {
   return route.kind === "session" && route.sessionKey === ref ? ref : null;
 }
 
+function readWorkspace(ref: string): string | null {
+  if (!isAllowedLinkHref(ref)) return null;
+  const trimmed = ref.trim();
+  if (LINK_REFUSED.test(trimmed) || !isWorkspaceHref(trimmed)) return null;
+  const parsed = parseWorkspaceHref(trimmed);
+  return parsed.workspaceId ? trimmed : null;
+}
+
 function readRef(kind: AppOpenKind, ref: string): string | null {
   if (kind === "chat" || kind === "session") return readSessionKey(ref);
   if (kind === "agent") return AGENT_ID.test(ref) && !RESERVED_AGENT_IDS.has(ref.toLowerCase()) ? ref : null;
   if (kind === "link") return readLink(ref);
+  if (kind === "workspace") return readWorkspace(ref);
   return JOB_ID.test(ref) && !RESERVED_JOB_IDS.has(ref.toLowerCase()) ? ref : null;
 }
 
@@ -129,6 +139,38 @@ export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => str
     if (ask.kind === "link") return true;
     // The project the host holds when the ask is checked: after a switch it is the new one, not the one the app opened in.
     const projectId = typeof project === "function" ? project() : project;
+    if (ask.kind === "workspace") {
+      // Viewer's own access AND app project fence: workspace.get must succeed for that exact id AND
+      // the workspace must belong to this app's project (project defaultWorkspaceId, linked workspace, instance default,
+      // or global workspace). A workspace from another project is refused.
+      const { workspaceId } = parseWorkspaceHref(ask.ref);
+      if (!workspaceId || !projectId) return false;
+      const res = await uiRequest("workspace.get", { id: workspaceId });
+      const ws = res.ok ? (res.payload as { workspace?: unknown } | undefined)?.workspace : null;
+      if (!ws || typeof ws !== "object" || (ws as { id?: unknown }).id !== workspaceId) return false;
+      if ((ws as { isDefault?: unknown }).isDefault === true) return true;
+      const projectRes = await uiRequest("project.get", { projectId });
+      const proj = projectRes.ok ? (projectRes.payload as { project?: unknown } | undefined)?.project : null;
+      if (proj && typeof proj === "object" && (proj as { defaultWorkspaceId?: unknown }).defaultWorkspaceId === workspaceId) {
+        return true;
+      }
+      const linked = await uiRequest("project.links.list", { projectId, entityType: "workspace" });
+      const links = linked.ok ? (linked.payload as { links?: unknown } | undefined)?.links : null;
+      if (Array.isArray(links) && links.some((link) => (link as { entityId?: unknown } | null)?.entityId === workspaceId)) {
+        return true;
+      }
+      const listed = await uiRequest("workspace.list", {});
+      const rows = listed.ok ? listed.payload : null;
+      if (Array.isArray(rows)) {
+        const match = rows.find((row) => (row as { id?: unknown } | null)?.id === workspaceId) as
+          | { globalAccess?: unknown; isDefault?: unknown }
+          | undefined;
+        if (match && (match.isDefault === true || (typeof match.globalAccess === "string" && match.globalAccess.length > 0))) {
+          return true;
+        }
+      }
+      return false;
+    }
     if (ask.kind === "chat" || ask.kind === "session") {
       const res = await uiRequest("session_index.get", { sessionKey: ask.ref });
       const row = res.ok ? (res.payload as { session?: unknown } | undefined)?.session : null;

@@ -1,4 +1,6 @@
 import { offerChatDraft } from "@/lib/chat-draft-handoff";
+import { parseWorkspaceHref, type WorkspaceOpenTarget } from "@/lib/workspace-link";
+import { workspaceLinkRoute } from "@/lib/workspace-link-kind";
 import { APP_PORT_KINDS } from "./app-frame-protocol";
 import { appOpenPath, readAppOpen, type AppOpenAsk } from "./app-open";
 
@@ -30,8 +32,33 @@ export function openLink(url: string, win: Window = window): void {
   win.open(url, "_blank", "noopener,noreferrer");
 }
 
-export function openInThisWindow(ask: AppOpenAsk, navigate: (path: string) => void, win: Window = window): void {
+/**
+ * A workspace file or folder an app asked for (`workspace`, verified by `pageOpenCheck` via `workspace.get`).
+ * Beside a chat (`onWorkspaceOpen` provided), it opens in a panel tab; on a standalone page or window, it opens
+ * `/workspaces/<id>?file=<path>` in a new tab with no opener so the app stays open where it is.
+ */
+export function openWorkspace(
+  href: string,
+  win: Window = window,
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void,
+): void {
+  const target = parseWorkspaceHref(href);
+  if (!target.workspaceId) return;
+  if (onWorkspaceOpen) {
+    onWorkspaceOpen(target);
+    return;
+  }
+  openLink(workspaceLinkRoute(target), win);
+}
+
+export function openInThisWindow(
+  ask: AppOpenAsk,
+  navigate: (path: string) => void,
+  win: Window = window,
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void,
+): void {
   if (ask.kind === "link") return openLink(ask.ref, win);
+  if (ask.kind === "workspace") return openWorkspace(ask.ref, win, onWorkspaceOpen);
   if (ask.draft !== undefined) offerChatDraft(ask.ref, ask.draft);
   navigate(appOpenPath({ kind: ask.kind, ref: ask.ref }));
 }
@@ -40,6 +67,7 @@ export function openInThisWindow(ask: AppOpenAsk, navigate: (path: string) => vo
 export function openFromAppWindow(ask: AppOpenAsk, win: Window = window): void {
   // From here, where the person's hand is: the Arc window that opened this one has no activation to open a tab with.
   if (ask.kind === "link") return openLink(ask.ref, win);
+  if (ask.kind === "workspace") return openWorkspace(ask.ref, win);
   let opener: Window | null = null;
   try {
     opener = win.opener && !win.opener.closed && win.opener.location.origin === win.location.origin ? (win.opener as Window) : null;
@@ -59,7 +87,7 @@ export function openFromAppWindow(ask: AppOpenAsk, win: Window = window): void {
 /**
  * The ask an app window posted, as the main window reads it: from this same origin and from a window, and of exactly
  * the shape the port carries (`readAppOpen`), so nothing else on the origin can steer the person somewhere else. Never
- * a link: an app's window opens that itself (`openFromAppWindow`), and the main window has no hand on it to check.
+ * a link or workspace: an app's window opens those itself (`openFromAppWindow`), and the main window has no hand on it to check.
  */
 export function readAppWindowOpen(event: MessageEvent, origin: string): AppOpenAsk | null {
   if (event.origin !== origin || !event.source) return null;
@@ -68,5 +96,5 @@ export function readAppWindowOpen(event: MessageEvent, origin: string): AppOpenA
   const ask = data.ask as Record<string, unknown> | null;
   if (!ask || typeof ask !== "object") return null;
   const read = readAppOpen({ t: APP_PORT_KINDS.open, ...ask });
-  return read?.kind === "link" ? null : read;
+  return read?.kind === "link" || read?.kind === "workspace" ? null : read;
 }

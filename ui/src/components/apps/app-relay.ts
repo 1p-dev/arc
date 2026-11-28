@@ -70,6 +70,8 @@ export type AppRelay = { send: (message: AppPortMessage) => void; close: () => v
 export type AppRelayOptions = {
   /** The page's answer to an app asking it to open something: the ask is already read, and the page still decides. */
   onOpen?: (ask: AppOpenAsk) => void;
+  /** Preflight reachability check for `workspace` asks so apps render plain text until access is known. */
+  onCanOpen?: (ask: AppOpenAsk) => Promise<boolean>;
   /** The app says what it shows now, as a query already read and rebuilt (`app-view.ts`). */
   onView?: (query: string) => void;
   /** The app asks to move to a window of its own. */
@@ -123,6 +125,23 @@ export function relayAppPort(port: PortLike, transport: AppTransport, options: A
     if (kind === APP_PORT_KINDS.open) {
       const ask = readAppOpen(event.data);
       if (ask !== null) options.onOpen?.(ask);
+      return;
+    }
+    if (kind === APP_PORT_KINDS.canOpen) {
+      const msg = event.data as Record<string, unknown>;
+      const id = msg.id;
+      const idOk = (typeof id === "string" && id.length > 0 && id.length <= MAX_ID_CHARS) || (typeof id === "number" && Number.isFinite(id));
+      if (!idOk) return;
+      const answerId = id as string | number;
+      const ask = readAppOpen({ t: APP_PORT_KINDS.open, kind: msg.kind, ref: msg.ref });
+      if (!ask || ask.kind !== "workspace" || !options.onCanOpen) {
+        send({ t: APP_PORT_KINDS.canOpenRes, id: answerId, allowed: false });
+        return;
+      }
+      Promise.resolve(options.onCanOpen(ask)).then(
+        (allowed) => send({ t: APP_PORT_KINDS.canOpenRes, id: answerId, allowed: allowed === true }),
+        () => send({ t: APP_PORT_KINDS.canOpenRes, id: answerId, allowed: false }),
+      );
       return;
     }
     if (kind === APP_PORT_KINDS.view) {

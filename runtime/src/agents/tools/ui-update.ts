@@ -2,8 +2,10 @@ import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, planCardUpdate } from "../../ui-car
 import { type CardEditsService, editableFieldKeys } from "../../ui-cards/card-edits.js";
 import { readDataPath } from "../../ui-cards/spec-fields.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
-import type { CardLimits } from "../../ui-cards/types.js";
+import type { CardLimits, CardRecord, LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
+import { workspaceCallerContext } from "../../workspaces/access.js";
+import { checkCardWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
 
 /**
@@ -69,7 +71,15 @@ export const UI_UPDATE_DESCRIPTION =
 /** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */
 export function buildUiUpdateTool(
   ctx: UiToolContext,
-  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes">; edits?: Pick<CardEditsService, "read"> },
+  deps: {
+    store: UiInstancesStore;
+    limits: Pick<CardLimits, "maxDataBytes">;
+    edits?: Pick<CardEditsService, "read">;
+    checkWorkspaceLinks?: (
+      card: { spec: CardRecord["spec"]; data: Record<string, unknown> },
+      ctx: UiToolContext,
+    ) => Promise<LocatedError[]>;
+  },
 ): UiTool {
   return {
     name: "ui_update",
@@ -107,6 +117,26 @@ export function buildUiUpdateTool(
           round: card.round,
           revision: card.revision,
           message: UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE,
+        });
+      }
+      const checkWorkspaceLinks =
+        deps.checkWorkspaceLinks ??
+        ((patched, toolCtx) =>
+          checkCardWorkspaceLinksAccess(
+            patched,
+            workspaceCallerContext({
+              agentId: toolCtx.agentId,
+              sessionKey: toolCtx.sessionKey,
+              sandboxed: toolCtx.sandboxed === true,
+              runId: toolCtx.runId,
+            }),
+          ));
+      const workspaceErrors = await checkWorkspaceLinks({ spec: card.spec, data: plan.data }, ctx);
+      if (workspaceErrors.length > 0) {
+        return toolText({
+          error: "ui_invalid",
+          message: "A workspace link in the patched card cannot be opened by this agent, so the card is unchanged.",
+          errors: workspaceErrors.slice(0, MAX_LOCATED_ERRORS),
         });
       }
       const updated = deps.store.transition(card.uiId, card.state, plan.state, {
