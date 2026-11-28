@@ -1121,8 +1121,14 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       state: STATE,
       code: "auth-code-rebind",
     });
-    expect(cb.statusCode).toBe(400);
+    expect(cb.html).toContain("Connection not completed");
     expect(mockFetch).not.toHaveBeenCalled();
+    const st = await tokenRebindService.runtime.status({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      connectionId: STATE,
+      caller: PAGE_CALLER,
+    });
+    expect(st).toMatchObject({ status: "failed" });
 
     // 3. Connected API call via providerRequest -> requestFetch fails closed under private DNS resolution.
     const config = baseConfig();
@@ -1142,7 +1148,6 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
         },
       },
       material: serializeCustomOAuthBundle({
-        version: 1,
         name: config.name,
         clientId: CLIENT_ID,
         clientSecret: CLIENT_SECRET, // secret-scan-ok: test fixture
@@ -1190,16 +1195,20 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
         new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
     );
     const policy = {
-      type: "http" as const,
+      protocol: "http" as const,
+      transport: "structured" as const,
       scheme: "https" as const,
       host: "graph.microsoft.com",
       port: 443,
       methods: ["GET"],
       pathPrefixes: ["/v1.0/me/drive/"],
+      injection: { kind: "bearer-header" as const },
+      envAliases: [],
       allowPrivateNetwork: false,
       allowSameOriginRedirects: false,
       maxRequestBytes: 65_536,
-      inject: { kind: "bearer-header" as const },
+      maxResponseBytes: 65_536,
+      responseMode: "full" as const,
     };
 
     // Non-strict (existing Graph/Drive adapters): encoded slash %2f in an item path remains allowed.
