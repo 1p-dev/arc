@@ -1098,9 +1098,6 @@ export const providersHandlers: GatewayRequestHandlers = {
       for (let index = available.length - 1; index >= 0; index -= 1) {
         const rowId = String(available[index]?.id);
         if (isVoiceOnlyProvider(rowId) || isMachineSignInProvider(rowId)) {
-      for (let index = available.length - 1; index >= 0; index -= 1) {
-        const rowId = String(available[index]?.id);
-        if (isVoiceOnlyProvider(rowId) || isMachineSignInProvider(rowId)) {
           available.splice(index, 1);
         }
       }
