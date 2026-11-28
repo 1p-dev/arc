@@ -82,9 +82,13 @@ const NO_PLAN_SNAPSHOT: ProviderUsageSnapshot = {
   windows: [],
 };
 
+function chipsFor(providers: ProviderUsageSnapshot[]) {
+  return buildHeaderChips({ providers, accounts: null, ollamaTokens: null, grokTokens: null, now: NOW });
+}
+
 describe("Player One usage card", () => {
   it("builds one simple Player One chip with remaining % on the tile face", () => {
-    const chips = buildHeaderChips([ACTIVE_MULTI_DIM_SNAPSHOT], null, null, null, NOW);
+    const chips = chipsFor([ACTIVE_MULTI_DIM_SNAPSHOT]);
     expect(chips).toHaveLength(1);
     expect(chips[0].family).toBe("Player One");
 
@@ -106,13 +110,13 @@ describe("Player One usage card", () => {
       lastSuccessAt: NOW,
       windows: [{ label: "5-hour", usedPercent: 0 }],
     };
-    const [chip] = buildHeaderChips([freshSnap], null, null, null, NOW);
+    const [chip] = chipsFor([freshSnap]);
     const state = headerChipTileState(chip, null);
     expect(tileValueText(state)).toBe("100% left");
   });
 
   it("shows Blocked with retry countdown on the tile face when a window is blocked", () => {
-    const [chip] = buildHeaderChips([BLOCKED_SNAPSHOT], null, null, null, NOW);
+    const [chip] = chipsFor([BLOCKED_SNAPSHOT]);
     const state = headerChipTileState(chip, null);
     expect(state).toEqual({
       kind: "blocked",
@@ -125,7 +129,7 @@ describe("Player One usage card", () => {
   });
 
   it("shows No plan (never zero) on the tile face and panel when unbound", () => {
-    const [chip] = buildHeaderChips([NO_PLAN_SNAPSHOT], null, null, null, NOW);
+    const [chip] = chipsFor([NO_PLAN_SNAPSHOT]);
     const state = headerChipTileState(chip, null);
     expect(state).toEqual({ kind: "no-limits", label: "No plan" });
     expect(tileValueText(state)).toBe("No plan");
