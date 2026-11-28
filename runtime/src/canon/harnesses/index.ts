@@ -33,6 +33,7 @@ export {
 export { HARNESS_EFFORT_CATEGORY, HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
 export type {
   HarnessArcMcpRoute,
+  HarnessCapabilities,
   HarnessDefinition,
   HarnessEffort,
   HarnessEndpointModelNaming,

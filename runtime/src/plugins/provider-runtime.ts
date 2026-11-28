@@ -1,5 +1,6 @@
 import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { normalizePluginId, normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
@@ -7,12 +8,17 @@ import {
   type MessagesForwardPluginScope,
   type ProviderSignInCapability,
   type SignInPluginScope,
+  resolveAllHarnessSignInPluginScope,
   resolveAllMessagesForwardPluginScope,
   resolveAllSignInPluginScope,
   resolveBundledUsagePluginIdsForProvider,
   resolveCatalogueHookPluginIds,
+  resolveCliProjectionHarnessForProviderFromManifests,
+  resolveCliProjectionPluginScope,
+  resolveHarnessSignInPluginScope,
   resolveMessagesForwardPluginScope,
   resolveOwningPluginIdsForProvider,
+  resolveProviderAgentUseFromManifests,
   resolveSignInPluginScopeForCapability,
 } from "./providers.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
@@ -21,6 +27,8 @@ import type {
   ProviderAccountIdentityResult,
   ProviderAccountLimit,
   ProviderAccountLimitContext,
+  ProviderCliProjection,
+  ProviderHarnessSignIn,
   ProviderPlacementProfile,
   ProviderPlacementProfileContext,
   ProviderAuthDoctorHintContext,
@@ -861,6 +869,265 @@ export function warmProviderBootPlugins(
     });
     seed(cfgBucket, key, byPluginId.get(id) ?? []);
   }
+}
+
+function normalizeCliProjections(
+  projection: ProviderPlugin["cliProjection"],
+): readonly ProviderCliProjection[] {
+  if (!projection) {
+    return [];
+  }
+  return Array.isArray(projection) ? projection : [projection];
+}
+
+function preferNonBundled<T extends { pluginId?: string; id: string }>(
+  plugins: readonly T[],
+  bundledIds: readonly string[],
+): T[] {
+  const bundled = new Set(bundledIds);
+  const nonBundled: T[] = [];
+  const rest: T[] = [];
+  for (const plugin of plugins) {
+    if (bundled.has(plugin.pluginId ?? plugin.id)) {
+      rest.push(plugin);
+    } else {
+      nonBundled.push(plugin);
+    }
+  }
+  return [...nonBundled, ...rest];
+}
+
+/**
+ * Resolve the extension-registered `harnessSignIn` hook for `harness`.
+ * Manifest-scoped: bundled plugins without `providerSignIn[*].harnessSignIn === harness`
+ * are never loaded; bundled plugins stay active under `plugins.enabled: false`;
+ * disabled non-bundled plugins are never loaded.
+ */
+export function resolveProviderHarnessSignInWithPlugin(params: {
+  harness: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): { provider: string; harnessSignIn: ProviderHarnessSignIn } | undefined {
+  const target = params.harness.trim().toLowerCase();
+  if (!target) {
+    return undefined;
+  }
+  const scope = resolveHarnessSignInPluginScope({ ...params, harness: target });
+  if (!scope || scope.pluginIds.length === 0) {
+    return undefined;
+  }
+  const { plugins } = resolveSignInPluginsForScope({
+    scope,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  for (const plugin of preferNonBundled(plugins, scope.bundledIds)) {
+    const hook = plugin.harnessSignIn;
+    if (hook && hook.harness.trim().toLowerCase() === target) {
+      return { provider: plugin.id, harnessSignIn: hook };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolve every extension-registered `harnessSignIn` hook, deduplicated by
+ * harness id (non-bundled extensions take precedence over bundled ones).
+ */
+export function resolveAllProviderHarnessSignInsWithPlugin(
+  params: {
+    config?: PlayerOneConfig;
+    workspaceDir?: string;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): Array<{ provider: string; harnessSignIn: ProviderHarnessSignIn }> {
+  const scope = resolveAllHarnessSignInPluginScope(params);
+  if (!scope || scope.pluginIds.length === 0) {
+    return [];
+  }
+  const { plugins } = resolveSignInPluginsForScope({
+    scope,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const seen = new Set<string>();
+  const resolved: Array<{ provider: string; harnessSignIn: ProviderHarnessSignIn }> = [];
+  for (const plugin of preferNonBundled(plugins, scope.bundledIds)) {
+    const hook = plugin.harnessSignIn;
+    const key = hook?.harness.trim().toLowerCase();
+    if (!hook || !key || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    resolved.push({ provider: plugin.id, harnessSignIn: hook });
+  }
+  return resolved;
+}
+
+/**
+ * Resolve the extension-registered `cliProjection` hook for `harness`.
+ * Bundled providers stay active under `plugins.enabled: false`; disabled
+ * non-bundled plugins are never loaded.
+ */
+export function resolveProviderCliProjectionWithPlugin(params: {
+  harness: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): { provider: string; projection: ProviderCliProjection } | undefined {
+  const target = params.harness.trim().toLowerCase();
+  if (!target) {
+    return undefined;
+  }
+  const scope = resolveCliProjectionPluginScope({ ...params, harness: target });
+  if (!scope || scope.pluginIds.length === 0) {
+    return undefined;
+  }
+  const { plugins } = resolveSignInPluginsForScope({
+    scope,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  for (const plugin of preferNonBundled(plugins, scope.bundledIds)) {
+    const match = normalizeCliProjections(plugin.cliProjection).find(
+      (entry) => entry.harness.trim().toLowerCase() === target,
+    );
+    if (match) {
+      return { provider: plugin.id, projection: match };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolve the CLI projection harness id for `provider` (used after OAuth refresh).
+ * Answered from manifests with zero JS load for bundled plugins; non-bundled
+ * plugins fall back to checking their enabled registration.
+ */
+export function resolveProviderCliProjectionHarnessForProviderWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): string | undefined {
+  const normalized = normalizeProviderId(params.provider);
+  if (!normalized) {
+    return undefined;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matching = registry.plugins.filter((plugin) =>
+    plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalized),
+  );
+  if (matching.length === 0) {
+    return undefined;
+  }
+  if (matching.every((plugin) => plugin.origin === "bundled")) {
+    return resolveCliProjectionHarnessForProviderFromManifests(params);
+  }
+  const nonBundledIds = [
+    ...new Set(matching.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matching.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  const { plugins } = resolveSignInPluginsForScope({
+    scope: { pluginIds: [...new Set([...nonBundledIds, ...bundledIds])], bundledIds },
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  for (const plugin of preferNonBundled(plugins, bundledIds)) {
+    if (!matchesProviderId(plugin, normalized)) {
+      continue;
+    }
+    const first = normalizeCliProjections(plugin.cliProjection)[0]?.harness.trim().toLowerCase();
+    if (first) {
+      return first;
+    }
+  }
+  return resolveCliProjectionHarnessForProviderFromManifests(params);
+}
+
+/**
+ * Resolve extension-supplied "Let my agents use it" switch defaults/notes for
+ * `provider`. Answered from `providerAgentUse` manifests with zero JS load for
+ * bundled providers; non-bundled providers fall back to their enabled plugin's
+ * `agentUseSwitch ?? harnessSignIn.agentUseSwitch`.
+ */
+export function resolveProviderAgentUseSwitchWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): AgentUseProviderFacts | undefined {
+  const normalized = normalizeProviderId(params.provider);
+  if (!normalized) {
+    return undefined;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matching = registry.plugins.filter((plugin) =>
+    plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalized),
+  );
+  if (matching.length === 0) {
+    return undefined;
+  }
+  if (matching.every((plugin) => plugin.origin === "bundled")) {
+    return resolveProviderAgentUseFromManifests(params);
+  }
+  const nonBundledIds = [
+    ...new Set(matching.filter((plugin) => plugin.origin !== "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matching.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  // Check enabled non-bundled plugins first (manifest before JS load), then bundled manifest.
+  const { enabledIds } = resolveEnabledNonBundledSignInIds({
+    nonBundledIds,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  if (enabledIds.length > 0) {
+    const enabledSet = new Set(enabledIds);
+    for (const plugin of matching) {
+      if (plugin.origin === "bundled" || !enabledSet.has(plugin.id) || !plugin.providerAgentUse) {
+        continue;
+      }
+      for (const [providerId, facts] of Object.entries(plugin.providerAgentUse)) {
+        if (normalizeProviderId(providerId) === normalized) {
+          return facts;
+        }
+      }
+    }
+    const { plugins } = resolveSignInPluginsForScope({
+      scope: { pluginIds: enabledIds, bundledIds: [] },
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    });
+    for (const plugin of plugins) {
+      if (!matchesProviderId(plugin, normalized)) {
+        continue;
+      }
+      const facts = plugin.agentUseSwitch ?? plugin.harnessSignIn?.agentUseSwitch;
+      if (facts) {
+        return facts;
+      }
+    }
+  }
+  return resolveProviderAgentUseFromManifests(params);
 }
 
 export function resolveProviderWebOAuthWithPlugin(params: {

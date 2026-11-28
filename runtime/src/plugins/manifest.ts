@@ -3,6 +3,7 @@ import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.j
 import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import type {
   PluginConfigUiHint,
   PluginKind,
@@ -54,11 +55,16 @@ export type PluginManifest = {
    */
   providerUsage?: Record<string, ProviderUsageMetadata>;
   /**
-   * Cheap sign-in, device-flow, account-identity, and OAuth-refresh capability
-   * metadata keyed by provider id so sign-in routing, status backfill, and boot
-   * prewarming never cold-load unrelated bundled plugins.
+   * Cheap sign-in, device-flow, account-identity, OAuth-refresh, machine own-sign-in,
+   * and CLI-projection capability metadata keyed by provider id so sign-in routing,
+   * status backfill, and boot prewarming never cold-load unrelated bundled plugins.
    */
   providerSignIn?: Record<string, ProviderSignInCapabilities>;
+  /**
+   * Cheap "Let my agents use it" switch defaults and notes keyed by provider id
+   * so `agentUseProviderFacts` answers from manifests without loading bundled plugins.
+   */
+  providerAgentUse?: Record<string, AgentUseProviderFacts>;
   /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
@@ -198,15 +204,51 @@ function normalizeProviderSignIn(value: unknown): Record<string, ProviderSignInC
     if (!providerId || !isRecord(entry)) {
       continue;
     }
+    const harnessSignIn = typeof entry.harnessSignIn === "string" ? entry.harnessSignIn.trim() : "";
+    const cliProjection = normalizeStringList(entry.cliProjection);
     const caps: ProviderSignInCapabilities = {
       ...(entry.webOAuth === true ? { webOAuth: true } : {}),
       ...(entry.deviceSignIn === true ? { deviceSignIn: true } : {}),
       ...(entry.accountIdentity === true ? { accountIdentity: true } : {}),
       ...(entry.refreshOAuth === true ? { refreshOAuth: true } : {}),
+      ...(harnessSignIn ? { harnessSignIn } : {}),
+      ...(cliProjection.length > 0 ? { cliProjection } : {}),
     };
     if (Object.keys(caps).length > 0) {
       normalized[providerId] = caps;
     }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+function normalizeProviderAgentUse(value: unknown): Record<string, AgentUseProviderFacts> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, AgentUseProviderFacts> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (!providerId || !isRecord(entry)) {
+      continue;
+    }
+    const byDefault = entry.default === "on" || entry.default === "off" ? entry.default : undefined;
+    const note = typeof entry.note === "string" && entry.note.trim() ? entry.note.trim() : undefined;
+    let noteLinks: AgentUseProviderFacts["noteLinks"];
+    if (isRecord(entry.noteLinks)) {
+      const label = typeof entry.noteLinks.label === "string" ? entry.noteLinks.label.trim() : "";
+      const urls = normalizeStringList(entry.noteLinks.urls);
+      if (label && urls.length > 0) {
+        noteLinks = { label, urls };
+      }
+    }
+    if (!byDefault && !note) {
+      continue;
+    }
+    normalized[providerId] = {
+      ...(byDefault ? { default: byDefault } : {}),
+      ...(note ? { note } : {}),
+      ...(note && noteLinks ? { noteLinks } : {}),
+    };
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
@@ -322,6 +364,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerSignIn = normalizeProviderSignIn(raw.providerSignIn);
+  const providerAgentUse = normalizeProviderAgentUse(raw.providerAgentUse);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -345,6 +388,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       ...(providerLabels ? { providerLabels } : {}),
       ...(providerUsage ? { providerUsage } : {}),
       ...(providerSignIn ? { providerSignIn } : {}),
+      ...(providerAgentUse ? { providerAgentUse } : {}),
       providerAuthChoices,
       skills,
       name,

@@ -8,9 +8,15 @@ import type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js"
 import type {
   ApiKeyCredential,
   AuthProfileCredential,
+  MachineSignInCredential,
   ResolvedOAuthCredential,
   AuthProfileStore,
 } from "../agents/auth-profiles/types.js";
+import type { CliProvisionResult } from "../agents/cli-credentials.js";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
+import type { HarnessCapabilities, HarnessDefinition } from "../canon/harnesses/index.js";
+import type { MachineSignInStatus } from "../canon/machine-sign-in.js";
+import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
@@ -977,7 +983,7 @@ export type ProviderWebOAuthCallbackResult =
       replaceAccountMetadata?: boolean;
       /** Optional CLI login projection to trigger after storing the credential. */
       cliProjection?: {
-        harness: "claude" | "codex";
+        harness: string;
         order: "beforeFlush" | "afterFlush";
         onlyIfConnectedProfile?: boolean;
       };
@@ -1005,15 +1011,253 @@ export type ProviderWebOAuth = {
 };
 
 /**
- * Static sign-in/refresh/identity capability flags declared in `1p.plugin.json`
- * (`providerSignIn`) so sign-in routing, status backfill, and background warmup
- * never cold-load unrelated bundled plugins.
+ * Static sign-in/refresh/identity/harness capability flags declared in
+ * `1p.plugin.json` (`providerSignIn`) so sign-in routing, status backfill,
+ * own-sign-in lookup, CLI projection, and boot warmup never cold-load
+ * unrelated bundled plugins.
  */
 export type ProviderSignInCapabilities = {
   webOAuth?: boolean;
   deviceSignIn?: boolean;
   accountIdentity?: boolean;
   refreshOAuth?: boolean;
+  /** Harness routing id when this provider owns a machine-held vendor-CLI sign-in (`harnessSignIn`). */
+  harnessSignIn?: string;
+  /** Harness routing ids when this provider projects canonical OAuth credentials into CLI files (`cliProjection`). */
+  cliProjection?: string[];
+};
+
+export type { HarnessCapabilities };
+
+/** The paired computer a vendor-CLI own sign-in is held on. */
+export type ProviderHarnessSignInComputer = { name: string; nodeId: string };
+
+/** A rest at the provider's limit: the sign-in runs nothing until `until`. */
+export type ProviderHarnessSignInRest = { until: number; reason: string };
+
+/** What changes the machine-held account Arc keeps for a vendor-CLI own sign-in. */
+export type ProviderHarnessSignInChange =
+  | { kind: "failed"; status: Extract<MachineSignInStatus, "expired" | "needs-verifying"> }
+  | { kind: "turn-ok" }
+  | { kind: "resting"; rest: ProviderHarnessSignInRest }
+  | { kind: "plan"; name: string }
+  | { kind: "told"; status?: MachineSignInStatus; email?: string };
+
+/** Writer callback for a session's changes to a machine-held account. */
+export type ProviderHarnessSignInWrite = (params: {
+  nodeId: string;
+  computerName?: string;
+  now: number;
+  change: ProviderHarnessSignInChange;
+}) => Promise<unknown>;
+
+/** Status corner usage entry for a harness on its own machine-held sign-in. */
+export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "profileId"> & {
+  provider: string;
+  profileId: string;
+  signIn: {
+    harness: string;
+    nodeId: string;
+    computerName: string;
+    agentIds: string[];
+    status?: MachineSignInStatus;
+    email?: string;
+    emailTold?: true;
+  };
+  resting?: ProviderHarnessSignInRest;
+};
+
+/** One session's watcher for a machine-held sign-in. Never throws into the session. */
+export type ProviderHarnessSignInWatch = {
+  openFailed: (error: unknown) => void;
+  turnFailed: (error: unknown) => void;
+  turnSucceeded: () => void;
+  details: (now: number) => Record<string, unknown>;
+};
+
+/** Result of `harness_setup`'s account check for a vendor-CLI own sign-in. */
+export type ProviderHarnessSignInSetupCheck = {
+  id: string;
+  ok: boolean;
+  says: string;
+  fix?: { by: "agent" | "operator"; step: string };
+};
+
+/** What `harness_setup` read about the agent's computer and machine-held account. */
+export type ProviderHarnessSignInSetupRead = {
+  computer: string;
+  profileId?: string;
+  noComputer?: true;
+  account?: MachineSignInCredential;
+  emailRefused?: true;
+};
+
+/** Facts passed to `ProviderHarnessSignIn.formatAccountLine` for the `providers` tool's `action=list` output. */
+export type ProviderMachineSignInLineFacts = {
+  computerName?: string;
+  status?: string;
+  plan?: string;
+  email?: string;
+  emailUnchecked?: boolean;
+  onlyHarness?: string;
+  onlyHarnessDisplayName?: string;
+  restingUntil?: number;
+};
+
+/**
+ * Core storage, machine-lookup, and ACP turn-usage helpers injected into a
+ * `ProviderHarnessSignIn` hook so extensions stay leaf-only without importing
+ * auth-store, machine-store, or session modules.
+ */
+export type ProviderHarnessSignInRuntimeContext = {
+  provider: string;
+  harness: string;
+  readAccount: (nodeId: string) => MachineSignInCredential | undefined;
+  accountState: (
+    nodeId: string,
+    now: number,
+  ) => { account?: MachineSignInCredential; resting?: ProviderHarnessSignInRest };
+  writeAccount: (params: {
+    nodeId: string;
+    computerName?: string;
+    now: number;
+    change: ProviderHarnessSignInChange;
+  }) => Promise<MachineSignInCredential | undefined>;
+  listHarnessComputers: () => Array<{
+    harness: string;
+    computer: ProviderHarnessSignInComputer;
+    agentIds: string[];
+  }>;
+  buildUsageEntry: (params: {
+    harness: string;
+    computer: ProviderHarnessSignInComputer;
+    agentIds: string[];
+    account?: MachineSignInCredential;
+    resting?: ProviderHarnessSignInRest;
+    displayName: string;
+  }) => ProviderOwnSignInUsageEntry;
+  turnUsageFromPromptResult: (usage: unknown) => HarnessTurnUsage | undefined;
+  formatToldEmail: (account: MachineSignInCredential | undefined) => string | undefined;
+};
+
+/**
+ * Extension-registered vendor-CLI own sign-in hook (`own-sign-in-on-machine`,
+ * e.g. Google Antigravity CLI, or a future Claude Code / Codex own-sign-in pack).
+ */
+export type ProviderHarnessSignIn = {
+  /** Harness routing id (e.g. "antigravity"). */
+  harness: string;
+  /** How a sentence names the account (e.g. "Google Antigravity account"). */
+  accountWords: string;
+  /** Optional prefix for expired sign-in start refusals (e.g. "the Google sign-in of"). */
+  expiredRefusalPrefix?: string;
+  /** Fallback default/note for the "Let my agents use it" switch when the catalogue omits it. */
+  agentUseSwitch?: AgentUseProviderFacts;
+  /** Optional data-only harness capabilities for future central orchestration (T-f557a90b9645). */
+  capabilities?: HarnessCapabilities;
+  /** Read the stored account for `nodeId` (defaults to `ctx.readAccount(nodeId)`). */
+  accountFor?: (nodeId: string, ctx: ProviderHarnessSignInRuntimeContext) => MachineSignInCredential | undefined;
+  /** Refusal sentence while the sign-in on `computer` rests at a limit; undefined when runnable. */
+  restingRefusal: (
+    params: {
+      agentId: string;
+      computer: ProviderHarnessSignInComputer;
+      now: number;
+      refused: "start" | "turn";
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => string | undefined;
+  /** Per-session watcher for sign-in failures, limits, and successes. */
+  watch: (
+    params: {
+      sessionKey: string;
+      agentId: string;
+      computer: ProviderHarnessSignInComputer;
+      now: () => number;
+      write?: ProviderHarnessSignInWrite;
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => ProviderHarnessSignInWatch;
+  /** Inspect a `session/new` answer for sign-in facts (such as plan tier). */
+  sessionOpened?: (
+    params: {
+      sessionKey: string;
+      computer: ProviderHarnessSignInComputer;
+      answer: unknown;
+      now: number;
+      write?: ProviderHarnessSignInWrite;
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => void;
+  /** Extract token usage from an ACP prompt answer's `usage` field (defaults to `ctx.turnUsageFromPromptResult`). */
+  turnUsage?: (usage: unknown, ctx: ProviderHarnessSignInRuntimeContext) => HarnessTurnUsage | undefined;
+  /** Status corner usage entries for every computer running this harness. */
+  usageEntries: (ctx: ProviderHarnessSignInRuntimeContext) => ProviderOwnSignInUsageEntry[];
+  /** Persist what the person told `harness_setup` (defaults to `ctx.writeAccount` with `kind: "told"`). */
+  tell?: (
+    params: {
+      nodeId: string;
+      computerName: string;
+      told: { email?: string; status?: MachineSignInStatus };
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => Promise<MachineSignInCredential | undefined>;
+  /** `harness_setup` option description for this harness. */
+  setupOption: (harness: HarnessDefinition) => string;
+  /** `harness_setup` account readiness check for this harness. */
+  checkAccount: (
+    params: {
+      harness: HarnessDefinition;
+      row: { agentId: string; machine?: string } | undefined;
+      read: ProviderHarnessSignInSetupRead | undefined;
+    },
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => ProviderHarnessSignInSetupCheck;
+  /** Optional `providers` tool single-line account description for a machine sign-in row. */
+  formatAccountLine?: (facts: ProviderMachineSignInLineFacts) => string;
+};
+
+/** Symlink-safe filesystem helpers injected into `ProviderCliProjection` hooks. */
+export type CliProjectionFileContext = {
+  homeDir?: string;
+  /** Resolve the real path under `~/<relativePath>`, following durability symlinks and creating parent dir at 0o700. */
+  resolveRealPath: (relativePath: string) => string;
+  /** Resolve the path under `~/<relativePath>` without creating directories. */
+  resolvePath: (relativePath: string) => string;
+  /** Read and parse a JSON file, returning null if absent or invalid. */
+  readJson: (filePath: string) => unknown;
+  /** Write JSON atomically with 0o600 file permissions and 0o700 parent dir hardening. */
+  writeJsonAtomic: (filePath: string, data: unknown) => void;
+};
+
+/** Profile selection context passed to `ProviderCliProjection.selectProfile`. */
+export type CliProjectionProfileSelectContext = {
+  provider: string;
+  harness: string;
+  store: AuthProfileStore;
+  resolveDefault: () => string | undefined;
+};
+
+/** Extension-registered CLI credential projection hook (projects a canonical OAuth login into a CLI's on-disk file). */
+export type ProviderCliProjection = {
+  /** Harness routing id (e.g. "claude", "codex"). */
+  harness: string;
+  /** Relative home folder under `~/` (e.g. ".claude", ".codex"). */
+  homeName: string;
+  /** Durable state folder under `<stateDir>/` symlinked from `~/<homeName>` on ephemeral-home tenants. */
+  stateName: string;
+  /** Optional env var overriding `~/<homeName>` when no explicit `homeDir` is supplied (e.g. "CODEX_HOME"). */
+  homeEnv?: string;
+  /** Optional profile selector override (defaults to `ctx.resolveDefault()`). */
+  selectProfile?: (ctx: CliProjectionProfileSelectContext) => string | undefined;
+  /** Whether the CLI's on-disk credential file is structurally usable (file-only, no keychain prompt). */
+  hasCredentialFile: (ctx: CliProjectionFileContext) => boolean;
+  /** Project a resolved OAuth credential into the CLI's on-disk login file. */
+  projectCredential: (
+    ctx: CliProjectionFileContext & {
+      credential: ResolvedOAuthCredential; // secret-scan-ok: type annotation
+    },
+  ) => CliProvisionResult;
 };
 
 /**
@@ -1402,6 +1646,23 @@ export type ProviderPlugin = {
    * account that can bill never joins one by itself.
    */
   familyHarnesses?: readonly string[];
+  /**
+   * Provider-owned vendor-CLI own sign-in hook (`own-sign-in-on-machine`, e.g.
+   * Google Antigravity CLI). Kept manifest-first via `providerSignIn[id].harnessSignIn`
+   * so boots without an account never load the extension's JS.
+   */
+  harnessSignIn?: ProviderHarnessSignIn;
+  /**
+   * Provider-owned CLI credential projection hook(s): projects a canonical OAuth
+   * account into a coding-harness CLI's on-disk login (e.g. Claude Code, Codex).
+   */
+  cliProjection?: ProviderCliProjection | readonly ProviderCliProjection[];
+  /**
+   * Provider-owned "Let my agents use it" switch default and note (used when the
+   * model catalogue does not override a field). Mirrored in `providerAgentUse` in
+   * `1p.plugin.json` so read paths never cold-load bundled plugins.
+   */
+  agentUseSwitch?: AgentUseProviderFacts;
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 
