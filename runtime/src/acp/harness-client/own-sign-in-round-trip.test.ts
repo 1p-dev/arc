@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../../agents/auth-profiles/store.js";
-import { ANTIGRAVITY_HARNESS } from "../../../canon/harnesses/index.js";
-import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../../canon/machine-sign-in.js";
-import { ownSignInAccountRefusal } from "../../control-plane/own-sign-in-account.js";
-import type { AcpRuntimeComputer } from "../../runtime/types.js";
-import { ArcHarnessRuntime } from "../runtime.js";
-import type { AcpTransport } from "../transport.js";
-import { agySignInAccountOf, recordAgySignIn } from "./account.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
+import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/index.js";
+import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
+import { ownSignInAccountRefusal } from "../control-plane/own-sign-in-account.js";
+import type { AcpRuntimeComputer } from "../runtime/types.js";
+import { ArcHarnessRuntime } from "./runtime.js";
+import type { AcpTransport } from "./transport.js";
 
 /**
  * The account's round trip through the real store (plan A-1126-42): the setup tells it signed in, a turn then fails on
@@ -30,14 +30,14 @@ afterEach(async () => {
 
 describe("a Google Antigravity account, told signed in, then a turn failing on the sign-in", () => {
   it("reads expired, and the next start on that computer is refused", async () => {
-    await recordAgySignIn({
+    await recordMachineSignIn({
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: COMPUTER.nodeId,
       computerName: COMPUTER.name,
       now: NOW,
       change: { kind: "told", status: "signed-in", email: "sam@example.com" },
     });
-    expect(agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+    expect(machineSignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
       status: "signed-in",
       email: "sam@example.com",
     });
@@ -56,7 +56,7 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
       // The live writer, through the real store.
       ownSignIn: {
         now: () => NOW + 1000,
-        write: async (params) => await recordAgySignIn({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, ...params }),
+        write: async (params) => await recordMachineSignIn({ provider: GOOGLE_ANTIGRAVITY_PROVIDER, ...params }),
       },
     });
     const handle = await runtime.ensureSession({
@@ -74,26 +74,29 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
     ).rejects.toThrow();
 
     await vi.waitFor(() =>
-      expect(agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER)).toMatchObject({
+      expect(
+        machineSignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER),
+      ).toMatchObject({
         status: "expired",
         statusAt: NOW + 1000,
         email: "sam@example.com",
       }),
     );
-    const account = agySignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
+    const account = machineSignInAccountOf(loadAuthProfileStore(), COMPUTER.nodeId, GOOGLE_ANTIGRAVITY_PROVIDER);
     expect(
       ownSignInAccountRefusal({
         harness: "Antigravity CLI",
         facts: {
           profileId: ID,
           accountWords: "Google Antigravity account",
+          expiredRefusalPrefix: "the Google sign-in of",
           setupSkill: "antigravity-setup",
           computerName: COMPUTER.name,
           ...(account ? { account: { status: account.status, parked: false, removed: false } } : {}),
         },
         now: NOW + 2000,
       }),
-    ).toMatch(/has expired\. Sign in again from that account on Accounts/u);
+    ).toMatch(/the Google sign-in of its Google Antigravity account on studio .* has expired\. Sign in again from that account on Accounts/u);
     for (const [launch] of open.mock.calls) {
       expect(JSON.stringify(launch)).not.toMatch(/"-p"|\/usage/u);
     }

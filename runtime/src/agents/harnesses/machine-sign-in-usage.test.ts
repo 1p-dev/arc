@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { AuthProfileStore, MachineSignInCredential } from "../../../agents/auth-profiles/types.js";
-import type { MachineRecord } from "../../../machines/types.js";
-import { antigravityUsageEntries, type AntigravityUsageDeps } from "./usage.js";
+import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
+import type { MachineRecord } from "../../machines/types.js";
+import { buildMachineSignInUsageEntries, type MachineSignInUsageDeps } from "./machine-sign-in-usage.js";
 
 /**
- * The status corner's tile for each Antigravity CLI sign-in: one entry per harness agent on Antigravity CLI with a
- * paired computer. Google shares no quota left, so an entry has no windows; its plan, status and rest come from the
- * account Arc keeps for the sign-in, the rest being that account's own usage cooldown.
+ * The status corner's tile for a vendor CLI's own sign-in: one entry per harness agent on that harness with a
+ * paired Sidekick computer. When the provider shares no quota left, an entry has no windows; its plan, status and
+ * rest come from the account Arc keeps for the sign-in, the rest being that account's own usage cooldown.
  */
 
 const NOW = Date.parse("2026-11-26T22:00:00Z");
@@ -22,10 +22,11 @@ function account(
   status: MachineSignInCredential["status"],
   metadata?: Record<string, string>,
   email?: string,
+  provider = "google-antigravity",
 ): MachineSignInCredential {
   return {
     type: "machine",
-    provider: "google-antigravity",
+    provider,
     nodeId: "node-pc",
     status,
     statusAt: NOW,
@@ -37,9 +38,9 @@ function account(
 function deps(params: {
   agents: Array<{ agentId: string; harness: string; machine: string | null }>;
   store?: AuthProfileStore;
-}): AntigravityUsageDeps {
+}): MachineSignInUsageDeps {
   return {
-    agents: () => params.agents as ReturnType<AntigravityUsageDeps["agents"]>,
+    agents: () => params.agents as ReturnType<MachineSignInUsageDeps["agents"]>,
     readMachine: (name) => MACHINES[name],
     store: () => params.store ?? { version: 1, profiles: {} },
     now: () => NOW,
@@ -48,9 +49,19 @@ function deps(params: {
 
 const ON_PC = [{ agentId: "agy-pc", harness: "antigravity", machine: "pc" }];
 
-describe("Antigravity CLI usage entries", () => {
-  it("gives one entry per paired computer an Antigravity agent runs on, shared by the agents there, and none to others", () => {
-    const entries = antigravityUsageEntries(
+const agyEntries = (d: MachineSignInUsageDeps) =>
+  buildMachineSignInUsageEntries(
+    {
+      provider: "google-antigravity",
+      harness: "antigravity",
+      displayName: (name) => `Google · ${name}`,
+    },
+    d,
+  );
+
+describe("machine sign-in CLI usage entries", () => {
+  it("gives one entry per paired computer a harness agent runs on, shared by the agents there, and none to others", () => {
+    const entries = agyEntries(
       deps({
         agents: [
           { agentId: "agy-pc", harness: "antigravity", machine: "pc" },
@@ -75,9 +86,7 @@ describe("Antigravity CLI usage entries", () => {
   });
 
   it("names the tile by the computer, with no windows, no plan and no rest before its account exists", () => {
-    const [entry] = antigravityUsageEntries(
-      deps({ agents: [{ agentId: "agy-pc", harness: "antigravity", machine: "pc" }] }),
-    );
+    const [entry] = agyEntries(deps({ agents: [{ agentId: "agy-pc", harness: "antigravity", machine: "pc" }] }));
     expect(entry).toEqual({
       provider: "antigravity",
       displayName: "Google · pc",
@@ -87,12 +96,12 @@ describe("Antigravity CLI usage entries", () => {
     });
   });
 
-  it("names the plan the account holds, the one a session named, with no windows: Google shares none", () => {
+  it("names the plan the account holds, the one a session named, with no windows", () => {
     const store: AuthProfileStore = {
       version: 1,
       profiles: { [ID]: account("signed-in", { plan: "Google AI Ultra" }) },
     };
-    const [entry] = antigravityUsageEntries(deps({ agents: ON_PC, store }));
+    const [entry] = agyEntries(deps({ agents: ON_PC, store }));
     expect(entry.plan).toBe("Google AI Ultra");
     expect(entry.windows).toEqual([]);
     expect(entry).not.toHaveProperty("lastSuccessAt");
@@ -105,13 +114,13 @@ describe("Antigravity CLI usage entries", () => {
       profiles: { [ID]: account("signed-in") },
       usageStats: { [ID]: { usageCooldownUntil: until, usageCooldownReason: "limit" } },
     };
-    expect(antigravityUsageEntries(deps({ agents: ON_PC, store }))[0].resting).toEqual({ until, reason: "limit" });
+    expect(agyEntries(deps({ agents: ON_PC, store }))[0].resting).toEqual({ until, reason: "limit" });
     const ended = { ...store, usageStats: { [ID]: { usageCooldownUntil: NOW - 1, usageCooldownReason: "limit" } } };
-    expect(antigravityUsageEntries(deps({ agents: ON_PC, store: ended }))[0]).not.toHaveProperty("resting");
+    expect(agyEntries(deps({ agents: ON_PC, store: ended }))[0]).not.toHaveProperty("resting");
   });
 
   it("carries its account's status and email, marked when the email was only told", () => {
-    const told = antigravityUsageEntries(
+    const told = agyEntries(
       deps({
         agents: ON_PC,
         store: { version: 1, profiles: { [ID]: account("expired", { emailTold: "1" }, "sam@example.com") } },
@@ -119,7 +128,7 @@ describe("Antigravity CLI usage entries", () => {
     )[0];
     expect(told.profileId).toBe(ID);
     expect(told.signIn).toMatchObject({ status: "expired", email: "sam@example.com", emailTold: true });
-    const checked = antigravityUsageEntries(
+    const checked = agyEntries(
       deps({
         agents: ON_PC,
         store: { version: 1, profiles: { [ID]: account("signed-in", undefined, "sam@example.com") } },
