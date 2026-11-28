@@ -77,6 +77,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function open({ width, height, theme, calm, query = "", init = null }) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor: 1, timezoneId });
   const page = await context.newPage();
+  // Arc's theme on <html data-theme>, as the runtime's SDK puts it before the first paint (`sdk.js`): the app follows
+  // that, not the device's colour scheme, so without it a dark shot is drawn light.
+  await page.addInitScript((mode) => {
+    const put = () => document.documentElement && document.documentElement.setAttribute("data-theme", mode);
+    put();
+    document.addEventListener("DOMContentLoaded", put);
+  }, theme);
   if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
@@ -178,8 +185,10 @@ if (process.env.ORG_ONLY === "1") {
     { width: 1440, height: 900, theme: "light", full: true },
     { width: 1440, height: 900, theme: "dark", full: true },
     { width: 820, height: 900, theme: "light", full: true },
+    { width: 820, height: 900, theme: "dark", full: true },
     { width: 420, height: 900, theme: "light", full: true },
     { width: 390, height: 844, theme: "light", full: false },
+    { width: 390, height: 844, theme: "dark", full: false },
   ]) {
     const errorsBefore = errors.length;
     const { context, page } = await open({ width: shot.width, height: shot.height, theme: shot.theme, calm: false, query: "tab=organization" });
@@ -727,11 +736,15 @@ async function orgDiagram(page, base, shot) {
       dashed: og.querySelectorAll(".og-lines path.og-serve").length,
       cut,
       aligned: Math.round(og.getBoundingClientRect().left) === Math.round(bar.getBoundingClientRect().left),
+      // The diagram takes the whole width its page gives it (Mai, 28 Nov 2026): as wide as the map's column.
+      fills: Math.abs(og.getBoundingClientRect().width - document.querySelector("#panel-organization .org-map").getBoundingClientRect().width) < 1,
+      width: Math.round(og.getBoundingClientRect().width),
+      theme: document.documentElement.getAttribute("data-theme"),
       frame,
       nodeBackground: style(nodes[0]).backgroundColor,
     };
   });
-  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.aligned && facts.frame.length === 0;
+  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.aligned && facts.fills && facts.frame.length === 0;
   console.log(JSON.stringify({ shot: base, diagram: facts, ok }));
   if (!ok) errors.push(`organization diagram at ${shot.width}/${shot.theme}: ${JSON.stringify(facts)}`);
   if (shot.single) return;
@@ -741,11 +754,16 @@ async function orgDiagram(page, base, shot) {
   await sleep(400);
   const detail = await page.evaluate(() => {
     const panel = document.querySelector("#panel-organization .org-panel");
-    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0 };
+    const og = document.querySelector("#panel-organization .og").getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    // Beside the diagram, the stage's one gap away; a sheet over it (a phone, a side panel) when the page is narrow.
+    const sheet = getComputedStyle(panel).position === "fixed";
+    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0, sheet, gap: sheet ? null : Math.round(box.left - og.right) };
   });
   await page.screenshot({ path: path.join(out, base.replace(/\.png$/, "-detail.png")), fullPage: false });
-  console.log(JSON.stringify({ shot: base.replace(/\.png$/, "-detail.png"), detail, ok: detail.open && detail.rows > 0 }));
-  if (!detail.open || detail.rows === 0) errors.push(`organization detail at ${shot.width}/${shot.theme}: ${JSON.stringify(detail)}`);
+  const beside = detail.sheet || (detail.gap !== null && detail.gap >= 0 && detail.gap <= 16);
+  console.log(JSON.stringify({ shot: base.replace(/\.png$/, "-detail.png"), detail, ok: detail.open && detail.rows > 0 && beside }));
+  if (!detail.open || detail.rows === 0 || !beside) errors.push(`organization detail at ${shot.width}/${shot.theme}: ${JSON.stringify(detail)}`);
 }
 
 /*
