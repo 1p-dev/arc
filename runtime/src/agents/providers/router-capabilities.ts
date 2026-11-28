@@ -43,7 +43,7 @@ export function clearRouterCapabilitiesCache(provider?: string): void {
     capabilityCache.clear();
     return;
   }
-  const prefix = `${normalizeProviderId(provider) || provider.trim().toLowerCase()}`;
+  const prefix = normalizeProviderId(provider) || provider.trim().toLowerCase();
   for (const key of capabilityCache.keys()) {
     if (key === prefix || key.startsWith(`${prefix}::`)) {
       capabilityCache.delete(key);

@@ -364,7 +364,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           api: defaultApi as DiscoveredProviderConfigInput["api"],
           apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
           models: enriched.map((model) => {
-            const api = (model.api ?? defaultApi) as ModelApi;
+            const api = model.api ?? defaultApi;
             const resolvedBaseUrl = model.baseUrl ?? wireBaseUrls?.[api];
             return {
               id: model.id,
