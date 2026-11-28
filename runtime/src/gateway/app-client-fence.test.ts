@@ -149,6 +149,8 @@ describe("an Arc app's connection at the method gate", () => {
     // app that is not this installation's (`apps/permissions/gate.downloaded.test.ts`).
     const { client } = appClient(["operator.admin"], true);
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
+      "connections.bindCustomOAuthClient",
+      "connections.vaultClients",
       "flow.providers.setState",
       "job.approvePlan",
       "job.rejectPlan",

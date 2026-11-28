@@ -443,27 +443,31 @@ function AdapterRow({
         </div>
       </div>
       {accounts.length > 0 && (
-        <ul className="ml-11 mt-2 space-y-1.5">
+        <ul className="ml-0 mt-2.5 space-y-2 sm:ml-11 sm:mt-2 sm:space-y-1.5">
           {accounts.map((account) => (
-            <li key={account.connectionRef.id} className="flex items-center gap-2 text-xs">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-green-500" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium text-foreground">
-                  {account.displayName ?? account.accountEmail ?? "Connected"}
-                  {account.displayName && account.accountEmail && (
-                    <span className="font-normal text-muted-foreground"> · {account.accountEmail}</span>
+            <li key={account.connectionRef.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:flex-nowrap">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-green-500" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-foreground">
+                    {account.displayName ?? account.accountEmail ?? "Connected"}
+                    {account.displayName && account.accountEmail && (
+                      <span className="font-normal text-muted-foreground"> · {account.accountEmail}</span>
+                    )}
+                  </div>
+                  {(account.apiTarget || account.access) && (
+                    <div className="truncate font-mono text-[11px] text-muted-foreground">
+                      {account.apiTarget}
+                      {account.apiTarget && account.access ? " · " : ""}
+                      {account.access === "readwrite" ? "Read & write" : account.access === "readonly" ? "Read-only" : ""}
+                    </div>
                   )}
                 </div>
-                {(account.apiTarget || account.access) && (
-                  <div className="truncate font-mono text-[11px] text-muted-foreground">
-                    {account.apiTarget}
-                    {account.apiTarget && account.access ? " · " : ""}
-                    {account.access === "readwrite" ? "Read & write" : account.access === "readonly" ? "Read-only" : ""}
-                  </div>
-                )}
               </div>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!signInReady} onClick={() => onReconnect(account.connectionRef.id)}>Reconnect</Button>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onDisconnect(account)}>Disconnect</Button>
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!signInReady} onClick={() => onReconnect(account.connectionRef.id)}>Reconnect</Button>
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onDisconnect(account)}>Disconnect</Button>
+              </div>
             </li>
           ))}
         </ul>

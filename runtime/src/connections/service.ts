@@ -433,6 +433,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
             token: async () => await adapter.requestToken!({ item }),
             fetch: dependencies.fetch ?? globalThis.fetch,
             ...(adapter.requestFetch ? { requestFetch: adapter.requestFetch } : {}),
+            ...(adapter.strictRequestPath ? { strictPath: true } : {}),
             tokenFreeLinks: spec.tokenFreeLinks,
           }),
       );

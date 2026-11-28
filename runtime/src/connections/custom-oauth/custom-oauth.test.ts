@@ -3,19 +3,35 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APP_REFUSED_METHODS } from "../../apps/permissions/method-fence.js";
+import { connectionHandlers } from "../../gateway/server-methods/connections.js";
+import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
+import { SsrFBlockedError, type LookupFn } from "../../infra/net/ssrf.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
+import {
+  CUSTOM_OAUTH_BOUND_SOURCE_TYPE,
+  hasUserPromptCaptureSource,
+  operatorOnlyMetadataChange,
+} from "../../vault/provenance.js";
 import { VaultAccessDeniedError, VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import { saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
 import { intentStore } from "../cloud-drive/cloud-drive.test-helpers.js";
+import { assertGoogleOAuthClientSource } from "../google-workspace-client.js";
 import { projectConnectionBrokerMaterial } from "../material-projector.js";
+import { providerRequest } from "../provider-request.js";
 import { CONNECTIONS_PAGE_SESSION } from "../runtime.js";
 import { createConnectionService } from "../service.js";
 import type { ConnectionDelivery } from "../types.js";
-import { bindExistingVaultClientForCustomOAuth, createCustomOAuthConnectionAdapter } from "./adapter.js";
+import {
+  assertCustomOAuthClientSource,
+  bindExistingVaultClientForCustomOAuth,
+  createCustomOAuthConnectionAdapter,
+} from "./adapter.js";
 import { parseCustomOAuthBundle, serializeCustomOAuthBundle, serializeCustomOAuthCapturedClient } from "./bundle.js";
 import { CUSTOM_OAUTH_ADAPTER_ID, CUSTOM_OAUTH_TOKEN_ENV_ALIAS, normalizeCustomOAuthConfig } from "./config.js";
+import { guardedCustomOAuthRequest } from "./ssrf-fetch.js";
 import { CustomOAuthPkceStore } from "./token-exchange.js";
 
 const PAGE_CALLER = { sessionKey: CONNECTIONS_PAGE_SESSION, agentId: "main" };
@@ -946,10 +962,288 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
 
     const afterItem = await vault.getManagedItem(OPERATOR, bound.credentialItemId);
     expect(afterItem.metadata.kind).toBe("credential-bundle");
-    expect(afterItem.metadata.provenance?.sourceType).toBe("user-prompt");
+    expect(afterItem.metadata.provenance?.sourceType).toBe(CUSTOM_OAUTH_BOUND_SOURCE_TYPE);
+    expect(hasUserPromptCaptureSource(afterItem.metadata)).toBe(false);
     expect(afterItem.metadata.provenance?.provider).toBeUndefined();
     const grants = await vault.listItemGrants(OPERATOR, bound.credentialItemId);
     expect(grants.filter((g) => g.principalType === "integration")).toEqual([]);
+  });
+
+  it("mints derived bound clients with sourceType custom-oauth-bound (accepted only by custom-oauth, operator-only to set)", async () => {
+    const existing = await saveUserPromptVaultCredential(
+      {
+        secretValue: JSON.stringify({
+          web: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET }, // secret-scan-ok: test fixture
+        }),
+        title: "Saved Google Web Client",
+        kind: "credential-bundle",
+        ownerAgentId: "main",
+      },
+      vault,
+    );
+
+    const bound = await bindExistingVaultClientForCustomOAuth({
+      service: vault,
+      sourceItemId: existing.item.id,
+      config: {
+        name: "Bound YouTube",
+        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
+        apiBaseUrl: "https://youtube.googleapis.com/youtube/v3/",
+        scopes: "https://www.googleapis.com/auth/youtube.readonly",
+        access: "readonly",
+      },
+      ownerAgentId: "main",
+    });
+
+    const boundItem = await vault.getManagedItem(OPERATOR, bound.credentialItemId);
+    expect(boundItem.metadata.provenance?.sourceType).toBe(CUSTOM_OAUTH_BOUND_SOURCE_TYPE);
+    // Other adapters read `hasUserPromptCaptureSource`, which strictly refuses `custom-oauth-bound`.
+    expect(hasUserPromptCaptureSource(boundItem.metadata)).toBe(false);
+    expect(() => assertGoogleOAuthClientSource(boundItem)).toThrow(/secure browser capture/i);
+    // Custom OAuth accepts `custom-oauth-bound` for `start`, but refuses chaining it as a bind source.
+    expect(assertCustomOAuthClientSource(boundItem)).toBe("captured-client");
+    await expect(
+      bindExistingVaultClientForCustomOAuth({
+        service: vault,
+        sourceItemId: bound.credentialItemId,
+        config: {
+          name: "Chained",
+          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          apiBaseUrl: "https://youtube.googleapis.com/youtube/v3/",
+          scopes: "https://www.googleapis.com/auth/youtube.readonly",
+          access: "readonly",
+        },
+        ownerAgentId: "main",
+      }),
+    ).rejects.toThrow(/owner-captured/i);
+    // Relabelling an imported item to `custom-oauth-bound` is operator-only.
+    expect(
+      operatorOnlyMetadataChange(
+        {
+          kind: "credential-bundle",
+          title: "Imported",
+          tags: [],
+          aliases: [],
+          provenance: { sourceType: "agent-import", sourceId: "exec:1" },
+        },
+        {
+          kind: "credential-bundle",
+          title: "Imported",
+          tags: [],
+          aliases: [],
+          provenance: { sourceType: CUSTOM_OAUTH_BOUND_SOURCE_TYPE, sourceId: "exec:1" },
+        },
+      ),
+    ).toBe("source");
+  });
+
+  it("refuses connections.vaultClients and connections.bindCustomOAuthClient to apps, CLI tokens, and API-key clients", async () => {
+    expect(APP_REFUSED_METHODS.has("connections.vaultClients")).toBe(true);
+    expect(APP_REFUSED_METHODS.has("connections.bindCustomOAuthClient")).toBe(true);
+
+    const invoke = async (
+      method: "connections.vaultClients" | "connections.bindCustomOAuthClient",
+      client: unknown,
+    ) => {
+      const respond = vi.fn();
+      await connectionHandlers[method]({
+        req: { type: "req", id: "1", method, params: {} },
+        params: { sourceItemId: "item-1", config: {} },
+        client: client as GatewayRequestHandlerOptions["client"],
+        isWebchatConnect: () => false,
+        respond,
+        context: {} as GatewayRequestHandlerOptions["context"],
+      });
+      return respond.mock.calls[0] as [boolean, unknown, { message?: string } | undefined];
+    };
+
+    const nonUiOperator = { connect: { role: "operator", client: { id: "cli", mode: "cli" } } };
+    const ownerMintedApp = {
+      connect: { role: "operator", client: { id: "openclaw-control-ui", mode: "webchat" } },
+      internal: {
+        app: {
+          credential: "cred-1",
+          appId: "app-1",
+          source: "arc",
+          mintedByOwnerDevice: true,
+        },
+      },
+    };
+    const apiKeyOperator = {
+      connect: { role: "operator", client: { id: "openclaw-control-ui", mode: "webchat" } },
+      internal: { apiKeyCaller: { keyId: "k-1", scopes: ["operator.admin"] } },
+    };
+
+    for (const method of ["connections.vaultClients", "connections.bindCustomOAuthClient"] as const) {
+      for (const caller of [null, nonUiOperator, ownerMintedApp, apiKeyOperator]) {
+        const [ok, , error] = await invoke(method, caller);
+        expect(ok, `${method} must refuse non-Connections-page caller`).toBe(false);
+        expect(error?.message).toMatch(/Connections page/i);
+      }
+    }
+  });
+
+  it("runs strict DNS-pinned SSRF guard and blocks a public hostname resolving to a private IP on token and API calls", async () => {
+    const privateLookup: LookupFn = (async (hostname: string, options?: unknown) => {
+      const wantAll = typeof options === "object" && options !== null && "all" in options && Boolean(options.all);
+      const entry = { address: "10.0.0.42", family: 4 };
+      return wantAll ? [entry] : entry;
+    }) as LookupFn;
+
+    const mockFetch = vi.fn<typeof globalThis.fetch>(async () => new Response("{}", { status: 200 }));
+
+    // 1. Direct guardedCustomOAuthRequest refuses DNS rebinding to RFC1918 IP without calling fetch.
+    await expect(
+      guardedCustomOAuthRequest({
+        url: "https://oauth2.googleapis.com/token",
+        expectedHost: "oauth2.googleapis.com",
+        init: { method: "POST", body: "grant_type=authorization_code" },
+        timeoutMs: 5_000,
+        deps: { fetch: mockFetch, lookupFn: privateLookup },
+      }),
+    ).rejects.toThrow(SsrFBlockedError);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // 2. Full callback token exchange fails closed under private DNS resolution without calling fetch.
+    const saved = await captureCustomClient();
+    const { service: tokenRebindService } = makeService({ fetch: mockFetch, lookupFn: privateLookup });
+    await tokenRebindService.runtime.start({
+      adapter: CUSTOM_OAUTH_ADAPTER_ID,
+      credentialRef: saved.ref,
+      options: {},
+      caller: PAGE_CALLER,
+    });
+    const cb = await tokenRebindService.oauthCallback(CUSTOM_OAUTH_ADAPTER_ID, {
+      state: STATE,
+      code: "auth-code-rebind",
+    });
+    expect(cb.statusCode).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // 3. Connected API call via providerRequest -> requestFetch fails closed under private DNS resolution.
+    const config = baseConfig();
+    const item = await vault.createItem(OPERATOR, {
+      creator: { principalType: "operator", principalId: "connections-page" },
+      accessMode: "operator-managed",
+      metadata: {
+        kind: "oauth-bundle",
+        title: config.name,
+        tags: [CUSTOM_OAUTH_ADAPTER_ID, "oauth"],
+        aliases: [],
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "custom-oauth-oauth:rebind-test",
+          provider: CUSTOM_OAUTH_ADAPTER_ID,
+          consumers: ["custom-oauth"],
+        },
+      },
+      material: serializeCustomOAuthBundle({
+        version: 1,
+        name: config.name,
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_SECRET, // secret-scan-ok: test fixture
+        refreshToken: REFRESH_TOKEN, // secret-scan-ok: test fixture
+        accessToken: ACCESS_TOKEN, // secret-scan-ok: test fixture
+        accessTokenExpiresAt: Date.now() + 600_000,
+        authorizeUrl: config.authorizeUrl,
+        tokenUrl: config.tokenUrl,
+        tokenHost: config.tokenHost,
+        apiHost: config.apiHost,
+        apiPathPrefixes: config.apiPathPrefixes,
+        requestedScopes: config.requestedScopes,
+        access: config.access,
+        clientAuthMethod: config.clientAuthMethod,
+      }),
+    });
+    await vault.grantItem(OPERATOR, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "main",
+      actions: ["discover", "use"],
+    });
+    await vault.grantItem(OPERATOR, {
+      itemId: item.id,
+      principalType: "integration",
+      principalId: "custom-oauth-runtime",
+      actions: ["use"],
+    });
+
+    await expect(
+      tokenRebindService.runtime.request({
+        connectionRef: { source: "connection", provider: "player-one", adapter: CUSTOM_OAUTH_ADAPTER_ID, id: item.id },
+        capability: "api",
+        method: "GET",
+        path: "/youtube/v3/subscriptions",
+        caller: AGENT_CALLER,
+      }),
+    ).rejects.toThrow(/could not be reached|redirect/i);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("scopes strict encoded-slash path refusal in providerRequest to strictPath adapters without breaking Graph/Drive paths", async () => {
+    const fetchSpy = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+    );
+    const policy = {
+      type: "http" as const,
+      scheme: "https" as const,
+      host: "graph.microsoft.com",
+      port: 443,
+      methods: ["GET"],
+      pathPrefixes: ["/v1.0/me/drive/"],
+      allowPrivateNetwork: false,
+      allowSameOriginRedirects: false,
+      maxRequestBytes: 65_536,
+      inject: { kind: "bearer-header" as const },
+    };
+
+    // Non-strict (existing Graph/Drive adapters): encoded slash %2f in an item path remains allowed.
+    const okRes = await providerRequest({
+      policy,
+      input: {
+        connectionRef: { source: "connection", provider: "player-one", adapter: "microsoft-365", id: "item-1" },
+        capability: "files",
+        method: "GET",
+        path: "/v1.0/me/drive/items/folder%2ffile",
+        caller: AGENT_CALLER,
+      },
+      token: async () => ACCESS_TOKEN,
+      fetch: fetchSpy,
+    });
+    expect(okRes.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Strict (`custom-oauth`): encoded slash %2f, encoded dot %2e, //, and . are refused.
+    for (const badPath of [
+      "/v1.0/me/drive/items/folder%2ffile",
+      "/v1.0/me/drive/%2e%2e/mail",
+      "/v1.0/me/drive//items",
+      "/v1.0/me/drive/./items",
+    ]) {
+      await expect(
+        providerRequest({
+          policy,
+          input: {
+            connectionRef: {
+              source: "connection",
+              provider: "player-one",
+              adapter: CUSTOM_OAUTH_ADAPTER_ID,
+              id: "item-1",
+            },
+            capability: "api",
+            method: "GET",
+            path: badPath,
+            caller: AGENT_CALLER,
+          },
+          token: async () => ACCESS_TOKEN,
+          fetch: fetchSpy,
+          strictPath: true,
+        }),
+      ).rejects.toThrow(/normalized plain path/i);
+    }
   });
 
   it("caps the in-memory PKCE store so concurrent sign-ins cannot grow unbounded", () => {

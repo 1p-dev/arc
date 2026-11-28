@@ -17,6 +17,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultRef } from "../../vault/types.js";
+import { isOperatorChatConnection } from "../operator-chat-connection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -153,7 +154,11 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       return users.length > 0 ? { ...record(result), restarted: users } : result;
     });
   },
-  "connections.vaultClients": async ({ respond }) => {
+  "connections.vaultClients": async ({ client, respond }) => {
+    if (!isOperatorChatConnection(client) || client?.internal?.app) {
+      refuse(respond, "Only the operator's Connections page may list Vault OAuth clients.");
+      return;
+    }
     try {
       const vault = await getVaultService();
       const items = await vault.listItems(connectionOperatorContext());
@@ -179,7 +184,11 @@ export const connectionsHandlers: GatewayRequestHandlers = {
       refuse(respond, error instanceof Error ? error.message : "Could not list Vault client items.");
     }
   },
-  "connections.bindCustomOAuthClient": async ({ params, respond }) => {
+  "connections.bindCustomOAuthClient": async ({ client, params, respond }) => {
+    if (!isOperatorChatConnection(client) || client?.internal?.app) {
+      refuse(respond, "Only the operator's Connections page may bind a Vault OAuth client.");
+      return;
+    }
     const input = record(params);
     const sourceItemId = text(input.sourceItemId);
     const clientId = text(input.clientId);

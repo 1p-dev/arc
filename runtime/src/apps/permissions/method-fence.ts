@@ -26,6 +26,8 @@ import { appHoldsFullAccess, appIsThisInstallations } from "./access.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
 export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
+  "connections.bindCustomOAuthClient",
+  "connections.vaultClients",
   "operator.setConfig",
   "job.approvePlan",
   "job.rejectPlan",

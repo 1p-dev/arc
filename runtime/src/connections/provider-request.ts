@@ -53,19 +53,27 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
-function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput): URL {
+function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput, strictPath = false): URL {
   const adapter = input.connectionRef.adapter;
   const rawPath = input.path.trim();
   if (
     !rawPath.startsWith("/") ||
     rawPath.startsWith("//") ||
-    rawPath.includes("//") ||
     /[\s\\#?]/u.test(rawPath) ||
-    hasControlChar(rawPath) ||
-    ENCODED_PATH_TRAVERSAL.test(rawPath) ||
-    rawPath.split("/").includes("..") ||
-    rawPath.split("/").includes(".") ||
-    path.posix.normalize(rawPath) !== rawPath
+    rawPath.split("/").includes("..")
+  ) {
+    invalid(
+      "The path must be a plain path on the provider's API that starts with a slash, such as /2/files/list_folder; a query goes in query.",
+      adapter,
+    );
+  }
+  if (
+    strictPath &&
+    (rawPath.includes("//") ||
+      hasControlChar(rawPath) ||
+      ENCODED_PATH_TRAVERSAL.test(rawPath) ||
+      rawPath.split("/").includes(".") ||
+      path.posix.normalize(rawPath) !== rawPath)
   ) {
     invalid(
       "The path must be a normalized plain path on the provider's API that starts with a slash, with no dot segments or encoded slashes; a query goes in query.",
@@ -143,6 +151,8 @@ export async function providerRequest(input: {
   token: () => Promise<string>;
   fetch: typeof globalThis.fetch;
   requestFetch?: (url: string, init: RequestInit, timeoutMs: number) => Promise<ConnectionGuardedFetchResult>;
+  /** Enforce strict normalized paths (no `//`, `.`, control chars, or encoded `%2e`/`%2f`/`%5c`). */
+  strictPath?: boolean;
   /** The API's keys whose values open content with no token, from the capability's spec. */
   tokenFreeLinks?: readonly TokenFreeLinkRule[];
 }): Promise<ConnectionRequestResult> {
@@ -152,7 +162,7 @@ export async function providerRequest(input: {
   if (!policy.methods.includes(method)) {
     invalid(`That capability takes ${policy.methods.join(", ")}.`, adapter);
   }
-  const url = requestUrl(policy, input.input);
+  const url = requestUrl(policy, input.input, Boolean(input.strictPath));
   const headers = requestHeaders(input.input);
   const body = input.input.body;
   if (body !== undefined && Buffer.byteLength(body) > Math.min(MAX_REQUEST_BYTES, policy.maxRequestBytes)) {

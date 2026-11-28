@@ -1,5 +1,5 @@
 import type { LookupFn } from "../../infra/net/ssrf.js";
-import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
+import { CUSTOM_OAUTH_BOUND_SOURCE_TYPE, hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../../vault/types.js";
@@ -202,8 +202,13 @@ export function assertCustomOAuthClientSource(item: VaultStoredItem): CustomOAut
   if (item.metadata.kind !== "credential-bundle" && item.metadata.kind !== "secret-text") {
     throw new Error("credentialRef must reference an owner-captured custom OAuth client or an existing connection.");
   }
-  if (!hasUserPromptCaptureSource(item.metadata)) {
-    throw new Error("credentialRef must come from owner secure capture (sourceType 'user-prompt').");
+  if (
+    !hasUserPromptCaptureSource(item.metadata) &&
+    item.metadata.provenance?.sourceType.trim() !== CUSTOM_OAUTH_BOUND_SOURCE_TYPE
+  ) {
+    throw new Error(
+      "credentialRef must come from owner secure capture (sourceType 'user-prompt') or custom-oauth binding.",
+    );
   }
   return "captured-client";
 }
@@ -264,7 +269,7 @@ function connectedCustomMetadata(
     aliases: uniqueStrings([...previous.aliases, config.name.toLowerCase(), accountEmail]),
     provenance: {
       ...provenance,
-      sourceType: provenance?.sourceType ?? "user-prompt",
+      sourceType: provenance?.sourceType ?? CUSTOM_OAUTH_BOUND_SOURCE_TYPE,
       sourceId: provenance?.sourceId ?? sourceId,
       sourceName: provenance?.sourceName ?? "Custom OAuth",
       sources,
@@ -277,6 +282,8 @@ function connectedCustomMetadata(
 
 function disconnectedCustomMetadata(previous: VaultItemMetadata, config: CustomOAuthConfig): VaultItemMetadata {
   const provenance = previous.provenance;
+  const preservedSourceType =
+    provenance?.sourceType?.trim() === "user-prompt" ? "user-prompt" : CUSTOM_OAUTH_BOUND_SOURCE_TYPE;
   return {
     ...previous,
     kind: "credential-bundle",
@@ -287,12 +294,12 @@ function disconnectedCustomMetadata(previous: VaultItemMetadata, config: CustomO
     provenance: provenance
       ? {
           ...provenance,
-          sourceType: "user-prompt",
+          sourceType: preservedSourceType,
           provider: undefined,
           accountHint: undefined,
           consumers: provenance.consumers?.filter((consumer) => consumer !== CUSTOM_OAUTH_BROKER_CONSUMER),
         }
-      : { sourceType: "user-prompt" },
+      : { sourceType: CUSTOM_OAUTH_BOUND_SOURCE_TYPE },
   };
 }
 
@@ -323,9 +330,9 @@ function page(statusCode: number, title: string, body: string): ConnectionOAuthC
 
 /**
  * Binds an existing owner-captured `user-prompt` Vault client item together with the
- * owner-entered endpoints, scopes, and access level into a new `user-prompt` Vault
- * `credential-bundle` item. Callable ONLY from the authenticated operator Connections
- * page RPC (`connections.bindCustomOAuthClient`), never from any agent tool.
+ * owner-entered endpoints, scopes, and access level into a derived `custom-oauth-bound`
+ * Vault `credential-bundle` item. Callable ONLY from the authenticated operator Connections
+ * page RPC (`connections.bindCustomOAuthClient`), never from any agent tool or Arc app.
  */
 export async function bindExistingVaultClientForCustomOAuth(input: {
   service: VaultService;
@@ -339,8 +346,8 @@ export async function bindExistingVaultClientForCustomOAuth(input: {
   const management = connectionOperatorContext();
   const sourceItem = await input.service.getManagedItem(management, input.sourceItemId);
   const sourceKind = assertCustomOAuthClientSource(sourceItem);
-  if (sourceKind !== "captured-client") {
-    throw new Error("Select a saved client secret or OAuth client JSON item, not an active connection.");
+  if (sourceKind !== "captured-client" || !hasUserPromptCaptureSource(sourceItem.metadata)) {
+    throw new Error("Select a saved owner-captured client secret or OAuth client JSON item.");
   }
 
   const setupGrant = await input.service.grantItem(management, {
@@ -372,7 +379,7 @@ export async function bindExistingVaultClientForCustomOAuth(input: {
         tags: [CUSTOM_OAUTH_ADAPTER_ID, "oauth-client"],
         aliases: [validatedConfig.name.toLowerCase()],
         provenance: {
-          sourceType: "user-prompt",
+          sourceType: CUSTOM_OAUTH_BOUND_SOURCE_TYPE,
           sourceId: `connections-page:${CUSTOM_OAUTH_ADAPTER_ID}:${(input.now ?? Date.now()).toString(36)}`,
           sourceName: "Custom OAuth",
         },
@@ -1174,6 +1181,7 @@ export function createCustomOAuthConnectionAdapter(
         timeoutMs: timeout,
         deps: fetchDeps,
       }),
+    strictRequestPath: true,
     checkUsable: async ({ item }) => {
       try {
         const service = await vault();

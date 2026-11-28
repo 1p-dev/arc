@@ -423,6 +423,8 @@ export type ConnectionAdapter = {
   requestToken?(input: { item: ConnectionItemView }): Promise<string>;
   /** Optional SSRF-guarded outbound fetcher for adapters with user-configured API hosts. */
   requestFetch?(this: void, url: string, init: RequestInit, timeoutMs: number): Promise<ConnectionGuardedFetchResult>;
+  /** When true, `providerRequest` also rejects `//`, `.`, control chars, and encoded `%2e`/`%2f`/`%5c` in paths. */
+  strictRequestPath?: boolean;
   use(input: { capability: string; access?: ConnectionAccess; transport?: "structured" | "proxy" }): ConnectionUseSpec;
   /** Per-item use spec for adapters whose pinned host, path prefixes, and methods live inside each Vault bundle. */
   useForItem?(input: {
