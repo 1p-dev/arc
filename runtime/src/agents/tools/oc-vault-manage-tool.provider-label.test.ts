@@ -163,4 +163,37 @@ describe("oc_vault_manage update and the provider a Vault item is for", () => {
     expect(after.metadata.provenance?.sourceType).toBe("process-env");
     expect(after.metadata.exposure).toBe("legacy-exposed");
   });
+
+  // T-ad5e3b2c7f11: the connection setups take a client secret only from an item the capture form wrote, so this tool
+  // never makes an agent's import look like one, by its source or the capture's tags.
+  it("never relabels an agent's import as typed into the capture form", async () => {
+    const service = await getVaultService();
+    const provenance = { sourceType: "agent-import", sourceId: "agent-import:project:p:agent:main:dropbox-app" };
+    const imported = await service.createItem(operator, {
+      metadata: { kind: "secret-text", title: "dropbox-app", tags: ["agent-import"], aliases: [], provenance },
+      material: Buffer.from("fixture-material"),
+    });
+    const tool = createOcVaultManageTool({
+      agentId: "main",
+      sessionKey: "operator-ui:vault",
+      senderIsOwner: true,
+      operatorUi: true,
+      config: config as never,
+    });
+    for (const [change, field] of [
+      [{ provenance: { ...provenance, sourceType: "user-prompt" } }, "metadata.provenance.sourceType"],
+      [{ tags: ["agent-import", "user-prompt", "user-supplied"], provenance }, "metadata.tags"],
+    ] as const) {
+      const result = (await tool!.execute("t1", {
+        action: "update",
+        ref: { source: "vault", provider: "player-one", id: imported.id },
+        metadata: { kind: "secret-text", title: "dropbox-app", tags: ["agent-import"], aliases: [], ...change },
+      })) as ToolResult;
+      expect(result.isError, field).toBe(true);
+      expect(JSON.parse(result.content[0]?.text ?? "{}")).toMatchObject({ field });
+    }
+    const after = await service.getManagedItem(operator, imported.id);
+    expect(after.metadata.provenance?.sourceType).toBe("agent-import");
+    expect(after.metadata.tags).toEqual(["agent-import"]);
+  });
 });

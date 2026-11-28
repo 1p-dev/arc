@@ -26,6 +26,7 @@ import {
 } from "./agent-exec-use.js";
 import { getVaultBrokerControl } from "./broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./capture.js";
+import { assertNoReservedImportTags } from "./provenance.js";
 import { getVaultService } from "./runtime.js";
 import { VaultAccessDeniedError } from "./service.js";
 import { PROCESS_INSPECTION_CAPABILITY, VAULT_CAPABILITY_LABELS } from "./types.js";
@@ -96,6 +97,8 @@ export async function prepareVaultExecImport(
   dependencies: VaultExecUseDependencies = {},
 ): Promise<AgentExecVaultImport> {
   assertValidUserPromptCredentialName(input.metadata.name);
+  // Refused here, before the command runs, so its output is not produced only to be thrown away at the save.
+  assertNoReservedImportTags(input.metadata.tags);
   const context = createVaultAgentContext(
     {
       agentId: input.agentId,

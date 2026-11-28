@@ -177,7 +177,12 @@ export const execSchema = Type.Object({
         title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
         description: Type.Optional(Type.String({ minLength: 1, maxLength: 2_000 })),
         kind: Type.Optional(Type.Union(VAULT_ITEM_KINDS.map((kind) => Type.Literal(kind)))),
-        tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 })),
+        tags: Type.Optional(
+          Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
+            maxItems: 64,
+            description: "Not user-prompt or user-supplied: only a secure browser capture writes those.",
+          }),
+        ),
         aliases: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 })),
       },
       {

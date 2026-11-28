@@ -246,6 +246,21 @@ describe("secure vault agent tools", () => {
     ]);
   });
 
+  // T-ad5e3b2c7f11: the capture tags read as "a person typed this"; a generated value never carries them.
+  it("refuses to generate an item carrying a capture tag, and stores nothing", async () => {
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    for (const tags of [["user-prompt"], ["user-supplied"]]) {
+      const refused = payload(
+        (await worker.execute("mk-forged", { action: "generate", name: "forged-client", tags })) as ToolResult,
+      );
+      expect(refused, JSON.stringify(tags)).toMatchObject({ ok: false, error: "invalid_request", reason: "reserved_tag" });
+    }
+    const found = payload(
+      (await worker.execute("find-forged", { action: "search", query: "forged-client" })) as ToolResult,
+    );
+    expect(found.items).toEqual([]);
+  });
+
   // Vault hardening (DECISIONS 39): a secret the user typed into a user_prompt
   // field is never readable by the agent, whatever kind the prompt named. The
   // owning agent holds every other action; read is refused by the service with
