@@ -319,6 +319,7 @@
         li._mark = markKey;
       }
       li._name.textContent = node.name;
+      li._name.title = node.name;
       var lead = node.lead;
       var hit = arc ? "Open the chat" : lead ? node.name + ": open " + lead.name + "'s chat" : "Show its people and chats";
       var go = arc || lead ? "chat" : "chevron-right";
