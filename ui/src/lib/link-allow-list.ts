@@ -66,7 +66,7 @@ export function isWorkspaceHref(value: unknown): boolean {
   } catch {
     return false;
   }
-  if (!id || id.trim() !== id || id === "." || id === ".." || /[\\/\0]/.test(id) || ANY_CONTROL_CHAR.test(id)) {
+  if (!id || id.trim() !== id || id === "." || id === ".." || /[\\/]/.test(id) || ANY_CONTROL_CHAR.test(id)) {
     return false;
   }
   const rawPath = match[2];
@@ -81,7 +81,7 @@ export function isWorkspaceHref(value: unknown): boolean {
     } catch {
       return false;
     }
-    if (!seg || seg === "." || seg === ".." || /[\\/\0]/.test(seg) || ANY_CONTROL_CHAR.test(seg)) return false;
+    if (!seg || seg === "." || seg === ".." || /[\\/]/.test(seg) || ANY_CONTROL_CHAR.test(seg)) return false;
   }
   return true;
 }
