@@ -45,6 +45,7 @@ import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
+import { type HarnessContextFillDeps, HarnessContextFillRecorder } from "./context-fill.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
@@ -107,6 +108,8 @@ export type LiveSessionDeps = {
   sharedProcessCwd(): string;
   /** How a paired computer is reached; none where the gateway reaches none (a test, a minimal gateway). */
   computer?: HarnessComputerDeps;
+  /** Where the session's context fill is read and written; its row by default (`context-fill.ts`). */
+  contextFill?: HarnessContextFillDeps;
   /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
   ownTurns?: HarnessOwnTurnRecorder;
   /**
@@ -147,6 +150,8 @@ export class HarnessLiveSession {
   private readonly ownTurns: HarnessOwnTurns;
   /** The harness's own subagents, as sessions of their own. */
   private readonly subagents: HarnessSubagentSessions;
+  /** How full its context is and when it last searched memory, for the memory nudges (`context-fill.ts`). */
+  private readonly contextFill: HarnessContextFillRecorder;
   /** While it opens (a load replays its history), what it hears is no turn. */
   private opening = false;
   /** The folders its listener holds it to, which its subagents' approval prompts follow too. */
@@ -195,6 +200,7 @@ export class HarnessLiveSession {
       this.computerSide = new HarnessComputerSide(plan.computer, plan, deps.computer, () => this.openForKeys());
     }
     this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
+    this.contextFill = new HarnessContextFillRecorder(plan.sessionKey, plan.definition, deps.contextFill);
     this.ownTurns = new HarnessOwnTurns({
       sessionKey: plan.sessionKey,
       definition: plan.definition,
@@ -224,6 +230,7 @@ export class HarnessLiveSession {
     const session = new HarnessLiveSession(params.plan, params.deps, params.resumeSessionId ?? "");
     if (params.resumeSessionId) {
       session.prompted = true;
+      session.contextFill.openedFromStoredId();
       await session.openOnConnection({ resume: true });
     }
     return session;
@@ -341,6 +348,7 @@ export class HarnessLiveSession {
   /** Arc's turn ended so: its subagents that never say their own end end with it (`subagent-sessions.ts`). */
   turnEnded(status: "done" | "killed" | "failed"): void {
     this.subagents.turnEnded(status);
+    void this.contextFill.turnEnded();
   }
 
   /** Steers `text` into the running turn by sending a second `session/prompt` (`turn.ts`), when the harness uses that mode. */
@@ -717,6 +725,9 @@ export class HarnessLiveSession {
         }
         // A message between the parent and a subagent is the parent's step for it.
         const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
+        if (!this.opening) {
+          this.contextFill.heard(update);
+        }
         if (this.sink) {
           this.turnToolCalls.heard(update);
           this.sink.update(update);

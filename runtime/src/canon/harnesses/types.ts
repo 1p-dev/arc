@@ -329,6 +329,11 @@ export type HarnessDefinition = {
      */
     backgroundWork?: { inputFlag?: string; titles?: readonly string[] };
     /**
+     * How its call to Arc's `context_search` is titled in its tool calls, so Arc sees when it last searched memory
+     * (`acp/harness-client/context-fill.ts`, the memory nudges). Absent: not yet read from a real transcript.
+     */
+    memorySearchCall?: { title: string; seen: string };
+    /**
      * Declared steering mode for harnesses that steer without `_meta.steering.supported` (`acp/harness-client/steering.ts`).
      * Absent: Arc checks the adapter's `initialize` answer for `_meta.steering.supported: true` and sends `_session/steering`.
      */
