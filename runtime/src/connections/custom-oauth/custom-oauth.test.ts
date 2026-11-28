@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { APP_REFUSED_METHODS } from "../../apps/permissions/method-fence.js";
+import { APP_REFUSED_METHODS } from "../../apps/permissions/index.js";
 import { connectionsHandlers } from "../../gateway/server-methods/connections.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import { SsrFBlockedError, type LookupFn } from "../../infra/net/ssrf.js";

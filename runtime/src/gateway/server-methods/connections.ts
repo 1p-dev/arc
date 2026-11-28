@@ -17,7 +17,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultRef } from "../../vault/types.js";
-import { isOperatorChatConnection } from "../operator-chat-connection.js";
+import { isDirectOperatorChatConnection } from "../operator-chat-connection.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -155,7 +155,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
     });
   },
   "connections.vaultClients": async ({ client, respond }) => {
-    if (!isOperatorChatConnection(client) || client?.internal?.app) {
+    if (!isDirectOperatorChatConnection(client)) {
       refuse(respond, "Only the operator's Connections page may list Vault OAuth clients.");
       return;
     }
@@ -185,7 +185,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
     }
   },
   "connections.bindCustomOAuthClient": async ({ client, params, respond }) => {
-    if (!isOperatorChatConnection(client) || client?.internal?.app) {
+    if (!isDirectOperatorChatConnection(client)) {
       refuse(respond, "Only the operator's Connections page may bind a Vault OAuth client.");
       return;
     }
