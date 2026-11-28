@@ -19,6 +19,7 @@ words alone, so a long call does not send every picture again with every turn.
 from __future__ import annotations
 
 import base64
+import logging
 import time
 from typing import Any, Callable
 
@@ -27,6 +28,8 @@ CAMERA_FRAME_MAX_AGE_S = 15.0
 # The largest still taken, decoded. A phone sends a JPEG of about 100 KB.
 CAMERA_FRAME_MAX_BYTES = 1_500_000
 CAMERA_FRAME_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+
+logger = logging.getLogger(__name__)
 
 
 class CameraFrameTracker:
@@ -46,10 +49,14 @@ class CameraFrameTracker:
             base64.b64decode(data, validate=True)
         except (ValueError, TypeError):
             return False
+        if self._frame is None:
+            logger.info("camera: on, first still %d KB", len(data) * 3 // 4 // 1024)
         self._frame = (mime, data, self._clock())
         return True
 
     def clear(self) -> None:
+        if self._frame is not None:
+            logger.info("camera: off")
         self._frame = None
 
     def fresh(self) -> tuple[str, str] | None:
@@ -86,5 +93,6 @@ def with_camera_frame(messages: list[dict[str, Any]] | None, frame: tuple[str, s
         parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
         updated = list(messages)
         updated[index] = {**message, "content": parts}
+        logger.info("camera: a still went with the caller's turn (%d KB)", len(data) * 3 // 4 // 1024)
         return updated
     return messages
