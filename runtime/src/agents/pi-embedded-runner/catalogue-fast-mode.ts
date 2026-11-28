@@ -49,7 +49,11 @@ export function createCatalogueFastModeWrapper(baseStreamFn: StreamFn | undefine
         if (
           model.api !== "anthropic-messages" ||
           (options?.apiKey !== undefined &&
-            resolveProviderMessagesForward({ provider: model.provider })?.isSignInCredential?.(options.apiKey) === true)
+            resolveProviderMessagesForward({
+              provider: model.provider,
+              api: model.api,
+              credential: options.apiKey, // secret-scan-ok: handed to provider hook, never logged
+            })?.isSignInCredential?.(options.apiKey) === true)
         ) {
           return underlying(model, context, options);
         }

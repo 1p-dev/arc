@@ -2,6 +2,8 @@ import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/a
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
+  type MessagesForwardPluginScope,
+  resolveAllMessagesForwardPluginScope,
   resolveBundledUsagePluginIdsForProvider,
   resolveCatalogueHookPluginIds,
   resolveMessagesForwardPluginScope,
@@ -26,6 +28,7 @@ import type {
   ProviderPrepareRuntimeAuthContext,
   ProviderResolveUsageAuthContext,
   ProviderMessagesForward,
+  ProviderMessagesForwardRoute,
   ProviderResponsesForward,
   ProviderPlugin,
   ProviderResolveDynamicModelContext,
@@ -50,7 +53,6 @@ let cachedHookProvidersByConfig = new WeakMap<
   PlayerOneConfig,
   WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
 >();
-let cachedBundledMessagesForwardConfigs = new WeakMap<PlayerOneConfig, Map<string, PlayerOneConfig>>();
 
 function resolveHookProviderCacheBucket(params: { config?: PlayerOneConfig; env: NodeJS.ProcessEnv }) {
   if (!params.config) {
@@ -93,7 +95,6 @@ export function clearProviderRuntimeHookCache(): void {
     PlayerOneConfig,
     WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
   >();
-  cachedBundledMessagesForwardConfigs = new WeakMap<PlayerOneConfig, Map<string, PlayerOneConfig>>();
 }
 
 export function resetProviderRuntimeHookCacheForTest(): void {
@@ -260,100 +261,233 @@ export function resolveProviderResponsesForward(params: {
 }
 
 /**
- * Built-in provider wire shaping moved into bundled extensions (for example
- * `extensions/anthropic/messages-forward.ts`) must keep working even on
- * installs with `plugins.enabled: false` or `plugins.entries.<id>.enabled: false`.
+ * Single rule for bundled provider hooks that must keep working even when
+ * plugins are switched off (`plugins.enabled: false`,
+ * `plugins.entries.<id>.enabled: false`, or `plugins.deny` containing the
+ * bundled id): today usage fetchers (#574) and `messagesForward` (A-1127-12-s2).
  *
- * When the caller's config would block a bundled `messagesForward` plugin, we
- * derive (and cache by WeakMap so repeated lookups hit `cachedHookProvidersByConfig`)
- * a scoped config that re-enables only those bundled ids; `onlyPluginIds` keeps
- * the load strictly confined to them. Non-bundled plugins continue to obey the
- * operator's plugin enablement settings.
+ * Loads strictly `bundledPluginIds` (non-activating, `slots.memory: "none"`,
+ * `bundledProviderAllowlistCompat: false`, `bundledProviderVitestCompat: false`),
+ * cached in the caller's `(config, env)` hook bucket so repeated calls are O(1)
+ * hits and unrelated or non-bundled plugins are never loaded.
  */
-function resolveBundledMessagesForwardConfig(
-  config: PlayerOneConfig | undefined,
-  bundledIds: readonly string[],
-): PlayerOneConfig | undefined {
-  const plugins = config?.plugins;
-  if (!config || !plugins || bundledIds.length === 0) {
-    return config;
+function resolveBundledProviderPluginsForceEnabled(params: {
+  bundledPluginIds: readonly string[];
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin[] {
+  if (params.bundledPluginIds.length === 0) {
+    return [];
   }
-  const bundledIdSet = new Set(bundledIds);
-  const disabledGlobally = plugins.enabled === false;
-  const disabledByEntry = bundledIds.some((id) => plugins.entries?.[id]?.enabled === false);
-  const disabledByDeny = Array.isArray(plugins.deny) && plugins.deny.some((id) => bundledIdSet.has(id));
-  if (!disabledGlobally && !disabledByEntry && !disabledByDeny) {
-    return config;
-  }
-  const cacheKey = bundledIds.toSorted().join(",");
-  let byScope = cachedBundledMessagesForwardConfigs.get(config);
-  if (!byScope) {
-    byScope = new Map<string, PlayerOneConfig>();
-    cachedBundledMessagesForwardConfigs.set(config, byScope);
-  }
-  const cached = byScope.get(cacheKey);
+  const env = params.env ?? process.env;
+  const ids = [...new Set(params.bundledPluginIds)].toSorted((left, right) => left.localeCompare(right));
+  const cacheBucket = resolveHookProviderCacheBucket({
+    config: params.config,
+    env,
+  });
+  const cacheKey = `${buildHookProviderCacheKey({
+    workspaceDir: params.workspaceDir,
+    onlyPluginIds: ids,
+    env,
+  })}::bundled-force-enabled`;
+  const cached = cacheBucket.get(cacheKey);
   if (cached) {
     return cached;
   }
-  const nextEntries = { ...plugins.entries };
-  for (const id of bundledIds) {
-    nextEntries[id] = { ...nextEntries[id], enabled: true };
-  }
-  const nextDeny = Array.isArray(plugins.deny) ? plugins.deny.filter((id) => !bundledIdSet.has(id)) : undefined;
-  const nextAllow = disabledGlobally
-    ? [...bundledIds]
-    : Array.isArray(plugins.allow) && plugins.allow.length > 0
-      ? [...new Set([...plugins.allow, ...bundledIds])]
-      : plugins.allow;
-  const derived: PlayerOneConfig = {
-    ...config,
+  const forceConfig: PlayerOneConfig = {
+    ...params.config,
     plugins: {
-      ...plugins,
+      ...params.config?.plugins,
       enabled: true,
-      ...(nextDeny !== undefined ? { deny: nextDeny } : {}),
-      ...(nextAllow !== undefined ? { allow: nextAllow } : {}),
-      entries: nextEntries,
-      ...(disabledGlobally
-        ? {
-            slots: {
-              ...plugins.slots,
-              memory: plugins.slots?.memory ?? "none",
+      allow: ids,
+      deny: [],
+      entries: {
+        ...params.config?.plugins?.entries,
+        ...Object.fromEntries(
+          ids.map((id) => [
+            id,
+            {
+              ...params.config?.plugins?.entries?.[id],
+              enabled: true,
             },
-          }
-        : {}),
+          ]),
+        ),
+      },
+      slots: {
+        ...params.config?.plugins?.slots,
+        memory: "none",
+      },
     },
   };
-  byScope.set(cacheKey, derived);
-  return derived;
+  const providers = resolvePluginProviders({
+    config: forceConfig,
+    workspaceDir: params.workspaceDir,
+    env,
+    onlyPluginIds: ids,
+    activate: false,
+    cache: false,
+    bundledProviderAllowlistCompat: false,
+    bundledProviderVitestCompat: false,
+  });
+  cacheBucket.set(cacheKey, providers);
+  return providers;
 }
 
-/** What the provider gave the LLM endpoint to forward or shape an Anthropic Messages request, if anything. */
+function isBundledPluginBlockedByConfig(config: PlayerOneConfig | undefined, id: string): boolean {
+  const plugins = config?.plugins;
+  if (!plugins) {
+    return false;
+  }
+  if (plugins.enabled === false) {
+    return true;
+  }
+  if (plugins.entries?.[id]?.enabled === false) {
+    return true;
+  }
+  return Array.isArray(plugins.deny) && plugins.deny.includes(id);
+}
+
+function resolveMessagesForwardPluginsForScope(params: {
+  scope: MessagesForwardPluginScope;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin[] {
+  const { scope } = params;
+  const disabledGlobally = params.config?.plugins?.enabled === false;
+  if (disabledGlobally && scope.bundledIds.length === 0) {
+    return [];
+  }
+  const loaded = disabledGlobally
+    ? []
+    : resolveProviderPluginsForHooks({
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+        onlyPluginIds: scope.pluginIds,
+      });
+  if (scope.bundledIds.length === 0) {
+    return loaded;
+  }
+  const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
+  const missingBundled = scope.bundledIds.filter(
+    (id) => !loadedIds.has(id) && isBundledPluginBlockedByConfig(params.config, id),
+  );
+  if (missingBundled.length === 0) {
+    return loaded;
+  }
+  const forced = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: missingBundled,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return loaded.length === 0 ? forced : [...loaded, ...forced];
+}
+
+/**
+ * Warm every plugin that declares `messagesForward` off the request path during
+ * gateway boot so the first Claude `/proxy/anthropic` or chat turn never waits
+ * on a synchronous plugin load. Safe when plugins are switched off: the unified
+ * bundled force-enable cache is warmed too.
+ */
+export function warmProviderMessagesForwardPlugins(
+  params: {
+    config?: PlayerOneConfig;
+    workspaceDir?: string;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): void {
+  const scope = resolveAllMessagesForwardPluginScope(params);
+  if (!scope || scope.pluginIds.length === 0) {
+    return;
+  }
+  resolveMessagesForwardPluginsForScope({ ...params, scope });
+  if (params.config !== undefined) {
+    resolveMessagesForwardPluginsForScope({
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+      scope,
+    });
+  }
+}
+
+/**
+ * What a provider gave the LLM endpoint / chat path to forward or shape an
+ * Anthropic Messages request, if anything.
+ *
+ * Resolves first by owning provider id, then — for custom provider rows on the
+ * `anthropic-messages` API (such as an operator's custom Claude row carrying a
+ * Claude sign-in token) — by matching `isSignInCredential` / `forwards` across
+ * the plugins that declare `messagesForward`.
+ */
 export function resolveProviderMessagesForward(params: {
   provider: string;
+  api?: string;
+  model?: ProviderRuntimeModel;
+  route?: ProviderMessagesForwardRoute;
+  credential?: unknown;
   config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): ProviderMessagesForward | undefined {
-  const scope = resolveMessagesForwardPluginScope({
+  const ownScope = resolveMessagesForwardPluginScope({
     provider: params.provider,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  if (!scope || scope.pluginIds.length === 0) {
+  if (ownScope && ownScope.pluginIds.length > 0) {
+    const own = resolveMessagesForwardPluginsForScope({
+      scope: ownScope,
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    }).find((plugin) => matchesProviderId(plugin, params.provider))?.messagesForward;
+    if (own) {
+      return own;
+    }
+  }
+
+  const api = params.api ?? params.model?.api;
+  if (api !== undefined && api !== "anthropic-messages") {
     return undefined;
   }
-  const disabledGlobally = params.config?.plugins?.enabled === false;
-  const onlyPluginIds = disabledGlobally ? scope.bundledIds : scope.pluginIds;
-  if (onlyPluginIds.length === 0) {
+  if (api !== "anthropic-messages" && params.credential === undefined) {
     return undefined;
   }
-  const config = resolveBundledMessagesForwardConfig(params.config, scope.bundledIds);
-  return resolveProviderPluginsForHooks({
-    ...params,
-    config,
-    onlyPluginIds,
-  }).find((plugin) => matchesProviderId(plugin, params.provider))?.messagesForward;
+  const allScope = resolveAllMessagesForwardPluginScope({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  if (!allScope || allScope.pluginIds.length === 0) {
+    return undefined;
+  }
+  const candidates = resolveMessagesForwardPluginsForScope({
+    scope: allScope,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  })
+    .map((plugin) => plugin.messagesForward)
+    .filter((hook): hook is ProviderMessagesForward => hook !== undefined);
+
+  if (params.credential !== undefined) {
+    const byCredential = candidates.find((hook) => hook.isSignInCredential?.(params.credential) === true); // secret-scan-ok: hook matched by credential predicate, not a secret
+    if (byCredential) {
+      return byCredential;
+    }
+  }
+  if (params.model) {
+    const route = params.route ?? "messages";
+    return candidates.find((hook) => hook.forwards({ model: params.model!, route }) === true);
+  }
+  if (params.credential === undefined && api === "anthropic-messages") {
+    return candidates[0];
+  }
+  return undefined;
 }
 
 /** Whether the row's own provider vouches that the LLM endpoint may carry its sign-in to the row's upstream. */
@@ -377,84 +511,31 @@ export async function prepareProviderRuntimeAuth(params: {
   return await resolveProviderRuntimePlugin(params)?.prepareRuntimeAuth?.(params.context);
 }
 
-function resolveBundledUsageFallbackPlugin(params: {
-  provider: string;
-  config?: PlayerOneConfig;
-  workspaceDir?: string;
-  env?: NodeJS.ProcessEnv;
-}): ProviderPlugin | undefined {
-  const env = params.env ?? process.env;
-  const bundledPluginIds = resolveBundledUsagePluginIdsForProvider({
-    provider: params.provider,
-    config: params.config,
-    workspaceDir: params.workspaceDir,
-    env,
-  });
-  if (!bundledPluginIds || bundledPluginIds.length === 0) {
-    return undefined;
-  }
-
-  // Keep bundled provider usage working even when plugins are switched off
-  // (`plugins.enabled: false` or an individual bundled provider entry disabled),
-  // without activating the plugin or loading any unrelated plugins.
-  const cacheBucket = resolveHookProviderCacheBucket({
-    config: params.config,
-    env,
-  });
-  const cacheKey = `${buildHookProviderCacheKey({
-    workspaceDir: params.workspaceDir,
-    onlyPluginIds: bundledPluginIds,
-    env,
-  })}::bundled-usage`;
-  let providers = cacheBucket.get(cacheKey);
-  if (!providers) {
-    const usageFallbackConfig: PlayerOneConfig = {
-      ...params.config,
-      plugins: {
-        ...params.config?.plugins,
-        enabled: true,
-        allow: bundledPluginIds,
-        deny: [],
-        entries: {
-          ...params.config?.plugins?.entries,
-          ...Object.fromEntries(
-            bundledPluginIds.map((id) => [
-              id,
-              {
-                ...params.config?.plugins?.entries?.[id],
-                enabled: true,
-              },
-            ]),
-          ),
-        },
-        slots: {
-          ...params.config?.plugins?.slots,
-          memory: "none",
-        },
-      },
-    };
-    providers = resolvePluginProviders({
-      config: usageFallbackConfig,
-      workspaceDir: params.workspaceDir,
-      env,
-      onlyPluginIds: bundledPluginIds,
-      activate: false,
-      cache: false,
-      bundledProviderAllowlistCompat: false,
-      bundledProviderVitestCompat: false,
-    });
-    cacheBucket.set(cacheKey, providers);
-  }
-  return providers.find((plugin) => matchesProviderId(plugin, params.provider));
-}
-
 function resolveProviderUsagePlugin(params: {
   provider: string;
   config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin | undefined {
-  return resolveProviderRuntimePlugin(params) ?? resolveBundledUsageFallbackPlugin(params);
+  const active = resolveProviderRuntimePlugin(params);
+  if (active) {
+    return active;
+  }
+  const bundledPluginIds = resolveBundledUsagePluginIdsForProvider({
+    provider: params.provider,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  if (!bundledPluginIds || bundledPluginIds.length === 0) {
+    return undefined;
+  }
+  return resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).find((plugin) => matchesProviderId(plugin, params.provider));
 }
 
 export async function resolveProviderUsageAuthWithPlugin(params: {

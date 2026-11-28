@@ -920,6 +920,8 @@ describe("strict Anthropic endpoint: byte-identical parity before and after mess
     name: string;
     route: "messages" | "count_tokens";
     apiKey: string;
+    provider?: string;
+    baseUrl?: string;
     modelHeaders?: Record<string, string>;
     reqHeaders: Record<string, string>;
     rawBody: string;
@@ -1006,6 +1008,34 @@ describe("strict Anthropic endpoint: byte-identical parity before and after mess
         messages: [{ role: "user", content: "hi" }],
       }),
     },
+    {
+      name: "Custom provider row (my-claude) with Claude sign-in token",
+      route: "messages",
+      provider: "my-claude",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: OAUTH,
+      reqHeaders: { "anthropic-beta": "interleaved-thinking-2025-05-14" },
+      rawBody: JSON.stringify({
+        model: "my-claude/claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      rewrittenModel: "claude-sonnet-4-6",
+    },
+    {
+      name: "Custom provider row (my-claude) with plain API key",
+      route: "messages",
+      provider: "my-claude",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: API_KEY,
+      reqHeaders: { "anthropic-beta": "interleaved-thinking-2025-05-14" },
+      rawBody: JSON.stringify({
+        model: "my-claude/claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      rewrittenModel: "claude-sonnet-4-6",
+    },
   ];
 
   const pluginConfigs: Array<{ label: string; cfg?: PlayerOneConfig }> = [
@@ -1020,10 +1050,12 @@ describe("strict Anthropic endpoint: byte-identical parity before and after mess
   for (const pluginConfig of pluginConfigs) {
     for (const tc of cases) {
       it(`produces byte-identical headers and body (${pluginConfig.label}): ${tc.name}`, async () => {
-        inference.list.mockResolvedValue([
-          entry(anthropicModel(tc.modelHeaders ? { headers: tc.modelHeaders } : {})),
-          openai,
-        ]);
+        const modelOverrides: Partial<Model<"anthropic-messages">> = {
+          ...(tc.provider ? { provider: tc.provider } : {}),
+          ...(tc.baseUrl ? { baseUrl: tc.baseUrl } : {}),
+          ...(tc.modelHeaders ? { headers: tc.modelHeaders } : {}),
+        };
+        inference.list.mockResolvedValue([entry(anthropicModel(modelOverrides)), openai]);
         accounts.list = [{ profileId: "anthropic-parity", apiKey: tc.apiKey }];
         const { calls } = stubFetch({ body: tc.route === "count_tokens" ? '{"input_tokens":42}' : MESSAGE_REPLY });
         const strict = await import("./protocol-proxy-anthropic-strict.js");
@@ -1038,7 +1070,8 @@ describe("strict Anthropic endpoint: byte-identical parity before and after mess
 
         expect(calls).toHaveLength(1);
         const expectedPath = tc.route === "count_tokens" ? "/v1/messages/count_tokens" : "/v1/messages";
-        expect(calls[0]?.url).toBe(`https://api.anthropic.example${expectedPath}`);
+        const expectedBase = tc.baseUrl ?? "https://api.anthropic.example";
+        expect(calls[0]?.url).toBe(`${expectedBase}${expectedPath}`);
         expect(sentHeaders(calls[0])).toEqual(
           legacyHeaders({ reqHeaders: tc.reqHeaders, modelHeaders: tc.modelHeaders, apiKey: tc.apiKey }),
         );

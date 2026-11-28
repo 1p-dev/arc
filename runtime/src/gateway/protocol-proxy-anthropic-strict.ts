@@ -134,7 +134,12 @@ function resolveMessagesForward(
   cfg: PlayerOneConfig | undefined,
 ): ProviderMessagesForward | undefined {
   try {
-    const candidate = resolveProviderMessagesForward({ provider: model.provider, config: cfg });
+    const candidate = resolveProviderMessagesForward({
+      provider: model.provider,
+      model,
+      route,
+      config: cfg,
+    });
     if (candidate && candidate.forwards({ model, route })) {
       return candidate;
     }
@@ -549,7 +554,6 @@ async function tryAnthropicAccounts(params: {
           forward: params.forward,
         }),
         signal: params.scope.signal,
-        redirect: "error",
       });
       params.scope.touch();
       if (response.ok) {

@@ -67,7 +67,7 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
   const { model, cfg, thinking } = params;
   const messagesForward =
     model.api === "anthropic-messages"
-      ? resolveProviderMessagesForward({ provider: model.provider, config: cfg })
+      ? resolveProviderMessagesForward({ provider: model.provider, api: model.api, model, config: cfg })
       : undefined;
   if (
     model.api === "anthropic-messages" &&
@@ -82,7 +82,14 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
     // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
     // credential takes the client version the catalogue asks for with this model.
     ensureCustomApiRegistered(api, (routed, context, options) => {
-      const forward = resolveProviderMessagesForward({ provider: routed.provider, config: cfg });
+      const forward = options?.apiKey
+        ? resolveProviderMessagesForward({
+            provider: routed.provider,
+            api: "anthropic-messages",
+            credential: options.apiKey, // secret-scan-ok: handed to provider hook, never logged
+            config: cfg,
+          })
+        : undefined;
       const headers =
         forward?.signInClaimHeaders?.({
           model: routed,

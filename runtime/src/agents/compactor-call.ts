@@ -254,7 +254,11 @@ export async function runPlayerOneCompactorCall(params: {
           // The client version for this model, when the catalogue raises it.
           headers:
             params.model.api === "anthropic-messages" && params.apiKey
-              ? (resolveProviderMessagesForward({ provider: params.model.provider })?.signInClaimHeaders?.({
+              ? (resolveProviderMessagesForward({
+                  provider: params.model.provider,
+                  api: params.model.api,
+                  credential: params.apiKey, // secret-scan-ok: handed to provider hook, never logged
+                })?.signInClaimHeaders?.({
                   model: params.model,
                   credential: params.apiKey, // secret-scan-ok: handed to provider hook, never logged
                   headers: params.headers,
