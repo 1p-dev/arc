@@ -54,9 +54,22 @@ describe("catalogue inheritsFrom row pointer", () => {
       disabled: [],
       models: [
         {
+          id: "router-anchor",
+          name: "Router Anchor",
+          recommended: true,
+          api: "openai-completions",
+          contextWindow: 128_000,
+          maxTokens: 8_192, // secret-scan-ok: model output token limit field
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+          tokenizerFamily: "openai",
+          capabilities: { agentic: "native", chat: "native" },
+          effort: { levels: ["off"], default: "off" },
+        },
+        {
           id: "sonnet-5-5-via-router",
           name: "Sonnet 5.5 (Router)",
-          recommended: true,
           inheritsFrom: "anthropic/claude-sonnet-5-5",
           minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
           api: "anthropic-messages",
@@ -69,18 +82,18 @@ describe("catalogue inheritsFrom row pointer", () => {
       provider: "sample-router",
       runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
     });
-    expect(parsed.ok).toBe(true);
+    expect(parsed.ok, parsed.ok ? "" : parsed.errors.join("; ")).toBe(true);
     if (!parsed.ok) {
       return;
     }
 
     const resolved = resolveCatalogueInheritance([anthropic, parsed.value]);
-    expect(resolved.ok).toBe(true);
+    expect(resolved.ok, resolved.ok ? "" : resolved.errors.join("; ")).toBe(true);
     if (!resolved.ok) {
       return;
     }
 
-    const child = resolved.value[1].models[0];
+    const child = resolved.value[1].models[1];
     expect(child.id).toBe("sonnet-5-5-via-router");
     expect(child.name).toBe("Sonnet 5.5 (Router)");
     expect(child.inheritsFrom).toBe("anthropic/claude-sonnet-5-5");

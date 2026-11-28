@@ -2979,7 +2979,7 @@ function checkProviderRules(
     errors.push(`${at} has ${recommended.length} recommended rows`);
   }
   for (const row of chatRows) {
-    if (row.contextWindow === undefined) {
+    if (row.contextWindow === undefined && row.inheritsFrom === undefined) {
       errors.push(`${at}/${row.id} is a chat model with no contextWindow`);
     }
   }
@@ -3276,6 +3276,9 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
       }
       const resolved = mergeInheritedRow(target.row, row);
       checkRow(resolved, at, errors, { allowPartialInherited: false });
+      if (resolved.capabilities?.chat !== "unsupported" && resolved.contextWindow === undefined) {
+        errors.push(`${at} is a chat model with no contextWindow after resolving inheritsFrom`);
+      }
       return resolved;
     });
 
