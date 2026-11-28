@@ -49,6 +49,9 @@ describe("catalogue inheritsFrom row pointer", () => {
     const anthropic = makeCanonicalAnthropicFile();
     const rawRouter = {
       provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "sonnet-5-5-via-router",
@@ -94,6 +97,9 @@ describe("catalogue inheritsFrom row pointer", () => {
   it("gates inheritsFrom on minRuntimeVersion >= 4.0.41 and drops the row cleanly on older runtimes", () => {
     const missingVersion = {
       provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "sonnet-missing-min",
@@ -114,6 +120,9 @@ describe("catalogue inheritsFrom row pointer", () => {
 
     const oldVersion = {
       provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "sonnet-old-min",
@@ -135,6 +144,9 @@ describe("catalogue inheritsFrom row pointer", () => {
 
     const gated = {
       provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "sonnet-gated",
@@ -153,6 +165,33 @@ describe("catalogue inheritsFrom row pointer", () => {
     expect(oldRuntimeRead.ok).toBe(true);
     if (oldRuntimeRead.ok) {
       expect(oldRuntimeRead.value.models).toEqual([]);
+    }
+
+    const malformedLenient = readProviderFile(
+      {
+        provider: "sample-router",
+        superseded: {},
+        removed: [],
+        disabled: [],
+        models: [
+          {
+            id: "bad-ref",
+            name: "Bad Ref",
+            inheritsFrom: "not-a-canonical-ref",
+            minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+            cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          },
+        ],
+      },
+      {
+        provider: "sample-router",
+        runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+        lenient: true,
+      },
+    );
+    expect(malformedLenient.ok).toBe(true);
+    if (malformedLenient.ok) {
+      expect(malformedLenient.value.models).toEqual([]);
     }
   });
 
