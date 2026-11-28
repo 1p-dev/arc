@@ -50,8 +50,17 @@ const MAX_EXTRA_VALUE_LENGTH = 256;
 const SCOPE_PATTERN = /^[\x21-\x7e]{1,256}$/u;
 const EXTRA_PARAM_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/u;
 const EXTRA_PARAM_VALUE_PATTERN = /^[\x20-\x7e]{1,256}$/u;
-const CONTROL_CHARS = /[\x00-\x1f\x7f]/u;
 const ENCODED_PATH_TRAVERSAL = /%(?:2e|2f|5c)/iu;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * OAuth 2.0 protocol parameters that callers must never override via extraAuthorizeParams.
@@ -76,7 +85,7 @@ export function allowedMethodsForAccess(access: CustomOAuthAccess): readonly str
 
 export function normalizeCustomOAuthName(value: unknown): string {
   const text = optionalText(value, MAX_NAME_LENGTH);
-  if (!text || CONTROL_CHARS.test(text)) {
+  if (!text || hasControlChar(text)) {
     throw new Error("Connection name is required (1-64 plain text characters).");
   }
   return text;
@@ -84,7 +93,7 @@ export function normalizeCustomOAuthName(value: unknown): string {
 
 export function normalizePublicHttpsHost(hostname: string, label: string): string {
   const normalized = hostname.trim().toLowerCase();
-  if (!normalized || normalized.includes("*") || normalized.includes(" ") || CONTROL_CHARS.test(normalized)) {
+  if (!normalized || normalized.includes("*") || normalized.includes(" ") || hasControlChar(normalized)) {
     throw new Error(`${label} must specify an exact hostname with no wildcards.`);
   }
   if (isBlockedHostnameOrIp(normalized)) {
@@ -95,7 +104,7 @@ export function normalizePublicHttpsHost(hostname: string, label: string): strin
 
 export function normalizeCustomOAuthEndpointUrl(value: unknown, label: string): { url: string; host: string } {
   const raw = optionalText(value, MAX_URL_LENGTH);
-  if (!raw || CONTROL_CHARS.test(raw)) {
+  if (!raw || hasControlChar(raw)) {
     throw new Error(`${label} must be a valid public HTTPS URL.`);
   }
   let parsed: URL;
@@ -125,7 +134,7 @@ export function normalizeCustomOAuthIssuer(value: unknown): string | undefined {
     return undefined;
   }
   const raw = optionalText(value, MAX_URL_LENGTH);
-  if (!raw || CONTROL_CHARS.test(raw)) {
+  if (!raw || hasControlChar(raw)) {
     throw new Error("Issuer must be a valid HTTPS URL with no query or fragment.");
   }
   let parsed: URL;
@@ -157,7 +166,7 @@ export function normalizeCustomOAuthIssuer(value: unknown): string | undefined {
  * percent-encoded dot/slash/backslash sequences, and is already posix-normalized.
  */
 export function normalizeApiPathPrefix(rawPath: string): string {
-  if (!rawPath || CONTROL_CHARS.test(rawPath) || /[\s\\#?]/u.test(rawPath)) {
+  if (!rawPath || hasControlChar(rawPath) || /[\s\\#?]/u.test(rawPath)) {
     throw new Error("API path prefix contains invalid characters.");
   }
   if (ENCODED_PATH_TRAVERSAL.test(rawPath)) {
@@ -181,7 +190,7 @@ export function normalizeApiBaseUrl(value: unknown): {
   apiPathPrefix: string;
 } {
   const raw = optionalText(value, MAX_URL_LENGTH);
-  if (!raw || CONTROL_CHARS.test(raw)) {
+  if (!raw || hasControlChar(raw)) {
     throw new Error("API base URL must be a valid public HTTPS URL.");
   }
   const { url, host } = normalizeCustomOAuthEndpointUrl(raw, "API base URL");

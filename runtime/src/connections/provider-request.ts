@@ -43,6 +43,16 @@ function invalid(message: string, adapter: string): never {
 const ENCODED_PATH_TRAVERSAL = /%(?:2e|2f|5c)/iu;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput): URL {
   const adapter = input.connectionRef.adapter;
   const rawPath = input.path.trim();
@@ -50,7 +60,8 @@ function requestUrl(policy: VaultHttpUsePolicy, input: ConnectionRequestInput): 
     !rawPath.startsWith("/") ||
     rawPath.startsWith("//") ||
     rawPath.includes("//") ||
-    /[\s\\#?\x00-\x1f\x7f]/u.test(rawPath) ||
+    /[\s\\#?]/u.test(rawPath) ||
+    hasControlChar(rawPath) ||
     ENCODED_PATH_TRAVERSAL.test(rawPath) ||
     rawPath.split("/").includes("..") ||
     rawPath.split("/").includes(".") ||
