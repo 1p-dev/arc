@@ -375,9 +375,10 @@ export async function provisionCliFromCanonical(
   }
   if (!result.provisioned) {
     if (result.reason === "legacy_scope") {
-      log.warn(`refusing to provision ${normalizedHarness} cli credentials with legacy scope`, {
-        ...(result.scopeSource ? { scopeSource: result.scopeSource } : {}),
-      });
+      log.warn(
+        `refusing to provision ${normalizedHarness} cli credentials with legacy scope`,
+        result.scopeSource ? { scopeSource: result.scopeSource } : undefined,
+      );
     } else if (result.reason === "write_failed") {
       log.warn(`failed to provision ${normalizedHarness} cli credentials`, {
         error: fileCtx.getLastWriteError() ?? "write_failed",
