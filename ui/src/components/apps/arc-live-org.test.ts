@@ -529,6 +529,23 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(/\.org-row \{[^}]*\bheight: 52px/.test(css)).toBe(true);
   });
 
+  // The review of 28 Nov 2026: "Orchestration" broke as "Orchestratio / n" at 1440.
+  it("wraps a division's name only between words: a word longer than the room is cut short with an ellipsis and keeps its whole name in its title", () => {
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
+    const rule = (selector: string) => new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[2] ?? "";
+    const name = rule(".og-name");
+    expect(name).not.toMatch(/overflow-wrap:\s*anywhere|word-break:\s*break-all|break-word/);
+    expect(name).toMatch(/overflow-wrap:\s*normal/);
+    expect(name).toMatch(/text-overflow:\s*ellipsis/);
+    expect(name).toMatch(/overflow:\s*hidden/);
+    // The column the name sits in may be narrower than the longest word, else the word would push the card wider.
+    expect(rule(".og-head")).toContain("grid-template-columns: minmax(0, 1fr)");
+    const { page } = mountOrg();
+    page.update(READ, NOW);
+    expect((nodeOf(page.el, division(UI))?.querySelector(".og-name") as HTMLElement).title).toBe("UI");
+    expect((nodeOf(page.el, ROOT)?.querySelector(".og-name") as HTMLElement).title).toBe("Northwind launch");
+  });
+
   it("adds no border, margin, padding, background or width cap of its own: the diagram fills the page's layout, its nodes in the container colour", () => {
     const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
     const rule = (selector: string) => {
