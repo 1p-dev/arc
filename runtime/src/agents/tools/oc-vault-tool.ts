@@ -21,6 +21,7 @@ import {
   parseVaultGenerateSpec,
   type VaultGenerateSpec,
 } from "../../vault/generate.js";
+import { VaultReservedTagError } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import { VAULT_SEARCH_PATTERN_MAX_LENGTH } from "../../vault/search-pattern.js";
 import {
@@ -428,6 +429,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             }
             if (error instanceof VaultCredentialKindChangeError) {
               return errorResult("invalid_request", { reason: "kind_change", message: error.message });
+            }
+            if (error instanceof VaultReservedTagError) {
+              return errorResult("invalid_request", { reason: "reserved_tag", message: error.message });
             }
             throw error;
           }

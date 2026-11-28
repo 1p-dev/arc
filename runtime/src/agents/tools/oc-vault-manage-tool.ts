@@ -82,6 +82,7 @@ function capabilityCatalogue(): Array<{ id: VaultCapabilityId; label: string }> 
 const OPERATOR_ONLY_FIELDS = {
   provider: "metadata.provenance.provider",
   source: "metadata.provenance.sourceType",
+  tag: "metadata.tags",
   exposure: "metadata.exposure",
 } as const;
 
@@ -335,8 +336,8 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             return invalidRequest("metadata", "an object of item metadata fields");
           }
           // The service sees this tool as the operator, so it holds the operator-only rule itself: an agent never
-          // relabels an item for a provider, says it was typed or linked on Accounts, or changes its exposure
-          // (re-review of lane O, B).
+          // relabels an item for a provider, says it was typed or linked on Accounts or into a capture form (by its
+          // source or its capture tags), or changes its exposure (re-review of lane O, B).
           const current = await service.getManagedItem(authorization, ref.id);
           const operatorOnly = operatorOnlyMetadataChange(current.metadata, metadata);
           if (operatorOnly) {

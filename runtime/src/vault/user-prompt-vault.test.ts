@@ -14,10 +14,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidateSandboxCache } from "../agents/sandbox/sandboxed-agents.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
+import { VaultReservedTagError } from "./provenance.js";
 import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
 import {
+  saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential,
   VaultCredentialKindChangeError,
   VaultCredentialNameOwnedError,
@@ -454,5 +456,42 @@ describe("weakness 3: readable kinds", () => {
         expect(JSON.stringify(await service.getManagedItem(worker(), itemId))).not.toContain(NOTE);
       });
     }
+  });
+});
+
+// T-ad5e3b2c7f11: the capture tags were read as proof that a person typed the value. An agent's import (exec
+// vaultImport, oc_vault generate, the loopback import route) merged its own tags, so it could wear them.
+describe("an agent's import never carries the capture tags", () => {
+  for (const tags of [["user-prompt"], ["user-supplied"], ["dropbox", " user-prompt ", "user-supplied"]]) {
+    it(`refuses ${JSON.stringify(tags)} and stores nothing`, async () => {
+      await expect(
+        saveAgentImportedVaultCredential(
+          { name: "forged-client", value: PLACEHOLDER, agentId: "worker-a", projectId: "project-a", tags },
+          { service },
+        ),
+      ).rejects.toBeInstanceOf(VaultReservedTagError);
+      expect(await service.search(operator, { query: "forged-client" })).toEqual([]);
+    });
+  }
+
+  it("keeps other tags, and its provenance says agent-import", async () => {
+    const saved = await saveAgentImportedVaultCredential(
+      { name: "own-client", value: PLACEHOLDER, agentId: "worker-a", projectId: "project-a", tags: ["dropbox"] },
+      { service },
+    );
+    expect(saved.item.metadata.tags).toEqual(expect.arrayContaining(["agent-import", "dropbox"]));
+    expect(saved.item.metadata.tags).not.toContain("user-prompt");
+    expect(saved.item.metadata.provenance?.sourceType).toBe("agent-import");
+  });
+
+  it("leaves a capture's own tags and provenance as they were", async () => {
+    const saved = await capture({
+      name: "typed-client",
+      value: PLACEHOLDER,
+      agentId: "worker-a",
+      projectId: "project-a",
+    });
+    expect(saved.item.metadata.tags).toEqual(expect.arrayContaining(["user-prompt", "user-supplied"]));
+    expect(saved.item.metadata.provenance?.sourceType).toBe("user-prompt");
   });
 });

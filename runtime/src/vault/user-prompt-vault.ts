@@ -1,4 +1,5 @@
 import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
+import { assertNoReservedImportTags, USER_PROMPT_CAPTURE_TAGS } from "./provenance.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import {
@@ -14,8 +15,6 @@ import {
 } from "./types.js";
 import { assertValidUserPromptCredentialName, InvalidCredentialNameError } from "./user-prompt-credentials.js";
 
-const USER_PROMPT_TAG = "user-prompt";
-const USER_SUPPLIED_TAG = "user-supplied";
 const AGENT_IMPORT_TAG = "agent-import";
 const PASSTHROUGH_AGENT_ID = "passthrough";
 
@@ -249,6 +248,9 @@ export async function saveUserPromptVaultCredential(
   if (source === "agent-import" && (!agentId || !projectId || !canGrantAgent(agentId))) {
     throw new Error("Agent vault import requires an eligible agent and current project.");
   }
+  if (source === "agent-import") {
+    assertNoReservedImportTags(input.tags);
+  }
   const sourceId =
     source === "agent-import"
       ? agentImportedVaultSourceId(name, agentId!, projectId!)
@@ -271,7 +273,7 @@ export async function saveUserPromptVaultCredential(
     description: normalizedOptionalText(input.description) ?? existingMetadata?.description,
     tags: uniqueStrings([
       ...(existingMetadata?.tags ?? []),
-      ...(source === "agent-import" ? [AGENT_IMPORT_TAG] : [USER_PROMPT_TAG, USER_SUPPLIED_TAG]),
+      ...(source === "agent-import" ? [AGENT_IMPORT_TAG] : USER_PROMPT_CAPTURE_TAGS),
       ...(input.tags ?? []),
     ]),
     aliases: uniqueStrings([

@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import { operatorOnlyMetadataChange } from "./provenance.js";
+import { hasUserPromptCaptureSource, operatorOnlyMetadataChange } from "./provenance.js";
 import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext, VaultItemMetadata } from "./types.js";
@@ -180,5 +180,86 @@ describe("the provider a Vault item is for", () => {
     expect(operatorOnlyMetadataChange(importedGhToken(), { ...importedGhToken(), exposure: "secure-only" })).toBe(
       "exposure",
     );
+  });
+});
+
+// T-ad5e3b2c7f11: the connection setups take a client secret only from an item whose provenance says it was typed into
+// the secure browser form. That is only proof if an agent cannot write it, by the source or by the capture's tags.
+describe("what says an item was typed into the capture form", () => {
+  const agentImport = (overrides: Partial<VaultItemMetadata> = {}): VaultItemMetadata => ({
+    kind: "secret-text",
+    exposure: "secure-only",
+    title: "dropbox-app",
+    tags: ["agent-import", "dropbox"],
+    aliases: [],
+    provenance: {
+      sourceType: "agent-import",
+      sourceId: "agent-import:project:project-a:agent:worker-a:dropbox-app",
+      consumers: ["worker-a"],
+    },
+    ...overrides,
+  });
+  const captured = (tags: string[] = ["user-prompt", "user-supplied", "dropbox"]): VaultItemMetadata => ({
+    kind: "credential-bundle",
+    exposure: "secure-only",
+    title: "dropbox-app",
+    tags,
+    aliases: [],
+    provenance: { sourceType: "user-prompt", sourceId: "user-prompt:project:project-a:dropbox-app" },
+  });
+
+  it("is never written by an agent: not the source, by an update or a replace, in any spelling", async () => {
+    const item = await service.createItem(agent, { metadata: agentImport(), material: Buffer.from("v1") });
+    for (const sourceType of ["user-prompt", " user-prompt "]) {
+      const relabelled = agentImport({ provenance: { ...agentImport().provenance!, sourceType } });
+      expect(await denial(service.updateItemMetadata(agent, item.id, relabelled)), sourceType).toBe(
+        "provenance_source_fixed",
+      );
+      expect(
+        await denial(service.replaceItem(agent, item.id, { metadata: relabelled, material: Buffer.from("v2") })),
+      ).toBe("provenance_source_fixed");
+    }
+    expect((await service.getManagedItem(operator, item.id)).metadata.provenance?.sourceType).toBe("agent-import");
+  });
+
+  it("is never added by an agent as a capture tag on an item that is not a capture", async () => {
+    const item = await service.createItem(agent, { metadata: agentImport(), material: Buffer.from("v1") });
+    for (const tag of ["user-prompt", "user-supplied", " user-supplied "]) {
+      const tagged = agentImport({ tags: [...agentImport().tags, tag] });
+      expect(await denial(service.updateItemMetadata(agent, item.id, tagged)), tag).toBe("provenance_tag_fixed");
+      expect(await denial(service.replaceItem(agent, item.id, { metadata: tagged, material: Buffer.from("v2") }))).toBe(
+        "provenance_tag_fixed",
+      );
+    }
+    expect((await service.getManagedItem(operator, item.id)).metadata.tags).toEqual(["agent-import", "dropbox"]);
+    // Other tags stay the agent's to edit.
+    const retagged = await service.updateItemMetadata(agent, item.id, agentImport({ tags: ["agent-import", "box"] }));
+    expect(retagged.metadata.tags).toEqual(["agent-import", "box"]);
+  });
+
+  it("leaves a capture's own tags alone: an agent may keep, drop or restore them on a real capture", async () => {
+    const item = await service.createItem(agent, { metadata: captured(), material: Buffer.from("v1") });
+    const dropped = await service.updateItemMetadata(agent, item.id, captured(["dropbox"]));
+    expect(dropped.metadata.tags).toEqual(["dropbox"]);
+    const restored = await service.updateItemMetadata(agent, item.id, captured());
+    expect(restored.metadata.tags).toEqual(["user-prompt", "user-supplied", "dropbox"]);
+  });
+
+  it("reads only the primary source, which the capture writes, never a listed source or a tag", () => {
+    expect(hasUserPromptCaptureSource(captured())).toBe(true);
+    expect(hasUserPromptCaptureSource(captured([]))).toBe(true);
+    expect(hasUserPromptCaptureSource(agentImport({ tags: ["user-prompt", "user-supplied"] }))).toBe(false);
+    expect(
+      hasUserPromptCaptureSource(
+        agentImport({
+          provenance: {
+            ...agentImport().provenance!,
+            sources: [{ sourceType: "user-prompt", sourceId: "user-prompt:project:project-a:dropbox-app" }],
+          },
+        }),
+      ),
+    ).toBe(false);
+    expect(operatorOnlyMetadataChange(agentImport(), agentImport({ tags: ["user-supplied"] }))).toBe("tag");
+    expect(operatorOnlyMetadataChange(captured(["dropbox"]), captured())).toBeUndefined();
   });
 });

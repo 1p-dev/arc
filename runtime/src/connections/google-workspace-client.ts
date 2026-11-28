@@ -1,3 +1,4 @@
+import { hasUserPromptCaptureSource } from "../vault/provenance.js";
 import type { VaultStoredItem } from "../vault/types.js";
 import { parseGoogleOAuthWebClient, type GoogleOAuthWebClient } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER, parseGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
@@ -22,10 +23,8 @@ export function assertGoogleOAuthClientSource(item: VaultStoredItem): GoogleOAut
       "credentialRef must reference captured Google OAuth client JSON or an existing Google Workspace connection",
     );
   }
-  if (item.metadata.provenance?.sourceType !== "user-prompt" && !item.metadata.tags.includes("user-prompt")) {
-    throw new Error("credentialRef must come from Player One secure browser capture");
-  }
-  if (!item.metadata.tags.includes("user-supplied")) {
+  // The capture's own provenance is the proof; tags are an agent's to choose (exec vaultImport once could set them).
+  if (!hasUserPromptCaptureSource(item.metadata)) {
     throw new Error("credentialRef must come from Player One secure browser capture");
   }
   return "captured-client";

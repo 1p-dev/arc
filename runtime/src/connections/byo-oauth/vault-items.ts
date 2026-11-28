@@ -1,3 +1,4 @@
+import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { optionalText, uniqueStrings } from "../google-workspace-config.js";
@@ -196,10 +197,8 @@ export function assertClientSource(descriptor: ByoOAuthProviderDescriptor, item:
       `credentialRef must reference a captured ${descriptor.label} client secret or an existing ${descriptor.label} connection`,
     );
   }
-  if (
-    (item.metadata.provenance?.sourceType !== "user-prompt" && !item.metadata.tags.includes("user-prompt")) ||
-    !item.metadata.tags.includes("user-supplied")
-  ) {
+  // The capture's own provenance is the proof; tags are an agent's to choose (exec vaultImport once could set them).
+  if (!hasUserPromptCaptureSource(item.metadata)) {
     throw new Error("credentialRef must come from Player One secure browser capture");
   }
   return "captured-secret";

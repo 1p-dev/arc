@@ -38,6 +38,53 @@ export function listVaultProvenanceSources(provenance: VaultItemProvenance | und
 export const USER_PROMPT_CAPTURE_SOURCE_TYPE = "user-prompt";
 
 /**
+ * The tags a user_prompt capture writes beside its provenance. They are labels for search, never proof: an agent's
+ * import could once carry them (`exec` `vaultImport` tags), so a check reads `hasUserPromptCaptureSource` instead,
+ * an agent's import refuses them, and adding one to an item that is not a capture is the operator's alone.
+ */
+export const USER_PROMPT_CAPTURE_TAGS: readonly string[] = ["user-prompt", "user-supplied"];
+
+/** The capture tags among these, as the store keeps them (trimmed). */
+export function captureTagsIn(tags: readonly string[] | undefined): string[] {
+  return (tags ?? []).map((tag) => tag.trim()).filter((tag) => USER_PROMPT_CAPTURE_TAGS.includes(tag));
+}
+
+/**
+ * An agent's import named a tag only a user_prompt capture writes. The tags are labels, not proof (the capture's
+ * provenance is), but an imported item wearing them would read as typed by the user, so the import is refused
+ * before it is stored rather than silently relabelled.
+ */
+export class VaultReservedTagError extends Error {
+  readonly tags: string[];
+
+  constructor(tags: string[]) {
+    super(
+      `Vault import cannot carry the tag${tags.length === 1 ? "" : "s"} ${tags.map((tag) => `"${tag}"`).join(", ")}: only a secure browser capture writes ${tags.length === 1 ? "it" : "them"}. Choose other tags.`,
+    );
+    this.name = "VaultReservedTagError";
+    this.tags = tags;
+  }
+}
+
+/** Refuse an agent's import that names a capture tag (`USER_PROMPT_CAPTURE_TAGS`). */
+export function assertNoReservedImportTags(tags: readonly string[] | undefined): void {
+  const reserved = [...new Set(captureTagsIn(tags))];
+  if (reserved.length > 0) {
+    throw new VaultReservedTagError(reserved);
+  }
+}
+
+/**
+ * Was this item created by a user_prompt capture, the gateway's secure browser form? The primary provenance source
+ * says so, and only the capture route writes it (an agent's import writes `agent-import`; relabelling a source to it
+ * is operator-only, `operatorOnlyMetadataChange`). Tags are not read: an agent chooses those. The connection setups
+ * (Google Workspace, Microsoft 365, the bring-your-own-app drives) take a client secret only from such an item.
+ */
+export function hasUserPromptCaptureSource(metadata: Pick<VaultItemMetadata, "provenance">): boolean {
+  return metadata.provenance?.sourceType.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE;
+}
+
+/**
  * Was this item's material typed into a user_prompt secret field?
  *
  * The user chose that field precisely so the agent never sees the value, so
@@ -132,7 +179,9 @@ export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider
  * `attributedKeysOnly`, `provider-credential-destination.ts`), so an agent never writes it (re-review of lane O, B):
  *
  * - `provider`: naming a provider where the item named none, or a different one;
- * - `source`: saying the item was typed on a provider's card or linked to it on Accounts;
+ * - `source`: saying the item was typed on a provider's card or linked to it on Accounts, or typed into a user_prompt
+ *   capture form (the proof the connection setups read, `hasUserPromptCaptureSource`);
+ * - `tag`: adding a capture tag (`USER_PROMPT_CAPTURE_TAGS`) to an item that is not a capture;
  * - `exposure`: changing whether a model may have read it (the default an import gets included).
  *
  * Dropping a provider, which only narrows, stays open. Linking an item on Accounts writes all three, as the operator,
@@ -141,7 +190,7 @@ export const PROVIDER_OWN_SOURCE_TYPES: ReadonlySet<string> = new Set(["provider
 export function operatorOnlyMetadataChange(
   before: VaultItemMetadata,
   after: VaultItemMetadata,
-): "provider" | "source" | "exposure" | undefined {
+): "provider" | "source" | "tag" | "exposure" | undefined {
   const named = before.provenance?.provider?.trim() || undefined;
   const next = after.provenance?.provider?.trim() || undefined;
   if (next && next !== named) {
@@ -149,8 +198,17 @@ export function operatorOnlyMetadataChange(
   }
   const sourceBefore = before.provenance?.sourceType;
   const sourceAfter = after.provenance?.sourceType;
-  if (sourceAfter !== sourceBefore && PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "")) {
+  if (
+    sourceAfter !== sourceBefore &&
+    (PROVIDER_OWN_SOURCE_TYPES.has(sourceAfter ?? "") || sourceAfter?.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE)
+  ) {
     return "source";
+  }
+  if (!hasUserPromptCaptureSource(after)) {
+    const had = new Set(captureTagsIn(before.tags));
+    if (captureTagsIn(after.tags).some((tag) => !had.has(tag))) {
+      return "tag";
+    }
   }
   if (vaultItemExposureOf(after) !== vaultItemExposureOf(before)) {
     return "exposure";
