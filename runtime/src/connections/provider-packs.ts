@@ -26,6 +26,9 @@ const ONEDRIVE_MARK = mark(
 const BOX_MARK = mark(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#0061d5"/><g fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"><path d="M4.6 8v7.6"/><circle cx="6.9" cy="13.3" r="2.3"/><circle cx="12.6" cy="13.3" r="2.3"/><path d="M16.6 11l3.8 4.6M20.4 11l-3.8 4.6"/></g></svg>',
 );
+const CUSTOM_OAUTH_MARK = mark(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#4f46e5"/><g fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="12" r="3.4"/><path d="M12.6 12h6.8M16.8 12v2.4M19.4 12v1.8"/></g></svg>',
+);
 
 /**
  * Google's product marks, drawn simply, for the services a Google connection
@@ -80,6 +83,13 @@ const PROVIDER_PACKS: Readonly<Record<string, ConnectionPresentation>> = {
     gives: ["email", "storage", "calendar", "documents", "tasks"],
     ...GOOGLE_PACK,
     optionIcons: GOOGLE_PRODUCT_MARKS,
+  },
+  "custom-oauth": {
+    group: "accounts",
+    gives: [],
+    iconUrl: CUSTOM_OAUTH_MARK,
+    brand: "Custom OAuth",
+    accent: "#4f46e5",
   },
   "microsoft-365": {
     group: "accounts",

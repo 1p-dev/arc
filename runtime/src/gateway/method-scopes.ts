@@ -1200,6 +1200,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The Connections page starts and ends a connection the same way the owner's main agent does.
     "connections.start",
     "connections.disconnect",
+    "connections.vaultClients",
+    "connections.bindCustomOAuthClient",
   ],
 };
 

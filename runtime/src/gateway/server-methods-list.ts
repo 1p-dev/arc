@@ -15,6 +15,8 @@ const BASE_METHODS = [
   "connections.status",
   "connections.start",
   "connections.disconnect",
+  "connections.vaultClients",
+  "connections.bindCustomOAuthClient",
   "channels.inbound.get",
   "status",
   "usage.status",

@@ -1,6 +1,10 @@
 import { byoBindingAllowed } from "./byo-oauth/binding-check.js";
 import { byoBroker } from "./byo-oauth/broker.js";
 import { byoBundleProvider } from "./byo-oauth/bundle.js";
+import { customOAuthBindingAllowed } from "./custom-oauth/binding-check.js";
+import { isCustomOAuthBundle, parseCustomOAuthBundle } from "./custom-oauth/bundle.js";
+import { CUSTOM_OAUTH_BROKER_CONSUMER } from "./custom-oauth/config.js";
+import { customOAuthBroker } from "./custom-oauth/projector.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   parseGoogleWorkspaceOAuthBundle,
@@ -47,6 +51,20 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
   }
   if (input.binding.consumer === PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
     return await projectPlayerOneTestServiceBrokerMaterial(input);
+  }
+  if (isCustomOAuthBundle(input.material)) {
+    if (input.binding.consumer !== CUSTOM_OAUTH_BROKER_CONSUMER) {
+      throw new Error("Custom OAuth material requires the custom-oauth consumer");
+    }
+    const broker = customOAuthBroker();
+    if (!broker) {
+      throw new Error("Custom OAuth broker is not registered");
+    }
+    const bundle = parseCustomOAuthBundle(input.material);
+    if (!customOAuthBindingAllowed(input, bundle)) {
+      throw new Error("custom-oauth vault binding is invalid");
+    }
+    return await broker({ itemId: input.binding.itemId, material: input.material });
   }
   // A use binding names its consumer and its target host, and an agent can write both. So a
   // connected bundle goes only to its own provider's consumer, only as a short-lived token, and

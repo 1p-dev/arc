@@ -170,6 +170,7 @@ describe("Microsoft 365 connection adapter", () => {
     const catalogue = await service.runtime.catalogue();
     expect(catalogue.map((manifest) => manifest.id)).toEqual([
       "box",
+      "custom-oauth",
       "dropbox",
       "google-workspace",
       "microsoft-365",
