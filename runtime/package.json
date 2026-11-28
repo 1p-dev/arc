@@ -468,6 +468,10 @@
       "types": "./dist/plugin-sdk/resource-monitor.d.ts",
       "default": "./dist/plugin-sdk/resource-monitor.js"
     },
+    "./plugin-sdk/router-provider": {
+      "types": "./dist/plugin-sdk/router-provider.d.ts",
+      "default": "./dist/plugin-sdk/router-provider.js"
+    },
     "./plugin-sdk/routing": {
       "types": "./dist/plugin-sdk/routing.d.ts",
       "default": "./dist/plugin-sdk/routing.js"

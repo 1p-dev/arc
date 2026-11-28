@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { ProviderRouterCapabilities } from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
@@ -65,6 +66,12 @@ export type PluginManifest = {
    * so `agentUseProviderFacts` answers from manifests without loading bundled plugins.
    */
   providerAgentUse?: Record<string, AgentUseProviderFacts>;
+  /**
+   * Cheap router-provider capability flags keyed by provider id (`wireBaseUrls`,
+   * `enrichDiscoveredModels`, `probeRouterCapabilities`) so core skips bundled
+   * plugins without router hooks from manifests alone without cold-loading JS.
+   */
+  providerRouter?: Record<string, ProviderRouterCapabilities>;
   /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
@@ -253,6 +260,28 @@ function normalizeProviderAgentUse(value: unknown): Record<string, AgentUseProvi
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterCapabilities> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, ProviderRouterCapabilities> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (!providerId || !isRecord(entry)) {
+      continue;
+    }
+    const caps: ProviderRouterCapabilities = {
+      ...(entry.wireBaseUrls === true ? { wireBaseUrls: true } : {}),
+      ...(entry.enrichDiscoveredModels === true ? { enrichDiscoveredModels: true } : {}),
+      ...(entry.probeRouterCapabilities === true ? { probeRouterCapabilities: true } : {}),
+    };
+    if (Object.keys(caps).length > 0) {
+      normalized[providerId] = caps;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAuthChoice[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -365,6 +394,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerSignIn = normalizeProviderSignIn(raw.providerSignIn);
   const providerAgentUse = normalizeProviderAgentUse(raw.providerAgentUse);
+  const providerRouter = normalizeProviderRouter(raw.providerRouter);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -389,6 +419,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       ...(providerUsage ? { providerUsage } : {}),
       ...(providerSignIn ? { providerSignIn } : {}),
       ...(providerAgentUse ? { providerAgentUse } : {}),
+      ...(providerRouter ? { providerRouter } : {}),
       providerAuthChoices,
       skills,
       name,

@@ -53,6 +53,7 @@ export type PluginManifestRecord = {
   providerUsage?: PluginManifest["providerUsage"];
   providerSignIn?: PluginManifest["providerSignIn"];
   providerAgentUse?: PluginManifest["providerAgentUse"];
+  providerRouter?: PluginManifest["providerRouter"];
   providerAuthChoices?: PluginManifest["providerAuthChoices"];
   skills: string[];
   settingsFiles?: string[];
@@ -194,6 +195,7 @@ function buildRecord(params: {
     providerUsage: params.manifest.providerUsage,
     providerSignIn: params.manifest.providerSignIn,
     providerAgentUse: params.manifest.providerAgentUse,
+    providerRouter: params.manifest.providerRouter,
     providerAuthChoices: params.manifest.providerAuthChoices,
     skills: params.manifest.skills ?? [],
     settingsFiles: [],

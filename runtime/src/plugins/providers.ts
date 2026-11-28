@@ -763,6 +763,74 @@ export function resolveNonBundledProviderPluginIds(params: {
  * neither hook (`catalogue-hook-owners.contract.test.ts`), so the catalogue
  * build no longer loads every bundled provider plugin to ask them.
  */
+export type ProviderRouterCapability = "wireBaseUrls" | "enrichDiscoveredModels" | "probeRouterCapabilities";
+
+export type RouterPluginScope = {
+  /** All plugin ids owning `provider` that may carry the requested router hook. */
+  pluginIds: string[];
+  /** Subset of `pluginIds` whose manifest origin is `"bundled"`. */
+  bundledIds: string[];
+};
+
+function pluginDeclaresRouterCapability(
+  plugin: { providerRouter?: Record<string, Record<string, true | undefined>> },
+  normalizedProvider: string,
+  capability: ProviderRouterCapability,
+): boolean {
+  const map = plugin.providerRouter;
+  if (!map) {
+    return false;
+  }
+  for (const [providerId, caps] of Object.entries(map)) {
+    if (normalizeProviderId(providerId) === normalizedProvider && caps?.[capability] === true) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Manifest-scoped lookup for router-provider hooks (`wireBaseUrls`,
+ * `enrichDiscoveredModels`, `probeRouterCapabilities`): bundled plugins without
+ * the matching `providerRouter` flag are skipped without loading JS, while
+ * non-bundled plugins owning `provider` stay eligible.
+ */
+export function resolveRouterPluginScopeForCapability(params: {
+  provider: string;
+  capability: ProviderRouterCapability;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): RouterPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matched = registry.plugins.filter((plugin) => {
+    const ownsProvider = plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider);
+    if (!ownsProvider) {
+      return false;
+    }
+    if (plugin.origin !== "bundled") {
+      return true;
+    }
+    return pluginDeclaresRouterCapability(plugin, normalizedProvider, params.capability);
+  });
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  return { pluginIds, bundledIds };
+}
+
 export function resolveCatalogueHookPluginIds(params: {
   config?: PluginLoadOptions["config"];
   workspaceDir?: string;
