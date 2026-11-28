@@ -2,12 +2,28 @@ import { formatDurationSpan } from "@/lib/duration";
 import type { GatewayClient } from "./client";
 import { USAGE_POLL_INTERVAL_MS } from "./useVisiblePolling";
 
+export type ProviderUsageWindowDimension = {
+  metric: "amount" | "tokens" | "requests";
+  currency?: string;
+  limit: string;
+  used: string;
+  remaining: string;
+  usedPercent: number;
+  blocked?: boolean;
+};
+
 export type ProviderUsageWindow = {
   label: string;
   usedPercent: number;
   resetAt?: number;
   /** False for a model or feature meter that does not block the account. */
   accountWide?: boolean;
+  /** True when the provider explicitly reports this window is blocked/exhausted. */
+  blocked?: boolean;
+  /** Earliest retry instant reported for a blocked window, when provided. */
+  retryAt?: number;
+  /** Secondary dimensions reported for this window, shown in card detail rather than extra bars. */
+  dimensions?: ProviderUsageWindowDimension[];
 };
 
 export type ProviderUsageBalance = {

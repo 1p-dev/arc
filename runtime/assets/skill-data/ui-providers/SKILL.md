@@ -50,7 +50,9 @@ Everywhere a model or an account is shown or chosen (these cards, the model pick
 
 - **API**: an API key, billed per token by the provider.
 - **Subscription**: a plan or sign-in, not a pay-per-token key.
-- **Included**: provided with Player One, at no cost to you (Player One Provider, the platform's own transcription on Voice Models).
+- **Included**: provided with Player One, at no cost to you (Player One Voice, the platform's own transcription on Voice Models).
+
+For **Player One Provider** (`player-one-provider`, connected with a client key stored in the Vault), the header provider status panel shows one simple **Player One** card with what remains of each plan window (one bar per window, using its tightest limit, with any other reported limits in the card detail), its reset or retry time when blocked, or **No plan** when the key has no plan bound; plan limits apply per key, not as a shared team budget, and no upstream accounts or backends are shown.
 
 A provider that bills both ways reads **Subscription** once any of its accounts is signed in or on a plan, but a routing entry pinned to one account names that account's own kind, so an entry pinned to an Anthropic or OpenAI API key reads **API** beside a Claude or ChatGPT sign-in. A custom provider connected with a key reads **API**; a keyless local endpoint shows no tag. **Included** never describes a cost: the model card's Cost reads **In your plan** for a model a plan pays for.
 

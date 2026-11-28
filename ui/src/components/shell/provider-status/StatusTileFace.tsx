@@ -17,6 +17,13 @@ import type { HeaderChip, HeaderStatusTab } from "./header-chips";
 import { tileCaptionText, tileValueIsQuiet, tileValueText, type HeaderTileState } from "./tile-state";
 
 export function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
+  if (family === "Player One") {
+    return (
+      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm">
+        <img src="/icon-192.png" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
+      </span>
+    );
+  }
   if (family === "Claude") {
     return <AnthropicBurst className="h-3.5 w-3.5 shrink-0 text-[#D97757]" />;
   }
@@ -106,7 +113,17 @@ export function StatusTileRows({
  * The most-used limit as one short bar. Its fill is UsageBar's colour, so the tile and the bars in its detail never
  * disagree. On the light hover tone the hairline groove would vanish, so it takes the page tone there.
  */
-function TileMeter({ percent, selected }: { percent: number; selected: boolean }) {
+function TileMeter({
+  percent,
+  reads = "used",
+  selected,
+}: {
+  percent: number;
+  reads?: "used" | "left";
+  selected: boolean;
+}) {
+  const used = Math.max(0, Math.min(100, percent));
+  const width = reads === "left" ? 100 - used : used;
   return (
     <span
       data-tile-meter
@@ -116,8 +133,8 @@ function TileMeter({ percent, selected }: { percent: number; selected: boolean }
       )}
     >
       <span
-        className={cn("absolute inset-y-0 left-0 rounded-full [corner-shape:round]", usageBarColor(percent))}
-        style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+        className={cn("absolute inset-y-0 left-0 rounded-full [corner-shape:round]", usageBarColor(used))}
+        style={{ width: `${width}%` }}
       />
     </span>
   );
@@ -164,7 +181,7 @@ export function ProviderStatusTileFace({
       quiet={tileValueIsQuiet(state)}
       bottom={
         state.kind === "meter" ? (
-          <TileMeter percent={state.percent} selected={selected} />
+          <TileMeter percent={state.percent} reads={state.reads} selected={selected} />
         ) : caption ? (
           <span className="max-w-full truncate text-[11px] leading-3 text-muted-foreground">{caption}</span>
         ) : null
