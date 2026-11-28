@@ -9,10 +9,20 @@ import {
   type FieldValues,
   type GuideStep,
   type Requirements,
+  type VaultClientOption,
 } from "../connection-model";
 import { KeyFileDrop } from "./KeyFileDrop";
 import { type Brand } from "./brand-model";
 import { CopyLine, FieldInput, WhatToSetUp } from "./fields";
+
+export type VaultClientPickerProps = {
+  mode: "capture" | "existing";
+  onModeChange: (mode: "capture" | "existing") => void;
+  items: VaultClientOption[];
+  loading: boolean;
+  selectedItemId: string;
+  onSelectItem: (itemId: string) => void;
+};
 
 /**
  * What to do at the provider, one numbered step at a time with its links, and
@@ -25,17 +35,93 @@ export function CredentialsStep({
   requirements,
   values,
   onChange,
+  vaultPicker,
 }: {
   brand: Brand;
   step: ConnectionStep;
   requirements: Requirements | null;
   values: FieldValues;
   onChange: (id: string, value: FieldValues[string]) => void;
+  vaultPicker?: VaultClientPickerProps;
 }) {
   const guide = guideSteps(requirements?.guide);
   const keyField = step.form.fields.find((field) => field.type === "secret" && field.variant === "longText");
   const others = step.form.fields.filter((field) => field !== keyField && fieldShown(field, values));
   const [copiedSteps, setCopiedSteps] = useState(false);
+
+  const clientCaptureBody = (
+    <div className="space-y-3">
+      {vaultPicker && (
+        <div role="radiogroup" aria-label="Client credential source" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={vaultPicker.mode === "capture"}
+            onClick={() => vaultPicker.onModeChange("capture")}
+            className={
+              vaultPicker.mode === "capture"
+                ? "rounded-lg bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-sm"
+                : "rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            }
+          >
+            Enter or upload client
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={vaultPicker.mode === "existing"}
+            onClick={() => vaultPicker.onModeChange("existing")}
+            className={
+              vaultPicker.mode === "existing"
+                ? "rounded-lg bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-sm"
+                : "rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            }
+          >
+            Use existing Vault item
+          </button>
+        </div>
+      )}
+      {vaultPicker?.mode === "existing" ? (
+        <div className="space-y-2">
+          {vaultPicker.loading ? (
+            <p className="text-xs text-muted-foreground">Reading saved Vault clients…</p>
+          ) : vaultPicker.items.length === 0 ? (
+            <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">
+              No saved client credentials found in Vault. Switch to &ldquo;Enter or upload client&rdquo; to add one now.
+            </p>
+          ) : (
+            <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-lg border p-2">
+              {vaultPicker.items.map((item) => {
+                const selected = vaultPicker.selectedItemId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => vaultPicker.onSelectItem(item.id)}
+                    className={
+                      selected
+                        ? "flex w-full items-center justify-between rounded-md border border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_8%,transparent)] px-3 py-2 text-left text-xs"
+                        : "flex w-full items-center justify-between rounded-md border border-transparent px-3 py-2 text-left text-xs hover:bg-muted/60"
+                    }
+                  >
+                    <span className="min-w-0 truncate font-medium text-foreground">{item.title}</span>
+                    <span className="ml-2 shrink-0 text-[11px] text-muted-foreground">{item.kind}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            Only active, permanent items captured by the owner are shown. Your original Vault item stays untouched.
+          </p>
+        </div>
+      ) : (
+        keyField && <KeyFileDrop field={keyField} value={values[keyField.id]} onChange={(value) => onChange(keyField.id, value)} />
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -49,8 +135,10 @@ export function CredentialsStep({
               <li className="flex gap-3">
                 <StepNumber n={guide.length + 1} />
                 <div className="min-w-0 flex-1 space-y-2">
-                  <div className="text-sm font-medium">Add the file {brand.name} gave you</div>
-                  <KeyFileDrop field={keyField} value={values[keyField.id]} onChange={(value) => onChange(keyField.id, value)} />
+                  <div className="text-sm font-medium">
+                    {vaultPicker ? "Choose or add your OAuth client credentials" : `Add the file ${brand.name} gave you`}
+                  </div>
+                  {clientCaptureBody}
                 </div>
               </li>
             )}
@@ -69,7 +157,7 @@ export function CredentialsStep({
       ) : (
         <>
           {requirements && <WhatToSetUp requirements={requirements} />}
-          {keyField && <KeyFileDrop field={keyField} value={values[keyField.id]} onChange={(value) => onChange(keyField.id, value)} />}
+          {clientCaptureBody}
         </>
       )}
       {others.map((field) => (

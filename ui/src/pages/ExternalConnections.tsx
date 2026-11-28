@@ -175,7 +175,15 @@ export default function ExternalConnections() {
   const accountsOf = useCallback((id: string) => accounts.filter((account) => account.adapter === id), [accounts]);
 
   const visibleAdapters = useMemo(
-    () => adapters.filter((adapter) => matches(query, adapter.label, adapter.description, ...accountsOf(adapter.id).map((a) => a.accountEmail))),
+    () =>
+      adapters.filter((adapter) =>
+        matches(
+          query,
+          adapter.label,
+          adapter.description,
+          ...accountsOf(adapter.id).flatMap((a) => [a.displayName, a.accountEmail, a.apiTarget]),
+        ),
+      ),
     [accountsOf, adapters, query],
   );
   const inGroup = (group: "accounts" | "storage") =>
@@ -347,9 +355,10 @@ export default function ExternalConnections() {
       {confirming && (
         <div role="dialog" aria-modal="true" aria-labelledby="connection-disconnect-title" className="fixed inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-lg">
-            <h2 id="connection-disconnect-title" className="mb-1 text-sm font-semibold">Disconnect {confirming.label}?</h2>
+            <h2 id="connection-disconnect-title" className="mb-1 text-sm font-semibold">Disconnect {confirming.displayName ?? confirming.label}?</h2>
             <p className="mb-4 text-xs text-muted-foreground">
-              Your agents lose access to {confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
+              Your agents lose access to {confirming.displayName ?? confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
+              {confirming.revocationConfigured ? " Arc will also ask the provider to revoke the refresh token." : ""}
             </p>
             {confirming.usedBy?.some((user) => user.channel === "email") && (
               <p className="mb-4 text-xs">
@@ -415,7 +424,7 @@ function AdapterRow({
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium">{manifest.label}</div>
           <div className="text-xs text-muted-foreground">
-            {gives}
+            {gives || manifest.description}
             {terms && <> · <a className="underline-offset-2 hover:underline" href={terms} target="_blank" rel="noopener noreferrer">Terms</a></>}
             {privacy && <> · <a className="underline-offset-2 hover:underline" href={privacy} target="_blank" rel="noopener noreferrer">Privacy</a></>}
           </div>
@@ -438,7 +447,21 @@ function AdapterRow({
           {accounts.map((account) => (
             <li key={account.connectionRef.id} className="flex items-center gap-2 text-xs">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-green-500" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">{account.accountEmail ?? "Connected"}</span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium text-foreground">
+                  {account.displayName ?? account.accountEmail ?? "Connected"}
+                  {account.displayName && account.accountEmail && (
+                    <span className="font-normal text-muted-foreground"> · {account.accountEmail}</span>
+                  )}
+                </div>
+                {(account.apiTarget || account.access) && (
+                  <div className="truncate font-mono text-[11px] text-muted-foreground">
+                    {account.apiTarget}
+                    {account.apiTarget && account.access ? " · " : ""}
+                    {account.access === "readwrite" ? "Read & write" : account.access === "readonly" ? "Read-only" : ""}
+                  </div>
+                )}
+              </div>
               <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!signInReady} onClick={() => onReconnect(account.connectionRef.id)}>Reconnect</Button>
               <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onDisconnect(account)}>Disconnect</Button>
             </li>
