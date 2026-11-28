@@ -3,22 +3,10 @@ import { runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
  * The Organization tab's tests' sample arcs and fakes (`arc-live-org.test.ts`): an arc with three divisions, one whose
- * names are machine-made, a crowded one that folds, Arc's org chart for apps faked, a stage's ResizeObserver driven by
+ * names are machine-made, a crowded one, the arc's map as `arc.records.list` answers it, a ResizeObserver driven by
  * hand, and the page mounted on its own over a fake SDK.
  */
 
-export type OrgNode = {
-  id: string;
-  kind?: "division" | "more";
-  count?: number;
-  label: string;
-  sublabel?: string;
-  detail?: string;
-  warning?: boolean;
-  face?: string;
-  children?: OrgNode[];
-};
-export type ChartOptions = { nodes: OrgNode[]; title?: string; focusId?: string | null; onOpenNode?: (node: OrgNode) => void; zoom?: boolean; fit?: boolean };
 export type Page = { el: HTMLElement; update: (read: unknown, now: number) => void; shown: () => void };
 
 export const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -185,71 +173,7 @@ export function crowdedRead(looseCount = 0) {
   };
 }
 
-/** Arc's org chart for apps, faked: what it was given, its fits and focuses, and each node drawn as a button. */
-/**
- * `holds`: the chart as main's was before Ada 995f2f59's, which keeps every update while the pointer is on it and knows
- * no { now: true }: an update is recorded but not drawn.
- */
-export function fakeChart({ holds = false }: { holds?: boolean } = {}) {
-  const made: Array<{ el: HTMLElement; options: ChartOptions }> = [];
-  const updates: OrgNode[][] = [];
-  const focused: string[] = [];
-  // Whether the chart held each node it was asked to bring into view, as the real one answers.
-  const held: boolean[] = [];
-  let fits = 0;
-  let destroyed = 0;
-  const draw = (el: HTMLElement, nodes: OrgNode[]) => {
-    el.textContent = "";
-    const walk = (list: OrgNode[]) =>
-      list.forEach((node) => {
-        const button = document.createElement("button");
-        button.setAttribute("data-org-chart-node", node.id);
-        button.textContent = node.label;
-        el.appendChild(button);
-        walk(node.children ?? []);
-      });
-    walk(nodes);
-  };
-  const orgChart = vi.fn((el: HTMLElement, options: ChartOptions) => {
-    made.push({ el, options });
-    draw(el, options.nodes);
-    return {
-      update: (nodes: OrgNode[]) => {
-        updates.push(nodes);
-        if (!holds) draw(el, nodes);
-      },
-      focus: (id: string) => {
-        focused.push(id);
-        held.push(find(id) !== undefined);
-        return held[held.length - 1];
-      },
-      fit: () => {
-        fits += 1;
-        return true;
-      },
-      destroy: () => {
-        destroyed += 1;
-      },
-    };
-  });
-  (window as unknown as { PlayerOneUI: unknown }).PlayerOneUI = { orgChart };
-  const shown = () => updates.at(-1) ?? made.at(-1)?.options.nodes ?? [];
-  const find = (id: string, list: OrgNode[] = shown()): OrgNode | undefined => {
-    for (const node of list) {
-      if (node.id === id) return node;
-      const below = find(id, node.children ?? []);
-      if (below) return below;
-    }
-    return undefined;
-  };
-  /** A press on a node, as the chart reports one: the app's own node, through `onOpenNode`. */
-  const press = (id: string) => made.at(-1)?.options.onOpenNode?.(find(id) as OrgNode);
-  /** The ids of a node's children as drawn now. */
-  const childIds = (id: string) => (find(id)?.children ?? []).map((node) => node.id);
-  return { orgChart, made, updates, focused, held, shown, find, childIds, press, fits: () => fits, destroyed: () => destroyed };
-}
-
-/** A stage that changes size: the ResizeObserver the page watches its stage with, driven by hand. */
+/** A diagram that changes size: the ResizeObserver the page watches it with, driven by hand. */
 export function fakeResizeObserver() {
   const watched: Array<{ fn: (entries: unknown[]) => void; el: Element }> = [];
   class Observer {
@@ -267,16 +191,53 @@ export function fakeResizeObserver() {
   return (el: Element, width: number, height: number) => watched.filter((w) => w.el === el).forEach((w) => w.fn([{ target: el, contentRect: { width, height } }]));
 }
 
-export function fakeSdk() {
-  return { openChat: vi.fn(), open: vi.fn(), request: vi.fn() };
+/**
+ * The arc's map as `arc.records.list` answers it on mai (27 Nov 2026): Company's line names its one folder, Arc's names
+ * none, and Ops serves every division.
+ */
+export const COMPANY = "arc-000000000000";
+export const MAP_ANSWER = {
+  ok: true,
+  items: [],
+  total: 2,
+  totals: { "example-org/private-repo": 0, "example-org/private-repo": 2 },
+  truncated: false,
+  divisions: { [COMPANY]: 2, "arc-000000000000": 88 },
+  repos: [
+    { name: "Arc", repo: "example-org/private-repo", divisions: null },
+    { name: "Company", repo: "example-org/private-repo", divisions: [COMPANY] },
+  ],
+  serves: [{ division: BRAND, serves: ["*"] }],
+};
+
+/**
+ * The SDK, faked: the page's own reads (`arc.records.list` for the map, `arc.tree` for the other arcs) answer from
+ * `answers` by method, as the gateway wraps them; a method with no answer fails as an unknown one.
+ */
+export function fakeSdk(answers: Record<string, unknown | ((params: Record<string, unknown>) => unknown)> = {}) {
+  const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    const answer = answers[method];
+    if (answer === undefined) return { ok: false, error: { code: "UNKNOWN", message: "unknown" } };
+    return { ok: true, payload: typeof answer === "function" ? (answer as (p: Record<string, unknown>) => unknown)(params) : answer };
+  });
+  return { openChat: vi.fn(), open: vi.fn(), request };
 }
 
-/** The page on its own, mounted with the context every page of the arc gets (`app.js`), over a fake SDK. */
-export function mountOrg(sdk = fakeSdk()) {
-  runArcLiveScripts(["dom.js", "model.js", "org-tree.js", "org.js"]);
+/** Lets the page's own reads answer. */
+export async function settle() {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+}
+
+/**
+ * The page on its own, mounted with the context every page of the arc gets (`app.js`), over a fake SDK. `arcs` is the
+ * app's list of arcs that wrote lately (`reads.loadChoices`).
+ */
+export function mountOrg(sdk = fakeSdk(), arcs: Array<{ key: string; name: string }> = []) {
+  runArcLiveScripts(["dom.js", "model.js", "reads.js", "org-tree.js", "org.js", "records-model.js"]);
   const ctx = {
     gw: () => sdk,
     chat: () => ROOT,
+    arcs: () => arcs,
     openChat: (key: string) => sdk.openChat(key),
     open: (kind: string, ref: string) => sdk.open(kind, ref),
   };
@@ -285,10 +246,28 @@ export function mountOrg(sdk = fakeSdk()) {
   return { page, sdk };
 }
 
-/** The tree's shape: each node's id, and its children's. */
-export const shape = (nodes: OrgNode[]): unknown[] => nodes.map((node) => (node.children ? { id: node.id, children: shape(node.children) } : { id: node.id }));
-export const all = (nodes: OrgNode[]): OrgNode[] => nodes.flatMap((node) => [node, ...all(node.children ?? [])]);
-export const ids = (nodes: OrgNode[]): string[] => all(nodes).map((node) => node.id);
+/** The diagram's nodes in its order, top to bottom, by id. */
+export const nodeIds = (root: ParentNode) => [...root.querySelectorAll("[data-org-node]")].map((node) => node.getAttribute("data-org-node"));
+/** A node of the diagram by its id. */
+export const nodeOf = (root: ParentNode, id: string) => [...root.querySelectorAll<HTMLElement>("[data-org-node]")].find((node) => node.getAttribute("data-org-node") === id) ?? null;
+/** The ids of the nodes drawn directly under a node. */
+export const under = (root: ParentNode, id: string) => {
+  const kids = [...(nodeOf(root, id)?.parentElement?.children ?? [])].find((el) => el.classList.contains("og-kids"));
+  return [...(kids?.children ?? [])].map((item) => item.firstElementChild?.getAttribute("data-org-node") ?? null);
+};
+/** What a node shows: its name, its lead line, its status and whom it serves. */
+export const nodeText = (root: ParentNode, id: string) => {
+  const node = nodeOf(root, id);
+  const text = (selector: string) => {
+    const el = node?.querySelector<HTMLElement>(selector);
+    return el && !el.hidden ? (el.textContent ?? "") : null;
+  };
+  // A lead is its name beside its face (whose initials are text too), or the words that say there is none.
+  const lead = text(".og-lead");
+  return { name: text(".og-name"), lead: lead === null ? null : (text(".og-lead .og-ln") ?? lead), status: text(".og-st"), serves: text(".og-serves") };
+};
+/** A press on a node's name, as a person makes it. */
+export const pressNode = (root: ParentNode, id: string) => (nodeOf(root, id)?.querySelector(".og-name") as HTMLButtonElement).click();
 
 export const panel = (page: Page) => page.el.querySelector(".org-panel") as HTMLElement;
 export const heading = (page: Page) => panel(page).querySelector("h2") as HTMLElement;

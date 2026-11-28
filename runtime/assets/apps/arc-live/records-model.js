@@ -394,6 +394,8 @@
       owner: owner,
       division: record ? divisionName(index.names, record.division) : laneName(index, latest, (holder || owner || {}).name),
       place: record ? divisionName(index.names, record.division) : placeOf(index, latest),
+      // The division by its id, for a count by division (the Organization page's): its record's, else its chat's lane.
+      divisionId: record ? record.division : model.laneOf(index, latest.sessionKey, (latest.divisions || [])[0]),
       movedAt: latest ? latest.at : null,
       date: record ? record.date : "",
       summary: record ? readable(record.summary, titles, index.names) : "",

@@ -29,7 +29,7 @@ import path from "node:path";
 import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
 import { orderScrubValues, scrubOrderedValues } from "../../vault/exact-scrub.js";
-import { type ArcRecordRepo, readArcRecordRepos } from "./arc-repos.js";
+import { type ArcRecordRepo, type ArcServes, readArcMap } from "./arc-repos.js";
 import { __testing as cacheTesting, makeRoomForRepos } from "./cache.js";
 import { isOpenDecision } from "./open-decisions.js";
 import { byDateThenId } from "./order.js";
@@ -99,6 +99,10 @@ export type RecordsAnswer =
       sections?: Record<TaskSection, number>;
       /** How many records of the kind each division holds, every repo. */
       divisions?: Record<string, number>;
+      /** The repos the arc's map names, each with the folders its line names (null: every one); absent with no list. */
+      repos?: Array<{ name: string; repo: string; divisions: string[] | null }>;
+      /** Which division serves which, as the arc's map says (`[*]`: every division); absent when it says none. */
+      serves?: ArcServes[];
       /** More matched than this page holds after it, or the walk left a record file out. */
       truncated: boolean;
     }
@@ -223,11 +227,30 @@ function itemOf(
 
 const repoKey = (repo: { owner: string; repo: string }) => `${repo.owner}/${repo.repo}`;
 
+/** The arc's map beside the records (A-1127-19): its repos and who serves whom, for Live arc's Organization diagram. */
+function withMap(answer: RecordsAnswer, listed: readonly ArcRecordRepo[] | null, serves: readonly ArcServes[]) {
+  if (!answer.ok) {
+    return answer;
+  }
+  const repos = listed?.map((entry) => ({ name: entry.name, repo: repoKey(entry), divisions: entry.divisions }));
+  return { ...answer, ...(repos ? { repos } : {}), ...(serves.length > 0 ? { serves: [...serves] } : {}) };
+}
+
 export async function listRecords(query: RecordsQuery, sources: RecordsSources): Promise<RecordsAnswer> {
   const { projectId } = query;
   const workspaces = (await sources.workspacesOf(projectId)).map((workspace) => path.resolve(workspace));
+  const map = await readArcMap(workspaces);
+  return withMap(await listFrom(query, sources, workspaces, map.repos), map.repos, map.serves);
+}
+
+async function listFrom(
+  query: RecordsQuery,
+  sources: RecordsSources,
+  workspaces: readonly string[],
+  listed: readonly ArcRecordRepo[] | null,
+): Promise<RecordsAnswer> {
+  const { projectId } = query;
   // The repos the arc names (A-1125-60), each read on its own; with none named, the project's memory's, as before.
-  const listed = await readArcRecordRepos(workspaces);
   if (listed && listed.length > 0) {
     const asked = query.repo?.toLowerCase();
     const named = asked === undefined ? listed : listed.filter((entry) => repoKey(entry).toLowerCase() === asked);

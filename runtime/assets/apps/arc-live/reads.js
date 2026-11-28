@@ -109,6 +109,51 @@
       });
   }
 
+  /**
+   * The arc's map as the records feed reads it (`arc.records.list`, from the arc's `ARC.md`): the repos it names with the
+   * division folders each line names (`repos`), which division serves which (`serves`), and how many tasks each division
+   * has filed (`filed`). Null when the feed cannot be read, as in a project with no records repo: the Organization page
+   * then draws the arc from its tree alone.
+   */
+  function arcMap(gw, chat) {
+    return gw.request("arc.records.list", { sessionKey: chat, kind: "task", limit: 1 }).then(
+      function (res) {
+        var read = answer(res);
+        if (!read.ok) return null;
+        var p = read.payload;
+        return {
+          repos: Array.isArray(p.repos) ? p.repos : [],
+          serves: Array.isArray(p.serves) ? p.serves : [],
+          filed: p.divisions && typeof p.divisions === "object" ? p.divisions : {},
+        };
+      },
+      function () {
+        return null;
+      },
+    );
+  }
+
+  /** Other arcs' trees, by any chat in each (`arc.tree`), each `{ tree }`; one that cannot be read is left out. */
+  function trees(gw, chats) {
+    return Promise.all(
+      (chats || []).map(function (chat) {
+        return gw.request("arc.tree", { sessionKey: chat, limit: TREE_LIMIT }).then(
+          function (res) {
+            var read = answer(res);
+            if (!read.ok) return null;
+            var p = read.payload;
+            return { tree: { rootKey: p.rootKey, sessions: p.sessions || [], divisions: p.divisions || [], truncated: p.truncated === true } };
+          },
+          function () {
+            return null;
+          },
+        );
+      }),
+    ).then(function (list) {
+      return list.filter(Boolean);
+    });
+  }
+
   /** The choice of arc, shown when there is more than one; `current` is the one on screen. */
   function drawChoices(list, current, onChoose) {
     var box = document.getElementById("choose");
@@ -131,5 +176,5 @@
     };
   }
 
-  window.ArcLiveReads = Object.freeze({ answer: answer, arc: arc, loadChoices: loadChoices, drawChoices: drawChoices });
+  window.ArcLiveReads = Object.freeze({ answer: answer, arc: arc, arcMap: arcMap, trees: trees, loadChoices: loadChoices, drawChoices: drawChoices });
 })();

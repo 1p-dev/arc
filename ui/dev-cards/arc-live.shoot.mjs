@@ -14,7 +14,7 @@
  * answer first, "2 more" opened, and "Explain more" pressed), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
- * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM` and `MANY` are described where they are read.
+ * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM`, `MANY` and `ORG_ONLY` are described where they are read.
  *
  * Then every page beside Now that has a tab in the row (Organization, and each other page once it is built), opened
  * with `?tab=<id>`: `arc-live-<id>-<width>-<theme>.png` at the page (1440), side panel (420) and phone (390) widths in
@@ -42,7 +42,7 @@ const clock = process.env.CLOCK ? new Date(process.env.CLOCK) : null;
 // `AVATARS_FROM=<origin>` answers /__avatars__/ from a live gateway (it needs no sign-in); without it the faces fall back
 // to their initials, as they do when a picture cannot load.
 const avatarsFrom = process.env.AVATARS_FROM ?? "";
-// `MANY=<n>` gives the sample's UI division n more chats, so the Organization shots show a division folded past 24.
+// `MANY=<n>` gives the sample's UI division n more chats, so the Organization page shows a crowded division as one node.
 const many = Math.max(0, Math.floor(Number(process.env.MANY) || 0));
 const out = path.resolve(process.argv[2] ?? "arc-live-shots");
 mkdirSync(out, { recursive: true });
@@ -170,6 +170,31 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
 const sideways = [];
 /** Now shots whose parts left a hole in their column, or reached past their card's or the page's edge. */
 const badLayouts = [];
+
+// `ORG_ONLY=1` shoots the Organization page alone, at each width, and its detail: for a sample of a real arc, which
+// holds no questions for the send checks below.
+if (process.env.ORG_ONLY === "1") {
+  for (const shot of [
+    { width: 1440, height: 900, theme: "light", full: true },
+    { width: 1440, height: 900, theme: "dark", full: true },
+    { width: 820, height: 900, theme: "light", full: true },
+    { width: 420, height: 900, theme: "light", full: true },
+    { width: 390, height: 844, theme: "light", full: false },
+  ]) {
+    const errorsBefore = errors.length;
+    const { context, page } = await open({ width: shot.width, height: shot.height, theme: shot.theme, calm: false, query: "tab=organization" });
+    await sleep(900);
+    const file = `arc-live-organization-${shot.width}-${shot.theme}.png`;
+    await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
+    console.log(JSON.stringify(await tabFacts(page, "organization", file, errorsBefore)));
+    await orgDiagram(page, file, shot);
+    await context.close();
+  }
+  await browser.close();
+  console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
+  console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
+  process.exit(errors.length || sideways.length ? 1 : 0);
+}
 
 /**
  * How Now's parts sit, run in the page (Frank, 25 Nov 2026 15:28: "the columns and rows are badly organized"): each
@@ -634,7 +659,7 @@ async function tabFacts(page, tab, shot, errorsBefore) {
 
 const TAB_SHOTS = [
   { width: 1440, height: 900, theme: "light", full: true },
-  // A pane beside the chat, wide enough for the chart rather than its lines.
+  // A pane beside the chat.
   { width: 820, height: 900, theme: "light", full: false },
   { width: 820, height: 900, theme: "dark", full: false },
   { width: 420, height: 900, theme: "light", full: false },
@@ -643,8 +668,8 @@ const TAB_SHOTS = [
   { width: 420, height: 900, theme: "light", full: false, single: true },
 ];
 
-// Each page beside Now, as it first draws over the sample. The sleep lets a page that draws in the next frame (the org
-// chart fits itself then) settle before the shot.
+// Each page beside Now, as it first draws over the sample. The sleep lets a page that draws in the next frame (the
+// Organization diagram measures its lines then) settle before the shot.
 for (const tab of await tabsBesideNow()) {
   for (const shot of TAB_SHOTS) {
     const errorsBefore = errors.length;
@@ -654,96 +679,73 @@ for (const tab of await tabsBesideNow()) {
     const file = `arc-live-${tab}-${shot.width}-${shot.theme}${shot.single ? "-single" : ""}.png`;
     await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
     console.log(JSON.stringify(await tabFacts(page, tab, file, errorsBefore)));
-    if (tab === "organization" && !shot.single) await orgZooms(page, `arc-live-${tab}-${shot.width}-${shot.theme}`);
+    if (tab === "organization") await orgDiagram(page, file, shot);
     await context.close();
   }
 }
 
 /**
- * The org chart's own facts: the zoom it is at, how many nodes across a tray takes, how many nodes it draws, and
- * whether each corner of the chart can be dragged to the middle of the view (A-1123-01, Frank 15:04): with the view
- * scrolled to its far end, the chart's far corner must reach the middle, and to its start, its near corner. The view is
- * put back where it was.
+ * The Organization page's diagram (A-1127-19), in one line: its nodes by name, the lines drawn between them, any node
+ * past its arc's column or the window (`cut`), whether the diagram starts where the search above it does (`aligned`:
+ * it takes its place in the page), and any border, margin, padding or background of its own (`frame`: Frank, 27 Nov
+ * 2026, 23:11, "no border or margin of its own"). Then a press on the first division's name, which opens its detail
+ * (`<base>-detail.png`) with its people and chats listed.
  */
-async function orgFacts(page) {
-  return page.evaluate(() => {
-    const box = document.querySelector('[data-org-chart="tree"]');
-    // The viewport is the box itself: its sizer, and the scaled layer inside that.
-    const layer = box?.querySelector(":scope > div > div");
-    if (!box || !layer) return { zoom: null, trays: [], nodes: 0 };
-    const at = { left: box.scrollLeft, top: box.scrollTop };
-    const frame = box.getBoundingClientRect();
-    const middle = { x: frame.left + box.clientWidth / 2, y: frame.top + box.clientHeight / 2 };
-    box.scrollLeft = box.scrollWidth;
-    box.scrollTop = box.scrollHeight;
-    const far = layer.getBoundingClientRect();
-    const farReach = { x: Math.round(far.right - middle.x), y: Math.round(far.bottom - middle.y) };
-    box.scrollLeft = 0;
-    box.scrollTop = 0;
-    const near = layer.getBoundingClientRect();
-    const nearReach = { x: Math.round(near.left - middle.x), y: Math.round(near.top - middle.y) };
-    box.scrollLeft = at.left;
-    box.scrollTop = at.top;
+async function orgDiagram(page, base, shot) {
+  const facts = await page.evaluate(() => {
+    const og = document.querySelector("#panel-organization .og");
+    const bar = document.querySelector("#panel-organization .org-search");
+    if (!og || og.hidden) return { nodes: [], drawn: false };
+    const width = document.documentElement.clientWidth;
+    const nodes = [...og.querySelectorAll("[data-org-node]")];
+    const cut = nodes
+      .filter((node) => {
+        const r = node.getBoundingClientRect();
+        const column = node.closest(".og-arcs > .og-item").getBoundingClientRect();
+        return r.right > Math.min(width, column.right) + 0.5 || r.left < column.left - 0.5;
+      })
+      .map((node) => node.querySelector(".og-name").textContent);
+    const style = (el) => getComputedStyle(el);
+    const frame = [og, og.querySelector(".og-arcs")].flatMap((el) => {
+      const s = style(el);
+      const own = [];
+      for (const side of ["Top", "Right", "Bottom", "Left"]) {
+        if (parseFloat(s[`border${side}Width`]) > 0) own.push(`border-${side.toLowerCase()}`);
+        if (parseFloat(s[`margin${side}`]) !== 0) own.push(`margin-${side.toLowerCase()}`);
+        if (parseFloat(s[`padding${side}`]) !== 0) own.push(`padding-${side.toLowerCase()}`);
+      }
+      if (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent") own.push("background");
+      if (s.boxShadow !== "none") own.push("box-shadow");
+      return own.map((what) => `${el.className}:${what}`);
+    });
     return {
-      zoom: box.getAttribute("data-pan-zoom"),
-      trays: [...document.querySelectorAll("[data-org-chart-tray]")].map((tray) => Number(tray.getAttribute("data-org-chart-tray"))),
-      nodes: box.querySelectorAll("[data-org-chart-node]").length,
-      // Within a pixel or two of 0: the corner reaches the middle and no further.
-      farCornerFromMiddle: farReach,
-      nearCornerFromMiddle: nearReach,
-      sidewaysBars: getComputedStyle(box).scrollbarWidth,
+      drawn: true,
+      nodes: nodes.map((node) => node.querySelector(".og-name").textContent),
+      leadless: nodes.filter((node) => node.classList.contains("og-nolead")).length,
+      serves: [...og.querySelectorAll(".og-serves:not([hidden])")].map((el) => el.textContent),
+      lines: og.querySelectorAll(".og-lines path").length,
+      dashed: og.querySelectorAll(".og-lines path.og-serve").length,
+      cut,
+      aligned: Math.round(og.getBoundingClientRect().left) === Math.round(bar.getBoundingClientRect().left),
+      frame,
+      nodeBackground: style(nodes[0]).backgroundColor,
     };
   });
-}
-
-/**
- * The Organization page's chart as it opened, then zoomed in two steps and fitted whole with the corner's buttons
- * (A-1123-01: "zoomed out and in"): `<base>-zoomin.png` and `<base>-fitall.png`, with the chart's facts for each.
- */
-async function orgZooms(page, base) {
-  console.log(JSON.stringify({ shot: `${base}.png`, chart: await orgFacts(page) }));
-  const button = (name) => page.locator(`[data-org-chart="tree"] button[aria-label="${name}"], button[aria-label="${name}"]`).first();
-  if (!(await button("Zoom in").count())) return;
-  await button("Zoom in").click();
-  await button("Zoom in").click();
-  await sleep(300);
-  await page.screenshot({ path: path.join(out, `${base}-zoomin.png`), fullPage: false });
-  console.log(JSON.stringify({ shot: `${base}-zoomin.png`, chart: await orgFacts(page) }));
-  await button("Fit to the view").click();
-  await sleep(300);
-  await page.screenshot({ path: path.join(out, `${base}-fitall.png`), fullPage: false });
-  console.log(JSON.stringify({ shot: `${base}-fitall.png`, chart: await orgFacts(page) }));
-  // The most and the least zoom, the most seen dragged to its far corner (Frank 15:04: "at 164% ... only empty canvas").
-  // One step at a time: a button turns disabled a frame after its bound is reached, so each click waits a beat.
-  const stepTo = async (name, most) => {
-    for (let i = 0; i < most; i += 1) {
-      if (await button(name).isDisabled()) return;
-      await button(name).click({ timeout: 2000 }).catch(() => {});
-      await sleep(80);
-    }
-  };
-  await stepTo("Zoom in", 20);
-  await sleep(200);
-  await page.evaluate(() => {
-    const box = document.querySelector('[data-org-chart="tree"]');
-    if (box) Object.assign(box, { scrollLeft: box.scrollWidth, scrollTop: box.scrollHeight });
+  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.aligned && facts.frame.length === 0;
+  console.log(JSON.stringify({ shot: base, diagram: facts, ok }));
+  if (!ok) errors.push(`organization diagram at ${shot.width}/${shot.theme}: ${JSON.stringify(facts)}`);
+  if (shot.single) return;
+  const first = page.locator("#panel-organization .og-div .og-name").first();
+  if (!(await first.count())) return;
+  await first.click();
+  await sleep(400);
+  const detail = await page.evaluate(() => {
+    const panel = document.querySelector("#panel-organization .org-panel");
+    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0 };
   });
-  await sleep(300);
-  await page.screenshot({ path: path.join(out, `${base}-max-corner.png`), fullPage: false });
-  console.log(JSON.stringify({ shot: `${base}-max-corner.png`, chart: await orgFacts(page) }));
-  await stepTo("Zoom out", 40);
-  await sleep(300);
-  await page.screenshot({ path: path.join(out, `${base}-min.png`), fullPage: false });
-  console.log(JSON.stringify({ shot: `${base}-min.png`, chart: await orgFacts(page) }));
-  await button("Fit to the view").click();
-  await sleep(300);
-  // A division's "N more chats", pressed with the pointer still on the chart: the group opens there and then.
-  const more = page.locator('[data-org-chart="tree"] [data-org-chart-node^="more:"]').first();
-  if (!(await more.count())) return;
-  await more.click();
-  await sleep(600);
-  await page.screenshot({ path: path.join(out, `${base}-open.png`), fullPage: false });
-  console.log(JSON.stringify({ shot: `${base}-open.png`, chart: await orgFacts(page), less: await page.locator('[data-org-chart-node^="less:"]').count() }));
+  await page.screenshot({ path: path.join(out, base.replace(/\.png$/, "-detail.png")), fullPage: false });
+  console.log(JSON.stringify({ shot: base.replace(/\.png$/, "-detail.png"), detail, ok: detail.open && detail.rows > 0 }));
+  if (!detail.open || detail.rows === 0) errors.push(`organization detail at ${shot.width}/${shot.theme}: ${JSON.stringify(detail)}`);
 }
 
 /*
@@ -791,24 +793,21 @@ if ((await tabsBesideNow()).includes("decisions")) {
   await context.close();
 }
 
-// A crowded division (MANY=<n>): a press on its group opens it in place with the pointer still on the chart, on the
-// chart this branch ships (runtime/assets/apps/org-chart.js). Mai, 25 Nov 2026 14:40: on mai the press only selected it.
+// A crowded division (MANY=<n>): still one node on the diagram, and its detail lists every one of its chats.
 if (many) {
   const { context, page } = await open({ width: 1440, height: 900, theme: "light", calm: false, query: "tab=organization" });
   await sleep(900);
-  const before = await page.locator("[data-org-chart-node]").count();
-  await page.locator('[data-org-chart-node^="more:"]').first().click();
-  await sleep(900);
+  const ui = page.locator("#panel-organization .og-div .og-name", { hasText: /^UI$/ }).first();
+  await ui.click();
+  await sleep(600);
   const facts = await page.evaluate(() => ({
-    less: !!document.querySelector('[data-org-chart-node^="less:"]'),
-    boxes: document.querySelectorAll("[data-org-chart-node]").length,
-    detail: !!document.querySelector(".org-panel:not([hidden])"),
+    nodes: document.querySelectorAll("#panel-organization [data-org-node]").length,
+    rows: document.querySelectorAll("#panel-organization .org-panel .org-rows .org-row").length,
   }));
-  await page.screenshot({ path: path.join(out, "arc-live-organization-opened.png"), fullPage: false });
-  const ok = facts.less && facts.boxes > before && !facts.detail;
-  console.log(JSON.stringify({ shot: "arc-live-organization-opened.png", before, ...facts, ok }));
-  if (!ok) errors.push(`opening a group: ${JSON.stringify({ before, ...facts })}`);
-
+  await page.screenshot({ path: path.join(out, "arc-live-organization-crowded.png"), fullPage: false });
+  const ok = facts.rows > many;
+  console.log(JSON.stringify({ shot: "arc-live-organization-crowded.png", ...facts, ok }));
+  if (!ok) errors.push(`a crowded division's detail: ${JSON.stringify(facts)}`);
   await context.close();
 }
 
