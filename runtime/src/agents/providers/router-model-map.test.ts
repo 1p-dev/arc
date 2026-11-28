@@ -3,10 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  applyRouterModelMap,
-  exportCliProxyModelAliasesYaml,
-  loadOperatorRouterModelMap,
-  resolveOperatorRouterModelMapPath,
+  exportCliProxyModelAliases,
+  operatorRouterModelMapPath,
+  readOperatorRouterModelMap,
+  resolveRouterModelMapping,
+  type RouterCanonicalModelRow,
+  type RouterCatalogueLookup,
 } from "./router-model-map.js";
 import type { DiscoveredRouterModelRaw, RouterModelMapConfig } from "./router-provider.types.js";
 
@@ -17,6 +19,53 @@ function makeTempStateDir(): string {
   tempDirs.push(dir);
   return dir;
 }
+
+const CANONICAL_ROWS: readonly RouterCanonicalModelRow[] = [
+  {
+    provider: "anthropic",
+    id: "claude-opus-4-6",
+    name: "Claude Opus 4.6",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    contextWindow: 1_000_000,
+    maxTokens: 64_000, // secret-scan-ok: model output token limit field
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    capabilities: { agentic: "native", chat: "native", coding: "native" },
+  },
+  {
+    provider: "anthropic",
+    id: "claude-sonnet-5-5",
+    name: "Claude Sonnet 5.5",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    contextWindow: 1_000_000,
+    maxTokens: 64_000, // secret-scan-ok: model output token limit field
+    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    capabilities: { agentic: "native", chat: "native", coding: "native" },
+  },
+  {
+    provider: "openai",
+    id: "gpt-5.4",
+    name: "GPT-5.4",
+    api: "openai-responses",
+    reasoning: true,
+    input: ["text", "image"],
+    contextWindow: 400_000,
+    maxTokens: 128_000, // secret-scan-ok: model output token limit field
+    cost: { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
+    capabilities: { agentic: "native", chat: "native" },
+  },
+];
+
+const catalogLookup: RouterCatalogueLookup = {
+  findRow: (provider, id) =>
+    CANONICAL_ROWS.find(
+      (r) => r.provider.toLowerCase() === provider.toLowerCase() && r.id.toLowerCase() === id.toLowerCase(),
+    ),
+  findByBareId: (id) => CANONICAL_ROWS.filter((r) => r.id.toLowerCase() === id.toLowerCase()),
+};
 
 afterEach(() => {
   while (tempDirs.length > 0) {
@@ -32,7 +81,7 @@ describe("router-model-map", () => {
     const stateDir = makeTempStateDir();
     const overrideDir = path.join(stateDir, "router-model-maps");
     fs.mkdirSync(overrideDir, { recursive: true });
-    const operatorOverride: RouterModelMapConfig = {
+    const operatorOverrideOnDisk: RouterModelMapConfig = {
       version: 1,
       entries: [
         {
@@ -41,18 +90,19 @@ describe("router-model-map", () => {
           wire: "anthropic-messages",
           costMode: "override",
           costOverride: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
-          billing: { mode: "per-token", label: "Custom Proxy" },
         },
       ],
     };
-    fs.writeFileSync(path.join(overrideDir, "test-router.json"), JSON.stringify(operatorOverride), "utf8");
+    fs.writeFileSync(path.join(overrideDir, "test-router.json"), JSON.stringify(operatorOverrideOnDisk), "utf8");
+    const operatorOverride = readOperatorRouterModelMap("test-router", stateDir);
+    expect(operatorOverride).toBeDefined();
 
-    const extensionMap: RouterModelMapConfig = {
+    const defaultMap: RouterModelMapConfig = {
       version: 1,
       entries: [
         {
           routerId: "my-claude-alias",
-          canonical: "anthropic/claude-sonnet-4-6",
+          canonical: "anthropic/claude-sonnet-5-5",
           wire: "anthropic-messages",
         },
         {
@@ -78,19 +128,22 @@ describe("router-model-map", () => {
       { id: "mystery-model-x" },
     ];
 
-    const enriched = applyRouterModelMap({
-      provider: "test-router",
-      baseUrl: "http://127.0.0.1:8317/v1",
-      defaultApi: "openai-completions",
-      wireBaseUrls: {
-        "anthropic-messages": "http://127.0.0.1:8317",
-        "openai-responses": "http://127.0.0.1:8317/v1",
-        "openai-completions": "http://127.0.0.1:8317/v1",
-      },
-      models: rawModels,
-      extensionMap,
-      stateDir,
-    });
+    const wireBaseUrls = {
+      "anthropic-messages": "http://127.0.0.1:8317",
+      "openai-responses": "http://127.0.0.1:8317/v1",
+      "openai-completions": "http://127.0.0.1:8317/v1",
+    } as const;
+
+    const enriched = rawModels.map((rawModel) =>
+      resolveRouterModelMapping({
+        rawModel,
+        defaultApi: "openai-completions",
+        wireBaseUrls,
+        defaultMap,
+        operatorOverride,
+        catalogLookup,
+      }),
+    );
 
     // Every single router-listed model is emitted.
     expect(enriched.map((m) => m.id)).toEqual([
@@ -107,9 +160,8 @@ describe("router-model-map", () => {
     expect(overrideHit.canonicalRef).toBe("anthropic/claude-opus-4-6");
     expect(overrideHit.api).toBe("anthropic-messages");
     expect(overrideHit.baseUrl).toBe("http://127.0.0.1:8317");
-    expect(overrideHit.costUnknown).toBeUndefined();
+    expect(overrideHit.costUnknown).toBe(false);
     expect(overrideHit.cost).toEqual({ input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 });
-    expect(overrideHit.billing).toEqual({ mode: "per-token", label: "Custom Proxy" });
 
     // 2. Extension default map applies when no operator override matches.
     const extHit = enriched[1];
@@ -154,27 +206,27 @@ describe("router-model-map", () => {
 
   it("rejects path traversal in operator override provider ids and fails open on malformed JSON", () => {
     const stateDir = makeTempStateDir();
-    expect(resolveOperatorRouterModelMapPath("../escape", stateDir)).toBeUndefined();
-    expect(resolveOperatorRouterModelMapPath("a/b", stateDir)).toBeUndefined();
-    expect(loadOperatorRouterModelMap("../escape", stateDir)).toBeUndefined();
+    expect(operatorRouterModelMapPath("../escape", stateDir)).toBeUndefined();
+    expect(operatorRouterModelMapPath("a/b", stateDir)).toBeUndefined();
+    expect(readOperatorRouterModelMap("../escape", stateDir)).toBeUndefined();
 
     const dir = path.join(stateDir, "router-model-maps");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "broken.json"), "{not valid json", "utf8");
-    expect(loadOperatorRouterModelMap("broken", stateDir)).toBeUndefined();
+    expect(readOperatorRouterModelMap("broken", stateDir)).toBeUndefined();
   });
 
   it("exports CLIProxyAPI oauth-model-alias YAML deterministically", () => {
-    const yaml = exportCliProxyModelAliasesYaml([
-      { channel: "claude", name: "claude-sonnet-5-5", alias: "arc-sonnet", fork: true },
-      { channel: "codex", name: "gpt-5.4", alias: "arc:codex" },
+    const yaml = exportCliProxyModelAliases([
+      { routerId: "arc-sonnet", canonical: "anthropic/claude-sonnet-5-5" },
+      { routerId: "arc:codex", canonical: "openai/gpt-5.4" },
     ]);
     expect(yaml).toContain("oauth-model-alias:");
-    expect(yaml).toContain("  claude:");
-    expect(yaml).toContain("    - name: claude-sonnet-5-5");
-    expect(yaml).toContain("      alias: arc-sonnet");
-    expect(yaml).toContain("      fork: true");
-    expect(yaml).toContain("  codex:");
-    expect(yaml).toContain('      alias: "arc:codex"');
+    expect(yaml).toContain("  anthropic:");
+    expect(yaml).toContain('    - name: "arc-sonnet"');
+    expect(yaml).toContain('      alias: "claude-sonnet-5-5"');
+    expect(yaml).toContain("  openai:");
+    expect(yaml).toContain('    - name: "arc:codex"');
+    expect(yaml).toContain('      alias: "gpt-5.4"');
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkProviderFile,
   INHERITS_FROM_MIN_RUNTIME,
   readProviderFile,
   resolveCatalogueInheritance,
@@ -10,6 +9,9 @@ import {
 function makeCanonicalAnthropicFile(): ProviderFile {
   return {
     provider: "anthropic",
+    superseded: {},
+    removed: [],
+    disabled: [],
     models: [
       {
         id: "claude-sonnet-5-5",
@@ -25,7 +27,6 @@ function makeCanonicalAnthropicFile(): ProviderFile {
           power: 9,
           speed: 7,
           speedBasis: "measured",
-          speedSource: "artificial-analysis",
           outputTokensPerSecond: 80,
         },
         effort: {
@@ -46,7 +47,7 @@ function makeCanonicalAnthropicFile(): ProviderFile {
 describe("catalogue inheritsFrom row pointer", () => {
   it("resolves valid inheritsFrom rows, stamps borrowed speedBasis, and keeps child cost/id/name", () => {
     const anthropic = makeCanonicalAnthropicFile();
-    const routerFile: ProviderFile = {
+    const rawRouter = {
       provider: "sample-router",
       models: [
         {
@@ -56,15 +57,26 @@ describe("catalogue inheritsFrom row pointer", () => {
           minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
           api: "anthropic-messages",
           cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-        } as unknown as ProviderFile["models"][number],
+        },
       ],
     };
 
-    expect(checkProviderFile(routerFile)).toEqual([]);
-    const resolved = resolveCatalogueInheritance([anthropic, routerFile]);
-    expect(resolved.errors).toEqual([]);
+    const parsed = readProviderFile(rawRouter, {
+      provider: "sample-router",
+      runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
 
-    const child = resolved.files[1].models[0];
+    const resolved = resolveCatalogueInheritance([anthropic, parsed.value]);
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+
+    const child = resolved.value[1].models[0];
     expect(child.id).toBe("sonnet-5-5-via-router");
     expect(child.name).toBe("Sonnet 5.5 (Router)");
     expect(child.inheritsFrom).toBe("anthropic/claude-sonnet-5-5");
@@ -91,8 +103,14 @@ describe("catalogue inheritsFrom row pointer", () => {
         },
       ],
     };
-    const errorsMissing = checkProviderFile(missingVersion);
-    expect(errorsMissing.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
+    const missingRes = readProviderFile(missingVersion, {
+      provider: "sample-router",
+      runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+    });
+    expect(missingRes.ok).toBe(false);
+    if (!missingRes.ok) {
+      expect(missingRes.errors.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
+    }
 
     const oldVersion = {
       provider: "sample-router",
@@ -106,8 +124,14 @@ describe("catalogue inheritsFrom row pointer", () => {
         },
       ],
     };
-    const errorsOld = checkProviderFile(oldVersion);
-    expect(errorsOld.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
+    const oldRes = readProviderFile(oldVersion, {
+      provider: "sample-router",
+      runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+    });
+    expect(oldRes.ok).toBe(false);
+    if (!oldRes.ok) {
+      expect(oldRes.errors.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
+    }
 
     const gated = {
       provider: "sample-router",
@@ -121,9 +145,15 @@ describe("catalogue inheritsFrom row pointer", () => {
         },
       ],
     };
-    const oldRuntimeRead = readProviderFile(gated, { runtimeVersion: "4.0.40" });
-    expect(oldRuntimeRead.file?.models).toEqual([]);
-    expect(oldRuntimeRead.dropped).toHaveLength(1);
+    const oldRuntimeRead = readProviderFile(gated, {
+      provider: "sample-router",
+      runtimeVersion: "4.0.40",
+      lenient: true,
+    });
+    expect(oldRuntimeRead.ok).toBe(true);
+    if (oldRuntimeRead.ok) {
+      expect(oldRuntimeRead.value.models).toEqual([]);
+    }
   });
 
   it("rejects dangling target, self-reference, and chained inheritance", () => {
@@ -131,6 +161,9 @@ describe("catalogue inheritsFrom row pointer", () => {
 
     const dangling: ProviderFile = {
       provider: "r1",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "m1",
@@ -141,12 +174,17 @@ describe("catalogue inheritsFrom row pointer", () => {
         } as unknown as ProviderFile["models"][number],
       ],
     };
-    expect(resolveCatalogueInheritance([anthropic, dangling]).errors.some((e) => e.includes("not a current row"))).toBe(
-      true,
-    );
+    const danglingRes = resolveCatalogueInheritance([anthropic, dangling]);
+    expect(danglingRes.ok).toBe(false);
+    if (!danglingRes.ok) {
+      expect(danglingRes.errors.some((e) => e.includes("not a current row"))).toBe(true);
+    }
 
     const selfRef: ProviderFile = {
       provider: "r2",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "m1",
@@ -157,12 +195,17 @@ describe("catalogue inheritsFrom row pointer", () => {
         } as unknown as ProviderFile["models"][number],
       ],
     };
-    expect(
-      resolveCatalogueInheritance([anthropic, selfRef]).errors.some((e) => e.includes("cannot reference itself")),
-    ).toBe(true);
+    const selfRes = resolveCatalogueInheritance([anthropic, selfRef]);
+    expect(selfRes.ok).toBe(false);
+    if (!selfRes.ok) {
+      expect(selfRes.errors.some((e) => e.includes("cannot reference itself"))).toBe(true);
+    }
 
     const middle: ProviderFile = {
       provider: "r3",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "mid",
@@ -175,6 +218,9 @@ describe("catalogue inheritsFrom row pointer", () => {
     };
     const chained: ProviderFile = {
       provider: "r4",
+      superseded: {},
+      removed: [],
+      disabled: [],
       models: [
         {
           id: "leaf",
@@ -185,10 +231,10 @@ describe("catalogue inheritsFrom row pointer", () => {
         } as unknown as ProviderFile["models"][number],
       ],
     };
-    expect(
-      resolveCatalogueInheritance([anthropic, middle, chained]).errors.some((e) =>
-        e.includes("chained inheritance is not allowed"),
-      ),
-    ).toBe(true);
+    const chainedRes = resolveCatalogueInheritance([anthropic, middle, chained]);
+    expect(chainedRes.ok).toBe(false);
+    if (!chainedRes.ok) {
+      expect(chainedRes.errors.some((e) => e.includes("chained inheritance is not allowed"))).toBe(true);
+    }
   });
 });

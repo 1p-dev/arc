@@ -576,13 +576,12 @@ export async function loadModelCatalog(params?: {
               : canonicalMeta.grades
             : undefined);
         const entryApi = normalizeConfiguredModelApi((entry as { api?: unknown }).api);
+        const rawEntryMaxTokens = (entry as unknown as { maxTokens?: unknown }).maxTokens; // secret-scan-ok: model output token limit field
         const maxTokens =
           curated?.maxTokens ??
           canonicalMeta?.maxTokens ??
-          (discoveredMeta?.maxTokensKnown === true &&
-          typeof (entry as { maxTokens?: unknown }).maxTokens === "number" &&
-          (entry as { maxTokens: number }).maxTokens > 0
-            ? (entry as { maxTokens: number }).maxTokens
+          (discoveredMeta?.maxTokensKnown === true && typeof rawEntryMaxTokens === "number" && rawEntryMaxTokens > 0
+            ? rawEntryMaxTokens
             : undefined);
         models.push({
           id,

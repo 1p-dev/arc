@@ -114,7 +114,7 @@ describe("router-capabilities", () => {
           latencyMs: 42,
         }),
         ownTest: () => undefined,
-        connection: async () => ({ ok: false, reason: "not-connected" }),
+        connection: async () => ({ ok: false, provider: "sample-router", reason: "not-connected" }),
         address: async () => ({ ok: true, method: "address" }),
         routerProbe: async () => degradedReport,
         now: () => 1000,

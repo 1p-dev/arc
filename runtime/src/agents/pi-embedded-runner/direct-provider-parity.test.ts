@@ -101,14 +101,14 @@ function curatedRow(provider: string, predicate?: (row: ReturnType<typeof curate
 
 function makeModel(
   provider: string,
-  row: { id: string; name: string; api: string; contextWindow?: number; maxTokens?: number; reasoning?: boolean },
+  row: { id: string; name: string; api?: string; contextWindow?: number; maxTokens?: number; reasoning?: boolean },
   baseUrl: string,
 ): Model<Api> {
   return {
     id: row.id,
     name: row.name,
     provider,
-    api: row.api as Api,
+    api: (row.api ?? "openai-completions") as Api,
     baseUrl,
     reasoning: row.reasoning ?? true,
     input: ["text", "image"],
@@ -129,7 +129,7 @@ async function captureWrappedRequest(params: {
 }) {
   let capturedPayload: unknown;
   let capturedOptions: Record<string, unknown> | undefined;
-  let capturedHeaders: Record<string, string> | undefined;
+  let capturedHeaders: Record<string, string | null> | undefined;
 
   const baseStreamFn: StreamFn = (model, _context, options) => {
     const opts = (options ?? {}) as SimpleStreamOptions & Record<string, unknown>;
@@ -402,6 +402,7 @@ describe("direct-provider byte-identical parity (A-1128-06)", () => {
           provider: "amazon-bedrock",
           modelId: bedrockClaude.id,
           api: "bedrock-converse-stream",
+          requestParams: undefined,
         }),
       },
       openrouter: {
@@ -410,7 +411,8 @@ describe("direct-provider byte-identical parity (A-1128-06)", () => {
         lifetime: resolvePromptCacheLifetime({
           provider: "openrouter",
           modelId: openrouterClaude.id,
-          api: openrouterClaude.api,
+          api: openrouterClaude.api ?? "openai-completions",
+          requestParams: undefined,
         }),
       },
       xai: {
@@ -425,6 +427,7 @@ describe("direct-provider byte-identical parity (A-1128-06)", () => {
           provider: "cloud-ollama",
           modelId: "llama3",
           api: "ollama",
+          requestParams: undefined,
         }),
         wire: rowWire({
           provider: "ollama",

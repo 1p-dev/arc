@@ -1,0 +1,7 @@
+{
+  "subpath": "router-provider",
+  "modules": 11,
+  "note": [
+    "Leaf router-provider seam: pure types, inbound/outbound model-map engine, wire capability probe/cache, feature-carry resolver, plus leaf helpers (canon/paths, infra/timeout, provider-id, self-hosted-provider-defaults). Reaches no channel extension or plugin runtime."
+  ]
+}
