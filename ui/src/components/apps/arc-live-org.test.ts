@@ -471,12 +471,16 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     const { page } = mountOrg(fakeSdk({ "arc.records.list": map }));
     page.update(READ, NOW);
     await settle();
-    expect(figuresOf(page.el, division(ARC))).toEqual(["1 at work", "1 chats", "83 filed"]);
+    const filed = (id: string) => nodeOf(page.el, id)?.querySelector<HTMLElement>(".og-filed:not([hidden])")?.textContent ?? null;
+    expect(filed(division(ARC))).toBe("83 filed");
     expect(nodeText(page.el, division(ARC)).status).toBe("1 at work · 1 chat · 83 filed tasks · active 4 min ago");
-    expect(figuresOf(page.el, division(COMPANY))).toEqual(["2 filed"]);
+    expect(filed(division(COMPANY))).toBe("2 filed");
     expect(nodeText(page.el, division(COMPANY)).status).toBe("2 filed tasks");
-    // A division with none says none: no zero, no figure.
-    expect(figuresOf(page.el, division(UI)).join()).not.toContain("filed");
+    // The record is said in the foot, apart from the work under way (the figures).
+    expect(figuresOf(page.el, division(ARC))).toEqual(["1 at work", "1 chats"]);
+    expect(figuresOf(page.el, division(COMPANY))).toEqual([]);
+    // A division with none says none: no zero, nothing drawn.
+    expect(filed(division(UI))).toBeNull();
     expect(nodeText(page.el, division(UI)).status).not.toContain("filed");
   });
 

@@ -314,6 +314,7 @@
         chat: lead ? lead.key : null,
         warning: false,
         node: id,
+        mark: node.mark,
         text: name.toLowerCase(),
       });
       return node;
@@ -336,6 +337,7 @@
         chat: null,
         warning: false,
         node: id,
+        mark: markOf(d.id, d.name),
         text: d.name.toLowerCase(),
       });
       into.order.push(id);

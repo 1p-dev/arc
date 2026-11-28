@@ -159,10 +159,14 @@
         return;
       }
       shownName = item.name;
-      var key = item.kind + "\n" + (item.agentId || "") + "\n" + item.name;
+      var key = item.kind + "\n" + (item.agentId || "") + "\n" + item.name + (item.mark ? "\n" + item.mark.icon + item.mark.hue : "");
       if (face._key !== key) {
         face.textContent = "";
-        face.appendChild(item.kind === "division" ? h("span", { class: "og-mark og-mark-d", style: "--s:" + DETAIL_FACE_PX + "px" }, dom.icon("division", 20)) : dom.face(item.agentId, item.name, DETAIL_FACE_PX));
+        face.appendChild(
+          item.kind === "division"
+            ? h("span", { class: "og-mark og-mark-d og-accent", style: "--s:" + DETAIL_FACE_PX + "px;--dh:" + item.mark.hue }, dom.icon(item.mark.icon, 20))
+            : dom.face(item.agentId, item.name, DETAIL_FACE_PX),
+        );
         face._key = key;
       }
       name(item.name, item.chat, item.kind);
@@ -315,6 +319,12 @@
       li._name.textContent = node.name;
       var lead = node.lead;
       var hit = arc ? "Open the chat" : lead ? node.name + ": open " + lead.name + "'s chat" : "Show its people and chats";
+      var go = arc || lead ? "chat" : "chevron-right";
+      if (li._go !== go) {
+        li._goBox.textContent = "";
+        li._goBox.appendChild(dom.icon(go, 16));
+        li._go = go;
+      }
       li._hit.title = hit;
       li._hit.setAttribute("aria-label", hit);
       if (arc) {
@@ -342,10 +352,13 @@
       li._when.hidden = !facts.last;
       li._whenText.textContent = facts.last;
       li._when.title = facts.last ? "Last active " + facts.last : "";
+      li._filed.hidden = !(facts.filed > 0);
+      li._filedText.textContent = facts.filed > 0 ? facts.filed + " filed" : "";
+      li._filed.title = facts.filed > 0 ? WORDS.filed(facts.filed) : "";
       var parts = node.leadless ? node.parts.slice(1) : node.parts;
       li._status.textContent = parts.join(" · ");
       li._status.hidden = !parts.length;
-      li._foot.hidden = li._when.hidden && (arc || !node.serves);
+      li._foot.hidden = li._when.hidden && li._filed.hidden && (arc || !node.serves);
       li._kids.hidden = !node.children.length;
       li._draw(node.children);
     }
@@ -354,9 +367,10 @@
       make: function (node) {
         var arc = node.kind === "arc";
         var li = h("li", { class: "og-item" });
-        var markBox = h("span", { class: "og-mark" + (arc ? "" : " og-mark-d") });
+        var markBox = h("span", { class: "og-mark" + (arc ? "" : " og-mark-d"), style: arc ? "--s:" + ARC_FACE_PX + "px" : null });
         var name = h("span", { class: "og-name" });
         var glow = h("span", { class: "og-glow", "aria-hidden": "true" });
+        var goBox = h("span", { class: "og-go", "aria-hidden": "true" });
         // The whole card: one stretched button under the card's own controls (`og-hit`, pages.css).
         var hit = h(
           "button",
@@ -370,7 +384,7 @@
               else press(current.id);
             },
           },
-          h("span", { class: "og-go", "aria-hidden": "true" }, dom.icon(arc ? "chat" : "chevron-right", 16)),
+          goBox,
         );
         var figs = {};
         var parts;
@@ -388,7 +402,7 @@
               },
             },
             markBox,
-            h("span", { class: "og-head" }, name, h("span", { class: "og-kind" }, "Arc")),
+            h("span", { class: "og-head" }, name, h("span", { class: "og-kind" }, "The arc")),
           );
           parts = [li._who];
         } else {
@@ -399,12 +413,11 @@
               press(li._node.id);
             },
           });
-          figs.filed = figure("archive", "filed", WORDS.filed);
           li._lead = h("div", { class: "og-lead" });
           li._serves = h("p", { class: "og-serves" }, dom.icon("waypoints", 14));
           li._servesText = h("span");
           li._serves.append(li._servesText);
-          parts = [h("div", { class: "og-top" }, markBox, h("div", { class: "og-head" }, name, h("p", { class: "og-kind" }, "Division"))), li._lead];
+          parts = [h("div", { class: "og-top" }, markBox, h("div", { class: "og-head" }, name)), li._lead];
         }
         li._figs = figs;
         li._facts = h("div", { class: "og-facts" }, Object.keys(figs).map(function (kind) {
@@ -413,13 +426,17 @@
         li._status = h("p", { class: "og-st sr tnum" });
         li._whenText = h("span", { class: "tnum" });
         li._when = h("span", { class: "og-when" }, dom.icon("clock", 13), li._whenText);
-        li._foot = h("div", { class: "og-foot" }, li._when, li._serves || null);
+        // Filed tasks are the record, not the work under way: said in the foot, beside when the node was last active.
+        li._filedText = h("span", { class: "tnum" });
+        li._filed = h("span", { class: "og-filed" }, dom.icon("archive", 13), li._filedText);
+        li._foot = h("div", { class: "og-foot" }, h("div", { class: "og-times" }, li._when, li._filed), li._serves || null);
         var box = h("div", { class: "og-node", "data-org-node": node.id }, glow, hit, parts, li._facts, li._status, li._foot);
         var kids = h("ol", { class: "og-kids" });
         li.append(box, kids);
         li._name = name;
         li._markBox = markBox;
         li._hit = hit;
+        li._goBox = goBox;
         li._kids = kids;
         li._draw = dom.keyedList(kids, spec);
         fill(li, node);
