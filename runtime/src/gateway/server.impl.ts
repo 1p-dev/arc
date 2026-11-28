@@ -1613,17 +1613,19 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // The Sidekick phone apps' notifications (`server-push.ts`): a finished reply
   // nobody is looking at, and the operator channel's requests. It only queues
   // from the reply path below and from the operator channel's fan-out.
-  const pushService = minimalTestGateway
+  const push = minimalTestGateway
     ? null
     : startGatewayPush({
         connections: () => clients,
         messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
       });
+  const pushService = push?.service ?? null;
   const agentUnsub = minimalTestGateway
     ? null
     : onAgentEvent(
         createAgentEventHandler({
           onChatReplyFinal: (reply) => pushService?.replyFinished(reply),
+          onRunProgress: (event) => push?.runs.progress(event),
           broadcast,
           broadcastToConnIds,
           nodeSendToSession,

@@ -65,7 +65,7 @@ Three operator-role methods, each needing `operator.write` and each acting on th
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview? }` | `{ registered: true }` |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, liveActivity? }` | `{ registered: true }` |
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
 
@@ -102,6 +102,20 @@ After that it asks who is looking. A reader is a live connection of a chat clien
 ### When a request notifies
 
 The phone is the operator channel's `push` channel; [the channels page](channels.md#the-operator-channel) has the urgency rule. A request goes to every registered phone whoever is reading, with `requestId` and, when a chat asked, `chatId`. The answer comes back through `operator.respondToRequest`, as an in-app answer does; the channel has no reply path of its own.
+
+### A run's status on the phone
+
+While an agent works, the iPhone shows a Live Activity (lock screen and Dynamic Island) and the Android phone an ongoing notification, each with Stop. The running app moves them itself from the run frames; once the app is suspended, the instance moves them by push (`runtime/src/push/run-push.ts` decides when, `runtime/src/push/live-activity.ts` builds the messages).
+
+**Registration.** `push.register` with `liveActivity` (APNs kinds only; an FCM token with it is refused) registers a Live Activity's token rather than the phone's own. `{ chatId, accountId }` is the token of the activity showing that chat's run (`chatId` is the session key); `{ accountId }` alone is the phone's push-to-start token (iOS 17.2 and later). `accountId` is the app's own name for the account, handed back in the attributes of an activity the instance starts. A device holds one token per chat and one push-to-start token; a new one replaces the old. The rows live in the same file as the phones' tokens, under `liveActivities` (`runtime/src/infra/push-live-activities.ts`), and go with every removal path a device has, by `push.unregister` of the token, when Apple calls the token gone, once the run's end was sent, and after 12 hours whatever happened.
+
+**What is sent.** The agent-event handler (`onRunProgress` in `runtime/src/gateway/server-chat.ts`) reports a chat's run starting, starting a tool, writing more and ending (done, failed, stopped; a run that goes on in a continuation has not ended). Nothing is sent before the run has gone on for five seconds, then at most one step every five seconds per chat, the newest state winning; the end always goes, at once.
+
+- To each activity token for the chat: an APNs push with `apns-push-type: liveactivity` on the topic `playerone.sidekick.push-type.liveactivity`, `aps.event` `update` (priority 5) or `end` (priority 10, with `dismissal-date` twelve seconds on), `aps.timestamp`, `aps.stale-date` on an update, and `aps.content-state` exactly as the app's `RunActivityAttributes.ContentState` decodes it: `label`, `phase` (`working`, `streaming`, `done`, `stopped`, `failed`), `startedAt` and, once ended, `endedAt`, the dates in Swift's default coding (seconds since 1 January 2001). A phone with a live chat connection gets no steps (its app moves the activity), only the end.
+- For a person's own chat (not a helper, a scheduled run or a channel's chat), to each push-to-start token of an iPhone with no live connection and no activity for the chat: one `start` per run, with `attributes-type` `RunActivityAttributes`, the `attributes` (`accountId`, `chatId`, `agentName`, `title`), a fixed alert and `input-push-token: 1`. The activity it starts hands the app its own token, which the app registers.
+- For the same chats, to each Android phone with no live connection: an FCM data message (no `notification`) with `kind` `run`, `event` (`start`, `update`, `end`), `instance`, `chatId`, `runId`, `phase`, `label`, `agentName`, `startedAt`, `endedAt` (Unix milliseconds, as strings), one collapse key per chat, priority `HIGH` for the start and the end and `NORMAL` for a step. A phone told about a run is told its end even if it connected meanwhile.
+
+**Privacy.** The rule is the notifications' (`previewAllowed` in `runtime/src/push/notification.ts`). Without a preview the label is the running tool's label in the web client's words (`runtime/src/push/run-labels.ts`, pinned to `ui/src/lib/tool-names.ts` by a parity test), "Thinking", "Writing", or how the run ended: never the agent's words. With one, it may be the reply's newest whole progress note (`[*]`), and the chat's title rides in `title`. A tool's arguments are never sent.
 
 ### Never on the chat path
 
@@ -145,7 +159,7 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
 }
 ```
 
-`environment` is `production` or `sandbox`. The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
+`environment` is `production` or `sandbox`. For a run's status `pushType` is `liveactivity`, `topic` carries Apple's `.push-type.liveactivity` suffix, `priority` may be 5, and `collapseId` is left out. The relay sends `payload` as the APNs body to `/3/device/<token>` with `apns-topic`, `apns-push-type`, `apns-priority`, `apns-collapse-id` and `apns-expiration` from the fields beside it. This is the path and the signature of the node relay send, whose body names a `relayHandle` where this one names `token`, `topic` and `environment`; a relay tells the two apart by which is present.
 
 `POST /v1/push/fcm/send`, for FCM:
 
@@ -159,7 +173,7 @@ Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`,
 
 ### Not proven
 
-No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. Every send is tested against a stand-in for the provider. The relay does not exist yet; its contract above is what the instance sends.
+No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. The same holds for a run's status: that iOS accepts the `liveactivity` pushes (the content state decoding, push-to-start) was checked against Apple's documented shape and the app's own type, not on a phone. Every send is tested against a stand-in for the provider. The relay does not exist yet; its contract above is what the instance sends.
 
 ## The phone apps as nodes
 

@@ -44,7 +44,15 @@ export type PushRegistration = {
   updatedAtMs: number;
 };
 
-type PushRegistrationStateFile = { version: 1; registrations: PushRegistration[] };
+/**
+ * The file holds two lists: the phones' own tokens, and the tokens of Live
+ * Activities on those phones (`push-live-activities.ts`), which share the
+ * file's lock, mode, backup rule and every removal path a device has.
+ */
+type PushRegistrationStateFile = { version: 1; registrations: PushRegistration[]; liveActivities?: unknown[] };
+
+/** Both lists as read, the second still raw: `push-live-activities.ts` reads its own rows. */
+export type PushStoreState = { registrations: PushRegistration[]; liveActivities: unknown[] };
 
 const STATE_VERSION = 1;
 const MAX_DEVICE_NAME_CHARS = 64;
@@ -109,26 +117,60 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
   };
 }
 
-async function loadState(baseDir?: string): Promise<PushRegistration[]> {
+/** Both lists. Only under `withPushStoreLock`. */
+export async function loadPushStore(baseDir?: string): Promise<PushStoreState> {
   const filePath = resolvePushRegistrationsPath(baseDir);
   const raw = await readJsonFile<PushRegistrationStateFile>(filePath);
-  const registrations =
-    raw && typeof raw === "object" && Array.isArray(raw.registrations)
-      ? raw.registrations.flatMap((entry) => normalizeRecord(entry) ?? [])
-      : [];
+  const holder = raw && typeof raw === "object" ? raw : undefined;
+  const registrations = Array.isArray(holder?.registrations)
+    ? holder.registrations.flatMap((entry) => normalizeRecord(entry) ?? [])
+    : [];
   knownCounts.set(filePath, registrations.length);
-  return registrations;
+  return { registrations, liveActivities: Array.isArray(holder?.liveActivities) ? holder.liveActivities : [] };
 }
 
-async function persistState(registrations: PushRegistration[], baseDir?: string): Promise<void> {
+/** Write both lists. Only under `withPushStoreLock`. */
+export async function persistPushStore(store: PushStoreState, baseDir?: string): Promise<void> {
   const filePath = resolvePushRegistrationsPath(baseDir);
-  const state: PushRegistrationStateFile = { version: STATE_VERSION, registrations };
+  const state: PushRegistrationStateFile = {
+    version: STATE_VERSION,
+    registrations: store.registrations,
+    ...(store.liveActivities.length > 0 ? { liveActivities: store.liveActivities } : {}),
+  };
   await writeJsonAtomic(filePath, state, {
     mode: 0o600,
     ensureDirMode: 0o700,
     trailingNewline: true,
   });
-  knownCounts.set(filePath, registrations.length);
+  knownCounts.set(filePath, store.registrations.length);
+}
+
+/** The one lock over the file, for this module and `push-live-activities.ts`. */
+export const withPushStoreLock = withLock;
+
+/**
+ * The Live Activity rows a removal also takes: every row of a device that
+ * went, or the rows holding a token that went (only the named device's rows
+ * when one is named). Read by field, so this module need not know the rest of
+ * a row's shape.
+ */
+function keepActivities(
+  rows: unknown[],
+  gone: { deviceIds?: ReadonlySet<string>; token?: string; ofDevice?: string },
+): unknown[] {
+  return rows.filter((row) => {
+    const record = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+    const deviceId = typeof record.deviceId === "string" ? record.deviceId : "";
+    if (gone.deviceIds?.has(deviceId)) {
+      return false;
+    }
+    const tokenGone = gone.token !== undefined && record.token === gone.token;
+    return !(tokenGone && (gone.ofDevice === undefined || gone.ofDevice === deviceId));
+  });
+}
+
+async function loadState(baseDir?: string): Promise<PushRegistration[]> {
+  return (await loadPushStore(baseDir)).registrations;
 }
 
 export type RegisterPushTokenParams = {
@@ -156,7 +198,8 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
   }
   const now = params.now ?? Date.now();
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
+    const store = await loadPushStore(params.baseDir);
+    const all = store.registrations;
     const sameSlot = (row: PushRegistration) =>
       row.deviceId === deviceId && row.kind === params.kind && row.appId === params.appId;
     const sameToken = (row: PushRegistration) => row.token === params.token && row.kind === params.kind;
@@ -176,14 +219,15 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       updatedAtMs: now,
     };
     const kept = all.filter((row) => !sameSlot(row) && !sameToken(row));
-    await persistState([...kept, next], params.baseDir);
+    await persistPushStore({ ...store, registrations: [...kept, next] }, params.baseDir);
     return next;
   });
 }
 
 /**
- * Drop one device's own token. False for a token the device does not hold, so
- * one phone cannot switch off another's notifications by naming its token.
+ * Drop one device's own token, a phone's or a Live Activity's. False for a
+ * token the device does not hold, so one phone cannot switch off another's
+ * notifications by naming its token.
  */
 export async function unregisterPushToken(params: {
   deviceId: string;
@@ -192,17 +236,18 @@ export async function unregisterPushToken(params: {
 }): Promise<boolean> {
   const deviceId = params.deviceId.trim();
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
-    const kept = all.filter((row) => !(row.deviceId === deviceId && row.token === params.token));
-    if (kept.length === all.length) {
+    const store = await loadPushStore(params.baseDir);
+    const kept = store.registrations.filter((row) => !(row.deviceId === deviceId && row.token === params.token));
+    const liveActivities = keepActivities(store.liveActivities, { token: params.token, ofDevice: deviceId }); // secret-scan-ok: the caller's value passed on, no literal
+    if (kept.length === store.registrations.length && liveActivities.length === store.liveActivities.length) {
       return false;
     }
-    await persistState(kept, params.baseDir);
+    await persistPushStore({ registrations: kept, liveActivities }, params.baseDir);
     return true;
   });
 }
 
-/** Every removal path for a paired device owes the store this call. Returns how many rows went. */
+/** Every removal path for a paired device owes the store this call. Returns how many phone tokens went. */
 export async function removePushRegistrationsForDevices(
   deviceIds: Iterable<string>,
   baseDir?: string,
@@ -212,11 +257,12 @@ export async function removePushRegistrationsForDevices(
     return 0;
   }
   return await withLock(async () => {
-    const all = await loadState(baseDir);
-    const kept = all.filter((row) => !gone.has(row.deviceId));
-    const removed = all.length - kept.length;
-    if (removed > 0) {
-      await persistState(kept, baseDir);
+    const store = await loadPushStore(baseDir);
+    const kept = store.registrations.filter((row) => !gone.has(row.deviceId));
+    const liveActivities = keepActivities(store.liveActivities, { deviceIds: gone });
+    const removed = store.registrations.length - kept.length;
+    if (removed > 0 || liveActivities.length !== store.liveActivities.length) {
+      await persistPushStore({ registrations: kept, liveActivities }, baseDir);
     }
     return removed;
   });
@@ -229,12 +275,12 @@ export async function removePushRegistrationsForDevices(
  */
 export async function prunePushToken(params: { token: string; kind: PushKind; baseDir?: string }): Promise<boolean> {
   return await withLock(async () => {
-    const all = await loadState(params.baseDir);
-    const kept = all.filter((row) => !(row.token === params.token && row.kind === params.kind));
-    if (kept.length === all.length) {
+    const store = await loadPushStore(params.baseDir);
+    const kept = store.registrations.filter((row) => !(row.token === params.token && row.kind === params.kind));
+    if (kept.length === store.registrations.length) {
       return false;
     }
-    await persistState(kept, params.baseDir);
+    await persistPushStore({ ...store, registrations: kept }, params.baseDir);
     return true;
   });
 }

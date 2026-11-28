@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ApnsRequestSender } from "../infra/push-apns.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
+import { buildLiveActivityPush } from "./live-activity.js";
 import { buildApnsPushMessage, buildFcmPushMessage, type PushNotification } from "./notification.js";
 import { createPushProviders, type PushSender } from "./providers.js";
 
@@ -174,6 +175,28 @@ describe("APNs, direct", () => {
     expect(requestSender.mock.calls[0]?.[0].bearerToken).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
   });
 
+  it("a Live Activity's push goes on the app's liveactivity topic, with its own push type and priority", async () => {
+    const { requestSender, providers } = directApns({ status: 200 });
+    const registration = iphone();
+    const progress = {
+      chatId: "agent:main:main",
+      runId: "r1",
+      phase: "working" as const,
+      agentName: "Ready",
+      startedAtMs: NOW_MS - 10_000,
+    };
+    const update = buildLiveActivityPush({ event: "update", progress, previewAllowed: false, facts });
+    await (await senderFor(providers, "apns")).send(registration, update);
+    const sent = requestSender.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
+      topic: "playerone.sidekick.push-type.liveactivity",
+      pushType: "liveactivity",
+      priority: "5",
+      payload: update.payload,
+    });
+    expect(sent?.collapseId).toBeUndefined();
+  });
+
   it("a sandbox token goes to Apple's sandbox", async () => {
     const { requestSender, providers } = directApns({ status: 200 });
     const registration = iphone("apns-sandbox");
@@ -233,6 +256,32 @@ describe("APNs, through the relay", () => {
       topic: "playerone.sidekick",
       environment: "sandbox",
       collapseId: message.collapseId,
+      payload: message.payload,
+    });
+  });
+});
+
+describe("APNs Live Activity, through the relay", () => {
+  it("hands the relay the liveactivity topic and push type", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+    });
+    const message = buildLiveActivityPush({
+      event: "end",
+      progress: { chatId: "c", runId: "r", phase: "done", agentName: "Ready", startedAtMs: NOW_MS, endedAtMs: NOW_MS },
+      previewAllowed: false,
+      facts,
+    });
+    await (await senderFor(providers, "apns")).send(iphone(), message);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+      topic: "playerone.sidekick.push-type.liveactivity",
+      pushType: "liveactivity",
+      priority: 10,
       payload: message.payload,
     });
   });
