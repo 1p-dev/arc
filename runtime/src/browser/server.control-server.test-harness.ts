@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { MockFn } from "../test-utils/vitest-mock-fn.js";
 import { installChromeUserDataDirHooks } from "./chrome-user-data-dir.test-harness.js";
@@ -284,7 +285,10 @@ vi.mock("./chrome.js", () => ({
   // A profile nothing has launched owns nothing: the launch path consults the
   // profile's durable owner before starting a browser (#847).
   readDurablePlayerOneChromeOwner: vi.fn(() => null),
-  resolvePlayerOneUserDataDir: vi.fn(() => chromeUserDataDir.dir),
+  resolvePlayerOneUserDataDir: vi.fn(
+    (profileName = "player-one", configuredUserDataDir?: string) =>
+      configuredUserDataDir || path.join(chromeUserDataDir.dir, profileName, "user-data"),
+  ),
   stopDurablePlayerOneChromeOwner: vi.fn(async () => false),
   stopPlayerOneChrome: vi.fn(async () => {
     state.reachable = false;

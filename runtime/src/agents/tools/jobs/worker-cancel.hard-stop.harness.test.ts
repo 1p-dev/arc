@@ -18,18 +18,16 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  * install's own registrations, called with the context a run hands them, over
  * the real worker ledger, task board and session store.
  *
- * Two stand-ins. The tools phase, which decides which tools a turn is offered:
- * it is not what stops a worker, and with it the scripted worker would first
- * have to load `exec`; without it the run offers every tool it built, as the
- * other harness tests' runs do. And exec's memory admission, so a loaded
- * runner cannot refuse the sleep before it starts (test/helpers/exec-admission.ts).
+ * One stand-in: exec's memory admission, so a loaded runner cannot refuse the
+ * sleep before it starts (test/helpers/exec-admission.ts). The worker's
+ * prompt-config force-loads `exec` alongside the lean kernel (matching
+ * `inbound-attachment-paths.harness.test.ts`), so the scripted worker calls
+ * `exec` directly without sending every core tool schema into the 128k window.
  */
 
 vi.mock("../../../infra/resource-exec-budget.js", async (importOriginal) =>
   (await import("../../../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
 );
-
-vi.mock("../../prompt/tools-phase.js", () => ({ buildToolsPhaseResult: async () => ({}) }));
 
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "worker-cancel-hard-stop-"));
 const previousEnv = {
@@ -69,6 +67,8 @@ const { installSilentExitReminderHook } =
 const { clearAutoBumpPending } = await import("../../announce-suppression/auto-bump.js");
 const { liftSessionHalt } = await import("../../../gateway/session-lifecycle-state.js");
 const { registerSessionStopper } = await import("../../../gateway/session-run-stop.js");
+const { getDefaultConfig, writePromptConfig } = await import("../../prompt-config/config.js");
+const { LEAN_TOOL_KERNEL } = await import("../policy/lean-tool-kernel.js");
 const { writeManagerStopNotice } = await import("../../../gateway/manager-stop-notice.js");
 
 const AGENT_ID = "dev";
@@ -291,6 +291,11 @@ describe("worker_cancel stops the worker at once", () => {
     clearConfigCache();
     await writeConfigFile(config);
     clearConfigCache();
+    const workerConfig = getDefaultConfig("worker");
+    await writePromptConfig(workspaceDir, {
+      ...workerConfig,
+      tools: { hinted: [], ...workerConfig.tools, forceLoaded: [...LEAN_TOOL_KERNEL, "exec"] },
+    });
     if (!ensureTestHarnessServerStarted()) {
       throw new Error("the test harness provider did not start");
     }
