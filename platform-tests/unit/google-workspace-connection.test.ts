@@ -802,7 +802,13 @@ describe("runtime-owned Google Workspace connection journey", () => {
       expect(expandUrl.searchParams.get("scope")?.split(" ")).toContain(YOUTUBE_READONLY);
 
       google.scopes = initial.scopes;
-      await adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 3_000 }).oauthCallback({
+      const declining = adapter({
+        service,
+        fetch: fetch as typeof globalThis.fetch,
+        deliver,
+        now: () => baseNow + 3_000,
+      });
+      await declining.oauthCallback({
         state: declinedState,
         code: "yt-declined-code", // secret-scan-ok
       });
@@ -820,7 +826,13 @@ describe("runtime-owned Google Workspace connection journey", () => {
       })) as { scopes: string[] };
       google.scopes = [...new Set([...initial.scopes, ...expansion.scopes])];
       google.refreshToken = "yt-expanded-refresh-token"; // secret-scan-ok
-      await adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 5_000 }).oauthCallback({
+      const accepting = adapter({
+        service,
+        fetch: fetch as typeof globalThis.fetch,
+        deliver,
+        now: () => baseNow + 5_000,
+      });
+      await accepting.oauthCallback({
         state: expandState,
         code: "yt-accepted-code", // secret-scan-ok
       });

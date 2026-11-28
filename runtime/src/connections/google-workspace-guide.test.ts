@@ -55,7 +55,17 @@ describe("Google Workspace setup guide", () => {
   });
 
   it("links only to Google Cloud over https", () => {
-    for (const step of guideFor(["admin", "docs", "drive", "gmail", "sheets", "slides", "tasks", "calendar", "youtube"])) {
+    for (const step of guideFor([
+      "admin",
+      "docs",
+      "drive",
+      "gmail",
+      "sheets",
+      "slides",
+      "tasks",
+      "calendar",
+      "youtube",
+    ])) {
       for (const link of step.links ?? []) {
         expect(link.url.startsWith("https://console.cloud.google.com/")).toBe(true);
       }
