@@ -1518,6 +1518,7 @@ async function agentCommandInternalAdmitted(
               sessionAgentId,
               ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
               ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+              startsTurn: { sessionKey },
             });
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,

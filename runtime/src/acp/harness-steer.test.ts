@@ -193,6 +193,23 @@ describe("steerIntoHarnessTurn", () => {
     });
   });
 
+  // The memory nudge's R0 is for a brief that starts a turn; a message from the lead that joins a running one is a
+  // follow-up, and reads as it was sent.
+  it("the lead's message steered into a coder with history gets no new-brief line", async () => {
+    hoisted.readAcpSessionEntry.mockReturnValue({
+      entry: { sessionId: "s", updatedAt: 1, spawnedBy: SENDER, harnessContextFill: { at: 1, turns: 5, used: 600_000 } },
+    });
+    const provenance: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, sourceTool: "sessions_send" };
+
+    await expect(
+      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "and the tests", inputProvenance: provenance }),
+    ).resolves.toBe("injected");
+
+    const call = hoisted.steerTurn.mock.calls[0]?.[0] as { text: string };
+    expect(call.text).toContain("From your manager");
+    expect(call.text).not.toContain("new-brief");
+  });
+
   it("a teammate's message is handed over with its team-chat guidance, its row stamped and its chain advanced", async () => {
     const provenance: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, sourceTool: "teammate" };
     const chain = { id: "chain-1", hop: 2 };
