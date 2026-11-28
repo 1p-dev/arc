@@ -2278,7 +2278,7 @@ export function curatedThinkingBindingForModelId(modelId: string): ThinkingBindi
  * the provider's own (`signIn.clientVersion`) and, for a curated model, the
  * model's minimum (`signInClientVersion`). Either is absent when the catalogue
  * says nothing. The caller holds the compiled-in floor and never claims less
- * (agents/anthropic-oauth.ts). Read from the catalogue in hand at call time.
+ * (extensions/anthropic/oauth-wire.ts). Read from the catalogue in hand at call time.
  */
 export function curatedSignInClientVersions(provider: string, id?: string): { provider?: string; model?: string } {
   const own = providerFilePart(provider, (entry) => entry.signIn)?.clientVersion;

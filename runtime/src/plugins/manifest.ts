@@ -34,6 +34,13 @@ export type PluginManifest = {
    */
   providerCatalogWithoutAuth?: boolean;
   /**
+   * The plugin registers a `messagesForward` hook on at least one of its
+   * providers. Bundled provider plugins without this flag are skipped by
+   * `resolveProviderMessagesForward` from manifests alone without loading JS;
+   * `provider-manifest-parity.contract.test.ts` pins it to the registration.
+   */
+  providerMessagesForward?: boolean;
+  /**
    * The label of each provider the plugin registers, keyed by provider id, and
    * so the providers it registers. `providers.available` answers from the
    * manifests instead of loading every provider plugin (#824);
@@ -281,6 +288,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providers = normalizeStringList(raw.providers);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
+  const providerMessagesForward = raw.providerMessagesForward === true;
   const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
@@ -302,6 +310,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       providers,
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
+      ...(providerMessagesForward ? { providerMessagesForward } : {}),
       ...(providerLabels ? { providerLabels } : {}),
       ...(providerUsage ? { providerUsage } : {}),
       providerAuthChoices,

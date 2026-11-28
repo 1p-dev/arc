@@ -150,6 +150,92 @@ export function resolveProviderUsageMetadataFromManifests(params: {
   return undefined;
 }
 
+export type MessagesForwardPluginScope = {
+  /** All plugin ids owning `provider` that may carry a `messagesForward` hook. */
+  pluginIds: string[];
+  /** Subset of `pluginIds` whose manifest origin is `"bundled"`. */
+  bundledIds: string[];
+};
+
+/**
+ * The plugins owning `provider` that may carry a `messagesForward` hook:
+ * bundled plugins whose manifest declares `providerMessagesForward: true`
+ * (pinned by `provider-manifest-parity.contract.test.ts`), plus every
+ * non-bundled plugin owning `provider`. Bundled plugins without the hook are
+ * skipped from manifests alone without loading JS.
+ */
+export function resolveMessagesForwardPluginScope(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): MessagesForwardPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matched = registry.plugins.filter(
+    (plugin) =>
+      (plugin.origin !== "bundled" || plugin.providerMessagesForward === true) &&
+      plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider),
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))];
+  const bundledIds = [...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id))];
+  return { pluginIds, bundledIds };
+}
+
+export function resolveMessagesForwardPluginIds(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): string[] | undefined {
+  return resolveMessagesForwardPluginScope(params)?.pluginIds;
+}
+
+/**
+ * Every plugin that may carry a `messagesForward` hook: bundled plugins whose
+ * manifest declares `providerMessagesForward: true`, plus non-bundled provider
+ * plugins. Used for cross-provider credential-shape matching (e.g. a custom
+ * `anthropic-messages` provider row carrying a Claude sign-in token) and for
+ * gateway boot prewarming without loading unrelated bundled plugins.
+ */
+export function resolveAllMessagesForwardPluginScope(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): MessagesForwardPluginScope | undefined {
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matched = registry.plugins.filter(
+    (plugin) =>
+      (plugin.origin === "bundled" && plugin.providerMessagesForward === true) ||
+      (plugin.origin !== "bundled" && plugin.providers.length > 0),
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((left, right) =>
+    left.localeCompare(right),
+  );
+  const bundledIds = [
+    ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((left, right) => left.localeCompare(right));
+  return { pluginIds, bundledIds };
+}
+
 export function resolveNonBundledProviderPluginIds(params: {
   config?: PluginLoadOptions["config"];
   workspaceDir?: string;

@@ -9,7 +9,7 @@
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { curatedFastMode } from "../../catalog/curated-models.js";
-import { isAnthropicOAuthApiKey } from "../anthropic-oauth.js";
+import { resolveProviderMessagesForward } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { isOpenAIPublicApiBaseUrl } from "./openai-stream-wrappers.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
@@ -46,7 +46,15 @@ export function createCatalogueFastModeWrapper(baseStreamFn: StreamFn | undefine
         // 429 "Usage credits are required for fast mode" (probed 2026-11-09),
         // which would read as a rate limit and cool the account down, so a
         // sign-in turn is sent at standard speed.
-        if (model.api !== "anthropic-messages" || isAnthropicOAuthApiKey(options?.apiKey)) {
+        if (
+          model.api !== "anthropic-messages" ||
+          (options?.apiKey !== undefined &&
+            resolveProviderMessagesForward({
+              provider: model.provider,
+              api: model.api,
+              credential: options.apiKey, // secret-scan-ok: handed to provider hook, never logged
+            })?.isSignInCredential?.(options.apiKey) === true)
+        ) {
           return underlying(model, context, options);
         }
         return streamWithPayloadPatch(underlying, model, context, options, (payload) => {

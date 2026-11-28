@@ -105,6 +105,7 @@ function normalizePluginManifest(raw) {
     ...(normalizeStringList(raw.providers) ? { providers: normalizeStringList(raw.providers) } : {}),
     ...(normalizeObject(raw.providerAuthEnvVars) ? { providerAuthEnvVars: raw.providerAuthEnvVars } : {}),
     ...(raw.providerCatalogWithoutAuth === true ? { providerCatalogWithoutAuth: true } : {}),
+    ...(raw.providerMessagesForward === true ? { providerMessagesForward: true } : {}),
     ...(normalizeObject(raw.providerLabels) ? { providerLabels: raw.providerLabels } : {}),
     ...(normalizeObject(raw.providerUsage) ? { providerUsage: raw.providerUsage } : {}),
     ...(Array.isArray(raw.providerAuthChoices) ? { providerAuthChoices: raw.providerAuthChoices } : {}),

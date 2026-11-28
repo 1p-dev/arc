@@ -3,9 +3,10 @@
  * This bypasses pi-ai's content type system which does not have a "document" type.
  */
 
+import { resolveProviderMessagesForward } from "../../plugins/provider-runtime.js";
+import type { ProviderRuntimeModel } from "../../plugins/types.js";
 import { isRecord } from "../../utils.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
-import { ANTHROPIC_OAUTH_PREAMBLE, buildAnthropicMessagesHeaders, isAnthropicOAuthApiKey } from "../anthropic-oauth.js";
 
 type PdfInput = {
   base64: string;
@@ -63,17 +64,63 @@ export async function anthropicAnalyzePdf(params: {
   content.push({ type: "text", text: params.prompt });
 
   const baseUrl = (params.baseUrl ?? "https://api.anthropic.com").replace(/\/+$/, "");
+  const model = {
+    provider: "anthropic",
+    id: params.modelId,
+    name: params.modelId,
+    api: "anthropic-messages",
+    baseUrl,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 0,
+    maxTokens: params.maxTokens ?? 4096, // secret-scan-ok: output token cap
+  } as ProviderRuntimeModel;
+  const forward = resolveProviderMessagesForward({ provider: "anthropic" });
+  const baseHeaders: Record<string, string> = {
+    "content-type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": ANTHROPIC_PDF_BETA,
+  };
+  const shapedHeaders = forward?.requestHeaders?.({
+    model,
+    credential: apiKey, // secret-scan-ok: handed to provider hook, never logged
+    route: "messages",
+    headers: Object.freeze({ ...baseHeaders }),
+    callerHeaders: { "anthropic-beta": ANTHROPIC_PDF_BETA },
+  });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": ANTHROPIC_PDF_BETA,
+  };
+  for (const [name, value] of Object.entries(shapedHeaders?.headers ?? {})) {
+    const lower = name.toLowerCase();
+    if (lower !== "authorization" && lower !== "x-api-key") {
+      headers[lower] = value;
+    }
+  }
+  if (shapedHeaders?.authHeader === "authorization-bearer") {
+    headers.Authorization = `Bearer ${apiKey}`;
+  } else {
+    headers["x-api-key"] = apiKey;
+  }
+  const rawBody: Record<string, unknown> = {
+    model: params.modelId,
+    max_tokens: params.maxTokens ?? 4096, // secret-scan-ok: output token cap
+    messages: [{ role: "user", content }],
+  };
+  const body =
+    forward?.prepareBody?.({
+      model,
+      credential: apiKey, // secret-scan-ok: handed to provider hook, never logged
+      route: "messages",
+      body: Object.freeze({ ...rawBody }),
+    }) ?? rawBody;
   const res = await fetch(`${baseUrl}/v1/messages`, {
     method: "POST",
-    headers: buildAnthropicMessagesHeaders({ apiKey, betas: [ANTHROPIC_PDF_BETA], modelId: params.modelId }),
-    body: JSON.stringify({
-      model: params.modelId,
-      max_tokens: params.maxTokens ?? 4096,
-      messages: [{ role: "user", content }],
-      // Subscription credentials are gated on a first system block arriving
-      // as the first system block; without it Anthropic bounces the request.
-      ...(isAnthropicOAuthApiKey(apiKey) ? { system: [{ type: "text", text: ANTHROPIC_OAUTH_PREAMBLE }] } : {}),
-    }),
+    headers,
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {

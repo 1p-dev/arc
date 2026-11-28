@@ -653,6 +653,115 @@ export type ProviderResponsesForward = {
 };
 
 /**
+ * What a provider's own upstream needs for the LLM endpoint (and direct Messages callers)
+ * to forward or shape an Anthropic Messages request (`gateway/protocol-proxy-anthropic-strict.ts`).
+ *
+ * The gateway keeps what is the route's: model resolution, harness-pool account walking,
+ * rewriting a qualified/swapped `model` id, holding swapped bodies to the model's request
+ * contract, origin verification, credential header placement, timeouts, relay and call log.
+ * Everything specific to the provider's wire (subscription headers, OAuth betas, client headers, bearer vs API-key credential placement) lives
+ * on this hook inside the provider extension.
+ */
+export type ProviderMessagesForwardRoute = "messages" | "count_tokens";
+
+export type ProviderMessagesForwardContext = {
+  model: ProviderRuntimeModel;
+  route: ProviderMessagesForwardRoute;
+};
+
+export type ProviderMessagesBodyContext = {
+  model: ProviderRuntimeModel;
+  /** The account's credential for this attempt. Never logged. */
+  credential: string;
+  route: ProviderMessagesForwardRoute;
+  /**
+   * A frozen shallow copy of the request body (with any gateway model rewrite or swap already applied).
+   * Return a replacement body object only when the provider needs to edit it; return undefined so the
+   * gateway forwards the caller's original bytes untouched.
+   */
+  body: Readonly<Record<string, unknown>>;
+};
+
+export type ProviderMessagesHeadersContext = {
+  model: ProviderRuntimeModel;
+  /** The account's credential for this attempt. Never logged. */
+  credential: string;
+  route: ProviderMessagesForwardRoute;
+  /**
+   * Base headers already assembled by the route (defaults, model headers, caller wire headers),
+   * lower-cased. Frozen shallow copy: read only.
+   */
+  headers: Readonly<Record<string, string>>;
+  /** What the caller sent, lower-cased, with credentials and connection framing stripped. */
+  callerHeaders: Readonly<Record<string, string | string[] | undefined>>;
+};
+
+export type ProviderMessagesHeadersResult = {
+  /**
+   * Extra or overriding headers to apply. Any credential or connection-framing header
+   * (`authorization`, `x-api-key`, `cookie`, `host`, `content-length`, ...) is ignored here;
+   * use `authHeader` to choose how the gateway places the account's credential.
+   */
+  headers?: Record<string, string>;
+  /**
+   * Which header carries the account's credential, written last by the gateway so nothing
+   * can displace it. Defaults to `"x-api-key"`.
+   */
+  authHeader?: "x-api-key" | "authorization-bearer";
+};
+
+export type ProviderMessagesSignInHeadersContext = {
+  model: { provider?: string; id?: string };
+  /** The account's credential for this call. Never logged. */
+  credential: unknown;
+  /** Existing request headers on the call, if any. */
+  headers?: Record<string, string | null>;
+};
+
+export type ProviderMessagesForward = {
+  /** Whether this provider's forward hook applies to this row and route. */
+  forwards: (ctx: ProviderMessagesForwardContext) => boolean;
+  /**
+   * Optional upstream URL for the row and route. The gateway refuses any URL whose origin
+   * differs from the row's `baseUrl` origin: the credential goes there and nowhere else.
+   */
+  upstreamUrl?: (ctx: ProviderMessagesForwardContext) => string;
+  /**
+   * Optional per-attempt body edit (for example, prepending a subscription system preamble).
+   * Return undefined when nothing needs changing so the caller's bytes go upstream untouched.
+   */
+  prepareBody?: (ctx: ProviderMessagesBodyContext) => Record<string, unknown> | undefined;
+  /**
+   * Provider-specific request headers and credential header placement for a forwarded or
+   * direct Messages call.
+   */
+  requestHeaders?: (ctx: ProviderMessagesHeadersContext) => ProviderMessagesHeadersResult | undefined;
+  /**
+   * Whether a reply header goes back to the caller beyond the route's defaults (`content-type`,
+   * `retry-after`, `request-id`, `anthropic-*`). Cookies and connection/body framing headers
+   * (`set-cookie`, `content-length`, `content-encoding`, `transfer-encoding`, `connection`,
+   * `keep-alive`) are never relayed, whatever this says.
+   */
+  relaysReplyHeader?: (name: string) => boolean;
+  /** Whether `credential` is a sign-in / subscription credential rather than a plain API key. */
+  isSignInCredential?: (credential: unknown) => boolean;
+  /** Betas required alongside a sign-in credential on the Messages wire. */
+  signInBetas?: readonly string[];
+  /** System preamble text required as the first text block for a sign-in credential on the Messages wire. */
+  signInSystemPreamble?: string;
+  /**
+   * Adjusts headers for a pi-ai Messages call when the provider's sign-in route claims a client
+   * identity above the compiled-in floor; returns `ctx.headers` unchanged when none applies.
+   */
+  signInClaimHeaders?: (ctx: ProviderMessagesSignInHeadersContext) => Record<string, string | null> | undefined;
+  /**
+   * Whether a model requires custom sign-in claim headers above the compiled-in floor (used to
+   * decide whether simple-completion routing needs a claim wrapper).
+   */
+  needsSignInClaimHeaders?: (model: { provider?: string; id?: string }) => boolean;
+};
+
+/**
  * Provider-owned missing-auth message override.
  *
  * Runs only after Player One exhausts normal env/profile/config auth resolution
@@ -891,6 +1000,14 @@ export type ProviderPlugin = {
    * Responses request to this provider is translated.
    */
   responsesForward?: ProviderResponsesForward;
+  /**
+   * What the LLM endpoint (and direct Messages callers) need to forward or shape
+   * an Anthropic Messages request for this provider's upstream (for example,
+   * subscription OAuth headers, betas, user-agent claims and system preamble).
+   * Absent: the strict Messages route forwards with plain `x-api-key` auth and
+   * no provider-specific shaping.
+   */
+  messagesForward?: ProviderMessagesForward;
   /**
    * Whether the LLM endpoint may carry this provider's sign-in (an OAuth or
    * token credential rather than a key) to this row's upstream

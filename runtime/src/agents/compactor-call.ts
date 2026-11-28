@@ -9,8 +9,8 @@ import type {
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { clampEffortLevel, curatedTokenizerFamily, effortSpecForModel } from "../catalog/curated-models.js";
 import { retryAsync } from "../infra/retry.js";
+import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
-import { withSignInClaimHeaders } from "./anthropic-oauth.js";
 import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget } from "./compaction-policy.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
@@ -252,7 +252,18 @@ export async function runPlayerOneCompactorCall(params: {
         const attempt = await invoke(sendModel, context, {
           apiKey: params.apiKey,
           // The client version for this model, when the catalogue raises it.
-          headers: withSignInClaimHeaders(params.model, params.apiKey, params.headers),
+          headers:
+            params.model.api === "anthropic-messages" && params.apiKey
+              ? (resolveProviderMessagesForward({
+                  provider: params.model.provider,
+                  api: params.model.api,
+                  credential: params.apiKey, // secret-scan-ok: handed to provider hook, never logged
+                })?.signInClaimHeaders?.({
+                  model: params.model,
+                  credential: params.apiKey, // secret-scan-ok: handed to provider hook, never logged
+                  headers: params.headers,
+                }) ?? params.headers)
+              : params.headers,
           signal: params.signal,
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
