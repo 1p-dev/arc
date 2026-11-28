@@ -338,7 +338,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect((page.el.querySelector(".og") as HTMLElement).hidden).toBe(true);
   });
 
-  it("adds no border, margin, padding or background of its own: the diagram sits in the page's layout, its nodes in the container colour", () => {
+  it("adds no border, margin, padding, background or width cap of its own: the diagram fills the page's layout, its nodes in the container colour", () => {
     const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
     const rule = (selector: string) => {
       const found = new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css);
@@ -346,6 +346,8 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
       return found[2];
     };
     for (const selector of [".og", ".og-arcs", ".og-arcs > .og-item"]) expect(rule(selector)).not.toMatch(/\b(border|margin|padding|background|box-shadow)\s*:/);
+    // The whole layout width the page gives it, as the old map's container had (Mai, 28 Nov 2026): no cap of its own.
+    for (const selector of [".og", ".og-arcs", ".og-arcs > .og-item"]) expect(rule(selector)).not.toMatch(/\bmax-width\s*:/);
     expect(rule(".og-node")).toContain("background: hsl(var(--card))");
     expect(rule(".og-node")).toContain("box-shadow: var(--shadow-surface)");
   });

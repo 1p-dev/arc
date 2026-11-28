@@ -42,9 +42,12 @@
 .org-map { min-width: 0; }
 
 /*
- * The diagram: each arc a column (side by side when there are several and room for them), its node on top and its
- * divisions under it, each level 40px in from the one above (36px when narrow), so the line down a node's mark turns into each node under
- * it. An arc whose divisions serve others keeps 40px on its right for the dashed rails; one with none keeps nothing.
+ * The diagram: it takes the page's whole layout width, as the old map's container did (Mai, 28 Nov 2026, on Frank's
+ * "correctly located in the layout of the page"), with the detail beside it. Each arc is a column (side by side when
+ * there are several and room for them), its node on top and its divisions under it, each level 40px in from the one
+ * above (36px when narrow), so the line down a node's mark turns into each node under it. In an arc 800px wide or
+ * more each node reads as a row: its name and lead on the left, its status and whom it serves on the right. An arc whose
+ * divisions serve others keeps 40px on its right for the dashed rails; one with none keeps nothing.
  */
 .og { position: relative; }
 .og-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -52,8 +55,8 @@
 .og-serve { stroke: hsl(var(--status-running) / 0.7); stroke-dasharray: 4 4; }
 .og-serve-dot { fill: hsl(var(--status-running)); }
 .og-arcs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px 24px; }
-.og-arcs.og-many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
-.og-arcs > .og-item { max-width: 640px; }
+.og-arcs.og-many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
+.og-arcs > .og-item { container-type: inline-size; }
 .og-arcs > .og-railed { padding-right: 40px; }
 .og-item { position: relative; min-width: 0; }
 .og-kids { display: grid; gap: 10px; margin-top: 10px; padding-left: 40px; }
@@ -71,6 +74,13 @@
 .og-lead .dot { width: 7px; height: 7px; }
 .og-st { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .og-serves { font-size: 12px; line-height: 16px; color: hsl(var(--tone-info-fg)); }
+@container (min-width: 800px) {
+  .og-body { grid-template-columns: minmax(0, 1fr) minmax(0, auto); column-gap: 24px; align-items: baseline; }
+  .og-name { grid-column: 1; grid-row: 1; }
+  .og-lead { grid-column: 1; grid-row: 2; }
+  .og-st { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .og-serves { grid-column: 2; grid-row: 2; justify-self: end; text-align: right; }
+}
 /* A division with no lead yet: the same card, its mark and words quiet, so it reads as a place nobody holds. */
 .og-nolead { background: hsl(var(--card) / 0.6); box-shadow: inset 0 0 0 1px hsl(var(--divider)); }
 .og-nolead .og-mark-d { background: transparent; box-shadow: inset 0 0 0 1px hsl(var(--divider)); color: hsl(var(--muted-foreground)); }
