@@ -10,6 +10,15 @@ on:
       tag:
         description: 'Image tag (e.g., v1.0.0 or v1.0.0-dev)'
         required: true
+      ref:
+        description: 'Commit, branch or tag to build (default: the tag above, then the ref this was dispatched on)'
+        required: false
+        default: ''
+      runner:
+        description: 'Where the image is built: runner-host (our runners, the default) or hosted (GitHub-hosted, only where the box cannot)'
+        type: choice
+        default: 'runner-host'
+        options: ['runner-host', 'hosted']
 
 env:
   REGISTRY: ghcr.io
@@ -35,9 +44,11 @@ jobs:
     needs: [release_on_main, player_one_vault]
     # Docker builds on the build box's KVM slot (runner-host); the push uses
     # only this job's GITHUB_TOKEN, which ends with the job (Frank, 27 Nov 2026:
-    # Linux builds off GitHub-hosted runners).
+    # Linux builds off GitHub-hosted runners). A dispatch with runner: hosted
+    # builds on GitHub's ubuntu-24.04 instead, for when the box cannot (v4.0.41's
+    # build ran the 5 GB guest out of memory, 28 Nov 2026). Tag pushes stay on the box.
     # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
-    runs-on: [self-hosted, runner-host]
+    runs-on: ${{ github.event.inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
     permissions:
       contents: read
       packages: write
@@ -45,6 +56,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # A dispatch builds what it names (ref, else the tag), not the tip of
+          # the branch it was dispatched on; a tag push builds its own commit.
+          ref: ${{ github.event.inputs.ref || github.event.inputs.tag || github.sha }}
+
+      # The commit actually checked out, for the image's BUILD_COMMIT.
+      - name: Resolve the built commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # The merged gateway build (runtime compiled from source) needs more
       # disk than the standard runner's ~14 GB free. Drop preinstalled
@@ -106,7 +126,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
-            BUILD_COMMIT=${{ github.sha }}
+            BUILD_COMMIT=${{ steps.commit.outputs.sha }}
             PLAYER_ONE_VAULT_SHA=${{ needs.player_one_vault.outputs.image_tag }}
           # Registry-backed layer cache: the GHA cache caps at 10GB per repo
           # (shared across all four workflows) and this build alone exceeds it,
