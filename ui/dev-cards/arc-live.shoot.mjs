@@ -14,7 +14,7 @@
  * answer first, "2 more" opened, and "Explain more" pressed), and prints what
  * a person would notice: the layout taken, lanes and marks drawn, the questions on Needs you, sideways scroll, anything
  * on Needs you drawn past its card, and every console error. Meant for a runner (RUN_ON_IMAGE=browser): never on the dev
- * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM`, `MANY` and `ORG_ONLY` are described where they are read.
+ * machine. `SAMPLE`, `CLOCK`, `SHOT_TZ`, `AVATARS_FROM`, `MANY`, `ORG_ONLY` and `SHOT_SANS` are described where they are read.
  *
  * Then every page beside Now that has a tab in the row (Organization, and each other page once it is built), opened
  * with `?tab=<id>`: `arc-live-<id>-<width>-<theme>.png` at the page (1440), side panel (420) and phone (390) widths in
@@ -84,6 +84,17 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
     put();
     document.addEventListener("DOMContentLoaded", put);
   }, theme);
+  // `SHOT_SANS=1`: the runner has no Inter and no network, and its sans-serif is a monospace face, so a shot meant for
+  // a person (a mockup) draws the app's font stack's place with an ordinary sans instead.
+  if (process.env.SHOT_SANS === "1") {
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        style.textContent = ':root { --font: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif; }';
+        document.head.appendChild(style);
+      });
+    });
+  }
   if (clock) await page.clock.setFixedTime(clock);
   page.on("pageerror", (error) => errors.push(`${width}/${theme}: ${String(error).slice(0, 300)}`));
   page.on("console", (message) => {
@@ -181,6 +192,8 @@ const badLayouts = [];
 // `ORG_ONLY=1` shoots the Organization page alone, at each width, and its detail: for a sample of a real arc, which
 // holds no questions for the send checks below.
 if (process.env.ORG_ONLY === "1") {
+  // `ORG_WIDTHS=1440,390` keeps only those widths; `ORG_DETAIL=<name>` opens that division's detail, not the first's.
+  const widths = (process.env.ORG_WIDTHS ?? "").split(",").filter(Boolean).map(Number);
   for (const shot of [
     { width: 1440, height: 900, theme: "light", full: true },
     { width: 1440, height: 900, theme: "dark", full: true },
@@ -189,7 +202,7 @@ if (process.env.ORG_ONLY === "1") {
     { width: 420, height: 900, theme: "light", full: true },
     { width: 390, height: 844, theme: "light", full: false },
     { width: 390, height: 844, theme: "dark", full: false },
-  ]) {
+  ].filter((shot) => !widths.length || widths.includes(shot.width))) {
     const errorsBefore = errors.length;
     const { context, page } = await open({ width: shot.width, height: shot.height, theme: shot.theme, calm: false, query: "tab=organization" });
     await sleep(900);
@@ -714,6 +727,11 @@ async function orgDiagram(page, base, shot) {
         return r.right > Math.min(width, column.right) + 0.5 || r.left < column.left - 0.5;
       })
       .map((node) => node.querySelector(".og-name").textContent);
+    // The cards of a row are as tall as the tallest (Frank, 28 Nov 2026), in a row of the tree and in the list alike.
+    const unequal = [...og.querySelectorAll(".og-kids")]
+      .filter((row) => !row.hidden)
+      .map((row) => [...row.children].map((item) => Math.round(item.firstChild.getBoundingClientRect().height)))
+      .filter((heights) => Math.max(...heights) - Math.min(...heights) > 1);
     const style = (el) => getComputedStyle(el);
     const frame = [og, og.querySelector(".og-arcs")].flatMap((el) => {
       const s = style(el);
@@ -735,22 +753,29 @@ async function orgDiagram(page, base, shot) {
       lines: og.querySelectorAll(".og-lines path").length,
       dashed: og.querySelectorAll(".og-lines path.og-serve").length,
       cut,
+      unequal,
+      heights: [...og.querySelectorAll(".og-kids")].filter((row) => !row.hidden).map((row) => [...row.children].map((item) => Math.round(item.firstChild.getBoundingClientRect().height))),
       aligned: Math.round(og.getBoundingClientRect().left) === Math.round(bar.getBoundingClientRect().left),
       // The diagram takes the whole width its page gives it (Mai, 28 Nov 2026): as wide as the map's column.
       fills: Math.abs(og.getBoundingClientRect().width - document.querySelector("#panel-organization .org-map").getBoundingClientRect().width) < 1,
       width: Math.round(og.getBoundingClientRect().width),
       theme: document.documentElement.getAttribute("data-theme"),
+      // A tree where it fits across, else the indented list (Frank, 28 Nov 2026: "keep the tree style").
+      mode: og.dataset.mode,
       frame,
       nodeBackground: style(nodes[0]).backgroundColor,
     };
   });
-  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.aligned && facts.fills && facts.frame.length === 0;
+  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.unequal.length === 0 && facts.aligned && facts.fills && facts.frame.length === 0;
   console.log(JSON.stringify({ shot: base, diagram: facts, ok }));
   if (!ok) errors.push(`organization diagram at ${shot.width}/${shot.theme}: ${JSON.stringify(facts)}`);
   if (shot.single) return;
-  const first = page.locator("#panel-organization .og-div .og-name").first();
-  if (!(await first.count())) return;
-  await first.click();
+  // The card's count of chats opens a division's detail (a card with none has the card itself).
+  const wanted = process.env.ORG_DETAIL ? page.locator("#panel-organization .og-div", { has: page.locator(".og-name", { hasText: new RegExp(`^${process.env.ORG_DETAIL}$`) }) }) : page.locator("#panel-organization .og-div");
+  const card = wanted.first();
+  if (!(await card.count())) return;
+  const chats = card.locator(".og-fig-press:not([hidden])");
+  await ((await chats.count()) ? chats : card.locator(".og-hit")).first().click();
   await sleep(400);
   const detail = await page.evaluate(() => {
     const panel = document.querySelector("#panel-organization .org-panel");
@@ -758,7 +783,7 @@ async function orgDiagram(page, base, shot) {
     const box = panel.getBoundingClientRect();
     // Beside the diagram, the stage's one gap away; a sheet over it (a phone, a side panel) when the page is narrow.
     const sheet = getComputedStyle(panel).position === "fixed";
-    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0, sheet, gap: sheet ? null : Math.round(box.left - og.right) };
+    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0, sheet, gap: sheet ? null : Math.round(box.left - og.right), mode: document.querySelector("#panel-organization .og").dataset.mode };
   });
   await page.screenshot({ path: path.join(out, base.replace(/\.png$/, "-detail.png")), fullPage: false });
   const beside = detail.sheet || (detail.gap !== null && detail.gap >= 0 && detail.gap <= 16);

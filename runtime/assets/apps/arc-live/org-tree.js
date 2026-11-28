@@ -7,8 +7,11 @@
  * into (`ArcLiveModel.lanesOf`'s rule). A division the arc's map names that has no lead yet (the records-repos list,
  * `arc.records.list`'s `repos`) is drawn as one, and a division the map says serves others (its `serves` list) is joined
  * to each it serves. The other arcs that wrote lately are drawn too, each from its own tree. The workers are one press
- * away: a press on a node opens its detail, which lists its people and chats. Every name is the app's (`nameOf`), so no
- * node shows an id (Frank, 25 Nov 2026). Pure but for the clock words: `now` is an argument.
+ * away: a press on a node's count of chats opens its detail, which lists its people and chats. Every name is the app's
+ * (`nameOf`), so no node shows an id (Frank, 25 Nov 2026). Each node also carries what its card draws (Frank, 28 Nov
+ * 2026, 09:00: "better use of icons, more interesting card, information presented interestingly"): its mark (an icon
+ * and a hue, `markOf`) and its numbers as figures (`facts`), with the same words in `parts` for the detail and the search.
+ * Pure but for the clock words: `now` is an argument.
  */
 (function () {
   "use strict";
@@ -22,12 +25,77 @@
   /** A serves list's word for every division of the arc. */
   var ALL = "*";
 
+  /**
+   * The icon a division wears, by the words of its name or id: a plain match on a few common words, and the group mark
+   * (`ArcLiveDom.icon("division")`) for any other. Only a picture: nothing is decided from a name, and the name is
+   * written beside it. The icons are `dom.js`'s.
+   */
+  var MARKS = {
+    ops: "wrench", operations: "wrench", devops: "wrench", platform: "layers", company: "building-2", business: "building-2", fold: "folder-open",
+    meme: "smile", arc: "orbit", runtime: "cpu", ui: "layout-dashboard", design: "palette", memory: "brain", channels: "radio",
+    flows: "workflow", orchestration: "workflow", trust: "shield-check", security: "shield-check", docs: "book-open", data: "database",
+    research: "search", support: "life-buoy", sales: "trending-up", growth: "trending-up", marketing: "megaphone", legal: "scale",
+    finance: "wallet", product: "package", infra: "server", infrastructure: "server", qa: "flask-conical", testing: "flask-conical",
+    web: "globe", site: "globe", billing: "credit-card", payments: "credit-card", mobile: "smartphone", api: "plug",
+    engineering: "code-xml", partners: "handshake", launch: "rocket",
+  };
+  /** The words of a name or an id: lower case, split at anything that is not a letter or a digit. */
+  function wordsOf(text) {
+    return String(text || "")
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  }
+
+  /** A name's hue, the same on every read; the division's own colour in its card (Frank, 28 Nov 2026: "a touch of each division's own colour"). */
+  function hueOf(name) {
+    var x = 7;
+    var text = String(name || "").toLowerCase();
+    for (var i = 0; i < text.length; i += 1) x = (x * 33 + text.charCodeAt(i)) % 360;
+    return x;
+  }
+
+  /** A division's mark: its icon and its hue. */
+  function markOf(id, name) {
+    var words = wordsOf(name).concat(wordsOf(id));
+    var icon = "division";
+    for (var i = 0; i < words.length; i += 1) {
+      if (Object.prototype.hasOwnProperty.call(MARKS, words[i])) {
+        icon = MARKS[words[i]];
+        break;
+      }
+    }
+    return { icon: icon, hue: hueOf(name) };
+  }
+
   function roleWord(role) {
     return role ? role.charAt(0).toUpperCase() + role.slice(1) : "";
   }
 
   function plural(n, one, many) {
     return n + " " + (n === 1 ? one : many);
+  }
+
+  var HOUR = 3600000;
+
+  /**
+   * When a node was last active, as its status says it (Frank, 28 Nov 2026, 08:44: "5 chats, active ... 4h ago", not
+   * "yesterday 23:21"): "just now", "12 min ago", "9h ago" within a day, "yesterday" within two, then the day itself
+   * ("Mon 23 Nov", `ArcLiveDom.day`). "" for no moment.
+   */
+  function ago(ms, now) {
+    if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
+    var since = Math.max(0, now - ms);
+    if (since < 60000) return "just now";
+    if (since < HOUR) return Math.floor(since / 60000) + " min ago";
+    if (since < 24 * HOUR) return Math.floor(since / HOUR) + "h ago";
+    if (since < 48 * HOUR) return "yesterday";
+    return window.ArcLiveDom.day(ms, now);
+  }
+
+  /** A count as a status part, or none for nothing (Frank, 28 Nov 2026: "I don't want to see the 0s"). */
+  function counted(n, one, many) {
+    return n > 0 ? [plural(n, one, many)] : [];
   }
 
   /** The agent a chat belongs to: the tree's own field, else its session key's. */
@@ -163,12 +231,12 @@
         last = Math.max(last, model.activeAt(s));
         if (atWork(s)) working += 1;
       });
-      var parts = [];
-      if (entries.length) parts.push(plural(tasks.get(lane) || 0, "task under way", "tasks under way"));
-      parts.push(working + " at work", plural(members.length, "chat", "chats"));
-      var said = window.ArcLiveDom.when(last, now);
+      var parts = counted(tasks.get(lane) || 0, "task under way", "tasks under way")
+        .concat(working > 0 ? [working + " at work"] : [])
+        .concat(counted(members.length, "chat", "chats"));
+      var said = ago(last, now);
       if (said) parts.push("active " + said);
-      return { parts: parts, working: working, last: last };
+      return { parts: parts, working: working, last: last, tasks: tasks.get(lane) || 0, chats: members.length };
     }
 
     var known = [];
@@ -197,13 +265,33 @@
       }),
     );
 
+    /** The tasks the arc's map says a division has filed, none when the map is unknown. */
+    function filedOf(id) {
+      var n = map && map.filed && typeof map.filed[id] === "number" ? map.filed[id] : 0;
+      return n > 0 ? n : 0;
+    }
+
     function divisionNode(d) {
       var id = DIVISION + d.id;
       var members = model.orderChats(byLane.get(d.id) || [], waitingKeys, d.leadKey, starts);
       var lead = d.leadKey ? index.sessions.get(d.leadKey) : null;
       var status = statusOf(members, d.id);
       var name = divisionName(d.name);
-      var node = { id: id, kind: "division", name: name, lead: null, parts: status.parts, children: [], serves: null };
+      // Filed tasks are said on every division that has any (Frank, 28 Nov 2026: one rule for every card).
+      var filed = filedOf(d.id);
+      var parts = status.parts.slice();
+      if (filed) parts.splice(parts.length - (parts.length && /^active /.test(parts[parts.length - 1]) ? 1 : 0), 0, plural(filed, "filed task", "filed tasks"));
+      var node = {
+        id: id,
+        kind: "division",
+        name: name,
+        lead: null,
+        parts: parts,
+        facts: { working: status.working, tasks: status.tasks, chats: status.chats, filed: filed, last: ago(status.last, now) },
+        mark: markOf(d.id, name),
+        children: [],
+        serves: null,
+      };
       if (lead) node.lead = { key: lead.key, name: nameOf(lead), agentId: agentOf(lead), working: atWork(lead) };
       // The division before its people, in the search's order.
       into.order.push(id);
@@ -215,9 +303,9 @@
         id: id,
         name: name,
         agentId: "",
-        sublabel: status.parts.join(" · "),
+        sublabel: parts.join(" · "),
         meta: ["Division", lead ? "led by " + nameOf(lead) : "no lead yet"].join(" · "),
-        status: status.parts.join(" · "),
+        status: parts.join(" · "),
         latest: null,
         sessions: members.map(function (s) {
           return s.key;
@@ -226,6 +314,7 @@
         chat: lead ? lead.key : null,
         warning: false,
         node: id,
+        mark: node.mark,
         text: name.toLowerCase(),
       });
       return node;
@@ -233,7 +322,7 @@
 
     function leadlessNode(d) {
       var id = DIVISION + d.id;
-      var filed = map && map.filed && typeof map.filed[d.id] === "number" ? map.filed[d.id] : 0;
+      var filed = filedOf(d.id);
       var parts = ["No lead yet"].concat(filed ? [plural(filed, "filed task", "filed tasks")] : []);
       into.info.set(id, {
         kind: "division",
@@ -248,10 +337,22 @@
         chat: null,
         warning: false,
         node: id,
+        mark: markOf(d.id, d.name),
         text: d.name.toLowerCase(),
       });
       into.order.push(id);
-      return { id: id, kind: "division", name: d.name, lead: null, leadless: true, parts: parts, children: [], serves: null };
+      return {
+        id: id,
+        kind: "division",
+        name: d.name,
+        lead: null,
+        leadless: true,
+        parts: parts,
+        facts: { working: 0, tasks: 0, chats: 0, filed: filed, last: "" },
+        mark: markOf(d.id, d.name),
+        children: [],
+        serves: null,
+      };
     }
 
     var arcStatus = statusOf(sessions, null);
@@ -262,12 +363,23 @@
     tasks.forEach(function (n) {
       allTasks += n;
     });
-    var arcParts = [plural(known.length + leadless.length, "division", "divisions")];
-    if (entries.length) arcParts.push(plural(allTasks, "task under way", "tasks under way"));
-    arcParts.push(arcStatus.working + " at work");
-    if (arcStatus.last) arcParts.push("active " + window.ArcLiveDom.when(arcStatus.last, now));
-    var arc = { id: root.key, kind: "arc", name: rootItem.name, agentId: rootItem.agentId, current: !!(opts && opts.current), parts: arcParts, children: [], railed: false };
-    rootItem.meta = ["Arc", arcParts[0]].join(" · ");
+    var arcParts = counted(known.length + leadless.length, "division", "divisions")
+      .concat(counted(allTasks, "task under way", "tasks under way"))
+      .concat(arcStatus.working > 0 ? [arcStatus.working + " at work"] : []);
+    if (arcStatus.last) arcParts.push("active " + ago(arcStatus.last, now));
+    var arc = {
+      id: root.key,
+      kind: "arc",
+      name: rootItem.name,
+      agentId: rootItem.agentId,
+      current: !!(opts && opts.current),
+      parts: arcParts,
+      facts: { divisions: known.length + leadless.length, tasks: allTasks, working: arcStatus.working, chats: 0, filed: 0, last: ago(arcStatus.last, now) },
+      mark: { icon: "orbit", hue: hueOf(rootItem.name) },
+      children: [],
+      railed: false,
+    };
+    rootItem.meta = ["Arc"].concat(arcParts.slice(0, 1)).join(" · ");
     rootItem.sublabel = arcParts.join(" · ");
     // The chats in no division, beside the arc's own: in its detail, not on the map.
     (byLane.get(model.TOP) || []).forEach(function (s) {
@@ -350,6 +462,8 @@
     DIVISION: DIVISION,
     ALL: ALL,
     picture: picture,
+    markOf: markOf,
+    plural: plural,
     selectorOf: selectorOf,
   });
 })();

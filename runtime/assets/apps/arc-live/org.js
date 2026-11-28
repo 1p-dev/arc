@@ -1,10 +1,16 @@
 /*
- * The live arc's Organization tab: a diagram of the arc (Frank, 27 Nov 2026, 23:09), from `org-tree.js`. The arc's own
- * chat is the top node, one node per division hangs under it, a division under another is drawn under that one, and a
- * division that serves others is joined to each by a dashed line. Each node shows only the division's lead and a short
- * status; the workers are a press away: a press on a node's name opens its detail beside the diagram, or as a sheet from
- * the bottom at a side panel's or a phone's width, which lists its people and chats, each name opening that chat (titles
- * are the click, Frank 25 Nov 2026: no separate Open buttons). Every arc that wrote lately is drawn, the one on screen
+ * The live arc's Organization tab: a diagram of the arc (Frank, 27 Nov 2026, 23:09), from `org-tree.js`, drawn as the
+ * org chart's tree (Frank, 28 Nov 2026, 08:44: "i wanted to keep the tree style"): the arc's own chat on top, its
+ * divisions side by side under it, joined by lines, a division under another drawn under that one, and a division that
+ * serves others joined to those it serves by a dashed line. Where the tree does not fit across (a phone, a side panel,
+ * beside the open detail when it is too wide), it is drawn as an indented list instead, as the org chart drew its lines
+ * on a phone. Each node is a card (Frank, 28 Nov 2026, 09:00: "tabs equal heights ... clickable to lead to the actual
+ * session by default, or the agent if that's clicked ... a bit prettier"): it shows only the division's lead and its
+ * numbers as figures, in the division's own colour, with a glow while its chats are at work. The card opens its lead's
+ * chat (the arc's its own); the lead's face and name open the agent (the arc's, its own); a division's count of chats
+ * opens its detail beside the diagram, or as a sheet from the bottom at a side panel's or a phone's width, which lists
+ * its people and chats, each name opening that chat (titles are the click, Frank 25 Nov 2026: no separate Open
+ * buttons). The cards of one row are all as tall as the tallest. Every arc that wrote lately is drawn, the one on screen
  * first. The diagram takes its place in the page and adds no border, margin, padding or background of its own (Frank,
  * 27 Nov 2026, 23:11); its nodes wear the cards' container colour. A search above it lists the chats, divisions and arcs
  * that match and lights the nodes they sit in.
@@ -33,14 +39,21 @@
   var LIT = "box-shadow: 0 0 0 2px hsl(var(--status-running));";
   var ROW_FACE_PX = 24;
   var DETAIL_FACE_PX = 40;
-  var NODE_FACE_PX = 32;
-  var LEAD_FACE_PX = 18;
+  var ARC_FACE_PX = 48;
+  var LEAD_FACE_PX = 22;
   /** The lines: the corner's radius, and the room a serves line keeps right of the nodes it joins. */
   var CORNER = 8;
   var RAIL_GAP = 14;
   var RAIL_STEP = 10;
   /** After a change, the lines are drawn again once the nodes have glided to their places (`ArcLiveDom.flip`, 220ms). */
   var SETTLE_MS = 260;
+  /** In the tree, how far above the node under it a line turns across: half the room between the rows. */
+  var TREE_TURN = 16;
+  /** In the list, how far in from a node's edge the line down its mark runs at most: the middle of a division's mark. */
+  var LIST_MARK_X = 30;
+  /** The radius of the rounded corner where a line turns across, and of the dot where a line meets a node. */
+  var TREE_RADIUS = 10;
+  var DOT_R = 3;
 
   function cut(text, max) {
     var chars = Array.from(text);
@@ -148,10 +161,14 @@
         return;
       }
       shownName = item.name;
-      var key = item.kind + "\n" + (item.agentId || "") + "\n" + item.name;
+      var key = item.kind + "\n" + (item.agentId || "") + "\n" + item.name + (item.mark ? "\n" + item.mark.icon + item.mark.hue : "");
       if (face._key !== key) {
         face.textContent = "";
-        face.appendChild(item.kind === "division" ? h("span", { class: "og-mark og-mark-d", style: "--s:" + DETAIL_FACE_PX + "px" }, dom.icon("division", 20)) : dom.face(item.agentId, item.name, DETAIL_FACE_PX));
+        face.appendChild(
+          item.kind === "division"
+            ? h("span", { class: "og-mark og-mark-d og-accent", style: "--s:" + DETAIL_FACE_PX + "px;--dh:" + item.mark.hue }, dom.icon(item.mark.icon, 20))
+            : dom.face(item.agentId, item.name, DETAIL_FACE_PX),
+        );
         face._key = key;
       }
       name(item.name, item.chat, item.kind);
@@ -221,64 +238,207 @@
   }
 
   /**
-   * One node of the diagram and the nodes under it, kept by id from read to read: its name is the press that opens its
-   * detail, its mark a division's sign or an arc's face, then its lead (a division's only person on the map), its status
-   * and whom it serves.
+   * One node of the diagram and the nodes under it, kept by id from read to read. A node is a card, one press wide:
+   * the card is the way into its lead's chat (the arc's into its own), the lead's face and name (the arc's, on its
+   * card) the way into the agent, and a division's count of chats the way into its detail. The card draws its numbers
+   * as figures, each with its icon, none for a count of none; one sentence says the same to a screen reader.
    */
-  function nodeSpec(press) {
+  function nodeSpec(press, openChat, openAgent) {
+    /** A face and a name that open the agent: one button, the face drawn for the name beside it. */
+    function who(person, size) {
+      var button = h(
+        "button",
+        {
+          type: "button",
+          class: "title-link og-who",
+          title: "Open agent: " + person.name,
+          onclick: function () {
+            openAgent(person.agentId, person.key);
+          },
+        },
+        dom.face(person.agentId, person.name, size),
+        h("span", { class: "og-ln" }, person.name),
+      );
+      if (person.working) button.append(h("span", { class: "dot running", role: "img", title: "At work", "aria-label": "at work" }));
+      return button;
+    }
+
+    /** One figure of a card: its icon and number over what it counts. `button` makes it the way to the division's chats. */
+    function figure(icon, label, word, opts) {
+      var number = h("b", { class: "og-n tnum" });
+      var body = [h("span", { class: "og-fv" }, dom.icon(icon, 14), number), h("span", { class: "og-fl" }, label)];
+      var fig;
+      if (opts && opts.press) {
+        fig = h("button", { type: "button", class: "og-fig og-fig-press", onclick: opts.press }, body);
+      } else {
+        fig = h("span", { class: "og-fig", "aria-hidden": "true" }, body);
+      }
+      fig._n = number;
+      fig.set = function (n) {
+        fig.hidden = !(n > 0);
+        number.textContent = String(n);
+        var said = word(n);
+        fig.title = opts && opts.press ? said + ": show its people and chats" : said;
+        if (opts && opts.press) fig.setAttribute("aria-label", said + ", show its people and chats");
+      };
+      return fig;
+    }
+
+    var WORDS = {
+      working: function (n) {
+        return n + " at work";
+      },
+      tasks: function (n) {
+        return orgTree.plural(n, "task under way", "tasks under way");
+      },
+      chats: function (n) {
+        return orgTree.plural(n, "chat", "chats");
+      },
+      filed: function (n) {
+        return orgTree.plural(n, "filed task", "filed tasks");
+      },
+      divisions: function (n) {
+        return orgTree.plural(n, "division", "divisions");
+      },
+    };
+
     function fill(li, node) {
+      li._node = node;
       var box = li.firstChild;
       var arc = node.kind === "arc";
       box.className = "og-node" + (arc ? " og-arc" : " og-div") + (node.leadless ? " og-nolead" : "") + (arc && node.current ? " og-here" : "");
+      box.style.setProperty("--dh", String(node.mark.hue));
+      if (node.facts.working > 0) box.setAttribute("data-live", "");
+      else box.removeAttribute("data-live");
       // An arc whose divisions serve others keeps room on its right for the rails.
       li.classList.toggle("og-railed", !!node.railed);
-      var markKey = arc ? "arc\n" + (node.agentId || "") + "\n" + node.name : "division";
+      var markKey = arc ? "arc\n" + (node.agentId || "") + "\n" + node.name : node.mark.icon;
       if (li._mark !== markKey) {
-        var mark = arc ? dom.face(node.agentId, node.name, NODE_FACE_PX) : h("span", { class: "og-mark og-mark-d", style: "--s:" + NODE_FACE_PX + "px" }, dom.icon("division", 16));
-        box.replaceChild(mark, box.firstChild);
+        li._markBox.textContent = "";
+        li._markBox.appendChild(arc ? dom.face(node.agentId, node.name, ARC_FACE_PX) : dom.icon(node.mark.icon, 18));
         li._mark = markKey;
       }
       li._name.textContent = node.name;
       var lead = node.lead;
-      li._lead.hidden = !(lead || node.leadless);
-      li._lead.classList.toggle("quiet", !lead);
-      var leadKey = lead ? (lead.agentId || "") + "\n" + lead.name + "\n" + lead.working : node.leadless ? "none" : "";
-      if (li._leadKey !== leadKey) {
-        li._lead.textContent = "";
-        if (lead) {
-          li._lead.append(dom.face(lead.agentId, lead.name, LEAD_FACE_PX), h("span", { class: "og-ln" }, lead.name));
-          if (lead.working) li._lead.append(h("span", { class: "dot running", role: "img", title: "At work", "aria-label": "at work" }));
-        } else if (node.leadless) li._lead.append("No lead yet");
-        li._leadKey = leadKey;
+      var hit = arc ? "Open the chat" : lead ? node.name + ": open " + lead.name + "'s chat" : "Show its people and chats";
+      var go = arc || lead ? "chat" : "chevron-right";
+      if (li._go !== go) {
+        li._goBox.textContent = "";
+        li._goBox.appendChild(dom.icon(go, 16));
+        li._go = go;
       }
+      li._hit.title = hit;
+      li._hit.setAttribute("aria-label", hit);
+      if (arc) {
+        li._who.title = "Open agent: " + node.name;
+      } else {
+        li._lead.classList.toggle("quiet", !lead);
+        var leadKey = lead ? (lead.agentId || "") + "\n" + lead.name + "\n" + lead.working : "none";
+        if (li._leadKey !== leadKey) {
+          li._lead.textContent = "";
+          if (lead) li._lead.append(who(lead, LEAD_FACE_PX));
+          else li._lead.append(dom.icon("user-plus", 14), h("span", {}, "No lead yet"));
+          li._leadKey = leadKey;
+        }
+        li._serves.hidden = !node.serves;
+        li._servesText.textContent = node.serves || "";
+      }
+      var facts = node.facts;
+      Object.keys(li._figs).forEach(function (kind) {
+        li._figs[kind].set(facts[kind] || 0);
+      });
+      li._figs.working.classList.toggle("og-live", facts.working > 0);
+      li._facts.hidden = !Object.keys(li._figs).some(function (kind) {
+        return facts[kind] > 0;
+      });
+      li._when.hidden = !facts.last;
+      li._whenText.textContent = facts.last;
+      li._when.title = facts.last ? "Last active " + facts.last : "";
+      li._filed.hidden = !(facts.filed > 0);
+      li._filedText.textContent = facts.filed > 0 ? facts.filed + " filed" : "";
+      li._filed.title = facts.filed > 0 ? WORDS.filed(facts.filed) : "";
       var parts = node.leadless ? node.parts.slice(1) : node.parts;
       li._status.textContent = parts.join(" · ");
       li._status.hidden = !parts.length;
-      li._serves.textContent = node.serves || "";
-      li._serves.hidden = !node.serves;
+      li._foot.hidden = li._when.hidden && li._filed.hidden && (arc || !node.serves);
       li._kids.hidden = !node.children.length;
       li._draw(node.children);
     }
     var spec = {
       key: keyOf,
       make: function (node) {
-        var name = h("button", {
-          type: "button",
-          class: "title-link og-name",
-          onclick: function () {
-            press(node.id);
+        var arc = node.kind === "arc";
+        var li = h("li", { class: "og-item" });
+        var markBox = h("span", { class: "og-mark" + (arc ? "" : " og-mark-d"), style: arc ? "--s:" + ARC_FACE_PX + "px" : null });
+        var name = h("span", { class: "og-name" });
+        var glow = h("span", { class: "og-glow", "aria-hidden": "true" });
+        var goBox = h("span", { class: "og-go", "aria-hidden": "true" });
+        // The whole card: one stretched button under the card's own controls (`og-hit`, pages.css).
+        var hit = h(
+          "button",
+          {
+            type: "button",
+            class: "og-hit",
+            onclick: function () {
+              var current = li._node;
+              if (current.kind === "arc") openChat(current.id);
+              else if (current.lead) openChat(current.lead.key);
+              else press(current.id);
+            },
           },
-        });
-        var lead = h("p", { class: "og-lead" });
-        var status = h("p", { class: "og-st tnum" });
-        var serves = h("p", { class: "og-serves" });
-        var box = h("div", { class: "og-node", "data-org-node": node.id }, h("span"), h("div", { class: "og-body" }, name, lead, status, serves));
+          goBox,
+        );
+        var figs = {};
+        var parts;
+        if (arc) {
+          figs.divisions = figure("waypoints", "divisions", WORDS.divisions);
+          figs.tasks = figure("list-checks", "tasks", WORDS.tasks);
+          figs.working = figure("zap", "at work", WORDS.working);
+          li._who = h(
+            "button",
+            {
+              type: "button",
+              class: "title-link og-who og-who-arc",
+              onclick: function () {
+                openAgent(li._node.agentId, li._node.id);
+              },
+            },
+            markBox,
+            h("span", { class: "og-head" }, name, h("span", { class: "og-kind" }, "The arc")),
+          );
+          parts = [li._who];
+        } else {
+          figs.working = figure("zap", "at work", WORDS.working);
+          figs.tasks = figure("list-checks", "tasks", WORDS.tasks);
+          figs.chats = figure("messages-square", "chats", WORDS.chats, {
+            press: function () {
+              press(li._node.id);
+            },
+          });
+          li._lead = h("div", { class: "og-lead" });
+          li._serves = h("p", { class: "og-serves" }, dom.icon("waypoints", 14));
+          li._servesText = h("span");
+          li._serves.append(li._servesText);
+          parts = [h("div", { class: "og-top" }, markBox, h("div", { class: "og-head" }, name)), li._lead];
+        }
+        li._figs = figs;
+        li._facts = h("div", { class: "og-facts" }, Object.keys(figs).map(function (kind) {
+          return figs[kind];
+        }));
+        li._status = h("p", { class: "og-st sr tnum" });
+        li._whenText = h("span", { class: "tnum" });
+        li._when = h("span", { class: "og-when" }, dom.icon("clock", 13), li._whenText);
+        // Filed tasks are the record, not the work under way: said in the foot, beside when the node was last active.
+        li._filedText = h("span", { class: "tnum" });
+        li._filed = h("span", { class: "og-filed" }, dom.icon("archive", 13), li._filedText);
+        li._foot = h("div", { class: "og-foot" }, h("div", { class: "og-times" }, li._when, li._filed), li._serves || null);
+        var box = h("div", { class: "og-node", "data-org-node": node.id }, glow, hit, parts, li._facts, li._status, li._foot);
         var kids = h("ol", { class: "og-kids" });
-        var li = h("li", { class: "og-item" }, box, kids);
+        li.append(box, kids);
         li._name = name;
-        li._lead = lead;
-        li._status = status;
-        li._serves = serves;
+        li._markBox = markBox;
+        li._hit = hit;
+        li._goBox = goBox;
         li._kids = kids;
         li._draw = dom.keyedList(kids, spec);
         fill(li, node);
@@ -303,7 +463,7 @@
    * each node under it, and for a division that serves others, a dashed rail right of the nodes it joins, with a tick to
    * each and a dot at the one that serves. Drawn again when the diagram changes size.
    */
-  function drawLines(box, lines, edges) {
+  function drawLines(box, lines, edges, tree) {
     while (lines.firstChild) lines.removeChild(lines.firstChild);
     // The lines' own size is no part of what they measure: a diagram that narrowed would otherwise keep its old width.
     lines.setAttribute("width", "0");
@@ -318,16 +478,22 @@
     var rects = new Map();
     Array.prototype.forEach.call(box.querySelectorAll("[data-org-node]"), function (el) {
       var r = el.getBoundingClientRect();
-      var mark = el.firstChild && el.firstChild.getBoundingClientRect ? el.firstChild.getBoundingClientRect() : r;
+      var markEl = el.querySelector(".og-mark");
+      var mark = markEl ? markEl.getBoundingClientRect() : r;
       rects.set(el.getAttribute("data-org-node"), {
+        hue: el.style.getPropertyValue("--dh"),
+        live: el.hasAttribute("data-live"),
         left: r.left - origin.left,
         right: r.right - origin.left,
         top: r.top - origin.top,
         bottom: r.bottom - origin.top,
-        markX: (mark.left + mark.right) / 2 - origin.left,
+        // The line down a node's mark: a big face (the arc's) keeps it at the division marks' distance from the edge.
+        markX: Math.min((mark.left + mark.right) / 2, r.left + LIST_MARK_X) - origin.left,
         markY: (mark.top + mark.bottom) / 2 - origin.top,
+        midX: (r.left + r.right) / 2 - origin.left,
       });
     });
+    if (tree) return treeLines(lines, edges, rects);
     var rails = new Map();
     edges.forEach(function (edge) {
       var from = rects.get(edge.from);
@@ -369,6 +535,73 @@
     });
   }
 
+  /**
+   * The tree's lines: from the middle of a node's foot down, across and into the middle of the top of each node under it,
+   * turning halfway between them, with rounded corners, as the org chart drew them. The last stretch into a node is in
+   * its own colour, ending in a dot on its top, and runs while its chats are at work. A division that serves others
+   * drops a dashed line from its foot to a rail under the row it sits in, with a dot where it starts, and each
+   * division it serves in that row drops to the same rail; each drop is set a little right of the middle, clear of a
+   * line down to the nodes under it.
+   */
+  function treeLines(lines, edges, rects) {
+    var rails = new Map();
+    var trunks = new Set();
+    function mark(tag, attrs, rect) {
+      var el = svg(tag, attrs);
+      if (rect && rect.hue) el.style.setProperty("--dh", rect.hue);
+      lines.appendChild(el);
+    }
+    edges.forEach(function (edge) {
+      var from = rects.get(edge.from);
+      var to = rects.get(edge.to);
+      if (!from || !to) return;
+      if (edge.kind === "under") {
+        var turn = to.top - TREE_TURN;
+        if (!trunks.has(edge.from)) {
+          trunks.add(edge.from);
+          mark("path", { d: "M" + from.midX + " " + from.bottom + "V" + turn, class: "og-line" });
+          mark("circle", { cx: from.midX, cy: from.bottom, r: DOT_R, class: "og-end" }, from);
+        }
+        var dx = to.midX - from.midX;
+        var r = Math.min(TREE_RADIUS, Math.abs(dx) / 2, TREE_TURN);
+        var dir = dx > 0 ? 1 : -1;
+        if (r >= 1) {
+          mark("path", { d: "M" + from.midX + " " + turn + "H" + (to.midX - dir * r) + "Q" + to.midX + " " + turn + " " + to.midX + " " + (turn + r), class: "og-line" });
+        }
+        mark("path", { d: "M" + to.midX + " " + (r >= 1 ? turn + r : turn) + "V" + to.top, class: "og-line og-drop" + (to.live ? " og-flow" : "") }, to);
+        mark("circle", { cx: to.midX, cy: to.top, r: DOT_R, class: "og-end" }, to);
+        return;
+      }
+      if (!rails.has(edge.from)) rails.set(edge.from, { from: from, to: [] });
+      // Only a division in the same row: one further down is reached through the division it sits under.
+      if (Math.abs(to.top - from.top) < 1) rails.get(edge.from).to.push(to);
+    });
+    var step = 0;
+    rails.forEach(function (rail) {
+      if (!rail.to.length) return;
+      var all = [rail.from].concat(rail.to);
+      var y =
+        Math.max.apply(
+          null,
+          all.map(function (r) {
+            return r.bottom;
+          }),
+        ) +
+        RAIL_GAP +
+        step * RAIL_STEP;
+      step += 1;
+      var xs = all.map(function (r) {
+        return r.midX + RAIL_GAP;
+      });
+      var d = "M" + Math.min.apply(null, xs) + " " + y + "H" + Math.max.apply(null, xs);
+      all.forEach(function (r, i) {
+        d += "M" + xs[i] + " " + r.bottom + "V" + y;
+      });
+      lines.appendChild(svg("path", { d: d, class: "og-line og-serve" }));
+      lines.appendChild(svg("circle", { cx: xs[0], cy: rail.from.bottom, r: 3, class: "og-serve-dot" }));
+    });
+  }
+
   /** `ctx` is what every page of the arc gets (`app.js`): here `openChat(sessionKey)`, `gw()` and `arcs()`. */
   function mount(ctx) {
     var info = new Map();
@@ -387,6 +620,12 @@
 
     function lookup(id) {
       return info.get(id) || null;
+    }
+
+    /** The agent's own page in Arc (`/agents/<id>`, through the page); the chat when the agent is not known. */
+    function openAgent(agentId, chatKey) {
+      if (agentId && typeof ctx.open === "function") ctx.open("agent", agentId);
+      else if (chatKey) ctx.openChat(chatKey);
     }
 
     var detail = mountDetail(
@@ -424,8 +663,8 @@
     var calm = h("p", { class: "quiet org-calm" }, "Reading the arc…");
     var lines = svg("svg", { class: "og-lines", "aria-hidden": "true", focusable: "false" });
     var arcList = h("ol", { class: "og-arcs", "aria-label": "The arc and its divisions" });
-    var drawArcs = dom.keyedList(arcList, nodeSpec(pressItem));
-    var diagram = h("div", { class: "og", hidden: true }, lines, arcList);
+    var drawArcs = dom.keyedList(arcList, nodeSpec(pressItem, ctx.openChat, openAgent));
+    var diagram = h("div", { class: "og", "data-mode": "tree", hidden: true }, lines, arcList);
     stage = h("div", { class: "org-stage", "data-state": "reading" }, h("div", { class: "org-map" }, calm, diagram), detail.el);
     // The lit nodes' rule, by id.
     var lit = h("style");
@@ -436,8 +675,44 @@
       return el.isConnected && !el.closest("[hidden]");
     }
 
+    /**
+     * The tree when it fits across the diagram, else the indented list: drawn as a tree, then measured, so the choice
+     * follows the room there is (the window, a side panel, the open detail) and never scrolls sideways.
+     */
+    function fit() {
+      diagram.dataset.mode = "tree";
+      var over = diagram.scrollWidth > diagram.clientWidth + 1;
+      Array.prototype.forEach.call(arcList.children, function (arc) {
+        if (arc.scrollWidth > arc.clientWidth + 1) over = true;
+      });
+      if (over) diagram.dataset.mode = "list";
+    }
+
+    /**
+     * The cards of a row are all as tall as the tallest (Frank, 28 Nov 2026: "every card in a group has same height"):
+     * each row's tallest card is measured on its own natural height, then set on the whole row (`--og-h`, pages.css).
+     */
+    function equalize() {
+      var rows = Array.prototype.slice.call(arcList.querySelectorAll(".og-kids"));
+      rows.forEach(function (row) {
+        row.style.removeProperty("--og-h");
+      });
+      rows.forEach(function (row) {
+        if (row.hidden) return;
+        var tallest = 0;
+        Array.prototype.forEach.call(row.children, function (item) {
+          var card = item.firstChild;
+          if (card && card.getBoundingClientRect) tallest = Math.max(tallest, card.getBoundingClientRect().height);
+        });
+        if (tallest > 0) row.style.setProperty("--og-h", Math.ceil(tallest) + "px");
+      });
+    }
+
     function relines() {
-      if (!diagram.hidden && visible()) drawLines(diagram, lines, drawn.edges);
+      if (diagram.hidden || !visible()) return;
+      fit();
+      equalize();
+      drawLines(diagram, lines, drawn.edges, diagram.dataset.mode === "tree");
     }
 
     // Nodes that move glide there, and ones that go fade first: the lines are drawn now, and again where they settle.
