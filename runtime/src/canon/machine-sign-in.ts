@@ -1,16 +1,16 @@
 /**
- * Canon fact: an account held on a computer (plan A-1126-42, Frank, 26 Nov 2026: "Build it").
+ * Canon fact: an account held on a computer (plan A-1126-42, Frank, 26 Nov 2026: "Build it"; generalised in
+ * provider-untangle Step 4 so any extension can register a vendor-CLI own-sign-in provider).
  *
- * A harness on the person's own sign-in (`own-sign-in-on-machine`, Antigravity CLI) keeps that sign-in on one paired
- * computer, where its CLI keeps it. Arc never sees it, so the account Arc stores for it holds no secret: it records
- * which computer holds a sign-in, what the last read there said about it, and what the person told about it. One
- * account per computer, since the CLI keeps one sign-in per OS user and every agent on that computer shares it.
+ * A harness on the person's own sign-in (`own-sign-in-on-machine`, e.g. Antigravity CLI) keeps that sign-in on one
+ * paired computer, where its CLI keeps it. Arc never sees it, so the account Arc stores for it holds no secret: it
+ * records which computer holds a sign-in, what the last read there said about it, and what the person told about it.
+ * One account per computer, since the CLI keeps one sign-in per OS user and every agent on that computer shares it.
  *
- * - The provider id is `google-antigravity`, kept apart from the harness id `antigravity`: the harness's own model
- *   names are `antigravity/<value>`, and an account whose provider were `antigravity` would make those names read as
- *   a chat endpoint's.
- * - The account id is `google-antigravity:<nodeId>`, the Sidekick node that holds the sign-in.
- * - Its status is what the last read on that computer said: `signed-in`, `needs-verifying` (Google refused the
+ * - The provider id (e.g. `google-antigravity`) is kept apart from the harness id (`antigravity`) so the harness's own
+ *   model names never read as a routable chat endpoint's.
+ * - The account id is `<provider>:<nodeId>`, the Sidekick node that holds the sign-in.
+ * - Its status is what the last read on that computer said: `signed-in`, `needs-verifying` (the maker refused the
  *   account as not eligible until it is verified) or `expired` (the read failed on the sign-in).
  *
  * The stored record is `MachineSignInCredential` (`agents/auth-profiles/types.ts`, credential type `machine`). It never
@@ -20,12 +20,150 @@
 /** The provider of Google Antigravity's own sign-in, held on a computer. */
 export const GOOGLE_ANTIGRAVITY_PROVIDER = "google-antigravity";
 
-/** Every provider whose accounts are sign-ins held on a computer. */
+/** Built-in seed list of providers whose accounts are sign-ins held on a computer. */
 export const MACHINE_SIGN_IN_PROVIDERS = [GOOGLE_ANTIGRAVITY_PROVIDER] as const;
-export type MachineSignInProvider = (typeof MACHINE_SIGN_IN_PROVIDERS)[number];
+
+/** A provider id whose accounts are sign-ins held on a computer (open to extension-registered providers). */
+export type MachineSignInProvider = string;
+
+/** A machine sign-in registration entry (provider id, plus optional harness routing id). */
+export type MachineSignInRegistration = string | { provider: string; harness?: string };
+
+const extraMachineSignInProviders = new Map<string, string | undefined>();
+let machineSignInProviderResolver: (() => Iterable<MachineSignInRegistration>) | undefined;
+let routableProviderGuard: ((provider: string) => boolean) | undefined;
+
+function normalizeMachineSignInProvider(value: string | undefined): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function normalizeMachineSignInHarness(value: string | undefined): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized || undefined;
+}
+
+function isBuiltInMachineSignInProvider(normalized: string): boolean {
+  return (MACHINE_SIGN_IN_PROVIDERS as readonly string[]).includes(normalized);
+}
+
+function isBlockedRoutableProvider(normalized: string): boolean {
+  if (!normalized || isBuiltInMachineSignInProvider(normalized)) {
+    return false;
+  }
+  return Boolean(routableProviderGuard?.(normalized));
+}
+
+/**
+ * Wire a guard that identifies providers routable by the catalogue or a plugin without canon importing either.
+ * Any routable provider is refused by `registerMachineSignInProvider` and ignored from dynamic/manifest resolvers.
+ */
+export function setRoutableProviderGuard(guard: ((provider: string) => boolean) | undefined): void {
+  routableProviderGuard = guard;
+}
+
+/**
+ * Register an additional machine sign-in provider id and optional harness id (used by extensions and tests).
+ * Refuses empty ids and any provider routable by the catalogue or a plugin.
+ */
+export function registerMachineSignInProvider(provider: string, harness?: string): boolean {
+  const normalized = normalizeMachineSignInProvider(provider);
+  if (!normalized || isBlockedRoutableProvider(normalized)) {
+    return false;
+  }
+  extraMachineSignInProviders.set(normalized, normalizeMachineSignInHarness(harness));
+  return true;
+}
+
+/** Remove a dynamically registered machine sign-in provider id (primarily for test isolation). */
+export function unregisterMachineSignInProvider(provider: string): void {
+  const normalized = normalizeMachineSignInProvider(provider);
+  if (normalized) {
+    extraMachineSignInProviders.delete(normalized);
+  }
+}
+
+/** Wire a resolver that supplies manifest- or plugin-declared machine sign-in entries without canon importing plugins. */
+export function setMachineSignInProviderResolver(
+  resolver: (() => Iterable<MachineSignInRegistration>) | undefined,
+): void {
+  machineSignInProviderResolver = resolver;
+}
+
+function readResolvedEntries(): Array<{ provider: string; harness?: string }> {
+  if (!machineSignInProviderResolver) {
+    return [];
+  }
+  const entries: Array<{ provider: string; harness?: string }> = [];
+  for (const raw of machineSignInProviderResolver()) {
+    const provider = normalizeMachineSignInProvider(typeof raw === "string" ? raw : raw?.provider);
+    if (!provider || isBlockedRoutableProvider(provider)) {
+      continue;
+    }
+    const harness = typeof raw === "string" ? undefined : normalizeMachineSignInHarness(raw?.harness);
+    entries.push({ provider, ...(harness ? { harness } : {}) });
+  }
+  return entries;
+}
+
+/** Every currently known machine sign-in provider id (built-in seed + registered + manifest/plugin resolver). */
+export function listMachineSignInProviders(): string[] {
+  const providers = new Set<string>(MACHINE_SIGN_IN_PROVIDERS);
+  for (const id of extraMachineSignInProviders.keys()) {
+    if (!isBlockedRoutableProvider(id)) {
+      providers.add(id);
+    }
+  }
+  for (const entry of readResolvedEntries()) {
+    providers.add(entry.provider);
+  }
+  return [...providers].toSorted((left, right) => left.localeCompare(right));
+}
 
 export function isMachineSignInProvider(value: string | undefined): value is MachineSignInProvider {
-  return (MACHINE_SIGN_IN_PROVIDERS as readonly string[]).includes(value ?? "");
+  const normalized = normalizeMachineSignInProvider(value);
+  if (!normalized) {
+    return false;
+  }
+  if (isBuiltInMachineSignInProvider(normalized)) {
+    return true;
+  }
+  if (isBlockedRoutableProvider(normalized)) {
+    return false;
+  }
+  if (extraMachineSignInProviders.has(normalized)) {
+    return true;
+  }
+  return readResolvedEntries().some((entry) => entry.provider === normalized);
+}
+
+/** Harness id registered for a machine sign-in provider (from dynamic registration or manifest resolver). */
+export function machineSignInHarnessOfProvider(provider: string | undefined): string | undefined {
+  const normalized = normalizeMachineSignInProvider(provider);
+  if (!normalized || isBlockedRoutableProvider(normalized)) {
+    return undefined;
+  }
+  const direct = extraMachineSignInProviders.get(normalized);
+  if (direct) {
+    return direct;
+  }
+  return readResolvedEntries().find((entry) => entry.provider === normalized && entry.harness)?.harness;
+}
+
+/** Machine sign-in provider id registered for `harness` (from dynamic registration or manifest resolver). */
+export function machineSignInProviderOfHarness(harness: string | undefined): string | undefined {
+  const normalized = normalizeMachineSignInHarness(harness);
+  if (!normalized) {
+    return undefined;
+  }
+  for (const [provider, mappedHarness] of extraMachineSignInProviders.entries()) {
+    if (mappedHarness === normalized && !isBlockedRoutableProvider(provider)) {
+      return provider;
+    }
+  }
+  return readResolvedEntries().find((entry) => entry.harness === normalized)?.provider;
 }
 
 /** What the last read on the computer said about its sign-in. */
@@ -37,23 +175,33 @@ export function isMachineSignInStatus(value: unknown): value is MachineSignInSta
 }
 
 /**
- * The account id of `provider`'s sign-in on the computer `nodeId` (`google-antigravity:<nodeId>`). The provider is the
- * harness definition's `login.provider`, passed by every caller.
+ * The account id of `provider`'s sign-in on the computer `nodeId` (`<provider>:<nodeId>`). The provider is the
+ * harness definition's `login.provider` or the extension's `ProviderPlugin.id`, passed by every caller.
  */
 export function machineSignInProfileId(nodeId: string, provider: MachineSignInProvider): string {
   return `${provider}:${nodeId}`;
 }
 
 /** The computer an account id of a sign-in held on a computer names, or undefined for any other id. */
-export function nodeIdOfMachineSignInProfile(profileId: string): string | undefined {
-  for (const provider of MACHINE_SIGN_IN_PROVIDERS) {
+export function nodeIdOfMachineSignInProfile(profileId: string, provider?: MachineSignInProvider): string | undefined {
+  if (provider !== undefined) {
     const prefix = `${provider}:`;
-    if (profileId.startsWith(prefix)) {
-      const nodeId = profileId.slice(prefix.length);
-      return nodeId.trim() ? nodeId : undefined;
+    if (!profileId.startsWith(prefix)) {
+      return undefined;
     }
+    const nodeId = profileId.slice(prefix.length);
+    return nodeId.trim() ? nodeId : undefined;
   }
-  return undefined;
+  const cut = profileId.indexOf(":");
+  if (cut <= 0) {
+    return undefined;
+  }
+  const candidateProvider = profileId.slice(0, cut);
+  if (!isMachineSignInProvider(candidateProvider)) {
+    return undefined;
+  }
+  const nodeId = profileId.slice(cut + 1);
+  return nodeId.trim() ? nodeId : undefined;
 }
 
 /**

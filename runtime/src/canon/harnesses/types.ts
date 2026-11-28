@@ -195,6 +195,28 @@ export type HarnessSteeringMode = { via: "session-prompt"; seen: string };
 export type HarnessNoticeKind = "usage-limit" | "rate-limit";
 
 /**
+ * Capabilities a coding harness declares for Arc's central orchestration systems (such as the future central nudge
+ * system, T-f557a90b9645). Data-only declarations; optional everywhere.
+ */
+export type HarnessCapabilities = {
+  /** Whether/how the harness reports live context fill (e.g. ACP `usage_update { used, size }`). */
+  contextFill?: {
+    reports: boolean;
+    source?: string;
+  };
+  /** Whether the harness can compact its own context on demand, or exposes compaction lifecycle hooks. */
+  compaction?: {
+    onDemand: boolean;
+    hooks?: readonly ("pre-compact" | "post-compact" | "session-start-compact")[];
+  };
+  /** How a mid-turn nudge can be delivered (reusing the harness's existing steer mechanism). */
+  steer?: {
+    mode: "acp-steering" | "session-prompt" | "stop-and-resume" | "next-prompt";
+    cutsToolCalls?: boolean;
+  };
+};
+
+/**
  * A model a harness on its own sign-in offers, by the value its session's model option takes (`value`, its base model:
  * the effort is a separate option) and its own name for it. `catalogue` is the catalogue row it is (`provider/model`),
  * only where the catalogue has a current row for that very model, and for display only: the picker shows that row's
@@ -367,6 +389,8 @@ export type HarnessDefinition = {
       limitRecord?: { metaKey: string; failureDataKey?: string };
       failureKind?: { field: string; kinds: Readonly<Partial<Record<string, HarnessNoticeKind>>> };
     };
+    /** Optional capabilities declared for central orchestration (e.g. future central nudge system, T-f557a90b9645). */
+    capabilities?: HarnessCapabilities;
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };

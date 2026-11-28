@@ -30,7 +30,11 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
-import { MACHINE_SIGN_IN_METADATA, type MachineSignInStatus } from "../../canon/machine-sign-in.js";
+import {
+  MACHINE_SIGN_IN_METADATA,
+  machineSignInHarnessOfProvider,
+  type MachineSignInStatus,
+} from "../../canon/machine-sign-in.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
@@ -72,7 +76,7 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
   const facts = account.metadata ?? {};
   const computerName = facts[MACHINE_SIGN_IN_METADATA.computerName];
   const plan = facts[MACHINE_SIGN_IN_METADATA.plan];
-  const onlyHarness = ownSignInHarnessOfProvider(account.provider);
+  const onlyHarness = ownSignInHarnessOfProvider(account.provider) ?? machineSignInHarnessOfProvider(account.provider);
   return {
     nodeId: account.nodeId,
     status: account.status,

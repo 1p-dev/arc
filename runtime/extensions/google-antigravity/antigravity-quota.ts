@@ -5,15 +5,15 @@
  * and Arc never runs agy's headless mode (`agy -p`; Google's staff answer of 2 Nov 2026 names "wrapping CLI headless mode
  * (agy -p) inside third-party coding agents on consumer plans" as unsupported). So Arc reads no quota. What it has is
  * what each turn reports it used, and Google's own limit errors: a turn that fails on one rests the sign-in's account
- * (`account.ts`, its usage cooldown, the one store of that state, which Accounts and the harness pool read) until the
- * reset Google's refusal names ("Resets in 2h54m"), or for `AGY_LIMIT_REST_FALLBACK_MS` when it names none.
+ * (its usage cooldown, the one store of that state, which Accounts and the harness pool read) until the reset Google's
+ * refusal names ("Resets in 2h54m"), or for `AGY_LIMIT_REST_FALLBACK_MS` when it names none.
  */
 
-import type { HarnessSignInChange, HarnessSignInRest } from "../../../agents/harnesses/types.js";
-import type { MachineSignInStatus } from "../../../canon/machine-sign-in.js";
-import { createSubsystemLogger } from "../../../logging/subsystem.js";
-
-const log = createSubsystemLogger("acp/antigravity-quota");
+import type {
+  MachineSignInStatus,
+  ProviderHarnessSignInChange,
+  ProviderHarnessSignInRest,
+} from "player-one/plugin-sdk/provider-sign-in";
 
 /**
  * How long a Google limit rests the sign-in when Google's refusal names no reset: the next turn after this tries again,
@@ -21,7 +21,7 @@ const log = createSubsystemLogger("acp/antigravity-quota");
  */
 export const AGY_LIMIT_REST_FALLBACK_MS = 15 * 60_000;
 
-export type AgyResting = HarnessSignInRest;
+export type AgyResting = ProviderHarnessSignInRest;
 
 type Fields = Record<string, unknown>;
 
@@ -158,11 +158,8 @@ export function agySignInFailureOfError(error: unknown): AgySignInFailure | unde
   return agySignInFailureOf([message, typeof fields.stderr === "string" ? fields.stderr : undefined, data]);
 }
 
-/**
- * What a session's turns found out about the sign-in, for the account Arc keeps for it (`acp/harness-client/antigravity/account.ts`): a
- * failure of the sign-in itself, a turn that ended well, or a Google limit that rests the whole account.
- */
-export type AgySignInEvent = Exclude<HarnessSignInChange, { kind: "told" } | { kind: "plan" }>;
+/** What a session's turns found out about the sign-in, for its account. */
+export type AgySignInEvent = Exclude<ProviderHarnessSignInChange, { kind: "told" } | { kind: "plan" }>;
 
 /**
  * The plan agy names for its sign-in in a `session/new` answer, `_meta.antigravity.tier.name` ("Google AI Ultra"; its
@@ -187,16 +184,18 @@ export function agyPlanNameOf(answer: unknown): string | undefined {
 export type AgyQuotaWatchDeps = {
   now: () => number;
   /**
-   * What the session's turns found out about the sign-in, for its account (`account.ts`); none keeps no account. Called
-   * without waiting, and never throws into the watch.
+   * What the session's turns found out about the sign-in, for its account; none keeps no account. Called without
+   * waiting, and never throws into the watch.
    */
   onSignIn?: (event: AgySignInEvent) => unknown;
+  /** Optional logger for rest events. */
+  logInfo?: (line: string) => void;
 };
 
 /**
  * One session's view of its sign-in. It runs nothing on the computer and keeps nothing itself: a turn that fails on a
- * Google limit rests the account until the reset Google names (or `AGY_LIMIT_REST_FALLBACK_MS`), a turn that ends well says the sign-in works, and a
- * failure of the sign-in itself is the account's status.
+ * Google limit rests the account until the reset Google names (or `AGY_LIMIT_REST_FALLBACK_MS`), a turn that ends well
+ * says the sign-in works, and a failure of the sign-in itself is the account's status.
  */
 export class AgyQuotaWatch {
   constructor(
@@ -204,27 +203,21 @@ export class AgyQuotaWatch {
     private readonly deps: AgyQuotaWatchDeps,
   ) {}
 
-  /**
-   * A turn failed: a Google limit rests the sign-in's account until the reset Google names, or for
-   * `AGY_LIMIT_REST_FALLBACK_MS` when it names none; any other failure changes nothing.
-   */
   afterFailure(limitHit: boolean, resetInMs?: number): void {
     if (!limitHit) {
       return;
     }
     const rest = { until: this.deps.now() + (resetInMs ?? AGY_LIMIT_REST_FALLBACK_MS), reason: "limit" };
-    log.info(
+    this.deps.logInfo?.(
       `evt=agy-quota-resting session=${this.where.sessionKey} until=${new Date(rest.until).toISOString()} reason=${rest.reason}`,
     );
     this.tell({ kind: "resting", rest });
   }
 
-  /** A turn ended well: the sign-in works, whatever an earlier failure said of it. */
   afterSuccess(): void {
     this.tell({ kind: "turn-ok" });
   }
 
-  /** A turn or an open failed: a failure of the sign-in itself is the account's. */
   noteSignInFailure(error: unknown): void {
     const status = agySignInFailureOfError(error);
     if (status) {

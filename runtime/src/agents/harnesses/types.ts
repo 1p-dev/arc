@@ -1,7 +1,8 @@
 import type { AgentUseProviderFacts } from "../../canon/agent-use.js";
-import type { HarnessDefinition, HarnessId } from "../../canon/harnesses/index.js";
+import type { HarnessCapabilities, HarnessDefinition } from "../../canon/harnesses/index.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
+import type { ProviderMachineSignInLineFacts } from "../../plugins/types.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
@@ -92,7 +93,7 @@ export type HarnessSignInWrite = (params: {
  * snapshot, keyed by the account Arc keeps for it there.
  */
 export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "profileId"> & {
-  provider: HarnessId;
+  provider: string;
   /** The account Arc keeps for the sign-in on that computer, `<provider>:<nodeId>`, whether or not it exists yet. */
   profileId: string;
   /**
@@ -100,7 +101,7 @@ export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "prof
    * is what the person told, with `emailTold` when nothing checked it.
    */
   signIn: {
-    harness: HarnessId;
+    harness: string;
     nodeId: string;
     computerName: string;
     agentIds: string[];
@@ -131,10 +132,14 @@ export type HarnessSignInWatch = {
  * endpoint, is its definition's `login.kind`, read through `harnessRunsOnOwnSignIn`.
  */
 export type HarnessSignIn = {
-  /** The provider of the account Arc keeps for the sign-in on each computer: the definition's `login.provider`. */
+  /** The provider of the account Arc keeps for the sign-in on each computer: the extension's provider id. */
   provider: MachineSignInProvider;
   /** How a sentence names that account ("Google Antigravity account"). */
   accountWords: string;
+  /** Optional prefix for expired sign-in start refusals (e.g. "the Google sign-in of"). */
+  expiredRefusalPrefix?: string;
+  /** Optional data-only harness capabilities for future central orchestration (T-f557a90b9645). */
+  capabilities?: HarnessCapabilities;
   /**
    * The account on each computer carries the "Let my agents use it" switch (canon `agent-use.ts`): a harness agent on
    * it takes work only from a person's own chat while the switch is off (`harness-permissions/agent-use.ts`). What it
@@ -186,4 +191,6 @@ export type HarnessSignIn = {
       read: OwnSignInSetup | undefined,
     ) => HarnessSetupCheck;
   };
+  /** Optional `providers` tool single-line account description for a machine sign-in row. */
+  formatAccountLine?: (facts: ProviderMachineSignInLineFacts) => string;
 };

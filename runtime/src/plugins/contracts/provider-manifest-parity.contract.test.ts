@@ -30,7 +30,10 @@ const cases: Array<{
       deviceSignIn?: true;
       accountIdentity?: true;
       refreshOAuth?: true;
+      harnessSignIn?: string;
+      cliProjection?: string[];
     };
+    agentUse?: unknown;
   }>;
 }> = [];
 for (const manifest of manifests) {
@@ -43,12 +46,20 @@ for (const manifest of manifests) {
     registered: registerProviders(module.default)
       .filter((provider) => !isCatalogueHookProviderId(provider.id))
       .map((provider) => {
+        const cliProjectionList = provider.cliProjection
+          ? (Array.isArray(provider.cliProjection) ? provider.cliProjection : [provider.cliProjection])
+              .map((entry) => entry.harness.trim().toLowerCase())
+              .filter(Boolean)
+          : [];
         const signIn = {
           ...(provider.webOAuth ? { webOAuth: true as const } : {}),
           ...(provider.deviceSignIn ? { deviceSignIn: true as const } : {}),
           ...(typeof provider.fetchAccountIdentity === "function" ? { accountIdentity: true as const } : {}),
           ...(typeof provider.refreshOAuth === "function" ? { refreshOAuth: true as const } : {}),
+          ...(provider.harnessSignIn?.harness ? { harnessSignIn: provider.harnessSignIn.harness } : {}),
+          ...(cliProjectionList.length > 0 ? { cliProjection: cliProjectionList } : {}),
         };
+        const agentUse = provider.agentUseSwitch ?? provider.harnessSignIn?.agentUseSwitch;
         return {
           id: provider.id,
           label: provider.label,
@@ -57,6 +68,7 @@ for (const manifest of manifests) {
           hasUsageSnapshot: typeof provider.fetchUsageSnapshot === "function",
           hasMessagesForward: provider.messagesForward !== undefined,
           ...(Object.keys(signIn).length > 0 ? { signIn } : {}),
+          ...(agentUse ? { agentUse } : {}),
         };
       }),
   });
@@ -68,12 +80,13 @@ describe("bundled provider manifests match their registrations", () => {
   });
 
   for (const entry of cases) {
-    it(`${entry.pluginId}: labels, auth kinds, usage metadata, and sign-in capabilities`, () => {
+    it(`${entry.pluginId}: labels, auth kinds, usage metadata, sign-in capabilities, and agent-use facts`, () => {
       const labels = entry.manifest.providerLabels ?? {};
       expect(Object.keys(labels).toSorted()).toEqual(entry.registered.map((provider) => provider.id).toSorted());
       const choices = entry.manifest.providerAuthChoices ?? [];
       const manifestUsage = entry.manifest.providerUsage ?? {};
       const manifestSignIn = entry.manifest.providerSignIn ?? {};
+      const manifestAgentUse = entry.manifest.providerAgentUse ?? {};
       for (const provider of entry.registered) {
         expect(labels[provider.id]).toBe(provider.label);
         const manifestMethods = [
@@ -105,6 +118,16 @@ describe("bundled provider manifests match their registrations", () => {
             `${entry.pluginId}/${provider.id} unexpected providerSignIn`,
           ).toBeUndefined();
         }
+        if (provider.agentUse) {
+          expect(manifestAgentUse[provider.id], `${entry.pluginId}/${provider.id} manifest providerAgentUse`).toEqual(
+            provider.agentUse,
+          );
+        } else {
+          expect(
+            manifestAgentUse[provider.id],
+            `${entry.pluginId}/${provider.id} unexpected providerAgentUse`,
+          ).toBeUndefined();
+        }
       }
       // A choice for a provider the plugin does not register lists nothing
       // and dispatches nowhere.
@@ -116,6 +139,7 @@ describe("bundled provider manifests match their registrations", () => {
         entry.registered.some((provider) => provider.hasMessagesForward),
       );
       expect(Object.keys(manifestSignIn).filter((providerId) => !(providerId in labels))).toEqual([]);
+      expect(Object.keys(manifestAgentUse).filter((providerId) => !(providerId in labels))).toEqual([]);
     });
   }
 });

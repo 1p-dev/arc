@@ -41,6 +41,7 @@ import {
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
+import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
@@ -1092,9 +1093,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool answers "unknown_provider" for a brand the Providers
       // page connects happily.
       available.push(...knownProvidersWithoutPlugin(seen));
-      // Player One Voice is never an operator's to connect (canon/player-one-voice.ts).
+      // Player One Voice is never an operator's to connect (canon/player-one-voice.ts),
+      // and machine-held vendor-CLI sign-ins (canon/machine-sign-in.ts) are never added via API-key/OAuth cards.
       for (let index = available.length - 1; index >= 0; index -= 1) {
-        if (isVoiceOnlyProvider(String(available[index]?.id))) {
+        const rowId = String(available[index]?.id);
+        if (isVoiceOnlyProvider(rowId) || isMachineSignInProvider(rowId)) {
           available.splice(index, 1);
         }
       }

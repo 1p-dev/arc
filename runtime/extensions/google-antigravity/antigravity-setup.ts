@@ -1,14 +1,15 @@
 /**
- * `harness_setup`'s words for Antigravity CLI (its sign-in hook's `setup`, `sign-in.ts`): the one way it runs, and its
- * account check, read from the account its chats left on the agent's computer (`setup-own-sign-in.ts`).
+ * `harness_setup`'s words for Antigravity CLI (its sign-in hook's `setupOption` and `checkAccount`): the one way it
+ * runs, and its account check, read from the account its chats left on the agent's computer.
  */
 
-import type { AgentHarnessRow } from "../../../agents/agent-harness/store.js";
-import type { MachineSignInCredential } from "../../../agents/auth-profiles/types.js";
-import type { OwnSignInSetup } from "../../../agents/harnesses/setup-own-sign-in.js";
-import type { HarnessSetupCheck } from "../../../agents/harnesses/setup-readiness.js";
-import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
-import { MACHINE_SIGN_IN_METADATA } from "../../../canon/machine-sign-in.js";
+import {
+  MACHINE_SIGN_IN_METADATA,
+  type HarnessDefinition,
+  type MachineSignInCredential,
+  type ProviderHarnessSignInSetupCheck,
+  type ProviderHarnessSignInSetupRead,
+} from "player-one/plugin-sdk/provider-sign-in";
 
 /** The one way it runs, for `harness_setup`'s options. */
 export function antigravitySetupOption(harness: HarnessDefinition): string {
@@ -32,9 +33,9 @@ export function ownSignInEmailWords(account: MachineSignInCredential | undefined
  */
 export function antigravityAccountCheck(
   harness: HarnessDefinition,
-  row: AgentHarnessRow | undefined,
-  read: OwnSignInSetup | undefined,
-): HarnessSetupCheck {
+  row: { agentId: string; machine?: string | null } | undefined,
+  read: ProviderHarnessSignInSetupRead | undefined,
+): ProviderHarnessSignInSetupCheck {
   if (!row?.machine) {
     return {
       id: "account",

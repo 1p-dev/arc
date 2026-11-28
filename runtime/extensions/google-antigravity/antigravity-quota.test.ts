@@ -1,15 +1,16 @@
 import { readFileSync } from "node:fs";
+import type { ProviderHarnessSignInChange } from "player-one/plugin-sdk/provider-sign-in";
 import { describe, expect, it } from "vitest";
-import type { HarnessSignInChange } from "../../../agents/harnesses/types.js";
 import {
   AGY_LIMIT_REST_FALLBACK_MS,
   AgyQuotaWatch,
+  type AgySignInEvent,
   agyLimitResetMs,
   agyPlanNameOf,
   agySignInFailureOf,
   agySignInFailureOfError,
   isAgyLimitFailure,
-} from "./quota.js";
+} from "./antigravity-quota.js";
 
 /**
  * Antigravity CLI's Google limits (A-1127): Google shares no quota left, so Arc reads none. A turn that fails on
@@ -74,7 +75,7 @@ describe("Google's named reset", () => {
 
 describe("a session's view of its sign-in", () => {
   function watched() {
-    const told: HarnessSignInChange[] = [];
+    const told: ProviderHarnessSignInChange[] = [];
     const watch = new AgyQuotaWatch(
       { sessionKey: "agent:agy:acp:1" },
       { now: () => NOW, onSignIn: (c) => told.push(c) },
@@ -96,6 +97,28 @@ describe("a session's view of its sign-in", () => {
     expect(told).toEqual([{ kind: "resting", rest: { until: NOW + AGY_LIMIT_REST_FALLBACK_MS, reason: "limit" } }]);
   });
 
+  it("a session's failed turns and its good ones tell the account, without holding up the watch", () => {
+    const events: AgySignInEvent[] = [];
+    const watch = new AgyQuotaWatch(
+      { sessionKey: "agent:agy:acp:1" },
+      { now: () => NOW, onSignIn: (event) => void events.push(event) },
+    );
+    watch.noteSignInFailure(
+      Object.assign(new Error("Antigravity CLI prompt failed: Authentication required"), { rpcCode: -32000 }),
+    );
+    watch.noteSignInFailure({
+      message: "failed",
+      rpcData: { message: "You are not eligible for Antigravity. Verify your account." },
+    });
+    watch.noteSignInFailure(new Error("Antigravity CLI prompt failed: 429 RESOURCE_EXHAUSTED"));
+    watch.afterSuccess();
+    expect(events).toEqual([
+      { kind: "failed", status: "expired" },
+      { kind: "failed", status: "needs-verifying" },
+      { kind: "turn-ok" },
+    ]);
+  });
+
   it("a turn that ends well says the sign-in works, and a sign-in failure says which", () => {
     const { watch, told } = watched();
     watch.afterSuccess();
@@ -110,12 +133,12 @@ describe("a session's view of its sign-in", () => {
     expect(agyPlanNameOf({})).toBeUndefined();
   });
 
-  it("never runs agy's headless mode: the module has no `-p` command and nothing that runs one", () => {
-    const source = readFileSync(new URL("./quota.ts", import.meta.url), "utf8");
-    const runtime = readFileSync(new URL("../runtime.ts", import.meta.url), "utf8");
-    for (const text of [source, runtime]) {
-      expect(text).not.toMatch(/["']-p["']/u);
-      expect(text).not.toMatch(/runComputerCommand|runAgyUsage/u);
+  it("never runs agy's headless mode: the extension has no `-p` command and nothing that runs one", () => {
+    const files = ["./antigravity-quota.ts", "./antigravity-sign-in.ts", "./antigravity-setup.ts", "./index.ts"];
+    for (const file of files) {
+      const text = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(text, file).not.toMatch(/["']-p["']/u);
+      expect(text, file).not.toMatch(/runComputerCommand|runAgyUsage/u);
     }
   });
 });

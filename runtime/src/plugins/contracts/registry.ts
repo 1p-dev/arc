@@ -9,6 +9,7 @@ import deepseekPlugin from "../../../extensions/deepseek/index.js";
 import elevenLabsPlugin from "../../../extensions/elevenlabs/index.js";
 import falPlugin from "../../../extensions/fal/index.js";
 import githubCopilotPlugin from "../../../extensions/github-copilot/index.js";
+import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
 import googlePlugin from "../../../extensions/google/index.js";
 import groqPlugin from "../../../extensions/groq/index.js";
 import huggingFacePlugin from "../../../extensions/huggingface/index.js";
@@ -354,6 +355,7 @@ const bundledProviderPlugins = dedupePlugins([
   deepseekPlugin,
   githubCopilotPlugin,
   falPlugin,
+  googleAntigravityPlugin,
   googlePlugin,
   huggingFacePlugin,
   kilocodePlugin,
