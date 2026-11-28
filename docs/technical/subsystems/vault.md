@@ -79,6 +79,8 @@ Nothing model-authored supplies material. Three write paths:
 
 **Minted by the runtime.** A credential the runtime itself mints for an agent to hand on, a telephony line's key (`runtime/src/voice/telephony/secrets.ts`), goes straight into an `api-key` item through the same agent-import path (`saveAgentImportedVaultCredential`): owned by the agent in the chat's project, granted every action but `read`, and the caller gets the reference only. The machine seat keys an older build made went the same way; each one's item is removed when the boot sweep ends the key ([Auth, devices and API keys](../runtime/auth.md#seat-keys)).
 
+**What proves a capture.** An item typed into a card's secret field has the primary provenance source `user-prompt`, and that is the only proof a connection setup accepts for a client secret (Google Workspace, Microsoft 365, Dropbox, OneDrive and Box; `hasUserPromptCaptureSource` in `runtime/src/vault/provenance.ts`). The capture also tags the item `user-prompt` and `user-supplied`, but those are labels: the agent-import path (`exec.vaultImport`, `oc_vault` `generate`, the loopback import route and the telephony mint) refuses them, and before T-ad5e3b2c7f11 an agent could import its own value wearing both and pass as typed by the user. Writing either onto an item that is not a capture, or relabelling an item's source as `user-prompt`, is the operator's alone (`operatorOnlyMetadataChange`).
+
 Provider, voice and channel credentials resolve references server-side under an integration principal derived from the destination.
 
 ## Process inspection
