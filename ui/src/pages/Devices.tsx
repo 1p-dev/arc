@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Smartphone,
   Trash2,
   X,
 } from "lucide-react";
@@ -514,14 +516,23 @@ export default function Devices() {
             devices.length > 0 ? ` ${devices.length} paired.` : ""
           }`}
           actions={(
-            <button
-              onClick={() => void load()}
-              disabled={loading || busy}
-              className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-              Refresh
-            </button>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/connect-phone"
+                className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors shrink-0"
+              >
+                <Smartphone className="w-4 h-4" />
+                Sign in a phone
+              </Link>
+              <button
+                onClick={() => void load()}
+                disabled={loading || busy}
+                className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                Refresh
+              </button>
+            </div>
           )}
         />
       )}
