@@ -30,6 +30,28 @@
     return n + " " + (n === 1 ? one : many);
   }
 
+  var HOUR = 3600000;
+
+  /**
+   * When a node was last active, as its status says it (Frank, 28 Nov 2026, 08:44: "5 chats, active ... 4h ago", not
+   * "yesterday 23:21"): "just now", "12 min ago", "9h ago" within a day, "yesterday" within two, then the day itself
+   * ("Mon 23 Nov", `ArcLiveDom.day`). "" for no moment.
+   */
+  function ago(ms, now) {
+    if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
+    var since = Math.max(0, now - ms);
+    if (since < 60000) return "just now";
+    if (since < HOUR) return Math.floor(since / 60000) + " min ago";
+    if (since < 24 * HOUR) return Math.floor(since / HOUR) + "h ago";
+    if (since < 48 * HOUR) return "yesterday";
+    return window.ArcLiveDom.day(ms, now);
+  }
+
+  /** A count as a status part, or none for nothing (Frank, 28 Nov 2026: "I don't want to see the 0s"). */
+  function counted(n, one, many) {
+    return n > 0 ? [plural(n, one, many)] : [];
+  }
+
   /** The agent a chat belongs to: the tree's own field, else its session key's. */
   function agentOf(session) {
     return typeof session.agentId === "string" && session.agentId ? session.agentId : window.ArcLiveDom.agentOfKey(session.key);
@@ -163,10 +185,10 @@
         last = Math.max(last, model.activeAt(s));
         if (atWork(s)) working += 1;
       });
-      var parts = [];
-      if (entries.length) parts.push(plural(tasks.get(lane) || 0, "task under way", "tasks under way"));
-      parts.push(working + " at work", plural(members.length, "chat", "chats"));
-      var said = window.ArcLiveDom.when(last, now);
+      var parts = counted(tasks.get(lane) || 0, "task under way", "tasks under way")
+        .concat(working > 0 ? [working + " at work"] : [])
+        .concat(counted(members.length, "chat", "chats"));
+      var said = ago(last, now);
       if (said) parts.push("active " + said);
       return { parts: parts, working: working, last: last };
     }
@@ -262,12 +284,12 @@
     tasks.forEach(function (n) {
       allTasks += n;
     });
-    var arcParts = [plural(known.length + leadless.length, "division", "divisions")];
-    if (entries.length) arcParts.push(plural(allTasks, "task under way", "tasks under way"));
-    arcParts.push(arcStatus.working + " at work");
-    if (arcStatus.last) arcParts.push("active " + window.ArcLiveDom.when(arcStatus.last, now));
+    var arcParts = counted(known.length + leadless.length, "division", "divisions")
+      .concat(counted(allTasks, "task under way", "tasks under way"))
+      .concat(arcStatus.working > 0 ? [arcStatus.working + " at work"] : []);
+    if (arcStatus.last) arcParts.push("active " + ago(arcStatus.last, now));
     var arc = { id: root.key, kind: "arc", name: rootItem.name, agentId: rootItem.agentId, current: !!(opts && opts.current), parts: arcParts, children: [], railed: false };
-    rootItem.meta = ["Arc", arcParts[0]].join(" · ");
+    rootItem.meta = ["Arc"].concat(arcParts.slice(0, 1)).join(" · ");
     rootItem.sublabel = arcParts.join(" · ");
     // The chats in no division, beside the arc's own: in its detail, not on the map.
     (byLane.get(model.TOP) || []).forEach(function (s) {

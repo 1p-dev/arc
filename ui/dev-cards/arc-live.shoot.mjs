@@ -740,6 +740,8 @@ async function orgDiagram(page, base, shot) {
       fills: Math.abs(og.getBoundingClientRect().width - document.querySelector("#panel-organization .org-map").getBoundingClientRect().width) < 1,
       width: Math.round(og.getBoundingClientRect().width),
       theme: document.documentElement.getAttribute("data-theme"),
+      // A tree where it fits across, else the indented list (Frank, 28 Nov 2026: "keep the tree style").
+      mode: og.dataset.mode,
       frame,
       nodeBackground: style(nodes[0]).backgroundColor,
     };
@@ -758,7 +760,7 @@ async function orgDiagram(page, base, shot) {
     const box = panel.getBoundingClientRect();
     // Beside the diagram, the stage's one gap away; a sheet over it (a phone, a side panel) when the page is narrow.
     const sheet = getComputedStyle(panel).position === "fixed";
-    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0, sheet, gap: sheet ? null : Math.round(box.left - og.right) };
+    return { open: !!panel && !panel.hidden, title: panel?.querySelector("h2")?.textContent ?? "", rows: panel?.querySelectorAll(".org-rows .org-row").length ?? 0, sheet, gap: sheet ? null : Math.round(box.left - og.right), mode: document.querySelector("#panel-organization .og").dataset.mode };
   });
   await page.screenshot({ path: path.join(out, base.replace(/\.png$/, "-detail.png")), fullPage: false });
   const beside = detail.sheet || (detail.gap !== null && detail.gap >= 0 && detail.gap <= 16);

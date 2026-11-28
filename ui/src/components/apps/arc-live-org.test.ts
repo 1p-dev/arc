@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 import type { Page } from "./arc-live-org.test-helpers";
-import { NOW, MIN, ROOT, PLANNER, ARC_LEAD, UI_LEAD, CODER, DESIGNER, ARC, UI, BRAND, MARKUP, session, TREE, ENTRIES, READ, readWith, OPS, OPS_READ, IDS } from "./arc-live-org.test-helpers";
+import { NOW, MIN, ROOT, PLANNER, ARC_LEAD, UI_LEAD, CODER, DESIGNER, BRAND_LEAD, ARC, UI, BRAND, MARKUP, session, TREE, ENTRIES, READ, readWith, OPS, OPS_READ, IDS } from "./arc-live-org.test-helpers";
 import { COMPANY, MAP_ANSWER, fakeSdk, settle, mountOrg, fakeResizeObserver, nodeIds, nodeOf, under, nodeText, pressNode } from "./arc-live-org.test-helpers";
 import { panel, heading, titleLink, rowNames, rowLinks, lit, shownText, openButtons, typeIn } from "./arc-live-org.test-helpers";
 import { CROWD, crowdedRead } from "./arc-live-org.test-helpers";
@@ -40,14 +40,15 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     for (const worker of [PLANNER, CODER, DESIGNER, UI_LEAD, ARC_LEAD]) expect(nodeOf(page.el, worker)).toBeNull();
   });
 
-  it("shows each division's lead alone, and its status: the tasks under way, how many of its chats are at work, and when it was last active", () => {
+  // Frank, 28 Nov 2026, 08:44: "I don't want to see the 0s", and the time as "4h ago", not "yesterday 23:21".
+  it("shows each division's lead alone, and its status: the tasks under way, how many of its chats are at work, and when it was last active, leaving out a count of none", () => {
     const { page } = mountOrg();
     page.update(READ, NOW);
     // The coder's task t7 is blocked, so it is under way; the designer's finished. Both run, the UI lead does not.
     expect(nodeText(page.el, division(UI))).toEqual({ name: "UI", lead: "UI manager", status: "1 task under way · 2 at work · 3 chats · active 2 min ago", serves: null });
-    expect(nodeText(page.el, division(ARC))).toEqual({ name: "Arc", lead: "Arc lead", status: "0 tasks under way · 1 at work · 1 chat · active 4 min ago", serves: null });
+    expect(nodeText(page.el, division(ARC))).toEqual({ name: "Arc", lead: "Arc lead", status: "1 at work · 1 chat · active 4 min ago", serves: null });
     // A halted lead is not at work.
-    expect(nodeText(page.el, division(BRAND)).status).toBe("0 tasks under way · 0 at work · 1 chat · active an hour ago");
+    expect(nodeText(page.el, division(BRAND)).status).toBe("1 chat · active 1h ago");
     expect(nodeText(page.el, ROOT)).toEqual({ name: "Northwind launch", lead: null, status: "3 divisions · 1 task under way · 4 at work · active 1 min ago", serves: null });
     // The lead's own face, by its agent id, and a mark that says it is at work.
     const lead = nodeOf(page.el, division(ARC))?.querySelector(".og-lead") as HTMLElement;
@@ -107,7 +108,8 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(nodeText(page.el, division(BRAND)).serves).toBe("Serves UI");
   });
 
-  it("draws a line from a node's mark to each node under it, and a dashed rail from a division that serves to each it serves", async () => {
+  // Where the tree does not fit across (the diagram is wider than its room), it is drawn as an indented list.
+  it("draws an indented list where the tree does not fit: a line from a node's mark to each node under it, and a dashed rail from a division that serves to each it serves", async () => {
     const resize = fakeResizeObserver();
     const { page } = mountOrg(fakeSdk({ "arc.records.list": { ...MAP_ANSWER, repos: [], serves: [{ division: BRAND, serves: [ARC] }] } }));
     // Where the page drew each node: the arc at the top, each level 40px in, stacked 80px apart.
@@ -139,6 +141,47 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     ]);
     const dot = page.el.querySelector(".og-lines circle");
     expect([dot?.getAttribute("cx"), dot?.getAttribute("cy")]).toEqual(["440", "272"]);
+    expect(diagram.dataset.mode).toBe("list");
+  });
+
+  // Frank, 28 Nov 2026, 08:44: "i wanted to keep the tree style".
+  it("draws the tree where it fits: the arc on top, a line down from the middle of each node's foot, across, and into the top of each node under it, and a dashed rail under a row from a division to those it serves", async () => {
+    const resize = fakeResizeObserver();
+    const { page } = mountOrg(fakeSdk({ "arc.records.list": { ...MAP_ANSWER, repos: [], serves: [{ division: BRAND, serves: [ARC, UI] }] } }));
+    // The arc centred on top, Arc and Brand side by side under it, UI under Arc: each row 32px below the last.
+    const at: Record<string, { left: number; top: number; width: number; height: number }> = {
+      [ROOT]: { left: 160, top: 0, width: 320, height: 80 },
+      [division(ARC)]: { left: 100, top: 112, width: 200, height: 100 },
+      [division(BRAND)]: { left: 340, top: 112, width: 200, height: 100 },
+      [division(UI)]: { left: 100, top: 244, width: 200, height: 100 },
+    };
+    const rect = (x: number, y: number, width: number, height: number) => ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("og")) return rect(0, 0, 640, 360);
+      const node = this.closest("[data-org-node]");
+      const box = node ? at[node.getAttribute("data-org-node") ?? ""] : undefined;
+      return box ? rect(box.left, box.top, box.width, box.height) : rect(0, 0, 0, 0);
+    });
+    const diagram = page.el.querySelector(".og") as HTMLElement;
+    Object.defineProperty(diagram, "scrollWidth", { value: 640 });
+    Object.defineProperty(diagram, "clientWidth", { value: 640 });
+    Object.defineProperty(diagram, "scrollHeight", { value: 360 });
+    page.update(READ, NOW);
+    await settle();
+    resize(diagram, 640, 360);
+    expect(diagram.dataset.mode).toBe("tree");
+    const paths = [...page.el.querySelectorAll(".og-lines path")].map((p) => ({ d: p.getAttribute("d"), serve: p.classList.contains("og-serve") }));
+    expect(paths).toEqual([
+      // From the arc's foot (320, 80) down to 16px above Arc's top, across to Arc's middle, down into its top.
+      { d: "M320 80V96H200V112", serve: false },
+      { d: "M200 212V228H200V244", serve: false },
+      { d: "M320 80V96H440V112", serve: false },
+      // Brand serves Arc in its row (UI, a row further down, is reached through Arc): a rail 14px under the row, each
+      // drop 14px right of the node's middle.
+      { d: "M214 226H454M454 212V226M214 212V226", serve: true },
+    ]);
+    const dot = page.el.querySelector(".og-lines circle");
+    expect([dot?.getAttribute("cx"), dot?.getAttribute("cy")]).toEqual(["454", "212"]);
   });
 
   it("draws every arc that wrote lately, the one on screen first, each from its own tree, and leaves out a chat with helpers and no division", async () => {
@@ -162,7 +205,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(nodeOf(page.el, other.rootKey)?.classList.contains("og-here")).toBe(false);
     expect(under(page.el, other.rootKey)).toEqual([division(OPS)]);
     // An arc not on screen has no journal read here: its status says what its tree knows.
-    expect(nodeText(page.el, division(OPS)).status).toBe("0 at work · 2 chats · active 5 min ago");
+    expect(nodeText(page.el, division(OPS)).status).toBe("2 chats · active 5 min ago");
   });
 
   it("reads the map and the other arcs once a minute at most, and at once for another arc", async () => {
@@ -227,15 +270,46 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(openButtons(page.el)).toEqual([]);
   });
 
-  it("opens the arc as its own chat, with the chats in no division and the leads under it", () => {
+  // Frank, 28 Nov 2026, 08:44: "The avatars and agent names are not clickable".
+  it("opens a lead's chat from its face or its name, and the arc's own chat from the arc's face or name, with no detail between", () => {
     const { page, sdk } = mountOrg();
     page.update(READ, NOW);
+    const lead = nodeOf(page.el, division(UI))?.querySelector(".og-lead button.og-who") as HTMLButtonElement;
+    expect(lead.title).toBe("Open UI manager's chat");
+    (lead.querySelector(".og-ln") as HTMLElement).click();
+    (lead.querySelector(".av") as HTMLElement).click();
     pressNode(page.el, ROOT);
+    (nodeOf(page.el, ROOT)?.querySelector(".og-face-link") as HTMLElement).click();
+    expect(sdk.openChat.mock.calls).toEqual([[UI_LEAD], [UI_LEAD], [ROOT], [ROOT]]);
+    expect(panel(page).hidden).toBe(true);
+    // The arc's face is no second stop for the keyboard: its name is the way in.
+    expect(nodeOf(page.el, ROOT)?.querySelector(".og-face-link")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("finds the arc itself in the search, whose detail lists the chats in no division and the leads under it", () => {
+    const { page } = mountOrg();
+    page.update(READ, NOW);
+    typeIn(page, "northwind");
+    rowLinks(page.el.querySelector(".org-results"))[0].click();
     expect(heading(page).textContent).toBe("Northwind launch");
     expect(panel(page).querySelector(".org-meta")?.textContent).toBe("Arc · 3 divisions");
     expect(rowNames(panel(page).querySelector(".org-rows"))).toEqual(["Planner", "Arc lead", "Brand manager"]);
-    titleLink(page)?.click();
-    expect(sdk.openChat.mock.calls).toEqual([[ROOT]]);
+  });
+
+  it("says when a node was last active as a person reads a span: minutes, then hours within a day, yesterday, then the day", () => {
+    const { page } = mountOrg();
+    const at = (minAgo: number) => readWith(BRAND_LEAD, { lastActiveAt: new Date(NOW - minAgo * MIN).toISOString() });
+    const said = (minAgo: number) => {
+      page.update(at(minAgo), NOW);
+      return nodeText(page.el, division(BRAND)).status;
+    };
+    expect(said(0)).toBe("1 chat · active just now");
+    expect(said(59)).toBe("1 chat · active 59 min ago");
+    expect(said(9 * 60 + 5)).toBe("1 chat · active 9h ago");
+    expect(said(23 * 60 + 59)).toBe("1 chat · active 23h ago");
+    expect(said(30 * 60)).toBe("1 chat · active yesterday");
+    // Three days before 23 Nov.
+    expect(said(72 * 60)).toBe("1 chat · active Fri 20 Nov");
   });
 
   it("lists every chat of a crowded division in its detail, and draws the division as one node", () => {

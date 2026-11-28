@@ -43,11 +43,19 @@
 
 /*
  * The diagram: it takes the page's whole layout width, as the old map's container did (Mai, 28 Nov 2026, on Frank's
- * "correctly located in the layout of the page"), with the detail beside it. Each arc is a column (side by side when
- * there are several and room for them), its node on top and its divisions under it, each level 40px in from the one
- * above (36px when narrow), so the line down a node's mark turns into each node under it. In an arc 800px wide or
- * more each node reads as a row: its name and lead on the left, its status and whom it serves on the right. An arc whose
- * divisions serve others keeps 40px on its right for the dashed rails; one with none keeps nothing.
+ * "correctly located in the layout of the page"), with the detail beside it. It is drawn as a tree when the tree fits
+ * across (`data-mode="tree"`, org.js measures it), else as an indented list (`data-mode="list"`).
+ *
+ * The tree (Frank, 28 Nov 2026, 08:44: "i wanted to keep the tree style"): each arc's node centred on top, its
+ * divisions side by side under it, a division under another centred under that one, 32px between the rows for the
+ * lines, which turn halfway. A node is a card with its mark over its name, its lead and its status, as the org chart's
+ * boxes stacked theirs; it gives up width down to 136px before the tree stops fitting. An arc whose divisions serve
+ * others keeps 28px under it for the dashed rail.
+ *
+ * The list: each arc a column (side by side when there are several and room for them), its node on top and its
+ * divisions under it, each level 40px in from the one above (36px when narrow), so the line down a node's mark turns
+ * into each node under it. In an arc 800px wide or more each node reads as a row: its name and lead on the left, its
+ * status and whom it serves on the right. An arc whose divisions serve others keeps 40px on its right for the rails.
  */
 .og { position: relative; }
 .og-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -57,7 +65,7 @@
 .og-arcs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px 24px; }
 .og-arcs.og-many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
 .og-arcs > .og-item { container-type: inline-size; }
-.og-arcs > .og-railed { padding-right: 40px; }
+.og[data-mode="list"] .og-arcs > .og-railed { padding-right: 40px; }
 .og-item { position: relative; min-width: 0; }
 .og-kids { display: grid; gap: 10px; margin-top: 10px; padding-left: 40px; }
 .og-kids[hidden] { display: none; }
@@ -72,15 +80,33 @@
 .og-lead[hidden] { display: none; }
 .og-ln { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .og-lead .dot { width: 7px; height: 7px; }
+/* A lead's face and name, one button that opens the lead's chat; the arc's face opens its own chat as its name does. */
+.og-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.og-face-link { display: inline-flex; cursor: pointer; }
 .og-st { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .og-serves { font-size: 12px; line-height: 16px; color: hsl(var(--tone-info-fg)); }
 @container (min-width: 800px) {
-  .og-body { grid-template-columns: minmax(0, 1fr) minmax(0, auto); column-gap: 24px; align-items: baseline; }
-  .og-name { grid-column: 1; grid-row: 1; }
-  .og-lead { grid-column: 1; grid-row: 2; }
-  .og-st { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
-  .og-serves { grid-column: 2; grid-row: 2; justify-self: end; text-align: right; }
+  .og[data-mode="list"] .og-body { grid-template-columns: minmax(0, 1fr) minmax(0, auto); column-gap: 24px; align-items: baseline; }
+  .og[data-mode="list"] .og-name { grid-column: 1; grid-row: 1; }
+  .og[data-mode="list"] .og-lead { grid-column: 1; grid-row: 2; }
+  .og[data-mode="list"] .og-st { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .og[data-mode="list"] .og-serves { grid-column: 2; grid-row: 2; justify-self: end; text-align: right; }
 }
+/* The tree. */
+.og[data-mode="tree"] .og-arcs.og-many { grid-template-columns: minmax(0, 1fr); }
+.og[data-mode="tree"] .og-item { display: flex; flex-direction: column; align-items: center; }
+.og[data-mode="tree"] .og-kids { display: flex; flex-wrap: nowrap; justify-content: center; align-items: flex-start; gap: 12px; margin-top: 32px; padding-left: 0; }
+.og[data-mode="tree"] .og-kids[hidden] { display: none; }
+.og[data-mode="tree"] .og-arcs > .og-item > .og-kids { width: 100%; }
+.og[data-mode="tree"] .og-kids > .og-item { flex: 0 1 208px; min-width: 136px; }
+.og[data-mode="tree"] .og-kids > .og-item:has(> .og-kids:not([hidden])) { flex: 0 0 auto; }
+.og[data-mode="tree"] .og-node { width: 100%; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; text-align: center; }
+.og[data-mode="tree"] .og-kids > .og-item:has(> .og-kids:not([hidden])) > .og-node { width: 208px; }
+.og[data-mode="tree"] .og-arc { width: min(100%, 320px); }
+.og[data-mode="tree"] .og-body { justify-items: center; }
+.og[data-mode="tree"] .og-name { justify-self: center; }
+.og[data-mode="tree"] .og-lead { justify-content: center; }
+.og[data-mode="tree"] .og-arcs > .og-railed { padding-bottom: 28px; }
 /* A division with no lead yet: the same card, its mark and words quiet, so it reads as a place nobody holds. */
 .og-nolead { background: hsl(var(--card) / 0.6); box-shadow: inset 0 0 0 1px hsl(var(--divider)); }
 .og-nolead .og-mark-d { background: transparent; box-shadow: inset 0 0 0 1px hsl(var(--divider)); color: hsl(var(--muted-foreground)); }
@@ -116,8 +142,8 @@
 
 /* A phone, or a side panel: each level steps in less, and the detail is a sheet from the bottom, over the diagram. */
 @media (max-width: 767px) {
-  .og-kids { padding-left: 36px; }
-  .og-arcs > .og-railed { padding-right: 28px; }
+  .og[data-mode="list"] .og-kids { padding-left: 36px; }
+  .og[data-mode="list"] .og-arcs > .og-railed { padding-right: 28px; }
   .org-bar { max-width: none; }
   .org-stage[data-open] { grid-template-columns: minmax(0, 1fr); }
   .org-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; max-height: 78vh; max-height: 78dvh; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); border-radius: 16px 16px 0 0; box-shadow: var(--shadow-floating); animation-name: org-up; }
