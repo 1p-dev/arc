@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_REFUSED_METHODS } from "../../apps/permissions/method-fence.js";
-import { connectionHandlers } from "../../gateway/server-methods/connections.js";
+import { connectionsHandlers } from "../../gateway/server-methods/connections.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import { SsrFBlockedError, type LookupFn } from "../../infra/net/ssrf.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -972,14 +972,16 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
   it("mints derived bound clients with sourceType custom-oauth-bound (accepted only by custom-oauth, operator-only to set)", async () => {
     const existing = await saveUserPromptVaultCredential(
       {
-        secretValue: JSON.stringify({
+        name: "saved-google-web-client",
+        value: JSON.stringify({
           web: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET }, // secret-scan-ok: test fixture
         }),
+        agentId: "main",
+        fieldId: "credentialRef",
         title: "Saved Google Web Client",
         kind: "credential-bundle",
-        ownerAgentId: "main",
       },
-      vault,
+      { service: vault },
     );
 
     const bound = await bindExistingVaultClientForCustomOAuth({
@@ -1048,7 +1050,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       client: unknown,
     ) => {
       const respond = vi.fn();
-      await connectionHandlers[method]({
+      await connectionsHandlers[method]({
         req: { type: "req", id: "1", method, params: {} },
         params: { sourceItemId: "item-1", config: {} },
         client: client as GatewayRequestHandlerOptions["client"],
@@ -1107,7 +1109,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
     expect(mockFetch).not.toHaveBeenCalled();
 
     // 2. Full callback token exchange fails closed under private DNS resolution without calling fetch.
-    const saved = await captureCustomClient();
+    const saved = await captureClientItem();
     const { service: tokenRebindService } = makeService({ fetch: mockFetch, lookupFn: privateLookup });
     await tokenRebindService.runtime.start({
       adapter: CUSTOM_OAUTH_ADAPTER_ID,
