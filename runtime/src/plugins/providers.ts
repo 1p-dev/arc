@@ -216,11 +216,13 @@ export function resolveSignInPluginScopeForCapability(params: {
  * are deliberately excluded so a boot with no account for that harness never
  * loads its JS.
  */
-export function resolveAllSignInPluginScope(params: {
-  config?: PluginLoadOptions["config"];
-  workspaceDir?: string;
-  env?: PluginLoadOptions["env"];
-}): SignInPluginScope | undefined {
+export function resolveAllSignInPluginScope(
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): SignInPluginScope | undefined {
   const registry = loadPluginManifestRegistry({
     config: params.config,
     workspaceDir: params.workspaceDir,
