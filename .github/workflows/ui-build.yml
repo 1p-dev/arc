@@ -103,6 +103,19 @@ jobs:
       - name: Verify the framing headers against a running nginx
         run: bash scripts/ci/ui-image-framing-smoke.sh player-one-ui:ci
 
+      # nginx's workers run as user nginx, so a file not readable by others, or
+      # a folder not searchable, is a 403 in the pod. 4.0.41 shipped all of
+      # ui/public at 0600 from a checkout made under umask 077 (28 Nov 2026).
+      - name: Verify every served file is world-readable
+        run: |
+          unreadable="$(docker run --rm --entrypoint sh player-one-ui:ci -c 'find /usr/share/nginx/html ! -perm -0004; find /usr/share/nginx/html -type d ! -perm -0001')"
+          if [ -n "$unreadable" ]; then
+            echo "::error::served files nginx cannot read (need o+r, folders o+x):"
+            echo "$unreadable"
+            exit 1
+          fi
+          echo "every file under /usr/share/nginx/html is world-readable"
+
       - name: Log in to Container Registry
         if: steps.version.outputs.publish == 'true'
         uses: docker/login-action@v3

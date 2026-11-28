@@ -86,7 +86,12 @@ ENV VITE_AUTH_MODE=$VITE_AUTH_MODE
 ENV VITE_SITE_URL=$VITE_SITE_URL
 ENV VITE_ENABLE_DEVELOPMENT=$VITE_ENABLE_DEVELOPMENT
 ENV VITE_APP_VERSION=$BUILD_VERSION
-RUN npm run build
+# Every served file readable by nginx's workers (user nginx), every folder
+# searchable: COPY keeps the checkout's modes, and Vite copies ui/public with
+# them, so a checkout made under umask 077 shipped 0600 files that answered 403
+# (4.0.41, sw.js and the icons). Here rather than after the nginx stage's COPY,
+# where a chmod would store every file twice; ui-build.yml checks the image.
+RUN npm run build && chmod -R a+rX dist
 
 # ============================================
 # Stage 2: Build ngx_brotli dynamic modules against the EXACT nginx version
