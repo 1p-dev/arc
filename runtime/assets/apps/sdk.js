@@ -60,7 +60,7 @@
   // `PlayerOne.context()` answers the moment the page speaks, whether or not the app has called `connect` yet.
   var context = null;
   var contextListeners = [];
-  var OPEN_KINDS = ["chat", "session", "agent", "job", "link"];
+  var OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace"];
 
   function applyTheme(mode) {
     var root = document.documentElement;

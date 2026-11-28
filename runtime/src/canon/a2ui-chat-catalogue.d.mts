@@ -468,8 +468,9 @@ export function countRenderedNodes(card: unknown, data: unknown): number;
  */
 export function checkBoundLists(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 
-/** `https:`, `mailto:` or `tel:`. The renderer asks this before opening a bound href. */
+/** `https:`, `mailto:`, `tel:`, a Player One path (`/...`) or `workspace://`. The renderer asks this before opening a bound href. */
 export function isAllowedLinkHref(value: unknown): boolean;
 export function isAppPath(value: unknown): boolean;
+export function isWorkspaceHref(value: unknown): boolean;
 /** `https:` only, and never an SVG. */
 export function isAllowedMediaUrl(value: unknown): boolean;

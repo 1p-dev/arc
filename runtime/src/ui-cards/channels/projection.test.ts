@@ -414,6 +414,22 @@ describe("a call (a tel: link, DECISIONS 67)", () => {
       "**Ember & Rye**\n\nCall +44 20 7946 0000 · Call +44 20 7946 0000 · [Site](https://www.emberandrye.co.uk/)",
     );
   });
+
+  it("projects a workspace:// Link as its plain label on channels", () => {
+    const card = composed("Skill review", [
+      { id: "root", component: "Row", children: ["file", "pr"] },
+      {
+        id: "file",
+        component: "Link",
+        href: "workspace://82b15f74-0491-4c60-b2b7-d8593d3bc6f9/arc/coding-setup.md",
+        label: "coding-setup.md",
+      },
+      { id: "pr", component: "Link", href: "https://github.com/1p-dev/arc/pull/1", label: "PR #1" },
+    ]);
+    expect(projectCard(card).text).toBe(
+      "**Skill review**\n\ncoding-setup.md · [PR #1](https://github.com/1p-dev/arc/pull/1)",
+    );
+  });
 });
 
 describe("a Mark (DECISIONS 67)", () => {

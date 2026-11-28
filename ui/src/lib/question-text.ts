@@ -10,8 +10,9 @@
  * - `**bold**` and `__bold__`, `*italic*` and `_italic_`, `` `code` ``;
  * - short lists, each line starting `- `, `* `, `• ` or `1. ` / `1) `;
  * - a heading (`# `) as a bold line, so no card shouts;
- * - links: `[words](address)` and a bare `https://` address, kept only when the cards' allow-list passes the address
- *   (`isAllowedLinkHref`: `https:`, `mailto:`, `tel:`). Any other link stays as its words.
+ * - links: `[words](address)` and a bare `https://` or `workspace://` address, kept only when the cards' allow-list
+ *   passes the address (`isAllowedLinkHref`: `https:`, `mailto:`, `tel:`, `/…`, `workspace://`). Any other link stays
+ *   as its words.
  *
  * Nothing else is read: every other character is shown as written. It never makes HTML, and a tag is text. The tree
  * holds only plain strings, so a surface draws it with text nodes and its own elements.
@@ -142,7 +143,7 @@ const MARKS: { name: "code" | "link" | "bare" | "strong" | "em"; re: RegExp }[] 
   { name: "code", re: /`([^`\n]+)`/ },
   // An address may hold one level of brackets of its own (`https://en.wikipedia.org/wiki/Arc_(film)`).
   { name: "link", re: /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/ },
-  { name: "bare", re: /https:\/\/[^\s<>"'`[\]]+/ },
+  { name: "bare", re: /(?:https|workspace):\/\/[^\s<>"'`[\]]+/i },
   { name: "strong", re: /\*\*([^*\n]+?)\*\*|__([^_\n]+?)__/ },
   { name: "em", re: /(?<![*\w])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![*\w])|(?<![_\w])_(?!\s)([^_\n]+?)(?<!\s)_(?![_\w])/ },
 ];

@@ -22,6 +22,8 @@ import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardRecord, LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
+import { workspaceCallerContext } from "../../workspaces/access.js";
+import { checkCardWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { renderUiCardsSection } from "../prompt/ui-cards-section.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
@@ -229,6 +231,14 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
+  /**
+   * Checks that the calling agent can reach every `workspace://` workspace linked
+   * in a card before it is stored or updated. Defaults to `checkCardWorkspaceLinksAccess`.
+   */
+  checkWorkspaceLinks?: (
+    card: { spec: CardRecord["spec"]; data: Record<string, unknown> },
+    ctx: UiToolContext,
+  ) => Promise<LocatedError[]>;
   /**
    * Puts a shown card in a tab beside the chat (private-repo/1p/plans/panels/ phase 3), wired to the panels service at install.
    * `tabId` names a card tab of this chat to show it in instead of opening another; any other id opens a new tab.
@@ -644,6 +654,22 @@ export function createUiTools(deps: UiToolsDeps): {
               hint: fillHint(UI_FILL_INVALID_HINT),
             })
           : invalidResult(built.errors, ctx.sandboxed === true);
+      }
+      const checkWorkspaceLinks =
+        deps.checkWorkspaceLinks ??
+        ((shown, toolCtx) =>
+          checkCardWorkspaceLinksAccess(
+            shown,
+            workspaceCallerContext({
+              agentId: toolCtx.agentId,
+              sessionKey: toolCtx.sessionKey,
+              sandboxed: toolCtx.sandboxed === true,
+              runId: toolCtx.runId,
+            }),
+          ));
+      const workspaceErrors = await checkWorkspaceLinks(built.record, ctx);
+      if (workspaceErrors.length > 0) {
+        return invalidResult(workspaceErrors, ctx.sandboxed === true);
       }
       // One card that waits per turn: refused before it is stored, so nothing of it reaches the chat.
       const turn = built.record.wait ? turnOf(ctx) : null;

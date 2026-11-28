@@ -7,6 +7,7 @@ import { appOwnProject, useAppProject, type AppProject } from "@/components/apps
 import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
 import { appPanelQuery, type AppPanelView } from "@/lib/app-panel-view";
 import { APP_WINDOW_FEATURES, appAddress, appWindowHref, isAppProjectId } from "@/lib/app-routes";
+import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 
@@ -22,7 +23,17 @@ import type { PanelTab } from "./types";
  *   from that: the app chooses the view, never the project.
  * - What the app asks to open opens in the main pane, and the tab stays.
  */
-export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels: PanelsApi; sessionKey?: string }) {
+export function AppTabBody({
+  tab,
+  panels,
+  sessionKey,
+  onWorkspaceOpen,
+}: {
+  tab: PanelTab;
+  panels: PanelsApi;
+  sessionKey?: string;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+}) {
   // A project's app (A-1126-04) opens in its own project, whatever project this chat is in; Arc's own in the chat's.
   const appProjectId = tab.source.projectId === undefined ? undefined : isAppProjectId(tab.source.projectId) ? tab.source.projectId : null;
   const chatProject = useAppProject(sessionKey ?? null);
@@ -41,6 +52,7 @@ export function AppTabBody({ tab, panels, sessionKey }: { tab: PanelTab; panels:
       appChat={chatInProject ? sessionKey : undefined}
       appProjectId={appProjectId}
       project={project}
+      onWorkspaceOpen={onWorkspaceOpen}
     />
   );
 }
@@ -52,6 +64,7 @@ function AppTabBodyIn({
   appChat,
   appProjectId,
   project,
+  onWorkspaceOpen,
 }: {
   tab: PanelTab;
   panels: PanelsApi;
@@ -60,6 +73,7 @@ function AppTabBodyIn({
   appChat?: string;
   appProjectId: string | null | undefined;
   project: AppProject;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
 }) {
   const name = tab.source.appName ?? "";
   const navigate = useNavigate();
@@ -123,7 +137,7 @@ function AppTabBodyIn({
             appProjectId={appProjectId ?? null}
             chat={appChat ?? null}
             initialQuery={initialQuery}
-            onOpen={(ask) => openInThisWindow(ask, navigate)}
+            onOpen={(ask) => openInThisWindow(ask, navigate, window, onWorkspaceOpen)}
             onView={onView}
             onPopout={popOut}
             // The app menu moved it to a page or beside another chat: this tab closes, so it is in one place.

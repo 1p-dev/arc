@@ -502,7 +502,11 @@ function PanelTabContent({
       return tab.source.teamId ? <TeamTabBody teamId={tab.source.teamId} /> : <Unsupported tab={tab} />;
     case "app":
       // One of Arc's own apps, live beside the chat in its sandboxed frame, with a pop-out to a window of its own.
-      return tab.source.appName ? <AppTabBody tab={tab} panels={panels} sessionKey={sessionKey} /> : <Unsupported tab={tab} />;
+      return tab.source.appName ? (
+        <AppTabBody tab={tab} panels={panels} sessionKey={sessionKey} onWorkspaceOpen={onWorkspaceOpen} />
+      ) : (
+        <Unsupported tab={tab} />
+      );
     default:
       return <Unsupported tab={tab} />;
   }

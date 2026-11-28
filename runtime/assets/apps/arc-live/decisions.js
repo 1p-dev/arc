@@ -247,7 +247,7 @@
           title,
           needs.body(item, {
             openLink: function (href) {
-              ctx.open("link", href);
+              question.openHref({ open: ctx.open }, href);
             },
             send: function (text) {
               return needs.answerRequest(ctx.gw(), item.id, text);

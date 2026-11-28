@@ -996,6 +996,12 @@ describe("rule: links and media only on allowed protocols", () => {
     // A page inside Player One is a link; a protocol-relative or schemed path is not.
     expect(isAllowedLinkHref("/chat/agent/main/aa/0ec54be2")).toBe(true);
     expect(isAllowedLinkHref("/jobs/12d6eaac")).toBe(true);
+    expect(isAllowedLinkHref("workspace://82b15f74-0491-4c60-b2b7-d8593d3bc6f9/arc/coding-setup.md")).toBe(true);
+    expect(isAllowedLinkHref("workspace://ws-1/docs/My%20Doc.pdf?preview=wide")).toBe(true);
+    expect(isAllowedLinkHref("workspace://ws-1/../secret.md")).toBe(false);
+    expect(isAllowedLinkHref("workspace://ws-1/%2e%2e/secret.md")).toBe(false);
+    expect(isAllowedLinkHref("workspace:///etc/passwd")).toBe(false);
+    expect(isAllowedLinkHref("workspace://ws-1/has space.md")).toBe(false);
     expect(isAllowedLinkHref("//evil.example")).toBe(false);
     expect(isAllowedLinkHref("/javascript:1")).toBe(false);
     expect(isAllowedLinkHref("chat/agent")).toBe(false);

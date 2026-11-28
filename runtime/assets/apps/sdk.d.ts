@@ -29,8 +29,8 @@ export interface AppResponse<T = unknown> {
   error?: { code: string; message: string };
 }
 
-/** A place in Arc, or `link`: an outside https page, in a new tab with no way back to Arc. */
-export type OpenKind = "chat" | "session" | "agent" | "job" | "link";
+/** A place in Arc, `link` (outside https page in a new tab), or `workspace` (`workspace://` file/folder in a tab). */
+export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace";
 
 export interface AppGateway {
   readonly instanceId: string;
