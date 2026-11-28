@@ -3,6 +3,7 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import { promptCacheRoutingKey } from "./prompt-cache-key.js";
 import {
@@ -759,7 +760,9 @@ export function isInterimAnthropicMessagesCuratedModel(
 
 // Anthropic-family detection for the tools-only cache wrapper. Direct
 // Anthropic and Vertex use cache_control on a tool definition. Bedrock
-// Converse uses a separate cachePoint entry in toolConfig.tools.
+// Converse uses a separate cachePoint entry in toolConfig.tools. Router
+// providers that map a model to canonical `anthropic/*` and speak the native
+// Anthropic Messages wire (without dropping prompt caching) also qualify.
 function isDirectAnthropicFamily(provider: string, modelId: string, api?: string): boolean {
   const p = provider.toLowerCase();
   const id = modelId.toLowerCase();
@@ -769,7 +772,16 @@ function isDirectAnthropicFamily(provider: string, modelId: string, api?: string
   if (p === "amazon-bedrock" && id.includes("claude")) {
     return true;
   }
-  // INTERIM: replaced by router step 1's cache split.
+  const identity = resolveEffectiveModelIdentity({ provider, modelId });
+  if (identity.isDelegated) {
+    return (
+      identity.effectiveProvider === "anthropic" &&
+      (api === undefined || api === "anthropic-messages") &&
+      identity.routerCapabilities?.nativeAnthropicWire !== "dropped" &&
+      identity.routerCapabilities?.promptCache !== "dropped"
+    );
+  }
+  // INTERIM: non-delegated custom anthropic-messages endpoints (PR #614).
   if (isInterimAnthropicMessagesCuratedModel(provider, api, modelId)) {
     return true;
   }
@@ -906,12 +918,27 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
  * object"), on every model but the Claude 3 ones its rows no longer carry.
  */
 export function appliesAnthropicNativeCacheControl(provider: string, modelId: string, api?: string): boolean {
-  return (
-    provider === "anthropic" ||
-    provider === "anthropic-vertex" ||
-    isTestHarnessAnthropicModel(provider, modelId) ||
-    isInterimAnthropicMessagesCuratedModel(provider, api, modelId)
-  );
+  if (provider === "anthropic" || provider === "anthropic-vertex" || isTestHarnessAnthropicModel(provider, modelId)) {
+    return true;
+  }
+  const identity = resolveEffectiveModelIdentity({ provider, modelId });
+  if (identity.isDelegated) {
+    if (identity.effectiveProvider !== "anthropic") {
+      return false;
+    }
+    if (api !== undefined && api !== "anthropic-messages") {
+      return false;
+    }
+    if (
+      identity.routerCapabilities?.nativeAnthropicWire === "dropped" ||
+      identity.routerCapabilities?.promptCache === "dropped"
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return isInterimAnthropicMessagesCuratedModel(provider, api, modelId);
+}
 }
 
 /**

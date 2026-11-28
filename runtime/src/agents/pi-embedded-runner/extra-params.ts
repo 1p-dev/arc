@@ -9,6 +9,7 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
+import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import {
   createAnthropicBetaHeadersWrapper,
   createAnthropicEffortWrapper,
@@ -82,7 +83,27 @@ export function resolveExtraParams(params: {
   agentId?: string;
 }): Record<string, unknown> | undefined {
   const modelKey = `${params.provider}/${params.modelId}`;
-  const catalogueParams = curatedModelParams(params.provider, params.modelId);
+  let catalogueParams = curatedModelParams(params.provider, params.modelId);
+  if (!catalogueParams) {
+    const identity = resolveEffectiveModelIdentity({
+      provider: params.provider,
+      modelId: params.modelId,
+    });
+    if (identity.isDelegated) {
+      const inherited = curatedModelParams(identity.effectiveProvider, identity.effectiveModelId);
+      if (inherited) {
+        if (
+          identity.routerCapabilities?.promptCache === "dropped" ||
+          identity.routerCapabilities?.nativeAnthropicWire === "dropped"
+        ) {
+          const { cache_control: _droppedCacheControl, ...rest } = inherited;
+          catalogueParams = Object.keys(rest).length > 0 ? rest : undefined;
+        } else {
+          catalogueParams = inherited;
+        }
+      }
+    }
+  }
   const modelConfig = params.cfg?.agents?.defaults?.models?.[modelKey];
   const globalParams = modelConfig?.params ? { ...modelConfig.params } : undefined;
   const agentParams =
@@ -116,6 +137,7 @@ function createStreamFnWithExtraParams(
   baseStreamFn: StreamFn | undefined,
   extraParams: Record<string, unknown> | undefined,
   provider: string,
+  modelId?: string,
 ): StreamFn | undefined {
   if (!extraParams || Object.keys(extraParams).length === 0) {
     return undefined;
@@ -135,7 +157,7 @@ function createStreamFnWithExtraParams(
     const transportSummary = typeof transport === "string" ? transport : typeof transport;
     log.warn(`ignoring invalid transport param: ${transportSummary}`);
   }
-  const cacheRetention = resolveCacheRetention(extraParams, provider);
+  const cacheRetention = resolveCacheRetention(extraParams, provider, modelId);
   if (cacheRetention) {
     streamParams.cacheRetention = cacheRetention;
   }
@@ -253,7 +275,7 @@ export function applyExtraParamsToAgent(
     agent.streamFn = createOpenAIAttributionHeadersWrapper(agent.streamFn);
   }
 
-  const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, effectiveExtraParams, provider);
+  const wrappedStreamFn = createStreamFnWithExtraParams(agent.streamFn, effectiveExtraParams, provider, modelId);
 
   if (wrappedStreamFn) {
     log.debug(`applying extraParams to agent streamFn for ${provider}/${modelId}`);

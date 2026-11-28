@@ -1,5 +1,6 @@
 import { curatedSupportsExplicitPromptCacheMode } from "../../catalog/curated-models.js";
 import { OPENAI_PROMPT_CACHE_TTL, type PromptCacheOptions } from "../openai-ws-connection.js";
+import { resolveEffectiveModelIdentity } from "../providers/router-feature-carry.js";
 import { resolveCacheRetention } from "./anthropic-stream-wrappers.js";
 import { BEDROCK_CONVERSE_API, planBedrockRequest } from "./bedrock-request-shape.js";
 import {
@@ -131,13 +132,13 @@ function claudeRetentionLifetime(retention: CacheRetention): PromptCacheLifetime
  * there it turns the row's mark off and leaves pi-ai's five minutes.
  */
 function claudeLifetime(route: PromptCacheRoute): PromptCacheLifetime {
-  const native = appliesAnthropicNativeCacheControl(route.provider, route.modelId)
+  const native = appliesAnthropicNativeCacheControl(route.provider, route.modelId, route.api)
     ? resolveAnthropicNativeCacheControl(route.requestParams)
     : undefined;
   if (native) {
     return claudeMarkLifetime(native);
   }
-  return claudeRetentionLifetime(resolveCacheRetention(route.requestParams, route.provider) ?? "short");
+  return claudeRetentionLifetime(resolveCacheRetention(route.requestParams, route.provider, route.modelId) ?? "short");
 }
 
 /** Bedrock: the row's cache points, as createBedrockRequestShapeWrapper places them. */
@@ -163,8 +164,9 @@ function openAiLifetime(route: PromptCacheRoute): PromptCacheLifetime {
   if (route.api !== "openai-responses") {
     return "unknown";
   }
-  const retention = resolveCacheRetention(route.requestParams, route.provider) ?? "short";
-  if (curatedSupportsExplicitPromptCacheMode(route.provider, route.modelId)) {
+  const retention = resolveCacheRetention(route.requestParams, route.provider, route.modelId) ?? "short";
+  const identity = resolveEffectiveModelIdentity({ provider: route.provider, modelId: route.modelId });
+  if (curatedSupportsExplicitPromptCacheMode(identity.effectiveProvider, identity.effectiveModelId)) {
     // "none" sends explicit mode with no breakpoint: "When no explicit breakpoints are placed, the request does not
     // use prompt caching or create cache writes." Otherwise the WebSocket transport asks for OPENAI_PROMPT_CACHE_TTL,
     // and HTTP asks for nothing, which keeps the same default.
@@ -199,17 +201,32 @@ export function resolvePromptCacheLifetime(route: PromptCacheRoute): PromptCache
     case "cloud-ollama":
       // https://docs.ollama.com/cloud documents no cache.
       return "none";
-    default:
-      // INTERIM: replaced by router step 1's cache split.
-      // Live probing on custom anthropic-messages endpoints confirmed cache reads
-      // within seconds but did not prove 1h TTL retention, so report the proven
-      // default 5m Claude cache lifetime rather than 1h (safe for idle compaction).
-      // Explicit cacheRetention="none" disables cache_control, leaving lifetime "unknown".
+    default: {
+      const identity = resolveEffectiveModelIdentity({ provider: route.provider, modelId: route.modelId });
+      if (identity.isDelegated) {
+        if (identity.routerCapabilities?.promptCache === "dropped") {
+          return "none";
+        }
+        if (identity.effectiveProvider === "anthropic") {
+          if (route.api !== "anthropic-messages" || identity.routerCapabilities?.nativeAnthropicWire === "dropped") {
+            return "unknown";
+          }
+          return claudeLifetime(route);
+        }
+        if (identity.effectiveProvider === "openai") {
+          return openAiLifetime(route);
+        }
+        return "unknown";
+      }
+      // INTERIM: non-delegated custom anthropic-messages endpoints (PR #614)
+      // confirmed cache reads within seconds but not 1h TTL retention, so report
+      // the proven default 5m Claude cache lifetime (safe for idle compaction).
       if (!isInterimAnthropicMessagesCuratedModel(route.provider, route.api, route.modelId)) {
         return "unknown";
       }
       return resolveExplicitGenericAnthropicCacheRetention(route.requestParams) === "none"
         ? "unknown"
         : CLAUDE_TTL_MS["5m"];
+    }
   }
 }
