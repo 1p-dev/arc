@@ -1,14 +1,13 @@
-import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
-import { deriveCodexAccountId } from "./codex-account-id.js";
 import {
+  deriveCodexAccountId,
   isDeadRefreshCredential,
   OAuthRefreshRejectedError,
   parseOAuthTokenGrant,
   readOAuthRefreshErrorCode,
   requestOAuthRefresh,
   requireStoredRefreshToken,
-} from "./oauth-refresh-exchange.js";
+  type ResolvedOAuthCredential,
+} from "player-one/plugin-sdk/provider-sign-in";
 
 // Refresh a ChatGPT (OpenAI Codex) sign-in at our own seam (#14), with pi's
 // wire contract (auth/oauth/openai-codex.ts in @earendil-works/pi-ai 0.82.0):
@@ -22,6 +21,13 @@ export const OPENAI_CODEX_PUBLIC_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 
 const LABEL = "OpenAI Codex";
 
+export type OpenAICodexOAuthRefreshResult = {
+  access: string;
+  refresh: string;
+  expires: number;
+  accountId?: string;
+};
+
 /**
  * Exchange a Codex refresh token. A rejection is terminal on a canon dead-
  * credential code: OpenAI answers a dead token with 401 and
@@ -34,7 +40,7 @@ export async function refreshOpenAICodexTokens(params: {
   fetchFn?: typeof fetch;
   now?: number;
   signal?: AbortSignal;
-}): Promise<OAuthRefreshUpdate> {
+}): Promise<OpenAICodexOAuthRefreshResult> {
   const refreshToken = requireStoredRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
   // No proxy dispatcher is installed here, unlike the plugin hook this
   // replaced. Installing one is process-wide and outlives the refresh, so it
@@ -82,4 +88,14 @@ export async function refreshOpenAICodexTokens(params: {
     expires: (params.now ?? Date.now()) + grant.expiresInSeconds * 1000,
     ...(typeof accountId === "string" && accountId ? { accountId } : {}),
   };
+}
+
+export async function refreshOpenAICodexOAuthCredential(
+  credential: ResolvedOAuthCredential, // secret-scan-ok: runtime provider input
+  signal?: AbortSignal,
+): Promise<OpenAICodexOAuthRefreshResult> {
+  return await refreshOpenAICodexTokens({
+    credential,
+    ...(signal ? { signal } : {}),
+  });
 }

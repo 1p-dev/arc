@@ -2,13 +2,14 @@ import { backfillAccountProfiles } from "../../agents/auth-profiles/account-iden
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
+import { oauthConnectFailure } from "../../agents/auth-profiles/oauth-connect-common.js";
 import {
   type LastSignInAttempt,
   readLastSignInAttempts,
 } from "../../agents/auth-profiles/oauth-connect-last-attempt.js";
+import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
-import { GITHUB_COPILOT_PROVIDER_ID } from "../../agents/providers/github-copilot-api.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -17,8 +18,9 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { withAgentUse } from "./onboard-agent-use.js";
-import { copilotSignInStarter, readCopilotDeviceSignIn, startCopilotDeviceSignIn } from "./onboard-copilot-sign-in.js";
+import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
@@ -121,9 +123,9 @@ function broadcastProviderAuthChanged(context: { broadcast?: (event: string, pay
 }
 
 export const onboardHandlers: GatewayRequestHandlers = {
-  /** The state of a "Sign in with GitHub" for GitHub Copilot, by its session id (`onboard-copilot-sign-in.ts`). */
+  /** The state of an active device-code sign-in, by its session id (`onboard-device-sign-in.ts`). */
   "onboard.oauth.status": ({ params, respond, client }) => {
-    readCopilotDeviceSignIn(params, copilotSignInStarter(client, params), respond);
+    readProviderDeviceSignIn(params, deviceSignInStarter(client, params), respond);
   },
 
   /**
@@ -249,11 +251,33 @@ export const onboardHandlers: GatewayRequestHandlers = {
   "onboard.oauth.start": async ({ params, respond, context, client }) => {
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
-      // GitHub Copilot signs in by GitHub's device flow: a code the person enters on GitHub, then the gateway polls.
-      if (input?.provider === GITHUB_COPILOT_PROVIDER_ID) {
-        await startCopilotDeviceSignIn({
-          profileId: input.profileId,
-          starter: copilotSignInStarter(client, params),
+      const provider = typeof input?.provider === "string" ? input.provider.trim() : "";
+      let deviceSignIn: Awaited<ReturnType<typeof resolveProviderDeviceSignInWithPlugin>>;
+      try {
+        deviceSignIn = provider ? await resolveProviderDeviceSignInWithPlugin({ provider }) : undefined;
+      } catch (error) {
+        const rawProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
+        const originProfileId = rawProfileId && rawProfileId.startsWith(`${provider}:`) ? rawProfileId : undefined;
+        const message = signInThrewMessage("start", error);
+        recordOAuthConnectResult({
+          log: context.logGateway,
+          provider: provider || "unknown",
+          originProfileId,
+          result: oauthConnectFailure("start_failed", message),
+        });
+        respond(false, undefined, {
+          code: "onboard_oauth_error",
+          message,
+          details: { reason: "start_failed" },
+        });
+        return;
+      }
+      if (deviceSignIn) {
+        await startProviderDeviceSignIn({
+          provider,
+          deviceSignIn,
+          profileId: input?.profileId,
+          starter: deviceSignInStarter(client, params),
           respond,
           log: context.logGateway,
           onAccountChanged: () => broadcastProviderAuthChanged(context),

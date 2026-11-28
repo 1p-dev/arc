@@ -6,10 +6,12 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 // double was unreachable. A mock nothing reaches is worse than no mock: it
 // reads as protection.
 import {
-  buildOpenAICodexAccount,
-  fetchAnthropicAccount,
-  fetchXaiAccount,
+  collectAccountProfile,
+  providerSupportsAccountIdentity,
 } from "../../runtime/src/agents/auth-profiles/account-identity.js";
+import { fetchAnthropicAccount } from "../../runtime/extensions/anthropic/account-identity.js";
+import { buildOpenAICodexAccount } from "../../runtime/extensions/openai/codex-account-identity.js";
+import { fetchXaiAccount } from "../../runtime/extensions/xai/xai-account-identity.js";
 
 /** Build a (signature-less, unverified) JWT carrying the given payload. */
 function makeJwt(payload: Record<string, unknown>): string {
@@ -220,5 +222,54 @@ describe("fetchXaiAccount (OIDC UserInfo normalise)", () => {
     })) as unknown as typeof fetch;
 
     expect(await fetchXaiAccount("access-token")).toBeUndefined();
+  });
+});
+
+describe("collectAccountProfile (core dispatcher over provider plugins)", () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("reports account-identity support from bundled manifests without loading unsupported providers", async () => {
+    expect(await providerSupportsAccountIdentity("anthropic")).toBe(true);
+    expect(await providerSupportsAccountIdentity("openai-codex")).toBe(true);
+    expect(await providerSupportsAccountIdentity("xai")).toBe(true);
+    expect(await providerSupportsAccountIdentity("github-copilot")).toBe(false);
+    expect(await providerSupportsAccountIdentity("unsupported-provider")).toBe(false);
+  });
+
+  it("dispatches openai-codex, anthropic, and xai through their extensions", async () => {
+    const idToken = makeJwt({
+      email: "codex@example.com", // pii-ok: synthetic fixture
+      [OPENAI_AUTH]: { chatgpt_plan_type: "plus", chatgpt_account_id: "acct_disp" },
+    });
+    const codex = await collectAccountProfile({ provider: "openai-codex", idToken });
+    expect(codex).toMatchObject({ provider: "openai-codex", email: "codex@example.com", planLabel: "ChatGPT Plus" }); // pii-ok: synthetic fixture
+
+    globalThis.fetch = (async (url: string | URL) => {
+      if (String(url).includes("anthropic.com")) {
+        return {
+          ok: true,
+          json: async () => ({
+            account: { email: "claude@example.com", has_claude_pro: true, uuid: "u-disp" }, // pii-ok: synthetic fixture
+            organization: { organization_type: "claude_pro" },
+          }),
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({ sub: "xai-disp", email: "xai@example.com" }), // pii-ok: synthetic fixture
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const claude = await collectAccountProfile({ provider: "anthropic", access: "tok" });
+    expect(claude).toMatchObject({ provider: "anthropic", email: "claude@example.com", planLabel: "Claude Pro" }); // pii-ok: synthetic fixture
+
+    const xai = await collectAccountProfile({ provider: "xai", access: "tok" });
+    expect(xai).toMatchObject({ provider: "xai", userId: "xai-disp", email: "xai@example.com" }); // pii-ok: synthetic fixture
+
+    expect(await collectAccountProfile({ provider: "unsupported-provider", access: "tok" })).toBeUndefined();
   });
 });

@@ -5,6 +5,11 @@
   "providerLabels": {
     "chutes": "Chutes"
   },
+  "providerSignIn": {
+    "chutes": {
+      "refreshOAuth": true
+    }
+  },
   "providerAuthEnvVars": {
     "chutes": ["CHUTES_API_KEY", "CHUTES_OAUTH_TOKEN"]
   },

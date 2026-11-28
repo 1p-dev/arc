@@ -1,17 +1,24 @@
 import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
-import type { PlayerOneConfig } from "../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { normalizePluginId, normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
+import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import {
   type MessagesForwardPluginScope,
+  type ProviderSignInCapability,
+  type SignInPluginScope,
   resolveAllMessagesForwardPluginScope,
+  resolveAllSignInPluginScope,
   resolveBundledUsagePluginIdsForProvider,
   resolveCatalogueHookPluginIds,
   resolveMessagesForwardPluginScope,
   resolveOwningPluginIdsForProvider,
+  resolveSignInPluginScopeForCapability,
 } from "./providers.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
+  ProviderAccountIdentityResult,
   ProviderAccountLimit,
   ProviderAccountLimitContext,
   ProviderPlacementProfile,
@@ -21,6 +28,8 @@ import type {
   ProviderBuildMissingAuthMessageContext,
   ProviderBuiltInModelSuppressionContext,
   ProviderDefaultThinkingPolicyContext,
+  ProviderDeviceSignIn,
+  ProviderFetchAccountIdentityContext,
   ProviderFetchUsageSnapshotContext,
   ProviderModernModelPolicyContext,
   ProviderPrepareExtraParamsContext,
@@ -34,6 +43,7 @@ import type {
   ProviderResolveDynamicModelContext,
   ProviderRuntimeModel,
   ProviderThinkingPolicyContext,
+  ProviderWebOAuth,
   ProviderWrapStreamFnContext,
 } from "./types.js";
 
@@ -264,7 +274,8 @@ export function resolveProviderResponsesForward(params: {
  * Single rule for bundled provider hooks that must keep working even when
  * plugins are switched off (`plugins.enabled: false`,
  * `plugins.entries.<id>.enabled: false`, or `plugins.deny` containing the
- * bundled id): today usage fetchers (#574) and `messagesForward` (A-1127-12-s2).
+ * bundled id): usage fetchers (#574), `messagesForward` (A-1127-12-s2), and
+ * sign-in/identity/refresh (A-1127-12-s1).
  *
  * Loads strictly `bundledPluginIds` (non-activating, `slots.memory: "none"`,
  * `bundledProviderAllowlistCompat: false`, `bundledProviderVitestCompat: false`),
@@ -342,10 +353,13 @@ function isBundledPluginBlockedByConfig(config: PlayerOneConfig | undefined, id:
   if (plugins.enabled === false) {
     return true;
   }
-  if (plugins.entries?.[id]?.enabled === false) {
-    return true;
+  const normalizedTarget = normalizePluginId(id);
+  for (const [rawKey, entry] of Object.entries(plugins.entries ?? {})) {
+    if (normalizePluginId(rawKey) === normalizedTarget && entry?.enabled === false) {
+      return true;
+    }
   }
-  return Array.isArray(plugins.deny) && plugins.deny.includes(id);
+  return Array.isArray(plugins.deny) && plugins.deny.some((denied) => normalizePluginId(denied) === normalizedTarget);
 }
 
 function resolveMessagesForwardPluginsForScope(params: {
@@ -568,6 +582,360 @@ export function formatProviderAuthProfileApiKeyWithPlugin(params: {
   return resolveProviderRuntimePlugin(params)?.formatApiKey?.(params.context);
 }
 
+function resolveEffectiveConfigForNonBundledSignIn(config: PlayerOneConfig | undefined): PlayerOneConfig {
+  if (config !== undefined) {
+    return config;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Filter non-bundled plugin ids in `scope` against the operator's plugin
+ * enablement config (`plugins.enabled`, `plugins.entries.<id>.enabled`,
+ * `plugins.deny`, `plugins.allow`) so a non-bundled plugin the operator
+ * disabled is never loaded or used — even when callers invoke refresh or
+ * sign-in without passing `config`.
+ */
+function resolveEnabledNonBundledSignInIds(params: {
+  nonBundledIds: readonly string[];
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): { enabledIds: string[]; effectiveConfig: PlayerOneConfig } {
+  const effectiveConfig = resolveEffectiveConfigForNonBundledSignIn(params.config);
+  const pluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
+  if (!pluginsConfig.enabled) {
+    return { enabledIds: [], effectiveConfig };
+  }
+  const registry = loadPluginManifestRegistry({
+    config: effectiveConfig,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const byId = new Map(registry.plugins.filter((p) => p.origin !== "bundled").map((p) => [p.id, p]));
+  const enabledIds = params.nonBundledIds.filter((id) => {
+    const manifest = byId.get(id);
+    return resolveEffectiveEnableState({
+      id,
+      origin: manifest?.origin ?? "global",
+      config: pluginsConfig,
+      rootConfig: effectiveConfig,
+      enabledByDefault: manifest?.enabledByDefault,
+    }).enabled;
+  });
+  return { enabledIds, effectiveConfig };
+}
+
+/**
+ * Resolve every provider plugin in `scope` for sign-in, device flow, account
+ * identity, or OAuth refresh. Bundled plugins in `scope.bundledIds` stay active
+ * even when `plugins.enabled: false` or their entry is disabled/denied;
+ * non-bundled plugins always obey `config.plugins` (loaded from disk when
+ * `params.config` is omitted) and disabled ones are never loaded.
+ */
+function resolveSignInPluginsForScope(params: {
+  scope: SignInPluginScope;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): { plugins: ProviderPlugin[]; requestedIds: string[] } {
+  const { scope } = params;
+  const bundledSet = new Set(scope.bundledIds);
+  const nonBundledIds = scope.pluginIds.filter((id) => !bundledSet.has(id));
+
+  let enabledNonBundledIds: string[] = [];
+  let nonBundledConfig: PlayerOneConfig | undefined = params.config;
+  if (nonBundledIds.length > 0) {
+    const checked = resolveEnabledNonBundledSignInIds({
+      nonBundledIds,
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    });
+    enabledNonBundledIds = checked.enabledIds;
+    nonBundledConfig = checked.effectiveConfig;
+  }
+
+  const requestedIds = [...new Set([...scope.bundledIds, ...enabledNonBundledIds])].toSorted((a, b) =>
+    a.localeCompare(b),
+  );
+  if (requestedIds.length === 0) {
+    return { plugins: [], requestedIds: [] };
+  }
+
+  const disabledGlobally = params.config?.plugins?.enabled === false;
+  const loaded = disabledGlobally
+    ? []
+    : resolveProviderPluginsForHooks({
+        config: nonBundledIds.length > 0 ? nonBundledConfig : params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+        onlyPluginIds: requestedIds,
+      });
+  if (scope.bundledIds.length === 0) {
+    return { plugins: loaded, requestedIds };
+  }
+  const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
+  const missingBundled = scope.bundledIds.filter(
+    (id) => !loadedIds.has(id) && isBundledPluginBlockedByConfig(params.config, id),
+  );
+  if (missingBundled.length === 0) {
+    return { plugins: loaded, requestedIds };
+  }
+  const forced = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: missingBundled,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return {
+    plugins: loaded.length === 0 ? forced : [...loaded, ...forced],
+    requestedIds,
+  };
+}
+
+function resolveProviderRuntimePluginForSignInCapability(params: {
+  provider: string;
+  capability: ProviderSignInCapability;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): { requestedIds: string[]; plugin: ProviderPlugin | undefined } {
+  const scope = resolveSignInPluginScopeForCapability(params);
+  if (!scope || scope.pluginIds.length === 0) {
+    return { requestedIds: [], plugin: undefined };
+  }
+  const { plugins, requestedIds } = resolveSignInPluginsForScope({
+    scope,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const plugin = plugins.find((candidate) => matchesProviderId(candidate, params.provider));
+  return { requestedIds, plugin };
+}
+
+/**
+ * Warm bundled `messagesForward` and `providerSignIn` plugins in one combined
+ * batch before the gateway marks itself ready, seeding both the active config
+ * bucket and the config-less bucket (plus workspace-scoped and default-root
+ * cache keys for bundled plugins). Doing both families in a single
+ * `resolvePluginProviders` load avoids loading `extensions/anthropic` twice
+ * and avoids running N separate plugin generations at boot.
+ */
+export function warmProviderBootPlugins(
+  params: {
+    config?: PlayerOneConfig;
+    workspaceDir?: string;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): void {
+  const env = params.env ?? process.env;
+  const disabledGlobally = params.config?.plugins?.enabled === false;
+  const mfScope = resolveAllMessagesForwardPluginScope({ ...params, env });
+  // When plugins are globally switched off (`plugins.enabled: false`), warm
+  // only the `messagesForward` scope (e.g. `anthropic`) before `/readyz` so
+  // boot-to-ready and `/healthz` stall stay unchanged against base; other
+  // bundled sign-in plugins force-enable on demand on first sign-in/backfill.
+  const signInScope = disabledGlobally ? undefined : resolveAllSignInPluginScope({ ...params, env });
+
+  const bundledSet = new Set<string>([...(mfScope?.bundledIds ?? []), ...(signInScope?.bundledIds ?? [])]);
+  const allBundledIds = [...bundledSet].toSorted((a, b) => a.localeCompare(b));
+  const rawNonBundledIds = [...new Set([...(mfScope?.pluginIds ?? []), ...(signInScope?.pluginIds ?? [])])]
+    .filter((id) => !bundledSet.has(id))
+    .toSorted((a, b) => a.localeCompare(b));
+
+  let enabledNonBundledIds: string[] = [];
+  let nonBundledConfig: PlayerOneConfig | undefined = params.config;
+  if (rawNonBundledIds.length > 0) {
+    const checked = resolveEnabledNonBundledSignInIds({
+      nonBundledIds: rawNonBundledIds,
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env,
+    });
+    enabledNonBundledIds = checked.enabledIds;
+    nonBundledConfig = checked.effectiveConfig;
+  }
+
+  const activeBundledIds = disabledGlobally
+    ? []
+    : allBundledIds.filter((id) => !isBundledPluginBlockedByConfig(params.config, id));
+  const blockedBundledIds = allBundledIds.filter(
+    (id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id),
+  );
+  const activeIds = [...new Set([...activeBundledIds, ...enabledNonBundledIds])].toSorted((a, b) => a.localeCompare(b));
+
+  const loadedActive =
+    activeIds.length > 0
+      ? resolveProviderPluginsForHooks({
+          config: rawNonBundledIds.length > 0 ? nonBundledConfig : params.config,
+          workspaceDir: params.workspaceDir,
+          env,
+          onlyPluginIds: activeIds,
+        })
+      : [];
+  const loadedBlocked =
+    blockedBundledIds.length > 0
+      ? resolveBundledProviderPluginsForceEnabled({
+          bundledPluginIds: blockedBundledIds,
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env,
+        })
+      : [];
+
+  const byPluginId = new Map<string, ProviderPlugin[]>();
+  for (const plugin of [...loadedActive, ...loadedBlocked]) {
+    const key = plugin.pluginId ?? plugin.id;
+    const list = byPluginId.get(key);
+    if (list) {
+      list.push(plugin);
+    } else {
+      byPluginId.set(key, [plugin]);
+    }
+  }
+  const collect = (ids: readonly string[]): ProviderPlugin[] => ids.flatMap((id) => byPluginId.get(id) ?? []);
+
+  const workspaceDirs: Array<string | undefined> =
+    params.workspaceDir !== undefined ? [params.workspaceDir, undefined] : [undefined];
+  const cfgBucket = resolveHookProviderCacheBucket({ config: params.config, env });
+  const noCfgBucket =
+    params.config !== undefined ? resolveHookProviderCacheBucket({ config: undefined, env }) : undefined;
+
+  const seed = (bucket: Map<string, ProviderPlugin[]>, key: string, value: ProviderPlugin[]) => {
+    if (!bucket.has(key)) {
+      bucket.set(key, value);
+    }
+  };
+
+  for (const wsDir of workspaceDirs) {
+    for (const id of activeBundledIds) {
+      const plugins = byPluginId.get(id) ?? [];
+      const key = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: [id], env });
+      seed(cfgBucket, key, plugins);
+      if (noCfgBucket) {
+        seed(noCfgBucket, key, plugins);
+      }
+    }
+    for (const id of blockedBundledIds) {
+      const plugins = byPluginId.get(id) ?? [];
+      const regularKey = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: [id], env });
+      const forcedKey = `${regularKey}::bundled-force-enabled`;
+      seed(cfgBucket, forcedKey, plugins);
+      if (noCfgBucket) {
+        seed(noCfgBucket, regularKey, plugins);
+      }
+    }
+    if (mfScope && mfScope.pluginIds.length > 0) {
+      const mfOnlyBundled = mfScope.pluginIds.every((id) => bundledSet.has(id));
+      if (!disabledGlobally) {
+        const mfKey = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfScope.pluginIds, env });
+        const mfRegular = collect(mfScope.pluginIds.filter((id) => activeIds.includes(id)));
+        if (mfOnlyBundled || wsDir === params.workspaceDir) {
+          seed(cfgBucket, mfKey, mfRegular);
+        }
+      }
+      const mfBlocked = mfScope.bundledIds
+        .filter((id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id))
+        .toSorted((a, b) => a.localeCompare(b));
+      if (mfBlocked.length > 0) {
+        const mfForcedKey = `${buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfBlocked, env })}::bundled-force-enabled`;
+        seed(cfgBucket, mfForcedKey, collect(mfBlocked));
+      }
+      if (noCfgBucket && mfOnlyBundled) {
+        const mfNoCfgKey = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfScope.pluginIds, env });
+        seed(noCfgBucket, mfNoCfgKey, collect(mfScope.pluginIds));
+      }
+    }
+  }
+  for (const id of enabledNonBundledIds) {
+    const key = buildHookProviderCacheKey({
+      workspaceDir: params.workspaceDir,
+      onlyPluginIds: [id],
+      env,
+    });
+    seed(cfgBucket, key, byPluginId.get(id) ?? []);
+  }
+}
+
+export function resolveProviderWebOAuthWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderWebOAuth | undefined {
+  return resolveProviderRuntimePluginForSignInCapability({ ...params, capability: "webOAuth" }).plugin?.webOAuth;
+}
+
+export function resolveProviderDeviceSignInWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderDeviceSignIn | undefined {
+  return resolveProviderRuntimePluginForSignInCapability({ ...params, capability: "deviceSignIn" }).plugin
+    ?.deviceSignIn;
+}
+
+export async function fetchProviderAccountIdentityWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderFetchAccountIdentityContext;
+}): Promise<ProviderAccountIdentityResult | undefined> {
+  const { plugin } = resolveProviderRuntimePluginForSignInCapability({ ...params, capability: "accountIdentity" });
+  return (await plugin?.fetchAccountIdentity?.(params.context)) ?? undefined;
+}
+
+/**
+ * Whether `provider` supports `fetchAccountIdentity`.
+ *
+ * For bundled plugins, answered from `providerSignIn[provider].accountIdentity`
+ * in `1p.plugin.json` so `onboard.status` backfill never cold-loads plugins
+ * that do not implement account identity lookup. Non-bundled (external/override)
+ * plugins fall back to checking the loaded plugin's hook directly (respecting
+ * operator enablement config).
+ */
+export function providerSupportsAccountIdentityWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): boolean {
+  const normalized = normalizeProviderId(params.provider);
+  if (!normalized) {
+    return false;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matching = registry.plugins.filter((plugin) =>
+    plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalized),
+  );
+  if (matching.length === 0) {
+    return false;
+  }
+  if (matching.every((plugin) => plugin.origin === "bundled")) {
+    return matching.some((plugin) =>
+      Object.entries(plugin.providerSignIn ?? {}).some(
+        ([providerId, caps]) => normalizeProviderId(providerId) === normalized && caps?.accountIdentity === true,
+      ),
+    );
+  }
+  return Boolean(
+    resolveProviderRuntimePluginForSignInCapability({ ...params, capability: "accountIdentity" }).plugin
+      ?.fetchAccountIdentity,
+  );
+}
+
 export async function refreshProviderOAuthCredentialWithPlugin(params: {
   provider: string;
   config?: PlayerOneConfig;
@@ -576,10 +944,12 @@ export async function refreshProviderOAuthCredentialWithPlugin(params: {
   context: ResolvedOAuthCredential;
   signal?: AbortSignal;
 }) {
-  const plugin = resolveProviderRuntimePlugin(params);
+  const { requestedIds, plugin } = resolveProviderRuntimePluginForSignInCapability({
+    ...params,
+    capability: "refreshOAuth",
+  });
   if (!plugin) {
-    const owningPluginIds = resolveOwningPluginIdsForProvider(params);
-    if (owningPluginIds && owningPluginIds.length > 0) {
+    if (requestedIds.length > 0) {
       throw new Error(`OAuth provider plugin for ${params.provider} could not be loaded`);
     }
     return undefined;

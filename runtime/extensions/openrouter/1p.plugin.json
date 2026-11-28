@@ -4,6 +4,11 @@
   "providerLabels": {
     "openrouter": "OpenRouter"
   },
+  "providerSignIn": {
+    "openrouter": {
+      "refreshOAuth": true
+    }
+  },
   "providerAuthEnvVars": {
     "openrouter": ["OPENROUTER_API_KEY"]
   },

@@ -1,13 +1,8 @@
 import { refreshProviderOAuthCredentialWithPlugin } from "../plugins/provider-runtime.runtime.js";
-import { refreshAnthropicTokens } from "./anthropic-oauth-refresh.js";
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
-import { refreshChutesTokens } from "./chutes-oauth.js";
-import { refreshGitHubCopilotTokens } from "./github-copilot-oauth-refresh.js";
-import { refreshKimiCodingTokens } from "./kimi-coding-oauth-refresh.js";
-import { refreshOpenAICodexTokens } from "./openai-codex-oauth-refresh.js";
 import { isPiOAuthProviderId, refreshPiOAuthCredential } from "./pi-native-providers.js";
-import type { RuntimeOwnedPiOAuthRefreshProvider } from "./pi-oauth-refresh-guard.js";
+import { isRuntimeOwnedPiOAuthRefresh } from "./pi-oauth-refresh-guard.js";
 import { refreshRadiusTokens } from "./radius-oauth-refresh.js";
 
 export class ProviderOAuthRefreshNotSupportedError extends Error {
@@ -25,32 +20,13 @@ type RuntimeOAuthRefreshHandler = (params: {
 }) => Promise<OAuthRefreshUpdate>;
 
 /**
- * OpenRouter's OAuth sign-in yields a long-lived API key rather than a token
- * pair, so there is nothing to exchange: pi's own refresh returned the
- * credential as it was, and so does this, without a request.
+ * Core refresh handlers kept only for providers that have no provider extension
+ * (`radius`). Every provider with an extension (`anthropic`, `openai-codex`,
+ * `github-copilot`, `kimi-coding`, `chutes`, `openrouter`, `xai`,
+ * `google-gemini-cli`) owns its refresh exchange on `ProviderPlugin.refreshOAuth`.
  */
-async function keepOpenRouterCredential(params: {
-  credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
-}): Promise<OAuthRefreshUpdate> {
-  const { access, refresh, expires } = params.credential;
-  return { access, refresh, expires };
-}
-
-/**
- * The refresh exchanges the runtime makes itself (#452, #14). Each reads the
- * token endpoint's status and error code off its own response, which is the
- * evidence the terminal-or-transient classifier decides on. The key type makes
- * every provider pi-oauth-refresh-guard.ts keeps away from pi's own refresh
- * carry a handler here, so the guard can never strand a credential.
- */
-const runtimeOAuthRefreshHandlers: Record<RuntimeOwnedPiOAuthRefreshProvider | "chutes", RuntimeOAuthRefreshHandler> = {
-  anthropic: refreshAnthropicTokens,
-  chutes: refreshChutesTokens,
-  "openai-codex": refreshOpenAICodexTokens,
-  "github-copilot": refreshGitHubCopilotTokens,
-  "kimi-coding": refreshKimiCodingTokens,
+const runtimeOAuthRefreshHandlers: Record<"radius", RuntimeOAuthRefreshHandler> = {
   radius: refreshRadiusTokens,
-  openrouter: keepOpenRouterCredential,
 };
 
 function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandler | undefined {
@@ -62,9 +38,10 @@ function runtimeOAuthRefreshHandler(provider: string): RuntimeOAuthRefreshHandle
 /**
  * One runtime-owned dispatch point for provider refresh-token exchange.
  *
- * A provider plugin's own refresh hook wins, then the runtime's own exchanges,
- * then pi for the providers neither owns. Callers own only refresh intent and
- * persistence policy.
+ * A provider plugin's own `refreshOAuth` hook wins, then the core fallback for
+ * extensionless providers (`radius`), then pi only for providers not guarded
+ * away from pi's own refresh (`pi-oauth-refresh-guard.ts`). Callers own only
+ * refresh intent and persistence policy.
  */
 export async function exchangeProviderOAuthCredential(params: {
   credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
@@ -88,7 +65,7 @@ export async function exchangeProviderOAuthCredential(params: {
     });
   }
 
-  if (isPiOAuthProviderId(credential.provider)) {
+  if (isPiOAuthProviderId(credential.provider) && !isRuntimeOwnedPiOAuthRefresh(credential.provider)) {
     const native = await refreshPiOAuthCredential(credential.provider, credential);
     if (native) {
       return native.newCredentials;

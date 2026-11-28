@@ -7,6 +7,7 @@ import type {
   PluginConfigUiHint,
   PluginKind,
   ProviderAuthKind,
+  ProviderSignInCapabilities,
   ProviderUsageAuthMode,
   ProviderUsageMetadata,
 } from "./types.js";
@@ -52,6 +53,12 @@ export type PluginManifest = {
    * and cooldown meter selection do not cold-load unconfigured plugins.
    */
   providerUsage?: Record<string, ProviderUsageMetadata>;
+  /**
+   * Cheap sign-in, device-flow, account-identity, and OAuth-refresh capability
+   * metadata keyed by provider id so sign-in routing, status backfill, and boot
+   * prewarming never cold-load unrelated bundled plugins.
+   */
+  providerSignIn?: Record<string, ProviderSignInCapabilities>;
   /**
    * Cheap onboarding/auth-choice metadata used by config validation, CLI help,
    * and non-runtime auth-choice routing before provider runtime loads.
@@ -181,6 +188,29 @@ function normalizeProviderUsage(value: unknown): Record<string, ProviderUsageMet
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+function normalizeProviderSignIn(value: unknown): Record<string, ProviderSignInCapabilities> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, ProviderSignInCapabilities> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const providerId = key.trim();
+    if (!providerId || !isRecord(entry)) {
+      continue;
+    }
+    const caps: ProviderSignInCapabilities = {
+      ...(entry.webOAuth === true ? { webOAuth: true } : {}),
+      ...(entry.deviceSignIn === true ? { deviceSignIn: true } : {}),
+      ...(entry.accountIdentity === true ? { accountIdentity: true } : {}),
+      ...(entry.refreshOAuth === true ? { refreshOAuth: true } : {}),
+    };
+    if (Object.keys(caps).length > 0) {
+      normalized[providerId] = caps;
+    }
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
 function normalizeProviderAuthChoices(value: unknown): PluginManifestProviderAuthChoice[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -291,6 +321,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const providerMessagesForward = raw.providerMessagesForward === true;
   const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerUsage = normalizeProviderUsage(raw.providerUsage);
+  const providerSignIn = normalizeProviderSignIn(raw.providerSignIn);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
   const skills = normalizeStringList(raw.skills);
 
@@ -313,6 +344,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       ...(providerMessagesForward ? { providerMessagesForward } : {}),
       ...(providerLabels ? { providerLabels } : {}),
       ...(providerUsage ? { providerUsage } : {}),
+      ...(providerSignIn ? { providerSignIn } : {}),
       providerAuthChoices,
       skills,
       name,

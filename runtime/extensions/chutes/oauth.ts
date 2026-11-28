@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
+import type { ResolvedOAuthCredential } from "player-one/plugin-sdk/provider-sign-in";
 
 export const CHUTES_OAUTH_ISSUER = "https://api.chutes.ai";
 export const CHUTES_AUTHORIZE_ENDPOINT = `${CHUTES_OAUTH_ISSUER}/idp/authorize`;
@@ -318,4 +319,27 @@ export async function refreshChutesTokens(params: {
     clientId,
     ...(clientSecret ? { clientSecret } : {}),
   } as unknown as ChutesStoredOAuth;
+}
+
+export async function refreshChutesOAuthCredential(
+  credential: ResolvedOAuthCredential, // secret-scan-ok: runtime provider input
+  signal?: AbortSignal,
+): Promise<{
+  access: string;
+  refresh: string;
+  expires: number;
+  clientId?: string;
+  clientSecret?: string;
+}> {
+  const refreshed = await refreshChutesTokens({
+    credential,
+    ...(signal ? { signal } : {}),
+  });
+  return {
+    access: refreshed.access,
+    refresh: refreshed.refresh,
+    expires: refreshed.expires,
+    ...(refreshed.clientId ? { clientId: refreshed.clientId } : {}),
+    ...(refreshed.clientSecret ? { clientSecret: refreshed.clientSecret } : {}), // secret-scan-ok: runtime value, no literal
+  };
 }

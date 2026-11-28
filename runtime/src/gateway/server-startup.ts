@@ -28,7 +28,7 @@ import { loadInternalHooks } from "../hooks/loader.js";
 import { sleepWithAbort } from "../infra/backoff.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadPlayerOnePlugins } from "../plugins/loader.js";
-import { warmProviderMessagesForwardPlugins } from "../plugins/provider-runtime.js";
+import { warmProviderBootPlugins } from "../plugins/provider-runtime.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
 import { repairCatalogueLineage } from "../sessions/catalogue-lineage-repair.js";
 import { repairHarnessSubagentRoots } from "../sessions/harness-subagent-root-repair.js";
@@ -140,16 +140,17 @@ export async function startGatewaySidecars(params: {
   // resolve via the per-run registry. No-op when there are none; never blocks boot.
   startProviderDiscovery();
 
-  // Warm bundled messagesForward provider plugins (e.g. extensions/anthropic)
-  // off the request path so the first strict /proxy/anthropic or chat turn
-  // never pays a synchronous plugin load.
+  // Warm bundled messagesForward + providerSignIn provider plugins in a single
+  // batch off the request path before /readyz so the first /proxy/anthropic,
+  // chat turn, onboard.status, sign-in, or OAuth refresh hits the in-memory
+  // cache without stalling live requests.
   try {
-    warmProviderMessagesForwardPlugins({
+    warmProviderBootPlugins({
       config: params.cfg,
       workspaceDir: params.defaultWorkspaceDir,
     });
   } catch (err) {
-    params.log.warn(`messagesForward provider warmup failed (will load on demand): ${String(err)}`);
+    params.log.warn(`provider boot warmup failed (will load on demand): ${String(err)}`);
   }
 
   // Voice: the prime runner over the gateway subagent runtime, and the

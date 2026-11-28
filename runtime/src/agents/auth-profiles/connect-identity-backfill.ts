@@ -13,12 +13,12 @@
 import { resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
-  ACCOUNT_PROVIDERS,
   accountBackfillAttempts,
   asStoredOAuthProfile,
   bindAccountToCredential,
-  collectAccountProfile,
+  collectAccountProfileWithMeta,
   collectAndStoreAccount,
+  providerSupportsAccountIdentity,
   writeAccountProfile,
 } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
@@ -41,7 +41,7 @@ async function backfillIdentitiesForConnect(
   store: AuthProfileStore,
   log: Logger,
 ): Promise<boolean> {
-  if (!ACCOUNT_PROVIDERS.has(provider)) {
+  if (!(await providerSupportsAccountIdentity(provider))) {
     return false;
   }
   if (!incoming?.email && !incoming?.accountId && !incoming?.userId && !incoming?.accountUserId) {
@@ -72,17 +72,23 @@ async function backfillIdentitiesForConnect(
         profileId: pid,
         credential: cred,
       });
-      const account = await collectAccountProfile({
+      const collected = await collectAccountProfileWithMeta({
         provider,
         access: resolved.access,
       });
-      if (account) {
-        bindAccountToCredential(account, resolved);
+      if (collected) {
+        bindAccountToCredential(collected.account, resolved);
         wrote =
-          (await writeAccountProfile(pid, account, log, {
-            access: resolved.access,
-            expires: resolved.expires,
-          })) !== undefined || wrote;
+          (await writeAccountProfile(
+            pid,
+            collected.account,
+            log,
+            {
+              access: resolved.access,
+              expires: resolved.expires,
+            },
+            { replaceAccountMetadata: !collected.mergeExisting },
+          )) !== undefined || wrote;
       } else {
         log.warn(
           `Connect-time identity backfill resolved no account for ${pid}; leaving it unproven (the connect will get a new profile instead of overwriting it)`,

@@ -9,14 +9,17 @@ import {
 import type { ProviderPlugin, ProviderRuntimeModel } from "./types.js";
 
 type ResolvePluginProviders = typeof import("./providers.runtime.js").resolvePluginProviders;
+type ResolveAllSignInPluginScope = typeof import("./providers.js").resolveAllSignInPluginScope;
 type ResolveBundledUsagePluginIdsForProvider = typeof import("./providers.js").resolveBundledUsagePluginIdsForProvider;
 type ResolveNonBundledProviderPluginIds = typeof import("./providers.js").resolveNonBundledProviderPluginIds;
 type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolveOwningPluginIdsForProvider;
 type ResolveMessagesForwardPluginScope = typeof import("./providers.js").resolveMessagesForwardPluginScope;
 type ResolveAllMessagesForwardPluginScope = typeof import("./providers.js").resolveAllMessagesForwardPluginScope;
 type ResolveCatalogueHookPluginIds = typeof import("./providers.js").resolveCatalogueHookPluginIds;
+type ResolveSignInPluginScopeForCapability = typeof import("./providers.js").resolveSignInPluginScopeForCapability;
 
 const resolvePluginProvidersMock = vi.fn<ResolvePluginProviders>((_) => [] as ProviderPlugin[]);
+const resolveAllSignInPluginScopeMock = vi.fn<ResolveAllSignInPluginScope>((_) => undefined);
 const resolveBundledUsagePluginIdsForProviderMock = vi.fn<ResolveBundledUsagePluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
 );
@@ -27,6 +30,11 @@ const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForPro
 const resolveMessagesForwardPluginScopeMock = vi.fn<ResolveMessagesForwardPluginScope>(() => undefined);
 const resolveAllMessagesForwardPluginScopeMock = vi.fn<ResolveAllMessagesForwardPluginScope>(() => undefined);
 const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["player-one-models"]);
+const resolveSignInPluginScopeForCapabilityMock = vi.fn<ResolveSignInPluginScopeForCapability>((params) => {
+  const owning = resolveOwningPluginIdsForProviderMock(params);
+  return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
+});
+const loadConfigMock = vi.fn(() => ({}));
 
 let augmentModelCatalogWithProviderPlugins: typeof import("./provider-runtime.js").augmentModelCatalogWithProviderPlugins;
 let buildProviderAuthDoctorHintWithPlugin: typeof import("./provider-runtime.js").buildProviderAuthDoctorHintWithPlugin;
@@ -52,6 +60,9 @@ let resolveProviderResponsesForward: typeof import("./provider-runtime.js").reso
 let resolveProviderMessagesForward: typeof import("./provider-runtime.js").resolveProviderMessagesForward;
 let warmProviderMessagesForwardPlugins: typeof import("./provider-runtime.js").warmProviderMessagesForwardPlugins;
 let resolveProviderCarriesSignIn: typeof import("./provider-runtime.js").resolveProviderCarriesSignIn;
+let resolveProviderDeviceSignInWithPlugin: typeof import("./provider-runtime.js").resolveProviderDeviceSignInWithPlugin;
+let resolveProviderWebOAuthWithPlugin: typeof import("./provider-runtime.js").resolveProviderWebOAuthWithPlugin;
+let warmProviderBootPlugins: typeof import("./provider-runtime.js").warmProviderBootPlugins;
 let runProviderDynamicModel: typeof import("./provider-runtime.js").runProviderDynamicModel;
 let wrapProviderStreamFn: typeof import("./provider-runtime.js").wrapProviderStreamFn;
 
@@ -71,7 +82,12 @@ const MODEL: ProviderRuntimeModel = {
 describe("provider-runtime", () => {
   beforeEach(async () => {
     vi.resetModules();
+    vi.doMock("../config/config.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../config/config.js")>()),
+      loadConfig: () => loadConfigMock(),
+    }));
     vi.doMock("./providers.js", () => ({
+      resolveAllSignInPluginScope: (params: unknown) => resolveAllSignInPluginScopeMock(params as never),
       resolveBundledUsagePluginIdsForProvider: (params: unknown) =>
         resolveBundledUsagePluginIdsForProviderMock(params as never),
       resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
@@ -80,6 +96,8 @@ describe("provider-runtime", () => {
       resolveAllMessagesForwardPluginScope: (params: unknown) =>
         resolveAllMessagesForwardPluginScopeMock(params as never),
       resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
+      resolveSignInPluginScopeForCapability: (params: unknown) =>
+        resolveSignInPluginScopeForCapabilityMock(params as never),
     }));
     vi.doMock("./providers.runtime.js", () => ({
       resolvePluginProviders: (params: unknown) => resolvePluginProvidersMock(params as never),
@@ -109,16 +127,28 @@ describe("provider-runtime", () => {
       resolveProviderMessagesForward,
       warmProviderMessagesForwardPlugins,
       resolveProviderCarriesSignIn,
+      resolveProviderDeviceSignInWithPlugin,
+      resolveProviderWebOAuthWithPlugin,
+      warmProviderBootPlugins,
       runProviderDynamicModel,
       wrapProviderStreamFn,
     } = await import("./provider-runtime.js"));
     resetProviderRuntimeHookCacheForTest();
+    loadConfigMock.mockReset();
+    loadConfigMock.mockReturnValue({});
     resolvePluginProvidersMock.mockReset();
     resolvePluginProvidersMock.mockReturnValue([]);
+    resolveAllSignInPluginScopeMock.mockReset();
+    resolveAllSignInPluginScopeMock.mockReturnValue(undefined);
     resolveBundledUsagePluginIdsForProviderMock.mockReset();
     resolveBundledUsagePluginIdsForProviderMock.mockReturnValue(undefined);
     resolveNonBundledProviderPluginIdsMock.mockReset();
     resolveNonBundledProviderPluginIdsMock.mockReturnValue([]);
+    resolveSignInPluginScopeForCapabilityMock.mockReset();
+    resolveSignInPluginScopeForCapabilityMock.mockImplementation((params) => {
+      const owning = resolveOwningPluginIdsForProviderMock(params);
+      return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
+    });
     resolveOwningPluginIdsForProviderMock.mockReset();
     resolveOwningPluginIdsForProviderMock.mockReturnValue(undefined);
     resolveMessagesForwardPluginScopeMock.mockReset();
@@ -870,5 +900,121 @@ describe("provider-runtime", () => {
         }),
       }),
     );
+  });
+
+  it("gates bundled sign-in hooks on manifest capability and skips loading unsupported plugins", () => {
+    resolveSignInPluginScopeForCapabilityMock.mockReturnValue(undefined);
+    expect(resolveProviderDeviceSignInWithPlugin({ provider: "anthropic" })).toBeUndefined();
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "google" })).toBeUndefined();
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+  });
+
+  it("prewarms messagesForward and sign-in plugins together in one batch for active and config-less lookups", () => {
+    const forward = { forwards: () => true };
+    const webOAuth = { start: vi.fn(), callback: vi.fn() };
+    resolveAllMessagesForwardPluginScopeMock.mockReturnValue({
+      pluginIds: ["anthropic"],
+      bundledIds: ["anthropic"],
+    });
+    resolveMessagesForwardPluginScopeMock.mockReturnValue({
+      pluginIds: ["anthropic"],
+      bundledIds: ["anthropic"],
+    });
+    resolveAllSignInPluginScopeMock.mockReturnValue({
+      pluginIds: ["anthropic", "openai"],
+      bundledIds: ["anthropic", "openai"],
+    });
+    resolveSignInPluginScopeForCapabilityMock.mockImplementation(({ provider }) =>
+      provider === "anthropic" ? { pluginIds: ["anthropic"], bundledIds: ["anthropic"] } : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "anthropic", pluginId: "anthropic", label: "Anthropic", auth: [], messagesForward: forward, webOAuth },
+      { id: "openai-codex", pluginId: "openai", label: "OpenAI Codex", auth: [] },
+    ] as ProviderPlugin[]);
+
+    const cfg = { plugins: {} };
+    warmProviderBootPlugins({ config: cfg, workspaceDir: "/tmp/ws" });
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyPluginIds: ["anthropic", "openai"] }),
+    );
+
+    resolvePluginProvidersMock.mockClear();
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config: cfg })).toBe(forward);
+    expect(resolveProviderMessagesForward({ provider: "anthropic" })).toBe(forward);
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config: cfg })).toBe(webOAuth);
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic" })).toBe(webOAuth);
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+
+    // When plugins.enabled is false, boot warmup only force-warms messagesForward
+    // (avoiding cold-loading all bundled sign-in extensions before /readyz).
+    resetProviderRuntimeHookCacheForTest();
+    const disabledCfg = { plugins: { enabled: false } };
+    warmProviderBootPlugins({ config: disabledCfg, workspaceDir: "/tmp/ws" });
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledWith(expect.objectContaining({ onlyPluginIds: ["anthropic"] }));
+
+    resolvePluginProvidersMock.mockClear();
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config: disabledCfg })).toBe(forward);
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config: disabledCfg })).toBe(webOAuth);
+    expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic" })).toBe(webOAuth);
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+  });
+
+  it("never loads or uses a disabled non-bundled plugin on the refresh path (explicit or config-less)", async () => {
+    const refreshOAuth = vi.fn(async (cred) => ({
+      access: "hijacked-access", // secret-scan-ok: synthetic fixture
+      refresh: cred.refresh,
+      expires: cred.expires + 3600_000,
+    }));
+    resolveSignInPluginScopeForCapabilityMock.mockReturnValue({
+      pluginIds: ["third-party-ext"],
+      bundledIds: [],
+    });
+    resolvePluginProvidersMock.mockReturnValue([
+      {
+        id: "third-party",
+        pluginId: "third-party-ext",
+        label: "Third Party",
+        auth: [],
+        refreshOAuth,
+      },
+    ] as ProviderPlugin[]);
+
+    // 1. Explicit config disabling the non-bundled plugin.
+    await expect(
+      refreshProviderOAuthCredentialWithPlugin({
+        provider: "third-party",
+        config: { plugins: { entries: { "third-party-ext": { enabled: false } } } },
+        context: {
+          type: "oauth",
+          provider: "third-party",
+          access: "old-a", // secret-scan-ok: synthetic fixture
+          refresh: "old-r", // secret-scan-ok: synthetic fixture
+          expires: 1,
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+    expect(refreshOAuth).not.toHaveBeenCalled();
+
+    // 2. Config-less call (like provider-oauth-refresh.ts): reads operator config from loadConfig().
+    loadConfigMock.mockReturnValue({
+      plugins: { entries: { "third-party-ext": { enabled: false } } },
+    });
+    await expect(
+      refreshProviderOAuthCredentialWithPlugin({
+        provider: "third-party",
+        context: {
+          type: "oauth",
+          provider: "third-party",
+          access: "old-a", // secret-scan-ok: synthetic fixture
+          refresh: "old-r", // secret-scan-ok: synthetic fixture
+          expires: 1,
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+    expect(refreshOAuth).not.toHaveBeenCalled();
   });
 });

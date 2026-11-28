@@ -1,16 +1,16 @@
 import { getGlobalDispatcher } from "undici";
 import { describe, expect, it, vi } from "vitest";
-import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   describeOAuthRefreshExchangeError,
   isTerminalOAuthRefreshExchangeError,
-} from "./auth-profiles/oauth-refresh-failure.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
+} from "../../src/agents/auth-profiles/oauth-refresh-failure.js";
+import type { ResolvedOAuthCredential } from "../../src/agents/auth-profiles/types.js";
+import { textFromUnknown } from "../../src/shared/unknown-text.js";
 import {
   OPENAI_CODEX_PUBLIC_CLIENT_ID,
   OPENAI_CODEX_TOKEN_ENDPOINT,
   refreshOpenAICodexTokens,
-} from "./openai-codex-oauth-refresh.js";
+} from "./codex-oauth-refresh.js";
 
 // The Codex exchange at our own seam (#14). Every wire outcome must land in the
 // bucket THE classifier assigns: this is the evidence the pi-ai dist patch used

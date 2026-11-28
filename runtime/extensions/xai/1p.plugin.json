@@ -10,6 +10,13 @@
       "signInOnlyMeter": true
     }
   },
+  "providerSignIn": {
+    "xai": {
+      "webOAuth": true,
+      "accountIdentity": true,
+      "refreshOAuth": true
+    }
+  },
   "providerAuthEnvVars": {
     "xai": ["XAI_API_KEY"]
   },

@@ -125,6 +125,13 @@ export default definePluginEntry({
         streamFn = createOpenRouterSystemCacheWrapper(streamFn);
         return streamFn;
       },
+      // OpenRouter's OAuth sign-in yields a long-lived API key rather than a
+      // rotating token pair, so refresh returns only the token fields unchanged.
+      refreshOAuth: async (cred) => ({
+        access: cred.access,
+        refresh: cred.refresh,
+        expires: cred.expires,
+      }),
     });
     api.registerWebSearchProvider(createOpenRouterWebSearchProvider());
   },

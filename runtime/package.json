@@ -428,6 +428,10 @@
       "types": "./dist/plugin-sdk/provider-setup.d.ts",
       "default": "./dist/plugin-sdk/provider-setup.js"
     },
+    "./plugin-sdk/provider-sign-in": {
+      "types": "./dist/plugin-sdk/provider-sign-in.d.ts",
+      "default": "./dist/plugin-sdk/provider-sign-in.js"
+    },
     "./plugin-sdk/provider-stream": {
       "types": "./dist/plugin-sdk/provider-stream.d.ts",
       "default": "./dist/plugin-sdk/provider-stream.js"

@@ -11,7 +11,8 @@ import {
 } from "./auth-profiles/runtime-credential-updates.js";
 import { ensureAuthProfileStore, resolveAuthProfileStoreIdentity } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { CHUTES_TOKEN_ENDPOINT } from "./chutes-oauth.js";
+
+const CHUTES_TOKEN_ENDPOINT = "https://api.chutes.ai/idp/token";
 
 describe("auth-profiles (chutes)", () => {
   let tempDir: string | null = null;

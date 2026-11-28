@@ -1,12 +1,12 @@
+import { COPILOT_OAUTH_CLIENT_ID } from "player-one/plugin-sdk/provider-github-copilot";
 import { describe, expect, it, vi } from "vitest";
-import { COPILOT_OAUTH_CLIENT_ID } from "./github-copilot-api.js";
 import {
   DEVICE_GRANT_TYPE,
   GITHUB_DEVICE_CODE_URL,
   GITHUB_OAUTH_TOKEN_URL,
   pollCopilotDeviceToken,
   requestCopilotDeviceCode,
-} from "./github-copilot-device-flow.js";
+} from "./device-flow.js";
 
 /**
  * GitHub's device flow for Arc's OAuth App, as GitHub answers it. Pinned: what Arc sends (its own client id, no

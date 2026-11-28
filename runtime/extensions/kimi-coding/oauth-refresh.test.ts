@@ -1,15 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   describeOAuthRefreshExchangeError,
   isTerminalOAuthRefreshExchangeError,
-} from "./auth-profiles/oauth-refresh-failure.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
-import {
-  KIMI_CODING_PUBLIC_CLIENT_ID,
-  KIMI_CODING_TOKEN_ENDPOINT,
-  refreshKimiCodingTokens,
-} from "./kimi-coding-oauth-refresh.js";
+} from "../../src/agents/auth-profiles/oauth-refresh-failure.js";
+import type { ResolvedOAuthCredential } from "../../src/agents/auth-profiles/types.js";
+import { textFromUnknown } from "../../src/shared/unknown-text.js";
+import { KIMI_CODING_PUBLIC_CLIENT_ID, KIMI_CODING_TOKEN_ENDPOINT, refreshKimiCodingTokens } from "./oauth-refresh.js";
 
 // The Kimi Code exchange at our own seam (#14): the classifier's evidence read
 // off our own response instead of the pi-ai dist patch, and pi's bounded retry.

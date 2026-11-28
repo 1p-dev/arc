@@ -56,7 +56,7 @@
  *   so an approval an app resolves is recorded as `<title> (Arc app)`.
  * - `gateway/server-methods/chat.ts`: also `appCascadeFilter`, so the subagent stop after an app's `chat.abort` stays
  *   in the call's project.
- * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appCallerKey`, so an app's "Sign in with GitHub" is its
+ * - `gateway/server-methods/onboard-device-sign-in.ts`: `appCallerKey`, so an app's device sign-in is its
  *   own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an agent's
  *   (security review of lane O3, finding 3).
  * - `arc-live/records/caller.ts`: `appConnectionOf`, so `arc.records.list` answers an app only for its own

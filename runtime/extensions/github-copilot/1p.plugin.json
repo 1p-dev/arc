@@ -9,6 +9,12 @@
       "authMode": "oauth-accounts"
     }
   },
+  "providerSignIn": {
+    "github-copilot": {
+      "deviceSignIn": true,
+      "refreshOAuth": true
+    }
+  },
   "providerAuthEnvVars": {
     "github-copilot": ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
   },

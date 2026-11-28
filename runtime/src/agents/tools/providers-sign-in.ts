@@ -1,6 +1,6 @@
 /**
  * `providers` action=sign_in and action=sign_in_status: "Sign in with GitHub" for GitHub Copilot from the chat, the
- * agent's equivalent of the button on the Accounts page (`gateway/server-methods/onboard-copilot-sign-in.ts`).
+ * agent's equivalent of the button on the Accounts page (`gateway/server-methods/onboard-device-sign-in.ts`).
  *
  * The agent starts the sign-in for the chat it is in; the gateway puts GitHub's code and page on a card in that chat,
  * so the code the operator types is never one an agent wrote (security review of lane O3, finding 2). The operator

@@ -1,5 +1,15 @@
-import { bufferedExpiry } from "../oauth-refresh-exchange.js";
-import { COPILOT_OAUTH_CLIENT_ID, errorClassOf, isHeaderSafeToken } from "./github-copilot-api.js";
+import {
+  COPILOT_OAUTH_CLIENT_ID,
+  errorClassOf,
+  isHeaderSafeToken,
+} from "player-one/plugin-sdk/provider-github-copilot";
+import {
+  bufferedExpiry,
+  type ProviderDeviceCode,
+  type ProviderDeviceCodeRequest,
+  type ProviderDeviceTokenPoll,
+  type ProviderDeviceUserTokens,
+} from "player-one/plugin-sdk/provider-sign-in";
 
 /**
  * GitHub's device flow for Arc's OAuth App ("Sign in with GitHub" for GitHub Copilot; GitHub's docs, "Authorizing OAuth
@@ -11,7 +21,7 @@ import { COPILOT_OAUTH_CLIENT_ID, errorClassOf, isHeaderSafeToken } from "./gith
  * (`refreshCopilotUserToken`).
  *
  * The device code is the secret of the flow: it never leaves the gateway, and a caller names a sign-in only by its own
- * session id (`auth-profiles/copilot-device-sign-in.ts`). Nothing here logs or returns a token in an error: a failure
+ * session id (`auth-profiles/device-sign-in.ts`). Nothing here logs or returns a token in an error: a failure
  * is named by GitHub's error code, an HTTP status or an error's class.
  */
 
@@ -24,7 +34,7 @@ export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const TIMEOUT_MS = 15_000;
 /**
  * How long before GitHub's expiry a token of Arc's app is taken as expired, so a request never goes out on one in its
- * last seconds: the same for the first sign-in and every refresh (`github-copilot-user-token-refresh.ts`).
+ * last seconds: the same for the first sign-in and every refresh (`user-token-refresh.ts`).
  */
 export const COPILOT_TOKEN_EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 /** GitHub's slow_down adds five seconds to the interval. */
@@ -38,15 +48,10 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-export type CopilotDeviceCode = {
-  deviceCode: string;
-  userCode: string;
-  verificationUri: string;
-  expiresInMs: number;
-  intervalMs: number;
-};
-
-export type CopilotDeviceCodeRequest = { ok: true; code: CopilotDeviceCode } | { ok: false; message: string };
+export type CopilotDeviceCode = ProviderDeviceCode;
+export type CopilotDeviceCodeRequest = ProviderDeviceCodeRequest;
+export type CopilotUserTokens = ProviderDeviceUserTokens; // secret-scan-ok: type alias, no value
+export type CopilotDeviceTokenPoll = ProviderDeviceTokenPoll;
 
 function form(fields: Record<string, string>): URLSearchParams {
   return new URLSearchParams(fields);
@@ -112,20 +117,6 @@ export async function requestCopilotDeviceCode(
     },
   };
 }
-
-export type CopilotUserTokens = {
-  access: string;
-  refresh: string;
-  /** When the access token expires, in ms since the epoch. */
-  expires: number;
-};
-
-export type CopilotDeviceTokenPoll =
-  | { status: "pending" }
-  | { status: "slow_down" }
-  | { status: "done"; tokens: CopilotUserTokens } // secret-scan-ok: runtime value, no literal
-  /** The person said no, the code expired, or GitHub refused the flow: a new sign-in is needed. */
-  | { status: "denied" | "expired" | "failed"; code: string };
 
 /** A token answer's fields, or undefined when it is not a whole, usable answer. */
 function readTokens(body: Record<string, unknown>, now: number): CopilotUserTokens | undefined {

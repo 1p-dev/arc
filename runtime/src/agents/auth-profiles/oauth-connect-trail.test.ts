@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProviderWebOAuth, ProviderWebOAuthCallbackResult } from "../../plugins/types.js";
 import type { OAuthConnectResult } from "./oauth-connect-common.js";
 
 /**
@@ -13,14 +14,51 @@ import type { OAuthConnectResult } from "./oauth-connect-common.js";
  */
 
 const trail = vi.hoisted(() => ({ write: vi.fn() }));
-const providers = vi.hoisted(() => ({
-  anthropic: vi.fn<() => Promise<OAuthConnectResult>>(),
+const mocks = vi.hoisted(() => ({
+  resolveWebOAuth: vi.fn<(params: { provider: string }) => Promise<ProviderWebOAuth | undefined>>(),
+  callback: vi.fn<() => Promise<ProviderWebOAuthCallbackResult>>(),
+  settle: vi.fn<() => Promise<OAuthConnectResult>>(),
+  upsert: vi.fn(async () => ({ profileId: "anthropic:d3", created: false, store: { profiles: {} } })),
+  patchConfig: vi.fn(async () => {}),
+  flushCaches: vi.fn(),
+  projectCli: vi.fn(async () => {}),
+  collectAccount: vi.fn(async () => undefined),
+  backfillConnect: vi.fn(async () => {}),
+  scheduleBackfill: vi.fn(),
 }));
 
+const testAnthropicWebOAuth: ProviderWebOAuth = {
+  start: async () => ({
+    ok: true,
+    authUrl: "https://claude.ai/oauth/authorize?code=true",
+    flowType: "code",
+    session: { verifier: "verifier-1", state: "verifier-1" },
+  }),
+  callback: mocks.callback,
+};
+
 vi.mock("./oauth-debug-log.js", () => ({ writeOAuthDiagnosticEvent: trail.write }));
-vi.mock("./oauth-callback-anthropic.js", () => ({ handleAnthropicOAuthCallback: providers.anthropic }));
-vi.mock("./oauth-callback-openai.js", () => ({ handleOpenAIOAuthCallback: vi.fn() }));
-vi.mock("./oauth-callback-xai.js", () => ({ handleXaiOAuthCallback: vi.fn() }));
+vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
+  resolveProviderWebOAuthWithPlugin: mocks.resolveWebOAuth,
+}));
+vi.mock("./profiles.js", () => ({ upsertOAuthAccountProfileVaultBacked: mocks.upsert }));
+vi.mock("./oauth-connect-common.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./oauth-connect-common.js")>()),
+  settleOAuthConnect: mocks.settle,
+}));
+vi.mock("./auth-config-patch.js", () => ({
+  patchGatewayConfig: mocks.patchConfig,
+  flushAuthCaches: mocks.flushCaches,
+}));
+vi.mock("./cli-projection.js", () => ({ projectCliCredentials: mocks.projectCli })); // secret-scan-ok: mock binding
+vi.mock("./account-identity.js", () => ({
+  bindAccountToCredential: vi.fn(),
+  collectAccountProfileWithMeta: mocks.collectAccount,
+}));
+vi.mock("./connect-identity-backfill.js", () => ({
+  backfillIdentitiesForOAuthConnect: mocks.backfillConnect,
+  scheduleConnectAccountBackfill: mocks.scheduleBackfill,
+}));
 
 const { handleOnboardOAuthStart, pendingOAuthSessions } = await import("./oauth-start.js");
 const { handleOnboardOAuthCallback } = await import("./oauth-callback.js");
@@ -46,7 +84,13 @@ async function startAnthropic(log: ReturnType<typeof logger>, profileId?: string
 describe("the sign-in trail", () => {
   beforeEach(() => {
     trail.write.mockReset();
-    providers.anthropic.mockReset();
+    mocks.resolveWebOAuth.mockReset();
+    mocks.resolveWebOAuth.mockImplementation(async ({ provider }: { provider: string }) =>
+      provider === "anthropic" ? testAnthropicWebOAuth : undefined,
+    );
+    mocks.callback.mockReset();
+    mocks.settle.mockReset();
+    mocks.upsert.mockClear();
     pendingOAuthSessions.clear();
   });
 
@@ -68,7 +112,11 @@ describe("the sign-in trail", () => {
     trail.write.mockClear();
     log.info.mockClear();
     const expiresAt = Date.UTC(2026, 8, 28, 20);
-    providers.anthropic.mockResolvedValue({
+    mocks.callback.mockResolvedValue({
+      ok: true,
+      credential: { access: "a", refresh: "r", expires: expiresAt },
+    });
+    mocks.settle.mockResolvedValue({
       ok: true,
       profileId: "anthropic:d3",
       outcome: "reconnected",
@@ -110,14 +158,18 @@ describe("the sign-in trail", () => {
       code: "session_expired",
     });
     expect(lines(log)).toEqual(["[oauth-connect] sign-in failed provider=unknown code=session_expired"]);
-    expect(providers.anthropic).not.toHaveBeenCalled();
+    expect(mocks.callback).not.toHaveBeenCalled();
   });
 
   it("records a reconnect that signed in as another connected account against both rows", async () => {
     const log = logger();
     const sessionId = await startAnthropic(log, "anthropic:d3");
     trail.write.mockClear();
-    providers.anthropic.mockResolvedValue({
+    mocks.callback.mockResolvedValue({
+      ok: true,
+      credential: { access: "a", refresh: "r", expires: Date.UTC(2026, 8, 28, 20) },
+    });
+    mocks.settle.mockResolvedValue({
       ok: false,
       code: "other_account",
       wroteProfileId: "anthropic:d1",
@@ -142,7 +194,7 @@ describe("the sign-in trail", () => {
     const log = logger();
     const sessionId = await startAnthropic(log);
     trail.write.mockClear();
-    providers.anthropic.mockRejectedValue(new Error("boom"));
+    mocks.callback.mockRejectedValue(new Error("boom"));
 
     await expect(
       handleOnboardOAuthCallback({ sessionId, callbackUrl: PASTED_CODE, stateDir: "/state", log }),
@@ -169,6 +221,21 @@ describe("the sign-in trail", () => {
       code: "start_failed",
     });
     expect(lines(log)).toEqual(["[oauth-connect] sign-in failed provider=gopher code=start_failed origin=gopher:d3"]);
+  });
+
+  it("records start_failed on the trail when plugin loading throws during oauth.start", async () => {
+    mocks.resolveWebOAuth.mockRejectedValueOnce(new Error("plugin boom"));
+    const log = logger();
+
+    const started = await handleOnboardOAuthStart({ provider: "anthropic", profileId: "anthropic:d3", log });
+
+    expect(started).toMatchObject({ ok: false });
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+      source: "oauth_connect",
+      provider: "anthropic",
+      originProfileId: "anthropic:d3",
+      code: "start_failed",
+    });
   });
 
   describe("a callback whose pending sign-in is gone says why", () => {
@@ -210,7 +277,7 @@ describe("the sign-in trail", () => {
       expect(lines(log)).toEqual([
         "[oauth-connect] sign-in failed provider=anthropic code=session_restarted origin=anthropic:d3",
       ]);
-      expect(providers.anthropic).not.toHaveBeenCalled();
+      expect(mocks.callback).not.toHaveBeenCalled();
     });
 
     it("a sign-in older than its window fails as session_expired, whatever else happened", async () => {
@@ -277,7 +344,7 @@ describe("the sign-in trail", () => {
   it("never writes the pasted code or the provider's words", async () => {
     const log = logger();
     const sessionId = await startAnthropic(log, "anthropic:d3");
-    providers.anthropic.mockResolvedValue({
+    mocks.callback.mockResolvedValue({
       ok: false,
       code: "exchange_rejected",
       error: `Token exchange failed: provider said ${PASTED_CODE}`,

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   describeOAuthRefreshExchangeError,
   isTerminalOAuthRefreshExchangeError,
-} from "./auth-profiles/oauth-refresh-failure.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
-import { refreshGitHubCopilotTokens } from "./github-copilot-oauth-refresh.js";
+} from "../../src/agents/auth-profiles/oauth-refresh-failure.js";
+import type { ResolvedOAuthCredential } from "../../src/agents/auth-profiles/types.js";
+import { textFromUnknown } from "../../src/shared/unknown-text.js";
+import { refreshGitHubCopilotTokens } from "./oauth-refresh.js";
 
 // The Copilot token exchange at our own seam (#14): the classifier's evidence
 // read off our own response instead of the pi-ai dist patch.

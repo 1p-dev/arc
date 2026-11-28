@@ -25,6 +25,12 @@ const cases: Array<{
     usage?: unknown;
     hasUsageSnapshot: boolean;
     hasMessagesForward: boolean;
+    signIn?: {
+      webOAuth?: true;
+      deviceSignIn?: true;
+      accountIdentity?: true;
+      refreshOAuth?: true;
+    };
   }>;
 }> = [];
 for (const manifest of manifests) {
@@ -36,14 +42,23 @@ for (const manifest of manifests) {
     manifest,
     registered: registerProviders(module.default)
       .filter((provider) => !isCatalogueHookProviderId(provider.id))
-      .map((provider) => ({
-        id: provider.id,
-        label: provider.label,
-        methods: (provider.auth ?? []).map((method) => `${method.id}:${method.kind}`).toSorted(),
-        usage: provider.usage,
-        hasUsageSnapshot: typeof provider.fetchUsageSnapshot === "function",
-        hasMessagesForward: provider.messagesForward !== undefined,
-      })),
+      .map((provider) => {
+        const signIn = {
+          ...(provider.webOAuth ? { webOAuth: true as const } : {}),
+          ...(provider.deviceSignIn ? { deviceSignIn: true as const } : {}),
+          ...(typeof provider.fetchAccountIdentity === "function" ? { accountIdentity: true as const } : {}),
+          ...(typeof provider.refreshOAuth === "function" ? { refreshOAuth: true as const } : {}),
+        };
+        return {
+          id: provider.id,
+          label: provider.label,
+          methods: (provider.auth ?? []).map((method) => `${method.id}:${method.kind}`).toSorted(),
+          usage: provider.usage,
+          hasUsageSnapshot: typeof provider.fetchUsageSnapshot === "function",
+          hasMessagesForward: provider.messagesForward !== undefined,
+          ...(Object.keys(signIn).length > 0 ? { signIn } : {}),
+        };
+      }),
   });
 }
 
@@ -53,11 +68,12 @@ describe("bundled provider manifests match their registrations", () => {
   });
 
   for (const entry of cases) {
-    it(`${entry.pluginId}: labels, auth kinds, and usage metadata`, () => {
+    it(`${entry.pluginId}: labels, auth kinds, usage metadata, and sign-in capabilities`, () => {
       const labels = entry.manifest.providerLabels ?? {};
       expect(Object.keys(labels).toSorted()).toEqual(entry.registered.map((provider) => provider.id).toSorted());
       const choices = entry.manifest.providerAuthChoices ?? [];
       const manifestUsage = entry.manifest.providerUsage ?? {};
+      const manifestSignIn = entry.manifest.providerSignIn ?? {};
       for (const provider of entry.registered) {
         expect(labels[provider.id]).toBe(provider.label);
         const manifestMethods = [
@@ -79,6 +95,16 @@ describe("bundled provider manifests match their registrations", () => {
             `${entry.pluginId}/${provider.id} unexpected providerUsage`,
           ).toBeUndefined();
         }
+        if (provider.signIn) {
+          expect(manifestSignIn[provider.id], `${entry.pluginId}/${provider.id} manifest providerSignIn`).toEqual(
+            provider.signIn,
+          );
+        } else {
+          expect(
+            manifestSignIn[provider.id],
+            `${entry.pluginId}/${provider.id} unexpected providerSignIn`,
+          ).toBeUndefined();
+        }
       }
       // A choice for a provider the plugin does not register lists nothing
       // and dispatches nowhere.
@@ -89,6 +115,7 @@ describe("bundled provider manifests match their registrations", () => {
       expect(entry.manifest.providerMessagesForward === true).toBe(
         entry.registered.some((provider) => provider.hasMessagesForward),
       );
+      expect(Object.keys(manifestSignIn).filter((providerId) => !(providerId in labels))).toEqual([]);
     });
   }
 });

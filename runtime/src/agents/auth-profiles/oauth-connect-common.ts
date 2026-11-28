@@ -28,11 +28,13 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import { describeStoredProviderAccount } from "./account-subject.js";
 import type { OAuthConnectFailureCode, OAuthConnectOutcome } from "./oauth-connect-codes.js";
+import { exchangeNetworkCode, OAUTH_EXCHANGE_TIMEOUT_MS } from "./oauth-error-code.js";
 import { deleteAuthProfile } from "./profiles.js";
 import { loadAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
 export type { OAuthConnectFailureCode, OAuthConnectOutcome } from "./oauth-connect-codes.js";
+export { exchangeNetworkCode, OAUTH_EXCHANGE_TIMEOUT_MS };
 
 export type OAuthCredential = {
   type: "oauth";
@@ -158,23 +160,6 @@ export type OAuthConnectResult = OAuthConnectSuccess | OAuthConnectFailure;
 
 export function oauthConnectFailure(code: OAuthConnectFailureCode, error: string): OAuthConnectFailure {
   return { ok: false, code, error };
-}
-
-/**
- * How long a provider's token endpoint may take to redeem a code.
- *
- * The browser gives up on any gateway call after 30 seconds, so an exchange
- * with no bound could still be running when the operator's screen had already
- * said it failed, and then succeed behind it. Half that window leaves the rest
- * of the connect (the account lookup, the store write) room to answer in time.
- */
-export const OAUTH_EXCHANGE_TIMEOUT_MS = 15_000;
-
-/** Why an exchange request threw, as the trail's code for it. */
-export function exchangeNetworkCode(error: unknown): "request_timeout" | "network_error" {
-  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
-    ? "request_timeout"
-    : "network_error";
 }
 
 /** The provider's token endpoint could not be reached, or did not answer in time. */

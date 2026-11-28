@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { isTerminalOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
-import { generateChutesPkce, parseOAuthCallbackInput, refreshChutesTokens } from "./chutes-oauth.js";
+import { isTerminalOAuthRefreshExchangeError } from "../../src/agents/auth-profiles/oauth-refresh-failure.js";
+import { generateChutesPkce, parseOAuthCallbackInput, refreshChutesTokens } from "./oauth.js";
 
 const expiredCredential = {
   access: "at_old",
