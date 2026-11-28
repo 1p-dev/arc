@@ -763,7 +763,6 @@ async function orgDiagram(page, base, shot) {
       cut,
       unequal,
       split,
-      cutShort: nodes.map((node) => node.querySelector(".og-name")).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
       heights: [...og.querySelectorAll(".og-kids")].filter((row) => !row.hidden).map((row) => [...row.children].map((item) => Math.round(item.firstChild.getBoundingClientRect().height))),
       aligned: Math.round(og.getBoundingClientRect().left) === Math.round(bar.getBoundingClientRect().left),
       // The diagram takes the whole width its page gives it (Mai, 28 Nov 2026): as wide as the map's column.
