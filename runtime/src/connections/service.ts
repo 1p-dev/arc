@@ -379,12 +379,20 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
         ...(await adapter.requirements(params.options)),
       };
     },
-    start: async (params) =>
-      await get(params.adapter).start({
+    start: async (params) => {
+      const adapter = get(params.adapter);
+      if (!params.credentialRef) {
+        if (adapter.startWithoutCredential) {
+          return await adapter.startWithoutCredential({ options: params.options, caller: params.caller });
+        }
+        throw new Error("A native Vault reference is required to start this connection.");
+      }
+      return await adapter.start({
         credentialRef: params.credentialRef,
         options: params.options,
         caller: params.caller,
-      }),
+      });
+    },
     status: async (params) =>
       await get(params.adapter).status({
         connectionId: params.connectionId,

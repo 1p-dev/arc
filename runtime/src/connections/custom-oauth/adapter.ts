@@ -19,7 +19,6 @@ import {
   metadataHasIntent,
   revokeIntegrationGrants,
   setupConsumer,
-  setupContext,
 } from "../byo-oauth/vault-items.js";
 import { canonicalHttpsUrl, resolveConnectionCallbackUrl } from "../callback-url.js";
 import { connectCard } from "../connect-card.js";
@@ -150,6 +149,17 @@ function runtimeContext(projectId?: string): VaultAuthorizationContext {
     ...(projectId ? { projectId } : {}),
     consumer: CUSTOM_OAUTH_BROKER_CONSUMER,
     purpose: "project a short-lived custom OAuth access token",
+  };
+}
+
+function customSetupContext(projectId?: string): VaultAuthorizationContext {
+  const consumer = setupConsumer(PRINCIPAL);
+  return {
+    principalType: "integration",
+    principalId: consumer,
+    ...(projectId ? { projectId } : {}),
+    consumer,
+    purpose: "complete a custom OAuth connection",
   };
 }
 
@@ -336,7 +346,7 @@ export async function bindExistingVaultClientForCustomOAuth(input: {
   let sourceMaterial: Buffer | undefined;
   let boundMaterial: Buffer | undefined;
   try {
-    sourceMaterial = await input.service.resolveForIntegration(setupContext(PRINCIPAL, sourceItem.projectId), sourceItem.id);
+    sourceMaterial = await input.service.resolveForIntegration(customSetupContext(sourceItem.projectId), sourceItem.id);
     const pair = extractOAuthClientPair(sourceMaterial, input.clientId);
     boundMaterial = serializeCustomOAuthCapturedClient({
       clientId: pair.clientId,
@@ -503,8 +513,25 @@ export function createCustomOAuthConnectionAdapter(
     return { accountHint: optionalEmail(item.metadata.provenance?.accountHint) };
   }
 
+  async function startWithoutCredential(input: {
+    options: Record<string, unknown>;
+    caller: ConnectionCallerContext;
+  }): Promise<Record<string, unknown>> {
+    if (input.caller.sessionKey === CONNECTIONS_PAGE_SESSION) {
+      throw new Error("A Vault client reference captured on the Connections page is required.");
+    }
+    assertStartOptionsAllowed(input.options, "agent-handoff");
+    return {
+      status: "owner_confirmation_required",
+      connectPage: `${CONNECTIONS_PAGE_PATH}?connect=${CUSTOM_OAUTH_ADAPTER_ID}`,
+      connectCard: connectCard(CUSTOM_OAUTH_CONNECTION_MANIFEST),
+      message:
+        "Custom OAuth endpoints, scopes, access level, and client credentials must be entered and confirmed by the owner on the Connections page.",
+    };
+  }
+
   async function start(input: {
-    credentialRef?: VaultRef;
+    credentialRef: VaultRef;
     options: Record<string, unknown>;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>> {
@@ -512,22 +539,9 @@ export function createCustomOAuthConnectionAdapter(
     if (!isPageCaller) {
       // Agents can never choose a Vault client ID or supply endpoints/scopes/access.
       assertStartOptionsAllowed(input.options, "agent-handoff");
-      if (input.credentialRef) {
-        throw new Error(
-          "An agent cannot select a Vault client for custom OAuth. Send the owner to the Connections page to enter the endpoints and choose or capture the client.",
-        );
-      }
-      return {
-        status: "owner_confirmation_required",
-        connectPage: `${CONNECTIONS_PAGE_PATH}?connect=${CUSTOM_OAUTH_ADAPTER_ID}`,
-        connectCard: connectCard(CUSTOM_OAUTH_CONNECTION_MANIFEST),
-        message:
-          "Custom OAuth endpoints, scopes, access level, and client credentials must be entered and confirmed by the owner on the Connections page.",
-      };
-    }
-
-    if (!input.credentialRef) {
-      throw new Error("A Vault client reference captured on the Connections page is required.");
+      throw new Error(
+        "An agent cannot select a Vault client for custom OAuth. Send the owner to the Connections page to enter the endpoints and choose or capture the client.",
+      );
     }
 
     const sessionKey = callerSession(input.caller);
@@ -554,7 +568,7 @@ export function createCustomOAuthConnectionAdapter(
     let material: Buffer | undefined;
     let state: string | undefined;
     try {
-      material = await service.resolveForIntegration(setupContext(PRINCIPAL, item.projectId), item.id);
+      material = await service.resolveForIntegration(customSetupContext(item.projectId), item.id);
       let clientId: string;
       let config: CustomOAuthConfig;
       if (source === "connected-bundle") {
@@ -665,7 +679,7 @@ export function createCustomOAuthConnectionAdapter(
     let clientSecret: string; // secret-scan-ok: trusted in-memory Vault material
     let config: CustomOAuthConfig;
     try {
-      material = await service.resolveForIntegration(setupContext(PRINCIPAL, item.projectId), item.id);
+      material = await service.resolveForIntegration(customSetupContext(item.projectId), item.id);
       if (source === "connected-bundle") {
         const existingBundle = parseCustomOAuthBundle(material);
         clientId = existingBundle.clientId;
@@ -967,7 +981,7 @@ export function createCustomOAuthConnectionAdapter(
     let material: Buffer | undefined;
     let clientMaterial: Buffer | undefined;
     try {
-      material = await service.resolveForIntegration(setupContext(PRINCIPAL, item.projectId), item.id);
+      material = await service.resolveForIntegration(customSetupContext(item.projectId), item.id);
       const bundle = parseCustomOAuthBundle(material);
       let remoteRevocation: "revoked" | "failed" | "unsupported" = "unsupported";
       if (bundle.revocationUrl && bundle.revocationHost) {
@@ -1109,6 +1123,7 @@ export function createCustomOAuthConnectionAdapter(
       };
     },
     start,
+    startWithoutCredential,
     status,
     disconnect,
     acceptsConnectionItem: (item) => isConnectedCustomOAuthItem(item),

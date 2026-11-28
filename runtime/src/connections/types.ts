@@ -401,7 +401,12 @@ export type ConnectionAdapter = {
   manifest: ConnectionManifest;
   requirements(options: Record<string, unknown>): Promise<Record<string, unknown>>;
   start(input: {
-    credentialRef?: VaultRef;
+    credentialRef: VaultRef;
+    options: Record<string, unknown>;
+    caller: ConnectionCallerContext;
+  }): Promise<Record<string, unknown>>;
+  /** Optional start path when no Vault credentialRef was supplied (for example agent handoff to the Connections page). */
+  startWithoutCredential?(input: {
     options: Record<string, unknown>;
     caller: ConnectionCallerContext;
   }): Promise<Record<string, unknown>>;
