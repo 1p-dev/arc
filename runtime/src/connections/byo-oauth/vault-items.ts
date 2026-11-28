@@ -1,5 +1,5 @@
-import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
+import type { VaultSearchResult, VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { optionalText, uniqueStrings } from "../google-workspace-config.js";
 import { isConnectionOwnerAgent } from "../owner-agent.js";

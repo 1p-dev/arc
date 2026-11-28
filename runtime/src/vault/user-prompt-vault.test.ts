@@ -14,10 +14,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidateSandboxCache } from "../agents/sandbox/sandboxed-agents.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
+import { VaultReservedTagError } from "./provenance.js";
 import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
-import { VaultReservedTagError } from "./provenance.js";
 import {
   saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential,
@@ -485,7 +485,12 @@ describe("an agent's import never carries the capture tags", () => {
   });
 
   it("leaves a capture's own tags and provenance as they were", async () => {
-    const saved = await capture({ name: "typed-client", value: PLACEHOLDER, agentId: "worker-a", projectId: "project-a" });
+    const saved = await capture({
+      name: "typed-client",
+      value: PLACEHOLDER,
+      agentId: "worker-a",
+      projectId: "project-a",
+    });
     expect(saved.item.metadata.tags).toEqual(expect.arrayContaining(["user-prompt", "user-supplied"]));
     expect(saved.item.metadata.provenance?.sourceType).toBe("user-prompt");
   });
