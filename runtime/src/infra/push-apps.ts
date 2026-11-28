@@ -7,9 +7,8 @@
  * here is refused, so a token can only ever be sent with a topic this instance
  * knows.
  *
- * The two ids differ on purpose. An Android package name cannot have a part
- * that starts with a digit, so the Android app is `dev.onep.sidekick` where the
- * iOS bundle is `dev.1p.sidekick.ios`.
+ * The iOS bundle and the Android package share one id, so an app lists every
+ * family it takes rather than one.
  */
 
 export const PUSH_KINDS = ["apns", "apns-sandbox", "fcm"] as const;
@@ -21,11 +20,9 @@ export type PushKind = (typeof PUSH_KINDS)[number];
 export type PushProviderFamily = "apns" | "fcm";
 
 export const PUSH_APPS = {
-  /** Sidekick iOS. The id is also the APNs topic. */
-  "dev.1p.sidekick.ios": { name: "Sidekick iOS", family: "apns" },
-  /** Sidekick Android. */
-  "dev.onep.sidekick": { name: "Sidekick Android", family: "fcm" },
-} as const satisfies Record<string, { name: string; family: PushProviderFamily }>;
+  /** Sidekick, the iOS bundle and the Android package alike. The id is also the APNs topic. */
+  "playerone.sidekick": { name: "Sidekick", families: ["apns", "fcm"] },
+} as const satisfies Record<string, { name: string; families: readonly PushProviderFamily[] }>;
 
 export type PushAppId = keyof typeof PUSH_APPS;
 
@@ -43,9 +40,9 @@ export function pushFamilyOf(kind: PushKind): PushProviderFamily {
   return kind === "fcm" ? "fcm" : "apns";
 }
 
-/** An app takes only the kinds of its own platform: an Android token is never sent with an Apple topic. */
+/** An app takes only the kinds of the families it lists: a token is never sent through a provider the app is not on. */
 export function pushAppTakesKind(appId: PushAppId, kind: PushKind): boolean {
-  return PUSH_APPS[appId].family === pushFamilyOf(kind);
+  return (PUSH_APPS[appId].families as readonly PushProviderFamily[]).includes(pushFamilyOf(kind));
 }
 
 /** APNs device tokens are hex; 32 bytes today, and Apple says not to assume the length. */

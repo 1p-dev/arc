@@ -24,8 +24,7 @@ import {
 const APNS_A = "a".repeat(64);
 const APNS_B = "b".repeat(64);
 const FCM_A = `fcm-token-${"x".repeat(120)}`;
-const IOS = "dev.1p.sidekick.ios" as const;
-const ANDROID = "dev.onep.sidekick" as const;
+const APP = "playerone.sidekick" as const;
 
 let baseDir = "";
 
@@ -47,7 +46,7 @@ function iphone(deviceId: string, token = APNS_A, extra: { userId?: string | nul
     userId: extra.userId === undefined ? "user-1" : extra.userId,
     token,
     kind: "apns",
-    appId: IOS,
+    appId: APP,
     now: extra.now,
     baseDir,
   });
@@ -57,7 +56,7 @@ describe("the phone notification registrations", () => {
   it("binds a token to its device and its person", async () => {
     await iphone("phone-1");
     expect(await listPushRegistrations(baseDir)).toEqual([
-      expect.objectContaining({ deviceId: "phone-1", userId: "user-1", token: APNS_A, kind: "apns", appId: IOS }),
+      expect.objectContaining({ deviceId: "phone-1", userId: "user-1", token: APNS_A, kind: "apns", appId: APP }),
     ]);
   });
 
@@ -68,7 +67,7 @@ describe("the phone notification registrations", () => {
       userId: null,
       token: FCM_A,
       kind: "fcm",
-      appId: ANDROID,
+      appId: APP,
       preview: true,
       baseDir,
     });
@@ -86,7 +85,7 @@ describe("the phone notification registrations", () => {
       userId: "user-1",
       token: APNS_A,
       kind: "apns",
-      appId: IOS,
+      appId: APP,
       deviceName: "  Sam's iPhone  ",
       locale: "en-GB",
       preview: true,
@@ -99,7 +98,7 @@ describe("the phone notification registrations", () => {
         userId: "user-1",
         token: APNS_A,
         kind: "apns",
-        appId: IOS,
+        appId: APP,
         deviceName: "Sam's iPhone",
         locale: "en-GB",
         preview: true,
@@ -122,7 +121,7 @@ describe("the phone notification registrations", () => {
       userId: "user-1",
       token: APNS_B,
       kind: "apns-sandbox",
-      appId: IOS,
+      appId: APP,
       baseDir,
     });
     expect((await listPushRegistrations(baseDir)).map((row) => row.kind).toSorted()).toEqual(["apns", "apns-sandbox"]);
@@ -181,9 +180,9 @@ describe("the phone notification registrations", () => {
     const stored = JSON.parse(await readFile(filePath, "utf8")) as { version: number; registrations: unknown[] };
     expect(stored.version).toBe(1);
     stored.registrations.push(
-      { deviceId: "phone-2", token: APNS_B, kind: "carrier-pigeon", appId: IOS },
+      { deviceId: "phone-2", token: APNS_B, kind: "carrier-pigeon", appId: APP },
       { deviceId: "phone-3", token: APNS_B, kind: "apns", appId: "com.example.other" },
-      { deviceId: "", token: APNS_B, kind: "apns", appId: IOS },
+      { deviceId: "", token: APNS_B, kind: "apns", appId: APP },
       "not a row",
     );
     await writeFile(filePath, JSON.stringify(stored));
@@ -193,7 +192,7 @@ describe("the phone notification registrations", () => {
         userId: "user-1",
         token: APNS_A,
         kind: "apns",
-        appId: IOS,
+        appId: APP,
         preview: false,
         createdAtMs: 7,
         updatedAtMs: 7,

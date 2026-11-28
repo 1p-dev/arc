@@ -84,7 +84,7 @@ describe("an APNs send through the relay with the phone's own token", () => {
       relayConfig,
       bearerToken: "instance-relay-token", // secret-scan-ok: a made-up value for the test
       token: "ab".repeat(32),
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "sandbox",
       pushType: "alert",
       priority: "10",
@@ -105,7 +105,7 @@ describe("an APNs send through the relay with the phone's own token", () => {
     expect(request?.headers.get(APNS_RELAY_DEVICE_ID_HEADER)).toBe(gateway.deviceId);
     expect(JSON.parse(request?.body ?? "{}")).toEqual({
       token: "ab".repeat(32),
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "sandbox",
       pushType: "alert",
       priority: 10,
@@ -121,7 +121,7 @@ describe("an APNs send through the relay with the phone's own token", () => {
     await sendApnsRelayTokenPush({
       relayConfig,
       token: "ab".repeat(32),
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "production",
       pushType: "alert",
       priority: "10",
@@ -138,7 +138,7 @@ describe("an APNs send through the relay with the phone's own token", () => {
     const result = await sendApnsRelayTokenPush({
       relayConfig,
       token: "ab".repeat(32),
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "production",
       pushType: "alert",
       priority: "10",
@@ -154,7 +154,7 @@ describe("an APNs send through the relay with the phone's own token", () => {
     const result = await sendApnsRelayTokenPush({
       relayConfig,
       token: "ab".repeat(32),
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "production",
       pushType: "alert",
       priority: "10",
@@ -171,7 +171,7 @@ describe("an APNs send through the relay with the phone's own token", () => {
     const result = await sendApnsRelayTokenPush({
       relayConfig,
       token: "ab".repeat(32),
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "production",
       pushType: "alert",
       priority: "10",

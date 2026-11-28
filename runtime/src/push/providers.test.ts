@@ -41,7 +41,7 @@ function iphone(kind: "apns" | "apns-sandbox" = "apns"): PushRegistration {
     userId: "sam",
     token: "ab".repeat(32),
     kind,
-    appId: "dev.1p.sidekick.ios",
+    appId: "playerone.sidekick",
     preview: false,
     createdAtMs: 1,
     updatedAtMs: 2,
@@ -53,7 +53,7 @@ const android: PushRegistration = {
   userId: "alex",
   token: `fcm-${"t".repeat(120)}`,
   kind: "fcm",
-  appId: "dev.onep.sidekick",
+  appId: "playerone.sidekick",
   preview: false,
   createdAtMs: 1,
   updatedAtMs: 2,
@@ -162,7 +162,7 @@ describe("APNs, direct", () => {
     expect(requestSender).toHaveBeenCalledTimes(1);
     expect(requestSender.mock.calls[0]?.[0]).toMatchObject({
       token: registration.token, // secret-scan-ok: a made-up value for the test
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "production",
       pushType: "alert",
       priority: "10",
@@ -230,7 +230,7 @@ describe("APNs, through the relay", () => {
     expect(calls[0]?.headers.get("authorization")).toBe("Bearer instance-relay-token");
     expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
       token: registration.token, // secret-scan-ok: a made-up value for the test
-      topic: "dev.1p.sidekick.ios",
+      topic: "playerone.sidekick",
       environment: "sandbox",
       collapseId: message.collapseId,
       payload: message.payload,

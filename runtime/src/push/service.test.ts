@@ -14,7 +14,7 @@ function phone(deviceId: string, overrides: Partial<PushRegistration> = {}): Pus
     userId: "sam",
     token: `${deviceId}-token`, // secret-scan-ok: a made-up value for the test
     kind: "apns",
-    appId: "dev.1p.sidekick.ios",
+    appId: "playerone.sidekick",
     preview: false,
     createdAtMs: 1,
     updatedAtMs: 1,
@@ -22,7 +22,7 @@ function phone(deviceId: string, overrides: Partial<PushRegistration> = {}): Pus
   };
 }
 
-const android = phone("android", { kind: "fcm", appId: "dev.onep.sidekick", userId: "alex" });
+const android = phone("android", { kind: "fcm", appId: "playerone.sidekick", userId: "alex" });
 
 type Sent = { registration: PushRegistration; message: BuiltPushMessage };
 
@@ -410,10 +410,10 @@ describe("the test notification", () => {
     const results = await service.sendTest("iphone");
 
     expect(results).toEqual([
-      { kind: "apns", appId: "dev.1p.sidekick.ios", ok: true, transport: "direct" },
+      { kind: "apns", appId: "playerone.sidekick", ok: true, transport: "direct" },
       {
         kind: "apns-sandbox",
-        appId: "dev.1p.sidekick.ios",
+        appId: "playerone.sidekick",
         ok: false,
         transport: "direct",
         status: 400,
@@ -429,14 +429,14 @@ describe("the test notification", () => {
 
   it("says a provider is not configured, and that a send threw, as results and not as failures", async () => {
     const { service, state } = world();
-    state.registrations = [phone("iphone"), phone("iphone", { kind: "fcm", appId: "dev.onep.sidekick", token: "f" })];
+    state.registrations = [phone("iphone"), phone("iphone", { kind: "fcm", appId: "playerone.sidekick", token: "f" })];
     state.apnsConfigured = false;
     state.answer = async () => {
       throw new Error("connect ETIMEDOUT");
     };
     expect(await service.sendTest("iphone")).toEqual([
-      { kind: "apns", appId: "dev.1p.sidekick.ios", ok: false, reason: "not-configured" },
-      { kind: "fcm", appId: "dev.onep.sidekick", ok: false, reason: "connect ETIMEDOUT" },
+      { kind: "apns", appId: "playerone.sidekick", ok: false, reason: "not-configured" },
+      { kind: "fcm", appId: "playerone.sidekick", ok: false, reason: "connect ETIMEDOUT" },
     ]);
   });
 

@@ -69,7 +69,7 @@ Three operator-role methods, each needing `operator.write` and each acting on th
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
 
-`kind` is `apns` (Apple's production service), `apns-sandbox` or `fcm`. `appId` is `dev.1p.sidekick.ios`, which is also the APNs topic, or `dev.onep.sidekick`; the table of apps and the kinds each takes is `runtime/src/infra/push-apps.ts`, and an app is refused a kind of the other platform. An APNs token is 32 to 512 hex characters and is stored lower-cased; an FCM token is 16 to 4096 printable characters with no spaces. The schemas refuse unknown properties, so a field added later has to be added here first.
+`kind` is `apns` (Apple's production service), `apns-sandbox` or `fcm`. `appId` is `playerone.sidekick`, the id of both the iOS and the Android app and also the APNs topic; the table of apps and the kinds each takes is `runtime/src/infra/push-apps.ts`, and an app id that is not there, or a kind the app does not take, is refused. An APNs token is 32 to 512 hex characters and is stored lower-cased; an FCM token is 16 to 4096 printable characters with no spaces. The schemas refuse unknown properties, so a field added later has to be added here first.
 
 A registration binds the token to the paired device and to the person signed in there (the device's browser session, else the person who approved its sign-in; null when the instance cannot tell). Registering the same token again updates it. A device holds one token per kind and app, so a new token replaces the old one, and a token belongs to one device, so a reinstalled phone takes its token from its old row. `push.unregister` answers false for a token the calling device does not hold. `push.register` succeeds whether or not the instance can send. A connection with no paired device is refused.
 
@@ -135,7 +135,7 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
 ```json
 {
   "token": "<hex device token>",
-  "topic": "dev.1p.sidekick.ios",
+  "topic": "playerone.sidekick",
   "environment": "production",
   "pushType": "alert",
   "priority": 10,

@@ -68,7 +68,7 @@ async function pair(deviceId: string): Promise<void> {
   await approveDevicePairing(request.request.requestId, baseDir);
 }
 
-const iosRegistration = { token: APNS_TOKEN, kind: "apns", appId: "dev.1p.sidekick.ios" };
+const iosRegistration = { token: APNS_TOKEN, kind: "apns", appId: "playerone.sidekick" };
 
 beforeEach(async () => {
   baseDir = await mkdtemp(join(tmpdir(), "player-one-push-handlers-"));
@@ -107,7 +107,7 @@ describe("push.register", () => {
         userId: "sam",
         token: APNS_TOKEN,
         kind: "apns",
-        appId: "dev.1p.sidekick.ios",
+        appId: "playerone.sidekick",
         deviceName: "Sam's iPhone",
         locale: "en-GB",
         preview: false,
@@ -127,8 +127,17 @@ describe("push.register", () => {
   it("stores an APNs token lower-cased and an FCM token exactly", async () => {
     await pair("alexs-phone");
     await call("push.register", { ...iosRegistration, token: APNS_TOKEN.toUpperCase() }, "sams-phone"); // secret-scan-ok: a made-up value for the test
-    await call("push.register", { token: FCM_TOKEN, kind: "fcm", appId: "dev.onep.sidekick" }, "alexs-phone");
+    await call("push.register", { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick" }, "alexs-phone");
     expect((await listPushRegistrations(baseDir)).map((row) => row.token)).toEqual([APNS_TOKEN, FCM_TOKEN]);
+  });
+
+  it("the one app id takes an Apple token and an Android token alike", async () => {
+    await pair("alexs-phone");
+    expect((await call("push.register", iosRegistration, "sams-phone")).ok).toBe(true);
+    const android = { token: FCM_TOKEN, kind: "fcm", appId: "playerone.sidekick" };
+    expect((await call("push.register", android, "alexs-phone")).ok).toBe(true);
+    const appIds = (await listPushRegistrations(baseDir)).map((row) => row.appId);
+    expect(appIds).toEqual(["playerone.sidekick", "playerone.sidekick"]);
   });
 
   it("a device whose person the instance cannot name still registers", async () => {
@@ -148,19 +157,19 @@ describe("push.register", () => {
   it("logs the registration without the token", async () => {
     await call("push.register", iosRegistration, "sams-phone");
     expect(info).toHaveBeenCalledWith(
-      "push token registered device=sams-phone kind=apns appId=dev.1p.sidekick.ios preview=no user=known",
+      "push token registered device=sams-phone kind=apns appId=playerone.sidekick preview=no user=known",
     );
     expect(JSON.stringify(info.mock.calls)).not.toContain(APNS_TOKEN);
   });
 
   it.each([
-    ["no token", { kind: "apns", appId: "dev.1p.sidekick.ios" }],
+    ["no token", { kind: "apns", appId: "playerone.sidekick" }],
     ["an empty token", { ...iosRegistration, token: "" }],
     ["a token that is not a string", { ...iosRegistration, token: 42 }],
     ["an oversized token", { ...iosRegistration, token: "a".repeat(4097) }],
     ["an unknown kind", { ...iosRegistration, kind: "webpush" }],
     ["an app that is not one of ours", { ...iosRegistration, appId: "com.example.other" }],
-    ["an app id that differs only by case", { ...iosRegistration, appId: "DEV.1P.SIDEKICK.IOS" }],
+    ["an app id that differs only by case", { ...iosRegistration, appId: "PlayerOne.Sidekick" }],
     ["a property that is not in the contract", { ...iosRegistration, deviceId: "somebody-elses-phone" }],
     ["a preview that is not a boolean", { ...iosRegistration, preview: "yes" }],
     ["an oversized device name", { ...iosRegistration, deviceName: "n".repeat(257) }],
@@ -173,20 +182,10 @@ describe("push.register", () => {
   });
 
   it.each([
-    [
-      "an Android token for the iOS app",
-      { token: FCM_TOKEN, kind: "fcm", appId: "dev.1p.sidekick.ios" },
-      "Sidekick iOS",
-    ],
-    [
-      "an Apple token for the Android app",
-      { token: APNS_TOKEN, kind: "apns", appId: "dev.onep.sidekick" },
-      "Sidekick Android",
-    ],
     ["an APNs token that is not hex", { ...iosRegistration, token: "z".repeat(64) }, "not an APNs device token"],
     [
       "an FCM token with a line break in it",
-      { token: `${"a".repeat(40)}\r\nx: 1`, kind: "fcm", appId: "dev.onep.sidekick" },
+      { token: `${"a".repeat(40)}\r\nx: 1`, kind: "fcm", appId: "playerone.sidekick" },
       "not an FCM registration token",
     ],
   ])("refuses %s and says why", async (_name, params, why) => {
@@ -250,7 +249,7 @@ describe("push.unregister", () => {
 
 describe("push.selfTest", () => {
   it("tests the calling device's own phone and answers what the providers said", async () => {
-    const results: PushTestResult[] = [{ kind: "apns", appId: "dev.1p.sidekick.ios", ok: true, transport: "direct" }];
+    const results: PushTestResult[] = [{ kind: "apns", appId: "playerone.sidekick", ok: true, transport: "direct" }];
     sendTest.mockResolvedValue(results);
     expect(await call("push.selfTest", {}, "sams-phone")).toEqual({ ok: true, payload: { results }, error: undefined });
     expect(sendTest).toHaveBeenCalledWith("sams-phone");
