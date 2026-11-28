@@ -3219,9 +3219,7 @@ function mergeInheritedRow(target: CatalogueRow, child: CatalogueRow): Catalogue
   }
   if (child.grades === undefined && target.grades !== undefined) {
     const clonedGrades = cloneInheritedValue(target.grades) as unknown as Record<string, unknown>;
-    if (clonedGrades.speedBasis === undefined) {
-      clonedGrades.speedBasis = "borrowed";
-    }
+    clonedGrades.speedBasis = "borrowed";
     merged.grades = clonedGrades;
   }
   for (const [key, value] of Object.entries(child)) {

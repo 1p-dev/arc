@@ -65,7 +65,7 @@ describe("catalogue inheritsFrom row pointer", () => {
           cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
           tokenizerFamily: "openai",
           capabilities: { agentic: "native", chat: "native" },
-          effort: { levels: ["off"], default: "off" },
+          effort: { native: "off", levels: ["off"], default: "off" },
         },
         {
           id: "sonnet-5-5-via-router",
