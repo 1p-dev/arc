@@ -1225,6 +1225,46 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  it("signs a phone in from its QR code only after the person approves it on the page", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const issued = await requestCode(handler, sessionToken, {
+      ...approval,
+      platform: "ios",
+      redirectUri: "dev.1p.sidekick:/connect",
+      deviceName: "iPhone (QR code)",
+      approveAfterClaim: true,
+    });
+    const { code } = parseJson(issued) as { code: string };
+    const asPage = (path: string, body: Record<string, unknown>) =>
+      dispatch(handler, { method: "POST", path, headers: { authorization: `Bearer ${sessionToken}` }, body });
+    const exchange = () =>
+      dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId: "phone-1", deviceName: "contributor's iPhone" },
+      });
+
+    expect(parseJson(await asPage("/api/auth/device-code/status", { code }))).toEqual({ state: "waiting" });
+    const pending = await exchange();
+    expect(pending.status).toBe(202);
+    expect(parseJson(pending)).toMatchObject({ status: "pending" });
+    expect(parseJson(await asPage("/api/auth/device-code/status", { code }))).toEqual({
+      state: "claimed",
+      deviceName: "contributor's iPhone",
+      platform: "ios",
+    });
+    // The page's own session answers; nobody else can.
+    const anonymous = await dispatch(handler, { method: "POST", path: "/api/auth/device-code/decide", body: { code, approve: true } });
+    expect(anonymous.status).toBe(401);
+    expect((await asPage("/api/auth/device-code/decide", { code, approve: true })).status).toBe(200);
+
+    const signedIn = await exchange();
+    expect(signedIn.status).toBe(200);
+    expect(parseJson(signedIn)).toHaveProperty("operatorBootstrapToken");
+  });
+
   /**
    * A computer with no browser of its own, a server signing in from a
    * terminal, asks to come back to this page too. The page shows the person

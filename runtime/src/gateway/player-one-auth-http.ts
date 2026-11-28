@@ -110,6 +110,8 @@ type PlayerOneAuthRoute =
   | { kind: "logout" }
   | { kind: "me" }
   | { kind: "device-code" }
+  | { kind: "device-code-status" }
+  | { kind: "device-code-decide" }
   | { kind: "device-exchange" }
   | { kind: "companion-bootstrap" }
   | { kind: "companion-logout" }
@@ -137,6 +139,8 @@ const PUBLIC_METHODS: Record<Exclude<PlayerOneAuthRoute["kind"], `internal-${str
   logout: "POST",
   me: "GET",
   "device-code": "POST",
+  "device-code-status": "POST",
+  "device-code-decide": "POST",
   "device-exchange": "POST",
   "companion-bootstrap": "POST",
   "companion-logout": "POST",
@@ -326,6 +330,10 @@ function matchRoute(pathname: string): PlayerOneAuthRoute | null {
       return { kind: "me" };
     case "/api/auth/device-code":
       return { kind: "device-code" };
+    case "/api/auth/device-code/status":
+      return { kind: "device-code-status" };
+    case "/api/auth/device-code/decide":
+      return { kind: "device-code-decide" };
     case "/api/auth/device-exchange":
       return { kind: "device-exchange" };
     case "/api/auth/companion/bootstrap":
@@ -615,7 +623,8 @@ function parseDeviceCodeRequest(
   if (!isDeviceCodePlatform(platform)) {
     return null;
   }
-  return { state, challenge, redirectUri, deviceName, platform, ownOrigin };
+  const approveAfterClaim = getJsonValue(body, "approveAfterClaim") === true;
+  return { state, challenge, redirectUri, deviceName, platform, ownOrigin, ...(approveAfterClaim ? { approveAfterClaim } : {}) };
 }
 
 function isCodeVerifier(value: unknown): value is string {
@@ -914,6 +923,39 @@ async function handleAuthRoute(params: {
     return;
   }
 
+  if (route.kind === "device-code-status" || route.kind === "device-code-decide") {
+    // The page that showed a phone's QR code, signed in as the person who
+    // made it: it asks whether a phone has scanned it, and answers for it.
+    const sessionToken = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const user = sessionToken ? service.validateToken(sessionToken) : null;
+    if (!user) {
+      sendEmpty(res, 401);
+      return;
+    }
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
+    const code = getJsonValue(body, "code");
+    if (typeof code !== "string" || code.length === 0 || code.length > 200) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    if (route.kind === "device-code-status") {
+      sendJson(res, 200, await service.deviceCodeStatus({ code, userId: user.id }));
+      return;
+    }
+    const approve = getJsonValue(body, "approve");
+    if (typeof approve !== "boolean") {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const decided = await service.decideDeviceCode({ code, userId: user.id, approve });
+    logInfo(`player-one-auth: phone QR code ${approve ? "approved" : "denied"} by user ${user.username} (${user.id})`);
+    sendJson(res, decided ? 200 : 404, { ok: decided });
+    return;
+  }
+
   if (route.kind === "device-exchange") {
     // No bearer: the companion holds the code and the verifier, and nothing
     // else. Possession of both is the proof, and the code is spent either way.
@@ -928,7 +970,19 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
-    const redeemed = await service.redeemDeviceCode({ code, codeVerifier });
+    const deviceNameValue = getJsonValue(body, "deviceName");
+    const redeemed = await service.redeemDeviceCode({
+      code,
+      codeVerifier,
+      deviceId: typeof deviceId === "string" ? deviceId : null,
+      deviceName: typeof deviceNameValue === "string" ? deviceNameValue : null,
+    });
+    if (!redeemed.ok && redeemed.reason === "pending") {
+      // A phone's QR code waits for the person to approve this phone on the
+      // page that showed it. The phone asks again; nothing is spent.
+      sendJson(res, 202, { status: "pending", retryAfterMs: 2000 });
+      return;
+    }
     if (!redeemed.ok) {
       // One answer for a bad code, a wrong verifier, a replay and an expiry:
       // the caller learns only that this attempt bought nothing.

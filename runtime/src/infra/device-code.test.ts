@@ -7,8 +7,10 @@ import {
   DEVICE_CODE_MINTS,
   DEVICE_CODE_PLATFORMS,
   DEVICE_CODE_TTL_MS,
+  decideDeviceCode,
   deriveCodeChallenge,
   deviceCodeGrantFor,
+  deviceCodeStatus,
   issueDeviceCode,
   redeemDeviceCode,
   type DeviceCodeRecord,
@@ -327,5 +329,65 @@ describe("what a code's exchange may mint", () => {
     expect(await grantOf("extension-code")).toEqual(NODE_ONLY);
     expect(await grantOf("narrowed-code")).toEqual(NODE_ONLY);
     expect(await grantOf("unreadable-code")).toEqual(NODE_ONLY);
+  });
+});
+
+describe("a phone's QR code waits for the person to approve the phone that scanned it", () => {
+  const phone = { redirectUri: "dev.1p.sidekick:/connect", platform: "ios" as const, deviceName: "iPhone (QR code)", approveAfterClaim: true };
+  const redeem = (code: string, deviceId: string | null, codeVerifier = VERIFIER) =>
+    redeemDeviceCode({ baseDir, now, code, codeVerifier, deviceId, deviceName: "contributor's iPhone" });
+
+  it("claims, shows the phone by name, and signs in only once approved", async () => {
+    const issued = await issue(phone);
+    expect(issued.approval).toBe("after-claim");
+    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({ state: "waiting" });
+
+    expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "pending" });
+    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
+      state: "claimed",
+      deviceName: "contributor's iPhone",
+      platform: "ios",
+    });
+    // Asking again before the answer buys nothing and spends nothing.
+    expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "pending" });
+
+    // Only the person who made the code can answer for it.
+    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "someone-else", approve: true })).toBe(false);
+    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBe(true);
+
+    const signedIn = await redeem(issued.code, "phone-1");
+    expect(signedIn.ok).toBe(true);
+    expect(await redeem(issued.code, "phone-1")).toEqual({ ok: false, reason: "code_invalid" });
+  });
+
+  it("a second device with the same picture burns the code, and a refusal burns it too", async () => {
+    const passedOn = await issue(phone);
+    await redeem(passedOn.code, "phone-1");
+    expect(await redeem(passedOn.code, "attacker-phone")).toEqual({ ok: false, reason: "code_invalid" });
+    expect(await redeem(passedOn.code, "phone-1")).toEqual({ ok: false, reason: "code_invalid" });
+
+    const refused = await issue(phone);
+    await redeem(refused.code, "phone-2");
+    expect(await decideDeviceCode({ baseDir, now, code: refused.code, userId: "seed-user", approve: false })).toBe(true);
+    expect(await redeem(refused.code, "phone-2")).toEqual({ ok: false, reason: "code_invalid" });
+  });
+
+  it("needs the verifier and a device id, and only a phone app's code can wait", async () => {
+    const issued = await issue(phone);
+    expect(await redeem(issued.code, null)).toEqual({ ok: false, reason: "code_invalid" });
+    expect(await redeem(issued.code, "phone-1", "wrong-verifier-that-is-long-enough-for-pkce-xx")).toEqual({
+      ok: false,
+      reason: "verifier_mismatch",
+    });
+    const computer = await issue({ approveAfterClaim: true });
+    expect(computer.approval).toBeUndefined();
+  });
+
+  it("an approval cannot outlive the code", async () => {
+    const issued = await issue(phone);
+    await redeem(issued.code, "phone-1");
+    clock += DEVICE_CODE_TTL_MS + 1;
+    expect(await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true })).toBe(false);
+    expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({ state: "gone" });
   });
 });

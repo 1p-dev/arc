@@ -220,6 +220,23 @@ export type DeviceCodeRecord = {
   grant: DeviceCodeMint[];
   createdAt: string;
   attempts: number;
+  /**
+   * A code the issuing page shows as a picture (the "Sign in a phone" QR):
+   * the first phone that redeems it only claims it, and it signs in once the
+   * person approves that phone on the page. A picture can be passed on, so
+   * holding the code and its verifier is not proof enough here.
+   */
+  approval?: "after-claim";
+  /** The phone that claimed an `after-claim` code: the only one it can sign in. */
+  claim?: DeviceCodeClaim;
+  /** The person's answer on the issuing page. */
+  decision?: "approved" | "denied";
+};
+
+export type DeviceCodeClaim = {
+  deviceId: string | null;
+  deviceName: string;
+  at: number;
 };
 
 export type DeviceCodeIssueParams = {
@@ -238,6 +255,8 @@ export type DeviceCodeIssueParams = {
    * request named none.
    */
   ownOrigin: string | null;
+  /** Sign in only after the person approves the phone that claims it (see `DeviceCodeRecord.approval`). */
+  approveAfterClaim?: boolean;
 };
 
 export type DeviceCodeRedeemParams = {
@@ -245,13 +264,27 @@ export type DeviceCodeRedeemParams = {
   now?: () => number;
   code: string;
   codeVerifier: string;
+  /** The redeeming device, for an `after-claim` code: it binds the claim. */
+  deviceId?: string | null;
+  deviceName?: string | null;
 };
 
-export type DeviceCodeRedeemFailure = "code_invalid" | "verifier_mismatch" | "too_many_attempts";
+/**
+ * Why a redemption bought nothing. `pending` is not a failure of the code: an
+ * `after-claim` code waits for the person, and the phone asks again shortly.
+ */
+export type DeviceCodeRedeemFailure = "code_invalid" | "verifier_mismatch" | "too_many_attempts" | "pending";
 
 export type DeviceCodeRedeemResult =
   | { ok: true; record: DeviceCodeRecord }
   | { ok: false; reason: DeviceCodeRedeemFailure };
+
+/** What the issuing page sees of its code. */
+export type DeviceCodeStatus =
+  | { state: "waiting" }
+  | { state: "claimed"; deviceName: string; platform: DeviceCodePlatform }
+  | { state: "approved" }
+  | { state: "gone" };
 
 type DeviceCodeStateFile = Record<string, DeviceCodeRecord>;
 
@@ -317,6 +350,24 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
       deviceCodeGrantFor({ redirectUri: record.redirectUri, platform: record.platform, ownOrigin: null }),
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(ts).toISOString(),
     attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
+    ...(record.approval === "after-claim" ? { approval: "after-claim" as const } : {}),
+    ...(readClaim(record.claim) ? { claim: readClaim(record.claim) } : {}),
+    ...(record.decision === "approved" || record.decision === "denied" ? { decision: record.decision } : {}),
+  };
+}
+
+function readClaim(value: unknown): DeviceCodeClaim | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const claim = value as Partial<DeviceCodeClaim>;
+  if (typeof claim.deviceName !== "string" || typeof claim.at !== "number") {
+    return undefined;
+  }
+  return {
+    deviceId: typeof claim.deviceId === "string" ? claim.deviceId : null,
+    deviceName: claim.deviceName,
+    at: claim.at,
   };
 }
 
@@ -357,6 +408,11 @@ export async function issueDeviceCode(params: DeviceCodeIssueParams): Promise<De
       grant: deviceCodeGrantFor(params),
       createdAt: new Date(issuedAtMs).toISOString(),
       attempts: 0,
+      // Only a phone app's code can wait for approval: a computer's or an
+      // extension's never travels as a picture.
+      ...(params.approveAfterClaim && isPhonePlatform(params.platform) && isAppRedirect(params.redirectUri)
+        ? { approval: "after-claim" as const }
+        : {}),
     };
     state[record.code] = record;
     await persistState(state, params.baseDir);
@@ -405,8 +461,99 @@ export async function redeemDeviceCode(params: DeviceCodeRedeemParams): Promise<
       await persistState(state, params.baseDir);
       return { ok: false, reason: "verifier_mismatch" };
     }
+    if (record.approval === "after-claim") {
+      const deviceId = typeof params.deviceId === "string" && params.deviceId.trim() ? params.deviceId.trim() : null;
+      if (!deviceId) {
+        // The claim binds a device; a redeemer that names none cannot hold one.
+        return { ok: false, reason: "code_invalid" };
+      }
+      if (record.decision === "denied") {
+        delete state[key];
+        await persistState(state, params.baseDir);
+        return { ok: false, reason: "code_invalid" };
+      }
+      if (!record.claim) {
+        // The first phone holds the claim; the page now asks about it by name.
+        const name =
+          typeof params.deviceName === "string" && params.deviceName.trim()
+            ? params.deviceName.trim().slice(0, 120)
+            : record.deviceName;
+        state[key] = { ...record, claim: { deviceId, deviceName: name, at: nowMs } };
+        await persistState(state, params.baseDir);
+        return { ok: false, reason: "pending" };
+      }
+      if (record.claim.deviceId !== deviceId) {
+        // A second device with the same picture: the code was passed on. Burn it,
+        // so the phone the person may approve cannot be swapped in the meantime.
+        delete state[key];
+        await persistState(state, params.baseDir);
+        return { ok: false, reason: "code_invalid" };
+      }
+      if (record.decision !== "approved") {
+        return { ok: false, reason: "pending" };
+      }
+    }
     delete state[key];
     await persistState(state, params.baseDir);
     return { ok: true, record };
+  });
+}
+
+function findByCode(state: DeviceCodeStateFile, code: string): [string, DeviceCodeRecord] | undefined {
+  const provided = code.trim();
+  if (!provided) {
+    return undefined;
+  }
+  return Object.entries(state).find(([, candidate]) => verifyPairingToken(provided, candidate.code));
+}
+
+/** What the page that issued an `after-claim` code shows: waiting, a phone to approve, or done. Only its own user's code. */
+export async function deviceCodeStatus(params: {
+  baseDir?: string;
+  now?: () => number;
+  code: string;
+  userId: string;
+}): Promise<DeviceCodeStatus> {
+  const now = params.now ?? Date.now;
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir, now());
+    const found = findByCode(state, params.code);
+    if (!found || found[1].userId !== params.userId || found[1].approval !== "after-claim") {
+      return { state: "gone" };
+    }
+    const record = found[1];
+    if (record.decision === "approved") {
+      return { state: "approved" };
+    }
+    if (record.claim) {
+      return { state: "claimed", deviceName: record.claim.deviceName, platform: record.platform };
+    }
+    return { state: "waiting" };
+  });
+}
+
+/** The person's answer about the phone that claimed their code. Denying burns the code. */
+export async function decideDeviceCode(params: {
+  baseDir?: string;
+  now?: () => number;
+  code: string;
+  userId: string;
+  approve: boolean;
+}): Promise<boolean> {
+  const now = params.now ?? Date.now;
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir, now());
+    const found = findByCode(state, params.code);
+    if (!found || found[1].userId !== params.userId || found[1].approval !== "after-claim" || !found[1].claim) {
+      return false;
+    }
+    const [key, record] = found;
+    if (params.approve) {
+      state[key] = { ...record, decision: "approved" };
+    } else {
+      delete state[key];
+    }
+    await persistState(state, params.baseDir);
+    return true;
   });
 }

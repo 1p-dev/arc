@@ -23,8 +23,11 @@ import {
 } from "../infra/companion-keys.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import {
+  decideDeviceCode,
+  deviceCodeStatus,
   issueDeviceCode,
   redeemDeviceCode,
+  type DeviceCodeStatus,
   type DeviceCodePlatform,
   type DeviceCodeRedeemResult,
 } from "../infra/device-code.js";
@@ -326,6 +329,8 @@ export type PlayerOneAuthDeviceCodeRequest = {
   platform: DeviceCodePlatform;
   /** The origin of the request that carries the approval: what tells this instance's own page from a companion's listener. */
   ownOrigin: string | null;
+  /** A QR code for a phone: it signs in only after the person approves the phone that scanned it. */
+  approveAfterClaim?: boolean;
 };
 
 export type PlayerOneAuthServiceOptions = {
@@ -465,7 +470,16 @@ export interface PlayerOneAuthService {
   issueBootstrapToken(role?: GatewayRole): Promise<string | null>;
 
   issueDeviceCode(request: PlayerOneAuthDeviceCodeRequest): Promise<string | null>;
-  redeemDeviceCode(params: { code: string; codeVerifier: string }): Promise<DeviceCodeRedeemResult>;
+  redeemDeviceCode(params: {
+    code: string;
+    codeVerifier: string;
+    deviceId?: string | null;
+    deviceName?: string | null;
+  }): Promise<DeviceCodeRedeemResult>;
+  /** What the page that showed a phone's QR code sees of it. */
+  deviceCodeStatus(params: { code: string; userId: string }): Promise<DeviceCodeStatus>;
+  /** The person's answer about the phone that scanned their QR code. */
+  decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<boolean>;
 
   /**
    * The standing renewal authority a signed-in companion keeps.
@@ -1640,17 +1654,40 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     }
   }
 
-  async redeemDeviceCode(params: { code: string; codeVerifier: string }): Promise<DeviceCodeRedeemResult> {
+  async redeemDeviceCode(params: {
+    code: string;
+    codeVerifier: string;
+    deviceId?: string | null;
+    deviceName?: string | null;
+  }): Promise<DeviceCodeRedeemResult> {
     try {
       return await redeemDeviceCode({
         baseDir: this.deviceBootstrapBaseDir,
         now: this.now,
         code: params.code,
         codeVerifier: params.codeVerifier,
+        deviceId: params.deviceId ?? null,
+        deviceName: params.deviceName ?? null,
       });
     } catch {
       // A store that cannot be read or written must not hand out tokens.
       return { ok: false, reason: "code_invalid" };
+    }
+  }
+
+  async deviceCodeStatus(params: { code: string; userId: string }): Promise<DeviceCodeStatus> {
+    try {
+      return await deviceCodeStatus({ baseDir: this.deviceBootstrapBaseDir, now: this.now, ...params });
+    } catch {
+      return { state: "gone" };
+    }
+  }
+
+  async decideDeviceCode(params: { code: string; userId: string; approve: boolean }): Promise<boolean> {
+    try {
+      return await decideDeviceCode({ baseDir: this.deviceBootstrapBaseDir, now: this.now, ...params });
+    } catch {
+      return false;
     }
   }
 
