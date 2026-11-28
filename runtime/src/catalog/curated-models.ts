@@ -2345,6 +2345,15 @@ export function curatedModelApi(provider: string, id: string): string | undefine
 }
 
 /**
+ * Canonical maker reference (`<provider>/<modelId>`) declared via `inheritsFrom`
+ * on a curated row (e.g. a hosted router row pointing to `anthropic/claude-opus-5-5`).
+ * Undefined for direct maker rows.
+ */
+export function curatedCanonicalRef(provider: string, id: string): string | undefined {
+  return findCuratedRowFuzzy(provider, id)?.inheritsFrom;
+}
+
+/**
  * A curated model's grades (dated snapshot ids resolve to their row), both
  * groups (gradesOf): the model itself across every provider, and the model on
  * this provider on the catalogue-wide 0 to 10 scale. Undefined for a model with

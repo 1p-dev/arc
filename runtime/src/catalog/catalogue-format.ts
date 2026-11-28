@@ -93,6 +93,13 @@ export type JudgementApi = (typeof JUDGEMENT_APIS)[number];
 export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
 
 /**
+ * The first release that resolves row-level `inheritsFrom` pointers (`<provider>/<modelId>`).
+ * Every row declaring `inheritsFrom` must carry `minRuntimeVersion` at or above this version
+ * so older runtimes drop the row before validation rather than failing the catalogue.
+ */
+export const INHERITS_FROM_MIN_RUNTIME = "4.0.41";
+
+/**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
  * a row that differs from its provider):
  *   - `measured`: a dated measurement of this endpoint (a third party's, which
@@ -756,6 +763,15 @@ export interface CuratedModel extends CuratedModelMeta {
    * satisfy every minimum.
    */
   minRuntimeVersion?: string;
+  /**
+   * Canonical maker row `<provider>/<modelId>` whose shared model facts
+   * (`family`, `contextWindow`, `maxTokens`, `input`, `reasoning`, `capabilities`,
+   * `effort`, request contract, `tokenizerFamily`, `releasedAt`, `knowledgeCutoff`,
+   * and borrowed `grades`) this row inherits without duplication. Gated by
+   * `minRuntimeVersion >= INHERITS_FROM_MIN_RUNTIME`; also populates the row's
+   * canonical reference for provider-ID-agnostic cache/effort/contract wrappers.
+   */
+  inheritsFrom?: string;
   /** Catalogue/display provider id (also the dispatch provider for registry rows). */
   provider: string;
   /** Dispatch adapter; absent = display/discovery-only (not registry-registerable). */
@@ -1551,6 +1567,7 @@ const ROW_FIELDS = [
   "imageGeometry",
   "recommended",
   "minRuntimeVersion",
+  "inheritsFrom",
   "api",
   "reasoning",
   "input",
@@ -2050,13 +2067,28 @@ function checkBedrockReasoningLevels(value: Record<string, unknown>, label: stri
   }
 }
 
-function checkRow(value: unknown, at: string, errors: string[]): void {
+const INHERITS_FROM_REF = /^[a-z0-9][a-z0-9-]*\/[^\s]+$/;
+
+function checkRow(
+  value: unknown,
+  at: string,
+  errors: string[],
+  options: { allowPartialInherited?: boolean } = {},
+): void {
   if (!isObject(value)) {
     errors.push(`${at} is not an object`);
     return;
   }
   const label = typeof value.id === "string" ? `${at} (${value.id})` : at;
-  checkKeys(value, ROW_FIELDS, ROW_REQUIRED, label, errors);
+  const hasInheritsFrom = value.inheritsFrom !== undefined;
+  const partialInherited = options.allowPartialInherited === true && hasInheritsFrom;
+  checkKeys(
+    value,
+    ROW_FIELDS,
+    partialInherited ? (["id", "name", "inheritsFrom", "minRuntimeVersion"] as const) : ROW_REQUIRED,
+    label,
+    errors,
+  );
   if (!isNonEmptyString(value.id) || value.id !== value.id.trim()) {
     errors.push(`${label}.id must be a non-empty string without surrounding space`);
   }
@@ -2072,19 +2104,36 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       errors.push(`${label}.minRuntimeVersion must be a release version like 0.3.220`);
     }
   }
+  if (hasInheritsFrom) {
+    if (typeof value.inheritsFrom !== "string" || !INHERITS_FROM_REF.test(value.inheritsFrom)) {
+      errors.push(`${label}.inheritsFrom must be "<provider>/<modelId>" with no whitespace`);
+    }
+    if (
+      typeof value.minRuntimeVersion !== "string" ||
+      !runtimeSatisfiesMinimum(value.minRuntimeVersion, INHERITS_FROM_MIN_RUNTIME)
+    ) {
+      errors.push(
+        `${label}.inheritsFrom needs minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME} or later: an older runtime drops a row whose inheritsFrom pointer it does not know`,
+      );
+    }
+  }
   if (value.api !== undefined) {
     checkOneOf(value.api, CURATED_MODEL_APIS, `${label}.api`, errors);
-    if (value.cost === undefined) {
+    if (!partialInherited && value.cost === undefined) {
       errors.push(`${label} has an api but no cost (pi-ai reads cost.input unguarded)`);
     }
   }
-  checkBoolean(value.reasoning, `${label}.reasoning`, errors);
-  if (!Array.isArray(value.input) || value.input.length === 0) {
-    errors.push(`${label}.input must be a non-empty array`);
-  } else {
-    value.input.forEach((kind, i) => checkOneOf(kind, INPUT_KINDS, `${label}.input[${i}]`, errors));
-    if (new Set(value.input).size !== value.input.length) {
-      errors.push(`${label}.input repeats a kind`);
+  if (!partialInherited || value.reasoning !== undefined) {
+    checkBoolean(value.reasoning, `${label}.reasoning`, errors);
+  }
+  if (!partialInherited || value.input !== undefined) {
+    if (!Array.isArray(value.input) || value.input.length === 0) {
+      errors.push(`${label}.input must be a non-empty array`);
+    } else {
+      value.input.forEach((kind, i) => checkOneOf(kind, INPUT_KINDS, `${label}.input[${i}]`, errors));
+      if (new Set(value.input).size !== value.input.length) {
+        errors.push(`${label}.input repeats a kind`);
+      }
     }
   }
   for (const field of ["contextWindow", "maxTokens"] as const) {
@@ -2105,21 +2154,25 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       }
     }
   }
-  if (!isNonEmptyString(value.tokenizerFamily)) {
+  if ((!partialInherited || value.tokenizerFamily !== undefined) && !isNonEmptyString(value.tokenizerFamily)) {
     errors.push(`${label}.tokenizerFamily must be a non-empty string`);
   }
-  if (!isObject(value.capabilities)) {
-    errors.push(`${label}.capabilities must be an object`);
-  } else {
-    checkKeys(value.capabilities, MODEL_ROLES, ["agentic"], `${label}.capabilities`, errors);
-    for (const [role, grade] of Object.entries(value.capabilities)) {
-      checkOneOf(grade, CAPABILITY_GRADES, `${label}.capabilities.${role}`, errors);
+  if (!partialInherited || value.capabilities !== undefined) {
+    if (!isObject(value.capabilities)) {
+      errors.push(`${label}.capabilities must be an object`);
+    } else {
+      checkKeys(value.capabilities, MODEL_ROLES, ["agentic"], `${label}.capabilities`, errors);
+      for (const [role, grade] of Object.entries(value.capabilities)) {
+        checkOneOf(grade, CAPABILITY_GRADES, `${label}.capabilities.${role}`, errors);
+      }
     }
   }
   checkImageGeometry(value, label, errors);
   checkJudgementFallbackRank(value, label, errors);
   checkJudgementLimits(value, label, errors);
-  checkEffort(value.effort, `${label}.effort`, errors);
+  if (!partialInherited || value.effort !== undefined) {
+    checkEffort(value.effort, `${label}.effort`, errors);
+  }
   if (value.fast !== undefined) {
     const fast = value.fast;
     if (!isObject(fast)) {
@@ -2401,6 +2454,11 @@ export function checkSourceProviderFile(
         );
       }
       if (!options.requireGrades) {
+        return;
+      }
+      if (row.inheritsFrom !== undefined) {
+        // Inherited rows borrow grades and family from their target maker row
+        // during cross-file inheritance resolution; check them after resolving.
         return;
       }
       if (chats && row.grades === undefined) {
@@ -3110,9 +3168,128 @@ export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
   return errors;
 }
 
+const INHERITABLE_ROW_FIELDS = [
+  "family",
+  "api",
+  "reasoning",
+  "input",
+  "contextWindow",
+  "maxTokens",
+  "cost",
+  "tokenizerFamily",
+  "capabilities",
+  "effort",
+  "fast",
+  "compat",
+  "params",
+  "systemRoleMessages",
+  "forcedToolChoice",
+  "thinkingOff",
+  "refusedParams",
+  "refusedToolTypes",
+  "thinkingBinding",
+  "releasedAt",
+  "knowledgeCutoff",
+  "docs",
+  "imageGeometry",
+  "judgementLimits",
+] as const;
+
+function cloneInheritedValue<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cloneInheritedValue(item)) as unknown as T;
+  }
+  if (isObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      out[key] = cloneInheritedValue(entry);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function mergeInheritedRow(target: CatalogueRow, child: CatalogueRow): CatalogueRow {
+  const merged: Record<string, unknown> = {};
+  for (const field of INHERITABLE_ROW_FIELDS) {
+    const inherited = (target as unknown as Record<string, unknown>)[field];
+    if (inherited !== undefined) {
+      merged[field] = cloneInheritedValue(inherited);
+    }
+  }
+  if (child.grades === undefined && target.grades !== undefined) {
+    const clonedGrades = cloneInheritedValue(target.grades) as Record<string, unknown>;
+    if (clonedGrades.speedBasis === undefined) {
+      clonedGrades.speedBasis = "borrowed";
+    }
+    merged.grades = clonedGrades;
+  }
+  for (const [key, value] of Object.entries(child)) {
+    if (value !== undefined) {
+      merged[key] = cloneInheritedValue(value);
+    }
+  }
+  if (isObject(merged.grades) && isCompleteCost(merged.cost)) {
+    merged.grades = { ...merged.grades, cost: costGrade(merged.cost) };
+  }
+  return merged as unknown as CatalogueRow;
+}
+
+/**
+ * Resolves cross-provider `inheritsFrom` pointers (`<provider>/<modelId>`) across
+ * validated provider files. Rejects dangling targets, self-references, and chained
+ * inheritance (target rows that themselves use `inheritsFrom`), then strictly
+ * re-validates every resolved row with `checkRow`.
+ */
+export function resolveCatalogueInheritance(files: readonly ProviderFile[]): FormatResult<ProviderFile[]> {
+  const currentByRef = new Map<string, { provider: string; row: CatalogueRow }>();
+  for (const file of files) {
+    for (const row of file.models) {
+      currentByRef.set(`${file.provider}/${row.id}`, { provider: file.provider, row });
+    }
+  }
+
+  const errors: string[] = [];
+  const resolveList = (provider: string, field: "models" | "disabled", rows: readonly CatalogueRow[]): CatalogueRow[] =>
+    rows.map((row, index) => {
+      if (row.inheritsFrom === undefined) {
+        return row;
+      }
+      const at = `${provider}.${field}[${index}] (${row.id})`;
+      const ownRef = `${provider}/${row.id}`;
+      if (row.inheritsFrom === ownRef) {
+        errors.push(`${at}.inheritsFrom cannot reference itself (${ownRef})`);
+        return row;
+      }
+      const target = currentByRef.get(row.inheritsFrom);
+      if (!target) {
+        errors.push(
+          `${at}.inheritsFrom targets ${JSON.stringify(row.inheritsFrom)}, which is not a current row in the catalogue`,
+        );
+        return row;
+      }
+      if (target.row.inheritsFrom !== undefined) {
+        errors.push(
+          `${at}.inheritsFrom targets ${JSON.stringify(row.inheritsFrom)}, which also uses inheritsFrom (chained inheritance is not allowed)`,
+        );
+        return row;
+      }
+      const resolved = mergeInheritedRow(target.row, row);
+      checkRow(resolved, at, errors, { allowPartialInherited: false });
+      return resolved;
+    });
+
+  const resolvedFiles = files.map((file) => ({
+    ...file,
+    models: resolveList(file.provider, "models", file.models),
+    disabled: resolveList(file.provider, "disabled", file.disabled),
+  }));
+
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: resolvedFiles };
+}
+
 /**
  * Reads one provider file. Rows whose `minRuntimeVersion` is above
- * `runtimeVersion` are dropped FIRST, before the schema sees them, so an older
  * runtime keeps every row it understands. Omit `runtimeVersion` to validate
  * every row (the publish gate does). With `lenient`, what this runtime does not
  * know is set aside first (relaxProviderFile) and named in `ignored`.
@@ -3173,7 +3350,7 @@ export function readProviderFile(
       return [];
     }
     const kept = list.filter(keep);
-    kept.forEach((row, i) => checkRow(row, `${provider}.${field}[${i}]`, errors));
+    kept.forEach((row, i) => checkRow(row, `${provider}.${field}[${i}]`, errors, { allowPartialInherited: true }));
     return kept;
   };
   const models = rows("models");
@@ -3815,6 +3992,12 @@ function relaxRequestShape(row: Json, where: string, ignored: string[]): string 
  */
 function relaxRow(row: Json, where: string, ignored: string[]): string | undefined {
   dropUnknownFields(row, ROW_FIELDS, where, "", ignored);
+  if (
+    row.inheritsFrom !== undefined &&
+    !(typeof row.inheritsFrom === "string" && INHERITS_FROM_REF.test(row.inheritsFrom))
+  ) {
+    return `inheritsFrom ${JSON.stringify(row.inheritsFrom)} is not a canonical <provider>/<modelId> reference`;
+  }
   if (row.family !== undefined && !(typeof row.family === "string" && FAMILY_ID.test(row.family))) {
     delete row.family;
     ignored.push(`${where}: family dropped, because it is not a family id`);
