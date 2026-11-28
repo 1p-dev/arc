@@ -1,4 +1,5 @@
 import type { LookupFn } from "../../infra/net/ssrf.js";
+import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../../vault/types.js";
@@ -201,7 +202,7 @@ export function assertCustomOAuthClientSource(item: VaultStoredItem): CustomOAut
   if (item.metadata.kind !== "credential-bundle" && item.metadata.kind !== "secret-text") {
     throw new Error("credentialRef must reference an owner-captured custom OAuth client or an existing connection.");
   }
-  if (item.metadata.provenance?.sourceType !== "user-prompt") {
+  if (!hasUserPromptCaptureSource(item.metadata)) {
     throw new Error("credentialRef must come from owner secure capture (sourceType 'user-prompt').");
   }
   return "captured-client";

@@ -14,6 +14,7 @@ import { CONNECTIONS_PAGE_SESSION, getGatewayConnectionRuntime } from "../../con
 import { withFreeSecretNames } from "../../connections/secret-names.js";
 import type { ConnectionCallerContext, ConnectionRuntime } from "../../connections/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { hasUserPromptCaptureSource } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultRef } from "../../vault/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -163,7 +164,7 @@ export const connectionsHandlers: GatewayRequestHandlers = {
             item.expiresAt === undefined &&
             item.metadata.exposure !== "legacy-exposed" &&
             (item.metadata.kind === "credential-bundle" || item.metadata.kind === "secret-text") &&
-            item.metadata.provenance?.sourceType === "user-prompt",
+            hasUserPromptCaptureSource(item.metadata),
         )
         .map((item) => ({
           id: item.id,
