@@ -92,10 +92,11 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
   { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
   { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
+  { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png" },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.
-  { id: "player-one-voice", label: "Player One Provider", providers: ["player-one-voice"], logo: "/icon-192.png" },
+  { id: "player-one-voice", label: "Player One Voice", providers: ["player-one-voice"], logo: "/icon-192.png" },
   // Dev fake-provider (echo models, only present when PLAYER_ONE_DEV_FAKE_PROVIDER=1).
   // Listed here only to give it a friendlier label than the auto-derived
   // "Player One Dev Fake"; the open fallback below would show it regardless.

@@ -242,7 +242,7 @@ export async function resolveProtocolProxyModel(params: {
   caller?: ProtocolProxyCaller;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
-  // Player One Provider only transcribes voice: the proxy never forwards to it.
+  // Player One Voice only transcribes voice: the proxy never forwards to it.
   if (!parsed || isVoiceOnlyProvider(parsed.provider)) {
     return undefined;
   }

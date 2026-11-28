@@ -82,7 +82,8 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   "kimi-coding": KIMI,
   moonshot: KIMI,
   typesafe: file("typesafe.png"),
-  // Player One Provider, the platform's included voice provider: Player One's own mark.
+  // Player One Provider and Player One Voice: Player One's own mark.
+  "player-one-provider": { src: "/icon-192.png" },
   "player-one-voice": { src: "/icon-192.png" },
   venice: file("venice.svg"),
   perplexity: file("perplexity.svg"),

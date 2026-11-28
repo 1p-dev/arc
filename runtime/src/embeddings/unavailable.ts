@@ -11,7 +11,7 @@ import { EMBEDDING_ADAPTERS } from "./catalogue.js";
  */
 export type EmbeddingUnavailable =
   | { reason: "no-provider" }
-  /** The caller names a built-in provider with no embedding models (a chat-only provider, Player One Provider). */
+  /** The caller names a built-in provider with no embedding models (a chat-only provider, Player One Voice). */
   | { reason: "does-not-embed"; provider: string }
   | { reason: ProviderAccessReason; provider: string }
   /**

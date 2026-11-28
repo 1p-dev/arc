@@ -66,6 +66,14 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
     normalIntervalMs: 2 * MINUTE_MS,
     rateLimitBackoffMs: 5 * MINUTE_MS,
   },
+  "player-one-provider": {
+    enabled: true,
+    scheduled: true,
+    concurrency: 1,
+    minimumIntervalMs: 2 * MINUTE_MS,
+    normalIntervalMs: 5 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
   "github-copilot": {
     enabled: true,
     scheduled: true,

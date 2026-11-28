@@ -74,6 +74,7 @@ function accountForDropdown(
 }
 
 type HeaderProviderFamily =
+  | "Player One"
   | "Claude"
   | "ChatGPT"
   | "Kimi Code"
@@ -84,6 +85,7 @@ type HeaderProviderFamily =
 
 /** Provider ids (runtime provider strings) that back each header meter chip. */
 const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
+  "Player One": ["player-one-provider"],
   Claude: ["anthropic"],
   ChatGPT: ["openai-codex", "openai"],
   "Kimi Code": ["kimi", "kimi-code", "kimi-coding"],
@@ -264,7 +266,7 @@ export function buildHeaderChips(args: {
     return chips;
   };
 
-  const kimiChip = (family: "Kimi Code" | "Kimi API"): HeaderChip[] => {
+  const singleCardChip = (family: "Player One" | "Kimi Code" | "Kimi API"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
     const snap = providers.find((provider) => ids.includes(provider.provider.toLowerCase()));
     const configured = (accounts?.providerIds ?? []).some((provider) =>
@@ -367,10 +369,11 @@ export function buildHeaderChips(args: {
       });
 
   return [
+    ...singleCardChip("Player One"),
     ...familyChips("Claude"),
     ...familyChips("ChatGPT"),
-    ...kimiChip("Kimi Code"),
-    ...kimiChip("Kimi API"),
+    ...singleCardChip("Kimi Code"),
+    ...singleCardChip("Kimi API"),
     ...tokenChip("Ollama", "ollama", ollamaTokens),
     ...grokChips(),
     ...googleChips(),

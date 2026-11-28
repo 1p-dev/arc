@@ -46,9 +46,13 @@ function formatResetRemaining(targetMs?: number, now?: number, timeZone?: string
 }
 
 function formatWindowShort(window: UsageWindow, now?: number): string {
-  const remaining = clampPercent(100 - window.usedPercent);
-  const reset = formatResetRemaining(window.resetAt, now);
+  const targetMs = window.blocked ? (window.retryAt ?? window.resetAt) : window.resetAt;
+  const reset = formatResetRemaining(targetMs, now);
   const resetSuffix = reset ? ` ⏱${reset}` : "";
+  if (window.blocked) {
+    return `Blocked (${window.label}${resetSuffix})`;
+  }
+  const remaining = clampPercent(100 - window.usedPercent);
   return `${remaining.toFixed(0)}% left (${window.label}${resetSuffix})`;
 }
 
@@ -76,9 +80,13 @@ export function formatUsageWindowSummary(
   const includeResets = opts?.includeResets ?? false;
   const windows = snapshot.windows.slice(0, maxWindows);
   const parts = windows.map((window) => {
-    const remaining = clampPercent(100 - window.usedPercent);
-    const reset = includeResets ? formatResetRemaining(window.resetAt, now, opts?.timeZone) : null;
+    const targetMs = window.blocked ? (window.retryAt ?? window.resetAt) : window.resetAt;
+    const reset = includeResets ? formatResetRemaining(targetMs, now, opts?.timeZone) : null;
     const resetSuffix = reset ? ` ⏱${reset}` : "";
+    if (window.blocked) {
+      return `${window.label} Blocked${resetSuffix}`;
+    }
+    const remaining = clampPercent(100 - window.usedPercent);
     return `${window.label} ${remaining.toFixed(0)}% left${resetSuffix}`;
   });
   if (snapshot.balance) {

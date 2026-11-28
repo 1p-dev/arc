@@ -132,7 +132,7 @@ function parseProviderPayload(raw: unknown):
   if (!parsed.success) {
     return { ok: false, message: `invalid provider: ${parsed.error.message}` };
   }
-  // Player One Provider is the platform's, linked at boot from the key it supplies:
+  // Player One Voice is the platform's, linked at boot from the key it supplies:
   // nobody connects, edits or re-keys it (canon/player-one-voice.ts).
   if (isVoiceOnlyProvider(parsed.data.id)) {
     return {
@@ -1092,7 +1092,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool answers "unknown_provider" for a brand the Providers
       // page connects happily.
       available.push(...knownProvidersWithoutPlugin(seen));
-      // Player One Provider is never an operator's to connect (canon/player-one-voice.ts).
+      // Player One Voice is never an operator's to connect (canon/player-one-voice.ts).
       for (let index = available.length - 1; index >= 0; index -= 1) {
         if (isVoiceOnlyProvider(String(available[index]?.id))) {
           available.splice(index, 1);

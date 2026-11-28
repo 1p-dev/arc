@@ -2,7 +2,7 @@
  * The operator's language reaches every provider a voice note can go to, the
  * primary and each fallback, in the form the provider takes it (operator,
  * 2026-09-26: a short note came out as Icelandic). OpenAI and Deepgram are
- * pinned in their own audio tests; these are the rest: Player One Provider, Groq and
+ * pinned in their own audio tests; these are the rest: Player One Voice, Groq and
  * Mistral as the form's `language`, ElevenLabs as `language_code`, xAI as
  * `language` with `format` where xAI formats in it (recognition is xAI's own
  * either way), and Gemini, which takes no parameter, in the prompt.

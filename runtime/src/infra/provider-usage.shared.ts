@@ -12,6 +12,7 @@ export const usageProviders: UsageProviderId[] = [
   "minimax",
   "moonshot",
   "openai-codex",
+  "player-one-provider",
   "xai",
   "xiaomi",
   "zai",

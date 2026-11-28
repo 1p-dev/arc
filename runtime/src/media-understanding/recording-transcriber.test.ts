@@ -160,7 +160,7 @@ describe("resolveRecordingTranscriber", () => {
   it("skips a choice naming a provider with no key, and takes the platform's transcriber (local-ai #2)", async () => {
     // Before v0.3.259 the platform's Groq key was stored as a `groq` account
     // and the Files list wrote `groq` as the choice. The upgrade moved the key
-    // to Player One Provider; the stale choice then named a provider with no key,
+    // to Player One Voice; the stale choice then named a provider with no key,
     // and every voice note failed on it instead of falling through.
     const cfg = { tools: { media: { audio: { models: [{ provider: FIRST, model: "stale" }] } } } } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
@@ -287,7 +287,7 @@ describe("transcribeWithRecordingChain: the next provider when one cannot serve 
   });
 
   it("moves on when the platform's key is refused (401), to the operator's connected provider (mai, 2026-11-13)", async () => {
-    // The refusal mai's Player One Provider key got from Groq, word for word. Before, an auth
+    // The refusal mai's Player One Voice key got from Groq, word for word. Before, an auth
     // failure ended the chain, and the connected OpenAI and ElevenLabs were never tried.
     const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
       if (transcriber.provider === "player-one-voice") {
@@ -438,7 +438,7 @@ describe("transcribeWithRecordingChain: the next provider when one cannot serve 
 describe("the chain on mai after phase 5 (2026-11-13): xAI chosen but only a sign-in, the platform key refused", () => {
   it("transcribes on the operator's connected provider", async () => {
     // The saved choice is xAI, connected only by a SuperGrok sign-in, so not connected for
-    // transcription; SECOND stands in for Player One Provider (the platform's key, which Groq
+    // transcription; SECOND stands in for Player One Voice (the platform's key, which Groq
     // refused) and FIRST for the operator's connected OpenAI.
     const cfg = {
       tools: { media: { audio: { models: [{ provider: "xai", model: "grok-voice-transcribe-2.0" }] } } },

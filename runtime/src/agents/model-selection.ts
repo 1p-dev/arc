@@ -1200,7 +1200,7 @@ export function resolveAllowedModelRef(params: {
   if (!resolved) {
     return { error: bareModelRefError(trimmed, params.defaultProvider, params.cfg) ?? `invalid model: ${trimmed}` };
   }
-  // Player One Provider only transcribes voice: never a chat pick (canon/player-one-voice.ts).
+  // Player One Voice only transcribes voice: never a chat pick (canon/player-one-voice.ts).
   if (isVoiceOnlyProvider(resolved.ref.provider)) {
     return { error: voiceOnlyProviderRefusal(resolved.ref.provider) };
   }

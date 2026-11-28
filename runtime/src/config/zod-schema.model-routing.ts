@@ -33,7 +33,7 @@ export const ChainEntrySchema = z
         message: `"${value}": a thinking level needs a model in front of it.`,
       });
     } else {
-      // Player One Provider only transcribes voice: no chain, pick or route may name it.
+      // Player One Voice only transcribes voice: no chain, pick or route may name it.
       const provider = providerOfModelRef(ref);
       if (provider && isVoiceOnlyProvider(provider)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${value}": ${voiceOnlyProviderRefusal(provider)}` });

@@ -48,7 +48,28 @@ type Account = {
   account: Record<string, unknown>;
   catalogueLinks?: Record<string, string>;
   /** Usage windows as `usage.status` reports them; none for a provider counted from the session index. */
-  windows?: Array<{ label: string; usedPercent: number; resetAt?: number }>;
+  windows?: Array<{
+    label: string;
+    usedPercent: number;
+    resetAt?: number;
+    blocked?: boolean;
+    retryAt?: number;
+    dimensions?: Array<{
+      metric: "amount" | "tokens" | "requests";
+      currency?: string;
+      limit: string;
+      used: string;
+      remaining: string;
+      usedPercent: number;
+      blocked?: boolean;
+    }>;
+  }>;
+  /** Plan name directly on the usage snapshot (e.g. Player One Provider's cpa-key-billing plan or "No plan"). */
+  usagePlan?: string;
+  /** Override displayName on the usage snapshot. */
+  usageDisplayName?: string;
+  /** Auth profile type for onboard.status ("oauth" | "api_key"). */
+  profileType?: "oauth" | "api_key";
   /** Paused until this long from now. */
   pausedFor?: number;
   uses?: Array<[kind: string, phrase: string]>;
@@ -151,12 +172,65 @@ const XAI: Account = {
   uses: [["chat", PLAN], ["image-description", PLAN]],
 };
 
+const PLAYER_ONE_ACTIVE: Account = {
+  id: "player-one-provider:default",
+  provider: "player-one-provider",
+  profileType: "api_key",
+  usageDisplayName: "Player One",
+  usagePlan: "Team Starter",
+  account: { provider: "player-one-provider", profileSource: "api_key", fetchedAt: NOW - 3 * MINUTE },
+  windows: [
+    {
+      label: "5-hour",
+      usedPercent: 72,
+      resetAt: NOW + 4 * HOUR,
+      dimensions: [
+        { metric: "amount", currency: "USD", limit: "10", used: "3.5", remaining: "6.5", usedPercent: 35 },
+        { metric: "requests", limit: "500", used: "100", remaining: "400", usedPercent: 20 },
+      ],
+    },
+    { label: "Weekly", usedPercent: 25, resetAt: NOW + 5 * DAY },
+  ],
+};
+
+const PLAYER_ONE_BLOCKED: Account = {
+  id: "player-one-provider:default",
+  provider: "player-one-provider",
+  profileType: "api_key",
+  usageDisplayName: "Player One",
+  usagePlan: "Starter",
+  account: { provider: "player-one-provider", profileSource: "api_key", fetchedAt: NOW - 2 * MINUTE },
+  windows: [
+    {
+      label: "5-hour",
+      usedPercent: 100,
+      resetAt: NOW + 4 * HOUR,
+      blocked: true,
+      retryAt: NOW + 4 * HOUR + 5 * MINUTE,
+      dimensions: [{ metric: "requests", limit: "200", used: "40", remaining: "160", usedPercent: 20 }],
+    },
+  ],
+};
+
+const PLAYER_ONE_NO_PLAN: Account = {
+  id: "player-one-provider:default",
+  provider: "player-one-provider",
+  profileType: "api_key",
+  usageDisplayName: "Player One",
+  usagePlan: "No plan",
+  account: { provider: "player-one-provider", profileSource: "api_key", fetchedAt: NOW - 2 * MINUTE },
+  windows: [],
+};
+
 const SETS: Record<string, Account[]> = {
   one: [WORK],
   two: [WORK, CHATGPT],
   full: [WORK, PERSONAL, SIDE, LAB, CHATGPT, XAI],
   // The paused account the only one with a warning, ordered after the active ones: the strip used to open scrolled to it.
   late: [WORK, PERSONAL, SIDE, CHATGPT, XAI],
+  "player-one": [PLAYER_ONE_ACTIVE, PERSONAL],
+  "player-one-blocked": [PLAYER_ONE_BLOCKED, PERSONAL],
+  "player-one-no-plan": [PLAYER_ONE_NO_PLAN, PERSONAL],
 };
 const ACCOUNTS = SETS[SET] ?? SETS.full!;
 
@@ -180,10 +254,10 @@ function answer(method: string, request: Record<string, unknown>): unknown {
   switch (method) {
     case "onboard.status":
       return {
-        providers: ACCOUNTS.map(({ id, provider, customName, account, catalogueLinks }) => ({
+        providers: ACCOUNTS.map(({ id, provider, profileType, customName, account, catalogueLinks }) => ({
           id,
           provider,
-          type: "oauth",
+          type: profileType ?? "oauth",
           ...(customName ? { customName } : {}),
           account,
           ...(catalogueLinks ? { catalogueLinks } : {}),
@@ -195,14 +269,15 @@ function answer(method: string, request: Record<string, unknown>): unknown {
         updatedAt: NOW - 7 * MINUTE,
         providers: ACCOUNTS.filter((entry) => entry.windows).map((entry) => ({
           provider: entry.provider,
-          displayName: entry.provider === "anthropic" ? "Claude" : "ChatGPT",
-          profileId: entry.id,
+          displayName: entry.usageDisplayName ?? (entry.provider === "anthropic" ? "Claude" : "ChatGPT"),
+          ...(entry.profileType === "api_key" ? {} : { profileId: entry.id }),
+          ...(entry.usagePlan ? { plan: entry.usagePlan } : {}),
           windows: entry.windows,
           // The last reading was seven minutes ago and the next try is in three, as the footer says.
           observedAt: NOW - 7 * MINUTE,
           lastSuccessAt: NOW - 7 * MINUTE,
           nextRefreshAt: NOW + 3 * MINUTE,
-          stale: true,
+          stale: entry.provider !== "player-one-provider",
         })),
       };
     case "cooldowns.list":
@@ -222,7 +297,7 @@ function answer(method: string, request: Record<string, unknown>): unknown {
     case "providers.usedFor":
       return usedFor(typeof request.profileId === "string" ? request.profileId : "");
     case "routing.get":
-      return { table: { providerOrder: ["anthropic", "openai-codex", "xai"] } };
+      return { table: { providerOrder: ["player-one-provider", "anthropic", "openai-codex", "xai"] } };
     case "usage.clients":
       return { clients: [] };
     case "debug.session.tokenUsage":

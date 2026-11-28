@@ -185,9 +185,15 @@ function AccountHeader({
             {subtitle.join("\u00a0· ")}
           </span>
         ) : null}
-        {/* A harness sign-in's plan is the one its session named ("Google AI Ultra"), kept on its account. */}
+        {/* A harness sign-in's plan (or Player One's per-key plan) comes directly from its usage snapshot. */}
         <AccountTags
-          plan={account ? planTierLabel(account) : chip.provider?.signIn ? chip.provider.plan : undefined}
+          plan={
+            account
+              ? planTierLabel(account)
+              : chip.provider?.signIn || chip.family === "Player One"
+                ? chip.provider?.plan
+                : undefined
+          }
           uses={uses}
           account={account}
         />

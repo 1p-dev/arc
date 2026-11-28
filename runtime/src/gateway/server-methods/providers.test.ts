@@ -97,7 +97,7 @@ describe("providers.* handlers", () => {
     expect(readProviders()).toHaveLength(0); // nothing persisted
   });
 
-  it("never lets anyone connect or change Player One Provider, which the platform supplies", async () => {
+  it("never lets anyone connect or change Player One Voice, which the platform supplies", async () => {
     const provider = { id: "player-one-voice", type: "openai_compat", baseUrl: "https://api.groq.com/openai/v1" };
     const attempts: Array<[string, Record<string, unknown>]> = [
       ["providers.set", { provider }],
@@ -110,7 +110,7 @@ describe("providers.* handlers", () => {
       const { respond, run } = call(method, params);
       await run();
       expect(ok(respond)?.[0]).toBe(false);
-      expect(ok(respond)?.[2]?.message).toMatch(/Player One Provider/);
+      expect(ok(respond)?.[2]?.message).toMatch(/Player One Voice/);
     }
     expect(readProviders()).toHaveLength(0); // nothing persisted
   });

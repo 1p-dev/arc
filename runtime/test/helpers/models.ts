@@ -296,7 +296,7 @@ export const realCatalogue = {
 
   /**
    * The providers that serve chat rows, in catalogue order. The index's first
-   * may carry only a kind block (Player One Provider, which only transcribes), so a
+   * may carry only a kind block (Player One Voice, which only transcribes), so a
    * test about chat rows takes the first of these, never `providers()[0]`.
    */
   chatProviders(): string[] {

@@ -1,4 +1,4 @@
-// Player One Provider: transcription included with Player One, on a Groq key the platform provides (shown as "Player One Provider",
+// Player One Voice: transcription included with Player One, on a Groq key the platform provides (shown as "Player One Voice",
 // labelled "Included"). It is the default transcription provider, being first in the index. It is VOICE ONLY:
 // `models` stays empty, so it is never a chat model, a pick, a fallback, an embedding model or a passthrough target,
 // and the only block it carries is transcription. The runtime side (the injected key and the provider's

@@ -4,7 +4,7 @@ import { transcribeOpenAiCompatibleAudio } from "./openai-compatible-audio.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 /**
- * Player One Provider's transcriber (canon/player-one-voice.ts): the platform's key, which
+ * Player One Voice's transcriber (canon/player-one-voice.ts): the platform's key, which
  * the media runner resolves from the `player-one-voice` auth profile, sent to Groq's
  * speech-to-text endpoint with the catalogue's `player-one-voice` transcription
  * default. Audio only: it describes nothing and runs no chat.

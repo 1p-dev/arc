@@ -64,7 +64,7 @@ function parseKeyList(raw?: string | null): string[] {
 
 /**
  * A provider key from the environment, never a platform credential's: those
- * belong to the platform (GROQ_API_KEY to Player One Provider, GOOGLE_API_KEY to
+ * belong to the platform (GROQ_API_KEY to Player One Voice, GOOGLE_API_KEY to
  * Fold's embeddings), so no operator request may rotate onto them.
  */
 function readOperatorEnvKey(name: string | undefined): string | undefined {

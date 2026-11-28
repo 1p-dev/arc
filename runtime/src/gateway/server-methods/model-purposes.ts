@@ -165,7 +165,7 @@ export type PurposeProvider = {
   provider: string;
   /** The id the setting uses for this provider, when it differs (the embedding adapter calls Google `gemini`, web search calls xAI `grok`). */
   settingId?: string;
-  /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Player One Provider's. */
+  /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Player One Voice's. */
   label?: string;
   rows: PurposeRow[];
   /** The catalogue's default row for this purpose on this provider. */
@@ -229,7 +229,7 @@ export type ModelPurposesDeps = {
   hasProviderAuth: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
   mediaProviders: () => MediaUnderstandingProvider[];
-  /** Providers holding a key the platform supplies: Player One Provider, when this instance has it. */
+  /** Providers holding a key the platform supplies: Player One Voice, when this instance has it. */
   platformProviders: () => readonly string[];
   /** The live call providers, or those offered for one voice purpose (`voiceProvidersFor`). */
   voiceProviders: (purpose?: VoicePurpose) => readonly string[];
@@ -662,8 +662,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         : {}),
     });
   const transcriptionChoice = splitRef(transcriptionOrder.placedFirst?.key);
-  // Player One Provider (canon/player-one-voice.ts), the provider holding the key the
-  // platform supplies, is listed FIRST, as "Player One Provider" with its "Included"
+  // Player One Voice (canon/player-one-voice.ts), the provider holding the key the
+  // platform supplies, is listed FIRST, as "Player One Voice" with its "Included"
   // label, and is the one in effect while the operator has chosen no provider:
   // it is what a recording then goes to (recording-transcriber.ts). It is never
   // an operator's account, so never "not connected"; without the platform's
@@ -677,7 +677,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
-        // Player One Provider's kind comes from the same rule as every other provider's: the platform supplying its key
+        // Player One Voice's kind comes from the same rule as every other provider's: the platform supplying its key
         // is the fact that makes it included, so its label reads "Included" through AccountKindLabel.
         isPlatform(provider)
           ? entry(purpose, provider, { usable: true }, { label: PLAYER_ONE_VOICE_DISPLAY_NAME, ...platformKind })
@@ -689,7 +689,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         if (transcriptionChoice?.provider === provider.provider) {
           return withCurrent(purpose, provider, transcriptionChoice.id);
         }
-        // Nothing placed: Player One Provider's default row is the one in effect.
+        // Nothing placed: Player One Voice's default row is the one in effect.
         if (!transcriptionOrder.placedFirst && isPlatform(provider.provider) && provider.default) {
           return withCurrent(purpose, provider, provider.default);
         }
