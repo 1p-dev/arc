@@ -35,7 +35,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 | Connect an email inbox | `email-connect` (comms-router owns "connect my email"; defer to it) |
 | Connect WhatsApp | `whatsapp-connect` |
 | Connect a cloud DRIVE so its folders sync into a workspace -- Google Drive / Dropbox / OneDrive / Box file sync ("sync my Drive folder", "attach Dropbox to my workspace") | `cloud-drives` |
-| Connect Google APIs (Sheets / Docs / Calendar / Gmail read -- programmatic API access; for Drive folder SYNC into a workspace use `cloud-drives`) | Call `connections` `catalogue` for `google-workspace`, then load `google-workspace` for its provider walkthrough |
+| Connect Google APIs (Sheets / Docs / Calendar / Gmail read / YouTube read-only -- programmatic API access; for Drive folder SYNC into a workspace use `cloud-drives`) | Call `connections` `catalogue` for `google-workspace`, then load `google-workspace` for its provider walkthrough |
 | Connect X / Twitter | `xurl` |
 | Connect any other named business service | Call `connections` `catalogue` first. If an adapter exists, render its returned setup steps and load its walkthrough skill when named. If no adapter exists, load the service skill when available; otherwise use the bare-secret route and an exact Vault use policy. Do not invent a new tool. |
 | Connect or authenticate an MCP server | `mcporter` |

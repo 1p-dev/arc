@@ -24,6 +24,8 @@ import {
   googleWorkspaceIntentOptions,
   grantedGoogleWorkspaceAccess,
   isGoogleWorkspaceCapability,
+  isGoogleWorkspaceService,
+  isReadOnlyGoogleWorkspaceService,
   newOAuthState,
   normalizeConnectionOrigin,
   optionalText,
@@ -114,6 +116,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               options: GOOGLE_WORKSPACE_SERVICES.map((value) => ({
                 value,
                 label: GOOGLE_WORKSPACE_API_TARGETS[value].label,
+                ...(isReadOnlyGoogleWorkspaceService(value) ? { description: "Read-only" } : {}),
                 ...(value === "admin" ? { advanced: true } : {}),
               })),
             },
@@ -197,8 +200,10 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
     ...GOOGLE_WORKSPACE_SERVICES.map((id) => ({
       id,
       label: GOOGLE_WORKSPACE_API_TARGETS[id].label,
-      description: `Use ${GOOGLE_WORKSPACE_API_TARGETS[id].label} through its Google API.`,
-      access: ["readonly", "readwrite"],
+      description: isReadOnlyGoogleWorkspaceService(id)
+        ? `Use ${GOOGLE_WORKSPACE_API_TARGETS[id].label} read-only through its Google API.`
+        : `Use ${GOOGLE_WORKSPACE_API_TARGETS[id].label} through its Google API.`,
+      access: isReadOnlyGoogleWorkspaceService(id) ? ["readonly"] : ["readonly", "readwrite"],
     })),
     {
       id: GMAIL_SETTINGS.capability,
@@ -268,9 +273,13 @@ function googleWorkspaceUseSelection(input: { capability: string; access?: Conne
   // Gmail settings is Gmail's own API: the same host and paths, gated by its extra scope.
   const target =
     GOOGLE_WORKSPACE_API_TARGETS[capability === GMAIL_SETTINGS.capability ? GMAIL_SETTINGS.service : capability];
-  const requested = input.access ?? GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.access;
+  const readOnlyOnly = isGoogleWorkspaceService(capability) && isReadOnlyGoogleWorkspaceService(capability);
+  const requested = input.access ?? (readOnlyOnly ? "readonly" : GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.access);
   if (requested !== "readonly" && requested !== "readwrite") {
     throw new Error("Google Workspace connection access must be readonly or readwrite");
+  }
+  if (readOnlyOnly && requested === "readwrite") {
+    throw new Error(`${target.label} supports read-only access only`);
   }
   const access: "readonly" | "readwrite" = requested === "readonly" ? "readonly" : "readwrite";
   return {

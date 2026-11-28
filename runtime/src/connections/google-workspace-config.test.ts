@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import {
   GMAIL_SETTINGS,
+  GOOGLE_WORKSPACE_SERVICES,
   GoogleOAuthRedirectUriError,
   describeGoogleWorkspaceGrant,
   getGoogleWorkspaceConnectionRequirements,
@@ -9,6 +10,7 @@ import {
   googleWorkspaceScopes,
   grantedGoogleWorkspaceAccess,
   isGoogleWorkspaceCapability,
+  isReadOnlyGoogleWorkspaceService,
   normalizeGoogleWorkspaceOptions,
   parseGoogleOAuthWebClient,
   parseGoogleWorkspaceIntentOptions,
@@ -154,6 +156,7 @@ describe("Google Workspace granted capabilities", () => {
       { capability: "sheets", access: "none" },
       { capability: "slides", access: "none" },
       { capability: "tasks", access: "none" },
+      { capability: "youtube", access: "none" },
       { capability: "gmail-settings", access: "none" },
       { capability: "admin-reports", access: "none" },
       { capability: "admin-datatransfer", access: "none" },
@@ -217,10 +220,10 @@ describe("Workspace admin (operator ruling, 2026-10-21)", () => {
   });
 
   it("accepts every service at once and nothing beyond the catalogue", () => {
-    const all = ["admin", "calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"];
+    const all = ["admin", "calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks", "youtube"];
     expect(normalizeGoogleWorkspaceOptions({ services: all }).services).toEqual(all);
     expect(() => normalizeGoogleWorkspaceOptions({ services: [...all, "groupssettings"] })).toThrow(
-      "select between one and 8",
+      "select between one and 9",
     );
     expect(() => normalizeGoogleWorkspaceOptions({ services: ["groupssettings"] })).toThrow("services must use");
   });
@@ -277,6 +280,65 @@ describe("Workspace admin extras: Reports and Data Transfer", () => {
     expect(scopes.some((scope) => scope.startsWith(`${ADMIN}.`))).toBe(false);
     expect(normalizeGoogleWorkspaceOptions({ services: ["admin"] }).services).toEqual(["admin"]);
     expect(() => normalizeGoogleWorkspaceOptions({ services: ["admin-reports"] })).toThrow("services must use");
+  });
+});
+
+describe("YouTube (read-only)", () => {
+  const YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly";
+
+  it("requests only youtube.readonly and YouTube Data API v3, even when access is readwrite", () => {
+    const readonly = getGoogleWorkspaceConnectionRequirements(
+      { services: ["youtube"], access: "readonly" },
+      { callbackUrl: CALLBACK_URL },
+    );
+    expect(readonly.apis).toEqual(["YouTube Data API v3"]);
+    expect(readonly.scopes).toEqual([
+      "openid",
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile",
+      YOUTUBE_READONLY,
+    ]);
+
+    const readwrite = getGoogleWorkspaceConnectionRequirements(
+      { services: ["youtube"], access: "readwrite" },
+      { callbackUrl: CALLBACK_URL },
+    );
+    expect(readwrite.apis).toEqual(["YouTube Data API v3"]);
+    expect(readwrite.scopes).toEqual(readonly.scopes);
+
+    // Combined with a read/write service: calendar gets read/write, YouTube stays read-only.
+    const mixed = getGoogleWorkspaceConnectionRequirements(
+      { services: ["calendar", "youtube"], access: "readwrite" },
+      { callbackUrl: CALLBACK_URL },
+    );
+    expect(mixed.apis).toEqual(["Google Calendar API", "YouTube Data API v3"]);
+    expect(mixed.scopes).toEqual([
+      "openid",
+      "https://www.googleapis.com/auth/calendar",
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile",
+      YOUTUBE_READONLY,
+    ]);
+    expect(mixed.scopes).not.toContain("https://www.googleapis.com/auth/youtube");
+    expect(mixed.scopes).not.toContain("https://www.googleapis.com/auth/youtube.force-ssl");
+  });
+
+  it("reports YouTube only as readonly or none, never readwrite", () => {
+    expect(grantedGoogleWorkspaceAccess([YOUTUBE_READONLY], "youtube")).toBe("readonly");
+    expect(grantedGoogleWorkspaceAccess(["https://www.googleapis.com/auth/youtube"], "youtube")).toBe("none");
+    expect(grantedGoogleWorkspaceAccess([], "youtube")).toBe("none");
+    expect(isReadOnlyGoogleWorkspaceService("youtube")).toBe(true);
+    for (const service of GOOGLE_WORKSPACE_SERVICES.filter((entry) => entry !== "youtube")) {
+      expect(isReadOnlyGoogleWorkspaceService(service), service).toBe(false);
+    }
+  });
+
+  it("is never requested unless youtube is selected, leaving existing services unchanged", () => {
+    const existing = ["admin", "calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"] as const;
+    for (const access of ["readonly", "readwrite"] as const) {
+      const scopes = googleWorkspaceScopes(normalizeGoogleWorkspaceOptions({ services: [...existing], access }));
+      expect(scopes.some((scope) => scope.includes("youtube"))).toBe(false);
+    }
   });
 });
 

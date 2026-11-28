@@ -766,6 +766,93 @@ describe("runtime-owned Google Workspace connection journey", () => {
         }),
       ).resolves.toBeUndefined();
     });
+
+    it("adds YouTube read-only to an existing connection by consent expansion without losing existing services", async () => {
+      const YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly";
+      const { item, service } = await createCapturedClient();
+      const ref = { source: "vault" as const, provider: "player-one" as const, id: item.id };
+
+      // Existing connection: Calendar and Drive read/write.
+      const initialState = "youtube-expand-initial-state-1234567890";
+      const initial = (await adapter({ service, stateToken: () => initialState, now: () => baseNow }).start({
+        credentialRef: ref,
+        options: { services: ["calendar", "drive"], access: "readwrite" },
+        caller: caller(),
+      })) as { scopes: string[] };
+      const google = { scopes: initial.scopes, refreshToken: "yt-initial-refresh-token" }; // secret-scan-ok
+      const fetch = googleFetch(google);
+      const deliver = vi.fn(async () => ({ deliveryId: "delivery-youtube", status: "queued" as const }));
+      const live = adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 1_000 });
+      await live.oauthCallback({ state: initialState, code: "yt-initial-code" }); // secret-scan-ok
+
+      const before = (await live.status({ credentialRef: ref, caller: caller() })) as Record<string, unknown>;
+      expect(capability(before.capabilities, "calendar")).toBe("readwrite");
+      expect(capability(before.capabilities, "drive")).toBe("readwrite");
+      expect(capability(before.capabilities, "youtube")).toBe("none");
+
+      // Declining YouTube on Google's screen keeps the previous grant untouched.
+      const declinedState = "youtube-expand-declined-state-1234567890";
+      const declined = (await adapter({ service, stateToken: () => declinedState, now: () => baseNow + 2_000 }).start({
+        credentialRef: ref,
+        options: { services: ["youtube"], access: "readonly" },
+        caller: caller(),
+      })) as { authorizationUrl: string; scopes: string[] };
+      const expandUrl = new URL(declined.authorizationUrl);
+      expect(expandUrl.searchParams.get("include_granted_scopes")).toBe("true");
+      expect(expandUrl.searchParams.get("scope")?.split(" ")).toContain(YOUTUBE_READONLY);
+
+      google.scopes = initial.scopes;
+      await adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 3_000 }).oauthCallback({
+        state: declinedState,
+        code: "yt-declined-code", // secret-scan-ok
+      });
+      const unchanged = (await live.status({ credentialRef: ref, caller: caller() })) as Record<string, unknown>;
+      expect(capability(unchanged.capabilities, "calendar")).toBe("readwrite");
+      expect(capability(unchanged.capabilities, "drive")).toBe("readwrite");
+      expect(capability(unchanged.capabilities, "youtube")).toBe("none");
+
+      // Approving YouTube keeps Calendar and Drive read/write and adds YouTube read-only.
+      const expandState = "youtube-expand-accept-state-1234567890";
+      const expansion = (await adapter({ service, stateToken: () => expandState, now: () => baseNow + 4_000 }).start({
+        credentialRef: ref,
+        options: { services: ["youtube"], access: "readonly" },
+        caller: caller(),
+      })) as { scopes: string[] };
+      google.scopes = [...new Set([...initial.scopes, ...expansion.scopes])];
+      google.refreshToken = "yt-expanded-refresh-token"; // secret-scan-ok
+      await adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 5_000 }).oauthCallback({
+        state: expandState,
+        code: "yt-accepted-code", // secret-scan-ok
+      });
+
+      const after = (await live.status({ credentialRef: ref, caller: caller() })) as Record<string, unknown>;
+      expect(capability(after.capabilities, "calendar")).toBe("readwrite");
+      expect(capability(after.capabilities, "drive")).toBe("readwrite");
+      expect(capability(after.capabilities, "youtube")).toBe("readonly");
+      expect((await service.getManagedItem(operatorContext(), item.id)).id).toBe(item.id);
+
+      const connectionItem = await service.getManagedItem(operatorContext(), item.id);
+      const itemView = {
+        id: connectionItem.id,
+        projectId: connectionItem.projectId,
+        status: "active",
+        kind: "oauth-bundle",
+        tags: connectionItem.metadata.tags,
+        provenance: connectionItem.metadata.provenance,
+      };
+      await expect(
+        live.authorizeUse?.({ item: itemView, capability: "youtube", access: "readonly", caller: caller() }),
+      ).resolves.toBeUndefined();
+      await expect(
+        live.authorizeUse?.({ item: itemView, capability: "calendar", access: "readwrite", caller: caller() }),
+      ).resolves.toBeUndefined();
+      await expect(
+        live.authorizeUse?.({ item: itemView, capability: "drive", access: "readwrite", caller: caller() }),
+      ).resolves.toBeUndefined();
+      await expect(
+        live.authorizeUse?.({ item: itemView, capability: "youtube", access: "readwrite", caller: caller() }),
+      ).rejects.toThrow("YouTube supports read-only access only");
+    });
   });
 
   it("drops an unusable response, cleans the temporary grant and delivers a safe failure", async () => {

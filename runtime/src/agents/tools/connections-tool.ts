@@ -108,7 +108,7 @@ const ConnectionsInput = Type.Object(
         maxItems: GOOGLE_WORKSPACE_SERVICES.length,
         uniqueItems: true,
         description:
-          "Google Workspace services needed by this connection. admin (the Admin SDK: users, groups, members, devices and org units, audit and usage reports, and data transfers) is optional: include it only when the operator explicitly asks for Workspace administration, and say it works only when the connected account is a Workspace admin.",
+          "Google Workspace services needed by this connection. youtube is read-only (youtube.readonly) and is called through connections request or use rather than gws. admin (the Admin SDK: users, groups, members, devices and org units, audit and usage reports, and data transfers) is optional: include it only when the operator explicitly asks for Workspace administration, and say it works only when the connected account is a Workspace admin.",
       }),
     ),
     access: Type.Optional(

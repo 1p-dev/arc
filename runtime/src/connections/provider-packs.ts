@@ -57,6 +57,9 @@ const GOOGLE_PRODUCT_MARKS: Record<string, string> = {
   admin: mark(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#5f6368" d="M24 4 8 10v12c0 10 7 18.5 16 22 9-3.5 16-12 16-22V10z"/><circle cx="24" cy="20" r="5" fill="#fff"/><path fill="#fff" d="M15 33c1.5-4.5 5-7 9-7s7.5 2.5 9 7z"/></svg>',
   ),
+  youtube: mark(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#ff0000" d="M43.2 14.3a5 5 0 0 0-3.5-3.5C36.6 10 24 10 24 10s-12.6 0-15.7.8a5 5 0 0 0-3.5 3.5C4 17.4 4 24 4 24s0 6.6.8 9.7a5 5 0 0 0 3.5 3.5C11.4 38 24 38 24 38s12.6 0 15.7-.8a5 5 0 0 0 3.5-3.5c.8-3.1.8-9.7.8-9.7s0-6.6-.8-9.7z"/><path fill="#fff" d="M20 30V18l10.4 6z"/></svg>',
+  ),
 };
 
 const GOOGLE_PACK = {

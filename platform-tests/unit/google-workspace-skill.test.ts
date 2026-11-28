@@ -203,4 +203,18 @@ describe("Google Workspace skill contract", () => {
       expect(skill).toContain("Admin APIs the connection cannot reach");
     }
   });
+
+  it("documents YouTube as read-only and routes calls through connections request/use rather than gws", async () => {
+    const router = await readFile(
+      path.join(repoRoot, "runtime", "assets", "skills", "google-workspace", "SKILL.md"),
+      "utf8",
+    );
+
+    expect(router).toContain("**YouTube (read-only)**");
+    expect(router).toContain("https://www.googleapis.com/auth/youtube.readonly");
+    expect(router).toContain("apiid=youtube.googleapis.com");
+    expect(router).toContain("does not support the YouTube Data API");
+    expect(router).toContain('capability:"youtube"');
+    expect(router).toContain("/youtube/v3/");
+  });
 });

@@ -47,8 +47,15 @@ describe("Google Workspace setup guide", () => {
     expect(screen?.tip).toContain("app password");
   });
 
+  it("links YouTube to the YouTube Data API v3 enable page", () => {
+    const apis = guideFor(["youtube"]).find((step) => step.title.startsWith("Turn on"));
+    expect(apis?.links).toEqual([
+      { label: "Enable YouTube", url: "https://console.cloud.google.com/apis/enableflow;apiid=youtube.googleapis.com" },
+    ]);
+  });
+
   it("links only to Google Cloud over https", () => {
-    for (const step of guideFor(["admin", "docs", "drive", "gmail", "sheets", "slides", "tasks", "calendar"])) {
+    for (const step of guideFor(["admin", "docs", "drive", "gmail", "sheets", "slides", "tasks", "calendar", "youtube"])) {
       for (const link of step.links ?? []) {
         expect(link.url.startsWith("https://console.cloud.google.com/")).toBe(true);
       }

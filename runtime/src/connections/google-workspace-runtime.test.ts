@@ -128,6 +128,9 @@ describe("Google Workspace exec runtime", () => {
     expect(
       parseGoogleWorkspaceApiCommand(`gws groupssettings groups get --params '{"groupUniqueId":"g"}'`),
     ).toBeUndefined();
+    // YouTube is on the connection for `connections request` / `use`, not gws (gws 0.22.5 has no youtube service).
+    expect(parseGoogleWorkspaceApiCommand(`gws youtube subscriptions list --params '{"mine":true}'`)).toBeUndefined();
+    expect(parseGoogleWorkspaceApiCommand(`gws youtube:v3 playlists list --params '{"mine":true}'`)).toBeUndefined();
   });
 
   it("reaches Workspace admin through the spellings gws 0.22 accepts, and no other override", () => {

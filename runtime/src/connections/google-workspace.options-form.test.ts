@@ -7,8 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { formCard } from "../ui-cards/form-card.js";
-import { GMAIL_MAILBOX, GMAIL_SETTINGS } from "./google-workspace-config.js";
+import { GMAIL_MAILBOX, GMAIL_SETTINGS, GOOGLE_WORKSPACE_SERVICES } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
+import { withProviderPack } from "./provider-packs.js";
 
 function optionsForm() {
   const step = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.setup.steps.find((entry) => entry.stage === "options");
@@ -52,6 +53,7 @@ describe("Google Workspace options form", () => {
       "sheets",
       "slides",
       "tasks",
+      "youtube",
     ]);
   });
 
@@ -60,8 +62,21 @@ describe("Google Workspace options form", () => {
     expect(services?.options?.find((option) => option.value === "admin")?.label).toBe(
       "Workspace admin (optional, admin accounts only)",
     );
-    expect(services?.max).toBe(8);
+    expect(services?.options?.find((option) => option.value === "youtube")).toEqual({
+      value: "youtube",
+      label: "YouTube",
+      description: "Read-only",
+    });
+    expect(services?.max).toBe(9);
     expect(services && "default" in services ? services.default : undefined).toBeUndefined();
+  });
+
+  it("gives every service in the catalogue a product mark for the Connections page", () => {
+    const packed = withProviderPack(GOOGLE_WORKSPACE_CONNECTION_MANIFEST);
+    const icons = packed.presentation?.optionIcons ?? {};
+    for (const service of GOOGLE_WORKSPACE_SERVICES) {
+      expect(icons[service], service).toMatch(/^data:image\/svg\+xml,/u);
+    }
   });
 
   it("leaves the chat's handoff questions to the chat, and keeps admin and Gmail settings behind More options", () => {
@@ -79,13 +94,18 @@ describe("Google Workspace options form", () => {
     });
   });
 
-  it("lists Gmail settings as a read/write capability of the connection", () => {
+  it("lists Gmail settings as a read/write capability and YouTube as a read-only capability", () => {
     expect(
       GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.find((entry) => entry.id === "gmail-settings"),
     ).toMatchObject({
       id: "gmail-settings",
       label: GMAIL_SETTINGS.label,
       access: ["readwrite"],
+    });
+    expect(GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.find((entry) => entry.id === "youtube")).toMatchObject({
+      id: "youtube",
+      label: "YouTube",
+      access: ["readonly"],
     });
   });
 
