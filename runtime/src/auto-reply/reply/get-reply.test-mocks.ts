@@ -1,7 +1,8 @@
 import { vi } from "vitest";
 
 export function registerGetReplyCommonMocks(): void {
-  vi.mock("../../agents/agent-scope.js", () => ({
+  vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
     resolveAgentDir: vi.fn(() => "/tmp/agent"),
     resolveAgentWorkspaceDir: vi.fn(() => "/tmp/workspace"),
     resolveSessionAgentId: vi.fn(() => "main"),

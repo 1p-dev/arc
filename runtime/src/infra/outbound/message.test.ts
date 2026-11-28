@@ -20,7 +20,8 @@ describe("sendMessage", () => {
       getChannelPlugin: mocks.getChannelPlugin,
       listChannelPlugins: () => [],
     }));
-    vi.doMock("../../agents/agent-scope.js", () => ({
+    vi.doMock("../../agents/agent-scope.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
       resolveDefaultAgentId: () => "main",
       resolveSessionAgentId: ({ sessionKey }: { sessionKey?: string; config?: unknown; agentId?: string }) => {
         const match = sessionKey?.match(/^agent:([^:]+)/i);

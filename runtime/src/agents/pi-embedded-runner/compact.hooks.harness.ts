@@ -559,7 +559,8 @@ export async function loadCompactHooksHarness(): Promise<{
     resolvePlayerOneCodingAgentDir: vi.fn(() => "/tmp"),
   }));
 
-  vi.doMock("../agent-scope.js", () => ({
+  vi.doMock("../agent-scope.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../agent-scope.js")>()),
     resolveAgentDir: vi.fn(() => "/tmp"),
     resolveAgentWorkspaceDir: vi.fn(() => "/tmp"),
     resolveSessionAgentId: resolveSessionAgentIdMock,

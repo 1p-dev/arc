@@ -9,7 +9,8 @@ let buildOutboundSessionContext: SessionContextModule["buildOutboundSessionConte
 beforeEach(async () => {
   vi.resetModules();
   resolveSessionAgentIdMock.mockReset();
-  vi.doMock("../../agents/agent-scope.js", () => ({
+  vi.doMock("../../agents/agent-scope.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
     resolveSessionAgentId: (...args: unknown[]) => resolveSessionAgentIdMock(...args),
   }));
   ({ buildOutboundSessionContext } = await import("./session-context.js"));
