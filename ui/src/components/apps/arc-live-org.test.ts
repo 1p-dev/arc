@@ -453,7 +453,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(figuresOf(page.el, division(BRAND))).toEqual(["1 chats"]);
     expect(figuresOf(page.el, ROOT)).toEqual(["3 divisions", "1 tasks", "4 at work"]);
     const ui = nodeOf(page.el, division(UI)) as HTMLElement;
-    expect(ui.querySelectorAll(".og-fig svg")).toHaveLength(3);
+    expect(ui.querySelectorAll(".og-fig:not([hidden]) svg")).toHaveLength(3);
     // Each figure says what it counts to the eye that hovers it; only the count of chats is a control.
     expect([...ui.querySelectorAll<HTMLElement>(".og-fig:not([hidden])")].map((f) => f.title)).toEqual(["2 at work", "1 task under way", "3 chats: show its people and chats"]);
     expect([...ui.querySelectorAll(".og-fig:not([hidden])")].map((f) => f.tagName)).toEqual(["SPAN", "SPAN", "BUTTON"]);
