@@ -21,10 +21,6 @@ vi.mock("./pi-native-providers.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./pi-native-providers.js")>()),
   refreshPiOAuthCredential: pi.refreshPiOAuthCredential, // secret-scan-ok: test mock binding
 }));
-// No provider plugin claims these refreshes; the runtime handler is the owner.
-vi.mock("../plugins/provider-runtime.runtime.js", () => ({
-  refreshProviderOAuthCredentialWithPlugin: vi.fn(async () => undefined),
-}));
 vi.mock("../logging/subsystem.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../logging/subsystem.js")>();
   return {
@@ -41,6 +37,7 @@ const { loadPiNativeOAuthProvider, loadPiNativeRuntimeProviders } = await import
 const { exchangeProviderOAuthCredential } = await import("./provider-oauth-refresh.js");
 const { PI_OAUTH_REFRESH_REFUSED_EVENT, PiOAuthRefreshRefusedError, RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS } =
   await import("./pi-oauth-refresh-guard.js");
+const { resolveSignInPluginScopeForCapability } = await import("../plugins/providers.js");
 
 const originalFetch = globalThis.fetch;
 const fetchSpy = vi.fn<typeof fetch>();
@@ -70,6 +67,7 @@ function expiredCredential(provider: string): ResolvedOAuthCredential {
     refresh: "old-refresh",
     expires: Date.now() - 60_000,
     accountId: "stored-account",
+    metadata: { concurrentFact: "must-not-be-returned" },
   };
 }
 
@@ -99,15 +97,26 @@ describe.each(RUNTIME_OWNED_PI_OAUTH_REFRESH_PROVIDERS)("%s OAuth refresh is run
     const refreshed = await exchangeProviderOAuthCredential({ credential: input });
 
     // OpenRouter's key needs no exchange and makes no request; every other
-    // handler answers from the stubbed endpoint.
+    // handler answers from the stubbed endpoint. Every handler returns only the
+    // new token fields (never spreading pre-exchange metadata) so the locked
+    // store merge preserves concurrent metadata updates.
     if (provider === "openrouter") {
       expect(refreshed).toEqual({ access: input.access, refresh: input.refresh, expires: input.expires });
       expect(fetchSpy).not.toHaveBeenCalled();
     } else {
       expect(refreshed.access).toBe("fresh-access");
+      expect(refreshed).not.toHaveProperty("metadata");
       expect(fetchSpy).toHaveBeenCalled();
     }
     expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled(); // secret-scan-ok: mock assertion
+  });
+
+  it("is backed by either the core radius fallback or a bundled plugin refreshOAuth manifest entry", () => {
+    if (provider === "radius") {
+      return;
+    }
+    const scope = resolveSignInPluginScopeForCapability({ provider, capability: "refreshOAuth" });
+    expect(scope?.bundledIds.length, `missing bundled refreshOAuth manifest entry for ${provider}`).toBeGreaterThan(0);
   });
 
   it("refuses pi's own refresh on the provider object the loader hands out", async () => {

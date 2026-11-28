@@ -4,6 +4,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import type { Command } from "commander";
+import type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js";
 import type {
   ApiKeyCredential,
   AuthProfileCredential,
@@ -908,6 +909,213 @@ export type ProviderPluginWizard = {
   modelPicker?: ProviderPluginWizardModelPicker;
 };
 
+export type ProviderWebOAuthSessionState = {
+  verifier: string;
+  state: string;
+  /** Optional PKCE challenge re-validated at token exchange (e.g. xAI). */
+  challenge?: string;
+  /** Optional token endpoint resolved at start time via discovery (e.g. xAI). */
+  tokenEndpoint?: string;
+  /** Opaque provider-owned session metadata carried from start to callback. */
+  data?: Record<string, unknown>;
+};
+
+export type ProviderWebOAuthStartResult =
+  | {
+      ok: true;
+      authUrl: string;
+      flowType: "code" | "redirect";
+      session: ProviderWebOAuthSessionState;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export type ProviderWebOAuthLogger = {
+  info: (message: string) => void;
+  warn: (message: string) => void;
+  error: (message: string) => void;
+};
+
+export type ProviderWebOAuthCallbackContext = {
+  callbackValue: string;
+  session: ProviderWebOAuthSessionState & { profileId?: string };
+  log: ProviderWebOAuthLogger;
+};
+
+export type ProviderWebOAuthExchangeError =
+  | {
+      kind: "unreachable";
+      networkCode: "request_timeout" | "network_error";
+      cause?: unknown;
+    }
+  | {
+      kind: "rejected";
+      status: number;
+      oauthErrorCode?: string;
+    }
+  | {
+      kind: "incomplete_tokens";
+    };
+
+export type ProviderWebOAuthCallbackResult =
+  | {
+      ok: true;
+      credential: {
+        access: string;
+        refresh: string;
+        expires: number;
+        clientId?: string;
+      };
+      idToken?: string;
+      /**
+       * Replace stored account metadata wholesale instead of merging with prior
+       * same-account fields. Defaults to true when omitted; set false when
+       * sign-in-only claims (such as OpenAI Codex orgName) must survive refresh.
+       */
+      replaceAccountMetadata?: boolean;
+      /** Optional CLI login projection to trigger after storing the credential. */
+      cliProjection?: {
+        harness: "claude" | "codex";
+        order: "beforeFlush" | "afterFlush";
+        onlyIfConnectedProfile?: boolean;
+      };
+    }
+  | {
+      ok: false;
+      code:
+        | "missing_input"
+        | "session_expired"
+        | "provider_error"
+        | "state_mismatch"
+        | "exchange_unreachable"
+        | "exchange_rejected"
+        | "incomplete_tokens";
+      error?: string;
+      /** True when the pending OAuth session should be deleted on this failure. */
+      consumeSession?: boolean;
+      exchangeError?: ProviderWebOAuthExchangeError;
+    };
+
+/** Provider-owned interactive browser OAuth sign-in (start + callback). */
+export type ProviderWebOAuth = {
+  start: () => Promise<ProviderWebOAuthStartResult> | ProviderWebOAuthStartResult;
+  callback: (ctx: ProviderWebOAuthCallbackContext) => Promise<ProviderWebOAuthCallbackResult>;
+};
+
+/**
+ * Static sign-in/refresh/identity capability flags declared in `1p.plugin.json`
+ * (`providerSignIn`) so sign-in routing, status backfill, and background warmup
+ * never cold-load unrelated bundled plugins.
+ */
+export type ProviderSignInCapabilities = {
+  webOAuth?: boolean;
+  deviceSignIn?: boolean;
+  accountIdentity?: boolean;
+  refreshOAuth?: boolean;
+};
+
+/**
+ * Token fields returned by `ProviderPlugin.refreshOAuth`. Return only the
+ * refreshed fields (`access`, `refresh`, `expires`, plus optional fields such
+ * as `accountId`, `clientId`, `clientSecret`, or `idToken`) so the auth store
+ * merges them onto the latest locked credential without clobbering concurrent
+ * metadata writes made while the refresh exchange was in flight.
+ */
+export type ProviderOAuthRefreshResult = {
+  access: string;
+  refresh: string;
+  expires: number;
+  [key: string]: unknown;
+};
+
+export type ProviderDeviceCode = {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresInMs: number;
+  intervalMs: number;
+};
+
+export type ProviderDeviceCodeRequest = { ok: true; code: ProviderDeviceCode } | { ok: false; message: string };
+
+export type ProviderDeviceUserTokens = {
+  access: string;
+  refresh: string;
+  expires: number;
+};
+
+export type ProviderDeviceTokenPoll =
+  | { status: "pending" }
+  | { status: "slow_down" }
+  | { status: "done"; tokens: ProviderDeviceUserTokens } // secret-scan-ok: type field, no value
+  | { status: "denied" | "expired" | "failed"; code: string };
+
+export type ProviderDeviceSignInVerification =
+  | {
+      ok: true;
+      credential: {
+        access: string;
+        refresh: string;
+        expires: number;
+        clientId?: string;
+      };
+      account: StoredProviderAccount;
+      replaceAccountMetadata?: boolean;
+      /** Credential metadata keys to update after storing; undefined deletes a key. */
+      accountFacts?: Record<string, string | undefined>;
+      /** Optional structured log event name emitted when `accountFacts` changes stored metadata. */
+      accountFactsLogEvent?: string;
+      /** Hold billing-capable uses for operator approval when a new row is created. */
+      holdBillingUses?: boolean;
+      /** Human-readable external login identifier shown on completion (e.g. GitHub login). */
+      login?: string;
+    }
+  | {
+      ok: false;
+      code: "exchange_rejected" | "exchange_unreachable";
+      error: string;
+    };
+
+export type ProviderDeviceSignInMessages = {
+  busy?: string;
+  requestFailed?: (message: string) => string;
+  expired?: string;
+  denied?: string;
+  failed?: (code: string) => string;
+  cardPending?: string;
+  cardDone?: (params: { login?: string; profileId?: string }) => string;
+  cardEnded?: (status: string) => string;
+};
+
+/** Provider-owned OAuth device-code sign-in flow (request code, poll, verify tokens). */
+export type ProviderDeviceSignIn = {
+  requestCode: () => Promise<ProviderDeviceCodeRequest>;
+  poll: (deviceCode: string) => Promise<ProviderDeviceTokenPoll>;
+  verifyTokens: (params: { tokens: ProviderDeviceUserTokens }) => Promise<ProviderDeviceSignInVerification>; // secret-scan-ok: type field, no value
+  slowDownStepMs?: number;
+  messages?: ProviderDeviceSignInMessages;
+};
+
+export type ProviderFetchAccountIdentityContext = {
+  provider: string;
+  access?: string;
+  idToken?: string;
+  fetchFn?: typeof fetch;
+  signal?: AbortSignal;
+};
+
+export type ProviderAccountIdentityResult = {
+  account: StoredProviderAccount;
+  /**
+   * When true, merge fields onto an existing same-account record instead of
+   * replacing wholesale (e.g., OpenAI Codex carries `orgName` only in the
+   * sign-in `id_token`, not in later access-token refreshes). Defaults to false.
+   */
+  mergeExisting?: boolean;
+};
+
 export type ProviderModelSelectedContext = {
   config: PlayerOneConfig;
   model: string;
@@ -1133,14 +1341,36 @@ export type ProviderPlugin = {
    */
   deprecatedProfileIds?: string[];
   /**
+   * Provider-owned interactive browser OAuth sign-in (`onboard.oauth.start` and
+   * `onboard.oauth.callback`). Core auth-profiles owns the pending session map,
+   * durable trail, Vault storage and config registration; the provider owns the
+   * authorize URL, PKCE/discovery conventions and token exchange.
+   */
+  webOAuth?: ProviderWebOAuth;
+  /**
+   * Provider-owned OAuth device-code sign-in (`onboard.oauth.start` and
+   * `onboard.oauth.status`). Core owns session caps, polling timers, chat cards
+   * and Vault storage; the provider owns the device-code request, poll and
+   * post-approval token verification.
+   */
+  deviceSignIn?: ProviderDeviceSignIn;
+  /**
+   * Provider-owned account identity lookup behind an OAuth credential (email,
+   * plan, org). Called at connect time, after manual refresh and during lazy
+   * backfill; best-effort and returns null/undefined when unavailable.
+   */
+  fetchAccountIdentity?: (
+    ctx: ProviderFetchAccountIdentityContext,
+  ) => Promise<ProviderAccountIdentityResult | null | undefined> | ProviderAccountIdentityResult | null | undefined;
+  /**
    * Provider-owned OAuth refresh.
    *
    * Player One calls this before falling back to the shared `pi-ai` OAuth
-   * refreshers. Use it when the provider has a custom refresh endpoint, or when
-   * the provider needs custom refresh-failure behavior that should stay out of
-   * core auth-profile code.
+   * refreshers. Return only the newly issued token fields (never a copy of the
+   * pre-exchange credential) so the locked store merge preserves concurrent
+   * metadata updates.
    */
-  refreshOAuth?: (cred: ResolvedOAuthCredential, signal?: AbortSignal) => Promise<ResolvedOAuthCredential>;
+  refreshOAuth?: (cred: ResolvedOAuthCredential, signal?: AbortSignal) => Promise<ProviderOAuthRefreshResult>;
   /**
    * Provider-owned auth-doctor hint.
    *

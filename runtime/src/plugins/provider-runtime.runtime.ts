@@ -3,9 +3,13 @@ type ProviderRuntimeModule = typeof import("./provider-runtime.js");
 type AugmentModelCatalogWithProviderPlugins = ProviderRuntimeModule["augmentModelCatalogWithProviderPlugins"];
 type BuildProviderAuthDoctorHintWithPlugin = ProviderRuntimeModule["buildProviderAuthDoctorHintWithPlugin"];
 type BuildProviderMissingAuthMessageWithPlugin = ProviderRuntimeModule["buildProviderMissingAuthMessageWithPlugin"];
+type FetchProviderAccountIdentityWithPlugin = ProviderRuntimeModule["fetchProviderAccountIdentityWithPlugin"];
 type FormatProviderAuthProfileApiKeyWithPlugin = ProviderRuntimeModule["formatProviderAuthProfileApiKeyWithPlugin"];
 type PrepareProviderRuntimeAuth = ProviderRuntimeModule["prepareProviderRuntimeAuth"];
+type ProviderSupportsAccountIdentityWithPlugin = ProviderRuntimeModule["providerSupportsAccountIdentityWithPlugin"];
 type RefreshProviderOAuthCredentialWithPlugin = ProviderRuntimeModule["refreshProviderOAuthCredentialWithPlugin"];
+type ResolveProviderDeviceSignInWithPlugin = ProviderRuntimeModule["resolveProviderDeviceSignInWithPlugin"];
+type ResolveProviderWebOAuthWithPlugin = ProviderRuntimeModule["resolveProviderWebOAuthWithPlugin"];
 
 let providerRuntimePromise: Promise<ProviderRuntimeModule> | undefined;
 
@@ -56,4 +60,32 @@ export async function refreshProviderOAuthCredentialWithPlugin(
 ): Promise<Awaited<ReturnType<RefreshProviderOAuthCredentialWithPlugin>>> {
   const runtime = await loadProviderRuntime();
   return runtime.refreshProviderOAuthCredentialWithPlugin(...args);
+}
+
+export async function resolveProviderWebOAuthWithPlugin(
+  ...args: Parameters<ResolveProviderWebOAuthWithPlugin>
+): Promise<Awaited<ReturnType<ResolveProviderWebOAuthWithPlugin>>> {
+  const runtime = await loadProviderRuntime();
+  return runtime.resolveProviderWebOAuthWithPlugin(...args);
+}
+
+export async function resolveProviderDeviceSignInWithPlugin(
+  ...args: Parameters<ResolveProviderDeviceSignInWithPlugin>
+): Promise<Awaited<ReturnType<ResolveProviderDeviceSignInWithPlugin>>> {
+  const runtime = await loadProviderRuntime();
+  return runtime.resolveProviderDeviceSignInWithPlugin(...args);
+}
+
+export async function fetchProviderAccountIdentityWithPlugin(
+  ...args: Parameters<FetchProviderAccountIdentityWithPlugin>
+): Promise<Awaited<ReturnType<FetchProviderAccountIdentityWithPlugin>>> {
+  const runtime = await loadProviderRuntime();
+  return runtime.fetchProviderAccountIdentityWithPlugin(...args);
+}
+
+export async function providerSupportsAccountIdentityWithPlugin(
+  ...args: Parameters<ProviderSupportsAccountIdentityWithPlugin>
+): Promise<Awaited<ReturnType<ProviderSupportsAccountIdentityWithPlugin>>> {
+  const runtime = await loadProviderRuntime();
+  return runtime.providerSupportsAccountIdentityWithPlugin(...args);
 }

@@ -1,6 +1,3 @@
-import { sleepWithAbort } from "../infra/backoff.js";
-import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import {
   isDeadRefreshCredential,
   OAuthRefreshRejectedError,
@@ -8,7 +5,9 @@ import {
   readOAuthRefreshErrorCode,
   requestOAuthRefresh,
   requireStoredRefreshToken,
-} from "./oauth-refresh-exchange.js";
+  sleepWithAbort,
+  type ResolvedOAuthCredential,
+} from "player-one/plugin-sdk/provider-sign-in";
 
 // Refresh a Kimi Code subscription credential at our own seam (#14), with pi's
 // wire contract (auth/oauth/kimi-coding.ts in @earendil-works/pi-ai 0.82.0): a
@@ -43,13 +42,19 @@ const DEAD_CREDENTIAL_STATUSES: ReadonlySet<number> = new Set([401]);
 
 const NOT_PROCESSED_STATUS = 429;
 
+export type KimiCodingOAuthRefreshResult = {
+  access: string;
+  refresh: string;
+  expires: number;
+};
+
 export async function refreshKimiCodingTokens(params: {
   credential: Readonly<ResolvedOAuthCredential>; // secret-scan-ok: runtime provider input
   fetchFn?: typeof fetch;
   now?: () => number;
   signal?: AbortSignal;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-}): Promise<OAuthRefreshUpdate> {
+}): Promise<KimiCodingOAuthRefreshResult> {
   const refreshToken = requireStoredRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
   const sleep = params.sleep ?? sleepWithAbort;
 
@@ -101,4 +106,14 @@ export async function refreshKimiCodingTokens(params: {
       credentialRejected,
     });
   }
+}
+
+export async function refreshKimiCodingOAuthCredential(
+  credential: ResolvedOAuthCredential, // secret-scan-ok: runtime provider input
+  signal?: AbortSignal,
+): Promise<KimiCodingOAuthRefreshResult> {
+  return await refreshKimiCodingTokens({
+    credential,
+    ...(signal ? { signal } : {}),
+  });
 }

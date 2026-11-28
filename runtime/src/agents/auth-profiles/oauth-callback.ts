@@ -1,40 +1,44 @@
 /**
  * `onboard.oauth.callback`: redeem a pending sign-in.
  *
- * The entry point for the callback half of OAuth onboarding, and the module the
- * seam and the runtime handler reach for. It looks the session up, sweeps
- * expired ones, and dispatches to the provider that started the flow; the
- * provider-specific exchanges live beside it, one module each.
- *
- * It is also the one place every sign-in ENDS, so it owns the record of how it
- * ended: one gateway log line and one durable diagnostic event per callback,
- * success or failure. On 2026-09-28 an operator reported signing an account
- * back in while the dashboard kept calling it signed out, and nothing on the
- * tenant could say whether that sign-in had ever reached it: a success wrote
- * no durable event, several failures (an expired session among them) wrote
- * nothing at all, and the gateway log had gone with the pod it was written in.
+ * Generic dispatcher over provider plugins' `webOAuth.callback` hooks. Each
+ * provider owns input parsing and token exchange; this module owns the pending
+ * session lookup, error formatting and durable connect trail, account identity
+ * collection/backfill, Vault-backed profile persistence, reconnect retirement,
+ * gateway config patching, auth cache flushing and CLI projection.
  */
 
+import { resolvePlayerOneCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
+import { resolveProviderWebOAuthWithPlugin } from "../../plugins/provider-runtime.runtime.js";
+import { bindAccountToCredential, collectAccountProfileWithMeta } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
-import { handleAnthropicOAuthCallback } from "./oauth-callback-anthropic.js";
-import { handleOpenAIOAuthCallback } from "./oauth-callback-openai.js";
-import { handleXaiOAuthCallback } from "./oauth-callback-xai.js";
-import { oauthConnectFailure, type OAuthConnectResult } from "./oauth-connect-common.js";
+import { flushAuthCaches, patchGatewayConfig } from "./auth-config-patch.js";
+import { projectCliCredentials } from "./cli-projection.js";
+import { backfillIdentitiesForOAuthConnect, scheduleConnectAccountBackfill } from "./connect-identity-backfill.js";
+import {
+  exchangeRejectedFailure,
+  exchangeUnreachableFailure,
+  incompleteTokensFailure,
+  newRowMetadataForConnect,
+  oauthConnectFailure,
+  preferredProfileIdForConnect,
+  settleOAuthConnect,
+  writeFailedFailure,
+  type OAuthConnectResult,
+  type OAuthCredential,
+} from "./oauth-connect-common.js";
 import { recordOAuthConnectResult } from "./oauth-connect-trail.js";
+import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
 import { cleanExpiredSessions, explainMissingOAuthSession, pendingOAuthSessions } from "./oauth-start.js";
+import { upsertOAuthAccountProfileVaultBacked } from "./profiles.js";
+import { loadAuthProfileStore } from "./store.js";
 
 /**
  * Handle `onboard.oauth.callback` RPC.
  *
- * For OpenAI Codex: receives the callback URL the user pasted (from the
- * localhost redirect), extracts the auth code, exchanges it for tokens.
- *
- * For Anthropic: receives the raw authorization code the user copied from
- * the callback page, exchanges it for OAuth tokens with refresh.
- *
  * Params:
  * - sessionId: string
- * - callbackUrl: string (OpenAI: full URL; Anthropic: raw auth code)
+ * - callbackUrl: string (full redirect URL or raw authorization code, per provider)
  * - profileId: string, optional: the row the UI started this sign-in from.
  *   Read ONLY when the session is gone, to say which row the failure belongs
  *   to; the session's own record of it wins whenever there is one.
@@ -81,27 +85,154 @@ export async function handleOnboardOAuthCallback(params: {
     });
   }
 
+  const provider = session.provider;
+
   let result: OAuthConnectResult;
   try {
-    if (session.provider === "xai") {
-      result = await handleXaiOAuthCallback(sessionId, callbackValue, session, stateDir, log);
-    } else if (session.provider === "anthropic") {
-      result = await handleAnthropicOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+    const webOAuth = await resolveProviderWebOAuthWithPlugin({ provider });
+    if (!webOAuth) {
+      pendingOAuthSessions.delete(sessionId);
+      result = oauthConnectFailure("internal_error", `Unsupported OAuth provider: ${provider}`);
     } else {
-      result = await handleOpenAIOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+      const exchanged = await webOAuth.callback({ callbackValue, session, log });
+      if (!exchanged.ok) {
+        if (exchanged.consumeSession) {
+          pendingOAuthSessions.delete(sessionId);
+        }
+        if (exchanged.exchangeError?.kind === "unreachable") {
+          writeOAuthDiagnosticEvent("oauth_exchange_FAILED", {
+            source: "oauth_connect",
+            provider,
+            status: "exchange_failed",
+            code: exchanged.exchangeError.networkCode,
+          });
+          result = exchangeUnreachableFailure(provider, exchanged.exchangeError.cause);
+        } else if (exchanged.exchangeError?.kind === "rejected") {
+          writeOAuthDiagnosticEvent("oauth_exchange_FAILED", {
+            source: "oauth_connect",
+            provider,
+            status: exchanged.exchangeError.status,
+            code: exchanged.exchangeError.oauthErrorCode ?? "provider_rejected",
+          });
+          result = exchangeRejectedFailure(
+            provider,
+            exchanged.exchangeError.status,
+            exchanged.exchangeError.oauthErrorCode,
+          );
+        } else if (exchanged.exchangeError?.kind === "incomplete_tokens") {
+          result = incompleteTokensFailure(provider);
+        } else {
+          result = oauthConnectFailure(exchanged.code, exchanged.error ?? "OAuth callback failed");
+        }
+      } else {
+        // Clean up session once tokens have been obtained.
+        pendingOAuthSessions.delete(sessionId);
+
+        // Resolve the account identity FIRST so a second subscription gets its
+        // own profile id instead of overwriting the first.
+        const collected = await collectAccountProfileWithMeta({
+          provider,
+          access: exchanged.credential.access,
+          ...(exchanged.idToken ? { idToken: exchanged.idToken } : {}), // secret-scan-ok: runtime variable, no literal
+        });
+        const account = collected?.account;
+        await backfillIdentitiesForOAuthConnect(provider, account, log);
+
+        const oauthCred: OAuthCredential = {
+          type: "oauth",
+          provider,
+          access: exchanged.credential.access,
+          refresh: exchanged.credential.refresh,
+          expires: exchanged.credential.expires,
+          ...(exchanged.credential.clientId ? { clientId: exchanged.credential.clientId } : {}),
+        };
+        if (account) {
+          bindAccountToCredential(account, oauthCred);
+        }
+
+        const replaceAccountMetadata = exchanged.replaceAccountMetadata ?? !(collected?.mergeExisting === true);
+        let stored: Awaited<ReturnType<typeof upsertOAuthAccountProfileVaultBacked>> | undefined;
+        let writeFailure: OAuthConnectResult | undefined;
+        try {
+          stored = await upsertOAuthAccountProfileVaultBacked({
+            preferredProfileId: preferredProfileIdForConnect(provider, session),
+            credential: oauthCred,
+            account,
+            ...(replaceAccountMetadata ? { replaceAccountMetadata: true } : {}),
+            newProfileMetadata: newRowMetadataForConnect(session.profileId),
+            agentDir: getCanonicalAuthDir(),
+          });
+        } catch (err) {
+          writeFailure = writeFailedFailure(provider, err);
+        }
+
+        if (!stored) {
+          result = writeFailure ?? writeFailedFailure(provider, new Error("Auth profile store unavailable"));
+        } else {
+          const profileId = stored.profileId;
+          result = await settleOAuthConnect({
+            provider,
+            originProfileId: session.profileId,
+            stored,
+            expiresAt: oauthCred.expires,
+            log,
+          });
+          if (!account) {
+            scheduleConnectAccountBackfill(
+              profileId,
+              {
+                provider,
+                access: exchanged.credential.access,
+                ...(exchanged.idToken ? { idToken: exchanged.idToken } : {}), // secret-scan-ok: runtime variable, no literal
+                credentialExpiresAt: oauthCred.expires,
+              }, // secret-scan-ok: runtime token references, not literals
+              log,
+            );
+          }
+          await patchGatewayConfig(stateDir, profileId, provider, "oauth", log);
+
+          const projection = exchanged.cliProjection;
+          const runCliProjection = async () => {
+            if (!projection) {
+              return;
+            }
+            if (projection.onlyIfConnectedProfile) {
+              await projectCliCredentials(
+                projection.harness,
+                log,
+                "oauth-connect",
+                loadAuthProfileStore({ mode: "canonical-no-external-sync" }),
+                profileId,
+              );
+            } else {
+              await projectCliCredentials(projection.harness, log, "oauth-connect");
+            }
+          };
+          if (projection?.order === "beforeFlush") {
+            await runCliProjection();
+            flushAuthCaches(log);
+          } else {
+            flushAuthCaches(log);
+            if (projection?.order === "afterFlush") {
+              await runCliProjection();
+            }
+          }
+        }
+      }
     }
   } catch (error) {
     recordOAuthConnectResult({
       log,
-      provider: session.provider,
+      provider,
       originProfileId: session.profileId,
       result: oauthConnectFailure("internal_error", "OAuth callback failed"),
     });
     throw error;
   }
+
   return recordOAuthConnectResult({
     log,
-    provider: session.provider,
+    provider,
     originProfileId: session.profileId,
     result,
   });

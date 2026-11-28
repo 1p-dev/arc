@@ -1,12 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  refreshProviderOAuthCredentialWithPlugin: vi.fn(async () => null),
+  refreshProviderOAuthCredentialWithPlugin: vi.fn(async () => undefined as unknown),
   refreshPiOAuthCredential: vi.fn(),
-  refreshAnthropicTokens: vi.fn(async () => ({
-    access: "a",
-    refresh: "r",
-    expires: 1,
+  refreshRadiusTokens: vi.fn(async () => ({
+    access: "rad-a",
+    refresh: "rad-r",
+    expires: 10,
   })),
 }));
 
@@ -17,14 +17,25 @@ vi.mock("./pi-native-providers.js", () => ({
   isPiOAuthProviderId: (provider: string) => provider === "anthropic" || provider === "xai",
   refreshPiOAuthCredential: mocks.refreshPiOAuthCredential,
 }));
-vi.mock("./anthropic-oauth-refresh.js", () => ({
-  refreshAnthropicTokens: mocks.refreshAnthropicTokens,
+vi.mock("./radius-oauth-refresh.js", () => ({
+  refreshRadiusTokens: mocks.refreshRadiusTokens, // secret-scan-ok: mock binding
 }));
 
-const { exchangeProviderOAuthCredential } = await import("./provider-oauth-refresh.js");
+const { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } =
+  await import("./provider-oauth-refresh.js");
 
 describe("provider OAuth refresh dispatch (#452)", () => {
-  it("routes anthropic to our handler and never loads pi's", async () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.refreshProviderOAuthCredentialWithPlugin.mockResolvedValue(undefined);
+  });
+
+  it("routes extension-owned providers through the plugin hook and never loads pi's", async () => {
+    mocks.refreshProviderOAuthCredentialWithPlugin.mockResolvedValueOnce({
+      access: "plugin-a",
+      refresh: "plugin-r",
+      expires: 3,
+    });
     const result = await exchangeProviderOAuthCredential({
       credential: {
         type: "oauth",
@@ -34,12 +45,29 @@ describe("provider OAuth refresh dispatch (#452)", () => {
         expires: 1,
       },
     });
-    expect(result).toEqual({ access: "a", refresh: "r", expires: 1 });
-    expect(mocks.refreshAnthropicTokens).toHaveBeenCalledOnce();
+    expect(result).toEqual({ access: "plugin-a", refresh: "plugin-r", expires: 3 });
     expect(mocks.refreshPiOAuthCredential).not.toHaveBeenCalled();
   });
 
-  it("still routes unmigrated providers through pi", async () => {
+  it("never falls through to pi for a guarded provider even if no plugin claims it", async () => {
+    await expect(
+      exchangeProviderOAuthCredential({
+        credential: { type: "oauth", provider: "anthropic", access: "x", refresh: "y", expires: 1 },
+      }),
+    ).rejects.toBeInstanceOf(ProviderOAuthRefreshNotSupportedError);
+    expect(mocks.refreshPiOAuthCredential).not.toHaveBeenCalled();
+  });
+
+  it("routes extensionless radius through the core fallback", async () => {
+    const result = await exchangeProviderOAuthCredential({
+      credential: { type: "oauth", provider: "radius", access: "x", refresh: "y", expires: 1 },
+    });
+    expect(result).toEqual({ access: "rad-a", refresh: "rad-r", expires: 10 });
+    expect(mocks.refreshRadiusTokens).toHaveBeenCalledOnce();
+    expect(mocks.refreshPiOAuthCredential).not.toHaveBeenCalled();
+  });
+
+  it("still routes unguarded pi providers through pi when no plugin claims them", async () => {
     mocks.refreshPiOAuthCredential.mockResolvedValueOnce({
       apiKey: "k",
       newCredentials: { access: "pa", refresh: "pr", expires: 2 },
@@ -49,19 +77,5 @@ describe("provider OAuth refresh dispatch (#452)", () => {
     });
     expect(result).toEqual({ access: "pa", refresh: "pr", expires: 2 });
     expect(mocks.refreshPiOAuthCredential).toHaveBeenCalledOnce();
-  });
-
-  it("lets a registered plugin handler override even anthropic", async () => {
-    mocks.refreshAnthropicTokens.mockClear();
-    mocks.refreshProviderOAuthCredentialWithPlugin.mockResolvedValueOnce({
-      access: "plugin-a",
-      refresh: "plugin-r",
-      expires: 3,
-    } as never);
-    const result = await exchangeProviderOAuthCredential({
-      credential: { type: "oauth", provider: "anthropic", access: "x", refresh: "y", expires: 1 },
-    });
-    expect(result).toMatchObject({ access: "plugin-a" });
-    expect(mocks.refreshAnthropicTokens).not.toHaveBeenCalled();
   });
 });

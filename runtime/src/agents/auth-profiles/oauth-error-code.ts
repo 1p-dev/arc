@@ -69,6 +69,23 @@ export function readOAuthErrorCodeFromText(text: string, allowed: ReadonlySet<st
   }
 }
 
+/**
+ * How long a provider's token endpoint may take to redeem a code.
+ *
+ * The browser gives up on any gateway call after 30 seconds, so an exchange
+ * with no bound could still be running when the operator's screen had already
+ * said it failed, and then succeed behind it. Half that window leaves the rest
+ * of the connect (the account lookup, the store write) room to answer in time.
+ */
+export const OAUTH_EXCHANGE_TIMEOUT_MS = 15_000;
+
+/** Why an exchange request threw, as the trail's code for it. */
+export function exchangeNetworkCode(error: unknown): "request_timeout" | "network_error" {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+    ? "request_timeout"
+    : "network_error";
+}
+
 /** Read only an exact structured OAuth code; never infer one from provider prose. */
 export async function readOAuthErrorCode(response: Response): Promise<string | undefined> {
   const text = await response.text().catch(() => "");

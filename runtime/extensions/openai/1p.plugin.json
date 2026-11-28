@@ -10,6 +10,13 @@
       "authMode": "oauth-accounts"
     }
   },
+  "providerSignIn": {
+    "openai-codex": {
+      "webOAuth": true,
+      "accountIdentity": true,
+      "refreshOAuth": true
+    }
+  },
   "providerAuthEnvVars": {
     "openai": ["OPENAI_API_KEY"]
   },

@@ -1,5 +1,4 @@
-import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
+import { COPILOT_OAUTH_CLIENT_ID, isHeaderSafeToken } from "player-one/plugin-sdk/provider-github-copilot";
 import {
   bufferedExpiry,
   isDeadRefreshCredential,
@@ -9,13 +8,13 @@ import {
   readOAuthRefreshErrorCode,
   requestOAuthRefresh,
   requireHeaderSafeRefreshToken,
-} from "./oauth-refresh-exchange.js";
-import { COPILOT_OAUTH_CLIENT_ID, isHeaderSafeToken } from "./providers/github-copilot-api.js";
-import { COPILOT_TOKEN_EXPIRY_BUFFER_MS, GITHUB_OAUTH_TOKEN_URL } from "./providers/github-copilot-device-flow.js";
+  type ResolvedOAuthCredential,
+} from "player-one/plugin-sdk/provider-sign-in";
+import { COPILOT_TOKEN_EXPIRY_BUFFER_MS, GITHUB_OAUTH_TOKEN_URL } from "./device-flow.js";
 
 /**
  * Refresh a GitHub Copilot sign-in made with Arc's OAuth App ("Sign in with GitHub",
- * `providers/github-copilot-device-flow.ts`): the app's user access token expires after eight hours, and GitHub trades
+ * `device-flow.ts`): the app's user access token expires after eight hours, and GitHub trades
  * the refresh token for a new pair at its token endpoint, with no client secret for a device-flow token (GitHub's
  * docs, "Refreshing user access tokens", read 22 Nov 2026). GitHub rotates: the refresh token is spent by a 2xx, and
  * the old pair is refused from then on, so an unusable 2xx reads as consumed. GitHub answers a refused refresh with
@@ -27,6 +26,12 @@ const LABEL = "GitHub Copilot";
 /** GitHub's code for a refresh token it will not take, read as OAuth's own. */
 const GITHUB_DEAD_REFRESH_CODES: ReadonlySet<string> = new Set(["bad_refresh_token", "invalid_grant"]);
 
+export type CopilotOAuthRefreshResult = {
+  access: string;
+  refresh: string;
+  expires: number;
+};
+
 /** Whether a stored credential is a sign-in made with Arc's OAuth App, whose refresh this module makes. */
 export function isArcCopilotSignIn(credential: { clientId?: string }): boolean {
   return credential.clientId === COPILOT_OAUTH_CLIENT_ID;
@@ -37,7 +42,7 @@ export async function refreshCopilotUserToken(params: {
   fetchFn?: typeof fetch;
   now?: () => number;
   signal?: AbortSignal;
-}): Promise<OAuthRefreshUpdate> {
+}): Promise<CopilotOAuthRefreshResult> {
   // It goes in a form body, but GitHub's tokens are header-safe ASCII; anything else is not one of them.
   const refreshToken = requireHeaderSafeRefreshToken(params.credential, LABEL); // secret-scan-ok: runtime value
   const response = await requestOAuthRefresh({

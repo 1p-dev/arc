@@ -1,19 +1,28 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import type { ChutesOAuthAppConfig } from "../agents/chutes-oauth.js";
+import { isLoopbackIpAddress } from "player-one/plugin-sdk/provider-sign-in";
 import {
   CHUTES_AUTHORIZE_ENDPOINT,
   exchangeChutesCodeForTokens,
   generateChutesPkce,
   parseOAuthCallbackInput,
-} from "../agents/chutes-oauth.js";
-import { isLoopbackHost } from "../gateway/net.js";
+  type ChutesOAuthAppConfig,
+} from "./oauth.js";
 
 type OAuthPrompt = {
   message: string;
   placeholder?: string;
 };
+
+export function isLoopbackRedirectHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  if (normalized === "localhost") {
+    return true;
+  }
+  const unbracketed = normalized.startsWith("[") && normalized.endsWith("]") ? normalized.slice(1, -1) : normalized;
+  return isLoopbackIpAddress(unbracketed);
+}
 
 function parseManualOAuthInput(input: string, expectedState: string): { code: string; state: string } {
   const trimmed = (input ?? "").trim();
@@ -69,7 +78,7 @@ async function waitForLocalCallback(params: {
     throw new Error(`Chutes OAuth redirect URI must be http:// (got ${params.redirectUri})`);
   }
   const hostname = redirectUrl.hostname || "127.0.0.1";
-  if (!isLoopbackHost(hostname)) {
+  if (!isLoopbackRedirectHostname(hostname)) {
     throw new Error(
       `Chutes OAuth redirect hostname must be loopback (got ${hostname}). Use http://127.0.0.1:<port>/...`,
     );

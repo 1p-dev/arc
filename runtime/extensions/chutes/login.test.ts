@@ -1,8 +1,7 @@
 import net from "node:net";
 import { describe, expect, it, vi } from "vitest";
-import { CHUTES_TOKEN_ENDPOINT, CHUTES_USERINFO_ENDPOINT } from "../agents/chutes-oauth.js";
-import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
-import { loginChutes } from "./chutes-oauth.js";
+import { isLoopbackRedirectHostname, loginChutes } from "./login.js";
+import { CHUTES_TOKEN_ENDPOINT, CHUTES_USERINFO_ENDPOINT } from "./oauth.js";
 
 async function getFreePort(): Promise<number> {
   return await new Promise((resolve, reject) => {
@@ -32,8 +31,8 @@ function createOAuthFetchFn(params: {
   refreshToken: string;
   username: string;
   passthrough?: boolean;
-}) {
-  return withFetchPreconnect(async (input: RequestInfo | URL, init?: RequestInit) => {
+}): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = urlToString(input);
     if (url === CHUTES_TOKEN_ENDPOINT) {
       return new Response(
@@ -55,7 +54,7 @@ function createOAuthFetchFn(params: {
       return fetch(input, init);
     }
     return new Response("not found", { status: 404 });
-  });
+  }) as unknown as typeof fetch;
 }
 
 describe("loginChutes", () => {
@@ -158,7 +157,7 @@ describe("loginChutes", () => {
   });
 
   it("rejects pasted redirect URLs missing state", async () => {
-    const fetchFn = withFetchPreconnect(async () => new Response("not found", { status: 404 }));
+    const fetchFn = (async () => new Response("not found", { status: 404 })) as unknown as typeof fetch;
 
     await expect(
       loginChutes({
@@ -175,5 +174,36 @@ describe("loginChutes", () => {
         fetchFn,
       }),
     ).rejects.toThrow("Missing 'state' parameter");
+  });
+
+  it("rejects non-strict loopback redirect hostnames such as *.localhost and trailing dots", async () => {
+    expect(isLoopbackRedirectHostname("localhost")).toBe(true);
+    expect(isLoopbackRedirectHostname("127.0.0.1")).toBe(true);
+    expect(isLoopbackRedirectHostname("[::1]")).toBe(true);
+    expect(isLoopbackRedirectHostname("::1")).toBe(true);
+    expect(isLoopbackRedirectHostname("foo.localhost")).toBe(false);
+    expect(isLoopbackRedirectHostname("localhost.")).toBe(false);
+    expect(isLoopbackRedirectHostname("example.com")).toBe(false);
+
+    const fetchFn = (async () => new Response("not found", { status: 404 })) as unknown as typeof fetch;
+
+    for (const redirectUri of [
+      "http://foo.localhost:1456/oauth-callback",
+      "http://localhost.:1456/oauth-callback",
+      "http://example.com:1456/oauth-callback",
+    ]) {
+      const onPrompt = vi.fn(async () => "");
+      await expect(
+        loginChutes({
+          app: { clientId: "cid_test", redirectUri, scopes: ["openid"] },
+          manual: false,
+          onAuth: async () => {},
+          onPrompt,
+          fetchFn,
+        }),
+      ).rejects.toThrow("Missing OAuth redirect URL or authorization code.");
+      // waitForLocalCallback rejected the non-strict loopback host and fell back to manual prompt
+      expect(onPrompt).toHaveBeenCalledTimes(1);
+    }
   });
 });

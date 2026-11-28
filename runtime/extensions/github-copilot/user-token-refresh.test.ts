@@ -1,11 +1,11 @@
+import { COPILOT_OAUTH_CLIENT_ID } from "player-one/plugin-sdk/provider-github-copilot";
+import { OAuthRefreshRejectedError, OAuthRefreshResponseError } from "player-one/plugin-sdk/provider-sign-in";
 import { describe, expect, it, vi } from "vitest";
-import { textFromUnknown } from "../shared/unknown-text.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
-import { refreshGitHubCopilotTokens } from "./github-copilot-oauth-refresh.js";
-import { refreshCopilotUserToken } from "./github-copilot-user-token-refresh.js";
-import { OAuthRefreshRejectedError, OAuthRefreshResponseError } from "./oauth-refresh-exchange.js";
-import { COPILOT_OAUTH_CLIENT_ID } from "./providers/github-copilot-api.js";
-import { GITHUB_OAUTH_TOKEN_URL } from "./providers/github-copilot-device-flow.js";
+import type { ResolvedOAuthCredential } from "../../src/agents/auth-profiles/types.js";
+import { textFromUnknown } from "../../src/shared/unknown-text.js";
+import { GITHUB_OAUTH_TOKEN_URL } from "./device-flow.js";
+import { refreshGitHubCopilotTokens } from "./oauth-refresh.js";
+import { refreshCopilotUserToken } from "./user-token-refresh.js";
 
 /**
  * Refreshing a "Sign in with GitHub" for GitHub Copilot: Arc's OAuth App's eight-hour user token is traded at GitHub's

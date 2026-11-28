@@ -6,7 +6,8 @@ import {
   type ProviderAuthResult,
 } from "player-one/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "player-one/plugin-sdk/provider-auth";
-import { loginChutes } from "player-one/plugin-sdk/provider-auth-login";
+import { loginChutes } from "./login.js";
+import { refreshChutesOAuthCredential } from "./oauth.js";
 import { applyChutesApiKeyConfig, applyChutesProviderConfig, chutesDefaultModelRef } from "./onboard.js";
 import { buildChutesProvider } from "./provider-catalog.js";
 
@@ -173,6 +174,7 @@ export default definePluginEntry({
           };
         },
       },
+      refreshOAuth: refreshChutesOAuthCredential,
     });
   },
 });

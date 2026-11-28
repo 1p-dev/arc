@@ -4,7 +4,7 @@ import { hasExplicitPluginConfig } from "./config-state.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
-import type { ProviderUsageMetadata } from "./types.js";
+import type { ProviderSignInCapabilities, ProviderUsageMetadata } from "./types.js";
 
 export function withBundledProviderVitestCompat(params: {
   config: PluginLoadOptions["config"];
@@ -115,6 +115,105 @@ export function resolveBundledUsagePluginIdsForProvider(params: {
     .map((plugin) => plugin.id);
 
   return pluginIds.length > 0 ? pluginIds : undefined;
+}
+
+export type ProviderSignInCapability = keyof ProviderSignInCapabilities;
+
+export type SignInPluginScope = {
+  pluginIds: string[];
+  bundledIds: string[];
+};
+
+function pluginDeclaresSignInCapability(
+  plugin: { providerSignIn?: Record<string, ProviderSignInCapabilities> },
+  normalizedProvider: string,
+  capability: ProviderSignInCapability,
+): boolean {
+  if (!plugin.providerSignIn) {
+    return false;
+  }
+  for (const [providerId, caps] of Object.entries(plugin.providerSignIn)) {
+    if (normalizeProviderId(providerId) === normalizedProvider && caps?.[capability] === true) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Plugins that may handle `capability` (`webOAuth`, `deviceSignIn`,
+ * `accountIdentity`, `refreshOAuth`) for `provider`.
+ *
+ * Bundled plugins are gated by `providerSignIn` in `1p.plugin.json` so
+ * unrelated bundled providers are never cold-loaded. Non-bundled plugins that
+ * claim `provider` are always included because only their registration knows.
+ */
+export function resolveSignInPluginScopeForCapability(params: {
+  provider: string;
+  capability: ProviderSignInCapability;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): SignInPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matched = registry.plugins.filter((plugin) => {
+    const ownsProvider = plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider);
+    if (!ownsProvider) {
+      return false;
+    }
+    if (plugin.origin !== "bundled") {
+      return true;
+    }
+    return pluginDeclaresSignInCapability(plugin, normalizedProvider, params.capability);
+  });
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  return { pluginIds, bundledIds };
+}
+
+/**
+ * Every bundled plugin declaring any `providerSignIn` capability, plus any
+ * non-bundled provider plugins, used for background warmup so the first
+ * sign-in, account identity, or refresh call does not wait on loading an extension.
+ */
+export function resolveAllSignInPluginScope(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): SignInPluginScope | undefined {
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const matched = registry.plugins.filter(
+    (plugin) =>
+      (plugin.origin === "bundled" &&
+        Boolean(plugin.providerSignIn) &&
+        Object.keys(plugin.providerSignIn ?? {}).length > 0) ||
+      (plugin.origin !== "bundled" && plugin.providers.length > 0),
+  );
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  return { pluginIds, bundledIds };
 }
 
 /**

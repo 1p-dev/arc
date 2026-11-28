@@ -1,6 +1,3 @@
-import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
-import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
-import { isArcCopilotSignIn, refreshCopilotUserToken } from "./github-copilot-user-token-refresh.js";
 import {
   bufferedExpiry,
   isDeadRefreshCredential,
@@ -10,7 +7,9 @@ import {
   readOAuthRefreshErrorCode,
   requestOAuthRefresh,
   requireHeaderSafeRefreshToken,
-} from "./oauth-refresh-exchange.js";
+  type ResolvedOAuthCredential,
+} from "player-one/plugin-sdk/provider-sign-in";
+import { isArcCopilotSignIn, refreshCopilotUserToken, type CopilotOAuthRefreshResult } from "./user-token-refresh.js";
 
 // Refresh a GitHub Copilot OAuth credential at our own seam (#14), with pi's
 // wire contract (auth/oauth/github-copilot.ts in @earendil-works/pi-ai 0.82.0).
@@ -64,7 +63,7 @@ export async function refreshGitHubCopilotTokens(params: {
   fetchFn?: typeof fetch;
   now?: () => number;
   signal?: AbortSignal;
-}): Promise<OAuthRefreshUpdate> {
+}): Promise<CopilotOAuthRefreshResult> {
   // A sign-in with Arc's own OAuth App refreshes at GitHub's token endpoint, rotating, with no Copilot token exchange.
   if (isArcCopilotSignIn(params.credential)) {
     return await refreshCopilotUserToken(params);
@@ -120,4 +119,14 @@ export async function refreshGitHubCopilotTokens(params: {
       failure,
     }),
   };
+}
+
+export async function refreshGitHubCopilotOAuthCredential(
+  credential: ResolvedOAuthCredential, // secret-scan-ok: runtime provider input
+  signal?: AbortSignal,
+): Promise<CopilotOAuthRefreshResult> {
+  return await refreshGitHubCopilotTokens({
+    credential,
+    ...(signal ? { signal } : {}),
+  });
 }

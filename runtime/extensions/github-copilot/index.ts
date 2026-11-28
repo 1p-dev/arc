@@ -9,7 +9,9 @@ import {
   resolveCopilotApiBase,
 } from "player-one/plugin-sdk/provider-github-copilot";
 import { curatedDefaultModelRef, curatedModelDefinitionsForProvider } from "player-one/plugin-sdk/provider-models";
+import { copilotDeviceSignIn } from "./device-sign-in.js";
 import { PROVIDER_ID } from "./models.js";
+import { refreshGitHubCopilotOAuthCredential } from "./oauth-refresh.js";
 import { fetchCopilotUsage } from "./usage.js";
 
 const COPILOT_ENV_VARS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
@@ -194,6 +196,8 @@ export default definePluginEntry({
       usage: { authMode: "oauth-accounts" },
       resolveUsageAuth: async (ctx) => await ctx.resolveOAuthToken(),
       fetchUsageSnapshot: async (ctx) => await fetchCopilotUsage(ctx.token, ctx.timeoutMs, ctx.fetchFn),
+      deviceSignIn: copilotDeviceSignIn,
+      refreshOAuth: refreshGitHubCopilotOAuthCredential,
     });
   },
 });

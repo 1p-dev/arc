@@ -1,27 +1,28 @@
-import { completeCopilotSignIn } from "../../agents/auth-profiles/copilot-device-sign-in-store.js";
+import { completeDeviceSignIn } from "../../agents/auth-profiles/device-sign-in-store.js";
 import {
-  type CopilotSignInView,
-  copilotSignInStatus,
-  liveCopilotSignInDeps,
+  type DeviceSignInView,
+  deviceSignInStatus,
+  liveDeviceSignInDeps,
   OPERATOR_SIGN_IN_STARTER,
-  startCopilotSignIn,
-} from "../../agents/auth-profiles/copilot-device-sign-in.js";
+  startDeviceSignIn,
+} from "../../agents/auth-profiles/device-sign-in.js";
 import { recordOAuthConnectStart } from "../../agents/auth-profiles/oauth-connect-trail.js";
-import { GITHUB_COPILOT_PROVIDER_ID } from "../../agents/providers/github-copilot-api.js";
 import { appCallerKey } from "../../apps/permissions/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import type { ProviderDeviceSignIn, ProviderDeviceSignInMessages } from "../../plugins/types.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import type { GatewayClient, GatewayRequestHandlerOptions, RespondFn } from "./types.js";
 
 /**
- * The gateway's half of "Sign in with GitHub" for GitHub Copilot (`agents/auth-profiles/copilot-device-sign-in.ts`).
- * `onboard.oauth.start` for github-copilot answers the code the person enters on GitHub and a session id; the gateway
- * then finishes the sign-in by itself, and `onboard.oauth.status` reads where it stands. A page and an agent use the
+ * The gateway's half of OAuth device-code sign-in (`agents/auth-profiles/device-sign-in.ts`).
+ * `onboard.oauth.start` for a provider whose plugin exposes `deviceSignIn` answers the
+ * user code, verification URL and session id; the gateway then finishes the sign-in by
+ * itself, and `onboard.oauth.status` reads where it stands. A page and an agent use the
  * same two methods.
  *
- * Started from an agent's chat (the providers tool's sign_in), the code and GitHub's page reach the operator on a card
- * the gateway puts in that chat (the `provider-sign-in` entry), never in the agent's words, and the card is told how
- * the sign-in ended and as whom (security review of lane O3, finding 2).
+ * Started from an agent's chat (the providers tool's sign_in), the code and page reach
+ * the operator on a card the gateway puts in that chat (the `provider-sign-in` entry),
+ * never in the agent's words, and the card is told how the sign-in ended and as whom.
  */
 
 /** The chat card's entry type: a lifecycle keyed by `signInId` (the UI keeps its latest state). */
@@ -32,7 +33,7 @@ export const PROVIDER_SIGN_IN_ENTRY_TYPE = "provider-sign-in";
  * tool, through the loopback client); every other connection is the operator's own (the Accounts page, the command
  * line), and an app's is its own.
  */
-export function copilotSignInStarter(client: GatewayClient | null | undefined, params: unknown): string {
+export function deviceSignInStarter(client: GatewayClient | null | undefined, params: unknown): string {
   const raw =
     params && typeof params === "object" ? (params as { agentSessionKey?: unknown }).agentSessionKey : undefined;
   const sessionKey = typeof raw === "string" ? raw.trim() : "";
@@ -48,32 +49,41 @@ function chatOf(starter: string): string | undefined {
   return starter.startsWith("agent:") ? starter.slice("agent:".length) : undefined;
 }
 
-function cardText(view: CopilotSignInView): string {
+function cardText(provider: string, view: DeviceSignInView, messages?: ProviderDeviceSignInMessages): string {
   switch (view.status) {
     case "pending":
-      return "A card in this chat shows the operator GitHub's code and page to sign in to GitHub Copilot. The code is theirs to enter: do not repeat it or give a link of your own.";
+      return (
+        messages?.cardPending ??
+        `A card in this chat shows the operator the code and page to sign in to ${provider}. The code is theirs to enter: do not repeat it or give a link of your own.`
+      );
     case "done":
-      return `The GitHub Copilot sign-in is done: signed in to GitHub as ${view.login ?? "the account the operator approved"}, connected as ${view.profileId ?? "a GitHub Copilot account"}.`;
+      return messages?.cardDone
+        ? messages.cardDone({ login: view.login, profileId: view.profileId })
+        : `The ${provider} sign-in is done: signed in as ${view.login ?? "the account the operator approved"}, connected as ${view.profileId ?? `a ${provider} account`}.`;
     default:
-      return `The GitHub Copilot sign-in ended without an account (${view.status}).`;
+      return messages?.cardEnded
+        ? messages.cardEnded(view.status)
+        : `The ${provider} sign-in ended without an account (${view.status}).`;
   }
 }
 
 /** Records the sign-in's state on its card in the chat that started it. Never awaited: that chat's turn is waiting. */
 function recordOnCard(
   sessionKey: string,
-  view: CopilotSignInView,
+  provider: string,
+  view: DeviceSignInView,
   log: GatewayRequestHandlerOptions["context"]["logGateway"],
+  messages?: ProviderDeviceSignInMessages,
 ) {
   void appendSystemEntryInSessionLane({
     sessionKey,
     type: PROVIDER_SIGN_IN_ENTRY_TYPE,
-    text: cardText(view),
+    text: cardText(provider, view, messages),
     severity: view.status === "pending" || view.status === "done" ? "info" : "warn",
     rollupKey: `provider-sign-in:${view.sessionId}`,
     data: {
       signInId: view.sessionId,
-      provider: GITHUB_COPILOT_PROVIDER_ID,
+      provider,
       status: view.status,
       expiresAt: view.expiresAt,
       ...(view.status === "pending" ? { userCode: view.userCode, verificationUri: view.verificationUri } : {}),
@@ -87,8 +97,10 @@ function recordOnCard(
   });
 }
 
-/** Starts a sign-in. `profileId`, when it names a Copilot row, signs that account back in. */
-export async function startCopilotDeviceSignIn(params: {
+/** Starts a device sign-in. `profileId`, when it names a row of `provider`, signs that account back in. */
+export async function startProviderDeviceSignIn(params: {
+  provider: string;
+  deviceSignIn: ProviderDeviceSignIn;
   profileId: unknown;
   starter: string;
   respond: RespondFn;
@@ -96,23 +108,31 @@ export async function startCopilotDeviceSignIn(params: {
   /** Tells listening pages the accounts changed, once a sign-in has written one. */
   onAccountChanged: () => void;
 }): Promise<void> {
+  const { provider, deviceSignIn } = params;
   const raw = typeof params.profileId === "string" ? params.profileId.trim() : "";
   // A reconnect names a row of this provider, or nothing.
-  const originProfileId = raw.startsWith(`${GITHUB_COPILOT_PROVIDER_ID}:`) ? raw : undefined;
+  const originProfileId = raw.startsWith(`${provider}:`) ? raw : undefined;
   const chat = chatOf(params.starter);
-  const started = await startCopilotSignIn({
+  const started = await startDeviceSignIn({
+    provider,
     starter: params.starter,
     ...(originProfileId ? { originProfileId } : {}),
     log: params.log,
-    deps: liveCopilotSignInDeps(
+    deps: liveDeviceSignInDeps(
+      deviceSignIn,
       async (finish) => {
-        const result = await completeCopilotSignIn({ ...finish, stateDir: resolvePlayerOneStateDir() });
+        const result = await completeDeviceSignIn({
+          ...finish,
+          provider,
+          deviceSignIn,
+          stateDir: resolvePlayerOneStateDir(),
+        });
         if (result.ok || result.wroteProfileId) {
           params.onAccountChanged();
         }
         return result;
       },
-      chat ? (view) => recordOnCard(chat, view, params.log) : undefined,
+      chat ? (view) => recordOnCard(chat, provider, view, params.log, deviceSignIn.messages) : undefined,
     ),
   });
   if (!started.ok) {
@@ -123,10 +143,10 @@ export async function startCopilotDeviceSignIn(params: {
     });
     return;
   }
-  recordOAuthConnectStart({ log: params.log, provider: GITHUB_COPILOT_PROVIDER_ID, originProfileId });
+  recordOAuthConnectStart({ log: params.log, provider, originProfileId });
   const { signIn } = started;
   if (chat) {
-    recordOnCard(chat, signIn, params.log);
+    recordOnCard(chat, provider, signIn, params.log, deviceSignIn.messages);
   }
   params.respond(true, {
     authUrl: signIn.verificationUri,
@@ -139,13 +159,13 @@ export async function startCopilotDeviceSignIn(params: {
 
 /**
  * The state of a sign-in by its session id, for the starter that started it or the operator: waiting for the code,
- * done (with the account and the GitHub login), declined, expired or failed. A read of the gateway's own record: it
- * never reaches GitHub, however often it is asked.
+ * done (with the account and optional login), declined, expired or failed. A read of the gateway's own record: it
+ * never reaches the provider, however often it is asked.
  */
-export function readCopilotDeviceSignIn(params: unknown, reader: string, respond: RespondFn): void {
+export function readProviderDeviceSignIn(params: unknown, reader: string, respond: RespondFn): void {
   const raw = params && typeof params === "object" ? (params as { sessionId?: unknown }).sessionId : undefined;
   const sessionId = typeof raw === "string" ? raw.trim() : "";
-  const signIn = sessionId ? copilotSignInStatus(sessionId, reader) : undefined;
+  const signIn = sessionId ? deviceSignInStatus(sessionId, reader) : undefined;
   if (!signIn) {
     respond(false, undefined, {
       code: "onboard_oauth_failed",

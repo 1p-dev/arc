@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const providerRuntime = vi.hoisted(() => ({
   refreshProviderOAuthCredentialWithPlugin: vi.fn(),
 }));
-const chutes = vi.hoisted(() => ({ refreshChutesTokens: vi.fn() }));
+const radius = vi.hoisted(() => ({ refreshRadiusTokens: vi.fn() }));
 const pi = vi.hoisted(() => ({
   isPiOAuthProviderId: vi.fn(),
   refreshPiOAuthCredential: vi.fn(),
 }));
 
 vi.mock("../plugins/provider-runtime.runtime.js", () => providerRuntime);
-vi.mock("./chutes-oauth.js", () => chutes);
+vi.mock("./radius-oauth-refresh.js", () => radius);
 vi.mock("./pi-native-providers.js", () => pi);
 
 import { isTerminalOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
@@ -57,14 +57,14 @@ describe("exchangeProviderOAuthCredential", () => {
       signal,
     });
     expect(input.access).toBe("old-access");
-    expect(chutes.refreshChutesTokens).not.toHaveBeenCalled();
+    expect(radius.refreshRadiusTokens).not.toHaveBeenCalled();
     expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled();
   });
 
-  it("falls back to the runtime-owned Chutes exchange with the same signal", async () => {
-    const input = credential("chutes");
+  it("falls back to the runtime-owned Radius exchange with the same signal", async () => {
+    const input = credential("radius");
     const signal = new AbortController().signal;
-    chutes.refreshChutesTokens.mockResolvedValue({
+    radius.refreshRadiusTokens.mockResolvedValue({
       access: "fresh-access",
       refresh: "fresh-refresh",
       expires: Date.now() + 60_000,
@@ -72,7 +72,7 @@ describe("exchangeProviderOAuthCredential", () => {
 
     await exchangeProviderOAuthCredential({ credential: input, signal });
 
-    expect(chutes.refreshChutesTokens).toHaveBeenCalledWith({
+    expect(radius.refreshRadiusTokens).toHaveBeenCalledWith({
       credential: input,
       signal,
     });
@@ -81,7 +81,7 @@ describe("exchangeProviderOAuthCredential", () => {
 
   it("falls back to Pi for providers without an owned handler", async () => {
     // Only xAI still reaches Pi, and only when no plugin hook claims it: every
-    // other Pi OAuth provider exchanges at a runtime-owned seam (#452, #14),
+    // other Pi OAuth provider exchanges at its extension or core seam (#452, #14),
     // pinned by pi-oauth-refresh-guard.test.ts.
     const input = credential("xai");
     pi.refreshPiOAuthCredential.mockResolvedValue({

@@ -48,7 +48,7 @@ export const COPILOT_MODELS_METADATA_KEY = "copilotModels";
 
 /**
  * Arc's GitHub OAuth App ("Arc", registered under the 1p-dev organisation on 22 Nov 2026: device flow on, user access
- * tokens that expire, no client secret), whose sign-in "Sign in with GitHub" runs (`github-copilot-device-flow.ts`).
+ * tokens that expire, no client secret), whose sign-in "Sign in with GitHub" runs (`extensions/github-copilot/device-flow.ts`).
  * A client id is public: it names the app on GitHub's consent page and in the device flow, and proves nothing.
  */
 export const COPILOT_OAUTH_CLIENT_ID = "Ov23liQmJkaAQb8Npr01";
