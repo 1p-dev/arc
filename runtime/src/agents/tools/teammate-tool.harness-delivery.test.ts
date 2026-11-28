@@ -47,6 +47,19 @@ describe("a teammate send's answer about a working harness", () => {
     });
   });
 
+  it("carries the lead's advice to use a fresh coder (the memory nudge's R3)", async () => {
+    hoisted.details = {
+      status: "accepted",
+      sessionKey: HARNESS,
+      hopsRemaining: 99,
+      harnessReuseAdvice: "This coder carries 612k. A new piece of work does better on a fresh coder.",
+    };
+
+    expect(await send()).toMatchObject({
+      harnessReuseAdvice: "This coder carries 612k. A new piece of work does better on a fresh coder.",
+    });
+  });
+
   it("shows neither for a send that carries no harnessDelivery", async () => {
     hoisted.details = { status: "accepted", sessionKey: HARNESS, hopsRemaining: 99 };
 
@@ -54,5 +67,6 @@ describe("a teammate send's answer about a working harness", () => {
 
     expect(answer).not.toHaveProperty("harnessDelivery");
     expect(answer).not.toHaveProperty("harnessDeliveryNote");
+    expect(answer).not.toHaveProperty("harnessReuseAdvice");
   });
 });

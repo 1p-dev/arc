@@ -3,6 +3,7 @@ import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/p
 import { harnessDeliveryOutlook } from "../../acp/harness-steer.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { callGateway } from "../../gateway/call.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
@@ -48,7 +49,7 @@ import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
-import { harnessDeliveryFields } from "./harness-delivery.js";
+import { harnessDeliveryFields, harnessReuseAdviceFor } from "./harness-delivery.js";
 import { keepHeadlineHere, postHeadlineWarning } from "./headline-warnings.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
@@ -787,10 +788,21 @@ export function createAgentChatRuntime(
             replyId: exchange.replyId,
           })
         : undefined;
+    // From the harness's lead, a new turn on a coder carrying a large context: the advice to use a fresh one (R3).
+    const reuseAdvice =
+      action === "send" && exchange.incoming.toSessionKey && !stopped
+        ? harnessReuseAdviceFor({
+            outlook,
+            sessionKey: exchange.incoming.toSessionKey,
+            fromSessionKey: exchange.outgoing.fromSessionKey,
+            readEntry: readTargetEntry,
+          })
+        : undefined;
     return publicResult(
       {
         status: "accepted",
         ...(outlook ? harnessDeliveryFields(outlook) : {}),
+        ...(reuseAdvice ? { harnessReuseAdvice: reuseAdvice } : {}),
         ...stopped,
         runId: exchange.runId,
         replyId: exchange.replyId,
@@ -931,6 +943,15 @@ export const __testing = {
 };
 
 /** The stopped-session fields for a send's result (`stopped-target.ts`), from the target's row; none when unread. */
+/** The target's row, or undefined when it cannot be read: what reads it only advises. */
+function readTargetEntry(sessionKey: string): SessionEntry | undefined {
+  try {
+    return loadSessionEntry(sessionKey).entry;
+  } catch {
+    return undefined;
+  }
+}
+
 function readStoppedTarget(
   toSessionKey: string,
   fromSessionKey: string | undefined,

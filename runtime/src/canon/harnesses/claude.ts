@@ -50,6 +50,12 @@ export const CLAUDE_HARNESS = {
     // A Bash step with `run_in_background: true` and a Monitor step keep running after the step returns, and report
     // back as a turn Claude Code starts itself; both die with its process (Arc's transcript on mai, 24 Nov 2026).
     backgroundWork: { inputFlag: "run_in_background", titles: ["Monitor"] },
+    // An MCP tool's call is titled by its tool name (claude-agent-acp 0.109.0, `GenericReporter`), Claude Code's
+    // `mcp__<server>__<tool>`, and Arc's MCP is listed as `player-one` (`ARC_MCP_SERVER_NAME`).
+    memorySearchCall: {
+      title: "mcp__player-one__context_search",
+      seen: "claude-agent-acp 0.109.0 source, 28 Nov 2026",
+    },
     // claude-agent-acp pushes a steered message at priority `now` (`acp-agent.js`, `_session/steering`), which stops
     // the running generation: a Bash step moves to the background, and an MCP call is answered with Claude Code's
     // interrupt words, which are its user-refusal words (Ops' worker on 25 Nov 2026, 10:36 UTC, read them as a stop).

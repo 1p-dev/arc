@@ -86,6 +86,20 @@ export type SessionAcpWaiting = {
   reason: "all-accounts-resting";
 };
 
+/** A harness session's context fill (`SessionEntry.harnessContextFill`). */
+export type HarnessContextFill = {
+  /** Tokens in its context, as its last `usage_update` said; absent when it never said. */
+  used?: number;
+  /** Its context window, from the same update. */
+  size?: number;
+  /** When the fill last changed (ms since the epoch). */
+  at: number;
+  /** When it last called Arc's `context_search` (its definition's `acp.memorySearchCall`). */
+  memorySearchAt?: number;
+  /** Arc's turns that ended on it: above zero, the session has history. */
+  turns: number;
+};
+
 export type SessionAcpMeta = {
   backend: string;
   agent: string;
@@ -569,6 +583,12 @@ export type SessionEntry = {
   memoryReminderNextAt?: number;
   /** Completed agent replies since the previous conversation-memory reminder. */
   memoryReminderReplyCount?: number;
+  /**
+   * A coding harness session's context fill and last memory search, as its harness reported them
+   * (`acp/harness-client/context-fill.ts`), written once per turn that ends. Read by the memory nudges
+   * (`acp/harness-nudges.ts`). Absent for any other session, and for a harness session that has had no turn since.
+   */
+  harnessContextFill?: HarnessContextFill;
   /**
    * Until when (ms) a connected instance may tell this chat that a late reply
    * is ready. Passive: nothing fires at expiry, it is only compared with now

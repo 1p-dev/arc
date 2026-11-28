@@ -1392,6 +1392,92 @@ describe("agentCommand ACP runtime routing", () => {
       });
     });
 
+    describe("the memory nudge's R0: a brief from the lead that starts a turn on a coder with history", () => {
+      const NEW_BRIEF =
+        "[System notice from Arc (new-brief). Not the operator, and not your manager.] New brief: treat it as a fresh start. Search memory (the spaces your lead named, and the repo's) before you open any code.";
+
+      async function briefs(
+        fill: Record<string, unknown> | undefined,
+        sends: Array<"lead-chat" | "lead-start" | "sibling">,
+      ) {
+        const sent: string[] = [];
+        await withAcpSessionEnvInfo(async ({ storePath }) => {
+          const store = JSON.parse(fs.readFileSync(storePath, "utf8")) as Record<string, Record<string, unknown>>;
+          store["agent:codex:acp:test"] = {
+            ...store["agent:codex:acp:test"],
+            spawnedBy: "agent:main:main",
+            ...(fill ? { harnessContextFill: fill } : {}),
+          };
+          store["agent:main:main"] = { sessionId: "manager-session", updatedAt: Date.now(), label: "Arc lead" };
+          fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+          const answer = createRunTurnFromTextDeltas(["OK"]);
+          mockAcpManager({
+            runTurn: async (input: unknown) => {
+              sent.push((input as { text: string }).text);
+              await answer(input);
+            },
+          });
+          for (const [index, send] of sends.entries()) {
+            const runId = `acp-brief-${index}`;
+            if (send === "lead-start") {
+              await agentCommand(
+                {
+                  message: "Build step B",
+                  sessionKey: "agent:codex:acp:test",
+                  runId,
+                  inputProvenance: {
+                    kind: "inter_session",
+                    sourceSessionKey: "agent:main:main",
+                    sourceTool: "sessions_spawn",
+                    origin: "operator",
+                  },
+                },
+                runtime,
+              );
+              continue;
+            }
+            const [from, agentId] =
+              send === "lead-chat" ? ["agent:main:main", "main"] : ["agent:general:subagent:sibling", "general"];
+            const delivery = teamChat(from);
+            await agentCommand(
+              {
+                message: "Build step B",
+                sessionKey: "agent:codex:acp:test",
+                runId,
+                teamChat: { ...delivery, record: { ...delivery.record, fromAgentId: agentId }, runId },
+              },
+              runtime,
+            );
+          }
+        });
+        return sent;
+      }
+
+      it("ends the lead's brief with Arc's line, on the tail, when an earlier turn ended on the session", async () => {
+        const sent = await briefs({ at: 1, turns: 3, used: 412_000, size: 1_000_000 }, ["lead-chat", "lead-start"]);
+
+        expect(sent).toHaveLength(2);
+        for (const text of sent) {
+          expect(text.endsWith(`\n\n${NEW_BRIEF}`)).toBe(true);
+          expect(text.indexOf("From your manager")).toBeLessThan(text.indexOf(NEW_BRIEF));
+        }
+      });
+
+      it("adds nothing on a fresh session: no turn has ended on it, or no fill was ever recorded", async () => {
+        for (const fill of [{ at: 1, turns: 0 }, undefined]) {
+          const [text] = await briefs(fill, ["lead-chat"]);
+          expect(text).toContain("From your manager");
+          expect(text).not.toContain("new-brief");
+        }
+      });
+
+      it("adds nothing to a message that is not the lead's", async () => {
+        const [text] = await briefs({ at: 1, turns: 3 }, ["sibling"]);
+        expect(text).toContain('[Team chat: message from agent "general", not the operator]');
+        expect(text).not.toContain("new-brief");
+      });
+    });
+
     it("is tagged as its manager's when the session that started it sends it, and a sibling's or a stranger's keeps the teammate tag", async () => {
       // Roll 50 on mai, 2026-11-15: every send reached Claude Code as `[Team
       // chat: message from agent "main", not the operator]`, and it refused its
