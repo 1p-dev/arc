@@ -58,6 +58,7 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { operatorAnswerOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -175,6 +176,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
         token: params?.token,
         answer: String(params?.answer ?? ""),
         ...resolveAnswerer(client, params),
+        // The operator's own answer carries the operator's origin into the asking chat; read from the connection only.
+        ...operatorAnswerOrigin(client),
       });
       respond(result.ok, result);
     } catch (e: any) {

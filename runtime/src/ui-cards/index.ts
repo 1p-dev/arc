@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
-import { appIsTheOperator } from "../apps/permissions/index.js";
 import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import { isOperatorChatConnection } from "../gateway/operator-chat-connection.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
@@ -13,7 +13,6 @@ import { getPanelsService } from "../panels/service.js";
 import { fitPanelTitle } from "../panels/state.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readTranscriptFileSync } from "../sessions/transcript-file.js";
-import { isChatUiClient } from "../utils/message-channel.js";
 import {
   type AcceptUiResponseInput,
   type AcceptUiResponseResult,
@@ -36,6 +35,9 @@ import type { CardRecord } from "./types.js";
 import { type CardVault, type CardVaultDeps, createCardVault } from "./vault-promote.js";
 import type { CardVaultTicketGrant } from "./vault-tickets.js";
 import { ensureUiCardsTranscriptWatch } from "./watch.js";
+
+// Its owner is the gateway's connection module, so the operator inbox reads the same rule (T-7c41d2e9a8b3).
+export { isOperatorChatConnection };
 
 export type {
   AcceptUiResponseResult,
@@ -293,27 +295,6 @@ async function tellCardEdit(notice: CardEditNotice): Promise<void> {
   } catch {
     // A notice that cannot be written is lost; the values are saved, and the agent reads them when it reads the card.
   }
-}
-
-/**
- * Is this connection the operator's own chat UI? Decided from facts the
- * gateway established at connect, never from the request: the authenticated
- * operator role, server-issued caller marks (`app`, `apiKeyCaller`,
- * `localRuntimeCapability`) and the chat client identity. A node, an API key,
- * a peer's dispatch and the platform's own synthetic clients all answer no,
- * whatever client identity their connect frame declared.
- */
-export function isOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
-  // An Arc app's connection: this installation's app that an owner's device minted is the operator, like the UI
-  // (Frank, 24 Nov 2026, 23:00-23:03), so it answers a card as the person does; any other app never does.
-  const appAsOperator = appIsTheOperator(client);
-  if (appAsOperator !== undefined) {
-    return appAsOperator && client?.connect?.role === "operator";
-  }
-  if (client?.internal?.apiKeyCaller || client?.internal?.localRuntimeCapability) {
-    return false;
-  }
-  return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
 }
 
 /**

@@ -30,11 +30,12 @@
  * session-input stack into it. Nothing installed is a no-op by design.
  */
 
+import type { SessionSystemInput } from "../../agents/session-input/types.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import type { OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
+import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
 
 export const OPERATOR_REQUEST_ENTRY_TYPE = "operator-request";
 
@@ -86,6 +87,12 @@ export type OperatorChatBridge = {
       rollupKey: string;
       modelContextLimit: number;
       data: Record<string, unknown>;
+      /**
+       * The operator's origin, for an answer that came over the operator's own connection (`answeredAsOperator`):
+       * the turn it starts is the operator's (`sessions/message-origin.ts`). Absent otherwise: the entry continues
+       * the chat's last turn, as every runtime entry with no origin does.
+       */
+      origin?: "operator";
     };
   }) => Promise<unknown>;
   /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
@@ -112,6 +119,27 @@ export type OperatorChatBridge = {
   }) => Promise<boolean>;
   warn?: (message: string) => void;
 };
+
+/**
+ * Pure. The queued system input a bridge's `deliverTurn` hands the session-input queue (`gateway/server.impl.ts`):
+ * the entry's own fields, and the operator's origin only when the entry carries it (`returnOperatorAnswerToChat`). One
+ * place, so the stamp is never dropped on the way (T-7c41d2e9a8b3). The type is the queue's, imported as a type only:
+ * nothing of the session-input stack is loaded here.
+ */
+export function operatorRequestTurnInput(
+  input: Parameters<OperatorChatBridge["deliverTurn"]>[0]["input"],
+): SessionSystemInput {
+  return {
+    kind: "system",
+    type: OPERATOR_REQUEST_ENTRY_TYPE,
+    text: input.text,
+    severity: input.severity,
+    rollupKey: input.rollupKey,
+    modelContextLimit: input.modelContextLimit,
+    data: input.data,
+    ...(input.origin === "operator" ? { origin: "operator" as const } : {}),
+  };
+}
 
 /**
  * On `globalThis`: the plugin loader compiles this module a second time in its
@@ -331,11 +359,16 @@ export function noteOperatorRequestSent(params: {
  * `interrupt`: the chat asked this question and is waiting on it, so an answer
  * that arrives while the chat is working joins that run at its next safe
  * boundary instead of queueing behind it. Idle, it starts a turn.
+ *
+ * An answer that came over the operator's own connection (`answeredAsOperator`: the dashboard, or an app that acts as
+ * the owner, such as Live arc) carries the operator's origin, so the turn it starts is the operator's, as a reply typed
+ * in the chat would be (T-7c41d2e9a8b3). Joining a running turn, it never widens that run's origin. Any other answer
+ * carries none and continues the chat's last turn, as before.
  */
 export async function returnOperatorAnswerToChat(
   source: OperatorRequestSource,
   request: OperatorRequest,
-  meta?: { answeredInline?: boolean },
+  meta?: Partial<OperatorAnswerMeta>,
 ): Promise<{ handled: boolean; error?: string }> {
   const chat = operatorRequestSourceChat(source);
   if (!chat) {
@@ -368,6 +401,7 @@ export async function returnOperatorAnswerToChat(
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
+        ...(meta?.answeredAsOperator === true ? { origin: "operator" as const } : {}),
         data: entryData({
           event: "answered",
           request,

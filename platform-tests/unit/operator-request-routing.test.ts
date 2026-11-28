@@ -39,6 +39,7 @@ import { renderOpenOperatorQuestionsSection } from "../../runtime/src/channels/o
 import {
   installOperatorChatBridge,
   type OperatorChatBridge,
+  operatorRequestTurnInput,
 } from "../../runtime/src/channels/operator/request-entries.js";
 
 type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
@@ -273,6 +274,93 @@ describe("an answer goes back to the chat that asked (answered)", () => {
 
     expect(second).toMatchObject({ ok: false, error: "already_answered" });
     expect(delivered).toHaveLength(1);
+  });
+});
+
+// T-7c41d2e9a8b3 (Frank, 28 Nov 2026): the operator's own answer, as `operator.respondToRequest` marks it from the
+// connection (`answeredAsOperator`), starts the operator's turn in the asking chat. Only the answer that settled the
+// question carries it; every other answer, and every other entry, carries no origin of its own, as before.
+describe("the operator's own answer carries the operator's origin into the asking chat", () => {
+  async function ask(): Promise<string> {
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    return requestId;
+  }
+
+  it("the answer that settles the question carries it, through the bridge's queued input too", async () => {
+    install();
+    const requestId = await ask();
+
+    const result = await respondToOperatorRequest({ requestId, answer: "yes", via: "arc-app", answeredAsOperator: true });
+
+    expect(result).toMatchObject({ ok: true, sourceHandled: true });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].input).toMatchObject({ kind: "system", origin: "operator", data: { event: "answered" } });
+    // What the gateway's bridge hands the session-input queue keeps it (`gateway/server.impl.ts`).
+    expect(operatorRequestTurnInput(delivered[0].input)).toMatchObject({
+      kind: "system",
+      type: "operator-request",
+      origin: "operator",
+    });
+  });
+
+  it("an answer not marked as the operator's carries none: a channel reply, a coding tool, the app without the mark", async () => {
+    install();
+    for (const via of ["telegram", "mcp", "in-app"]) {
+      const requestId = await ask();
+      await respondToOperatorRequest({ requestId, answer: "yes", via });
+    }
+    expect(delivered).toHaveLength(3);
+    for (const one of delivered) {
+      expect(one.input.origin).toBeUndefined();
+      expect(operatorRequestTurnInput(one.input).origin).toBeUndefined();
+    }
+  });
+
+  it("a late second answer, marked as the operator's, delivers nothing: the first answer stands", async () => {
+    install();
+    const requestId = await ask();
+    await respondToOperatorRequest({ requestId, answer: "yes", via: "telegram" });
+
+    const second = await respondToOperatorRequest({
+      requestId,
+      answer: "yes",
+      via: "arc-app",
+      answeredAsOperator: true,
+    });
+
+    expect(second).toMatchObject({ ok: false, error: "already_answered" });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].input.origin).toBeUndefined();
+  });
+
+  it("an expired question, answered by the operator after its deadline, delivers no stamped answer", async () => {
+    install();
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      timeoutMs: 1,
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const late = await respondToOperatorRequest({ requestId, answer: "yes", via: "arc-app", answeredAsOperator: true });
+
+    expect(late).toMatchObject({ ok: false, error: "already_timed_out" });
+    expect(delivered.filter((one) => one.input.origin === "operator")).toEqual([]);
+  });
+
+  it("an answer an agent passes on with operator_answer carries none", async () => {
+    const conversation = "agent:main:telegram:direct";
+    setOperatorOutboundSender(async () => ({ ok: true, messageId: "m-9", conversationId: "c-1", sessionKey: conversation }));
+    install();
+    const requestId = await ask();
+
+    await createOperatorAnswerTool(conversation).execute("id", { requestId, answer: "yes" });
+
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].input.origin).toBeUndefined();
   });
 });
 

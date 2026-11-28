@@ -28,7 +28,11 @@ import { isArcConfigPath } from "../arc-live/pretend.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
-import { installOperatorChatBridge, OPERATOR_REQUEST_ENTRY_TYPE } from "../channels/operator/request-entries.js";
+import {
+  installOperatorChatBridge,
+  OPERATOR_REQUEST_ENTRY_TYPE,
+  operatorRequestTurnInput,
+} from "../channels/operator/request-entries.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import {
   listChannelMessageCapabilitiesForChannel,
@@ -2377,15 +2381,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         sessionKey: params.sessionKey,
         idempotencyKey: params.idempotencyKey,
         steerMode: params.steerMode,
-        input: {
-          kind: "system",
-          type: OPERATOR_REQUEST_ENTRY_TYPE,
-          text: params.input.text,
-          severity: params.input.severity,
-          rollupKey: params.input.rollupKey,
-          modelContextLimit: params.input.modelContextLimit,
-          data: params.input.data,
-        },
+        input: operatorRequestTurnInput(params.input),
       }),
     chatTitle: (sessionKey) => {
       const { entry } = loadSessionEntry(sessionKey);
