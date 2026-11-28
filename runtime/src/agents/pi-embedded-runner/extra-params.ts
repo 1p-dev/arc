@@ -2,7 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
-import { curatedModelParams } from "../../catalog/curated-models.js";
+import { curatedModelParams, isCuratedModel, isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   prepareProviderExtraParams as prepareProviderExtraParamsRuntime,
@@ -41,6 +41,7 @@ import {
   appliesAnthropicNativeCacheControl,
   createAnthropicMessagesStableCachePlacementWrapper,
   createAnthropicNativeCacheControlWrapper,
+  createInterimAnthropicMessagesCacheControlWrapper,
 } from "./proxy-stream-wrappers.js";
 import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
@@ -308,6 +309,13 @@ export function applyExtraParamsToAgent(
       provider === "anthropic-vertex" ? undefined : toolPlan,
       onToolPlanDrift,
     );
+  } else if (!isCuratedProvider(provider) && isCuratedModel("anthropic", modelId)) {
+    // INTERIM: replaced by router step 1's cache split.
+    // Custom or router (non-curated) rows talking `anthropic-messages` with a
+    // curated Anthropic id get 1h cache_control, system-block split, and
+    // tool-schema caching (self-gated on `model.api`; RunToolPlan / defer_loading
+    // stays off).
+    agent.streamFn = createInterimAnthropicMessagesCacheControlWrapper(agent.streamFn, effectiveExtraParams);
   }
   // Every other route that sends Anthropic's message format (Kimi, MiniMax, the
   // gateways' Claude rows) keeps pi-ai's own marks, and nothing above
