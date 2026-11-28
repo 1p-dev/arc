@@ -14,6 +14,7 @@ const ENABLE_API: Record<GoogleWorkspaceService, { label: string; id: string }> 
   sheets: { label: "Sheets", id: "sheets.googleapis.com" },
   slides: { label: "Slides", id: "slides.googleapis.com" },
   tasks: { label: "Tasks", id: "tasks.googleapis.com" },
+  youtube: { label: "YouTube", id: "youtube.googleapis.com" },
 };
 
 const CONSOLE = "https://console.cloud.google.com";

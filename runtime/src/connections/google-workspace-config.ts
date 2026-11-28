@@ -29,6 +29,11 @@ const DIRECTORY = `${ADMIN}.directory`;
  * Workspace admin role. `user.security` (app passwords, tokens, backup
  * codes, sign-out) and the Chrome printers scope have no read-only twin that
  * covers the same calls, so read-only leaves those calls out.
+ *
+ * A service without a `readwrite` list (such as `youtube`) is strictly
+ * read-only: it always requests only its `readonly` scopes even when the
+ * connection's access choice is `readwrite`, never reports `readwrite` as
+ * granted, and refuses `readwrite` use.
  */
 const SERVICE_CATALOGUE = {
   admin: {
@@ -96,7 +101,13 @@ const SERVICE_CATALOGUE = {
     readonly: ["https://www.googleapis.com/auth/tasks.readonly"],
     readwrite: ["https://www.googleapis.com/auth/tasks"],
   },
-} as const satisfies Record<string, { api: string; readonly: readonly string[]; readwrite: readonly string[] }>;
+  // Read-only only (T-71b197e063ee): no write scope is ever requested or granted.
+  // Scope reference: https://developers.google.com/identity/protocols/oauth2/scopes#youtube
+  youtube: {
+    api: "YouTube Data API v3",
+    readonly: ["https://www.googleapis.com/auth/youtube.readonly"],
+  },
+} as const satisfies Record<string, { api: string; readonly: readonly string[]; readwrite?: readonly string[] }>;
 
 /**
  * The other Admin SDK APIs the installed gws reaches, requested with Workspace
@@ -196,6 +207,10 @@ export function isGoogleWorkspaceService(value: string): value is GoogleWorkspac
   return Object.hasOwn(SERVICE_CATALOGUE, value);
 }
 
+export function isReadOnlyGoogleWorkspaceService(service: GoogleWorkspaceService): boolean {
+  return !("readwrite" in SERVICE_CATALOGUE[service]);
+}
+
 export function isGoogleWorkspaceCapability(value: string): value is GoogleWorkspaceCapability {
   return value === GMAIL_SETTINGS.capability || Object.hasOwn(ADMIN_EXTRAS, value) || isGoogleWorkspaceService(value);
 }
@@ -220,11 +235,12 @@ export function grantedGoogleWorkspaceAccess(
       : "none";
   }
   const levels = isGoogleWorkspaceService(capability) ? SERVICE_CATALOGUE[capability] : ADMIN_EXTRAS[capability];
-  const own = holdsEvery(scopes, levels.readwrite)
-    ? "readwrite"
-    : holdsEvery(scopes, levels.readonly)
-      ? "readonly"
-      : "none";
+  const own =
+    "readwrite" in levels && holdsEvery(scopes, levels.readwrite)
+      ? "readwrite"
+      : holdsEvery(scopes, levels.readonly)
+        ? "readonly"
+        : "none";
   if (isGoogleWorkspaceService(capability)) {
     return own;
   }
@@ -350,7 +366,10 @@ export function googleWorkspaceIntentOptions(options: GoogleWorkspaceOptions): R
 export function googleWorkspaceScopes(options: GoogleWorkspaceOptions): string[] {
   return uniqueStrings([
     ...IDENTITY_SCOPES,
-    ...options.services.flatMap((service) => SERVICE_CATALOGUE[service][options.access]),
+    ...options.services.flatMap((service) => {
+      const levels = SERVICE_CATALOGUE[service];
+      return options.access === "readwrite" && "readwrite" in levels ? levels.readwrite : levels.readonly;
+    }),
     ...(options.services.includes(ADMIN_SERVICE)
       ? Object.values(ADMIN_EXTRAS).flatMap((extra) => extra[options.access])
       : []),

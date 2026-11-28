@@ -79,6 +79,13 @@ const GWS_SERVICE_ALIASES: Readonly<Record<string, GoogleWorkspaceCapability>> =
   reports: "admin-reports",
 };
 
+/**
+ * Capabilities on the Google Workspace connection that the installed gws CLI
+ * (0.22.5) does not register and refuses with "Unknown service". Agents reach
+ * them through `connections` `request` or `use` instead of `exec` + `gws`.
+ */
+const NON_GWS_CAPABILITIES = new Set<string>(["youtube"]);
+
 const API_VERSION_FLAG = "--api-version";
 
 /**
@@ -116,7 +123,7 @@ function resolveGwsService(
   if (Object.hasOwn(GWS_SERVICE_ALIASES, name)) {
     return { capability: GWS_SERVICE_ALIASES[name], commandArgs };
   }
-  return Object.hasOwn(GOOGLE_WORKSPACE_API_TARGETS, name)
+  return Object.hasOwn(GOOGLE_WORKSPACE_API_TARGETS, name) && !NON_GWS_CAPABILITIES.has(name)
     ? { capability: name as GoogleWorkspaceCapability, commandArgs }
     : undefined;
 }

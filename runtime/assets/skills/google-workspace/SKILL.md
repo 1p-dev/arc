@@ -1,6 +1,6 @@
 ---
 name: google-workspace
-description: "Router for acting through the operator's connected Google account with the gws CLI: Gmail read, search, labels, filters and triage, Calendar events, agenda and free/busy, Drive files, folders, sharing and upload, Docs, Sheets (read, append rows), Slides, Forms, Keep, Tasks, Chat, Meet, Google contacts, and Workspace admin (users, groups, audit logs, Apps Script, Classroom, Vault). Also guides connecting Google (consent screen, APIs) and Google Drive folder sync from this chat. A plain email send is email-send; notifying the operator is communication."
+description: "Router for acting through the operator's connected Google account with the gws CLI or connections request: Gmail read, search, labels, filters and triage, Calendar events, agenda and free/busy, Drive files, folders, sharing and upload, Docs, Sheets (read, append rows), Slides, Forms, Keep, Tasks, Chat, Meet, Google contacts, YouTube (read-only subscriptions, playlists and channels), and Workspace admin (users, groups, audit logs, Apps Script, Classroom, Vault). Also guides connecting Google (consent screen, APIs) and Google Drive folder sync from this chat. A plain email send is email-send; notifying the operator is communication."
 metadata:
   {"player-one": {"emoji": "🏢", "always": true}}
 disable-model-invocation: true
@@ -29,7 +29,7 @@ First principle: a completed connection does not sign a bare shell process into 
 
 There is no separate Arc settings page for this flow. The agent guides the tenant administrator, the administrator uses Google's own Cloud and consent screens, and the trusted runtime handles OAuth and returns the result to this exact chat.
 
-New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides and Tasks, plus the optional Workspace admin service described below. The Workspaces **Add Google Drive** action reuses the same Drive read/write connection for folder sync; it does not start a second OAuth flow or store another Google account. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
+New guided connections currently support Calendar, Docs, Drive API access, Gmail, Sheets, Slides, Tasks and YouTube (read-only), plus the optional Workspace admin service described below. The Workspaces **Add Google Drive** action reuses the same Drive read/write connection for folder sync; it does not start a second OAuth flow or store another Google account. For another Google service, do not invent scopes or fall back to `gcloud`; explain that the guided adapter does not yet cover it.
 
 ### Workspaces Add Google Drive handoff
 
@@ -48,6 +48,8 @@ Tell the user they can start with only what they need and add services later. Ne
 Explain that read/write lets Arc carry out actions the user requests, such as creating calendar events, sending mail or editing files, while read-only prevents those changes. The chosen access level applies to every service in this connection request. Recommend read/write for most people, but never choose it silently or infer the answer from the original task. Wait for the user's explicit choice and pass `readwrite` or `readonly` unchanged to both `requirements` and `start`.
 
 **Gmail settings: filters and vacation reply** is a separate opt-in. Gmail read/write covers reading, labelling, archiving and sending mail, but Google keeps creating or changing filters and the vacation reply behind its own permission, which this option adds. It needs Gmail with read/write access, and filters can archive, delete or relabel incoming mail, so it stays off unless the user turns it on; suggest it only when they want Arc to manage filters or the vacation reply. Forwarding, delegates and send-as aliases are outside it. Pass the form's answer as `gmailSettings` (`true` when turned on; leave it out or pass `false` otherwise) to both `requirements` and `start`. If `requirements` says Gmail settings needs Gmail selected with read and write access, ask the user to add Gmail with read/write or leave Gmail settings off.
+
+**YouTube (read-only)** requests only `https://www.googleapis.com/auth/youtube.readonly`, even when the connection's access level is read/write. It lets Arc view the connected account's channels, subscriptions, playlists and playlist items, and never creates, edits or deletes YouTube content. The installed `gws` CLI (0.22.5) does not support the YouTube Data API and refuses `gws youtube ...` with "Unknown service"; agents read YouTube through the `connections` tool instead (`action:"request"` or `action:"use"` with `capability:"youtube"`, `access:"readonly"`, on `youtube.googleapis.com` under `/youtube/v3/`, for example `GET /youtube/v3/subscriptions` or `GET /youtube/v3/playlists` with `query:{part:"snippet",mine:"true"}`).
 
 **Workspace admin (optional, admin accounts only)** is an optional service for administering the organisation's Google Workspace through the Admin SDK: users, groups and their members, organisational units, devices, domains, admin roles, custom user fields, calendar resources and Chrome printers (the Directory API), audit logs and usage reports (Reports), and moving a leaving user's Drive and Calendar data to someone else (Data Transfer). Most connections do not need it. Never suggest it unless the user explicitly asks to manage the organisation's users, groups or devices, and never add it to a connection on your own initiative. Before they select it, say two things plainly: it lets Arc change things for the whole organisation, such as creating or deleting users, resetting passwords and changing group membership; and Google answers it only when the connected account has a Google Workspace admin role, so an ordinary account gets a refusal from Google even after consent. Group settings (who can join, post to and view a group), licences, Cloud Identity, Alert Center and Vault are outside it, because the installed `gws` cannot call those APIs; `gws-admin` describes the separate sign-in an operator can approve for them.
 
@@ -80,6 +82,7 @@ Google requires each selected Workspace API to be enabled separately in the same
 | Docs | Reading and editing a known Google document | [Enable Google Docs API](https://console.cloud.google.com/apis/enableflow;apiid=docs.googleapis.com) |
 | Sheets | Reading and editing a known spreadsheet | [Enable Google Sheets API](https://console.cloud.google.com/apis/enableflow;apiid=sheets.googleapis.com) |
 | Slides | Reading and editing a known presentation | [Enable Google Slides API](https://console.cloud.google.com/apis/enableflow;apiid=slides.googleapis.com) |
+| YouTube (read-only) | Viewing channels, subscriptions and playlists | [Enable YouTube Data API v3](https://console.cloud.google.com/apis/enableflow;apiid=youtube.googleapis.com) |
 | Workspace admin (optional) | Users, groups, members, org units and devices; audit and usage reports; data transfers | [Enable Admin SDK API](https://console.cloud.google.com/apis/enableflow;apiid=admin.googleapis.com) |
 
 The general [Google Workspace API enablement guide](https://developers.google.com/workspace/guides/enable-apis) is the fallback when a direct link changes or does not open correctly.
@@ -124,9 +127,11 @@ To turn on Gmail settings for an existing connection, confirm the user wants it 
 
 To add Workspace admin to an existing connection, only when the user asks for it, confirm the two points in the Workspace admin paragraph above, then call `requirements` and `start` with the same connection reference and `options:{services:["admin"],access}`. The administrator enables the Admin SDK API in the original Cloud project. A connection that added Workspace admin before reports and data transfers were part of it approves them the same way, with the same `services` and `access`.
 
+To add YouTube (read-only) to an existing connection, call `requirements` and `start` with the same connection reference and `options:{services:["youtube"],access:"readonly"}`. The administrator enables the YouTube Data API v3 in the original Cloud project and completes Google's consent screen; Google keeps the services the connection already has.
+
 ### Verify selected services after connection
 
-A successful `connected` card and Vault binding prove the account is authorised; they do not prove that every selected API is enabled in Google Cloud. Before reporting setup complete, verify each selected service separately with the smallest safe read unless the user declines. Calendar can list a small event page, Gmail can read the mailbox profile, Drive can list one file's metadata, Tasks can list one task list, and Workspace admin can list one user with `gws admin-reports:directory_v1 users list --params '{"customer":"my_customer","maxResults":1}'`. The installed `gws` has no `admin` service: Workspace admin commands are always spelled `gws admin-reports:directory_v1 <resource> <method>`, as `gws-admin` describes.
+A successful `connected` card and Vault binding prove the account is authorised; they do not prove that every selected API is enabled in Google Cloud. Before reporting setup complete, verify each selected service separately with the smallest safe read unless the user declines. Calendar can list a small event page, Gmail can read the mailbox profile, Drive can list one file's metadata, Tasks can list one task list, YouTube can call `connections` `action:"request"` with `capability:"youtube"`, `access:"readonly"`, `method:"GET"`, `path:"/youtube/v3/channels"`, `query:{part:"id",mine:"true"}`, and Workspace admin can list one user with `gws admin-reports:directory_v1 users list --params '{"customer":"my_customer","maxResults":1}'`. The installed `gws` has no `admin` service: Workspace admin commands are always spelled `gws admin-reports:directory_v1 <resource> <method>`, as `gws-admin` describes.
 
 Docs, Sheets and Slides need a concrete resource before their APIs can be read. Ask the user for a document, spreadsheet or presentation link, or its ID, then use a read-only metadata request. If they want Arc to locate the resource by name or folder instead, Drive must also be selected and enabled. Do not create a test file without explicit approval.
 
@@ -186,6 +191,7 @@ Match the user's request to one of these skills and load it:
 | Reseller (subscriptions, customers) | `gws-reseller` | Reseller API |
 | Google Slides (presentations) | `gws-slides` | Slides API |
 | Google Vault (holds, exports) | `gws-vault` | Vault API |
+| YouTube (read-only channels, subscriptions, playlists) | none (`connections` `request` or `use` with `capability:"youtube"`, `access:"readonly"`) | YouTube Data API v3 (`/youtube/v3/`); `gws` does not support YouTube |
 
 ## Multiple services
 

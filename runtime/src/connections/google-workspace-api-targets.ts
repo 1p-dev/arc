@@ -40,6 +40,7 @@ export const GOOGLE_WORKSPACE_API_TARGETS = {
   sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefixes: ["/v4/"] },
   slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefixes: ["/v1/"] },
   tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefixes: ["/tasks/v1/"] },
+  youtube: { label: "YouTube", host: "youtube.googleapis.com", pathPrefixes: ["/youtube/v3/"] },
 } as const;
 
 export type GoogleWorkspaceApiCapability = keyof typeof GOOGLE_WORKSPACE_API_TARGETS;

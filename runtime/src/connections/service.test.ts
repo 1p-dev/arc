@@ -508,6 +508,148 @@ describe("generic connection service", () => {
     });
   });
 
+  describe("YouTube (read-only)", () => {
+    const YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly";
+
+    it("binds YouTube read-only on youtube.googleapis.com under /youtube/v3/ with GET and HEAD only", async () => {
+      const { prepare, requestUse } = prepareGoogleUse([YOUTUBE_READONLY], "youtube", "readonly");
+
+      await expect(prepare()).resolves.toMatchObject({
+        bindingId: "binding-settings",
+        purpose: "use YouTube read-only through a connected runtime",
+      });
+      expect(requestUse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          policy: expect.objectContaining({
+            host: "youtube.googleapis.com",
+            pathPrefixes: ["/youtube/v3/"],
+            methods: ["GET", "HEAD"],
+          }),
+        }),
+      );
+    });
+
+    it("refuses readwrite use of YouTube even when youtube.readonly is granted", async () => {
+      const { prepare, requestUse } = prepareGoogleUse([YOUTUBE_READONLY], "youtube", "readwrite");
+
+      await expect(prepare()).rejects.toMatchObject({
+        code: "missing_capability",
+        message: expect.stringMatching(/YouTube supports read-only access only/u),
+      });
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+
+    it("refuses YouTube read-only when the connection does not hold youtube.readonly", async () => {
+      const { prepare, requestUse } = prepareGoogleUse(
+        ["https://www.googleapis.com/auth/calendar"],
+        "youtube",
+        "readonly",
+      );
+
+      await expect(prepare()).rejects.toThrow(/YouTube read-only access was not granted/u);
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+
+    it("calls YouTube Data API v3 through connections request with GET only and lists youtube as callable", async () => {
+      const calls: Array<{ url: string; method?: string; auth?: string | null }> = [];
+      const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = textFromUnknown(url);
+        if (href.startsWith("https://oauth2.googleapis.com/")) {
+          return new Response(JSON.stringify({ access_token: "yt-short-lived", expires_in: 3600 }), { status: 200 }); // secret-scan-ok: fixture
+        }
+        calls.push({ url: href, method: init?.method, auth: new Headers(init?.headers).get("authorization") });
+        return new Response(JSON.stringify({ items: [{ id: "sub-1" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      });
+      const service = createConnectionService({
+        callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+        deliver: vi.fn(),
+        store: {} as any,
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        service: {
+          listItems: vi.fn(async () => [
+            {
+              id: "google-account-1",
+              projectId: DEFAULT_PROJECT_ID,
+              status: "active",
+              currentVersion: 1,
+              updatedAt: 7,
+              metadata: {
+                kind: "oauth-bundle",
+                tags: ["google-workspace"],
+                provenance: { provider: "google-workspace", accountHint: "me@example.test" }, // pii-ok: reserved test domain
+              },
+            },
+          ]),
+          checkItemAccess: vi.fn(async () => ({ allowed: true, item: connectedGoogleItem() })),
+          getManagedItem: vi.fn(async () => ({ ...connectedGoogleItem(), currentVersion: 1 })),
+          resolveForIntegration: vi.fn(async () =>
+            serializeGoogleWorkspaceOAuthBundle({
+              clientId: "client-id",
+              clientSecret: "client-secret", // secret-scan-ok: fixture
+              refreshToken: "refresh-token", // secret-scan-ok: fixture
+              scopes: [YOUTUBE_READONLY],
+            }),
+          ),
+        } as any,
+      });
+
+      const listed = await service.runtime.list();
+      expect(listed[0]?.capabilities).toContainEqual({ id: "youtube", label: "YouTube" });
+
+      const connectionRef = {
+        source: "connection" as const,
+        provider: "player-one" as const,
+        adapter: "google-workspace",
+        id: "google-account-1",
+      };
+      const caller = { agentId: "main", sessionKey: "agent:main:chat-1", projectId: "project-1" };
+      // Omitting access defaults YouTube to read-only.
+      const answer = await service.runtime.request({
+        connectionRef,
+        capability: "youtube",
+        method: "GET",
+        path: "/youtube/v3/subscriptions",
+        query: { part: "snippet", mine: "true" },
+        caller,
+      });
+      expect(answer.status).toBe(200);
+      expect(JSON.parse(answer.body ?? "{}")).toEqual({ items: [{ id: "sub-1" }] });
+      expect(calls).toEqual([
+        {
+          url: "https://youtube.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true",
+          method: "GET",
+          auth: "Bearer yt-short-lived",
+        },
+      ]);
+
+      await expect(
+        service.runtime.request({
+          connectionRef,
+          capability: "youtube",
+          method: "POST",
+          path: "/youtube/v3/playlists",
+          body: "{}",
+          caller,
+        }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      await expect(
+        service.runtime.request({
+          connectionRef,
+          capability: "youtube",
+          access: "readwrite",
+          method: "POST",
+          path: "/youtube/v3/playlists",
+          body: "{}",
+          caller,
+        }),
+      ).rejects.toMatchObject({ code: "missing_capability" });
+    });
+  });
+
   it("gives a flow of the connection's own project use of it, under the flow's name and not the project's", async () => {
     const checkItemAccess = vi
       .fn()

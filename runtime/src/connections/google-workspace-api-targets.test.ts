@@ -47,6 +47,12 @@ const MUST_ADMIT: Record<GoogleWorkspaceApiCapability, string[]> = {
   sheets: ["/v4/spreadsheets/1a2b3c/values/A1"],
   slides: ["/v1/presentations/1a2b3c"],
   tasks: ["/tasks/v1/lists/@default/tasks"],
+  youtube: [
+    "/youtube/v3/channels?part=snippet&mine=true",
+    "/youtube/v3/subscriptions?part=snippet&mine=true",
+    "/youtube/v3/playlists?part=snippet,contentDetails&mine=true",
+    "/youtube/v3/playlistItems?part=snippet&playlistId=PL123",
+  ],
 };
 
 /** Paths a capability must never reach, even though they look adjacent. */
@@ -62,6 +68,7 @@ const MUST_DENY: Partial<Record<GoogleWorkspaceApiCapability, string[]>> = {
   ],
   "admin-reports": ["/admin/directory/v1/users", "/admin/datatransfer/v1/transfers", "/admin/reports/v2/x"],
   "admin-datatransfer": ["/admin/directory/v1/users", "/admin/reports/v1/activity/users/all/applications/login"],
+  youtube: ["/youtube/v2/channels", "/upload/youtube/v3/videos", "/oauth2/v4/token"],
 };
 
 describe("google workspace api targets", () => {
