@@ -20,7 +20,6 @@ import type {
   EnrichedRouterModel,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
-  ProviderRouterCapabilities,
   ProviderRouterWireBaseUrlsFn,
   RouterCapabilityReport,
 } from "../agents/providers/router-provider.types.js";

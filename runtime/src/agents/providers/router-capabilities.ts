@@ -44,7 +44,7 @@ export function clearRouterCapabilitiesCache(provider?: string): void {
     return;
   }
   const prefix = `${normalizeProviderId(provider) || provider.trim().toLowerCase()}`;
-  for (const key of [...capabilityCache.keys()]) {
+  for (const key of capabilityCache.keys()) {
     if (key === prefix || key.startsWith(`${prefix}::`)) {
       capabilityCache.delete(key);
     }
@@ -97,7 +97,7 @@ async function probeWireSurface(params: {
   fetchImpl: typeof fetch;
 }): Promise<RouterCapabilityStatus> {
   try {
-    const headers: Record<string, string> = { ...(params.headers ?? {}) };
+    const headers: Record<string, string> = { ...params.headers };
     const key = params.apiKey?.trim();
     if (key && !headers.authorization && !headers["x-api-key"]) {
       headers.authorization = `Bearer ${key}`;

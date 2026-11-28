@@ -206,7 +206,7 @@ async function captureWrappedRequest(params: {
     systemPrompt: "You are a helpful assistant.",
     messages: [{ role: "user", content: "Hello", timestamp: 1 }],
   };
-  agent.streamFn?.(params.model, context, contractOpts);
+  void agent.streamFn?.(params.model, context, contractOpts);
 
   return {
     appliedParams,

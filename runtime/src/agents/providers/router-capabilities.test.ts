@@ -16,7 +16,7 @@ afterEach(() => {
 describe("router-capabilities", () => {
   it("probes multi-wire endpoints and reports verified vs dropped wires cleanly", async () => {
     const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
+      const url = typeof input === "string" ? input : input.href;
       if (url.endsWith("/v1/messages")) {
         return new Response(JSON.stringify({ error: { type: "invalid_request_error" } }), { status: 400 });
       }
