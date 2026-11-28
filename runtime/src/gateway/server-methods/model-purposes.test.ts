@@ -272,7 +272,7 @@ describe("models.purposes", () => {
       });
     });
 
-    it("lists the platform's voice provider first as Player One Provider, Included, in effect while nothing is chosen", () => {
+    it("lists the platform's voice provider first as Player One Voice, Included, in effect while nothing is chosen", () => {
       // KINDS stands in for player-one-voice: the provider holding the platform's key.
       const media = () => [
         mediaProvider(IMAGE, ["image"]),
@@ -285,7 +285,7 @@ describe("models.purposes", () => {
       const [first] = payload.purposes.transcription.providers;
       expect(first).toMatchObject({
         provider: KINDS,
-        label: "Player One Provider",
+        label: "Player One Voice",
         accountKind: "included",
         usable: true,
         current: { row: "transcribe-file", status: "current" },

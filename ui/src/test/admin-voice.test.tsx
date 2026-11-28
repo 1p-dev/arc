@@ -311,7 +311,7 @@ describe("Admin > Voice Models > Speech", () => {
 });
 
 describe("Admin > Voice Models > Transcription", () => {
-  const PLATFORM = listRow({ key: "player-one-voice/whisper-large-v3-turbo", provider: "player-one-voice", id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", label: "Player One Provider", accountKind: "included", billing: "included", decidedBy: "nothing" });
+  const PLATFORM = listRow({ key: "player-one-voice/whisper-large-v3-turbo", provider: "player-one-voice", id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", label: "Player One Voice", accountKind: "included", billing: "included", decidedBy: "nothing" });
   const OWN = listRow({ key: "player-one-fixture-l6/transcribe-file", provider: "player-one-fixture-l6", id: "transcribe-file", name: "Fixture Transcribe File", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
   const SPARE = listRow({ key: "player-one-fixture-b/transcribe-b", provider: "player-one-fixture-b", id: "transcribe-b", name: "Fixture Transcribe B", accountKind: "api", billing: "pay_per_use", decidedBy: "blocked" });
 
@@ -319,12 +319,12 @@ describe("Admin > Voice Models > Transcription", () => {
     answer("transcription").lists = kindLists([PLATFORM, OWN], [SPARE]);
   });
 
-  it("shows the one chain in order, Player One Provider first and Included", async () => {
+  it("shows the one chain in order, Player One Voice first and Included", async () => {
     renderAt("/admin/voice/transcription");
     await waitFor(() => upperList());
     expect(keysIn(upperList())).toEqual([PLATFORM.key, OWN.key]);
     expect(rowOf(PLATFORM.key).querySelector('[data-account-kind="included"]')).not.toBeNull();
-    expect(within(rowOf(PLATFORM.key)).getByText("Player One Provider")).toBeTruthy();
+    expect(within(rowOf(PLATFORM.key)).getByText("Player One Voice")).toBeTruthy();
     expect(within(lowerList()).getByText("Fixture Transcribe B")).toBeTruthy();
   });
 

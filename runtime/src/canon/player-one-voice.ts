@@ -1,5 +1,5 @@
 /**
- * Canon fact: Player One Provider, the platform's own voice-only provider.
+ * Canon fact: Player One Voice, the platform's own voice-only provider.
  *
  * An installation given `GROQ_API_KEY` carries the platform's key for voice.
  * It used to sit in the operator's auth-profile store as a `groq` account
@@ -9,7 +9,7 @@
  * customer chat on the platform's key (#764's "mechanism still owed").
  *
  * Now the key belongs to a provider of its own, `player-one-voice`, shown as "Player One
- * Provider" with the label "Included" (operator, 2026-09-26). It serves the
+ * Voice" with the label "Included" (renamed from "Player One Provider", 2026-11-28). It serves the
  * voice purposes below and nothing else: no chat model, no pick, no fallback,
  * no router selection, no proxy, no models-tool set. It is not `groq`, so no
  * Groq reader meets it; the chat surfaces that could still be handed its id
@@ -44,7 +44,7 @@ export const PLAYER_ONE_VOICE_PROVIDER_ID = "player-one-voice";
 export const PLAYER_ONE_VOICE_PROFILE_ID = `${PLAYER_ONE_VOICE_PROVIDER_ID}:platform`;
 
 /** What the operator sees it called. */
-export const PLAYER_ONE_VOICE_DISPLAY_NAME = "Player One Provider";
+export const PLAYER_ONE_VOICE_DISPLAY_NAME = "Player One Voice";
 
 /** The small label beside the name: the platform supplies it, the operator connects nothing. */
 export const PLAYER_ONE_VOICE_LABEL = "Included";
