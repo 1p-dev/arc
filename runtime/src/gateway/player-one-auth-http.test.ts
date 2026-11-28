@@ -131,7 +131,10 @@ describe("Player One auth HTTP handler", () => {
       // What may sign in from a signed-in browser: a phone app reads this before it offers that path.
       signIn: {
         methods: ["password"],
-        deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
+        deviceCode: {
+          platforms: ["windows", "macos", "linux", "browser", "ios", "android"],
+          appRedirects: ["dev.1p.sidekick:/connect", "https://1p.dev/sidekick-app/connect"],
+        },
       },
     });
     expect(typeof service.gatewayUrl).toBe("string");
@@ -1225,6 +1228,34 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  it("takes a phone app at its verified https link too, and refuses anything that only resembles it", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const LINK = "https://1p.dev/sidekick-app/connect";
+    for (const platform of ["ios", "android"]) {
+      const ok = await requestCode(handler, sessionToken, { ...approval, platform, redirectUri: LINK });
+      expect(ok.status, platform).toBe(200);
+    }
+    const stored = Object.values(storedCodes());
+    expect(stored.every((record) => record.redirectUri === LINK)).toBe(true);
+    expect(
+      stored.every((record) => JSON.stringify(record.grant) === JSON.stringify(["node", "operator", "renewal-key"])),
+    ).toBe(true);
+    for (const body of [
+      { platform: "macos", redirectUri: LINK },
+      { platform: "browser", redirectUri: LINK },
+      { platform: "ios", redirectUri: `${LINK}?code=stolen` },
+      { platform: "ios", redirectUri: `${LINK}/` },
+      { platform: "ios", redirectUri: "http://1p.dev/sidekick-app/connect" },
+      { platform: "android", redirectUri: "https://www.1p.dev/sidekick-app/connect" },
+      { platform: "android", redirectUri: "https://1p.dev.evil.example/sidekick-app/connect" },
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...approval, ...body });
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
   it("signs a phone in from its QR code only after the person approves it on the page", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
@@ -2203,7 +2234,10 @@ describe("sign in with Player One", () => {
       signIn: {
         methods: ["platform"],
         platform: { ready: true },
-        deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
+        deviceCode: {
+          platforms: ["windows", "macos", "linux", "browser", "ios", "android"],
+          appRedirects: ["dev.1p.sidekick:/connect", "https://1p.dev/sidekick-app/connect"],
+        },
       },
     });
 

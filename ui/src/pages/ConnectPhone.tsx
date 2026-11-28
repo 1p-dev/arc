@@ -6,7 +6,7 @@ import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createPlayerOneAuthApi, type DeviceCodeStatus } from "@/gateway/playerOneAuthApi";
 import { getPlayerOneAuthUrl, loadConfig } from "@/gateway/settings";
-import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin } from "@/lib/device-connect";
+import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin, sidekickSignInLink } from "@/lib/device-connect";
 
 /**
  * "Sign in a phone": a QR code the Sidekick phone app scans to sign in as the
@@ -25,9 +25,15 @@ import { DEVICE_CONNECT_APP_REDIRECT, pageOrigin } from "@/lib/device-connect";
  * only on request, never logged or put in the address bar, cleared when the
  * page is left, and the page says so. "New code" replaces it.
  *
- * The link is `dev.1p.sidekick://sign-in?url=<this origin>&code=<code>&verifier=<verifier>`.
- * The phone's camera app opens it in Sidekick; Sidekick's own "Scan a QR code"
- * reads it too (`parse_sign_in_link` in the Sidekick Mobile engine).
+ * The link is `https://1p.dev/sidekick-app/sign-in#url=<this origin>&code=<code>&verifier=<verifier>`
+ * (`sidekickSignInLink`). A verified https link, not the custom scheme
+ * `dev.1p.sidekick:` it replaced, which another Android app could claim; the
+ * code and verifier after the `#`, so no web server receives them, 1p.dev's
+ * included, when a phone without the app opens it there. The phone's camera
+ * app opens it in Sidekick; Sidekick's own "Scan a QR code" reads it too
+ * (`parse_sign_in_link` in the Sidekick Mobile engine), in apps from before the
+ * change as well. The phone still redeems the code at this instance, which it
+ * is named by `url`.
  */
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
@@ -114,13 +120,10 @@ export default function ConnectPhone() {
         // after the person approves that phone here.
         approveAfterClaim: true,
       });
-      const link = new URL("dev.1p.sidekick://sign-in");
-      link.searchParams.set("url", pageOrigin());
-      link.searchParams.set("code", code);
-      link.searchParams.set("verifier", verifier);
+      const link = sidekickSignInLink(pageOrigin(), code, verifier);
       const madeAt = Date.now();
       setNow(madeAt);
-      setShown({ link: link.toString(), code, expiresAt: madeAt + CODE_LIFETIME_MS });
+      setShown({ link, code, expiresAt: madeAt + CODE_LIFETIME_MS });
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       setError(/\b401\b/.test(message) ? "Your sign in here has ended. Reload the page and sign in again." : message || "Could not make a code.");

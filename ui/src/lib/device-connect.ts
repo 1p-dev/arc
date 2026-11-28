@@ -45,6 +45,30 @@ export function isPhonePlatform(platform: DeviceConnectPlatform): boolean {
  */
 export const DEVICE_CONNECT_APP_REDIRECT = "dev.1p.sidekick:/connect";
 
+/**
+ * The same way back as a verified https link on 1p.dev, which only the Sidekick
+ * app may open (1p.dev says which app that is, and the phone checks), unlike a
+ * custom scheme any Android app may claim. The runtime's copy is
+ * `DEVICE_CODE_APP_LINK_REDIRECT`. Both are accepted, each matched whole.
+ */
+export const DEVICE_CONNECT_APP_LINK_REDIRECT = "https://1p.dev/sidekick-app/connect";
+
+const DEVICE_CONNECT_APP_REDIRECTS: readonly string[] = [DEVICE_CONNECT_APP_REDIRECT, DEVICE_CONNECT_APP_LINK_REDIRECT];
+
+/**
+ * The QR sign-in link the Sidekick app opens: `https://1p.dev/sidekick-app/sign-in`,
+ * with the instance, the code and its verifier after the `#`, which a browser
+ * never sends to a server. Apps from before it read it too: their scanner takes
+ * the instance from `url=`.
+ */
+export const SIDEKICK_SIGN_IN_LINK = "https://1p.dev/sidekick-app/sign-in";
+
+export function sidekickSignInLink(instance: string, code: string, verifier: string): string {
+  const link = new URL(SIDEKICK_SIGN_IN_LINK);
+  link.hash = new URLSearchParams({ url: instance, code, verifier }).toString();
+  return link.toString();
+}
+
 const STATE_MIN_LENGTH = 16;
 const STATE_MAX_LENGTH = 128;
 const CHALLENGE_LENGTH = 43;
@@ -159,10 +183,9 @@ export function pageOrigin(): string {
   return typeof location === "undefined" ? "" : location.origin;
 }
 
-/** Either address this page may navigate to, or null. */
-/** The phone app's own address, and nothing that only resembles it. */
+/** The phone app's own address (the scheme or the https link), and nothing that only resembles either. */
 export function parseAppRedirect(raw: string): URL | null {
-  if (raw !== DEVICE_CONNECT_APP_REDIRECT) return null;
+  if (!DEVICE_CONNECT_APP_REDIRECTS.includes(raw)) return null;
   try {
     return new URL(raw);
   } catch {
@@ -170,6 +193,7 @@ export function parseAppRedirect(raw: string): URL | null {
   }
 }
 
+/** Any address this page may navigate to, or null. */
 export function parseDeviceRedirect(raw: string, ownOrigin?: string): URL | null {
   return (
     parseLoopbackRedirect(raw) ??

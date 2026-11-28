@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAcceptableAuthRole, isAcceptableAuthUsername } from "../infra/auth-users.js";
 import {
   DEVICE_CODE_EXTENSION_REDIRECT_HOST,
+  DEVICE_CODE_APP_REDIRECTS,
   DEVICE_CODE_PLATFORMS,
   isAppRedirect,
   isPhonePlatform,
@@ -1190,7 +1191,9 @@ async function handleAuthRoute(params: {
     // (`/connect-device`). A companion reads it before it offers that path, so
     // a phone app on an instance from before phones were taken offers a
     // password alone and not a button the instance would refuse.
-    const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS] };
+    // `deviceCode.appRedirects` is every address a phone app may collect its
+    // code at, so an app asks for the verified https link only where it is taken.
+    const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS], appRedirects: [...DEVICE_CODE_APP_REDIRECTS] };
     const signIn = oidc
       ? { methods: ["platform"], platform: await oidc.probe(), deviceCode }
       : { methods: ["password"], deviceCode };

@@ -61,8 +61,20 @@ export function isPhonePlatform(platform: DeviceCodePlatform): boolean {
  */
 export const DEVICE_CODE_APP_REDIRECT = "dev.1p.sidekick:/connect";
 
+/**
+ * The same way back as a verified https link on 1p.dev. Any Android app may
+ * claim a custom scheme; only the Sidekick app may open `https://1p.dev/sidekick-app/...`,
+ * because 1p.dev publishes which app that is (`apple-app-site-association`,
+ * `assetlinks.json`), and the phone checks. Both are accepted: apps already
+ * installed use the scheme. Matched whole, as the scheme is.
+ */
+export const DEVICE_CODE_APP_LINK_REDIRECT = "https://1p.dev/sidekick-app/connect";
+
+/** Every address a phone app may collect its code at, each matched whole. */
+export const DEVICE_CODE_APP_REDIRECTS: readonly string[] = [DEVICE_CODE_APP_REDIRECT, DEVICE_CODE_APP_LINK_REDIRECT];
+
 export function isAppRedirect(redirectUri: string): boolean {
-  return redirectUri === DEVICE_CODE_APP_REDIRECT;
+  return DEVICE_CODE_APP_REDIRECTS.includes(redirectUri);
 }
 
 /**
