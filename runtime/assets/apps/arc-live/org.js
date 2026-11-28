@@ -49,6 +49,8 @@
   var SETTLE_MS = 260;
   /** In the tree, how far above the node under it a line turns across: half the room between the rows. */
   var TREE_TURN = 16;
+  /** In the list, how far in from a node's edge the line down its mark runs at most: the middle of a division's mark. */
+  var LIST_MARK_X = 30;
   /** The radius of the rounded corner where a line turns across, and of the dot where a line meets a node. */
   var TREE_RADIUS = 10;
   var DOT_R = 3;
@@ -485,7 +487,8 @@
         right: r.right - origin.left,
         top: r.top - origin.top,
         bottom: r.bottom - origin.top,
-        markX: (mark.left + mark.right) / 2 - origin.left,
+        // The line down a node's mark: a big face (the arc's) keeps it at the division marks' distance from the edge.
+        markX: Math.min((mark.left + mark.right) / 2, r.left + LIST_MARK_X) - origin.left,
         markY: (mark.top + mark.bottom) / 2 - origin.top,
         midX: (r.left + r.right) / 2 - origin.left,
       });
