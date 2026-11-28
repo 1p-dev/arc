@@ -243,8 +243,9 @@ export default function WorkspaceFiles() {
   }, [status, loadDetail]);
 
   // Auto-open the deep-linked `?file=<path>` once the workspace is loaded
-  // and the explorer is mounted. navigateTo handles file paths (detects an
-  // extension, navigates to the parent dir, and queues a preview open).
+  // and the explorer is mounted. navigateTo resolves the target in its parent
+  // directory (opening a file preview tab, or falling back to the folder view
+  // if an old slash-less link points at a folder).
   // Keyed (not once-only) so a NEW file/line deep link on the same mounted
   // page opens again, while re-renders of the same link don't re-open it.
   useEffect(() => {
