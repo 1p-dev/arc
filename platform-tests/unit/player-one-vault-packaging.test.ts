@@ -41,7 +41,13 @@ describe("player-one-vault packaging contract", () => {
     expect(vaultWorkflow).toContain("FROM scratch");
 
     expect(gatewayWorkflow).toContain("uses: ./.github/workflows/player-one-vault-build.yml");
-    expect(gatewayWorkflow).toContain("PLAYER_ONE_VAULT_SHA=${{ needs.player_one_vault.outputs.image_tag }}");
+    // The gateway takes the tag the vault build published, or, for a verify
+    // build that skips it, the same immutable tag worked out the same way.
+    expect(gatewayWorkflow).toContain("PUBLISHED: ${{ needs.player_one_vault.outputs.image_tag }}");
+    expect(gatewayWorkflow).toContain('SOURCE_SHA="$(git log -1 --format=%H HEAD -- services/vault)"');
+    expect(vaultWorkflow).toContain('echo "image_tag=${SOURCE_SHA::12}"');
+    expect(gatewayWorkflow).toContain('TAG="${SOURCE_SHA::12}"');
+    expect(gatewayWorkflow).toContain("PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}");
     expect(dockerfile).toContain(
       "FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin",
     );
