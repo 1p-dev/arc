@@ -263,9 +263,15 @@ export function subscriptionAlternativeFor(
     return undefined;
   }
   const current = normalizeProviderId(ref.provider);
-  const others = curatedBareModelCandidates(ref.model).filter(
-    (candidate) => normalizeProviderId(candidate.provider) !== current,
-  );
+  const candidates = curatedBareModelCandidates(ref.model);
+  // Only fold among curated providers that share this catalog model (for
+  // example openai -> openai-codex). A custom or uncurated provider reusing a
+  // curated model id (for example 1p-provider/claude-sonnet-5-5) names a
+  // distinct endpoint and never folds to a curated subscription.
+  if (!candidates.some((candidate) => normalizeProviderId(candidate.provider) === current)) {
+    return undefined;
+  }
+  const others = candidates.filter((candidate) => normalizeProviderId(candidate.provider) !== current);
   if (others.length === 0) {
     return undefined;
   }
