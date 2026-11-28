@@ -200,7 +200,7 @@ operator_channel_config({
 
 ## Writing the message -- format for the widget, not for JSON
 
-**A good question card.** The question is one line. Your recommendation goes in `recommendation`, which the card shows as its own button, not in the context. The context is one to three short lines, each on its own line: what it is about, and what happens with no answer. A link goes on a line of its own. No internal ids, branch names or file paths.
+**A good question card.** The question is one line. Your recommendation goes in `recommendation`, which the card shows as its own button, not in the context. The context is one to three short lines, each on its own line: what it is about, and what happens with no answer. A link goes on a line of its own. A card about something the person must read or open (a plan, a file, a page, a chat) links straight to it, so they can act from the card on any device. No internal ids, branch names or file paths.
 
 ```
 question: Ship tonight's beta with the new Apps page?
