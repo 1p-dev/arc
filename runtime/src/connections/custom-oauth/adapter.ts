@@ -16,7 +16,6 @@ import {
   ensureRuntimeGrant,
   itemKind,
   itemProvenance,
-  metadataHasIntent,
   revokeIntegrationGrants,
   setupConsumer,
 } from "../byo-oauth/vault-items.js";
@@ -237,6 +236,18 @@ function assertStartOptionsAllowed(
   return { ...(name ? { name } : {}) };
 }
 
+function customSourceId(intentId: string): string {
+  return `${CUSTOM_OAUTH_ADAPTER_ID}-oauth:${intentId}`;
+}
+
+function customMetadataHasIntent(metadata: VaultItemMetadata, intentId: string): boolean {
+  const expected = customSourceId(intentId);
+  return (
+    metadata.provenance?.sourceId === expected ||
+    metadata.provenance?.sources?.some((source) => source.sourceId === expected) === true
+  );
+}
+
 function connectedCustomMetadata(
   previous: VaultItemMetadata,
   intentId: string,
@@ -244,8 +255,11 @@ function connectedCustomMetadata(
   accountEmail?: string,
 ): VaultItemMetadata {
   const provenance = previous.provenance;
-  const sourceId = `connection:${CUSTOM_OAUTH_ADAPTER_ID}:${intentId}`;
-  const sources = uniqueStrings([...(provenance?.sources ?? []), sourceId]);
+  const sourceId = customSourceId(intentId);
+  const existingSources = provenance?.sources ?? [];
+  const sources = existingSources.some((entry) => entry.sourceId === sourceId)
+    ? existingSources
+    : [...existingSources, { sourceType: `${CUSTOM_OAUTH_ADAPTER_ID}-oauth`, sourceId, sourceName: "Custom OAuth" }];
   return {
     ...previous,
     kind: "oauth-bundle",
@@ -353,8 +367,7 @@ export async function bindExistingVaultClientForCustomOAuth(input: {
       clientSecret: pair.clientSecret, // secret-scan-ok: trusted operator-bound Vault material
       config: validatedConfig,
     });
-    const created = await input.service.createItem(management, {
-      projectId: sourceItem.projectId,
+    const created = await input.service.createItem(connectionOperatorContext(sourceItem.projectId), {
       creator: { principalType: "operator", principalId: "connections-page" },
       accessMode: "operator-managed",
       metadata: {
@@ -506,7 +519,7 @@ export function createCustomOAuthConnectionAdapter(
     intent: ConnectionOAuthIntent,
   ): Promise<{ accountHint?: string } | undefined> {
     const item = await service.getManagedItem(connectionOperatorContext(intent.projectId), intent.credentialItemId);
-    if (!isConnectedCustomOAuthItem(item) || !metadataHasIntent(PRINCIPAL, item.metadata, intent.id)) {
+    if (!isConnectedCustomOAuthItem(item) || !customMetadataHasIntent(item.metadata, intent.id)) {
       return undefined;
     }
     await ensureRuntimeGrant(PRINCIPAL, service, connectionOperatorContext(item.projectId), item);
