@@ -331,7 +331,11 @@ export function applyExtraParamsToAgent(
       provider === "anthropic-vertex" ? undefined : toolPlan,
       onToolPlanDrift,
     );
-  } else if (!isCuratedProvider(provider) && isCuratedModel("anthropic", modelId)) {
+  } else if (
+    !resolveEffectiveModelIdentity({ provider, modelId }).isDelegated &&
+    !isCuratedProvider(provider) &&
+    isCuratedModel("anthropic", modelId)
+  ) {
     // INTERIM: replaced by router step 1's cache split.
     // Custom or router (non-curated) rows talking `anthropic-messages` with a
     // curated Anthropic id get 1h cache_control, system-block split, and

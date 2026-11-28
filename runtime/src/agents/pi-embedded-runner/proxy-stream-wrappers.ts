@@ -939,7 +939,6 @@ export function appliesAnthropicNativeCacheControl(provider: string, modelId: st
   }
   return isInterimAnthropicMessagesCuratedModel(provider, api, modelId);
 }
-}
 
 /**
  * The cache_control the native wrapper applies: the catalogue's or the
