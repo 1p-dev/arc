@@ -96,7 +96,7 @@ describe("answering from the notification", () => {
   const question: PushNotification = { ...request, request: { kind: "choice", options: ["Yes", "No"] } };
 
   it("a choice of three or fewer gets its own category and carries its options", () => {
-    const { payload } = buildApnsPushMessage(question, noPreview, closed);
+    const { payload } = buildApnsPushMessage(question, wantsPreview, open);
     expect(payload).toMatchObject({
       aps: { category: "request.op:op_123" },
       requestId: "op_123",
@@ -115,8 +115,22 @@ describe("answering from the notification", () => {
     expect(pushApnsCategory({ kind: "notice", title: "Arc", requestId: "op_9" })).toBeUndefined();
   });
 
+  it("the options' words stay out of the payload when no preview may be shown", () => {
+    for (const [registration, facts] of [
+      [noPreview, open],
+      [wantsPreview, closed],
+      [noPreview, closed],
+    ] as const) {
+      const { payload } = buildApnsPushMessage(question, registration, facts);
+      expect(payload).not.toHaveProperty("options");
+      expect(payload).toMatchObject({ aps: { category: "requests" }, requestId: "op_123", requestKind: "choice" });
+      const { data } = buildFcmPushMessage(question, registration, facts).message as { data: Record<string, unknown> };
+      expect(data).not.toHaveProperty("options");
+    }
+  });
+
   it("the FCM data carries the same, every value a string", () => {
-    const { data } = buildFcmPushMessage(question, noPreview, closed).message as { data: Record<string, unknown> };
+    const { data } = buildFcmPushMessage(question, wantsPreview, open).message as { data: Record<string, unknown> };
     expect(data).toMatchObject({ requestKind: "choice", options: '["Yes","No"]' });
     expect(Object.values(data).every((value) => typeof value === "string")).toBe(true);
   });

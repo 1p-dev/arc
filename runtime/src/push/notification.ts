@@ -137,17 +137,26 @@ export function pushCollapseId(notification: PushNotification): string {
  * options' words (the app registers one such category per pending question it
  * knows). A notice and a test have none: a tap opens the app.
  */
-export function pushApnsCategory(notification: PushNotification): string | undefined {
+export function pushApnsCategory(notification: PushNotification, optionsAllowed = true): string | undefined {
   if (notification.kind === "reply") {
     return "messages";
   }
   if (notification.kind !== "request" || !notification.requestId) {
     return undefined;
   }
-  const options = notification.request?.kind === "choice" ? notification.request.options : [];
+  const options = optionsAllowed && notification.request?.kind === "choice" ? notification.request.options : [];
   return options.length > 0 && options.length <= PUSH_MAX_OPTION_BUTTONS
     ? `request.op:${notification.requestId}`
     : "requests";
+}
+
+/**
+ * Whether a choice's options may ride in the payload. They are the question's
+ * own words, so they pass Apple's, Google's and the relay's servers only when
+ * a preview may (see `pushBodyFor`); otherwise the banner just opens the app.
+ */
+function optionsAllowed(registration: Pick<PushRegistration, "preview">, facts: Pick<PushInstanceFacts, "allowPreviews">): boolean {
+  return facts.allowPreviews && registration.preview;
 }
 
 /**
@@ -155,7 +164,11 @@ export function pushApnsCategory(notification: PushNotification): string | undef
  * value is a string (FCM requires it), so the options are a JSON list in a
  * string; the phones read either form.
  */
-function customFields(notification: PushNotification, facts: PushInstanceFacts): Record<string, string> {
+function customFields(
+  notification: PushNotification,
+  registration: Pick<PushRegistration, "preview">,
+  facts: PushInstanceFacts,
+): Record<string, string> {
   const request = notification.kind === "request" ? notification.request : undefined;
   return {
     ...(facts.instanceOrigin ? { instance: facts.instanceOrigin } : {}),
@@ -163,7 +176,7 @@ function customFields(notification: PushNotification, facts: PushInstanceFacts):
     ...(notification.requestId ? { requestId: notification.requestId } : {}),
     kind: notification.kind,
     ...(request ? { requestKind: request.kind } : {}),
-    ...(request?.kind === "choice" ? { options: JSON.stringify(request.options) } : {}),
+    ...(request?.kind === "choice" && optionsAllowed(registration, facts) ? { options: JSON.stringify(request.options) } : {}),
   };
 }
 
@@ -188,7 +201,7 @@ export function buildApnsPushMessage(
   facts: PushInstanceFacts,
 ): ApnsPushMessage {
   const collapseId = pushCollapseId(notification);
-  const category = pushApnsCategory(notification);
+  const category = pushApnsCategory(notification, optionsAllowed(registration, facts));
   return {
     family: "apns",
     payload: {
@@ -200,7 +213,7 @@ export function buildApnsPushMessage(
         "thread-id": notification.chatId ?? ANDROID_CHANNEL_REQUESTS,
         ...(typeof notification.badge === "number" ? { badge: notification.badge } : {}),
       },
-      ...customFields(notification, facts),
+      ...customFields(notification, registration, facts),
     },
     collapseId,
     expiresAtSec: Math.floor(facts.nowMs / 1000) + PUSH_TIME_TO_LIVE_SEC,
@@ -219,7 +232,7 @@ export function buildFcmPushMessage(
     message: {
       token: registration.token, // secret-scan-ok: the caller's value passed on, no literal
       notification: { title: notification.title, body: pushBodyFor(notification, registration, facts) },
-      data: customFields(notification, facts),
+      data: customFields(notification, registration, facts),
       android: {
         collapse_key: collapseId,
         priority: "HIGH",
