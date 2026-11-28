@@ -1152,8 +1152,6 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
         clientId: CLIENT_ID,
         clientSecret: CLIENT_SECRET, // secret-scan-ok: test fixture
         refreshToken: REFRESH_TOKEN, // secret-scan-ok: test fixture
-        accessToken: ACCESS_TOKEN, // secret-scan-ok: test fixture
-        accessTokenExpiresAt: Date.now() + 600_000,
         authorizeUrl: config.authorizeUrl,
         tokenUrl: config.tokenUrl,
         tokenHost: config.tokenHost,
@@ -1185,6 +1183,52 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
         path: "/youtube/v3/subscriptions",
         caller: AGENT_CALLER,
       }),
+    ).rejects.toThrow();
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    // 4. Direct providerRequest -> guardedCustomOAuthRequest also blocks private DNS on the API host itself.
+    await expect(
+      providerRequest({
+        policy: {
+          protocol: "http",
+          transport: "structured",
+          scheme: "https",
+          host: "youtube.googleapis.com",
+          port: 443,
+          methods: ["GET"],
+          pathPrefixes: ["/youtube/v3/"],
+          injection: { type: "bearer" },
+          envAliases: [],
+          allowPrivateNetwork: false,
+          allowSameOriginRedirects: false,
+          maxRequestBytes: 65_536,
+          maxResponseBytes: 65_536,
+          responseMode: "full",
+        },
+        input: {
+          connectionRef: {
+            source: "connection",
+            provider: "player-one",
+            adapter: CUSTOM_OAUTH_ADAPTER_ID,
+            id: item.id,
+          },
+          capability: "api",
+          method: "GET",
+          path: "/youtube/v3/subscriptions",
+          caller: AGENT_CALLER,
+        },
+        token: async () => ACCESS_TOKEN,
+        fetch: mockFetch,
+        requestFetch: async (url, init, timeoutMs) =>
+          await guardedCustomOAuthRequest({
+            url,
+            expectedHost: "youtube.googleapis.com",
+            init,
+            timeoutMs,
+            deps: { fetch: mockFetch, lookupFn: privateLookup },
+          }),
+        strictPath: true,
+      }),
     ).rejects.toThrow(/could not be reached|redirect/i);
     expect(mockFetch).not.toHaveBeenCalled();
   });
@@ -1202,7 +1246,7 @@ describe("custom OAuth connection lifecycle and trust boundaries (real Vault)", 
       port: 443,
       methods: ["GET"],
       pathPrefixes: ["/v1.0/me/drive/"],
-      injection: { kind: "bearer-header" as const },
+      injection: { type: "bearer" as const },
       envAliases: [],
       allowPrivateNetwork: false,
       allowSameOriginRedirects: false,
