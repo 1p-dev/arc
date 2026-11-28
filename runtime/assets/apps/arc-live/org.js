@@ -283,16 +283,16 @@
         return n + " at work";
       },
       tasks: function (n) {
-        return plural(n, "task under way", "tasks under way");
+        return orgTree.plural(n, "task under way", "tasks under way");
       },
       chats: function (n) {
-        return plural(n, "chat", "chats");
+        return orgTree.plural(n, "chat", "chats");
       },
       filed: function (n) {
-        return plural(n, "filed task", "filed tasks");
+        return orgTree.plural(n, "filed task", "filed tasks");
       },
       divisions: function (n) {
-        return plural(n, "division", "divisions");
+        return orgTree.plural(n, "division", "divisions");
       },
     };
 

@@ -481,8 +481,8 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
   });
 
   it("gives each division an icon from the words of its name, the group mark for any other, and a colour that is the same on every read", () => {
-    const { markOf } = (window as unknown as { ArcLiveOrgTree: { markOf: (id: string, name: string) => { icon: string; hue: number } } }).ArcLiveOrgTree;
     mountOrg();
+    const { markOf } = (window as unknown as { ArcLiveOrgTree: { markOf: (id: string, name: string) => { icon: string; hue: number } } }).ArcLiveOrgTree;
     expect(markOf("arc-000000000000", "Ops").icon).toBe("wrench");
     expect(markOf("arc-000000000000", "Company").icon).toBe("building-2");
     expect(markOf("x-123", "Runtime team").icon).toBe("cpu");

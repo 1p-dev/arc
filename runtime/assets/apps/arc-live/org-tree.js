@@ -461,6 +461,7 @@
     ALL: ALL,
     picture: picture,
     markOf: markOf,
+    plural: plural,
     selectorOf: selectorOf,
   });
 })();
