@@ -18,9 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({ inFlight: 0, max: 0, total: 0 }));
 const writes = vi.hoisted(() => ({ files: [] as string[] }));
-
-vi.mock("fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
+const wrapFsPromises = vi.hoisted(() => (actual: typeof import("node:fs/promises")) => {
   const readFile = (async (...args: Parameters<typeof actual.readFile>) => {
     const counted = typeof args[0] === "string" && args[0].endsWith("prompt-config.json");
     if (counted) {
@@ -42,8 +40,21 @@ vi.mock("fs/promises", async (importOriginal) => {
     }
     return actual.writeFile(...args);
   }) as typeof actual.writeFile;
-  return { ...actual, readFile, writeFile, default: { ...actual, readFile, writeFile } };
+  const rename = (async (...args: Parameters<typeof actual.rename>) => {
+    if (typeof args[1] === "string" && args[1].endsWith("prompt-config.json")) {
+      writes.files.push(args[1]);
+    }
+    return actual.rename(...args);
+  }) as typeof actual.rename;
+  return { ...actual, readFile, writeFile, rename, default: { ...actual, readFile, writeFile, rename } };
 });
+
+vi.mock("fs/promises", async (importOriginal) =>
+  wrapFsPromises(await importOriginal<typeof import("node:fs/promises")>()),
+);
+vi.mock("node:fs/promises", async (importOriginal) =>
+  wrapFsPromises(await importOriginal<typeof import("node:fs/promises")>()),
+);
 
 const {
   DEPRECATED_FORCE_LOADED_SKILLS,
