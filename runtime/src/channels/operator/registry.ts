@@ -305,8 +305,15 @@ export type OperatorOutboundSender = (params: {
 export type OperatorSourceCallback = (
   source: OperatorRequestSource,
   request: OperatorRequest,
-  meta?: { answeredInline: boolean },
+  meta?: OperatorAnswerMeta,
 ) => Promise<{ handled: boolean; error?: string }>;
+
+/**
+ * What a source callback is told about an answer beyond the request row. `answeredAsOperator`: the answer came over
+ * the operator's own connection (`gateway/server-methods/operator-answer-origin.ts`), so the turn it starts carries
+ * the operator's origin. Never stored: the delivery the callback makes carries it.
+ */
+export type OperatorAnswerMeta = { answeredInline: boolean; answeredAsOperator?: true };
 
 // ---------------------------------------------------------------------------
 // Injected state, held per PROCESS rather than per module
@@ -1575,6 +1582,11 @@ export type RespondParams = {
   answer: string;
   via: string;
   from?: OperatorAnswerSender;
+  /**
+   * Set only by `operator.respondToRequest`, from the connection the answer came over: the operator's own
+   * (`operatorAnswerOrigin`). Every other caller leaves it off, and its answer carries no origin of its own.
+   */
+  answeredAsOperator?: true;
 };
 
 export type RespondResult = {
@@ -1673,7 +1685,10 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   let sourceHandled = false;
   if (cb) {
     try {
-      const result = await cb(updated.source, updated, { answeredInline });
+      const result = await cb(updated.source, updated, {
+        answeredInline,
+        ...(params.answeredAsOperator === true ? { answeredAsOperator: true as const } : {}),
+      });
       sourceHandled = result.handled;
     } catch (err) {
       return {
