@@ -1,5 +1,5 @@
 /**
- * Player One Provider (canon/player-one-voice.ts) serves voice and nothing else, and the
+ * Player One Voice (canon/player-one-voice.ts) serves voice and nothing else, and the
  * platform key it holds can no longer reach chat by the old route.
  *
  * Before: the platform's GROQ_API_KEY sat in the store as a `groq` account

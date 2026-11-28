@@ -1215,7 +1215,7 @@ export interface ProviderFile {
   provider: string;
   /**
    * Player One's own provider, on an account the platform provides at no cost to the
-   * customer (Player One Provider, labelled "Included"). Only `true`, and only on a
+   * customer (Player One Voice, labelled "Included"). Only `true`, and only on a
    * provider with no chat rows, so an included account never serves chat.
    */
   included?: true;

@@ -30,7 +30,7 @@ import type { MediaUnderstandingProvider } from "./types.js";
  *   first, then the operator's connected providers in the operator's provider
  *   order, then the catalogue's. The platform's transcriber is the provider
  *   holding a managed infrastructure credential (the vault's managed-credential
- *   marker), which is Player One Provider (`player-one-voice`,
+ *   marker), which is Player One Voice (`player-one-voice`,
  *   canon/player-one-voice.ts) (operator, 2026-09-26: the platform's
  *   transcriber is the default).
  * - What the operator placed goes first, in their order. The old pick
@@ -50,7 +50,7 @@ import type { MediaUnderstandingProvider } from "./types.js";
  * connection cannot serve, its key is refused, its plan, project or region
  * does not carry the model, or it is out of billing or quota. Another
  * provider's account may well serve, so one provider's account never blocks
- * the rest (operator, 2026-11-13: on mai Player One Provider's platform key
+ * the rest (operator, 2026-11-13: on mai Player One Voice's platform key
  * answered 401 and the connected OpenAI and ElevenLabs were never tried). Any
  * other failure (the audio itself, a timeout, an outage, an unreadable answer)
  * is thrown as it came, and so is the last row's, so a chain of one fails
@@ -84,7 +84,7 @@ export type RecordingTranscriberDeps = {
   authStore?: AuthProfileStore;
 };
 
-/** The providers holding a key the platform supplies (Player One Provider, when present). */
+/** The providers holding a key the platform supplies (Player One Voice, when present). */
 export function listManagedInfrastructureProviders(): string[] {
   try {
     return Object.values(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)

@@ -120,10 +120,14 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
       );
     }
     const hasFailure = Boolean(provider.refreshIssue || actionableIssue || legacyError);
-    if (!hasFailure && isPlayerOne && provider.plan === "No plan") {
+    if (!hasFailure && isPlayerOne && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
       return (
         <div className="space-y-2 px-4 py-3" data-player-one-no-plan>
-          <p className="text-[13px] text-muted-foreground">No plan assigned to this key (no usage limits).</p>
+          <p className="text-[13px] text-muted-foreground">
+            {provider.plan === "Unlimited"
+              ? "Unlimited plan assigned to this key (no usage limits)."
+              : "No plan assigned to this key (no usage limits)."}
+          </p>
           <p className="text-xs text-muted-foreground/80">{PLAYER_ONE_PER_KEY_NOTE}</p>
         </div>
       );

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import { buildHeaderChips, buildHeaderStatusTabs } from "./header-chips";
@@ -87,6 +87,15 @@ function chipsFor(providers: ProviderUsageSnapshot[]) {
 }
 
 describe("Player One usage card", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("builds one simple Player One chip with remaining % on the tile face", () => {
     const chips = chipsFor([ACTIVE_MULTI_DIM_SNAPSHOT]);
     expect(chips).toHaveLength(1);
@@ -137,6 +146,23 @@ describe("Player One usage card", () => {
     const html = renderToStaticMarkup(<ProviderUsagePanel provider={NO_PLAN_SNAPSHOT} />);
     expect(html).toContain("No plan assigned to this key");
     expect(html).toContain("Plan limits apply per key, not as a shared team budget.");
+    expect(html).not.toContain("0%");
+  });
+
+  it("shows Unlimited (never No plan or zero) when bound to an unlimited plan", () => {
+    const unlimitedSnap: ProviderUsageSnapshot = {
+      ...NO_PLAN_SNAPSHOT,
+      plan: "Unlimited",
+    };
+    const [chip] = chipsFor([unlimitedSnap]);
+    const state = headerChipTileState(chip, null);
+    expect(state).toEqual({ kind: "no-limits", label: "Unlimited" });
+    expect(tileValueText(state)).toBe("Unlimited");
+
+    const html = renderToStaticMarkup(<ProviderUsagePanel provider={unlimitedSnap} />);
+    expect(html).toContain("Unlimited plan assigned to this key");
+    expect(html).toContain("Plan limits apply per key, not as a shared team budget.");
+    expect(html).not.toContain("No plan");
     expect(html).not.toContain("0%");
   });
 

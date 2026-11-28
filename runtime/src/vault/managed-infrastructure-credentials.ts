@@ -18,7 +18,7 @@ import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata, VaultSto
 export { LEGACY_MANAGED_GROQ_PROFILE_ID, MANAGED_GROQ_ENV_NAME };
 export const MANAGED_GROQ_SOURCE_ID = `managed-infrastructure-env:${MANAGED_GROQ_ENV_NAME}`;
 /**
- * The profile the platform key is linked as: Player One Provider's, never a `groq`
+ * The profile the platform key is linked as: Player One Voice's, never a `groq`
  * account (canon/player-one-voice.ts). It used to be `groq:easy-infrastructure`
  * (`LEGACY_MANAGED_GROQ_PROFILE_ID`), where Groq chat could reach it. That id
  * is stored data and keeps its spelling: the boot clean-up finds an old store's
@@ -203,7 +203,7 @@ function profileReferencesItem(credential: AuthProfileCredential, itemIds: Set<s
 /**
  * The `groq` accounts an earlier boot linked the platform key as (the old
  * `groq:easy-infrastructure`, or a legacy import's `groq:<env>` profile). They
- * are removed: the key is Player One Provider's now, and a `groq` account holding it
+ * are removed: the key is Player One Voice's now, and a `groq` account holding it
  * is what let Groq chat run on it.
  */
 function legacyGroqProfileIds(store: AuthProfileStore, itemIds: Set<string>): string[] {

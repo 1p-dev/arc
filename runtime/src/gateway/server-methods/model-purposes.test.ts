@@ -290,7 +290,7 @@ describe("models.purposes", () => {
         usable: true,
         current: { row: "transcribe-file", status: "current" },
       });
-      // A CLI entry is not a provider choice, so Player One Provider stays in effect.
+      // A CLI entry is not a provider choice, so Player One Voice stays in effect.
       const cli = {
         tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }] } } },
       } as PlayerOneConfig;

@@ -8,7 +8,7 @@ describe("player-one-provider usage hook contract", () => {
       models: {
         providers: {
           "player-one-provider": {
-            baseUrl: "http://127.0.0.1:8317",
+            baseUrl: "https://providers.example.test",
             api: "openai-completions" as const,
             models: [],
           },
@@ -83,6 +83,10 @@ describe("player-one-provider usage hook contract", () => {
       },
     });
 
+    expect(fetchFn).toHaveBeenCalledWith(
+      "https://providers.example.test/v0/resource/plugins/cpa-key-billing/subscription",
+      expect.objectContaining({ redirect: "error" }),
+    );
     expect(snapshot).toEqual({
       provider: "player-one-provider",
       displayName: "Player One",

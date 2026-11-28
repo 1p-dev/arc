@@ -24,7 +24,7 @@ afterEach(() => {
 
 /**
  * The first provider in `dir`'s index that serves chat rows. The tests that change a chat row take it, rather than
- * the index's first provider, which may carry only a kind block (Player One Provider, transcription only, leads the index).
+ * the index's first provider, which may carry only a kind block (Player One Voice, transcription only, leads the index).
  */
 function firstChatProvider(dir: string): string {
   const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };

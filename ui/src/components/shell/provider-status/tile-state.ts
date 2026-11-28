@@ -101,8 +101,8 @@ export function headerChipTileState(
   }
   if (provider.signIn) return provider.plan ? { kind: "unshared", plan: provider.plan } : { kind: "unshared" };
   if (provider.balance) return { kind: "balance", amount: formatProviderUsageBalance(provider.balance) };
-  if (chip.family === "Player One" && provider.plan === "No plan") {
-    return { kind: "no-limits", label: "No plan" };
+  if (chip.family === "Player One" && (provider.plan === "No plan" || provider.plan === "Unlimited")) {
+    return { kind: "no-limits", label: provider.plan };
   }
   const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
   return everRead ? { kind: "no-limits" } : { kind: "waiting" };

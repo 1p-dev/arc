@@ -848,7 +848,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // connected as an OpenAI-compatible endpoint, so connecting it once serves
   // chat and transcription alike. No `envVars`: a key in the
   // environment is never used to call a provider, and GROQ_API_KEY is the
-  // platform's own key for Player One Provider (vault/platform-credential-env.ts),
+  // platform's own key for Player One Voice (vault/platform-credential-env.ts),
   // never an operator's Groq account. The key links are the catalogue files'
   // `links.keys`.
   //

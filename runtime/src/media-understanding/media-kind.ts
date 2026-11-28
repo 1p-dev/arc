@@ -66,7 +66,7 @@ export type MediaKindDeps = {
   registry?: Map<string, MediaUnderstandingProvider>;
   agentDir?: string;
   authStore?: AuthProfileStore;
-  /** Providers holding a key the platform supplies (Player One Provider). Transcription's first tier. Absent: none. */
+  /** Providers holding a key the platform supplies (Player One Voice). Transcription's first tier. Absent: none. */
   managedProviders?: () => readonly string[];
   /** Why a provider cannot serve this kind now, as a value the caller words; undefined when it can. Absent: asked of the stores. */
   blockOf?: (provider: string) => string | undefined;
@@ -118,7 +118,7 @@ function planRows(
         plan.push({ provider, model: leading, leading: true, tier: 0 });
       }
     } else {
-      // Player One Provider is the platform's transcriber and holds no operator account; a voice-only provider
+      // Player One Voice is the platform's transcriber and holds no operator account; a voice-only provider
       // that is not it is not a transcriber here (it serves live calls).
       const isPlatform = managed.has(provider);
       if (isVoiceOnlyProvider(provider) && !isPlatform) {
