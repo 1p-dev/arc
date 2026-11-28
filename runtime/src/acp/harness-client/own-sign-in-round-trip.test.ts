@@ -96,7 +96,9 @@ describe("a Google Antigravity account, told signed in, then a turn failing on t
         },
         now: NOW + 2000,
       }),
-    ).toMatch(/the Google sign-in of its Google Antigravity account on studio .* has expired\. Sign in again from that account on Accounts/u);
+    ).toMatch(
+      /the Google sign-in of its Google Antigravity account on studio .* has expired\. Sign in again from that account on Accounts/u,
+    );
     for (const [launch] of open.mock.calls) {
       expect(JSON.stringify(launch)).not.toMatch(/"-p"|\/usage/u);
     }

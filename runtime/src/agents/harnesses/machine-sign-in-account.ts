@@ -7,10 +7,6 @@
  * the person told `harness_setup`.
  */
 
-import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
-import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
-import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import {
   MACHINE_SIGN_IN_METADATA,
   type MachineSignInProvider,
@@ -18,6 +14,10 @@ import {
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
+import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
+import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import type { HarnessSignInChange } from "./types.js";
 
 const log = createSubsystemLogger("agents/machine-sign-in-account");

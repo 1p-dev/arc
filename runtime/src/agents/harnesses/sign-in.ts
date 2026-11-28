@@ -17,11 +17,7 @@ import type { ProviderHarnessSignIn, ProviderHarnessSignInRuntimeContext } from 
 import { harnessTurnUsageFromPromptResult } from "../../sessions/harness-turn-usage.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
-import {
-  machineSignInAccountOf,
-  ownSignInEmailWords,
-  recordMachineSignIn,
-} from "./machine-sign-in-account.js";
+import { machineSignInAccountOf, ownSignInEmailWords, recordMachineSignIn } from "./machine-sign-in-account.js";
 import {
   buildOwnSignInUsageEntry,
   listHarnessSidekickComputers,
@@ -49,10 +45,17 @@ function createRuntimeContext(provider: string, harness: string): ProviderHarnes
   };
 }
 
+const boundHarnessSignInCache = new WeakMap<ProviderHarnessSignIn, Map<string, HarnessSignIn>>();
+
 /** Adapt an extension's `ProviderHarnessSignIn` registration onto core's bound `HarnessSignIn` contract. */
 export function bindProviderHarnessSignIn(provider: string, hook: ProviderHarnessSignIn): HarnessSignIn {
+  let byProvider = boundHarnessSignInCache.get(hook);
+  const cached = byProvider?.get(provider);
+  if (cached) {
+    return cached;
+  }
   const ctx = createRuntimeContext(provider, hook.harness);
-  return {
+  const bound: HarnessSignIn = {
     provider,
     accountWords: hook.accountWords,
     ...(hook.expiredRefusalPrefix ? { expiredRefusalPrefix: hook.expiredRefusalPrefix } : {}),
@@ -85,6 +88,12 @@ export function bindProviderHarnessSignIn(provider: string, hook: ProviderHarnes
     },
     ...(hook.formatAccountLine ? { formatAccountLine: hook.formatAccountLine } : {}),
   };
+  if (!byProvider) {
+    byProvider = new Map();
+    boundHarnessSignInCache.set(hook, byProvider);
+  }
+  byProvider.set(provider, bound);
+  return bound;
 }
 
 /** The sign-in hook of the harness a routing name names, however it is cased; none for a harness that has none. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
 import type { MachineRecord } from "../../machines/types.js";
+import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
 import { buildMachineSignInUsageEntries, type MachineSignInUsageDeps } from "./machine-sign-in-usage.js";
 
 /**

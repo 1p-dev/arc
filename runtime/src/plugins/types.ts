@@ -13,10 +13,6 @@ import type {
   AuthProfileStore,
 } from "../agents/auth-profiles/types.js";
 import type { CliProvisionResult } from "../agents/cli-credentials.js";
-import type { AgentUseProviderFacts } from "../canon/agent-use.js";
-import type { HarnessCapabilities, HarnessDefinition } from "../canon/harnesses/index.js";
-import type { MachineSignInStatus } from "../canon/machine-sign-in.js";
-import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
@@ -26,6 +22,9 @@ import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices
 import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow-list.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
+import type { HarnessCapabilities, HarnessDefinition } from "../canon/harnesses/index.js";
+import type { MachineSignInStatus } from "../canon/machine-sign-in.js";
 import type { ChannelId, ChannelPlugin, ChannelStructuredComponents } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
@@ -38,6 +37,7 @@ import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
+import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import type { SystemEntryType } from "../sessions/system-entry.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type {
@@ -1077,7 +1077,7 @@ export type ProviderHarnessSignInWatch = {
 
 /** Result of `harness_setup`'s account check for a vendor-CLI own sign-in. */
 export type ProviderHarnessSignInSetupCheck = {
-  id: string;
+  id: "cli" | "acp" | "allowed" | "agent" | "account";
   ok: boolean;
   says: string;
   fix?: { by: "agent" | "operator"; step: string };
@@ -1208,7 +1208,7 @@ export type ProviderHarnessSignIn = {
   checkAccount: (
     params: {
       harness: HarnessDefinition;
-      row: { agentId: string; machine?: string } | undefined;
+      row: { agentId: string; machine?: string | null } | undefined;
       read: ProviderHarnessSignInSetupRead | undefined;
     },
     ctx: ProviderHarnessSignInRuntimeContext,

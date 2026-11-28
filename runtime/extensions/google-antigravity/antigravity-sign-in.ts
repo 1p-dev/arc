@@ -7,10 +7,7 @@
  * `ProviderHarnessSignInRuntimeContext`.
  */
 
-import type {
-  ProviderHarnessSignIn,
-  ProviderMachineSignInLineFacts,
-} from "player-one/plugin-sdk/provider-sign-in";
+import type { ProviderHarnessSignIn, ProviderMachineSignInLineFacts } from "player-one/plugin-sdk/provider-sign-in";
 import { AgyQuotaWatch, agyLimitResetMs, agyPlanNameOf, isAgyLimitFailure } from "./antigravity-quota.js";
 import { antigravityAccountCheck, antigravitySetupOption } from "./antigravity-setup.js";
 
@@ -40,9 +37,7 @@ export function formatAntigravityAccountLine(facts: ProviderMachineSignInLineFac
   return parts.join(" ");
 }
 
-export function buildAntigravityHarnessSignIn(params?: {
-  logInfo?: (line: string) => void;
-}): ProviderHarnessSignIn {
+export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string) => void }): ProviderHarnessSignIn {
   const logInfo = params?.logInfo;
   return {
     harness: ANTIGRAVITY_HARNESS_ID,

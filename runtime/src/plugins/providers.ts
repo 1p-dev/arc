@@ -143,7 +143,9 @@ function pluginHasEagerSignInCapability(caps: ProviderSignInCapabilities | undef
   );
 }
 
-function buildSignInPluginScope(matched: ReadonlyArray<{ id: string; origin: PluginOrigin }>): SignInPluginScope | undefined {
+function buildSignInPluginScope(
+  matched: ReadonlyArray<{ id: string; origin: PluginOrigin }>,
+): SignInPluginScope | undefined {
   if (matched.length === 0) {
     return undefined;
   }
@@ -290,7 +292,9 @@ export function resolveHarnessSignInPluginScope(params: {
     if (plugin.origin !== "bundled") {
       return plugin.providers.length > 0;
     }
-    return Object.values(plugin.providerSignIn ?? {}).some((caps) => normalizeHarnessKey(caps?.harnessSignIn) === target);
+    return Object.values(plugin.providerSignIn ?? {}).some(
+      (caps) => normalizeHarnessKey(caps?.harnessSignIn) === target,
+    );
   });
   return buildSignInPluginScope(matched);
 }

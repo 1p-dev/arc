@@ -871,13 +871,11 @@ export function warmProviderBootPlugins(
   }
 }
 
-function normalizeCliProjections(
-  projection: ProviderPlugin["cliProjection"],
-): readonly ProviderCliProjection[] {
+function normalizeCliProjections(projection: ProviderPlugin["cliProjection"]): readonly ProviderCliProjection[] {
   if (!projection) {
     return [];
   }
-  return Array.isArray(projection) ? projection : [projection];
+  return Array.isArray(projection) ? projection : [projection as ProviderCliProjection];
 }
 
 function preferNonBundled<T extends { pluginId?: string; id: string }>(

@@ -12,11 +12,7 @@ import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { partitionRoutableProfiles } from "./auth-profiles/routability.js";
 import { loadAuthProfileStoreForRuntime } from "./auth-profiles/store.js";
 import type { AuthProfileStore, OAuthCredential } from "./auth-profiles/types.js";
-import {
-  clearCliCredentialCaches,
-  type ClaudeCliProvisionResult,
-  type CliProvisionResult,
-} from "./cli-credentials.js";
+import { clearCliCredentialCaches, type ClaudeCliProvisionResult, type CliProvisionResult } from "./cli-credentials.js";
 import { pinnedCliLogin, recordProjectedCliLogin } from "./cli-login-state.js";
 import { findNormalizedProviderValue } from "./provider-id.js";
 
@@ -63,8 +59,7 @@ export function createCliProjectionFileContext(
   options?: { homeName?: string; homeEnv?: string; env?: NodeJS.ProcessEnv },
 ): CliProjectionFileContext {
   const baseDir = homeDir ?? resolveUserPath("~");
-  const envHomeDir =
-    !homeDir && options?.homeEnv ? (options.env ?? process.env)[options.homeEnv]?.trim() : undefined;
+  const envHomeDir = !homeDir && options?.homeEnv ? (options.env ?? process.env)[options.homeEnv]?.trim() : undefined;
   const resolvedEnvHomeDir = envHomeDir ? resolveUserPath(envHomeDir) : undefined;
   const homePrefix = options?.homeName ? `${options.homeName}/` : undefined;
   const resolvePath = (relativePath: string) => {

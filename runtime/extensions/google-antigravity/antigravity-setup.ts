@@ -33,7 +33,7 @@ export function ownSignInEmailWords(account: MachineSignInCredential | undefined
  */
 export function antigravityAccountCheck(
   harness: HarnessDefinition,
-  row: { agentId: string; machine?: string } | undefined,
+  row: { agentId: string; machine?: string | null } | undefined,
   read: ProviderHarnessSignInSetupRead | undefined,
 ): ProviderHarnessSignInSetupCheck {
   if (!row?.machine) {

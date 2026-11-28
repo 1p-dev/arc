@@ -5,7 +5,11 @@
  */
 
 import { isUsageCooldownActive } from "../../canon/availability.js";
-import { MACHINE_SIGN_IN_METADATA, type MachineSignInProvider, machineSignInProfileId } from "../../canon/machine-sign-in.js";
+import {
+  MACHINE_SIGN_IN_METADATA,
+  type MachineSignInProvider,
+  machineSignInProfileId,
+} from "../../canon/machine-sign-in.js";
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../agent-harness/store.js";

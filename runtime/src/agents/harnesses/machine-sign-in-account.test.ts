@@ -1,8 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
-import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   machineSignInProfileId,
@@ -10,6 +7,9 @@ import {
   unregisterMachineSignInProvider,
 } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
+import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   type MachineSignInAccountDeps,
   applyMachineSignIn,

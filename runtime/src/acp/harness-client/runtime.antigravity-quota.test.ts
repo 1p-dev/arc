@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
 import { ANTIGRAVITY_HARNESS, CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import { GOOGLE_ANTIGRAVITY_PROVIDER, machineSignInProfileId } from "../../canon/machine-sign-in.js";
-import { recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
 import type { AcpRuntimeComputer } from "../runtime/types.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import type { AcpTransport } from "./transport.js";

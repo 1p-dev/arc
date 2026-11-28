@@ -41,10 +41,7 @@ function extractStringField(cred: ResolvedOAuthCredential, ...keys: string[]): s
   return undefined;
 }
 
-export function projectCodexCliFile(
-  input: CodexCliOauthInput,
-  ctx: CliProjectionFileContext,
-): CliProvisionResult {
+export function projectCodexCliFile(input: CodexCliOauthInput, ctx: CliProjectionFileContext): CliProvisionResult {
   if (!input.access || !input.refresh) {
     return { provisioned: false, reason: "missing_tokens" };
   }

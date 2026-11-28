@@ -1,9 +1,9 @@
 import fs from "node:fs";
+import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { MANIFEST_KEY, readPackageManifestBlock } from "../compat/legacy-names.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
-import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import type {
   PluginConfigUiHint,
   PluginKind,
