@@ -8,8 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Image tag (e.g., v1.0.0 or v1.0.0-dev)'
-        required: true
+        description: 'Image tag to publish (e.g. v1.0.0 or v1.0.0-dev). Leave empty to build and verify without publishing.'
+        required: false
+        default: ''
       ref:
         description: 'Commit, branch or tag to build (default: the tag above, then the ref this was dispatched on)'
         required: false
@@ -30,8 +31,12 @@ jobs:
   release_on_main:
     uses: ./.github/workflows/release-on-main.yml
 
+  # Publishes vault-bin (and moves its latest from main), so only for a build
+  # that publishes: a dispatch with no tag skips it and builds against the
+  # vault-bin already published for the built commit's services/vault.
   player_one_vault:
     needs: [release_on_main]
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.tag != ''
     permissions:
       contents: read
       packages: write
@@ -42,16 +47,24 @@ jobs:
 
   build-and-push:
     needs: [release_on_main, player_one_vault]
+    # Runs after the vault build, or without it when it was skipped (a verify
+    # build); never after a failed one.
+    if: ${{ !cancelled() && needs.release_on_main.result == 'success' && (needs.player_one_vault.result == 'success' || needs.player_one_vault.result == 'skipped') }}
     # Docker builds on the build box's KVM slot (runner-host); the push uses
     # only this job's GITHUB_TOKEN, which ends with the job (Frank, 27 Nov 2026:
     # Linux builds off GitHub-hosted runners). A dispatch with runner: hosted
     # builds on GitHub's ubuntu-24.04 instead, for when the box cannot (v4.0.41's
-    # build ran the 5 GB guest out of memory, 28 Nov 2026). Tag pushes stay on the box.
+    # build ran the then 5 GB guest out of memory, 28 Nov 2026; the box's docker
+    # guest is sized in box.conf since). Tag pushes stay on the box.
     # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
     runs-on: ${{ github.event.inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
     permissions:
       contents: read
       packages: write
+    env:
+      # A dispatch with no tag builds and verifies the image and publishes
+      # nothing: no image tag, no build cache written, no vault-bin.
+      PUBLISH: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.tag != '' }}
 
     steps:
       - name: Checkout repository
@@ -60,11 +73,33 @@ jobs:
           # A dispatch builds what it names (ref, else the tag), not the tip of
           # the branch it was dispatched on; a tag push builds its own commit.
           ref: ${{ github.event.inputs.ref || github.event.inputs.tag || github.sha }}
+          # A verify build finds the vault-bin tag from services/vault's last
+          # commit, so it needs the history (commits and trees only).
+          fetch-depth: ${{ env.PUBLISH == 'true' && 1 || 0 }}
+          filter: ${{ env.PUBLISH != 'true' && 'blob:none' || '' }}
 
       # The commit actually checked out, for the image's BUILD_COMMIT.
       - name: Resolve the built commit
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The vault-bin image the gateway copies its broker from: the one the
+      # vault build just published, or, for a verify build, the one published
+      # for the built commit's services/vault (the same immutable tag the vault
+      # build gives it: that path's last commit, 12 characters).
+      - name: Resolve the vault-bin tag
+        id: vault
+        env:
+          PUBLISHED: ${{ needs.player_one_vault.outputs.image_tag }}
+        run: |
+          if [[ "$PUBLISH" == true ]]; then
+            TAG="$PUBLISHED"
+          else
+            SOURCE_SHA="$(git log -1 --format=%H HEAD -- services/vault)"
+            TAG="${SOURCE_SHA::12}"
+          fi
+          [[ -n "$TAG" ]] || { echo 'no vault-bin tag' >&2; exit 1; }
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
 
       # The merged gateway build (runtime compiled from source) needs more
       # disk than the standard runner's ~14 GB free. Drop preinstalled
@@ -83,6 +118,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Also for a verify build: it pulls the private vault-bin image and reads
+      # the build cache. It pushes nothing then (push and cache-to are off).
       - name: Log in to Container Registry
         uses: docker/login-action@v3
         with:
@@ -92,9 +129,11 @@ jobs:
 
       - name: Resolve version tag
         id: version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
-          if [[ -z "$TAG" ]]; then
+          TAG="$INPUT_TAG"
+          if [[ -z "$TAG" && "$PUBLISH" == true ]]; then
             TAG="$GITHUB_REF_NAME"
           fi
           CLEAN_TAG="${TAG#gateway-}"
@@ -108,9 +147,14 @@ jobs:
 
       - name: Extract metadata
         id: meta
+        if: env.PUBLISH == 'true'
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # The commit built, not the run's: a dispatch from main that builds
+          # another ref would otherwise label the image with main's tip.
+          labels: |
+            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
           tags: |
             type=semver,pattern={{version}},value=v${{ steps.version.outputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }}
@@ -121,16 +165,17 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ env.PUBLISH == 'true' && steps.meta.outputs.tags || 'player-one-gateway:verify' }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
             BUILD_COMMIT=${{ steps.commit.outputs.sha }}
-            PLAYER_ONE_VAULT_SHA=${{ needs.player_one_vault.outputs.image_tag }}
+            PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}
           # Registry-backed layer cache: the GHA cache caps at 10GB per repo
           # (shared across all four workflows) and this build alone exceeds it,
           # so layers were self-evicting and "warm" builds ran cold.
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max,compression=zstd,ignore-error=true
+          # A verify build reads the cache but never writes it.
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0}/{1}:buildcache,mode=max,compression=zstd,ignore-error=true', env.REGISTRY, env.IMAGE_NAME) || '' }}
           platforms: linux/amd64
