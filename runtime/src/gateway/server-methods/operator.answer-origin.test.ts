@@ -43,7 +43,10 @@ function client(
   } as GatewayClient;
 }
 
-async function answer(who: GatewayClient | null, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+async function answer(
+  who: GatewayClient | null,
+  params: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
   registry.respond.mockClear();
   await operatorHandlers["operator.respondToRequest"]({
     params: { requestId: "r-1", answer: "yes", ...params },

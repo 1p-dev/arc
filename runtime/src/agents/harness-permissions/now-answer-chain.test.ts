@@ -50,10 +50,12 @@ vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
   resolveAgentLocalResourcePrincipal: (agentId: string) => store.principals.get(agentId) ?? "local",
 }));
 
-const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../../player-one-db/orchestration-store.js");
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
+  await import("../../player-one-db/orchestration-store.js");
 const { askOperator, clearOperatorChannelAdapters, setOperatorConfigReader } =
   await import("../../channels/operator/registry.js");
-const { installOperatorChatBridge, operatorRequestTurnInput } = await import("../../channels/operator/request-entries.js");
+const { installOperatorChatBridge, operatorRequestTurnInput } =
+  await import("../../channels/operator/request-entries.js");
 const { operatorHandlers } = await import("../../gateway/server-methods/operator.js");
 const { systemInputProvenance } = await import("../session-input/system-input-provenance.js");
 const { readTurnOrigin, holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
@@ -63,6 +65,7 @@ const { harnessTeammateStartRefusal } = await import("./index.js");
 const { resolveOperatorDeviceDenial, insideTurnDrives } = await import("../tools/policy/operator-devices.js");
 const { resolveSenderTurnOrigin } = await import("../team-chat/sender-turn-origin.js");
 const { turnProvenanceStamp } = await import("../../sessions/message-origin.js");
+const { withSessionPassOnMark } = await import("../tools/policy/inside-session.js");
 
 type Delivered = Parameters<Parameters<typeof installOperatorChatBridge>[0]["deliverTurn"]>[0];
 
@@ -182,11 +185,15 @@ async function answerOnCard(askingChat: string, who: unknown): Promise<Delivered
 /** The turn the answer starts, as the session-input queue starts it and the runner reads it. */
 function answerTurn(answer: Delivered): { runId: string; turn: TurnOrigin } {
   const input = operatorRequestTurnInput(answer.input);
-  const turn = readTurnOrigin({
-    sessionKey: answer.sessionKey,
-    inputSystemEntry: { type: input.type, text: input.text, idempotencyKey: answer.idempotencyKey },
-    ...systemInputProvenance(input),
-  });
+  // As the runner holds it (`pi-embedded-runner/run.ts`): read, then marked when its session may pass nothing on.
+  const turn = withSessionPassOnMark(
+    readTurnOrigin({
+      sessionKey: answer.sessionKey,
+      inputSystemEntry: { type: input.type, text: input.text, idempotencyKey: answer.idempotencyKey },
+      ...systemInputProvenance(input),
+    }),
+    answer.sessionKey,
+  );
   runs += 1;
   const runId = `run:${answer.sessionKey}:${runs}`;
   holdRunTurnOrigin(runId, turn, answer.sessionKey);
@@ -196,15 +203,18 @@ function answerTurn(answer: Delivered): { runId: string; turn: TurnOrigin } {
 /** A teammate message that turn sends, stamped by the real sender reader, and the turn it starts there. */
 function teammateTurn(from: { runId: string }, senderKey: string, to: string): { runId: string; turn: TurnOrigin } {
   const senderOrigin = resolveSenderTurnOrigin({ agentSessionKey: senderKey, runId: from.runId });
-  const turn = readTurnOrigin({
-    sessionKey: to,
-    inputProvenance: {
-      kind: "inter_session",
-      sourceSessionKey: senderKey,
-      sourceTool: "teammate",
-      ...turnProvenanceStamp(senderOrigin),
-    } as InputProvenance,
-  });
+  const turn = withSessionPassOnMark(
+    readTurnOrigin({
+      sessionKey: to,
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: senderKey,
+        sourceTool: "teammate",
+        ...turnProvenanceStamp(senderOrigin),
+      } as InputProvenance,
+    }),
+    to,
+  );
   runs += 1;
   const runId = `run:${to}:${runs}`;
   holdRunTurnOrigin(runId, turn, to);
@@ -212,7 +222,10 @@ function teammateTurn(from: { runId: string }, senderKey: string, to: string): {
 }
 
 async function harnessStart(sessionKey: string, runId: string) {
-  return await harnessTeammateStartRefusal({ starterKey: sessionKey, runId, cfg }, { mayStartHarness: async () => true });
+  return await harnessTeammateStartRefusal(
+    { starterKey: sessionKey, runId, cfg },
+    { mayStartHarness: async () => true },
+  );
 }
 
 describe("Live arc answer -> operator chat -> teammate send -> harness start", () => {
@@ -260,6 +273,7 @@ describe("the operator's own answer leaves every other refusal standing", () => 
     store.rows.set(TELEGRAM_GROUP, { sessionId: "s-g", chatType: "group", ownerAuthority: true });
     const turn = answerTurn(await answerOnCard(TELEGRAM_GROUP, LIVE_ARC));
 
+    expect(turn.turn.sessionRefused).toBe(true);
     expect(insideTurnDrives({ sessionKey: TELEGRAM_GROUP, turn: turn.turn })).toBe(false);
     expect(resolveOperatorDeviceDenial({ sessionKey: TELEGRAM_GROUP, runId: turn.runId, turnAct: true })).toBe(
       "shared-chat",

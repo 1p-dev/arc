@@ -35,12 +35,7 @@ import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import type {
-  OperatorAnswerMeta,
-  OperatorAnswerSender,
-  OperatorRequest,
-  OperatorRequestSource,
-} from "./registry.js";
+import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
 
 export const OPERATOR_REQUEST_ENTRY_TYPE = "operator-request";
 
@@ -131,7 +126,9 @@ export type OperatorChatBridge = {
  * place, so the stamp is never dropped on the way (T-7c41d2e9a8b3). The type is the queue's, imported as a type only:
  * nothing of the session-input stack is loaded here.
  */
-export function operatorRequestTurnInput(input: Parameters<OperatorChatBridge["deliverTurn"]>[0]["input"]): SessionSystemInput {
+export function operatorRequestTurnInput(
+  input: Parameters<OperatorChatBridge["deliverTurn"]>[0]["input"],
+): SessionSystemInput {
   return {
     kind: "system",
     type: OPERATOR_REQUEST_ENTRY_TYPE,
