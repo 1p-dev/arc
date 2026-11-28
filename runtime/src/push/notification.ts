@@ -155,7 +155,10 @@ export function pushApnsCategory(notification: PushNotification, optionsAllowed 
  * own words, so they pass Apple's, Google's and the relay's servers only when
  * a preview may (see `pushBodyFor`); otherwise the banner just opens the app.
  */
-function optionsAllowed(registration: Pick<PushRegistration, "preview">, facts: Pick<PushInstanceFacts, "allowPreviews">): boolean {
+function optionsAllowed(
+  registration: Pick<PushRegistration, "preview">,
+  facts: Pick<PushInstanceFacts, "allowPreviews">,
+): boolean {
   return facts.allowPreviews && registration.preview;
 }
 
@@ -176,7 +179,9 @@ function customFields(
     ...(notification.requestId ? { requestId: notification.requestId } : {}),
     kind: notification.kind,
     ...(request ? { requestKind: request.kind } : {}),
-    ...(request?.kind === "choice" && optionsAllowed(registration, facts) ? { options: JSON.stringify(request.options) } : {}),
+    ...(request?.kind === "choice" && optionsAllowed(registration, facts)
+      ? { options: JSON.stringify(request.options) }
+      : {}),
   };
 }
 
