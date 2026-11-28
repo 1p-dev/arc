@@ -41,10 +41,11 @@ export interface WorkspaceExplorerHandle {
   triggerUpload: () => void;
   triggerCreateFolder: () => void;
   downloadCurrentDirAsZip: () => void;
-  /** Navigate to a directory, or open a file (path with extension). `opts.line`
-   *  scrolls the opened file's preview to that 1-indexed line (range when
-   *  `lineEnd` is set) -- used by search-hit deep links. `opts.directory` says
-   *  the path is a folder, so a dotted folder name is not taken for a file. */
+  /** Navigate to a directory, or open a file (falling back to the folder view
+   *  when a slash-less path resolves to a directory). `opts.line` scrolls the
+   *  opened file's preview to that 1-indexed line (range when `lineEnd` is set)
+   *  -- used by search-hit deep links. `opts.directory` opens the path directly
+   *  as a folder without inspecting its parent listing. */
   navigateTo: (path: string, opts?: { line?: number; lineEnd?: number; directory?: boolean }) => void;
   /** The files listed beside `path` in the folder on screen, in the listing's order: previous and next to step to. */
   fileNeighbours: (path: string) => { prev: WorkspaceDirEntry | null; next: WorkspaceDirEntry | null; index: number; count: number };
@@ -226,7 +227,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     if (line) params.set("line", line.end != null ? `${line.start}-${line.end}` : String(line.start));
     navigate(`/workspaces/${encodeURIComponent(namedWorkspaceId)}?${params.toString()}`);
   }, [onOpenFile, namedWorkspaceId, pageTabs, navigate]);
-  const pendingFileOpenRef = useRef<string | null>(null);
+  const pendingTargetRef = useRef<{ dir: string; name: string; path: string } | null>(null);
   const pendingOpenLineRef = useRef<{ start: number; end?: number } | null>(null);
   const [cloudEntry, setCloudEntry] = useState<WorkspaceDirEntry | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -361,18 +362,29 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
   }, [api, currentPath, isNamed, jobId, namedWorkspaceId, workspace, workspaceSelector]);
 
-  // Auto-open a file after directory loads (triggered by navigateTo with a file path)
+  // Auto-resolve a pending target after its parent directory finishes loading
+  // (triggered by navigateTo without { directory: true }): files open as a tab,
+  // directories fall back to the folder view.
   useEffect(() => {
-    const pending = pendingFileOpenRef.current;
-    if (!pending || entries.length === 0) return;
-    const match = entries.find((e) => e.kind === "file" && e.name === pending);
-    if (match) {
-      pendingFileOpenRef.current = null;
-      const line = pendingOpenLineRef.current;
+    const pending = pendingTargetRef.current;
+    if (!pending || loading) return;
+    if (error) {
+      pendingTargetRef.current = null;
       pendingOpenLineRef.current = null;
+      return;
+    }
+    if (lastLoadedPathRef.current !== pending.dir) return;
+    const match = entries.find((e) => e.name === pending.name);
+    pendingTargetRef.current = null;
+    const line = pendingOpenLineRef.current;
+    pendingOpenLineRef.current = null;
+    if (!match) return;
+    if (match.kind === "directory") {
+      setCurrentPath(match.path);
+    } else {
       openPreviewEntry(match, line);
     }
-  }, [entries, openPreviewEntry]);
+  }, [entries, loading, error, openPreviewEntry]);
 
   useEffect(() => {
     setCurrentPath(initialPath ?? "");
@@ -381,6 +393,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     setSelectedPaths(new Set());
     lastSelectedIndexRef.current = -1;
     lastLoadedPathRef.current = null;
+    pendingTargetRef.current = null;
+    pendingOpenLineRef.current = null;
     // initialPath is the seed on workspace change; later updates shouldn't reset
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveWorkspaceIndex, namedWorkspaceId, hasExternalSearch]);
@@ -899,39 +913,48 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
   };
 
-  // Imperative handle for parent to trigger toolbar actions
-  // If path looks like a file (has extension), navigate to parent dir and
-  // queue the file open; otherwise just navigate. Used by the imperative
-  // handle (deep links) and by search-result clicks.
-  const navigateToPath = (path: string, opts?: { line?: number; lineEnd?: number; directory?: boolean }) => {
+  // Imperative handle for parent to trigger toolbar actions.
+  // When `opts.directory` (or a trailing slash) is set, navigate directly to
+  // that folder. Otherwise resolve the target in its parent directory so files
+  // (including extensionless files) open as a tab and slash-less folder paths
+  // (including dotted folder names) fall back cleanly to the folder view.
+  const navigateToPath = (rawPath: string, opts?: { line?: number; lineEnd?: number; directory?: boolean }) => {
     const line = opts?.line != null ? { start: opts.line, end: opts.lineEnd } : null;
-    const lastSlash = path.lastIndexOf("/");
-    const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
-    if (!opts?.directory && name.includes(".")) {
-      const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
-      pendingFileOpenRef.current = name;
-      pendingOpenLineRef.current = line;
-      if (dir === currentPath) {
-        // Already in the target directory -- try to open immediately from loaded entries
-        const match = entries.find((e) => e.kind === "file" && e.name === name);
-        if (match) {
-          pendingFileOpenRef.current = null;
-          pendingOpenLineRef.current = null;
-          openPreviewEntry(match, line);
-          return;
-        }
-        // If the explorer is already open, currentPath may be unchanged while
-        // the workspace context has changed or the directory listing is stale.
-        // Reload so the pending file-open can resolve against fresh entries.
-        void loadDirectory();
-        return;
-      }
-      setCurrentPath(dir);
-    } else {
-      pendingFileOpenRef.current = null;
+    const isExplicitDir = Boolean(opts?.directory) || rawPath.endsWith("/");
+    const path = rawPath.replace(/^\/+|\/+$/g, "");
+    if (!path || isExplicitDir) {
+      pendingTargetRef.current = null;
       pendingOpenLineRef.current = null;
       setCurrentPath(path);
+      return;
     }
+    const lastSlash = path.lastIndexOf("/");
+    const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
+    const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+    pendingTargetRef.current = { dir, name, path };
+    pendingOpenLineRef.current = line;
+    if (dir === currentPath) {
+      // Already in the target directory -- resolve immediately if this directory has loaded.
+      if (lastLoadedPathRef.current === dir) {
+        const match = entries.find((e) => e.name === name);
+        if (match) {
+          pendingTargetRef.current = null;
+          pendingOpenLineRef.current = null;
+          if (match.kind === "directory") {
+            setCurrentPath(match.path);
+          } else {
+            openPreviewEntry(match, line);
+          }
+          return;
+        }
+      }
+      // If the explorer is already open, currentPath may be unchanged while
+      // the workspace context has changed or the directory listing is stale.
+      // Reload so the pending target can resolve against fresh entries.
+      void loadDirectory();
+      return;
+    }
+    setCurrentPath(dir);
   };
 
   useImperativeHandle(ref, () => ({
