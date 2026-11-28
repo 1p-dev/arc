@@ -12,6 +12,7 @@ import {
 } from "../models-config.providers.discovery.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
+import type { DiscoveredRouterModelRaw } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -79,6 +80,7 @@ const DISCOVERY_BACKOFF_MAX_MS = 30 * 60_000;
 
 interface CacheEntry {
   models: ModelDefinitionConfig[];
+  rawModels?: DiscoveredRouterModelRaw[];
   fetchedAt: number;
 }
 
@@ -285,6 +287,31 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
 }
 
 /**
+ * The raw `/models` entries cached for a provider (for router enrichment hooks).
+ * Falls back to synthesizing minimal entries from cached `ModelDefinitionConfig`
+ * rows when a test-injected discoverer returned models directly.
+ */
+export function getDiscoveredRawModels(providerId: string): DiscoveredRouterModelRaw[] {
+  const entry = cache.get(providerId);
+  if (!entry) {
+    return [];
+  }
+  if (entry.rawModels && entry.rawModels.length > 0) {
+    return entry.rawModels;
+  }
+  return entry.models.map((model) => ({
+    id: model.id,
+    ...(model.name && model.name !== model.id ? { name: model.name } : {}),
+    ...(model.api ? { api: model.api } : {}),
+    ...(model.contextWindowKnown !== false && model.contextWindow > 0 ? { contextWindow: model.contextWindow } : {}),
+    ...(model.maxTokensKnown !== false && model.maxTokens > 0 ? { maxTokens: model.maxTokens } : {}), // secret-scan-ok: model output token limit field
+    ...(model.input ? { input: model.input } : {}),
+    ...(model.costUnknown !== true ? { cost: model.cost } : {}),
+    reasoning: model.reasoning,
+  }));
+}
+
+/**
  * Resolve ONE provider's api key from the canonical auth-profiles store, for the
  * `providers.discover` RPC (the Admin → Accounts confirm step). Plaintext,
  * OAuth and native vault refs all use the normal async profile resolver.
@@ -324,7 +351,11 @@ function isOllama(rec: ProviderRecord): boolean {
 }
 
 /** What one discovery fetch returned, and whether it carried a credential. */
-type DiscoveryAttempt = { models: ModelDefinitionConfig[]; credentialSent: boolean };
+type DiscoveryAttempt = {
+  models: ModelDefinitionConfig[];
+  rawModels?: DiscoveredRouterModelRaw[];
+  credentialSent: boolean;
+};
 
 async function discoverForProvider(
   rec: ProviderRecord,
@@ -339,8 +370,19 @@ async function discoverForProvider(
   if (!rec.baseUrl) {
     return { models: [], credentialSent: false };
   }
+  let rawModels: DiscoveredRouterModelRaw[] | undefined;
+  const models = await discover.openaiCompat({
+    baseUrl: rec.baseUrl,
+    label: rec.id,
+    apiKey,
+    onFailure,
+    onRawModels: (parsed) => {
+      rawModels = parsed;
+    },
+  });
   return {
-    models: await discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey, onFailure }),
+    models,
+    ...(rawModels ? { rawModels } : {}),
     credentialSent: Boolean(apiKey),
   };
 }
@@ -376,11 +418,16 @@ export function refreshProviderDiscovery(opts?: {
       try {
         const resolved = apiKeys[normalizeProviderId(rec.id)];
         let failure: ProviderDiscoveryFailure | undefined;
-        const { models, credentialSent } = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
-          failure ??= reported;
-        });
+        const { models, rawModels, credentialSent } = await discoverForProvider(
+          rec,
+          discover,
+          resolved?.apiKey,
+          (reported) => {
+            failure ??= reported;
+          },
+        );
         if (models.length > 0) {
-          cache.set(rec.id, { models, fetchedAt: stamp });
+          cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           backoff.delete(rec.id);
           changed = true;
         } else if (failure) {

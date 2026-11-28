@@ -9,15 +9,23 @@ import {
   registerCuratedProviders,
   type CuratedRegistryProvider,
 } from "../catalog/register-curated-providers.js";
+import type { ModelApi } from "../config/types.models.js";
+import { enrichProviderDiscoveredModels, resolveProviderWireBaseUrls } from "../plugins/provider-runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
-import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
+import {
+  getDiscoveredModels,
+  getDiscoveredRawModels,
+  maybeRefreshProviderDiscovery,
+} from "./providers/discovery-cache.js";
 import { isGitHubCopilotProvider } from "./providers/github-copilot-api.js";
 import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
+import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
+import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
 
@@ -312,22 +320,105 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     if (discovered.length === 0) {
       continue;
     }
+    const defaultApi = (rec.api ?? "openai-completions") as ModelApi;
+    const wireBaseUrls = resolveProviderWireBaseUrls({
+      provider: rec.id,
+      baseUrl: rec.baseUrl,
+    });
+    const rawModels = getDiscoveredRawModels(rec.id);
+    const enriched =
+      rawModels.length > 0
+        ? enrichProviderDiscoveredModels({
+            provider: rec.id,
+            context: {
+              provider: rec.id,
+              baseUrl: rec.baseUrl,
+              defaultApi,
+              models: rawModels,
+              ...(wireBaseUrls ? { wireBaseUrls } : {}),
+              ...(getCachedRouterCapabilities(rec.id)
+                ? { routerCapabilities: getCachedRouterCapabilities(rec.id) }
+                : {}),
+            },
+          })
+        : undefined;
+    clearDiscoveredModelMetadata(rec.id);
     try {
-      registry.registerProvider(rec.id, {
-        baseUrl: rec.baseUrl,
-        api: (rec.api ?? "openai-completions") as DiscoveredProviderConfigInput["api"],
-        apiKey: DISCOVERED_REGISTRATION_API_KEY,
-        models: discovered.map((model) => ({
-          id: model.id,
-          name: model.name,
-          api: rec.api as DiscoveredProviderConfigInput["api"],
-          reasoning: model.reasoning,
-          input: model.input,
-          cost: model.cost,
-          contextWindow: model.contextWindow,
-          maxTokens: model.maxTokens,
-        })) as NonNullable<DiscoveredProviderConfigInput["models"]>,
-      });
+      if (enriched && enriched.length > 0) {
+        for (const model of enriched) {
+          setDiscoveredModelMetadata(rec.id, model.id, {
+            ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+            ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
+            ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),
+            ...(model.maxTokensKnown !== undefined ? { maxTokensKnown: model.maxTokensKnown } : {}),
+            ...(model.costUnknown !== undefined ? { costUnknown: model.costUnknown } : {}),
+            ...(model.costMode ? { costMode: model.costMode } : {}),
+            ...(model.billing ? { billing: model.billing } : {}),
+            ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+            ...(model.capabilities ? { capabilities: model.capabilities } : {}),
+            ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
+          });
+        }
+        registry.registerProvider(rec.id, {
+          baseUrl: rec.baseUrl,
+          api: defaultApi as DiscoveredProviderConfigInput["api"],
+          apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
+          models: enriched.map((model) => {
+            const api = (model.api ?? defaultApi) as ModelApi;
+            const resolvedBaseUrl = model.baseUrl ?? wireBaseUrls?.[api];
+            return {
+              id: model.id,
+              name: model.name,
+              api: api as DiscoveredProviderConfigInput["api"],
+              ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+              reasoning: model.reasoning,
+              input: model.input,
+              cost: model.cost,
+              contextWindow: model.contextWindow,
+              maxTokens: model.maxTokens, // secret-scan-ok: model output token limit field
+              ...(model.compat ? { compat: model.compat } : {}),
+              ...(model.headers ? { headers: model.headers } : {}),
+            };
+          }) as NonNullable<DiscoveredProviderConfigInput["models"]>,
+        });
+      } else {
+        for (const model of discovered) {
+          if (
+            model.canonicalRef ||
+            model.contextWindowKnown === false ||
+            model.maxTokensKnown === false ||
+            model.costUnknown === true
+          ) {
+            setDiscoveredModelMetadata(rec.id, model.id, {
+              ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+              ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),
+              ...(model.maxTokensKnown !== undefined ? { maxTokensKnown: model.maxTokensKnown } : {}),
+              ...(model.costUnknown !== undefined ? { costUnknown: model.costUnknown } : {}),
+              ...(model.capabilities ? { capabilities: model.capabilities } : {}),
+            });
+          }
+        }
+        registry.registerProvider(rec.id, {
+          baseUrl: rec.baseUrl,
+          api: defaultApi as DiscoveredProviderConfigInput["api"],
+          apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
+          models: discovered.map((model) => {
+            const api = (model.api ?? rec.api) as ModelApi | undefined;
+            const resolvedBaseUrl = api ? wireBaseUrls?.[api] : undefined;
+            return {
+              id: model.id,
+              name: model.name,
+              api: api as DiscoveredProviderConfigInput["api"],
+              ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+              reasoning: model.reasoning,
+              input: model.input,
+              cost: model.cost,
+              contextWindow: model.contextWindow,
+              maxTokens: model.maxTokens, // secret-scan-ok: model output token limit field
+            };
+          }) as NonNullable<DiscoveredProviderConfigInput["models"]>,
+        });
+      }
     } catch (err) {
       console.error(
         `[discovered-registry] failed to register ${rec.id}: ${err instanceof Error ? err.message : String(err)}`,

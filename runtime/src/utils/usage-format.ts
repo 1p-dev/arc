@@ -108,6 +108,9 @@ function buildProviderCostIndex(
   for (const [providerKey, providerConfig] of Object.entries(providers)) {
     const normalizedProvider = normalizeProviderId(providerKey);
     for (const model of providerConfig?.models ?? []) {
+      if (model.costUnknown === true) {
+        continue;
+      }
       const normalized = normalizeModelRef(normalizedProvider, model.id);
       entries.set(modelKey(normalized.provider, normalized.model), model.cost);
     }
