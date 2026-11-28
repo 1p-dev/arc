@@ -12,6 +12,7 @@ type ResolvePluginProviders = typeof import("./providers.runtime.js").resolvePlu
 type ResolveBundledUsagePluginIdsForProvider = typeof import("./providers.js").resolveBundledUsagePluginIdsForProvider;
 type ResolveNonBundledProviderPluginIds = typeof import("./providers.js").resolveNonBundledProviderPluginIds;
 type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolveOwningPluginIdsForProvider;
+type ResolveMessagesForwardPluginScope = typeof import("./providers.js").resolveMessagesForwardPluginScope;
 type ResolveCatalogueHookPluginIds = typeof import("./providers.js").resolveCatalogueHookPluginIds;
 
 const resolvePluginProvidersMock = vi.fn<ResolvePluginProviders>((_) => [] as ProviderPlugin[]);
@@ -22,6 +23,7 @@ const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPl
 const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
 );
+const resolveMessagesForwardPluginScopeMock = vi.fn<ResolveMessagesForwardPluginScope>(() => undefined);
 const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["player-one-models"]);
 
 let augmentModelCatalogWithProviderPlugins: typeof import("./provider-runtime.js").augmentModelCatalogWithProviderPlugins;
@@ -45,6 +47,7 @@ let resetProviderRuntimeHookCacheForTest: typeof import("./provider-runtime.js")
 let refreshProviderOAuthCredentialWithPlugin: typeof import("./provider-runtime.js").refreshProviderOAuthCredentialWithPlugin;
 let resolveProviderRuntimePlugin: typeof import("./provider-runtime.js").resolveProviderRuntimePlugin;
 let resolveProviderResponsesForward: typeof import("./provider-runtime.js").resolveProviderResponsesForward;
+let resolveProviderMessagesForward: typeof import("./provider-runtime.js").resolveProviderMessagesForward;
 let resolveProviderCarriesSignIn: typeof import("./provider-runtime.js").resolveProviderCarriesSignIn;
 let runProviderDynamicModel: typeof import("./provider-runtime.js").runProviderDynamicModel;
 let wrapProviderStreamFn: typeof import("./provider-runtime.js").wrapProviderStreamFn;
@@ -70,6 +73,7 @@ describe("provider-runtime", () => {
         resolveBundledUsagePluginIdsForProviderMock(params as never),
       resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
       resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
+      resolveMessagesForwardPluginScope: (params: unknown) => resolveMessagesForwardPluginScopeMock(params as never),
       resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
     }));
     vi.doMock("./providers.runtime.js", () => ({
@@ -97,6 +101,7 @@ describe("provider-runtime", () => {
       refreshProviderOAuthCredentialWithPlugin,
       resolveProviderRuntimePlugin,
       resolveProviderResponsesForward,
+      resolveProviderMessagesForward,
       resolveProviderCarriesSignIn,
       runProviderDynamicModel,
       wrapProviderStreamFn,
@@ -110,6 +115,8 @@ describe("provider-runtime", () => {
     resolveNonBundledProviderPluginIdsMock.mockReturnValue([]);
     resolveOwningPluginIdsForProviderMock.mockReset();
     resolveOwningPluginIdsForProviderMock.mockReturnValue(undefined);
+    resolveMessagesForwardPluginScopeMock.mockReset();
+    resolveMessagesForwardPluginScopeMock.mockReturnValue(undefined);
     resolveCatalogueHookPluginIdsMock.mockReset();
     resolveCatalogueHookPluginIdsMock.mockReturnValue(["player-one-models"]);
   });
@@ -583,6 +590,79 @@ describe("provider-runtime", () => {
 
     expect(resolveProviderResponsesForward({ provider: "demo" })).toBe(forward);
     expect(resolveProviderResponsesForward({ provider: "plain" })).toBeUndefined();
+  });
+
+  it("gives the endpoint the Messages forward of the provider that owns the model, and nothing for one that gives none", () => {
+    const forward = { forwards: () => true };
+    resolveMessagesForwardPluginScopeMock.mockImplementation(({ provider }) =>
+      provider === "demo" ? { pluginIds: ["demo-plugin"], bundledIds: ["demo-plugin"] } : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "demo", label: "Demo", auth: [], messagesForward: forward },
+      { id: "plain", label: "Plain", auth: [] },
+    ] as ProviderPlugin[]);
+
+    expect(resolveProviderMessagesForward({ provider: "demo" })).toBe(forward);
+    expect(resolveProviderMessagesForward({ provider: "plain" })).toBeUndefined();
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("still resolves a bundled Messages forward when plugins.enabled or entries.<id>.enabled is false, and caches the scoped config", () => {
+    const forward = { forwards: () => true };
+    resolveMessagesForwardPluginScopeMock.mockImplementation(({ provider }) =>
+      provider === "anthropic"
+        ? { pluginIds: ["anthropic", "third-party-anth"], bundledIds: ["anthropic"] }
+        : undefined,
+    );
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "anthropic", label: "Anthropic", auth: [], messagesForward: forward },
+    ] as ProviderPlugin[]);
+
+    const pluginsOff = { plugins: { enabled: false } };
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config: pluginsOff })).toBe(forward);
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config: pluginsOff })).toBe(forward);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
+    expect(resolvePluginProvidersMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onlyPluginIds: ["anthropic"],
+        config: expect.objectContaining({
+          plugins: expect.objectContaining({
+            enabled: true,
+            allow: ["anthropic"],
+            entries: { anthropic: { enabled: true } },
+            slots: { memory: "none" },
+          }),
+        }),
+      }),
+    );
+
+    const entryOff = { plugins: { entries: { anthropic: { enabled: false } } } };
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config: entryOff })).toBe(forward);
+    expect(resolveProviderMessagesForward({ provider: "anthropic", config: entryOff })).toBe(forward);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(2);
+    expect(resolvePluginProvidersMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onlyPluginIds: ["anthropic", "third-party-anth"],
+        config: expect.objectContaining({
+          plugins: expect.objectContaining({
+            enabled: true,
+            entries: { anthropic: { enabled: true } },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("does not load non-bundled Messages forward plugins when plugins.enabled is false", () => {
+    resolveMessagesForwardPluginScopeMock.mockReturnValue({
+      pluginIds: ["custom-plugin"],
+      bundledIds: [],
+    });
+
+    expect(
+      resolveProviderMessagesForward({ provider: "custom", config: { plugins: { enabled: false } } }),
+    ).toBeUndefined();
+    expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
   });
 
   it("asks the provider that owns the row whether its sign-in may be carried there, and reads no hook as no", () => {

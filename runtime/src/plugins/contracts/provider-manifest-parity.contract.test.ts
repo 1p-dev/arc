@@ -24,6 +24,7 @@ const cases: Array<{
     methods: string[];
     usage?: unknown;
     hasUsageSnapshot: boolean;
+    hasMessagesForward: boolean;
   }>;
 }> = [];
 for (const manifest of manifests) {
@@ -41,6 +42,7 @@ for (const manifest of manifests) {
         methods: (provider.auth ?? []).map((method) => `${method.id}:${method.kind}`).toSorted(),
         usage: provider.usage,
         hasUsageSnapshot: typeof provider.fetchUsageSnapshot === "function",
+        hasMessagesForward: provider.messagesForward !== undefined,
       })),
   });
 }
@@ -82,6 +84,11 @@ describe("bundled provider manifests match their registrations", () => {
       // and dispatches nowhere.
       expect(choices.filter((choice) => !(choice.provider in labels)).map((choice) => choice.choiceId)).toEqual([]);
       expect(Object.keys(manifestUsage).filter((providerId) => !(providerId in labels))).toEqual([]);
+      // `providerMessagesForward` lets `resolveProviderMessagesForward` skip bundled
+      // plugins that carry no hook without loading JS.
+      expect(entry.manifest.providerMessagesForward === true).toBe(
+        entry.registered.some((provider) => provider.hasMessagesForward),
+      );
     });
   }
 });

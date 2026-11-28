@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
-import { anthropicOAuthUserAgent } from "../agents/anthropic-oauth.js";
 import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
+import type { ProviderMessagesForward, ProviderMessagesForwardRoute } from "../plugins/types.js";
 import { harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
@@ -18,11 +19,6 @@ import { outsideProfileRefusal } from "./harness-pool/session-serving.js";
 import { sendJson } from "./http-common.js";
 import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk } from "./protocol-proxy-account-walk.js";
-import {
-  ANTHROPIC_OAUTH_BETAS,
-  applyOAuthSystemPreamble,
-  isSubscriptionCredential,
-} from "./protocol-proxy-anthropic-credentials.js";
 import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
@@ -58,8 +54,9 @@ const log = createSubsystemLogger("gateway/protocol-proxy-anthropic-strict");
  * Which Anthropic accounts serve it: all of them. This replaces the July 2026 rule that it carried only API-key credentials. A Claude subscription serves it, an API key serves it,
  * and an instance with several accounts uses them in the operator's own order
  * with the runtime's own rotation, cooldown and benching, because the choice is
- * made by the runtime's own selector rather than by anything here
- * (`protocol-proxy-anthropic-credentials.ts`). The reply never says which kind
+ * made by the runtime's own selector rather than by anything here, and any
+ * subscription wire shaping comes from the provider's `messagesForward` hook
+ * (`extensions/anthropic/messages-forward.ts`). The reply never says which kind
  * served; only Anthropic's own headers come back.
  */
 
@@ -86,12 +83,68 @@ const FIRST_BYTE_TIMEOUT_MS = 60_000;
  */
 const STREAM_IDLE_TIMEOUT_MS = 300_000;
 
-/** Response headers worth relaying: rate-limit state and request identity. */
-function isRelayedResponseHeader(name: string): boolean {
+/** What a caller sends that is its own credential or the framing of its own connection: never handed to a provider's hook. */
+const NEVER_FORWARDED_HEADERS = new Set([
+  "authorization",
+  "x-api-key",
+  "cookie",
+  "proxy-authorization",
+  "host",
+  "connection",
+  "keep-alive",
+  "te",
+  "upgrade",
+  "transfer-encoding",
+  "content-length",
+  "content-encoding",
+]);
+
+/** Whatever a provider's hook says: cookies and body/connection framing are never relayed to callers. */
+const NEVER_RELAYED_HEADERS = new Set([
+  "set-cookie",
+  "content-length",
+  "content-encoding",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+]);
+
+/** Response headers worth relaying: rate-limit state, request identity, and anything the provider hook permits. */
+function isRelayedResponseHeader(name: string, forward?: ProviderMessagesForward): boolean {
   const lower = name.toLowerCase();
+  if (NEVER_RELAYED_HEADERS.has(lower)) {
+    return false;
+  }
   return (
-    lower === "content-type" || lower === "retry-after" || lower === "request-id" || lower.startsWith("anthropic-")
+    lower === "content-type" ||
+    lower === "retry-after" ||
+    lower === "request-id" ||
+    lower.startsWith("anthropic-") ||
+    forward?.relaysReplyHeader?.(lower) === true
   );
+}
+
+/**
+ * Resolve the provider's `messagesForward` hook for `model` and `route`.
+ * A hook that throws or cannot be resolved is treated as absent (one warn line).
+ */
+function resolveMessagesForward(
+  model: Model<Api>,
+  route: ProviderMessagesForwardRoute,
+  cfg: PlayerOneConfig | undefined,
+): ProviderMessagesForward | undefined {
+  try {
+    const candidate = resolveProviderMessagesForward({ provider: model.provider, config: cfg });
+    if (candidate && candidate.forwards({ model, route })) {
+      return candidate;
+    }
+    return undefined;
+  } catch (error) {
+    log.warn(
+      `messages forward hook failed for ${model.provider}/${model.id}: ${error instanceof Error ? error.name : "unknown"}`,
+    );
+    return undefined;
+  }
 }
 
 function sendStrictError(res: ServerResponse, status: number, message: string): void {
@@ -219,19 +272,19 @@ export async function resolveStrictAnthropicModel(params: {
  * break later. The caller's own credential never leaves -- the instance's
  * provider credential replaces it, last, so nothing can displace it.
  *
- * A subscription credential is shaped last of all, because it is not a key: a
- * token Anthropic sent as `x-api-key` earns a 401 "API key is invalid". It goes
- * as `Authorization: Bearer` with the sign-in's headers
- * UNIONED into whatever the caller declared -- unioned, not replaced, because
- * dropping the caller's betas would disable a feature whose body field is still
- * on the wire, and dropping ours would fail the gate. That is pi-ai's own
- * shaping, read from the same constants pi-ai's Player One-side mirror holds, so this
- * hand-built request presents itself exactly as a chat turn does.
+ * Any provider-specific credential and wire shaping (such as bearer auth and headers) comes from the
+ * provider plugin's `messagesForward.requestHeaders` hook. The gateway strips
+ * caller credentials and framing before calling the hook, ignores any
+ * credential/framing header returned in `headers`, and writes the account's
+ * credential header last according to `authHeader`.
  */
 export function upstreamHeadersFor(params: {
   req: IncomingMessage;
   model: Model<Api>;
   apiKey: string;
+  route?: ForwardRoute;
+  cfg?: PlayerOneConfig;
+  forward?: ProviderMessagesForward;
 }): Record<string, string> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -241,23 +294,37 @@ export function upstreamHeadersFor(params: {
   for (const [name, value] of Object.entries(params.model.headers ?? {})) {
     headers[name.toLowerCase()] = value;
   }
+  const callerHeaders: Record<string, string | string[] | undefined> = {};
   for (const [name, value] of Object.entries(params.req.headers)) {
-    if (!name.toLowerCase().startsWith("anthropic-") || value === undefined) {
+    const lower = name.toLowerCase();
+    if (!NEVER_FORWARDED_HEADERS.has(lower)) {
+      callerHeaders[lower] = value;
+    }
+    if (!lower.startsWith("anthropic-") || value === undefined) {
       continue;
     }
-    headers[name.toLowerCase()] = Array.isArray(value) ? value.join(",") : value;
+    headers[lower] = Array.isArray(value) ? value.join(",") : value;
   }
   if (!headers["anthropic-version"]) {
     headers["anthropic-version"] = DEFAULT_ANTHROPIC_VERSION;
   }
-  if (isSubscriptionCredential(params.apiKey)) {
-    const declared = (headers["anthropic-beta"] ?? "")
-      .split(",")
-      .map((beta) => beta.trim())
-      .filter(Boolean);
-    headers["anthropic-beta"] = [...new Set([...ANTHROPIC_OAUTH_BETAS, ...declared])].join(",");
-    headers["user-agent"] = anthropicOAuthUserAgent(params.model.provider, params.model.id);
-    headers["x-app"] = "cli";
+  const route = params.route ?? "messages";
+  const forward =
+    params.forward !== undefined ? params.forward : resolveMessagesForward(params.model, route, params.cfg);
+  const own = forward?.requestHeaders?.({
+    model: params.model,
+    credential: params.apiKey, // secret-scan-ok: handed to provider hook, never logged
+    route,
+    headers: Object.freeze({ ...headers }),
+    callerHeaders,
+  });
+  for (const [name, value] of Object.entries(own?.headers ?? {})) {
+    const lower = name.toLowerCase();
+    if (!NEVER_FORWARDED_HEADERS.has(lower)) {
+      headers[lower] = value;
+    }
+  }
+  if (own?.authHeader === "authorization-bearer") {
     headers.authorization = `Bearer ${params.apiKey}`;
     delete headers["x-api-key"];
     return headers;
@@ -365,7 +432,7 @@ function createForwardScope(req: IncomingMessage, res: ServerResponse) {
   };
 }
 
-type ForwardRoute = "messages" | "count_tokens";
+type ForwardRoute = ProviderMessagesForwardRoute;
 
 /** An upstream refusal is read whole (`Refusal`), so it can be classified. */
 type AttemptResult = { response?: Response; refusal?: Refusal };
@@ -389,9 +456,11 @@ function limitRefusal(limit: PoolLimit): Refusal {
  *
  * `raw` when nothing needs changing, which is the normal case and the reason
  * this endpoint exists: an unmodified body cannot be broken by a field this
- * gateway has never heard of. A qualified model id
- * rewrites that one field, as a swapped one does with the body held to the row
- * it reaches (`edited`).
+ * gateway has never heard of. The provider's `messagesForward.prepareBody` hook
+ * may return a replacement object (for example, prepending a subscription
+ * system preamble), and a qualified or swapped model id rewrites `model`
+ * (`edited`); when `prepareBody` returns undefined and `!rewritten`, the raw
+ * bytes go upstream untouched.
  */
 function bodyForAccount(params: {
   raw: string;
@@ -399,13 +468,19 @@ function bodyForAccount(params: {
   rewritten: boolean;
   apiKey: string;
   model: Model<Api>;
+  route: ForwardRoute;
+  forward?: ProviderMessagesForward;
 }): string {
-  if (isSubscriptionCredential(params.apiKey)) {
-    const patched = applyOAuthSystemPreamble(params.edited);
-    if (patched) {
-      log.debug?.(`anthropic strict: added the OAuth system preamble for ${params.model.provider}/${params.model.id}`);
-      return JSON.stringify(patched);
-    }
+  const patched = params.forward?.prepareBody?.({
+    model: params.model,
+    credential: params.apiKey, // secret-scan-ok: handed to provider hook, never logged
+    route: params.route,
+    body: Object.freeze({ ...params.edited }),
+  });
+  if (patched) {
+    const finalBody = params.rewritten ? { ...patched, model: params.model.id } : patched;
+    log.debug?.(`anthropic strict: provider hook shaped body for ${params.model.provider}/${params.model.id}`);
+    return JSON.stringify(finalBody);
   }
   return params.rewritten ? JSON.stringify(params.edited) : params.raw;
 }
@@ -426,6 +501,7 @@ async function tryAnthropicAccounts(params: {
   cfg?: PlayerOneConfig;
   apiKey?: ProxyUsageKey;
   route: ForwardRoute;
+  forward?: ProviderMessagesForward;
 }): Promise<AttemptResult> {
   const provider = params.model.provider;
   // A harness's key names its pool: the account it keeps, what it does at a limit, the session that waits. Any other
@@ -455,15 +531,25 @@ async function tryAnthropicAccounts(params: {
     attempt: async (account) => {
       const response = await fetch(params.url, {
         method: "POST",
-        headers: upstreamHeadersFor({ req: params.req, model: params.model, apiKey: account.apiKey }), // secret-scan-ok: the account's credential, never logged
+        headers: upstreamHeadersFor({
+          req: params.req,
+          model: params.model,
+          apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
+          route: params.route,
+          cfg: params.cfg,
+          forward: params.forward,
+        }),
         body: bodyForAccount({
           raw: params.raw,
           edited: params.edited,
           rewritten: params.rewritten,
           apiKey: account.apiKey, // secret-scan-ok: the account's credential, never logged
           model: params.model,
+          route: params.route,
+          forward: params.forward,
         }),
         signal: params.scope.signal,
+        redirect: "error",
       });
       params.scope.touch();
       if (response.ok) {
@@ -534,8 +620,14 @@ async function forwardToUpstream(
       res.setHeader(PROXY_UNSUPPORTED_HEADER, "model-id-rewritten");
     }
 
+    const forward = resolveMessagesForward(target.resolved.model, route, opts.cfg);
     const path = route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
-    const url = `${target.resolved.model.baseUrl.replace(/\/+$/, "")}${path}`;
+    const defaultUrl = `${target.resolved.model.baseUrl.replace(/\/+$/, "")}${path}`;
+    const url = forward?.upstreamUrl ? forward.upstreamUrl({ model: target.resolved.model, route }) : defaultUrl;
+    if (new URL(url).origin !== new URL(target.resolved.model.baseUrl).origin) {
+      log.warn(`anthropic strict forward not sent for ${target.resolved.id}: the upstream URL leaves the row's origin`);
+      throw new Error("the upstream URL leaves the row's origin");
+    }
     const { response: upstream, refusal } = await tryAnthropicAccounts({
       req,
       scope,
@@ -547,6 +639,7 @@ async function forwardToUpstream(
       cfg: opts.cfg,
       apiKey: opts.apiKey, // secret-scan-ok: the caller key's id and name, not its secret
       route,
+      forward,
     });
     if (!upstream && !refusal) {
       throw new ProtocolRequestError(503, "No Anthropic account on this instance could serve this request.");
@@ -556,7 +649,7 @@ async function forwardToUpstream(
     const headers = upstream?.headers ?? refusal?.headers;
     res.statusCode = status;
     for (const [name, value] of headers?.entries() ?? []) {
-      if (isRelayedResponseHeader(name)) {
+      if (isRelayedResponseHeader(name, forward)) {
         res.setHeader(name, value);
       }
     }

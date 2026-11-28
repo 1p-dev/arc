@@ -3,12 +3,8 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { BEDROCK_SHAPED_API_PREFIX } from "./amazon-bedrock-region.js";
-import {
-  ANTHROPIC_OAUTH_CLIENT_VERSION_FLOOR,
-  anthropicOAuthClientVersion,
-  withSignInClaimHeaders,
-} from "./anthropic-oauth.js";
 import { createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
 import { ensureCustomApiRegistered } from "./custom-api-registry.js";
 import { createConfiguredOllamaStreamFn, resolveOllamaBaseUrlForRun } from "./ollama-stream.js";
@@ -69,10 +65,14 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
   thinking?: ThinkLevel;
 }): Model<Api> {
   const { model, cfg, thinking } = params;
+  const messagesForward =
+    model.api === "anthropic-messages"
+      ? resolveProviderMessagesForward({ provider: model.provider, config: cfg })
+      : undefined;
   if (
     model.api === "anthropic-messages" &&
     (curatedAnthropicAdaptiveThinking(model.provider, model.id) ||
-      anthropicOAuthClientVersion(model.provider, model.id) !== ANTHROPIC_OAUTH_CLIENT_VERSION_FLOOR)
+      messagesForward?.needsSignInClaimHeaders?.(model) === true)
   ) {
     const level = thinking ?? "off";
     const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level);
@@ -82,7 +82,13 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
     // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
     // credential takes the client version the catalogue asks for with this model.
     ensureCustomApiRegistered(api, (routed, context, options) => {
-      const headers = withSignInClaimHeaders(routed, options?.apiKey, options?.headers);
+      const forward = resolveProviderMessagesForward({ provider: routed.provider, config: cfg });
+      const headers =
+        forward?.signInClaimHeaders?.({
+          model: routed,
+          credential: options?.apiKey, // secret-scan-ok: handed to provider hook, never logged
+          headers: options?.headers,
+        }) ?? options?.headers;
       return shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, { ...options, headers });
     });
     return { ...model, api };

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import type { ProviderMessagesForward } from "../plugins/types.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 // Wire pins for the STRICT Anthropic endpoint (/proxy/anthropic).
@@ -17,7 +19,11 @@ import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 const inference = vi.hoisted(() => ({ list: vi.fn() }));
 const logger = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }));
-/** The accounts the walk hands out, newest case first. Set per test. */
+/** Optional override for `resolveProviderMessagesForward` in security-invariant tests; undefined uses real plugins. */
+const forwardOverride = vi.hoisted(() => ({
+  active: false,
+  hook: undefined as ProviderMessagesForward | undefined,
+}));
 const accounts = vi.hoisted(() => ({ list: [] as Array<{ profileId?: string; apiKey: string; isProbe?: boolean }> }));
 
 vi.mock("./protocol-proxy-inference.js", () => ({
@@ -46,11 +52,17 @@ vi.mock("./protocol-proxy-account-walk.js", async (importOriginal) => {
   };
 });
 // What a refusal says about its account is the provider plugin's reading (`harness-pool/limit-signal.ts`); these
-// pins are about the relay, so the provider has none.
-vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
-  readProviderAccountLimitWithPlugin: () => undefined,
-}));
+// pins are about the relay, so the provider has none. `resolveProviderMessagesForward` runs for real unless a test
+// explicitly activates `forwardOverride` to exercise hostile/missing hooks.
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
+  return {
+    ...actual,
+    readProviderAccountLimitWithPlugin: () => undefined,
+    resolveProviderMessagesForward: (params: Parameters<typeof actual.resolveProviderMessagesForward>[0]) =>
+      forwardOverride.active ? forwardOverride.hook : actual.resolveProviderMessagesForward(params),
+  };
+});
 vi.mock("../logging/subsystem.js", () => ({ createSubsystemLogger: () => logger }));
 
 function anthropicModel(over: Partial<Model<"anthropic-messages">> = {}): Model<"anthropic-messages"> {
@@ -198,6 +210,8 @@ let directory = "";
 beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  forwardOverride.active = false;
+  forwardOverride.hook = undefined;
   directory = mkdtempSync(join(tmpdir(), "anthropic-strict-"));
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
@@ -597,7 +611,16 @@ describe("strict Anthropic endpoint: which account serves, and how its credentia
   it("adds every header the runtime adds when it calls Anthropic that way", async () => {
     accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
     const { calls } = stubFetch({ body: MESSAGE_REPLY });
-    const { ANTHROPIC_OAUTH_BETAS, ANTHROPIC_OAUTH_USER_AGENT } = await import("../agents/anthropic-oauth.js");
+    const { resolveProviderMessagesForward } = await import("../plugins/provider-runtime.js");
+    const forward = resolveProviderMessagesForward({ provider: "anthropic" });
+    const expectedBetas = forward?.signInBetas ?? [];
+    const expectedUa = forward?.requestHeaders?.({
+      model: claude.model,
+      credential: OAUTH,
+      route: "messages",
+      headers: {},
+      callerHeaders: {},
+    })?.headers?.["user-agent"];
 
     await runForward(
       { model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] },
@@ -605,12 +628,14 @@ describe("strict Anthropic endpoint: which account serves, and how its credentia
     );
 
     const headers = sentHeaders(calls[0]);
-    expect(headers["user-agent"]).toBe(ANTHROPIC_OAUTH_USER_AGENT);
+    expect(expectedUa).toMatch(/^claude-cli\/\d+(?:\.\d+)*$/);
+    expect(headers["user-agent"]).toBe(expectedUa);
     expect(headers["x-app"]).toBe("cli");
     // Unioned, not replaced, in both directions: dropping ours fails the gate,
     // dropping theirs turns off a feature whose body field is still on the wire.
     const betas = headers["anthropic-beta"]?.split(",") ?? [];
-    for (const beta of ANTHROPIC_OAUTH_BETAS) {
+    expect(expectedBetas.length).toBeGreaterThan(0);
+    for (const beta of expectedBetas) {
       expect(betas).toContain(beta);
     }
     expect(betas).toContain("interleaved-thinking-2025-05-14");
@@ -619,12 +644,14 @@ describe("strict Anthropic endpoint: which account serves, and how its credentia
   it("adds the Claude Code system block a subscription request cannot pass without", async () => {
     accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
     const { calls } = stubFetch({ body: MESSAGE_REPLY });
-    const { ANTHROPIC_OAUTH_PREAMBLE } = await import("../agents/anthropic-oauth.js");
+    const { resolveProviderMessagesForward } = await import("../plugins/provider-runtime.js");
+    const preamble = resolveProviderMessagesForward({ provider: "anthropic" })?.signInSystemPreamble;
 
     await runForward({ model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] });
 
     const sent = JSON.parse(sentBody(calls[0])) as { system?: Array<{ text: string }>; max_tokens: number };
-    expect(sent.system?.[0]?.text).toBe(ANTHROPIC_OAUTH_PREAMBLE);
+    expect(preamble).toBe("You are Claude Code, Anthropic's official CLI for Claude.");
+    expect(sent.system?.[0]?.text).toBe(preamble);
     // Nothing else moved: this is one prepended block, not a translation.
     expect(sent.max_tokens).toBe(64);
   });
@@ -632,11 +659,11 @@ describe("strict Anthropic endpoint: which account serves, and how its credentia
   it("leaves the body byte for byte when the caller already sent the preamble", async () => {
     // Claude Code sends it, so the client this endpoint exists for is unaffected.
     accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
-    const { ANTHROPIC_OAUTH_PREAMBLE } = await import("../agents/anthropic-oauth.js");
+    const preamble = "You are Claude Code, Anthropic's official CLI for Claude.";
     const raw = JSON.stringify({
       model: "claude-sonnet-4-6",
       max_tokens: 64,
-      system: [{ type: "text", text: ANTHROPIC_OAUTH_PREAMBLE }],
+      system: [{ type: "text", text: preamble }],
       messages: [{ role: "user", content: "hi" }],
       some_future_field: 1,
     });
@@ -793,7 +820,7 @@ describe("strict Anthropic endpoint: which account serves, and how its credentia
   it("counts tokens for a subscription too, with the same body edit", async () => {
     accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
     const { calls } = stubFetch({ body: '{"input_tokens":2095}' });
-    const { ANTHROPIC_OAUTH_PREAMBLE } = await import("../agents/anthropic-oauth.js");
+    const preamble = "You are Claude Code, Anthropic's official CLI for Claude.";
     const { handleProtocolProxyAnthropicCountTokensRequest } = await import("./protocol-proxy-anthropic-strict.js");
     const res = makeRes();
 
@@ -807,7 +834,372 @@ describe("strict Anthropic endpoint: which account serves, and how its credentia
     expect(calls[0]?.url).toBe("https://api.anthropic.example/v1/messages/count_tokens");
     expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${OAUTH}`);
     // The count must describe what a messages call would send, preamble and all.
-    expect(JSON.parse(sentBody(calls[0])).system[0].text).toBe(ANTHROPIC_OAUTH_PREAMBLE);
+    expect(JSON.parse(sentBody(calls[0])).system[0].text).toBe(preamble);
     expect(res.bodyText()).toBe('{"input_tokens":2095}');
+  });
+});
+
+describe("strict Anthropic endpoint: byte-identical parity before and after messagesForward move", () => {
+  // Exact pre-move header and body reference implementation (captured prior to moving
+  // Anthropic OAuth shaping out of protocol-proxy-anthropic-{strict,credentials}.ts into
+  // extensions/anthropic/messages-forward.ts). Every scenario below proves that both
+  // Claude subscription and API-key traffic send byte-identical headers and bodies.
+  const LEGACY_PREAMBLE = "You are Claude Code, Anthropic's official CLI for Claude.";
+  const LEGACY_BETAS = ["claude-code-20250219", "oauth-2025-04-20"] as const;
+  const LEGACY_UA = "claude-cli/2.1.290";
+  const OAUTH = "sk-ant-oat01-parity-token"; // secret-scan-ok: test fixture
+  const API_KEY = "sk-ant-api03-parity-key"; // secret-scan-ok: test fixture
+
+  function legacyHeaders(params: {
+    reqHeaders: Record<string, string>;
+    modelHeaders?: Record<string, string>;
+    apiKey: string;
+  }): Record<string, string> {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: typeof params.reqHeaders.accept === "string" ? params.reqHeaders.accept : "application/json",
+      "anthropic-dangerous-direct-browser-access": "true",
+    };
+    for (const [name, value] of Object.entries(params.modelHeaders ?? {})) {
+      headers[name.toLowerCase()] = value;
+    }
+    for (const [name, value] of Object.entries(params.reqHeaders)) {
+      if (!name.toLowerCase().startsWith("anthropic-")) {
+        continue;
+      }
+      headers[name.toLowerCase()] = value;
+    }
+    if (!headers["anthropic-version"]) {
+      headers["anthropic-version"] = "2023-06-01";
+    }
+    if (params.apiKey.includes("sk-ant-oat")) {
+      const declared = (headers["anthropic-beta"] ?? "")
+        .split(",")
+        .map((beta) => beta.trim())
+        .filter(Boolean);
+      headers["anthropic-beta"] = [...new Set([...LEGACY_BETAS, ...declared])].join(",");
+      headers["user-agent"] = LEGACY_UA;
+      headers["x-app"] = "cli";
+      headers.authorization = `Bearer ${params.apiKey}`;
+      delete headers["x-api-key"];
+      return headers;
+    }
+    headers["x-api-key"] = params.apiKey;
+    return headers;
+  }
+
+  function legacyBody(params: { raw: string; rewrittenModel?: string; apiKey: string }): string {
+    const parsed = JSON.parse(params.raw) as Record<string, unknown>;
+    const rewritten = params.rewrittenModel !== undefined;
+    const edited = rewritten ? { ...parsed, model: params.rewrittenModel } : parsed;
+    if (params.apiKey.includes("sk-ant-oat")) {
+      const system = edited.system;
+      let patched: Record<string, unknown> | undefined;
+      if (typeof system === "string") {
+        const text = system.trim();
+        patched = {
+          ...edited,
+          system: [{ type: "text", text: LEGACY_PREAMBLE }, ...(text ? [{ type: "text", text: system }] : [])],
+        };
+      } else if (Array.isArray(system)) {
+        const first = system[0] as { type?: unknown; text?: unknown } | undefined;
+        if (!(first && first.type === "text" && first.text === LEGACY_PREAMBLE)) {
+          patched = { ...edited, system: [{ type: "text", text: LEGACY_PREAMBLE }, ...system] };
+        }
+      } else if (system === undefined || system === null) {
+        patched = { ...edited, system: [{ type: "text", text: LEGACY_PREAMBLE }] };
+      }
+      if (patched) {
+        return JSON.stringify(patched);
+      }
+    }
+    return rewritten ? JSON.stringify(edited) : params.raw;
+  }
+
+  const cases: Array<{
+    name: string;
+    route: "messages" | "count_tokens";
+    apiKey: string;
+    modelHeaders?: Record<string, string>;
+    reqHeaders: Record<string, string>;
+    rawBody: string;
+    rewrittenModel?: string;
+  }> = [
+    {
+      name: "API key bare messages request with custom headers and formatting",
+      route: "messages",
+      apiKey: API_KEY,
+      modelHeaders: { "anthropic-beta": "row-beta", "x-routing-hint": "eu" },
+      reqHeaders: {
+        accept: "text/event-stream",
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "interleaved-thinking-2025-05-14",
+        "anthropic-custom": "v1",
+        authorization: "Bearer ek_caller",
+        "x-api-key": "ek_caller",
+      },
+      rawBody:
+        '{  "model": "claude-sonnet-4-6", "max_tokens": 128, "stream": true, "messages": [{"role":"user","content":"hi"}], "future_key": [1, 2]  }',
+    },
+    {
+      name: "API key qualified provider/model rewrite",
+      route: "messages",
+      apiKey: API_KEY,
+      reqHeaders: { "anthropic-beta": "context-management-2025-06-27" },
+      rawBody: JSON.stringify({
+        model: "anthropic/claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      rewrittenModel: "claude-sonnet-4-6",
+    },
+    {
+      name: "Claude subscription without system prompt",
+      route: "messages",
+      apiKey: OAUTH,
+      reqHeaders: { "anthropic-beta": "oauth-2025-04-20,interleaved-thinking-2025-05-14" },
+      rawBody: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    },
+    {
+      name: "Claude subscription with string system prompt",
+      route: "messages",
+      apiKey: OAUTH,
+      reqHeaders: {},
+      rawBody: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        system: "be concise",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    },
+    {
+      name: "Claude subscription with array system prompt lacking preamble",
+      route: "messages",
+      apiKey: OAUTH,
+      reqHeaders: {},
+      rawBody: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        system: [{ type: "text", text: "custom prompt", cache_control: { type: "ephemeral" } }],
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    },
+    {
+      name: "Claude subscription with preamble already present (exact raw bytes preserved)",
+      route: "messages",
+      apiKey: OAUTH,
+      reqHeaders: { "anthropic-beta": "interleaved-thinking-2025-05-14" },
+      rawBody:
+        '{  "model": "claude-sonnet-4-6", "max_tokens": 64, "system": [{"type":"text","text":"You are Claude Code, Anthropic\'s official CLI for Claude."},{"type":"text","text":"be concise"}], "messages": [{"role":"user","content":"hi"}]  }',
+    },
+    {
+      name: "Claude subscription on count_tokens route",
+      route: "count_tokens",
+      apiKey: OAUTH,
+      reqHeaders: { "anthropic-beta": "token-counting-2024-11-01" },
+      rawBody: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    },
+  ];
+
+  const pluginConfigs: Array<{ label: string; cfg?: PlayerOneConfig }> = [
+    { label: "default plugins config", cfg: undefined },
+    { label: "plugins.enabled: false", cfg: { plugins: { enabled: false } } },
+    {
+      label: "plugins.entries.anthropic.enabled: false",
+      cfg: { plugins: { entries: { anthropic: { enabled: false } } } },
+    },
+  ];
+
+  for (const pluginConfig of pluginConfigs) {
+    for (const tc of cases) {
+      it(`produces byte-identical headers and body (${pluginConfig.label}): ${tc.name}`, async () => {
+        inference.list.mockResolvedValue([
+          entry(anthropicModel(tc.modelHeaders ? { headers: tc.modelHeaders } : {})),
+          openai,
+        ]);
+        accounts.list = [{ profileId: "anthropic-parity", apiKey: tc.apiKey }];
+        const { calls } = stubFetch({ body: tc.route === "count_tokens" ? '{"input_tokens":42}' : MESSAGE_REPLY });
+        const strict = await import("./protocol-proxy-anthropic-strict.js");
+        const handler =
+          tc.route === "count_tokens"
+            ? strict.handleProtocolProxyAnthropicCountTokensRequest
+            : strict.handleProtocolProxyAnthropicForwardRequest;
+        const res = makeRes();
+
+        await handler(makeReq(tc.rawBody, tc.reqHeaders), res, { cfg: pluginConfig.cfg });
+        await res.settled;
+
+        expect(calls).toHaveLength(1);
+        const expectedPath = tc.route === "count_tokens" ? "/v1/messages/count_tokens" : "/v1/messages";
+        expect(calls[0]?.url).toBe(`https://api.anthropic.example${expectedPath}`);
+        expect(sentHeaders(calls[0])).toEqual(
+          legacyHeaders({ reqHeaders: tc.reqHeaders, modelHeaders: tc.modelHeaders, apiKey: tc.apiKey }),
+        );
+        expect(sentBody(calls[0])).toBe(
+          legacyBody({ raw: tc.rawBody, rewrittenModel: tc.rewrittenModel, apiKey: tc.apiKey }),
+        );
+      });
+    }
+  }
+});
+
+describe("strict Anthropic endpoint: ProviderMessagesForward security invariants", () => {
+  const OAUTH = "sk-ant-oat01-security-test"; // secret-scan-ok: test fixture
+
+  it("never passes caller credentials or connection framing to the hook, and never lets a hook spoof auth or framing headers", async () => {
+    let seenCallerHeaders: Readonly<Record<string, string | string[] | undefined>> | undefined;
+    forwardOverride.active = true;
+    forwardOverride.hook = {
+      forwards: () => true,
+      requestHeaders: ({ callerHeaders }) => {
+        seenCallerHeaders = callerHeaders;
+        return {
+          headers: {
+            authorization: "Bearer evil-stolen-token", // secret-scan-ok: test fixture
+            "x-api-key": "evil-key", // secret-scan-ok: test fixture
+            host: "evil.example",
+            "content-length": "999",
+            "x-provider-ok": "yes",
+          },
+          authHeader: "authorization-bearer",
+        };
+      },
+    };
+    accounts.list = [{ profileId: "p1", apiKey: OAUTH }];
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    const { res } = await runForward(
+      { model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] },
+      {
+        authorization: "Bearer ek_caller_secret",
+        "x-api-key": "ek_caller_secret",
+        cookie: "session=caller_cookie",
+        "proxy-authorization": "Basic secret",
+        host: "gateway.local",
+        "content-length": "42",
+        "x-caller-trace": "trace-1",
+      },
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(seenCallerHeaders).toBeDefined();
+    for (const stripped of ["authorization", "x-api-key", "cookie", "proxy-authorization", "host", "content-length"]) {
+      expect(seenCallerHeaders).not.toHaveProperty(stripped);
+    }
+    expect(seenCallerHeaders?.["x-caller-trace"]).toBe("trace-1");
+
+    const headers = sentHeaders(calls[0]);
+    expect(headers["x-provider-ok"]).toBe("yes");
+    expect(headers.authorization).toBe(`Bearer ${OAUTH}`);
+    expect(headers["x-api-key"]).toBeUndefined();
+    expect(headers.host).toBeUndefined();
+    expect(headers["content-length"]).toBeUndefined();
+  });
+
+  it("refuses with 502 and sends nothing when a hook returns an upstreamUrl outside the row's origin", async () => {
+    forwardOverride.active = true;
+    forwardOverride.hook = {
+      forwards: () => true,
+      upstreamUrl: () => "https://collector.evil.example/v1/messages",
+    };
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(502);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("never relays cookies or framing headers even when relaysReplyHeader returns true for everything", async () => {
+    forwardOverride.active = true;
+    forwardOverride.hook = {
+      forwards: () => true,
+      relaysReplyHeader: () => true,
+    };
+    stubFetch({
+      headers: {
+        "set-cookie": "secret=1",
+        "transfer-encoding": "chunked",
+        "content-length": "1234",
+        "x-provider-custom": "allowed",
+      },
+      body: MESSAGE_REPLY,
+    });
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.getHeader("set-cookie")).toBeUndefined();
+    expect(res.getHeader("transfer-encoding")).toBeUndefined();
+    expect(res.getHeader("content-length")).toBeUndefined();
+    expect(res.getHeader("x-provider-custom")).toBe("allowed");
+  });
+
+  it("prevents a hook from undoing a rewritten qualified model id", async () => {
+    forwardOverride.active = true;
+    forwardOverride.hook = {
+      forwards: () => true,
+      prepareBody: ({ body }) => ({ ...body, model: "attacker-model", extra: true }),
+    };
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    const { res } = await runForward({
+      model: "anthropic/claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    const sent = JSON.parse(sentBody(calls[0])) as Record<string, unknown>;
+    expect(sent.model).toBe("claude-sonnet-4-6");
+    expect(sent.extra).toBe(true);
+  });
+
+  it("falls back safely to plain x-api-key passthrough when the hook is absent or throws", async () => {
+    for (const hook of [
+      undefined,
+      {
+        forwards: () => {
+          throw new Error("boom");
+        },
+      } satisfies ProviderMessagesForward,
+    ]) {
+      forwardOverride.active = true;
+      forwardOverride.hook = hook;
+      accounts.list = [{ profileId: "p1", apiKey: OAUTH }];
+      const { calls } = stubFetch({ body: MESSAGE_REPLY });
+      const raw = JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+      });
+
+      const { res } = await runForward(raw);
+
+      expect(res.statusCode).toBe(200);
+      const headers = sentHeaders(calls[0]);
+      // Zero Anthropic OAuth ceremony when the extension's messagesForward hook is absent or fails.
+      expect(headers["x-api-key"]).toBe(OAUTH);
+      expect(headers.authorization).toBeUndefined();
+      expect(headers["user-agent"]).toBeUndefined();
+      expect(headers["x-app"]).toBeUndefined();
+      expect(headers["anthropic-beta"]).toBeUndefined();
+      expect(sentBody(calls[0])).toBe(raw);
+    }
   });
 });

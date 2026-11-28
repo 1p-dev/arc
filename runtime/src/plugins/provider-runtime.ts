@@ -4,6 +4,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import {
   resolveBundledUsagePluginIdsForProvider,
   resolveCatalogueHookPluginIds,
+  resolveMessagesForwardPluginScope,
   resolveOwningPluginIdsForProvider,
 } from "./providers.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
@@ -24,6 +25,7 @@ import type {
   ProviderPrepareDynamicModelContext,
   ProviderPrepareRuntimeAuthContext,
   ProviderResolveUsageAuthContext,
+  ProviderMessagesForward,
   ProviderResponsesForward,
   ProviderPlugin,
   ProviderResolveDynamicModelContext,
@@ -48,6 +50,7 @@ let cachedHookProvidersByConfig = new WeakMap<
   PlayerOneConfig,
   WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
 >();
+let cachedBundledMessagesForwardConfigs = new WeakMap<PlayerOneConfig, Map<string, PlayerOneConfig>>();
 
 function resolveHookProviderCacheBucket(params: { config?: PlayerOneConfig; env: NodeJS.ProcessEnv }) {
   if (!params.config) {
@@ -90,6 +93,7 @@ export function clearProviderRuntimeHookCache(): void {
     PlayerOneConfig,
     WeakMap<NodeJS.ProcessEnv, Map<string, ProviderPlugin[]>>
   >();
+  cachedBundledMessagesForwardConfigs = new WeakMap<PlayerOneConfig, Map<string, PlayerOneConfig>>();
 }
 
 export function resetProviderRuntimeHookCacheForTest(): void {
@@ -253,6 +257,103 @@ export function resolveProviderResponsesForward(params: {
   env?: NodeJS.ProcessEnv;
 }): ProviderResponsesForward | undefined {
   return resolveProviderRuntimePlugin(params)?.responsesForward;
+}
+
+/**
+ * Built-in provider wire shaping moved into bundled extensions (for example
+ * `extensions/anthropic/messages-forward.ts`) must keep working even on
+ * installs with `plugins.enabled: false` or `plugins.entries.<id>.enabled: false`.
+ *
+ * When the caller's config would block a bundled `messagesForward` plugin, we
+ * derive (and cache by WeakMap so repeated lookups hit `cachedHookProvidersByConfig`)
+ * a scoped config that re-enables only those bundled ids; `onlyPluginIds` keeps
+ * the load strictly confined to them. Non-bundled plugins continue to obey the
+ * operator's plugin enablement settings.
+ */
+function resolveBundledMessagesForwardConfig(
+  config: PlayerOneConfig | undefined,
+  bundledIds: readonly string[],
+): PlayerOneConfig | undefined {
+  const plugins = config?.plugins;
+  if (!config || !plugins || bundledIds.length === 0) {
+    return config;
+  }
+  const bundledIdSet = new Set(bundledIds);
+  const disabledGlobally = plugins.enabled === false;
+  const disabledByEntry = bundledIds.some((id) => plugins.entries?.[id]?.enabled === false);
+  const disabledByDeny = Array.isArray(plugins.deny) && plugins.deny.some((id) => bundledIdSet.has(id));
+  if (!disabledGlobally && !disabledByEntry && !disabledByDeny) {
+    return config;
+  }
+  const cacheKey = bundledIds.toSorted().join(",");
+  let byScope = cachedBundledMessagesForwardConfigs.get(config);
+  if (!byScope) {
+    byScope = new Map<string, PlayerOneConfig>();
+    cachedBundledMessagesForwardConfigs.set(config, byScope);
+  }
+  const cached = byScope.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  const nextEntries = { ...plugins.entries };
+  for (const id of bundledIds) {
+    nextEntries[id] = { ...nextEntries[id], enabled: true };
+  }
+  const nextDeny = Array.isArray(plugins.deny) ? plugins.deny.filter((id) => !bundledIdSet.has(id)) : undefined;
+  const nextAllow = disabledGlobally
+    ? [...bundledIds]
+    : Array.isArray(plugins.allow) && plugins.allow.length > 0
+      ? [...new Set([...plugins.allow, ...bundledIds])]
+      : plugins.allow;
+  const derived: PlayerOneConfig = {
+    ...config,
+    plugins: {
+      ...plugins,
+      enabled: true,
+      ...(nextDeny !== undefined ? { deny: nextDeny } : {}),
+      ...(nextAllow !== undefined ? { allow: nextAllow } : {}),
+      entries: nextEntries,
+      ...(disabledGlobally
+        ? {
+            slots: {
+              ...plugins.slots,
+              memory: plugins.slots?.memory ?? "none",
+            },
+          }
+        : {}),
+    },
+  };
+  byScope.set(cacheKey, derived);
+  return derived;
+}
+
+/** What the provider gave the LLM endpoint to forward or shape an Anthropic Messages request, if anything. */
+export function resolveProviderMessagesForward(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderMessagesForward | undefined {
+  const scope = resolveMessagesForwardPluginScope({
+    provider: params.provider,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  if (!scope || scope.pluginIds.length === 0) {
+    return undefined;
+  }
+  const disabledGlobally = params.config?.plugins?.enabled === false;
+  const onlyPluginIds = disabledGlobally ? scope.bundledIds : scope.pluginIds;
+  if (onlyPluginIds.length === 0) {
+    return undefined;
+  }
+  const config = resolveBundledMessagesForwardConfig(params.config, scope.bundledIds);
+  return resolveProviderPluginsForHooks({
+    ...params,
+    config,
+    onlyPluginIds,
+  }).find((plugin) => matchesProviderId(plugin, params.provider))?.messagesForward;
 }
 
 /** Whether the row's own provider vouches that the LLM endpoint may carry its sign-in to the row's upstream. */
