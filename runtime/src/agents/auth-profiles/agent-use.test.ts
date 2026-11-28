@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ANTIGRAVITY_SIGN_IN } from "../../acp/harness-client/antigravity/sign-in.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
+import { harnessSignIn } from "../harnesses/sign-in.js";
 import { accountAgentUse, agentsMayUseAccount, setAccountAgentUse } from "./agent-use.js";
 import { coerceAgentUse } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
@@ -61,7 +61,7 @@ describe("an account's agent-use switch, as the store holds it", () => {
 
   it("Antigravity's sign-in hook is only the fail-safe: off, with no note", () => {
     // What applies when the catalogue in hand says nothing of the switch (agent-use.merge.test.ts merges the two).
-    expect(ANTIGRAVITY_SIGN_IN.agentUseSwitch).toEqual({ default: "off" });
+    expect(harnessSignIn("antigravity")?.agentUseSwitch).toEqual({ default: "off" });
   });
 
   it("a key has no switch, and agents may use it", () => {

@@ -1,4 +1,4 @@
-import { canonicalLoginHarnessOf } from "../../canon/harnesses/index.js";
+import { resolveProviderCliProjectionHarnessForProviderWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { log } from "./constants.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -8,7 +8,7 @@ export async function applyOAuthRefreshPostPersistSideEffects(params: {
   profileId: string;
   store: AuthProfileStore;
 }): Promise<void> {
-  const harness = canonicalLoginHarnessOf(params.provider);
+  const harness = await resolveProviderCliProjectionHarnessForProviderWithPlugin({ provider: params.provider });
   if (harness) {
     try {
       const { provisionCliFromCanonical } = await import("../claude-cli-provision.js");

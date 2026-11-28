@@ -18,8 +18,8 @@ import {
   resolveAgentUse,
 } from "../../canon/agent-use.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
-import { harnessSignIns } from "../harnesses/sign-in.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { resolveProviderAgentUseSwitchWithPlugin } from "../../plugins/provider-runtime.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
@@ -30,21 +30,27 @@ export function carriesAgentUseSwitch(entry: AuthProfileCredential | undefined):
 
 /**
  * What `provider`'s own source says of its accounts' switch, field by field: the default from its catalogue file, else
- * its harness's sign-in hook; the note, with the links that follow it, the same way. Undefined when neither says
- * anything, so the default is on.
+ * its extension's `agentUseSwitch` declaration; the note, with the links that follow it, the same way. Undefined when
+ * neither says anything, so the default is on.
  */
-export function agentUseProviderFacts(provider: string): AgentUseProviderFacts | undefined {
+export function agentUseProviderFacts(
+  provider: string,
+  options?: { config?: PlayerOneConfig; workspaceDir?: string; env?: NodeJS.ProcessEnv },
+): AgentUseProviderFacts | undefined {
   const account = curatedProviderAccount(provider);
-  const key = normalizeProviderIdForAuth(provider);
-  const hook = harnessSignIns().find(([, signIn]) => normalizeProviderIdForAuth(signIn.provider) === key)?.[1]
-    .agentUseSwitch;
-  const byDefault = account?.agentUseDefault ?? hook?.default;
-  const note = account?.agentUseNote ?? hook?.note;
+  const extensionFacts = resolveProviderAgentUseSwitchWithPlugin({
+    provider,
+    ...(options?.config ? { config: options.config } : {}),
+    ...(options?.workspaceDir ? { workspaceDir: options.workspaceDir } : {}),
+    ...(options?.env ? { env: options.env } : {}),
+  });
+  const byDefault = account?.agentUseDefault ?? extensionFacts?.default;
+  const note = account?.agentUseNote ?? extensionFacts?.note;
   // The links go with the note they follow, from the same source.
   const catalogueLinks = account?.agentUseNoteLinks;
   const noteLinks = account?.agentUseNote
     ? catalogueLinks && { label: catalogueLinks.label, urls: [...catalogueLinks.urls] }
-    : hook?.noteLinks;
+    : extensionFacts?.noteLinks;
   if (!byDefault && !note) {
     return undefined;
   }
