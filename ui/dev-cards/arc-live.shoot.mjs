@@ -740,6 +740,11 @@ async function orgDiagram(page, base, shot) {
         return lines > el.textContent.trim().split(/\s+/).length;
       })
       .map((el) => el.textContent);
+    // A card title is clamped to two lines so a long sentence never turns a card into a tower (28 Nov 2026).
+    const tall = nodes
+      .map((node) => node.querySelector(".og-name"))
+      .filter((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) > 2)
+      .map((el) => el.textContent);
     const style = (el) => getComputedStyle(el);
     const frame = [og, og.querySelector(".og-arcs")].flatMap((el) => {
       const s = style(el);
@@ -763,6 +768,7 @@ async function orgDiagram(page, base, shot) {
       cut,
       unequal,
       split,
+      tall,
       heights: [...og.querySelectorAll(".og-kids")].filter((row) => !row.hidden).map((row) => [...row.children].map((item) => Math.round(item.firstChild.getBoundingClientRect().height))),
       aligned: Math.round(og.getBoundingClientRect().left) === Math.round(bar.getBoundingClientRect().left),
       // The diagram takes the whole width its page gives it (Mai, 28 Nov 2026): as wide as the map's column.
@@ -775,7 +781,7 @@ async function orgDiagram(page, base, shot) {
       nodeBackground: style(nodes[0]).backgroundColor,
     };
   });
-  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.unequal.length === 0 && facts.split.length === 0 && facts.aligned && facts.fills && facts.frame.length === 0;
+  const ok = facts.drawn && facts.nodes.length > 0 && facts.lines >= facts.nodes.length - 1 && facts.cut.length === 0 && facts.unequal.length === 0 && facts.split.length === 0 && facts.tall.length === 0 && facts.aligned && facts.fills && facts.frame.length === 0;
   console.log(JSON.stringify({ shot: base, diagram: facts, ok }));
   if (!ok) errors.push(`organization diagram at ${shot.width}/${shot.theme}: ${JSON.stringify(facts)}`);
   if (shot.single) return;
