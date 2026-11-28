@@ -1,11 +1,32 @@
 import type { ProviderIssue } from "../shared/provider-issue.js";
 
+export type UsageWindowDimension = {
+  /** Dimension kind as reported by the provider (amount, tokens, or requests). */
+  metric: "amount" | "tokens" | "requests";
+  /** ISO 4217 currency code when `metric` is `"amount"` (e.g. USD, CNY). */
+  currency?: string;
+  /** Limit, used, and remaining values as reported (kept as text to preserve precision). */
+  limit: string;
+  used: string;
+  remaining: string;
+  /** Percentage of this dimension consumed, clamped to [0, 100]. */
+  usedPercent: number;
+  /** True when this dimension has reached or exceeded its limit. */
+  blocked?: boolean;
+};
+
 export type UsageWindow = {
   label: string;
   usedPercent: number;
   resetAt?: number;
   /** False when exhausting this model or feature meter does not block the account. */
   accountWide?: boolean;
+  /** True when the provider explicitly marks this window as blocked/exhausted. */
+  blocked?: boolean;
+  /** Earliest retry instant reported for a blocked window, when provided. */
+  retryAt?: number;
+  /** Secondary dimensions reported for this window, shown in card detail rather than extra bars. */
+  dimensions?: UsageWindowDimension[];
 };
 
 export type ProviderUsageBalance = {
@@ -129,6 +150,7 @@ export type UsageProviderId =
   | "minimax"
   | "moonshot"
   | "openai-codex"
+  | "player-one-provider"
   | "xai"
   | "xiaomi"
   | "zai";

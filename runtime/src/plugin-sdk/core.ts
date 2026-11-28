@@ -79,7 +79,12 @@ export type { PlayerOneConfig } from "../config/config.js";
 export { isSecretRef } from "../config/types.secrets.js";
 export type { GatewayRequestHandlerOptions } from "../gateway/server-methods/types.js";
 export type { ChannelOutboundSessionRoute, ChannelMessagingAdapter } from "../channels/plugins/types.core.js";
-export type { ProviderUsageSnapshot, UsageProviderId, UsageWindow } from "../infra/provider-usage.types.js";
+export type {
+  ProviderUsageSnapshot,
+  UsageProviderId,
+  UsageWindow,
+  UsageWindowDimension,
+} from "../infra/provider-usage.types.js";
 export type { ChannelMessageActionContext } from "../channels/plugins/types.js";
 export type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 export type { PlayerOnePluginApi } from "../plugins/types.js";
