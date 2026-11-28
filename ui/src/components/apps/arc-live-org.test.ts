@@ -5,7 +5,7 @@ import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.
 import type { Page } from "./arc-live-org.test-helpers";
 import { NOW, MIN, ROOT, PLANNER, ARC_LEAD, UI_LEAD, CODER, DESIGNER, BRAND_LEAD, ARC, UI, BRAND, MARKUP, session, TREE, ENTRIES, READ, readWith, OPS, OPS_READ, IDS } from "./arc-live-org.test-helpers";
 import { COMPANY, MAP_ANSWER, fakeSdk, settle, mountOrg, fakeResizeObserver, nodeIds, nodeOf, under, nodeText, pressNode } from "./arc-live-org.test-helpers";
-import { panel, heading, titleLink, rowNames, rowLinks, lit, shownText, openButtons, typeIn } from "./arc-live-org.test-helpers";
+import { panel, heading, titleLink, rowNames, rowLinks, lit, shownText, openButtons, typeIn, pressCard, figuresOf } from "./arc-live-org.test-helpers";
 import { CROWD, crowdedRead } from "./arc-live-org.test-helpers";
 
 /**
@@ -172,16 +172,26 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(diagram.dataset.mode).toBe("tree");
     const paths = [...page.el.querySelectorAll(".og-lines path")].map((p) => ({ d: p.getAttribute("d"), serve: p.classList.contains("og-serve") }));
     expect(paths).toEqual([
-      // From the arc's foot (320, 80) down to 16px above Arc's top, across to Arc's middle, down into its top.
-      { d: "M320 80V96H200V112", serve: false },
-      { d: "M200 212V228H200V244", serve: false },
-      { d: "M320 80V96H440V112", serve: false },
+      // From the arc's foot (320, 80) down to 16px above Arc's top (once, for every node under it), then across with a
+      // rounded corner, and down into Arc's top: the last stretch is a line of its own, in the node's colour.
+      { d: "M320 80V96", serve: false },
+      { d: "M320 96H210Q200 96 200 106", serve: false },
+      { d: "M200 106V112", serve: false },
+      // Under Arc, UI is straight below it: no corner.
+      { d: "M200 212V228", serve: false },
+      { d: "M200 228V244", serve: false },
+      { d: "M320 96H430Q440 96 440 106", serve: false },
+      { d: "M440 106V112", serve: false },
       // Brand serves Arc in its row (UI, a row further down, is reached through Arc): a rail 14px under the row, each
       // drop 14px right of the node's middle.
       { d: "M214 226H454M454 212V226M214 212V226", serve: true },
     ]);
-    const dot = page.el.querySelector(".og-lines circle");
+    const dot = page.el.querySelector(".og-lines .og-serve-dot");
     expect([dot?.getAttribute("cx"), dot?.getAttribute("cy")]).toEqual(["454", "212"]);
+    // A dot where a line leaves the arc's foot and where it meets each node's top, in that node's colour.
+    const ends = [...page.el.querySelectorAll(".og-lines .og-end")].map((c) => [c.getAttribute("cx"), c.getAttribute("cy")]);
+    expect(ends).toEqual([["320", "80"], ["200", "112"], ["200", "212"], ["200", "244"], ["440", "112"]]);
+    for (const drop of page.el.querySelectorAll(".og-lines .og-drop")) expect((drop as SVGElement).style.getPropertyValue("--dh")).toMatch(/^\d+$/);
   });
 
   it("draws every arc that wrote lately, the one on screen first, each from its own tree, and leaves out a chat with helpers and no division", async () => {
@@ -254,7 +264,45 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(sdk.request).toHaveBeenCalledTimes(1);
   });
 
-  it("opens a division as its people and chats, lead first then the running by latest activity, and its name opens its lead's chat", () => {
+  // Frank, 28 Nov 2026, 09:00: "the panel itself leads to the session, the avatar and name of agent leads to the agent".
+  it("opens a lead's chat from its card, and its agent from the lead's face or name; the arc's card its chat, and its face or name its agent", () => {
+    const { page, sdk } = mountOrg();
+    page.update(READ, NOW);
+    const lead = nodeOf(page.el, division(UI))?.querySelector(".og-lead button.og-who") as HTMLButtonElement;
+    expect(lead.title).toBe("Open agent: UI manager");
+    (lead.querySelector(".og-ln") as HTMLElement).click();
+    (lead.querySelector(".av") as HTMLElement).click();
+    pressCard(page.el, division(UI));
+    const arc = nodeOf(page.el, ROOT)?.querySelector("button.og-who-arc") as HTMLButtonElement;
+    expect(arc.title).toBe("Open agent: Northwind launch");
+    (arc.querySelector(".og-name") as HTMLElement).click();
+    (arc.querySelector(".av") as HTMLElement).click();
+    pressCard(page.el, ROOT);
+    // A chat for the card, an agent for the face and the name, and no detail between.
+    expect(sdk.open.mock.calls).toEqual([["agent", "main"], ["agent", "main"], ["agent", "main"], ["agent", "main"]]);
+    expect(sdk.openChat.mock.calls).toEqual([[UI_LEAD], [ROOT]]);
+    expect(panel(page).hidden).toBe(true);
+    // The whole card is the one button that covers it, named for what it opens; the lead and the count of chats are above it.
+    const hit = nodeOf(page.el, division(UI))?.querySelector(".og-hit") as HTMLButtonElement;
+    expect(hit.getAttribute("aria-label")).toBe("UI: open UI manager's chat");
+    expect(nodeOf(page.el, ROOT)?.querySelector(".og-hit")?.getAttribute("aria-label")).toBe("Open the chat");
+    expect(nodeOf(page.el, division(UI))?.querySelectorAll(".og-hit")).toHaveLength(1);
+  });
+
+  it("opens the agent a lead's key names when the tree gives no agent id, and a division with no lead as its detail", async () => {
+    const { page, sdk } = mountOrg(fakeSdk({ "arc.records.list": MAP_ANSWER }));
+    page.update({ ...READ, tree: { ...TREE, sessions: TREE.sessions.map((s) => (s.key === UI_LEAD ? { ...s, agentId: "" } : s)) } }, NOW);
+    await settle();
+    // The key still names the agent (`agent:<id>:…`), so it is the agent that opens.
+    (nodeOf(page.el, division(UI))?.querySelector(".og-lead button.og-who") as HTMLButtonElement).click();
+    expect(sdk.open.mock.calls).toEqual([["agent", "main"]]);
+    pressCard(page.el, division(COMPANY));
+    expect(panel(page).hidden).toBe(false);
+    expect(heading(page).textContent).toBe("Company");
+    expect(sdk.openChat).not.toHaveBeenCalled();
+  });
+
+  it("opens a division as its people and chats, lead first then the running by latest activity, from its count of chats", () => {
     const { page, sdk } = mountOrg();
     page.update(READ, NOW);
     pressNode(page.el, division(UI));
@@ -268,22 +316,6 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     rowLinks(list)[2].click();
     expect(sdk.openChat.mock.calls).toEqual([[UI_LEAD], [CODER]]);
     expect(openButtons(page.el)).toEqual([]);
-  });
-
-  // Frank, 28 Nov 2026, 08:44: "The avatars and agent names are not clickable".
-  it("opens a lead's chat from its face or its name, and the arc's own chat from the arc's face or name, with no detail between", () => {
-    const { page, sdk } = mountOrg();
-    page.update(READ, NOW);
-    const lead = nodeOf(page.el, division(UI))?.querySelector(".og-lead button.og-who") as HTMLButtonElement;
-    expect(lead.title).toBe("Open UI manager's chat");
-    (lead.querySelector(".og-ln") as HTMLElement).click();
-    (lead.querySelector(".av") as HTMLElement).click();
-    pressNode(page.el, ROOT);
-    (nodeOf(page.el, ROOT)?.querySelector(".og-face-link") as HTMLElement).click();
-    expect(sdk.openChat.mock.calls).toEqual([[UI_LEAD], [UI_LEAD], [ROOT], [ROOT]]);
-    expect(panel(page).hidden).toBe(true);
-    // The arc's face is no second stop for the keyboard: its name is the way in.
-    expect(nodeOf(page.el, ROOT)?.querySelector(".og-face-link")?.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("finds the arc itself in the search, whose detail lists the chats in no division and the leads under it", () => {
@@ -326,7 +358,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
   it("keeps a division's name as plain text when its lead is not in the arc, with focus on the heading", () => {
     const { page } = mountOrg();
     page.update({ ...READ, tree: { ...TREE, divisions: TREE.divisions.map((d) => (d.id === BRAND ? { ...d, leadKey: "agent:main:gone" } : d)) } }, NOW);
-    expect(nodeText(page.el, division(BRAND)).lead).toBeNull();
+    expect(nodeText(page.el, division(BRAND)).lead).toBe("No lead yet");
     pressNode(page.el, division(BRAND));
     expect(titleLink(page)).toBeNull();
     expect(document.activeElement).toBe(heading(page));
@@ -335,7 +367,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
   it("closes the detail on Escape and on its close button, and gives focus back to the name that opened it", () => {
     const { page } = mountOrg();
     page.update(READ, NOW);
-    const name = nodeOf(page.el, division(UI))?.querySelector(".og-name") as HTMLButtonElement;
+    const name = nodeOf(page.el, division(UI))?.querySelector(".og-fig-press") as HTMLButtonElement;
     name.focus();
     name.click();
     expect(panel(page).hidden).toBe(false);
@@ -412,6 +444,87 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect((page.el.querySelector(".og") as HTMLElement).hidden).toBe(true);
   });
 
+  // Frank, 28 Nov 2026, 09:00: "better use of icons, more interesting card, information presented interestingly".
+  it("draws each number as a figure with its icon, none for a count of none, and says the same in one sentence for a screen reader", () => {
+    const { page } = mountOrg();
+    page.update(READ, NOW);
+    expect(figuresOf(page.el, division(UI))).toEqual(["2 at work", "1 tasks", "3 chats"]);
+    expect(figuresOf(page.el, division(ARC))).toEqual(["1 at work", "1 chats"]);
+    expect(figuresOf(page.el, division(BRAND))).toEqual(["1 chats"]);
+    expect(figuresOf(page.el, ROOT)).toEqual(["3 divisions", "1 tasks", "4 at work"]);
+    const ui = nodeOf(page.el, division(UI)) as HTMLElement;
+    expect(ui.querySelectorAll(".og-fig svg")).toHaveLength(3);
+    // Each figure says what it counts to the eye that hovers it; only the count of chats is a control.
+    expect([...ui.querySelectorAll<HTMLElement>(".og-fig:not([hidden])")].map((f) => f.title)).toEqual(["2 at work", "1 task under way", "3 chats: show its people and chats"]);
+    expect([...ui.querySelectorAll(".og-fig:not([hidden])")].map((f) => f.tagName)).toEqual(["SPAN", "SPAN", "BUTTON"]);
+    expect(ui.querySelector(".og-st")?.classList.contains("sr")).toBe(true);
+    // The figures of a card that is at work are lit, and its card says so.
+    expect(ui.hasAttribute("data-live")).toBe(true);
+    expect(ui.querySelector(".og-live .og-fl")?.textContent).toBe("at work");
+    expect(nodeOf(page.el, division(BRAND))?.hasAttribute("data-live")).toBe(false);
+    expect(nodeOf(page.el, division(BRAND))?.querySelector(".og-live")).toBeNull();
+  });
+
+  // Frank, 28 Nov 2026, 09:00 (via the lead): one rule for filed tasks on every card.
+  it("says a division's filed tasks on its card, as a figure and in its status, when it has any, whether or not it has a lead", async () => {
+    const map = { ...MAP_ANSWER, divisions: { [COMPANY]: 2, [ARC]: 83 } };
+    const { page } = mountOrg(fakeSdk({ "arc.records.list": map }));
+    page.update(READ, NOW);
+    await settle();
+    expect(figuresOf(page.el, division(ARC))).toEqual(["1 at work", "1 chats", "83 filed"]);
+    expect(nodeText(page.el, division(ARC)).status).toBe("1 at work · 1 chat · 83 filed tasks · active 4 min ago");
+    expect(figuresOf(page.el, division(COMPANY))).toEqual(["2 filed"]);
+    expect(nodeText(page.el, division(COMPANY)).status).toBe("2 filed tasks");
+    // A division with none says none: no zero, no figure.
+    expect(figuresOf(page.el, division(UI)).join()).not.toContain("filed");
+    expect(nodeText(page.el, division(UI)).status).not.toContain("filed");
+  });
+
+  it("gives each division an icon from the words of its name, the group mark for any other, and a colour that is the same on every read", () => {
+    const { markOf } = (window as unknown as { ArcLiveOrgTree: { markOf: (id: string, name: string) => { icon: string; hue: number } } }).ArcLiveOrgTree;
+    mountOrg();
+    expect(markOf("arc-000000000000", "Ops").icon).toBe("wrench");
+    expect(markOf("arc-000000000000", "Company").icon).toBe("building-2");
+    expect(markOf("x-123", "Runtime team").icon).toBe("cpu");
+    expect(markOf("zzz-0123", "Zzz").icon).toBe("division");
+    expect(markOf("arc-000000000000", "Ops").hue).toBe(markOf("another-id", "Ops").hue);
+    expect(markOf("a", "Ops").hue).not.toBe(markOf("a", "Platform").hue);
+    // Every icon a division can wear is in the app's own set.
+    const dom = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/dom.js"), "utf8");
+    const tree = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/org-tree.js"), "utf8");
+    const names = [...(/var MARKS = \{([\s\S]*?)\};/.exec(tree)?.[1] ?? "").matchAll(/: "([a-z0-9-]+)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(20);
+    for (const name of new Set(names)) expect(dom, name).toContain(`"${name}":`);
+  });
+
+  // Frank, 28 Nov 2026, 09:00: "all division cards the same height", and "every card in a group has same height".
+  it("sets every card of a row as tall as the tallest of its row, and none where there is no row", async () => {
+    const resize = fakeResizeObserver();
+    const { page } = mountOrg(fakeSdk({ "arc.records.list": MAP_ANSWER }));
+    const heights: Record<string, number> = { [ROOT]: 120, [division(ARC)]: 150, [division(UI)]: 190, [division(BRAND)]: 170, [division(COMPANY)]: 130 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const id = this.hasAttribute("data-org-node") ? this.getAttribute("data-org-node") : null;
+      const height = id ? (heights[id] ?? 0) : 0;
+      return { x: 0, y: 0, left: 0, top: 0, width: 200, height, right: 200, bottom: height, toJSON: () => ({}) } as DOMRect;
+    });
+    const diagram = page.el.querySelector(".og") as HTMLElement;
+    page.update(READ, NOW);
+    await settle();
+    resize(diagram, 640, 360);
+    const row = (id: string) => (nodeOf(page.el, id)?.parentElement?.parentElement as HTMLElement).style.getPropertyValue("--og-h");
+    // Arc, Brand and Company side by side under the arc: the tallest is Brand's 170, and UI (190) sits alone under Arc.
+    expect(row(division(ARC))).toBe("170px");
+    expect(row(division(BRAND))).toBe("170px");
+    expect(row(division(COMPANY))).toBe("170px");
+    expect(row(division(UI))).toBe("190px");
+    // The arc's own card is a group of its own.
+    expect((nodeOf(page.el, ROOT)?.parentElement?.parentElement as HTMLElement).style.getPropertyValue("--og-h")).toBe("");
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
+    expect(css).toContain(".og-kids > .og-item > .og-node { min-height: var(--og-h, 0px); }");
+    // The rows of the detail are all one height as well.
+    expect(/\.org-row \{[^}]*\bheight: 52px/.test(css)).toBe(true);
+  });
+
   it("adds no border, margin, padding, background or width cap of its own: the diagram fills the page's layout, its nodes in the container colour", () => {
     const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pages.css"), "utf8");
     const rule = (selector: string) => {
@@ -422,7 +535,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     for (const selector of [".og", ".og-arcs", ".og-arcs > .og-item"]) expect(rule(selector)).not.toMatch(/\b(border|margin|padding|background|box-shadow)\s*:/);
     // The whole layout width the page gives it, as the old map's container had (Mai, 28 Nov 2026): no cap of its own.
     for (const selector of [".og", ".og-arcs", ".og-arcs > .og-item"]) expect(rule(selector)).not.toMatch(/\bmax-width\s*:/);
-    expect(rule(".og-node")).toContain("background: hsl(var(--card))");
+    expect(rule(".og-node")).toContain("background-color: hsl(var(--card))");
     expect(rule(".og-node")).toContain("box-shadow: var(--shadow-surface)");
   });
 });

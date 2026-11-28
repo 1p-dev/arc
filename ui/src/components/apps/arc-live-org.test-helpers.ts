@@ -266,8 +266,17 @@ export const nodeText = (root: ParentNode, id: string) => {
   const lead = text(".og-lead");
   return { name: text(".og-name"), lead: lead === null ? null : (text(".og-lead .og-ln") ?? lead), status: text(".og-st"), serves: text(".og-serves") };
 };
-/** A press on a node's name, as a person makes it. */
-export const pressNode = (root: ParentNode, id: string) => (nodeOf(root, id)?.querySelector(".og-name") as HTMLButtonElement).click();
+/** A press that opens a node's detail, as a person makes it: on its count of chats, or on a card with none. */
+export const pressNode = (root: ParentNode, id: string) => {
+  const node = nodeOf(root, id);
+  const chats = node?.querySelector<HTMLButtonElement>(".og-fig-press:not([hidden])");
+  (chats ?? (node?.querySelector(".og-hit") as HTMLButtonElement)).click();
+};
+/** A press on the whole card, away from anything it holds. */
+export const pressCard = (root: ParentNode, id: string) => (nodeOf(root, id)?.querySelector(".og-hit") as HTMLButtonElement).click();
+/** The figures a card draws: what each counts and its number, for those not left out. */
+export const figuresOf = (root: ParentNode, id: string) =>
+  [...(nodeOf(root, id)?.querySelectorAll<HTMLElement>(".og-fig:not([hidden])") ?? [])].map((fig) => `${fig.querySelector(".og-n")?.textContent} ${fig.querySelector(".og-fl")?.textContent}`);
 
 export const panel = (page: Page) => page.el.querySelector(".org-panel") as HTMLElement;
 export const heading = (page: Page) => panel(page).querySelector("h2") as HTMLElement;

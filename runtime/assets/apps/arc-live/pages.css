@@ -10,7 +10,7 @@
  * border, margin, padding or background of its own (Frank, 27 Nov 2026, 23:11); its nodes are cards in the container
  * colour (`--card`, `--shadow-surface`, as the org chart's panel was). Its lines are an SVG org.js measures and draws
  * under the nodes; a lit node's ring is the rule org.js writes by id. Corners are pulse.css's squircles at 8, 12 and
- * 16px, motion is transform and opacity, and agents' words wrap, however long, and never leave their node.
+ * 16px, motion is opacity and a glow's shadow, and agents' words wrap, however long, and never leave their node.
  */
 .org { padding-top: 12px; }
 
@@ -28,7 +28,7 @@
 
 /* Rows: a result, a session in the detail. The name is the row's one control (a title-link). */
 .org-rows { display: grid; gap: 2px; }
-.org-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 40px; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
+.org-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; height: 52px; padding: 6px 8px; border-radius: 8px; font-size: 13px; }
 .org-rt { min-width: 0; }
 /* The name cuts short on the button itself, so its focus ring is never clipped. */
 .org-row .n, .org-row small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -48,20 +48,31 @@
  *
  * The tree (Frank, 28 Nov 2026, 08:44: "i wanted to keep the tree style"): each arc's node centred on top, its
  * divisions side by side under it, a division under another centred under that one, 32px between the rows for the
- * lines, which turn halfway. A node is a card with its mark over its name, its lead and its status, as the org chart's
- * boxes stacked theirs; it gives up width down to 136px before the tree stops fitting. An arc whose divisions serve
- * others keeps 28px under it for the dashed rail.
+ * lines, which turn halfway. A node is a card (Frank, 09:00: "more interesting ... prettier"), in the division's own
+ * colour (`--dh`, its hue, from org-tree.js): its icon on a tinted tile and a wash of the colour across its top, its
+ * lead's face and name, its numbers as figures with their icons, and when it was last active. The cards of a row are
+ * as tall as the tallest (`--og-h`, org.js); a card gives up width down to 148px before the tree stops fitting. While
+ * its chats are at work a card glows and the line into it runs. The arc's card is the hero: its face large, in the
+ * same wash. An arc whose divisions serve others keeps 28px under it for the dashed rail.
  *
  * The list: each arc a column (side by side when there are several and room for them), its node on top and its
  * divisions under it, each level 40px in from the one above (36px when narrow), so the line down a node's mark turns
- * into each node under it. In an arc 800px wide or more each node reads as a row: its name and lead on the left, its
- * status and whom it serves on the right. An arc whose divisions serve others keeps 40px on its right for the rails.
+ * into each node under it. An arc whose divisions serve others keeps 40px on its right for the rails.
+ *
+ * A card is one press: its `og-hit` button covers it, under the card's own controls (the lead, the chats). Corners are
+ * pulse.css's squircles; motion is opacity and the glow's shadow, and stops under reduced motion.
  */
 .og { position: relative; }
 .og-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.og-line { fill: none; stroke: hsl(var(--muted-foreground) / 0.45); stroke-width: 1.5; }
+/* Solid, so lines that overlap never darken: the muted tone mixed into the page's own. */
+.og-line { fill: none; stroke: color-mix(in srgb, hsl(var(--muted-foreground)) 42%, hsl(var(--page))); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.og-drop { stroke: hsl(var(--dh, 217) 58% 52% / 0.85); }
+.og-end { fill: hsl(var(--dh, 217) 58% 52%); }
+.og-flow { stroke: hsl(var(--status-running)); stroke-dasharray: 3 5; animation: og-run 1.4s linear infinite; }
 .og-serve { stroke: hsl(var(--status-running) / 0.7); stroke-dasharray: 4 4; }
 .og-serve-dot { fill: hsl(var(--status-running)); }
+:root[data-theme="dark"] .og-drop { stroke: hsl(var(--dh, 217) 70% 68% / 0.85); }
+:root[data-theme="dark"] .og-end { fill: hsl(var(--dh, 217) 70% 68%); }
 .og-arcs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px 24px; }
 .og-arcs.og-many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); }
 .og-arcs > .og-item { container-type: inline-size; }
@@ -69,47 +80,96 @@
 .og-item { position: relative; min-width: 0; }
 .og-kids { display: grid; gap: 10px; margin-top: 10px; padding-left: 40px; }
 .og-kids[hidden] { display: none; }
-.og-node { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px; border-radius: 12px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); transition: box-shadow 0.15s var(--ease); }
-.og-node .av { margin-top: 1px; }
-.og-mark { display: inline-grid; place-items: center; width: var(--s, 32px); height: var(--s, 32px); border-radius: 30%; }
-.og-mark-d { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
-.og-body { display: grid; gap: 3px; min-width: 0; }
-.og-name { justify-self: start; max-width: 100%; font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
-.og-arc .og-name { font-size: 15px; }
-.og-lead { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; line-height: 18px; }
-.og-lead[hidden] { display: none; }
-.og-ln { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.og-lead .dot { width: 7px; height: 7px; }
-/* A lead's face and name, one button that opens the lead's chat; the arc's face opens its own chat as its name does. */
-.og-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
-.og-face-link { display: inline-flex; cursor: pointer; }
-.og-st { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
-.og-serves { font-size: 12px; line-height: 16px; color: hsl(var(--tone-info-fg)); }
-@container (min-width: 800px) {
-  .og[data-mode="list"] .og-body { grid-template-columns: minmax(0, 1fr) minmax(0, auto); column-gap: 24px; align-items: baseline; }
-  .og[data-mode="list"] .og-name { grid-column: 1; grid-row: 1; }
-  .og[data-mode="list"] .og-lead { grid-column: 1; grid-row: 2; }
-  .og[data-mode="list"] .og-st { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
-  .og[data-mode="list"] .og-serves { grid-column: 2; grid-row: 2; justify-self: end; text-align: right; }
+/* The cards of a row: as tall as the tallest, which org.js measures and sets. */
+.og-kids > .og-item > .og-node { min-height: var(--og-h, 0px); }
+
+.og-node {
+  --ac: hsl(var(--dh, 217) 52% 42%);
+  --ac-soft: hsl(var(--dh, 217) 70% 50% / 0.1);
+  position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; border-radius: 14px;
+  background-color: hsl(var(--card)); background-image: linear-gradient(180deg, var(--ac-soft), transparent 72px);
+  box-shadow: var(--shadow-surface); transition: background-image 0.2s var(--ease);
 }
+:root[data-theme="dark"] .og-node { --ac: hsl(var(--dh, 217) 70% 70%); --ac-soft: hsl(var(--dh, 217) 60% 58% / 0.16); }
+/* A tab of the division's colour on the card's top edge, where the line from above meets it. */
+.og-node::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--ac); opacity: 0.9; pointer-events: none; }
+.og-node:hover { --ac-soft: hsl(var(--dh, 217) 70% 50% / 0.18); }
+:root[data-theme="dark"] .og-node:hover { --ac-soft: hsl(var(--dh, 217) 60% 58% / 0.26); }
+/* The whole card is a press: this button covers it, and everything the card lets a person press sits above it. */
+.og-hit { position: absolute; inset: 0; z-index: 0; border-radius: inherit; cursor: pointer; }
+.og-hit:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
+.og-go { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: hsl(var(--muted-foreground)); opacity: 0.55; transition: opacity 0.15s var(--ease), color 0.15s var(--ease), background-color 0.15s var(--ease); }
+.og-node:hover .og-go, .og-hit:focus-visible .og-go { opacity: 1; color: var(--ac); background: var(--ac-soft); }
+.og-who, .og-fig-press { position: relative; z-index: 1; }
+.og-top { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 30px; }
+.og-mark { display: inline-grid; place-items: center; flex: none; width: var(--s, 32px); height: var(--s, 32px); border-radius: 30%; }
+.og-mark-d { background: var(--ac-soft); color: var(--ac); box-shadow: inset 0 0 0 1px hsl(var(--dh, 217) 60% 50% / 0.22); }
+.og-head { display: grid; gap: 1px; min-width: 0; text-align: left; }
+.og-name { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.og-kind { font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+/* The lead: its face and name, the way to the agent. */
+.og-lead { display: flex; align-items: center; min-width: 0; font-size: 13px; line-height: 18px; }
+.og-lead .og-who { height: 30px; padding: 0 10px 0 4px; border-radius: 999px; corner-shape: round; background: hsl(var(--muted) / 0.6); transition: background-color 0.12s var(--ease); }
+.og-lead .og-who:hover { background: hsl(var(--muted)); }
+.og-lead.quiet { gap: 6px; height: 30px; padding: 0 10px; width: fit-content; border-radius: 999px; corner-shape: round; font-size: 12px; color: hsl(var(--muted-foreground)); box-shadow: inset 0 0 0 1px hsl(var(--divider)); }
+.og-ln { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.og-lead .dot { flex: none; width: 7px; height: 7px; }
+.og-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.og-who:hover { text-decoration: none; }
+/* The figures: a number with its icon over what it counts. None for a count of none. */
+.og-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; }
+.og-facts[hidden], .og-fig[hidden], .og-foot[hidden] { display: none; }
+.og-fig { display: grid; gap: 1px; min-width: 0; padding: 6px 8px 5px; border-radius: 10px; text-align: left; background: hsl(var(--muted) / 0.55); transition: background-color 0.12s var(--ease); }
+.og-fig-press { position: relative; cursor: pointer; }
+.og-fig-press:hover { background: hsl(var(--muted)); }
+.og-fig-press:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
+.og-fv { display: flex; align-items: center; gap: 5px; color: hsl(var(--muted-foreground)); }
+.og-n { font-size: 16px; line-height: 20px; font-weight: 650; color: hsl(var(--foreground)); }
+.og-fl { font-size: 11px; line-height: 14px; color: hsl(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.og-live { background: hsl(var(--status-running) / 0.14); }
+.og-live .og-fv { color: hsl(var(--tone-info-fg)); }
+.og-live .og-fl { color: hsl(var(--tone-info-fg)); }
+.og-foot { display: grid; gap: 4px; margin-top: auto; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
+.og-when { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.og-serves { display: flex; align-items: center; gap: 5px; color: hsl(var(--tone-info-fg)); }
+/* One sentence for a screen reader, in place of the figures (which are drawn for the eye). */
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* While a division's chats are at work: a ring that goes out from the card and fades. */
+.og-glow { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; }
+.og-node[data-live] .og-glow { opacity: 1; box-shadow: 0 0 0 1px hsl(var(--status-running) / 0.5); animation: og-glow 2.6s var(--ease) infinite; }
+/* The arc: the hero of the page. Its face and name are one press, to its agent. */
+.og-arc { gap: 12px; padding: 18px 18px 14px; border-radius: 18px; text-align: left; }
+.og-arc::before { left: 28px; right: 28px; height: 4px; }
+.og-arc .og-who-arc { display: flex; align-items: center; gap: 14px; width: fit-content; max-width: calc(100% - 36px); padding: 4px 12px 4px 4px; margin: -4px; border-radius: 999px; corner-shape: round; transition: background-color 0.12s var(--ease); }
+.og-arc .og-who-arc:hover { background: var(--ac-soft); }
+.og-arc .og-mark .av { border-radius: 50%; }
+.og-arc .og-mark { border-radius: 50%; box-shadow: 0 0 0 3px var(--ac-soft), 0 0 0 4px hsl(var(--dh, 217) 60% 50% / 0.3); }
+.og-arc .og-name { font-size: 18px; line-height: 24px; font-weight: 650; }
+.og-arc .og-go { top: 14px; right: 14px; }
+.og-here { background-image: linear-gradient(180deg, hsl(var(--status-running) / 0.1), transparent 96px), linear-gradient(180deg, var(--ac-soft), transparent 72px); }
+/* A division with no lead yet: the same card, quiet and edged by a dashed line, so it reads as a place nobody holds. */
+.og-nolead { padding: 13px 13px 11px; background-image: none; box-shadow: none; border: 1px dashed hsl(var(--button-border)); background-color: hsl(var(--card) / 0.55); }
+.og-nolead::before { opacity: 0.45; }
+.og-nolead .og-mark-d { background: transparent; box-shadow: inset 0 0 0 1px hsl(var(--divider)); color: hsl(var(--muted-foreground)); }
+@keyframes og-run { to { stroke-dashoffset: -16; } }
+@keyframes og-glow { 0% { box-shadow: 0 0 0 0 hsl(var(--status-running) / 0.4); } 70%, 100% { box-shadow: 0 0 0 9px hsl(var(--status-running) / 0); } }
 /* The tree. */
 .og[data-mode="tree"] .og-arcs.og-many { grid-template-columns: minmax(0, 1fr); }
 .og[data-mode="tree"] .og-item { display: flex; flex-direction: column; align-items: center; }
 .og[data-mode="tree"] .og-kids { display: flex; flex-wrap: nowrap; justify-content: center; align-items: flex-start; gap: 12px; margin-top: 32px; padding-left: 0; }
 .og[data-mode="tree"] .og-kids[hidden] { display: none; }
 .og[data-mode="tree"] .og-arcs > .og-item > .og-kids { width: 100%; }
-.og[data-mode="tree"] .og-kids > .og-item { flex: 0 1 208px; min-width: 136px; }
+.og[data-mode="tree"] .og-kids > .og-item { flex: 1 1 0; min-width: 148px; max-width: 256px; }
 .og[data-mode="tree"] .og-kids > .og-item:has(> .og-kids:not([hidden])) { flex: 0 0 auto; }
-.og[data-mode="tree"] .og-node { width: 100%; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; text-align: center; }
-.og[data-mode="tree"] .og-kids > .og-item:has(> .og-kids:not([hidden])) > .og-node { width: 208px; }
-.og[data-mode="tree"] .og-arc { width: min(100%, 320px); }
-.og[data-mode="tree"] .og-body { justify-items: center; }
-.og[data-mode="tree"] .og-name { justify-self: center; }
-.og[data-mode="tree"] .og-lead { justify-content: center; }
+.og[data-mode="tree"] .og-node { width: 100%; }
+.og[data-mode="tree"] .og-kids > .og-item:has(> .og-kids:not([hidden])) > .og-node { width: 220px; }
+.og[data-mode="tree"] .og-arc { width: min(100%, 420px); }
 .og[data-mode="tree"] .og-arcs > .og-railed { padding-bottom: 28px; }
-/* A division with no lead yet: the same card, its mark and words quiet, so it reads as a place nobody holds. */
-.og-nolead { background: hsl(var(--card) / 0.6); box-shadow: inset 0 0 0 1px hsl(var(--divider)); }
-.og-nolead .og-mark-d { background: transparent; box-shadow: inset 0 0 0 1px hsl(var(--divider)); color: hsl(var(--muted-foreground)); }
+/* A card in the list reads as a row where there is room for it. */
+.og[data-mode="list"] .og-node { max-width: 640px; }
+@container (min-width: 520px) {
+  .og[data-mode="list"] .og-facts { grid-template-columns: repeat(auto-fit, minmax(64px, 96px)); }
+}
 
 /* The detail of a box */
 .org-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-raised); animation: org-side 0.22s var(--ease); }
@@ -159,6 +219,8 @@
 /* Under reduced motion nothing travels: what opens only fades in (and pulse.css makes that instant). */
 @media (prefers-reduced-motion: reduce) {
   .org-results, .org-panel { animation-name: org-fade; }
+  .og-node[data-live] .og-glow { animation: none; }
+  .og-flow { animation: none; }
 }
 
 /* ---- Activity (activity-model.js, activity-rows.js, activity.js) ---- */
