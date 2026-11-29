@@ -301,6 +301,7 @@ export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
         provider: typeof _event.provider === "string" ? _event.provider : undefined,
         model: typeof _event.model === "string" ? _event.model : undefined,
         contextWindowTokens: typeof _event.contextWindowTokens === "number" ? _event.contextWindowTokens : undefined,
+        contextWindowEstimated: _event.contextWindowEstimated === true ? true : undefined,
         warningBoundaryTokens:
           typeof _event.warningBoundaryTokens === "number" ? _event.warningBoundaryTokens : undefined,
         compactionTriggerTokens:

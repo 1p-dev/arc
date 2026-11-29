@@ -2546,6 +2546,8 @@ export type PluginHookLlmOutputEvent = {
   lastCallPromptTokens?: number;
   /** Real uncapped provider-surface context window for the active model. */
   contextWindowTokens?: number;
+  /** True when the context window is an estimated default rather than a known limit. */
+  contextWindowEstimated?: boolean;
   /** Player One-owned warning threshold for the active provider/model. */
   warningBoundaryTokens?: number;
   /** Player One-owned proactive compaction threshold for the active provider/model. */

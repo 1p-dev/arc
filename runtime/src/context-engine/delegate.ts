@@ -53,6 +53,7 @@ export async function delegateCompactionToRuntime(
           firstKeptEntryId: result.result.firstKeptEntryId,
           tokensBefore: result.result.tokensBefore,
           tokensAfter: result.result.tokensAfter,
+          ...(result.result.nonReductive ? { nonReductive: true } : {}),
           details: result.result.details,
         }
       : undefined,
