@@ -34,18 +34,21 @@ describe("formatNamedOnlySummary", () => {
     expect(formatNamedOnlySummary({ count: -1, surface: "operator" })).toBeNull();
   });
 
-  it("formats compact agent summaries with the matching context_connections inspect kind", () => {
+  it("formats compact agent summaries pointing to the read-only named_sources action", () => {
     expect(formatNamedOnlySummary({ count: 1, surface: "agent", kinds: ["memory_spaces"] })).toBe(
-      '1 named-only memory space (list refs with context_connections({ action: "inspect", kind: "memory_spaces", membership: "linked" }) and pass in `sources`)',
+      '1 named-only memory space (list refs with context_search({ action: "named_sources" }), then pass in `sources`)',
     );
     expect(formatNamedOnlySummary({ count: 45, surface: "agent", kinds: ["memory_spaces"] })).toBe(
-      '45 named-only memory spaces (list refs with context_connections({ action: "inspect", kind: "memory_spaces", membership: "linked" }) and pass in `sources`)',
+      '45 named-only memory spaces (list refs with context_search({ action: "named_sources" }), then pass in `sources`)',
     );
     expect(formatNamedOnlySummary({ count: 2, surface: "agent", kinds: ["sources"] })).toBe(
-      '2 named-only Fold sources (list refs with context_connections({ action: "inspect", kind: "sources", membership: "linked" }) and pass in `sources`)',
+      '2 named-only Fold sources (list refs with context_search({ action: "named_sources" }), then pass in `sources`)',
+    );
+    expect(formatNamedOnlySummary({ count: 1, surface: "agent", kinds: ["workspaces"] })).toBe(
+      '1 named-only workspace (list refs with context_search({ action: "named_sources" }), then pass in `sources`)',
     );
     expect(formatNamedOnlySummary({ count: 3, surface: "agent", kinds: ["workspaces", "memory_spaces"] })).toBe(
-      '3 named-only sources (list refs with context_connections({ action: "inspect", kind: "memory_spaces" | "workspaces", membership: "linked" }) and pass in `sources`)',
+      '3 named-only sources (list refs with context_search({ action: "named_sources" }), then pass in `sources`)',
     );
   });
 
@@ -56,6 +59,7 @@ describe("formatNamedOnlySummary", () => {
     expect(one).toBe("1 named-only memory space (call memory_spaces for refs, then pass in `sources`)");
     expect(many).toBe("23 named-only memory spaces (call memory_spaces for refs, then pass in `sources`)");
     expect(many).not.toContain("context_connections");
+    expect(many).not.toContain("named_sources");
     expect(many).not.toContain('action: "sources"');
   });
 

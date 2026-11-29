@@ -1,9 +1,9 @@
 /**
  * Compact one-line summary for connected sources set to be searched only when
  * named. Keeps the footer small on every turn (ranked, hydrated, raw, and
- * hits-only) while directing each surface to its verified on-demand discovery
- * tool so callers can still find and search named-only sources after
- * compaction.
+ * hits-only) while directing each surface to its verified, read-only on-demand
+ * discovery path so callers can still find and search named-only sources after
+ * compaction without extra tool permissions.
  */
 
 export type NamedOnlySourceKind = "memory_spaces" | "sources" | "workspaces";
@@ -55,7 +55,6 @@ export function formatNamedOnlySummary(input: NamedOnlySummaryInput): string | n
     return `${input.count} ${noun} (call memory_spaces for refs, then pass in \`sources\`)`;
   }
   const kinds = normalizeKinds(input.kinds);
-  const kindArg = kinds.map((kind) => JSON.stringify(kind)).join(" | ");
   const noun = agentNoun(input.count, kinds);
-  return `${input.count} ${noun} (list refs with context_connections({ action: "inspect", kind: ${kindArg}, membership: "linked" }) and pass in \`sources\`)`;
+  return `${input.count} ${noun} (list refs with context_search({ action: "named_sources" }), then pass in \`sources\`)`;
 }

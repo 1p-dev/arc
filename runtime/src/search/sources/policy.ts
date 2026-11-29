@@ -60,8 +60,11 @@ export type PolicySources = {
    *  named, left out of this automatic call, each by the name `sources` takes.
    *  Empty when the call named its sources. */
   namedOnly?: string[];
-  /** Connection kinds represented by `namedOnly`, so the compact summary hints
-   *  the right `context_connections` inspect kind(s) for agent callers. */
+  /** Raw source ids corresponding to `namedOnly`, in order, for scoped read-only
+   *  discovery (`action: "named_sources"`). */
+  namedOnlySourceIds?: readonly string[];
+  /** Connection kinds represented by `namedOnly`, so the compact summary names
+   *  the right noun for agent callers. */
   namedOnlyKinds?: readonly NamedOnlySourceKind[];
   /** The memory spaces a search that names none would have asked and cannot
    *  (no search index here, not connected here), each group one
@@ -297,6 +300,7 @@ export function resolvePolicySources(
     unusableSourceIds,
     waitingForPick: waitingForPick.map(shownAs),
     namedOnly: filteredNamedOnlyIds.map(shownAs),
+    ...(filteredNamedOnlyIds.length > 0 ? { namedOnlySourceIds: filteredNamedOnlyIds } : {}),
     ...(namedOnlyKinds ? { namedOnlyKinds } : {}),
     ...(unsearchable.length > 0 ? { unsearchable } : {}),
     pickedSourceIds: picked,

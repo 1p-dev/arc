@@ -3,7 +3,7 @@ import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { createContextSearchTool } from "../../search/context-search.js";
 import {
   HARNESS_FIELDS_LEFT_OUT,
-  HARNESS_READ_ACTION,
+  HARNESS_SESSION_ACTIONS,
   HarnessSearchRefusal,
   OPERATOR_FIELDS_LEFT_OUT,
 } from "../../search/harness-search.js";
@@ -30,7 +30,10 @@ function cut(left: ReadonlySet<string>): z.ZodRawShape {
 export function sessionSearchShape(): z.ZodRawShape {
   return {
     ...cut(HARNESS_FIELDS_LEFT_OUT),
-    action: z.enum([HARNESS_READ_ACTION]).optional().describe("read opens a via read row's file instead of searching."),
+    action: z
+      .enum(HARNESS_SESSION_ACTIONS)
+      .optional()
+      .describe("read opens a via read row's file; named_sources lists named-only sources this chat can search."),
   };
 }
 

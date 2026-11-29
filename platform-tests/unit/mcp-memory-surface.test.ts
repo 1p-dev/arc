@@ -476,6 +476,7 @@ describe("memory_search", () => {
     for (const answer of [firstRaw, secondRaw]) {
       expect(answer.text).toContain(`Skipped: ${expectedSummary}`);
       expect(answer.text).not.toContain("context_connections");
+      expect(answer.text).not.toContain("named_sources");
       expect(answer.text).not.toContain('action: "sources"');
       for (const ref of refs) {
         expect(answer.text).not.toContain(ref);

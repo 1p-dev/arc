@@ -93,8 +93,6 @@ export type ContextConnectionMemoryItem = {
   kind?: "instance" | "connected" | "repository";
   /** The instance's own space's slug, which its own page and `memory_systems.*` take. */
   slug?: string;
-  /** Its memory space ref (`memory-space-registry/ref.ts`), usable in `sources`; absent when it has none here. */
-  ref?: string;
   name: string;
   description: string | null;
   audience: "internal" | "public";
