@@ -137,7 +137,7 @@ function resolveEnabledRouterTarget(
   getProviderFn: (id: string) => ProviderRecord | undefined,
 ): { upstreamRoot: string; managementKeyVaultItemId: string; pinnedSha256?: string } | null {
   const record = getProviderFn(instanceId);
-  if (!isCliProxyProviderRecord(record) || !record.enabled) {
+  if (!record || !isCliProxyProviderRecord(record) || !record.enabled) {
     return null;
   }
   const upstreamRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
