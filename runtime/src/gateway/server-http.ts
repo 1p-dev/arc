@@ -42,7 +42,6 @@ import {
 } from "./auth.js";
 import { normalizeCanvasScopedUrl } from "./canvas-capability.js";
 import { answerContentHostRequest, isContentHostRequest } from "./content-origin.js";
-import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest, type ControlUiRootState } from "./control-ui.js";
 import { applyHookMappings } from "./hooks-mapping.js";
 import {
@@ -77,6 +76,7 @@ import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
 import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { handlePublicUrlHttpRequest } from "./public-url-http.js";
+import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
 import { authorizeCanvasRequest, enforcePluginRouteGatewayAuth, isCanvasPath } from "./server/http-auth.js";
 import {

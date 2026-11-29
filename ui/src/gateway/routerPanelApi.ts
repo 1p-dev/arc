@@ -50,7 +50,7 @@ async function requestOrThrow<T>(
   method: string,
   params: Record<string, unknown>,
 ): Promise<T> {
-  const response = await gateway.request<T>(method, params);
+  const response = await gateway.request(method, params);
   if (!response?.ok || response.payload === undefined) {
     const message =
       typeof response?.error?.message === "string" && response.error.message.trim()
@@ -58,7 +58,7 @@ async function requestOrThrow<T>(
         : `${method} failed`;
     throw new Error(message);
   }
-  return response.payload;
+  return response.payload as T;
 }
 
 /** Verifies the minted sign-in URL is a valid http(s) URL on the isolated router origin for `instanceId`. */

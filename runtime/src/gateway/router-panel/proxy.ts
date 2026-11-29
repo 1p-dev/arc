@@ -12,7 +12,12 @@ import { isSameOriginUrl } from "../../agents/providers/router-origin-guard.js";
 import { getProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
-import { injectRouterPanelBootstrap, isAllowedPanelSha256, renderSigninBounceHtml, sha256Hex } from "./bootstrap-html.js";
+import {
+  injectRouterPanelBootstrap,
+  isAllowedPanelSha256,
+  renderSigninBounceHtml,
+  sha256Hex,
+} from "./bootstrap-html.js";
 import {
   isCliProxyProviderRecord,
   isValidRouterInstanceId,
@@ -53,7 +58,13 @@ const FORWARDED_RESPONSE_HEADERS = [
   "x-server-build-date",
 ] as const;
 
-const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "content-type", "if-none-match", "if-modified-since"] as const;
+const FORWARDED_REQUEST_HEADERS = [
+  "accept",
+  "accept-language",
+  "content-type",
+  "if-none-match",
+  "if-modified-since",
+] as const;
 
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -163,14 +174,18 @@ function checkSameOriginHeaders(req: IncomingMessage, routerOrigin: string, requ
   if (originHeader && originHeader !== routerOrigin) {
     return false;
   }
-  const fetchSite = typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].trim().toLowerCase() : "";
+  const fetchSite =
+    typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].trim().toLowerCase() : "";
   if (fetchSite && fetchSite !== "same-origin") {
     return false;
   }
   return true;
 }
 
-async function readBoundedRequestBody(req: IncomingMessage, maxBytes: number): Promise<{ ok: true; body: Buffer } | { ok: false; tooLarge: boolean }> {
+async function readBoundedRequestBody(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<{ ok: true; body: Buffer } | { ok: false; tooLarge: boolean }> {
   const declared = req.headers["content-length"];
   if (typeof declared === "string" && /^\d+$/u.test(declared.trim())) {
     if (Number(declared.trim()) > maxBytes) {
@@ -190,7 +205,10 @@ async function readBoundedRequestBody(req: IncomingMessage, maxBytes: number): P
   return { ok: true, body: Buffer.concat(chunks) };
 }
 
-async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<{ ok: true; body: Buffer } | { ok: false }> {
+async function readBoundedResponseBody(
+  response: Response,
+  maxBytes: number,
+): Promise<{ ok: true; body: Buffer } | { ok: false }> {
   const declared = response.headers.get("content-length");
   if (declared && /^\d+$/u.test(declared.trim()) && Number(declared.trim()) > maxBytes) {
     return { ok: false };
@@ -359,7 +377,9 @@ export function createRouterPanelHttpHandler(
           headers: { Accept: "text/html" },
         });
       } catch (err) {
-        log.warn(`evt=router_panel_upstream_error instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`);
+        log.warn(
+          `evt=router_panel_upstream_error instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`,
+        );
         sendText(res, 502, "Could not reach the router's management panel.");
         return;
       }
@@ -452,7 +472,9 @@ export function createRouterPanelHttpHandler(
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      log.warn(`evt=router_panel_api_upstream_error instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`);
+      log.warn(
+        `evt=router_panel_api_upstream_error instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`,
+      );
       sendText(res, 502, "Could not reach the upstream router management API.");
       return;
     }

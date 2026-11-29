@@ -131,16 +131,25 @@ async function computeRouterPanelStatus(
   }
 
   if (!record.enabled) {
-    return { ...status, reason: "provider_disabled", reasonDetail: "Enable this provider before opening its router panel." };
+    return {
+      ...status,
+      reason: "provider_disabled",
+      reasonDetail: "Enable this provider before opening its router panel.",
+    };
   }
   if (!upstreamRoot) {
-    return { ...status, reason: "missing_base_url", reasonDetail: "This router provider has no valid HTTP(S) base URL." };
+    return {
+      ...status,
+      reason: "missing_base_url",
+      reasonDetail: "This router provider has no valid HTTP(S) base URL.",
+    };
   }
   if (!routerOrigin) {
     return {
       ...status,
       reason: "router_origin_not_configured",
-      reasonDetail: "Set PLAYER_ONE_ROUTER_URL to a dedicated isolated origin (separate from Arc UI and content origins) to open the router panel.",
+      reasonDetail:
+        "Set PLAYER_ONE_ROUTER_URL to a dedicated isolated origin (separate from Arc UI and content origins) to open the router panel.",
     };
   }
   if (!status.managementKeyLinked) {
@@ -171,7 +180,11 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       }
       const instanceId = readInstanceIdParam(params);
       if (!instanceId) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.status params: valid instanceId required"));
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.status params: valid instanceId required"),
+        );
         return;
       }
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
@@ -190,7 +203,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         respond(
           false,
           undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.setManagementKey params: instanceId and vaultItemId are required"),
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.setManagementKey params: instanceId and vaultItemId are required",
+          ),
         );
         return;
       }
@@ -204,7 +220,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
             respond(
               false,
               undefined,
-              errorShape(ErrorCodes.INVALID_REQUEST, "pinnedSha256 must be a 64-character lowercase SHA-256 hex digest"),
+              errorShape(
+                ErrorCodes.INVALID_REQUEST,
+                "pinnedSha256 must be a 64-character lowercase SHA-256 hex digest",
+              ),
             );
             return;
           }
@@ -218,7 +237,11 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       if (!isCliProxyProviderRecord(record)) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`));
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
         return;
       }
 
@@ -230,7 +253,8 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       }
 
       const existingMeta = readRouterPanelMeta(record.meta);
-      const pinnedSha256 = nextPinnedSha256 === undefined ? existingMeta?.pinnedSha256 : nextPinnedSha256 ?? undefined;
+      const pinnedSha256 =
+        nextPinnedSha256 === undefined ? existingMeta?.pinnedSha256 : (nextPinnedSha256 ?? undefined);
       const updatedMeta = withRouterPanelMeta(record.meta, {
         managementKeyVaultItemId: validated.item.id,
         ...(pinnedSha256 ? { pinnedSha256 } : {}),
@@ -262,7 +286,14 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       }
       const instanceId = readInstanceIdParam(params);
       if (!instanceId) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.clearManagementKey params: valid instanceId required"));
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.clearManagementKey params: valid instanceId required",
+          ),
+        );
         return;
       }
       const record = resolvedDeps.getProvider(instanceId);
@@ -271,7 +302,11 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       if (!isCliProxyProviderRecord(record)) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`));
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
         return;
       }
       const existingMeta = readRouterPanelMeta(record.meta);
@@ -305,7 +340,11 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       }
       const instanceId = readInstanceIdParam(params);
       if (!instanceId) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.signin params: valid instanceId required"));
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.signin params: valid instanceId required"),
+        );
         return;
       }
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);

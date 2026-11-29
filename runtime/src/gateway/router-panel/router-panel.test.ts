@@ -1,4 +1,10 @@
-import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderRecord } from "../../agents/providers/store.js";
@@ -23,7 +29,8 @@ import {
   resolveRouterSession,
 } from "./signin.js";
 
-const FIXTURE_HTML = "<!doctype html><html><head><title>CLIProxy Panel</title></head><body><script type=\"module\">window.__loaded=true;</script></body></html>";
+const FIXTURE_HTML =
+  '<!doctype html><html><head><title>CLIProxy Panel</title></head><body><script type="module">window.__loaded=true;</script></body></html>';
 const FIXTURE_SHA256 = sha256Hex(Buffer.from(FIXTURE_HTML, "utf8"));
 const REAL_MANAGEMENT_KEY = "real-mgmt-secret-fixture-value-1234"; // secret-scan-ok -- unit test fixture
 const VAULT_ITEM_ID = "vault-mgmt-key-1";
@@ -69,7 +76,10 @@ afterEach(() => {
 describe("router-panel bootstrap & config", () => {
   it("matches Management Center v1.27.2 enc::v2:: XOR obfuscation byte-for-byte", () => {
     const host = "mai-router.1p-ugc.example";
-    const json = JSON.stringify({ state: { apiBase: `https://${host}/__router__/cliproxy`, managementKey: "arc_rp_abc" }, version: 0 });
+    const json = JSON.stringify({
+      state: { apiBase: `https://${host}/__router__/cliproxy`, managementKey: "arc_rp_abc" },
+      version: 0,
+    });
     const obfuscated = obfuscateManagementCenterAuth(json, host);
     expect(deobfuscateV2(obfuscated, host)).toBe(json);
   });
@@ -126,7 +136,9 @@ describe("router-panel signin store", () => {
     const { code } = mintRouterSigninCode(binding, 1_000);
 
     // Wrong instance spends and invalidates the code.
-    expect(redeemRouterSigninCode(code, { instanceId: "other", managementKeyVaultItemId: VAULT_ITEM_ID }, 2_000)).toBeNull();
+    expect(
+      redeemRouterSigninCode(code, { instanceId: "other", managementKeyVaultItemId: VAULT_ITEM_ID }, 2_000),
+    ).toBeNull();
     expect(redeemRouterSigninCode(code, binding, 2_000)).toBeNull();
 
     // Fresh code redeems once.
@@ -142,8 +154,12 @@ describe("router-panel signin store", () => {
     expect(matchesSessionCsrfToken(resolved!.csrfToken, "Bearer arc_rp_wrong")).toBe(false);
 
     // Wrong instance or rotated vault item fails.
-    expect(resolveRouterSession(cookieHeader, { instanceId: "other", managementKeyVaultItemId: VAULT_ITEM_ID }, true, 3_000)).toBeNull();
-    expect(resolveRouterSession(cookieHeader, { instanceId: "cliproxy", managementKeyVaultItemId: "vault-2" }, true, 3_000)).toBeNull();
+    expect(
+      resolveRouterSession(cookieHeader, { instanceId: "other", managementKeyVaultItemId: VAULT_ITEM_ID }, true, 3_000),
+    ).toBeNull();
+    expect(
+      resolveRouterSession(cookieHeader, { instanceId: "cliproxy", managementKeyVaultItemId: "vault-2" }, true, 3_000),
+    ).toBeNull();
 
     forgetRouterPanelSessions("cliproxy");
     expect(resolveRouterSession(cookieHeader, binding, true, 3_000)).toBeNull();
@@ -186,7 +202,12 @@ describe("routers.panel.* RPCs & scopes", () => {
       resolveRouterOrigin: () => routerOrigin,
       getProvider: (id) => stored[id],
       upsertProvider: (rec) => {
-        stored[rec.id] = { ...stored[rec.id]!, ...rec, enabled: rec.enabled ?? true, discovery: rec.discovery ?? false };
+        stored[rec.id] = {
+          ...stored[rec.id]!,
+          ...rec,
+          enabled: rec.enabled ?? true,
+          discovery: rec.discovery ?? false,
+        };
         return stored[rec.id]!;
       },
       validateVaultItem: async (itemId) =>
@@ -196,7 +217,9 @@ describe("routers.panel.* RPCs & scopes", () => {
     });
 
     const call = async (method: string, params: unknown, client: GatewayClient | null = makeOperatorClient()) => {
-      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } } = { ok: false };
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } } = {
+        ok: false,
+      };
       await handlers[method]!({
         params: (params ?? {}) as Record<string, unknown>,
         respond: (ok, payload, error) => {
@@ -214,11 +237,17 @@ describe("routers.panel.* RPCs & scopes", () => {
     expect(fromAgent.error?.message).toContain("operator-only");
 
     // Non-cliproxy provider is refused.
-    const nonRouter = await call("routers.panel.setManagementKey", { instanceId: "openai", vaultItemId: VAULT_ITEM_ID });
+    const nonRouter = await call("routers.panel.setManagementKey", {
+      instanceId: "openai",
+      vaultItemId: VAULT_ITEM_ID,
+    });
     expect(nonRouter.ok).toBe(false);
 
     // Unsafe Vault item is refused.
-    const unsafeKey = await call("routers.panel.setManagementKey", { instanceId: "cliproxy", vaultItemId: "anthropic-key" });
+    const unsafeKey = await call("routers.panel.setManagementKey", {
+      instanceId: "cliproxy",
+      vaultItemId: "anthropic-key",
+    });
     expect(unsafeKey.ok).toBe(false);
 
     // Link valid Vault management key.
@@ -466,7 +495,12 @@ describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
       "/__router__/cliproxy/v0/management/auth-files",
     ]) {
       const blocked = await fetch(`${proxyOrigin}${blockedPath}`, {
-        headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+        headers: {
+          Cookie: cookie,
+          Authorization: `Bearer ${csrfToken}`,
+          Origin: proxyOrigin,
+          "Sec-Fetch-Site": "same-origin",
+        },
       });
       expect(blocked.status, blockedPath).toBe(404);
     }
@@ -508,7 +542,12 @@ describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
     // 7. Upstream 302 redirect is refused (502), never followed.
     upstreamMode = "redirect";
     const redir = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
-      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+      headers: {
+        Cookie: cookie,
+        Authorization: `Bearer ${csrfToken}`,
+        Origin: proxyOrigin,
+        "Sec-Fetch-Site": "same-origin",
+      },
     });
     expect(redir.status).toBe(502);
     expect(redir.headers.get("location")).toBeNull();
@@ -522,7 +561,12 @@ describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
     expect(signout.status).toBe(204);
 
     const afterSignout = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
-      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+      headers: {
+        Cookie: cookie,
+        Authorization: `Bearer ${csrfToken}`,
+        Origin: proxyOrigin,
+        "Sec-Fetch-Site": "same-origin",
+      },
     });
     expect(afterSignout.status).toBe(401);
   });

@@ -67,10 +67,7 @@ function safeInlineJson(value: unknown): string {
  * - `apiBase = location.origin + '/__router__/' + instanceId`
  * - `managementKey = <per-session csrfToken>` (never the real Vault key)
  */
-export function injectRouterPanelBootstrap(
-  html: string,
-  params: { instanceId: string; csrfToken: string },
-): string {
+export function injectRouterPanelBootstrap(html: string, params: { instanceId: string; csrfToken: string }): string {
   const prefix = `${ROUTER_PANEL_PATH_PREFIX}${params.instanceId}`;
   const bootstrapScript = `<script>(function(){try{var p=${safeInlineJson(prefix)};var k=${safeInlineJson(params.csrfToken)};var apiBase=window.location.origin+p;var payload=JSON.stringify({state:{apiBase:apiBase,managementKey:k,rememberPassword:true,serverVersion:null,serverBuildDate:null},version:0});var enc=new TextEncoder();var d=enc.encode(payload);var kb=enc.encode(${safeInlineJson(MANAGEMENT_CENTER_SECRET_SALT)}+"|"+window.location.host);var out=new Uint8Array(d.length);for(var i=0;i<d.length;i++){out[i]=d[i]^kb[i%kb.length];}var bin="";for(var j=0;j<out.length;j++){bin+=String.fromCharCode(out[j]);}localStorage.setItem("cli-proxy-auth",${safeInlineJson(MANAGEMENT_CENTER_ENC_PREFIX)}+btoa(bin));localStorage.setItem("isLoggedIn","true");}catch(_){}})();</script>`; // secret-scan-ok -- inline template serializing per-session CSRF token
 

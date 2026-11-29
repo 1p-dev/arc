@@ -203,10 +203,7 @@ describe.skipIf(!executablePath)("router panel isolated origin in Chromium (A-11
   it("auto-logs into Management Center on router.test while isolating Arc UI storage and blocking content-origin reads", async () => {
     const browser = await chromium.launch({
       executablePath: executablePath!,
-      args: [
-        "--no-sandbox",
-        `--host-resolver-rules=MAP ${ROUTER_HOST} 127.0.0.1, MAP ${CONTENT_HOST} 127.0.0.1`,
-      ],
+      args: ["--no-sandbox", `--host-resolver-rules=MAP ${ROUTER_HOST} 127.0.0.1, MAP ${CONTENT_HOST} 127.0.0.1`],
     });
     try {
       const context = await browser.newContext();
