@@ -481,4 +481,99 @@ describe("catalogue inheritsFrom row pointer", () => {
       );
     }
   });
+
+  it("strips capabilities.judgement and judgementLimits when the inheriting provider has no judgementApi", () => {
+    const maker: ProviderFile = {
+      provider: "openai",
+      judgementApi: "openai-decisions",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "gpt-6-luna",
+          name: "GPT-6 Luna",
+          recommended: true,
+          api: "openai-responses",
+          contextWindow: 1_050_000,
+          maxTokens: 128_000, // secret-scan-ok: model output token limit field
+          reasoning: true,
+          input: ["text", "image"],
+          cost: { input: 0.4, output: 2, cacheRead: 0.04, cacheWrite: 0.5 },
+          capabilities: { agentic: "native", coding: "native", judgement: "limited" },
+          judgementLimits: { maxQuestionInputTokens: 64_000, maxRequestInputTokens: 128_000 },
+          grades: { power: 6, speed: 7, speedBasis: "measured" },
+          effort: { native: "medium", levels: ["off", "low", "medium", "high"], default: "medium" },
+          tokenizerFamily: "openai-o200k",
+        },
+      ],
+    };
+
+    const chatOnlyRouter = readProviderFile(
+      {
+        provider: "chat-router",
+        superseded: {},
+        removed: [],
+        disabled: [],
+        models: [
+          {
+            id: "gpt-6-luna",
+            name: "GPT-6 Luna",
+            recommended: true,
+            inheritsFrom: "openai/gpt-6-luna",
+            minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          },
+        ],
+      },
+      { provider: "chat-router", runtimeVersion: INHERITS_FROM_MIN_RUNTIME },
+    );
+    expect(chatOnlyRouter.ok).toBe(true);
+    if (!chatOnlyRouter.ok) {
+      return;
+    }
+
+    const resolvedChatOnly = resolveCatalogueInheritance([maker, chatOnlyRouter.value]);
+    expect(resolvedChatOnly.ok, resolvedChatOnly.ok ? "" : resolvedChatOnly.errors.join("; ")).toBe(true);
+    if (resolvedChatOnly.ok) {
+      const row = resolvedChatOnly.value[1].models[0];
+      expect(row?.capabilities?.judgement).toBeUndefined();
+      expect(row?.capabilities?.agentic).toBe("native");
+      expect(row?.judgementLimits).toBeUndefined();
+    }
+
+    const routerWithJudgement = readProviderFile(
+      {
+        provider: "judging-router",
+        judgementApi: "openai-decisions",
+        superseded: {},
+        removed: [],
+        disabled: [],
+        models: [
+          {
+            id: "gpt-6-luna",
+            name: "GPT-6 Luna",
+            recommended: true,
+            inheritsFrom: "openai/gpt-6-luna",
+            minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          },
+        ],
+      },
+      { provider: "judging-router", runtimeVersion: INHERITS_FROM_MIN_RUNTIME },
+    );
+    expect(routerWithJudgement.ok).toBe(true);
+    if (!routerWithJudgement.ok) {
+      return;
+    }
+
+    const resolvedWithJudgement = resolveCatalogueInheritance([maker, routerWithJudgement.value]);
+    expect(
+      resolvedWithJudgement.ok,
+      resolvedWithJudgement.ok ? "" : resolvedWithJudgement.errors.join("; "),
+    ).toBe(true);
+    if (resolvedWithJudgement.ok) {
+      const row = resolvedWithJudgement.value[1].models[0];
+      expect(row?.capabilities?.judgement).toBe("limited");
+      expect(row?.judgementLimits).toEqual({ maxQuestionInputTokens: 64_000, maxRequestInputTokens: 128_000 });
+    }
+  });
 });
