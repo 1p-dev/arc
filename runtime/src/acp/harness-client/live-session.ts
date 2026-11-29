@@ -231,7 +231,12 @@ export class HarnessLiveSession {
     if (params.resumeSessionId) {
       session.prompted = true;
       session.contextFill.openedFromStoredId();
-      await session.openOnConnection({ resume: true });
+      try {
+        await session.openOnConnection({ resume: true });
+      } catch (error) {
+        await session.close().catch(() => {});
+        throw error;
+      }
     }
     return session;
   }
@@ -532,7 +537,11 @@ export class HarnessLiveSession {
       return pending.connection;
     }
     if (pending) {
+      this.leaveConnection();
       this.deps.release(pending.connection, pending.poolKey);
+      if (!pending.poolKey) {
+        await pending.connection.stop().catch(() => {});
+      }
     }
     return await this.deps.connect({
       definition: this.plan.definition,
