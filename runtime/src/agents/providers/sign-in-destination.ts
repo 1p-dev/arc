@@ -50,6 +50,29 @@ export function signInOrigin(url: string | undefined): string | undefined {
   }
 }
 
+/**
+ * Normalized canonical key (`https://<origin><path-without-trailing-slash>`)
+ * for a fixed-origin hosted provider URL, or undefined when the URL is not
+ * strictly HTTPS, carries userinfo/query/hash/backslashes/non-ASCII, or fails
+ * to parse.
+ */
+export function fixedOriginUrlKey(url: string | undefined): string | undefined {
+  const origin = signInOrigin(url);
+  if (!origin || !origin.startsWith("https://") || !url) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.search || parsed.hash) {
+      return undefined;
+    }
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The host a URL names, for the sentence: never its user information, and never an unreadable string as it is. */
 function hostOf(url: string): string {
   try {
@@ -77,18 +100,37 @@ function ownApis(provider: string): Set<string> {
  * A model with no base URL goes to its adapter's own default, the provider's, and passes.
  */
 export function signInDestinationRefusal(model: SignInTarget, mode: string): string | undefined {
-  if (!SIGN_IN_MODES.has(mode)) {
-    return undefined;
-  }
   const provider = normalizeProviderId(model.provider);
   const known = getKnownProvider(provider);
+  const fixedOrigin = known?.fixedOrigin === true;
+  if (!SIGN_IN_MODES.has(mode) && !fixedOrigin) {
+    return undefined;
+  }
   if (!known) {
     return `A sign-in for ${model.provider} is sent only to that provider's own service, and Arc knows no address of its own for it. Connect an API key to use it.`;
   }
   const name = known.displayName;
   const apis = ownApis(provider);
   if (apis.size > 0 && !apis.has(model.api)) {
+    if (fixedOrigin) {
+      return `${name}'s credentials are sent only over ${name}'s own APIs, and this model is set to use ${model.api}.`;
+    }
     return `${name}'s sign-in is sent only over ${name}'s own API, and this model is set to use ${model.api}. Connect an API key to use it that way, or remove the API from the provider's settings.`;
+  }
+  if (fixedOrigin) {
+    if (!model.baseUrl) {
+      return `${name}'s credentials require an approved HTTPS endpoint on ${name}'s service, and this model has no baseUrl.`;
+    }
+    const key = fixedOriginUrlKey(model.baseUrl);
+    const officialFixed = new Set(
+      officialProviderEndpoints(provider)
+        .map((url) => fixedOriginUrlKey(url))
+        .filter((entry): entry is string => entry !== undefined),
+    );
+    if (key && officialFixed.has(key)) {
+      return undefined;
+    }
+    return `${name}'s credentials are sent only over HTTPS to ${name}'s approved service endpoints, and this model is set to go to ${hostOf(model.baseUrl)}.`;
   }
   // A provider whose host is set at dispatch (GitHub Copilot: the host GitHub names for the account) is sent to its own
   // hosts and no other by that seam, on every path (`provider-dispatch.ts`), so the address here is not where it goes.

@@ -37,3 +37,10 @@ export {
   getCachedRouterCapabilities,
   probeRouterCapabilitiesDefault,
 } from "../agents/providers/router-capabilities.js";
+export {
+  applyCliProxySessionAffinity,
+  buildCliProxyWireBaseUrls,
+  createCliProxyStreamWrapper,
+  normalizeCliProxyRootUrl,
+  resolveCliProxyAffinityKey,
+} from "../agents/providers/cliproxy-wire.js";

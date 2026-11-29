@@ -33,6 +33,7 @@ import {
 } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
+import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
   deleteProvider,
   getProvider,
@@ -338,6 +339,19 @@ const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "").toLowe
  * endpoint of the provider's.
  */
 function storedKeyMayGoTo(resolved: { providerId: string; inline: boolean; target: { baseUrl?: string } }): boolean {
+  const known = getKnownProvider(resolved.providerId);
+  if (known?.fixedOrigin) {
+    const candidate = fixedOriginUrlKey(resolved.target.baseUrl?.trim());
+    if (!candidate) {
+      return false;
+    }
+    const allowed = new Set(
+      officialProviderEndpoints(resolved.providerId)
+        .map((url) => fixedOriginUrlKey(url))
+        .filter((entry): entry is string => entry !== undefined),
+    );
+    return allowed.has(candidate);
+  }
   if (!resolved.inline) {
     return true;
   }

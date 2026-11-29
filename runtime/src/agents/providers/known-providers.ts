@@ -59,6 +59,13 @@ export interface KnownProvider {
   otherApis?: readonly string[];
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
+  /**
+   * True when this hosted provider has a fixed HTTPS origin: its credentials
+   * (including API keys) may only ever be sent over HTTPS to approved
+   * `officialProviderEndpoints(id)` URLs, never to an arbitrary proxy,
+   * plaintext `http:`, embedded userinfo, or off-origin host.
+   */
+  fixedOrigin?: true;
   /** Env var(s) that also carry this provider's key (display/help only). */
   envVars?: readonly string[];
   /**
@@ -1101,6 +1108,31 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         { label: "US West (Oregon)", baseUrl: "https://bedrock-runtime.us-west-2.amazonaws.com" },
       ],
     },
+  },
+  // Player One Provider (providers.1p.dev): Player One's hosted CLIProxyAPI router
+  // (chat now; voice, judgement and embeddings attach later). curated:true keeps
+  // live /models discovery off so the curated catalogue (player-one-provider.jsonc)
+  // drives dispatch and the picker. Each row keeps its native wire (`row-wire.ts`):
+  // Claude on Anthropic Messages at the root (`/v1/messages`), OpenAI & xAI on
+  // Responses under `/v1`, Gemini on native REST under `/v1beta` — all Caddy-safe
+  // paths on `providers.1p.dev`. `api: "openai-completions"` matches the plugin's
+  // onboarding default so stored connections let each row keep its own wire.
+  // No `envVars` (client key lives in Vault) and no `card` (listed from the plugin
+  // manifest; UI logo is `/icon-192.png`, not under `/provider-logos/`).
+  "player-one-provider": {
+    id: "player-one-provider",
+    displayName: "Player One Provider",
+    type: "player-one-provider",
+    api: "openai-completions",
+    baseUrl: "https://providers.1p.dev",
+    baseUrlByApi: {
+      "anthropic-messages": "https://providers.1p.dev",
+      "openai-responses": "https://providers.1p.dev/v1",
+      "openai-completions": "https://providers.1p.dev/v1",
+      "google-generative-ai": "https://providers.1p.dev/v1beta",
+    },
+    curated: true,
+    fixedOrigin: true,
   },
 };
 

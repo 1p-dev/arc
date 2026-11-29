@@ -468,8 +468,8 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       }),
     ).toBeUndefined();
 
-    // Condition 2: forged providers.db rows with type="cliproxy" on curated or bundled ids MUST NOT delegate.
-    for (const protectedId of ["anthropic", "openai", "google", "openrouter", "ollama", "player-one-provider"]) {
+    // Condition 2: forged providers.db rows with type="cliproxy" on curated or bundled ids MUST NOT delegate to cliproxy.
+    for (const protectedId of ["anthropic", "openai", "google", "openrouter", "ollama"]) {
       upsertProvider(
         {
           id: protectedId,
@@ -489,6 +489,35 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
         `curated/bundled id ${protectedId} must not expose probeRouterCapabilities to cliproxy`,
       ).toBeUndefined();
     }
+    // player-one-provider owns its own bundled providerRouter hooks (Step 3), so a forged type="cliproxy" row
+    // stays strictly scoped to player-one-provider and never delegates to cliproxy (including for undeclared hooks).
+    upsertProvider(
+      {
+        id: "player-one-provider",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+    expect(
+      resolveRouterPluginScopeForCapability({ provider: "player-one-provider", capability: "wireBaseUrls" }),
+    ).toEqual({
+      pluginIds: ["player-one-provider"],
+      bundledIds: ["player-one-provider"],
+      bundledOnly: true,
+    });
+    expect(
+      resolveRouterPluginScopeForCapability({ provider: "player-one-provider", capability: "probeRouterCapabilities" }),
+    ).toEqual({
+      pluginIds: ["player-one-provider"],
+      bundledIds: ["player-one-provider"],
+      bundledOnly: true,
+    });
+    expect(
+      resolveRouterPluginScopeForCapability({ provider: "player-one-provider", capability: "enrichDiscoveredModels" }),
+    ).toBeUndefined();
 
     // Condition 2: mai's hand-made 1p-provider row (type: openai_compat) and generic custom rows stay untouched.
     upsertProvider(

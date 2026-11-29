@@ -2985,9 +2985,22 @@ function checkProviderRules(
   }
   for (const row of recommended) {
     if (row.minRuntimeVersion !== undefined) {
-      errors.push(
-        `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
-      );
+      // A provider whose EVERY chat row is gated at or above the recommended
+      // row's minRuntimeVersion (such as a brand-new `inheritsFrom`-only file
+      // like `player-one-provider.jsonc`) drops cleanly to zero chat rows on
+      // older runtimes instead of leaving chat rows without a recommended row.
+      const allChatRowsGatedAtOrAbove =
+        chatRows.length > 0 &&
+        chatRows.every(
+          (candidate) =>
+            candidate.minRuntimeVersion !== undefined &&
+            runtimeSatisfiesMinimum(candidate.minRuntimeVersion, row.minRuntimeVersion!),
+        );
+      if (!allChatRowsGatedAtOrAbove) {
+        errors.push(
+          `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
+        );
+      }
     }
   }
   checkSuccessorRules(at, file, errors);
@@ -3209,13 +3222,25 @@ function cloneInheritedValue<T>(value: T): T {
   return value;
 }
 
-function mergeInheritedRow(target: CatalogueRow, child: CatalogueRow): CatalogueRow {
+function mergeInheritedRow(
+  target: CatalogueRow,
+  child: CatalogueRow,
+  options: { inheritJudgement: boolean },
+): CatalogueRow {
   const merged: Record<string, unknown> = {};
   for (const field of INHERITABLE_ROW_FIELDS) {
+    if (!options.inheritJudgement && field === "judgementLimits") {
+      continue;
+    }
     const inherited = (target as unknown as Record<string, unknown>)[field];
     if (inherited !== undefined) {
       merged[field] = cloneInheritedValue(inherited);
     }
+  }
+  if (!options.inheritJudgement && child.capabilities === undefined && isObject(merged.capabilities)) {
+    // A chat router without its own `judgementApi` cannot serve decision calls
+    // just because a maker row (such as `openai/gpt-6-luna`) also judges.
+    delete merged.capabilities.judgement;
   }
   if (child.grades === undefined && target.grades !== undefined) {
     const clonedGrades = cloneInheritedValue(target.grades) as unknown as Record<string, unknown>;
@@ -3248,7 +3273,12 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
   }
 
   const errors: string[] = [];
-  const resolveList = (provider: string, field: "models" | "disabled", rows: readonly CatalogueRow[]): CatalogueRow[] =>
+  const resolveList = (
+    provider: string,
+    field: "models" | "disabled",
+    rows: readonly CatalogueRow[],
+    inheritJudgement: boolean,
+  ): CatalogueRow[] =>
     rows.map((row, index) => {
       if (row.inheritsFrom === undefined) {
         return row;
@@ -3283,7 +3313,7 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
           return row;
         }
       }
-      const resolved = mergeInheritedRow(target.row, row);
+      const resolved = mergeInheritedRow(target.row, row, { inheritJudgement });
       checkRow(resolved, at, errors, { allowPartialInherited: false });
       if (resolved.capabilities?.chat !== "unsupported" && resolved.contextWindow === undefined) {
         errors.push(`${at} is a chat model with no contextWindow after resolving inheritsFrom`);
@@ -3291,11 +3321,14 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
       return resolved;
     });
 
-  const resolvedFiles = files.map((file) => ({
-    ...file,
-    models: resolveList(file.provider, "models", file.models),
-    disabled: resolveList(file.provider, "disabled", file.disabled),
-  }));
+  const resolvedFiles = files.map((file) => {
+    const inheritJudgement = file.judgementApi !== undefined;
+    return {
+      ...file,
+      models: resolveList(file.provider, "models", file.models, inheritJudgement),
+      disabled: resolveList(file.provider, "disabled", file.disabled, inheritJudgement),
+    };
+  });
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: resolvedFiles };
 }

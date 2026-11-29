@@ -1,3 +1,4 @@
+import { normalizeProviderId } from "../model-selection.js";
 import { amazonBedrockConnectionProblem } from "./bedrock-connection.js";
 import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
 import {
@@ -5,10 +6,12 @@ import {
   KimiCredentialValidationUnavailableError,
   validateKimiProviderCredential,
 } from "./kimi-credential-validation.js";
+import { getKnownProvider, officialProviderEndpoints } from "./known-providers.js";
 import {
   ProviderCredentialValidationError,
   ProviderCredentialValidationUnavailableError,
 } from "./provider-credential-validation.js";
+import { fixedOriginUrlKey } from "./sign-in-destination.js";
 import { validateTypeSafeProviderCredential } from "./typesafe-credential-validation.js";
 
 /**
@@ -20,9 +23,45 @@ import { validateTypeSafeProviderCredential } from "./typesafe-credential-valida
 /** A provider write as `providers.connect` and `providers.upsert` parse it. */
 export type ProviderConnectionWrite = Parameters<typeof amazonBedrockConnectionProblem>[0];
 
+const META_ENDPOINT_KEYS = ["baseUrl", "api", "endpoint"] as const;
+
+function fixedOriginConnectionProblem(write: ProviderConnectionWrite): string | undefined {
+  const known = getKnownProvider(normalizeProviderId(write.id));
+  if (!known?.fixedOrigin) {
+    return undefined;
+  }
+  if (write.type !== undefined && write.type !== known.type) {
+    return `${known.displayName} connects as type ${JSON.stringify(known.type)}, not ${JSON.stringify(write.type)}`;
+  }
+  const metaEndpointKey = META_ENDPOINT_KEYS.find((key) => write.meta && key in write.meta);
+  if (metaEndpointKey) {
+    return `${known.displayName} takes its endpoint from its approved service, not from meta.${metaEndpointKey}`;
+  }
+  const allowedApis = new Set(
+    [known.api, ...Object.keys(known.baseUrlByApi ?? {}), ...(known.otherApis ?? [])].filter((api): api is string =>
+      Boolean(api),
+    ),
+  );
+  if (write.api !== undefined && allowedApis.size > 0 && !allowedApis.has(write.api)) {
+    return `${known.displayName} connects over its own APIs only, not ${JSON.stringify(write.api)}`;
+  }
+  if (write.baseUrl !== undefined) {
+    const allowed = new Set(
+      officialProviderEndpoints(known.id)
+        .map((url) => fixedOriginUrlKey(url))
+        .filter((entry): entry is string => entry !== undefined),
+    );
+    const candidate = fixedOriginUrlKey(write.baseUrl.trim());
+    if (!candidate || !allowed.has(candidate)) {
+      return `${known.displayName} connects only over HTTPS to ${known.baseUrl}, not ${JSON.stringify(write.baseUrl)}`;
+    }
+  }
+  return undefined;
+}
+
 /** What the provider itself refuses about a write, said for the operator, or undefined when it takes it. */
 export function providerConnectionProblem(write: ProviderConnectionWrite): string | undefined {
-  return amazonBedrockConnectionProblem(write);
+  return amazonBedrockConnectionProblem(write) ?? fixedOriginConnectionProblem(write);
 }
 
 /**
