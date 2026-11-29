@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderRecord } from "../../agents/providers/store.js";
@@ -471,11 +471,39 @@ describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
       expect(blocked.status, blockedPath).toBe(404);
     }
 
-    // 6. Traversal / encoded slash -> 400.
-    const encodedSlash = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/%2e%2e/secret`, {
-      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
-    });
-    expect(encodedSlash.status).toBe(400);
+    // 6. Raw traversal / encoded slash / double-slash over the wire -> 400 (node:http sends raw path un-normalized).
+    const rawPort = (proxyServer.address() as AddressInfo).port;
+    const rawStatus = (rawPath: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            host: "127.0.0.1",
+            port: rawPort,
+            method: "GET",
+            path: rawPath,
+            headers: {
+              Cookie: cookie,
+              Authorization: `Bearer ${csrfToken}`,
+              Origin: proxyOrigin,
+              "Sec-Fetch-Site": "same-origin",
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode ?? 0));
+          },
+        );
+        req.on("error", reject);
+        req.end();
+      });
+    for (const badRawPath of [
+      "/__router__/cliproxy/v8/management/%2e%2e/secret",
+      "/__router__/cliproxy/v8/management/../secret",
+      "/__router__/cliproxy/v8%2fmanagement/config",
+      "/__router__/cliproxy//v8/management/config",
+    ]) {
+      expect(await rawStatus(badRawPath), badRawPath).toBe(400);
+    }
 
     // 7. Upstream 302 redirect is refused (502), never followed.
     upstreamMode = "redirect";
