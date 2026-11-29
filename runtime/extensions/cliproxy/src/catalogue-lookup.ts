@@ -5,7 +5,7 @@ import {
   curatedSuccessor,
   type CuratedModel,
 } from "player-one/plugin-sdk/curated-models";
-import type { ModelApi, ModelCapabilityGrade } from "player-one/plugin-sdk/provider-models";
+import type { ModelApi } from "player-one/plugin-sdk/provider-models";
 import type { RouterCanonicalModelRow, RouterCatalogueLookup } from "player-one/plugin-sdk/router-provider";
 
 /**
@@ -31,9 +31,9 @@ const MAX_SUPERSESSION_HOPS = 4;
 
 function toRouterCanonicalRow(row: CuratedModel): RouterCanonicalModelRow {
   const capabilities = row.capabilities
-    ? (Object.fromEntries(Object.entries(row.capabilities).filter(([, grade]) => grade !== undefined)) as Partial<
-        Record<string, ModelCapabilityGrade>
-      >)
+    ? (Object.fromEntries(
+        Object.entries(row.capabilities).filter(([, grade]) => grade !== undefined),
+      ) as RouterCanonicalModelRow["capabilities"])
     : undefined;
   return {
     provider: row.provider,

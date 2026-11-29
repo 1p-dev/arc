@@ -4,11 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  discoveredModelFromRaw,
+  parseOpenAICompatModelEntry,
+} from "../../src/agents/models-config.providers.discovery.js";
 import { applyExtraParamsToAgent } from "../../src/agents/pi-embedded-runner/extra-params.js";
 import { resolvePromptCacheLifetime } from "../../src/agents/pi-embedded-runner/prompt-cache-lifetime.js";
 import { appliesAnthropicNativeCacheControl } from "../../src/agents/pi-embedded-runner/proxy-stream-wrappers.js";
 import { registerDiscoveredProviders } from "../../src/agents/pi-model-discovery.js";
-import { clearDiscoveredModelsCache, setDiscoveredModelsForTests } from "../../src/agents/providers/discovery-cache.js";
+import { refreshProviderDiscovery, resetDiscoveryCacheForTests } from "../../src/agents/providers/discovery-cache.js";
 import {
   clearRouterCapabilitiesCache,
   setCachedRouterCapabilities,
@@ -144,7 +148,7 @@ afterEach(async () => {
       await server.close();
     }
   }
-  clearDiscoveredModelsCache();
+  resetDiscoveryCacheForTests();
   clearDiscoveredModelMetadata();
   clearRouterCapabilitiesCache();
   clearPluginManifestRegistryCache();
@@ -276,49 +280,37 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       setCachedRouterCapabilities("cliproxy-remote", reportB);
     }
 
-    // 2. Discover raw `/v1/models` from both live mock servers and register through core's single ModelRegistry path.
-    const rawA = (await (
-      await fetch(`${serverA.baseUrl}/v1/models`, { headers: { Authorization: "Bearer cpa-key-local" } })
-    ).json()) as { data: Array<{ id: string; owned_by: string }> };
-    const rawB = (await (
-      await fetch(`${serverB.baseUrl}/v1/models`, { headers: { Authorization: "Bearer cpa-key-remote" } })
-    ).json()) as { data: Array<{ id: string; owned_by: string }> };
-
-    setDiscoveredModelsForTests(
-      "cliproxy",
-      rawA.data.map((m) => ({
-        id: m.id,
-        name: m.id,
-        reasoning: false,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 128_000,
-        maxTokens: 8_192,
-      })),
-      rawA.data.map((m) => ({ id: m.id, ownedBy: m.owned_by })),
-    );
-    setDiscoveredModelsForTests(
-      "cliproxy-remote",
-      rawB.data.map((m) => ({
-        id: m.id,
-        name: m.id,
-        reasoning: false,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 128_000,
-        maxTokens: 8_192,
-      })),
-      rawB.data.map((m) => ({ id: m.id, ownedBy: m.owned_by })),
-    );
+    // 2. Discover raw `/v1/models` from both live mock servers through `refreshProviderDiscovery`
+    //    and register through core's single ModelRegistry path.
+    await refreshProviderDiscovery({
+      resolveApiKeys: () => ({
+        cliproxy: { apiKey: "cpa-key-local" }, // secret-scan-ok: test fixture
+        "cliproxy-remote": { apiKey: "cpa-key-remote" }, // secret-scan-ok: test fixture
+      }),
+      discover: {
+        ollama: async () => [],
+        openaiCompat: async ({ baseUrl, apiKey, onRawModels }) => {
+          const response = await fetch(`${baseUrl.replace(/\/+$/u, "")}/models`, {
+            headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+          });
+          const payload = (await response.json()) as { data?: unknown[] };
+          const raw = (payload.data ?? [])
+            .map((entry) => parseOpenAICompatModelEntry(entry))
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+          onRawModels?.(raw);
+          return raw.map((entry) => discoveredModelFromRaw(entry));
+        },
+      },
+    });
 
     const registered = new Map<string, { baseUrl?: string; models?: Array<Record<string, unknown>> }>();
     registerDiscoveredProviders({
-      registerProvider: (id, config) => {
+      registerProvider: ((id: string, config: { baseUrl?: string; models?: Array<Record<string, unknown>> }) => {
         registered.set(id, {
-          baseUrl: config.baseUrl,
-          models: config.models as Array<Record<string, unknown>> | undefined,
+          baseUrl: config?.baseUrl,
+          models: config?.models,
         });
-      },
+      }) as Parameters<typeof registerDiscoveredProviders>[0]["registerProvider"],
     });
 
     const modelsA = registered.get("cliproxy")?.models ?? [];
@@ -370,6 +362,7 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
         provider: "cliproxy-remote",
         modelId: "claude-sonnet-5-5",
         api: "anthropic-messages",
+        requestParams: {},
       }),
     ).toBe("1h");
 
