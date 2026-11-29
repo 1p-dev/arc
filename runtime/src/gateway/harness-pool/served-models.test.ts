@@ -303,4 +303,35 @@ describe("the models a routed harness may name, from its routing profile", () =>
 
     expect(models.main).toBe("gpt-6-luna");
   });
+
+  it("never falls back onto a manualOnly row on a built-in plan profile while keeping pins working", async () => {
+    const opus46Only = async () => [
+      { model: { provider: "anthropic", id: "claude-opus-4-6", api: "anthropic-messages" } },
+    ];
+    const builtInFallback = await readHarnessEndpointModels({
+      harness: "claude",
+      listServed: opus46Only,
+      readCandidates: () => ({
+        profile: "claude-code",
+        builtIn: true as const,
+        providers: ["anthropic"],
+        models: [{ provider: "anthropic", id: "claude-opus-5-5" }],
+      }),
+      ready: () => true,
+    });
+    expect(builtInFallback.main).toBeUndefined();
+
+    const explicitPin = await readHarnessEndpointModels({
+      harness: "claude",
+      pinned: "anthropic/claude-opus-4-6",
+      listServed: opus46Only,
+      readCandidates: () => ({
+        pinned: { provider: "anthropic", id: "claude-opus-4-6" },
+        providers: ["anthropic"],
+        models: [{ provider: "anthropic", id: "claude-opus-4-6" }],
+      }),
+      ready: () => true,
+    });
+    expect(explicitPin.main).toBe("claude-opus-4-6");
+  });
 });

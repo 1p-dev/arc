@@ -302,4 +302,49 @@ describe("manualOnly catalogue rows", () => {
       _routerInternals.primedCatalogForTests = null;
     }
   });
+
+  it("skips curated manualOnly rows, otherIds aliases, and configured manualOnly flags when unprimed", () => {
+    freshStore();
+    connect("anthropic");
+    _routerInternals.primedCatalogForTests = null;
+    const baseModel = {
+      reasoning: true,
+      input: ["text"] as Array<"text">,
+      cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+      contextWindow: 1000000,
+      maxTokens: 128000,
+    };
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: {
+            baseUrl: "https://api.anthropic.com",
+            models: [
+              { id: "claude-opus-4-6", name: "Claude Opus 4.6", ...baseModel },
+              { id: "opus-4.6", name: "Opus 4.6 Alias", ...baseModel },
+              { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
+              { id: "model-b", name: "Model B", ...baseModel },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    expect(chainOf(resolveRoute({ cfg, context: {} }))).toEqual([B]);
+
+    const onlyManualCfg = {
+      models: {
+        providers: {
+          anthropic: {
+            baseUrl: "https://api.anthropic.com",
+            models: [
+              { id: "claude-opus-4-6", name: "Claude Opus 4.6", ...baseModel },
+              { id: "opus-4.6", name: "Opus 4.6 Alias", ...baseModel },
+              { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    expect(chainOf(resolveRoute({ cfg: onlyManualCfg, context: {} }))).toEqual([]);
+  });
 });

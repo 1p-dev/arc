@@ -27,6 +27,7 @@ import {
   curatedPicksForNeed,
   curatedRowsForProvider,
   curatedSuccessor,
+  isCuratedManualOnly,
   isCuratedModel,
   recommendedModelForProvider,
   toModelEntry,
@@ -254,11 +255,28 @@ describe("Claude Opus 4.6 manual selection and unchanged automatic routing", () 
     // Short spelling restores to Opus 4.6 on Anthropic; unrelated Opus IDs and retired Copilot stay superseded.
     expect(curatedCanonicalModelId("anthropic", "opus-4.6")).toBe("claude-opus-4-6");
     expect(curatedSuccessor("anthropic", "opus-4.6")).toBeUndefined();
+    expect(isCuratedManualOnly("anthropic", "claude-opus-4-6")).toBe(true);
+    expect(isCuratedManualOnly("anthropic", "opus-4.6")).toBe(true);
+    expect(isCuratedManualOnly("anthropic", "OPUS-4.6")).toBe(true);
+    expect(isCuratedManualOnly("anthropic", "claude-opus-5-5")).toBe(false);
     for (const oldId of ["claude-opus-4-5", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "opus-4.5"]) {
       expect(curatedSuccessor("anthropic", oldId), oldId).toBe("claude-opus-5-5");
     }
     expect(isCuratedModel("github-copilot", "claude-opus-4.6")).toBe(false);
     expect(curatedSuccessor("github-copilot", "claude-opus-4.6")).toBe("claude-opus-5.5");
+  });
+
+  it("returns null from recommendedModelForProvider when a provider has only manualOnly rows", () => {
+    const base = currentCatalogue();
+    replaceCatalogue({
+      ...base,
+      providers: base.providers.map((provider) =>
+        provider.id === "anthropic"
+          ? { ...provider, models: provider.models.filter((row) => row.manualOnly === true) }
+          : provider,
+      ),
+    });
+    expect(recommendedModelForProvider("anthropic")).toBeNull();
   });
 
   it("leaves Auto candidates, role chains, need picks, media chains and defaults byte-for-byte unchanged", () => {

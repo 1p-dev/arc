@@ -1829,7 +1829,15 @@ export function recommendedModelForProvider(provider: string): string | null {
     return null;
   }
   const recommended = rows.find((m) => m.recommended === true);
-  return (recommended ?? rows.find((m) => m.manualOnly !== true) ?? rows[0])?.id ?? null;
+  return (recommended ?? rows.find((m) => m.manualOnly !== true))?.id ?? null;
+}
+
+/**
+ * True when `provider`/`id` (matching a current row's own id or any `otherIds`,
+ * case-insensitively) is marked `manualOnly: true` in the catalogue in hand.
+ */
+export function isCuratedManualOnly(provider: string, id: string): boolean {
+  return findCuratedRow(provider, id)?.manualOnly === true;
 }
 
 // ── Capability lookups ──────────────────────────────────────────────────────

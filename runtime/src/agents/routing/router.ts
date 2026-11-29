@@ -2,7 +2,7 @@ import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../..
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { orderSubscriptionsFirst } from "../../canon/provider-preference.js";
-import { curatedModelsForRole } from "../../catalog/curated-models.js";
+import { curatedModelsForRole, isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
@@ -469,7 +469,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
         contextWindows.set(key, Math.floor(contextWindow));
       }
-      if (entry.manualOnly === true) {
+      if (entry.manualOnly === true || isCuratedManualOnly(entry.provider, entry.id)) {
         manualOnlyKeys.add(key);
         continue;
       }
@@ -1445,7 +1445,11 @@ function flagshipForProvider(
         continue;
       }
       const key = modelKey(providerId, id);
-      if (primedCatalog?.manualOnlyKeys?.has(key) === true) {
+      if (
+        (m as { manualOnly?: boolean }).manualOnly === true ||
+        primedCatalog?.manualOnlyKeys?.has(key) === true ||
+        isCuratedManualOnly(providerId, id)
+      ) {
         continue;
       }
       const caps =
@@ -1471,12 +1475,17 @@ function flagshipForProvider(
       return bestId;
     }
   }
+  const isManualOnly = (id: string) =>
+    primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true || isCuratedManualOnly(providerId, id);
   const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);
-  if (exclude && ranked) {
-    return ranked.find((id) => !exclude(id));
+  if (ranked) {
+    const eligible = ranked.filter((id) => !isManualOnly(id) && (!exclude || !exclude(id)));
+    if (eligible.length > 0) {
+      return eligible[0];
+    }
   }
   const catalogueFirst = primedCatalog?.firstModelByProvider.get(providerId);
-  return catalogueFirst && exclude?.(catalogueFirst) ? undefined : catalogueFirst;
+  return catalogueFirst && !isManualOnly(catalogueFirst) && !exclude?.(catalogueFirst) ? catalogueFirst : undefined;
 }
 
 /**
