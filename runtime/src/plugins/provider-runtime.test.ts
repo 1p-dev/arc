@@ -58,6 +58,7 @@ let prepareProviderRuntimeAuth: typeof import("./provider-runtime.js").preparePr
 let resetProviderRuntimeHookCacheForTest: typeof import("./provider-runtime.js").resetProviderRuntimeHookCacheForTest;
 let refreshProviderOAuthCredentialWithPlugin: typeof import("./provider-runtime.js").refreshProviderOAuthCredentialWithPlugin;
 let resolveProviderRuntimePlugin: typeof import("./provider-runtime.js").resolveProviderRuntimePlugin;
+let resolveProviderWireBaseUrls: typeof import("./provider-runtime.js").resolveProviderWireBaseUrls;
 let resolveProviderResponsesForward: typeof import("./provider-runtime.js").resolveProviderResponsesForward;
 let resolveProviderMessagesForward: typeof import("./provider-runtime.js").resolveProviderMessagesForward;
 let warmProviderMessagesForwardPlugins: typeof import("./provider-runtime.js").warmProviderMessagesForwardPlugins;
@@ -127,6 +128,7 @@ describe("provider-runtime", () => {
       resetProviderRuntimeHookCacheForTest,
       refreshProviderOAuthCredentialWithPlugin,
       resolveProviderRuntimePlugin,
+      resolveProviderWireBaseUrls,
       resolveProviderResponsesForward,
       resolveProviderMessagesForward,
       warmProviderMessagesForwardPlugins,
@@ -1022,5 +1024,112 @@ describe("provider-runtime", () => {
     ).resolves.toBeUndefined();
     expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
     expect(refreshOAuth).not.toHaveBeenCalled();
+  });
+
+  it("keeps bundled router wireBaseUrls and wrapProviderStreamFn consistent under plugins.enabled: false without overriding explicit deny/disable", () => {
+    const wrappedFn = vi.fn();
+    const wrapStreamFn = vi.fn(() => wrappedFn);
+    const wireBaseUrls = vi.fn((baseUrl: string) => ({
+      "anthropic-messages": baseUrl,
+      "openai-responses": `${baseUrl}/v1`,
+    }));
+    resolveOwningPluginIdsForProviderMock.mockImplementation(({ provider }) =>
+      provider === "router-ext" ? ["router-ext"] : undefined,
+    );
+    resolveRouterPluginScopeForCapabilityMock.mockImplementation(({ provider }) =>
+      provider === "router-ext"
+        ? { pluginIds: ["router-ext"], bundledIds: ["router-ext"], bundledOnly: true }
+        : provider === "router-work"
+          ? {
+              pluginIds: ["router-ext"],
+              bundledIds: ["router-ext"],
+              bundledOnly: true,
+              effectiveProvider: "router-ext",
+            }
+          : undefined,
+    );
+    resolvePluginProvidersMock.mockImplementation((params) => {
+      if (
+        params.config?.plugins?.enabled === true &&
+        params.config?.plugins?.entries?.["router-ext"]?.enabled === true
+      ) {
+        return [
+          {
+            id: "router-ext",
+            pluginId: "router-ext",
+            label: "Router Ext",
+            auth: [],
+            wireBaseUrls,
+            wrapStreamFn,
+          },
+        ] as ProviderPlugin[];
+      }
+      return [];
+    });
+
+    const disabledGlobally = { plugins: { enabled: false } };
+    expect(
+      resolveProviderWireBaseUrls({
+        provider: "router-ext",
+        baseUrl: "http://127.0.0.1:8317",
+        config: disabledGlobally,
+      }),
+    ).toEqual({
+      "anthropic-messages": "http://127.0.0.1:8317",
+      "openai-responses": "http://127.0.0.1:8317/v1",
+    });
+    expect(
+      wrapProviderStreamFn({
+        provider: "router-work",
+        config: disabledGlobally,
+        context: { provider: "router-work", modelId: "m1", streamFn: vi.fn() },
+      }),
+    ).toBe(wrappedFn);
+    expect(resolvePluginProvidersMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onlyPluginIds: ["router-ext"],
+        activate: false,
+        bundledProviderAllowlistCompat: false,
+        bundledProviderVitestCompat: false,
+        config: expect.objectContaining({
+          plugins: expect.objectContaining({
+            enabled: true,
+            allow: ["router-ext"],
+            slots: { memory: "none" },
+          }),
+        }),
+      }),
+    );
+
+    // Explicit deny and explicit per-plugin disable must never be bypassed by router hooks or wrapProviderStreamFn.
+    for (const blockedConfig of [
+      { plugins: { deny: ["router-ext"] } },
+      { plugins: { enabled: false, deny: ["router-ext"] } },
+      { plugins: { entries: { "router-ext": { enabled: false } } } },
+      { plugins: { enabled: false, entries: { "router-ext": { enabled: false } } } },
+    ]) {
+      resetProviderRuntimeHookCacheForTest();
+      expect(
+        resolveProviderWireBaseUrls({
+          provider: "router-ext",
+          baseUrl: "http://127.0.0.1:8317",
+          config: blockedConfig,
+        }),
+      ).toBeUndefined();
+      expect(
+        wrapProviderStreamFn({
+          provider: "router-ext",
+          config: blockedConfig,
+          context: { provider: "router-ext", modelId: "m1", streamFn: vi.fn() },
+        }),
+      ).toBeUndefined();
+      expect(
+        wrapProviderStreamFn({
+          provider: "router-work",
+          config: blockedConfig,
+          context: { provider: "router-work", modelId: "m1", streamFn: vi.fn() },
+        }),
+      ).toBeUndefined();
+    }
   });
 });

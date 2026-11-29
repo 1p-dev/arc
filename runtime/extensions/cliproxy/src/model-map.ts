@@ -63,6 +63,27 @@ const DEFAULT_PLAN_BILLING_LABEL = "In your plan";
 
 const ALLOWED_COST_MODES = new Set<string>(["unknown", "canonical", "plan", "zero", "override"]);
 const ALLOWED_BILLING_MODES = new Set<string>(["plan", "per-token", "free", "included"]);
+const CLIPROXY_SUPPORTED_WIRES = new Set<ModelApi>([
+  "anthropic-messages",
+  "openai-responses",
+  "openai-completions",
+  "google-generative-ai",
+]);
+
+function getOwnRecordValue<V>(record: Readonly<Record<string, V>> | undefined, key: string): V | undefined {
+  if (!record || !Object.hasOwn(record, key)) {
+    return undefined;
+  }
+  return record[key];
+}
+
+function parseCliProxyWire(raw: unknown): ModelApi | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  return CLIPROXY_SUPPORTED_WIRES.has(trimmed as ModelApi) ? (trimmed as ModelApi) : undefined;
+}
 
 const BUNDLED_DEFAULT_MODEL_MAP: RouterModelMapConfig = parseRouterModelMapConfig(defaultModelMapJson) ?? {
   version: 1,
@@ -177,7 +198,7 @@ export function parseCliProxyOperatorModelMap(raw: unknown): CliProxyOperatorMod
       continue;
     }
     const canonical = typeof row.canonical === "string" ? row.canonical.trim() : "";
-    const wire = typeof row.wire === "string" && row.wire.trim() ? (row.wire.trim() as ModelApi) : undefined;
+    const wire = parseCliProxyWire(row.wire);
     const rawCostMode = parseCostModeInput(row.costMode);
     const costOverride = parseCostObject(row.costOverride);
     const rawBilling = parseBilling(row.billing);
@@ -251,7 +272,7 @@ export function parseCliProxyPluginConfig(raw: unknown): CliProxyPluginConfig {
 
   let instances: Record<string, CliProxyInstanceConfig> | undefined;
   if (obj.instances && typeof obj.instances === "object" && !Array.isArray(obj.instances)) {
-    const parsedInstances: Record<string, CliProxyInstanceConfig> = {};
+    const parsedInstances = Object.create(null) as Record<string, CliProxyInstanceConfig>;
     for (const [rawId, rawInst] of Object.entries(obj.instances as Record<string, unknown>)) {
       const id = rawId.trim().toLowerCase();
       if (!id || !rawInst || typeof rawInst !== "object" || Array.isArray(rawInst)) {
@@ -264,11 +285,12 @@ export function parseCliProxyPluginConfig(raw: unknown): CliProxyPluginConfig {
         typeof inst.billingLabel === "string" && inst.billingLabel.trim() ? inst.billingLabel.trim() : undefined;
       let costOverrides: Record<string, ModelDefinitionConfig["cost"]> | undefined;
       if (inst.costOverrides && typeof inst.costOverrides === "object" && !Array.isArray(inst.costOverrides)) {
-        const parsedOverrides: Record<string, ModelDefinitionConfig["cost"]> = {};
+        const parsedOverrides = Object.create(null) as Record<string, ModelDefinitionConfig["cost"]>;
         for (const [modelId, rawCost] of Object.entries(inst.costOverrides as Record<string, unknown>)) {
           const parsedCost = parseCostObject(rawCost);
-          if (modelId.trim() && parsedCost) {
-            parsedOverrides[modelId.trim().toLowerCase()] = parsedCost;
+          const normalizedModelId = modelId.trim().toLowerCase();
+          if (normalizedModelId && parsedCost) {
+            parsedOverrides[normalizedModelId] = parsedCost;
           }
         }
         if (Object.keys(parsedOverrides).length > 0) {
@@ -303,7 +325,7 @@ function resolveInstanceConfig(
     return undefined;
   }
   const normalized = providerId.trim().toLowerCase();
-  const specific = pluginConfig.instances?.[normalized];
+  const specific = getOwnRecordValue(pluginConfig.instances, normalized);
   if (!specific && !pluginConfig.costMode && !pluginConfig.billingLabel && !pluginConfig.baseUrl) {
     return undefined;
   }
@@ -316,45 +338,53 @@ function resolveInstanceConfig(
 }
 
 function resolveEffectiveWire(params: {
-  chosenApi: ModelApi;
+  chosenApi: ModelApi | string;
   operatorPinnedWire?: ModelApi;
   wireBaseUrls: Partial<Record<ModelApi, string>>;
   routerCapabilities?: RouterCapabilityReport;
 }): { api: ModelApi; baseUrl?: string } {
   const { chosenApi, operatorPinnedWire, wireBaseUrls, routerCapabilities } = params;
   const fallbackApi: ModelApi = "openai-completions";
-  const fallbackBase = wireBaseUrls[fallbackApi];
+  const fallbackBase = getOwnRecordValue(wireBaseUrls, fallbackApi);
+  const validatedChosenApi = parseCliProxyWire(chosenApi);
 
-  if (chosenApi === "google-generative-ai") {
-    const geminiStatus = routerCapabilities?.wires["google-generative-ai"];
+  if (!validatedChosenApi) {
+    return { api: fallbackApi, ...(fallbackBase ? { baseUrl: fallbackBase } : {}) };
+  }
+
+  if (validatedChosenApi === "google-generative-ai") {
+    const geminiStatus = getOwnRecordValue(routerCapabilities?.wires, "google-generative-ai");
+    const geminiBase = getOwnRecordValue(wireBaseUrls, "google-generative-ai");
     const allowNativeGemini =
       geminiStatus === "verified" || (operatorPinnedWire === "google-generative-ai" && geminiStatus !== "dropped");
-    if (!allowNativeGemini || !wireBaseUrls["google-generative-ai"]) {
+    if (!allowNativeGemini || !geminiBase) {
       return { api: fallbackApi, ...(fallbackBase ? { baseUrl: fallbackBase } : {}) };
     }
-    return { api: "google-generative-ai", baseUrl: wireBaseUrls["google-generative-ai"] };
+    return { api: "google-generative-ai", baseUrl: geminiBase };
   }
 
-  if (chosenApi === "anthropic-messages") {
+  if (validatedChosenApi === "anthropic-messages") {
     const anthropicDropped =
       routerCapabilities?.nativeAnthropicWire === "dropped" ||
-      routerCapabilities?.wires["anthropic-messages"] === "dropped";
-    if (anthropicDropped || !wireBaseUrls["anthropic-messages"]) {
+      getOwnRecordValue(routerCapabilities?.wires, "anthropic-messages") === "dropped";
+    const anthropicBase = getOwnRecordValue(wireBaseUrls, "anthropic-messages");
+    if (anthropicDropped || !anthropicBase) {
       return { api: fallbackApi, ...(fallbackBase ? { baseUrl: fallbackBase } : {}) };
     }
-    return { api: "anthropic-messages", baseUrl: wireBaseUrls["anthropic-messages"] };
+    return { api: "anthropic-messages", baseUrl: anthropicBase };
   }
 
-  if (chosenApi === "openai-responses") {
-    const responsesDropped = routerCapabilities?.wires["openai-responses"] === "dropped";
-    if (responsesDropped || !wireBaseUrls["openai-responses"]) {
+  if (validatedChosenApi === "openai-responses") {
+    const responsesDropped = getOwnRecordValue(routerCapabilities?.wires, "openai-responses") === "dropped";
+    const responsesBase = getOwnRecordValue(wireBaseUrls, "openai-responses");
+    if (responsesDropped || !responsesBase) {
       return { api: fallbackApi, ...(fallbackBase ? { baseUrl: fallbackBase } : {}) };
     }
-    return { api: "openai-responses", baseUrl: wireBaseUrls["openai-responses"] };
+    return { api: "openai-responses", baseUrl: responsesBase };
   }
 
-  const chosenBase = wireBaseUrls[chosenApi] ?? fallbackBase;
-  return { api: chosenApi, ...(chosenBase ? { baseUrl: chosenBase } : {}) };
+  const chosenBase = getOwnRecordValue(wireBaseUrls, validatedChosenApi) ?? fallbackBase;
+  return { api: validatedChosenApi, ...(chosenBase ? { baseUrl: chosenBase } : {}) };
 }
 
 function applyPostureCost(params: {
@@ -476,9 +506,10 @@ export function enrichCliProxyDiscoveredModels(
   }
 
   return ctx.models.map((rawModel) => {
+    const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
     const mapped = resolveRouterModelMapping({
       rawModel,
-      defaultApi: ctx.defaultApi ?? "openai-completions",
+      defaultApi: safeDefaultApi,
       wireBaseUrls,
       defaultMap,
       operatorOverride: operatorMap?.config,
@@ -492,8 +523,8 @@ export function enrichCliProxyDiscoveredModels(
     const unmappedOp = matchedOpEntry
       ? undefined
       : (operatorMap?.unmappedOverrides.get(key) ?? operatorMap?.unmappedOverrides.get(baseKey));
-    const operatorPinnedWire = matchedOpEntry?.wire ?? unmappedOp?.wire;
-    const chosenApi = operatorPinnedWire ?? mapped.api ?? ctx.defaultApi ?? "openai-completions";
+    const operatorPinnedWire = parseCliProxyWire(matchedOpEntry?.wire ?? unmappedOp?.wire);
+    const chosenApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
 
     const resolvedWire = resolveEffectiveWire({
       chosenApi,
@@ -509,7 +540,9 @@ export function enrichCliProxyDiscoveredModels(
       ...(unmappedOp ? { mappingStatus: "override" } : {}),
     };
 
-    const instanceCostOverride = instanceConfig?.costOverrides?.[key] ?? instanceConfig?.costOverrides?.[baseKey];
+    const instanceCostOverride =
+      getOwnRecordValue(instanceConfig?.costOverrides, key) ??
+      getOwnRecordValue(instanceConfig?.costOverrides, baseKey);
     const effectiveCostMode = unmappedOp?.costMode ?? operatorMap?.defaultCostMode ?? instanceConfig?.costMode;
     const effectiveBillingLabel = operatorMap?.billingLabel ?? instanceConfig?.billingLabel;
     const effectiveCostOverride = unmappedOp?.costOverride ?? instanceCostOverride;

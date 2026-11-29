@@ -579,19 +579,122 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       }),
     ).toBeUndefined();
 
-    // Bundled cliproxy hooks survive plugins.enabled: false cleanly.
+    // Bundled cliproxy transport/affinity stays consistent with bundled-router disable semantics:
+    // - under global plugins.enabled: false, both router hooks and wrapProviderStreamFn stay active (non-activating)
+    //   for both direct "cliproxy" and named multi-instance rows;
+    // - under explicit plugins.deny or plugins.entries.cliproxy.enabled: false, NEITHER router hooks NOR
+    //   wrapProviderStreamFn overrides the disable.
+    upsertProvider(
+      {
+        id: "cliproxy-work",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8319/v1",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+
+    const runWrapped = (providerId: string, cfg: PlayerOneConfig) => {
+      let transport: unknown;
+      let payload: Record<string, unknown> | undefined;
+      const base: StreamFn = (model, _ctx, options) => {
+        transport = options?.transport;
+        const nextPayload: Record<string, unknown> = { model: model.id };
+        options?.onPayload?.(nextPayload, model);
+        payload = nextPayload;
+        return {} as ReturnType<StreamFn>;
+      };
+      const wrapped = wrapProviderStreamFn({
+        provider: providerId,
+        config: cfg,
+        context: { provider: providerId, modelId: "gpt-6.2-astra", streamFn: base },
+      });
+      if (!wrapped) {
+        return undefined;
+      }
+      wrapped(
+        { id: "gpt-6.2-astra", api: "openai-responses", provider: providerId } as Parameters<StreamFn>[0],
+        { messages: [] } as Parameters<StreamFn>[1],
+        { transport: "websocket", promptCacheKey: "player-one-disabled-check" } as Parameters<StreamFn>[2],
+      );
+      return { transport, promptCacheKey: payload?.prompt_cache_key };
+    };
+
     const disabledCfg: PlayerOneConfig = { plugins: { enabled: false } };
+    for (const target of [
+      { id: "cliproxy", root: "http://127.0.0.1:8317" },
+      { id: "cliproxy-work", root: "http://127.0.0.1:8319" },
+    ]) {
+      expect(
+        resolveProviderWireBaseUrls({
+          provider: target.id,
+          baseUrl: `${target.root}/v1`,
+          config: disabledCfg,
+        }),
+      ).toEqual({
+        "anthropic-messages": target.root,
+        "openai-responses": `${target.root}/v1`,
+        "openai-completions": `${target.root}/v1`,
+        "google-generative-ai": `${target.root}/v1beta`,
+      });
+      expect(runWrapped(target.id, disabledCfg)).toEqual({
+        transport: "sse",
+        promptCacheKey: "player-one-disabled-check",
+      });
+    }
+
+    // Plugin config without an explicit enabled flag keeps bundled cliproxy enabled for hooks and transport.
+    const configOnlyCfg: PlayerOneConfig = {
+      plugins: {
+        entries: {
+          cliproxy: { config: { costMode: "plan" } },
+        },
+      },
+    };
     expect(
       resolveProviderWireBaseUrls({
         provider: "cliproxy",
         baseUrl: "http://127.0.0.1:8317/v1",
-        config: disabledCfg,
+        config: configOnlyCfg,
       }),
-    ).toEqual({
-      "anthropic-messages": "http://127.0.0.1:8317",
-      "openai-responses": "http://127.0.0.1:8317/v1",
-      "openai-completions": "http://127.0.0.1:8317/v1",
-      "google-generative-ai": "http://127.0.0.1:8317/v1beta",
+    ).toBeDefined();
+    expect(runWrapped("cliproxy", configOnlyCfg)).toEqual({
+      transport: "sse",
+      promptCacheKey: "player-one-disabled-check",
     });
+
+    // Explicit deny and explicit per-plugin disable are never bypassed on any router hook or wrapProviderStreamFn.
+    const explicitBlocks: PlayerOneConfig[] = [
+      { plugins: { deny: ["cliproxy"] } },
+      { plugins: { enabled: false, deny: ["cliproxy"] } },
+      { plugins: { entries: { cliproxy: { enabled: false } } } },
+      { plugins: { enabled: false, entries: { cliproxy: { enabled: false } } } },
+    ];
+    for (const blockedCfg of explicitBlocks) {
+      for (const targetId of ["cliproxy", "cliproxy-work"]) {
+        expect(
+          resolveProviderWireBaseUrls({
+            provider: targetId,
+            baseUrl: "http://127.0.0.1:8317/v1",
+            config: blockedCfg,
+          }),
+        ).toBeUndefined();
+        expect(runWrapped(targetId, blockedCfg)).toBeUndefined();
+      }
+    }
+
+    // Global plugins.enabled: false must not widen wrapProviderStreamFn activation to non-router bundled plugins.
+    expect(
+      wrapProviderStreamFn({
+        provider: "openrouter",
+        config: disabledCfg,
+        context: {
+          provider: "openrouter",
+          modelId: "openai/gpt-6.2-astra",
+          streamFn: (() => ({})) as unknown as StreamFn,
+        },
+      }),
+    ).toBeUndefined();
   });
 });

@@ -309,6 +309,70 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
     expect(unmappedCanonical?.costMode).toBe("unknown");
   });
 
+  it("rejects unsupported wire values and uses own-key-only lookups for config and discovered models", () => {
+    const parsed = parseCliProxyOperatorModelMap({
+      version: 1,
+      entries: [
+        { routerId: "bad-canonical-wire", canonical: "openai/gpt-6.2-astra", wire: "unsupported-wire" },
+        { routerId: "non-cliproxy-wire", canonical: "anthropic/claude-opus-5-5", wire: "bedrock-converse-stream" },
+        { routerId: "proto-wire", canonical: "openai/gpt-6.2-astra", wire: "constructor" },
+        { routerId: "unmapped-bad-wire-only", wire: "unsupported-wire" },
+        { routerId: "valid-wire", canonical: "openai/gpt-6.2-astra", wire: "openai-responses" },
+      ],
+    });
+    expect(parsed).toBeDefined();
+    expect(parsed?.config.entries.find((e) => e.routerId === "bad-canonical-wire")?.wire).toBeUndefined();
+    expect(parsed?.config.entries.find((e) => e.routerId === "non-cliproxy-wire")?.wire).toBeUndefined();
+    expect(parsed?.config.entries.find((e) => e.routerId === "proto-wire")?.wire).toBeUndefined();
+    expect(parsed?.config.entries.find((e) => e.routerId === "valid-wire")?.wire).toBe("openai-responses");
+    expect(parsed?.unmappedOverrides.has("unmapped-bad-wire-only")).toBe(false);
+
+    // Prototype keys in provider id, discovered model id, ownedBy, or defaultApi must never hit Object.prototype.
+    const pluginConfig = parseCliProxyPluginConfig({
+      instances: {
+        cliproxy: {
+          costMode: "unknown",
+          costOverrides: {
+            "priced-model": { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+          },
+        },
+      },
+    });
+    const enriched = enrichCliProxyDiscoveredModels(
+      {
+        provider: "toString",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        defaultApi: "constructor" as never,
+        models: [
+          { id: "toString", ownedBy: "constructor", api: "unsupported-wire" as never },
+          { id: "valueOf", ownedBy: "toString" },
+        ],
+      },
+      { pluginConfig, operatorMap: parsed },
+    );
+
+    expect(enriched).toHaveLength(2);
+    for (const row of enriched) {
+      expect(row.api).toBe("openai-completions");
+      expect(row.baseUrl).toBe("http://127.0.0.1:8317/v1");
+      expect(row.costUnknown).toBe(true);
+      expect(row.costMode).toBe("unknown");
+      expect(row.mappingStatus).toBe("unmapped");
+    }
+
+    // Even when targeting the configured instance with prototype-named discovered models,
+    // costOverrides lookup stays strictly own-key only.
+    const onConfigured = enrichCliProxyDiscoveredModels(
+      {
+        provider: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        models: [{ id: "toString" }, { id: "constructor" }],
+      },
+      { pluginConfig, operatorMap: parsed },
+    );
+    expect(onConfigured.every((row) => row.costUnknown === true && row.costMode === "unknown")).toBe(true);
+  });
+
   it("refuses path traversal, symlinks, and oversized operator override files", () => {
     const stateDir = makeTempDir("cliproxy-hostile-");
     const mapDir = path.join(stateDir, "router-model-maps");

@@ -46,8 +46,17 @@ export {
   type CliProxyPluginConfig,
 };
 
+function readOwnProviderBaseUrl(cfg: PlayerOneConfig | undefined, providerId: string): string | undefined {
+  const providers = cfg?.models?.providers;
+  if (!providers || !Object.hasOwn(providers, providerId)) {
+    return undefined;
+  }
+  const trimmed = providers[providerId]?.baseUrl?.trim();
+  return trimmed || undefined;
+}
+
 function applyCliProxyConfig(cfg: PlayerOneConfig, defaultBaseUrl: string): PlayerOneConfig {
-  const existingBaseUrl = cfg.models?.providers?.[CLIPROXY_PROVIDER_ID]?.baseUrl?.trim();
+  const existingBaseUrl = readOwnProviderBaseUrl(cfg, CLIPROXY_PROVIDER_ID);
   return applyProviderConfigWithDefaultModels(cfg, {
     agentModels: { ...cfg.agents?.defaults?.models },
     providerId: CLIPROXY_PROVIDER_ID,
@@ -97,7 +106,7 @@ export default definePluginEntry({
           if (!apiKey) {
             return null;
           }
-          const configuredBaseUrl = ctx.config.models?.providers?.[CLIPROXY_PROVIDER_ID]?.baseUrl?.trim();
+          const configuredBaseUrl = readOwnProviderBaseUrl(ctx.config, CLIPROXY_PROVIDER_ID);
           return {
             provider: {
               baseUrl: configuredBaseUrl || defaultBaseUrl,

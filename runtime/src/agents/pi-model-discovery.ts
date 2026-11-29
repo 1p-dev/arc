@@ -33,7 +33,12 @@ import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-provi
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
-import { filterSameOriginWireBaseUrls, resolveSameOriginUrl } from "./providers/router-origin-guard.js";
+import {
+  filterSameOriginWireBaseUrls,
+  getOwnWireBaseUrl,
+  isSupportedModelApi,
+  resolveSameOriginUrl,
+} from "./providers/router-origin-guard.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
 import { isCredentialKey } from "./providers/schema.js";
 import { readProviders } from "./providers/store.js";
@@ -473,10 +478,14 @@ export function sanitizeEnrichedRouterModels(params: {
         : (rawOutputLimit ?? canonicalOutputLimit ?? DISCOVERED_FALLBACK_OUTPUT_LIMIT)
       : DISCOVERED_FALLBACK_OUTPUT_LIMIT;
 
-    const api = model.api ?? params.defaultApi;
+    const safeDefaultApi: ModelApi = isSupportedModelApi(params.defaultApi) ? params.defaultApi : "openai-completions";
+    const hasExplicitApi = model.api !== undefined;
+    const explicitApiValid = isSupportedModelApi(model.api);
+    const api: ModelApi = explicitApiValid ? model.api : safeDefaultApi;
+    const wireBaseUrl = getOwnWireBaseUrl(safeWires, api);
     const safeBaseUrl =
-      resolveSameOriginUrl(params.anchorBaseUrl, model.baseUrl) ??
-      (safeWires?.[api] ? resolveSameOriginUrl(params.anchorBaseUrl, safeWires[api]) : undefined);
+      (!hasExplicitApi || explicitApiValid ? resolveSameOriginUrl(params.anchorBaseUrl, model.baseUrl) : undefined) ??
+      (wireBaseUrl ? resolveSameOriginUrl(params.anchorBaseUrl, wireBaseUrl) : undefined);
     const safeHeaders = sanitizeEnrichedModelHeaders(model.headers);
 
     let costMode = model.costMode;
@@ -566,7 +575,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     if (discovered.length === 0) {
       continue;
     }
-    const defaultApi = (rec.api ?? "openai-completions") as ModelApi;
+    const defaultApi: ModelApi = isSupportedModelApi(rec.api) ? rec.api : "openai-completions";
     const wireBaseUrls = filterSameOriginWireBaseUrls(
       rec.baseUrl,
       resolveProviderWireBaseUrls({
@@ -623,10 +632,11 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           api: defaultApi as DiscoveredProviderConfigInput["api"],
           apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
           models: enriched.map((model) => {
-            const api = model.api ?? defaultApi;
+            const api: ModelApi = isSupportedModelApi(model.api) ? model.api : defaultApi;
+            const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, api);
             const resolvedBaseUrl =
               resolveSameOriginUrl(rec.baseUrl, model.baseUrl) ??
-              (wireBaseUrls?.[api] ? resolveSameOriginUrl(rec.baseUrl, wireBaseUrls[api]) : undefined);
+              (wireBaseUrl ? resolveSameOriginUrl(rec.baseUrl, wireBaseUrl) : undefined);
             return {
               id: model.id,
               name: model.name,
@@ -665,9 +675,13 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           api: defaultApi as DiscoveredProviderConfigInput["api"],
           apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
           models: discovered.map((model) => {
-            const api = (model.api ?? rec.api) as ModelApi | undefined;
-            const resolvedBaseUrl =
-              api && wireBaseUrls?.[api] ? resolveSameOriginUrl(rec.baseUrl, wireBaseUrls[api]) : undefined;
+            const api: ModelApi | undefined = isSupportedModelApi(model.api)
+              ? model.api
+              : isSupportedModelApi(rec.api)
+                ? rec.api
+                : undefined;
+            const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, api);
+            const resolvedBaseUrl = wireBaseUrl ? resolveSameOriginUrl(rec.baseUrl, wireBaseUrl) : undefined;
             return {
               id: model.id,
               name: model.name,
