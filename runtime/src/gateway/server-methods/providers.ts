@@ -34,6 +34,7 @@ import {
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
+import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import {
   deleteProvider,
   getProvider,
@@ -593,6 +594,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // succeeded. Otherwise the UI reports a disconnect while the credential
       // remains live and can reappear after a restart.
       deleteProvider(id);
+      forgetRouterPanelSessions(id);
       const removedProfiles = authRemoval.removedProfiles;
       const labels = removedProfiles.map((profileId) => {
         const separator = profileId.indexOf(":");
@@ -643,6 +645,9 @@ export const providersHandlers: GatewayRequestHandlers = {
     const { id, enabled } = params as { id: string; enabled: boolean };
     try {
       setProviderEnabled(id, enabled, "operator");
+      if (!enabled) {
+        forgetRouterPanelSessions(id);
+      }
       emitCatalogChanged("providers.setEnabled");
       respond(true, { ok: true }, undefined);
     } catch (err) {

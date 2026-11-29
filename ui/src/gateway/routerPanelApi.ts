@@ -1,0 +1,115 @@
+/**
+ * Gateway RPC wrappers for the isolated CLIProxyAPI Management UI (A-1128-06 Step 4).
+ */
+
+import type { GatewayClient } from "./client";
+
+export const ROUTER_INSTANCE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export type RouterPanelUnavailableReason =
+  | "not_found"
+  | "not_router_provider"
+  | "provider_disabled"
+  | "missing_base_url"
+  | "router_origin_not_configured"
+  | "missing_management_key"
+  | "management_key_invalid";
+
+export interface RouterManagementKeySummary {
+  id: string;
+  name: string;
+  title?: string;
+}
+
+export interface RouterPanelStatus {
+  instanceId: string;
+  supported: boolean;
+  enabled: boolean;
+  hasBaseUrl: boolean;
+  routerOriginConfigured: boolean;
+  routerOrigin?: string;
+  managementKeyLinked: boolean;
+  managementKeyItem?: RouterManagementKeySummary;
+  pinnedSha256?: string;
+  defaultPinnedSha256: readonly string[];
+  ready: boolean;
+  reason?: RouterPanelUnavailableReason;
+  reasonDetail?: string;
+}
+
+export interface RouterPanelSigninResult {
+  url: string;
+  expiresAt: number;
+  routerOrigin: string;
+}
+
+export type RouterPanelGateway = Pick<GatewayClient, "request">;
+
+async function requestOrThrow<T>(
+  gateway: RouterPanelGateway,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<T> {
+  const response = await gateway.request<T>(method, params);
+  if (!response?.ok || response.payload === undefined) {
+    const message =
+      typeof response?.error?.message === "string" && response.error.message.trim()
+        ? response.error.message.trim()
+        : `${method} failed`;
+    throw new Error(message);
+  }
+  return response.payload;
+}
+
+/** Verifies the minted sign-in URL is a valid http(s) URL on the isolated router origin for `instanceId`. */
+export function isValidRouterSigninUrl(url: string, routerOrigin: string, instanceId: string): boolean {
+  try {
+    const parsedUrl = new URL(url);
+    const parsedOrigin = new URL(routerOrigin);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      return false;
+    }
+    if (parsedUrl.origin !== parsedOrigin.origin) {
+      return false;
+    }
+    if (parsedUrl.pathname !== `/__router__/${instanceId}/signin`) {
+      return false;
+    }
+    const code = parsedUrl.searchParams.get("code") ?? "";
+    return /^[A-Za-z0-9_-]{43}$/.test(code);
+  } catch {
+    return false;
+  }
+}
+
+export async function getRouterPanelStatus(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<RouterPanelStatus> {
+  return requestOrThrow<RouterPanelStatus>(gateway, "routers.panel.status", { instanceId });
+}
+
+export async function setRouterPanelManagementKey(
+  gateway: RouterPanelGateway,
+  params: { instanceId: string; vaultItemId: string; pinnedSha256?: string | null },
+): Promise<RouterPanelStatus> {
+  return requestOrThrow<RouterPanelStatus>(gateway, "routers.panel.setManagementKey", params);
+}
+
+export async function clearRouterPanelManagementKey(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<RouterPanelStatus> {
+  return requestOrThrow<RouterPanelStatus>(gateway, "routers.panel.clearManagementKey", { instanceId });
+}
+
+export async function mintRouterPanelSignin(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<RouterPanelSigninResult> {
+  const result = await requestOrThrow<RouterPanelSigninResult>(gateway, "routers.panel.signin", { instanceId });
+  if (!isValidRouterSigninUrl(result.url, result.routerOrigin, instanceId)) {
+    throw new Error("Gateway returned an invalid router sign-in URL.");
+  }
+  return result;
+}

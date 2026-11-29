@@ -42,6 +42,7 @@ import {
 } from "./auth.js";
 import { normalizeCanvasScopedUrl } from "./canvas-capability.js";
 import { answerContentHostRequest, isContentHostRequest } from "./content-origin.js";
+import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest, type ControlUiRootState } from "./control-ui.js";
 import { applyHookMappings } from "./hooks-mapping.js";
 import {
@@ -1119,6 +1120,13 @@ export function createGatewayHttpServer(opts: {
         await answerContentHostRequest(req, res);
         return;
       }
+      // The router management UI has its own dedicated isolated origin
+      // (A-1128-06 Step 4), distinct from both the UI origin and the content
+      // origin: that host answers `/__router__/` and nothing else.
+      if (isRouterHostRequest(req)) {
+        await answerRouterHostRequest(req, res);
+        return;
+      }
       const initialRequestPath = new URL(req.url ?? "/", "http://localhost").pathname;
       const bearerToken = getBearerToken(req);
       // The /proxy/* protocol endpoints carry their own auth (scoped ek_ API
@@ -1461,6 +1469,11 @@ export function attachGatewayUpgradeHandler(opts: {
     void (async () => {
       // The content host serves agent-made pages only, so it opens no socket.
       if (isContentHostRequest(req)) {
+        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      // The isolated router panel host serves `/__router__/` HTTP only, never WebSockets.
+      if (isRouterHostRequest(req)) {
         socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         return;
       }

@@ -1,0 +1,501 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProviderRecord } from "../../agents/providers/store.js";
+import { isAdminOnlyMethod, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import type { GatewayClient } from "../server-methods/types.js";
+import {
+  injectRouterPanelBootstrap,
+  isAllowedPanelSha256,
+  obfuscateManagementCenterAuth,
+  sha256Hex,
+} from "./bootstrap-html.js";
+import { DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256, normalizeRouterUpstreamRootUrl } from "./config.js";
+import { createRouterPanelHttpHandler, hasUnsafeRawPath, ROUTER_PANEL_CSP } from "./proxy.js";
+import { createRouterPanelRpcHandlers, type RouterPanelStatusResponse } from "./rpc.js";
+import {
+  forgetRouterPanelSessions,
+  matchesSessionCsrfToken,
+  mintRouterSigninCode,
+  redeemRouterSigninCode,
+  resetRouterSigninForTests,
+  resolveRouterSession,
+} from "./signin.js";
+
+const FIXTURE_HTML = "<!doctype html><html><head><title>CLIProxy Panel</title></head><body><script type=\"module\">window.__loaded=true;</script></body></html>";
+const FIXTURE_SHA256 = sha256Hex(Buffer.from(FIXTURE_HTML, "utf8"));
+const REAL_MANAGEMENT_KEY = "real-mgmt-secret-fixture-value-1234"; // secret-scan-ok -- unit test fixture
+const VAULT_ITEM_ID = "vault-mgmt-key-1";
+
+function deobfuscateV2(payload: string, host: string): string {
+  const prefix = "enc::v2::";
+  expect(payload.startsWith(prefix)).toBe(true);
+  const bytes = Buffer.from(payload.slice(prefix.length), "base64");
+  const key = Buffer.from(`cli-proxy-api-webui::secure-storage|${host}`, "utf8");
+  const out = Buffer.allocUnsafe(bytes.length);
+  for (let i = 0; i < bytes.length; i += 1) {
+    out[i] = bytes[i]! ^ key[i % key.length]!;
+  }
+  return out.toString("utf8");
+}
+
+function makeOperatorClient(): GatewayClient {
+  return {
+    connect: {
+      client: {
+        id: GATEWAY_CLIENT_IDS.WEBCHAT_UI,
+        displayName: "Arc Web UI",
+      },
+    },
+  } as unknown as GatewayClient;
+}
+
+function makeAgentToolClient(): GatewayClient {
+  return {
+    connect: {
+      client: {
+        id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+        displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME,
+      },
+    },
+  } as unknown as GatewayClient;
+}
+
+afterEach(() => {
+  resetRouterSigninForTests();
+});
+
+describe("router-panel bootstrap & config", () => {
+  it("matches Management Center v1.27.2 enc::v2:: XOR obfuscation byte-for-byte", () => {
+    const host = "mai-router.1p-ugc.example";
+    const json = JSON.stringify({ state: { apiBase: `https://${host}/__router__/cliproxy`, managementKey: "arc_rp_abc" }, version: 0 });
+    const obfuscated = obfuscateManagementCenterAuth(json, host);
+    expect(deobfuscateV2(obfuscated, host)).toBe(json);
+  });
+
+  it("accepts built-in v1.27.2 SHA-256 and per-instance pinned override while rejecting unknown hashes", () => {
+    expect(isAllowedPanelSha256(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256[0]!)).toBe(true);
+    expect(isAllowedPanelSha256(FIXTURE_SHA256)).toBe(false);
+    expect(isAllowedPanelSha256(FIXTURE_SHA256, FIXTURE_SHA256)).toBe(true);
+    expect(isAllowedPanelSha256("0".repeat(64), FIXTURE_SHA256)).toBe(false);
+  });
+
+  it("injects bootstrap script before the bundle and escapes script-closing sequences", () => {
+    const out = injectRouterPanelBootstrap(FIXTURE_HTML, {
+      instanceId: "cliproxy",
+      csrfToken: "arc_rp_</script><img src=x>", // secret-scan-ok -- XSS escaping fixture
+    });
+    const headIdx = out.indexOf("<head>");
+    const moduleIdx = out.indexOf('<script type="module">');
+    const bootIdx = out.indexOf("cli-proxy-auth");
+    expect(bootIdx).toBeGreaterThan(headIdx);
+    expect(bootIdx).toBeLessThan(moduleIdx);
+    expect(out).not.toContain("arc_rp_</script>");
+    expect(out).toContain("\\u003c/script\\u003e");
+  });
+
+  it("normalizes CLIProxy wire URLs to their root and rejects credentials or bad schemes", () => {
+    expect(normalizeRouterUpstreamRootUrl("http://127.0.0.1:8317/v1")).toBe("http://127.0.0.1:8317");
+    expect(normalizeRouterUpstreamRootUrl("https://router.example/cpa/openai/v1/chat/completions")).toBe(
+      "https://router.example/cpa",
+    );
+    expect(normalizeRouterUpstreamRootUrl("http://user:pass@127.0.0.1:8317/v1")).toBeUndefined(); // secret-scan-ok -- userinfo rejection fixture
+    expect(normalizeRouterUpstreamRootUrl("file:///etc/passwd")).toBeUndefined();
+    expect(normalizeRouterUpstreamRootUrl("http://127.0.0.1:8317/v1?x=1")).toBeUndefined();
+  });
+
+  it("flags unsafe raw paths before URL decoding", () => {
+    for (const bad of [
+      "/__router__/cliproxy/../secret",
+      "/__router__/cliproxy/%2e%2e/secret",
+      "/__router__/cliproxy/v8%2fmanagement/config",
+      "/__router__/cliproxy/v8\\management",
+      "/__router__/cliproxy//v8/management/config",
+      "/__router__/cliproxy/v8/management/config\x00",
+    ]) {
+      expect(hasUnsafeRawPath(bad), bad).toBe(true);
+    }
+    expect(hasUnsafeRawPath("/__router__/cliproxy/v8/management/config")).toBe(false);
+  });
+});
+
+describe("router-panel signin store", () => {
+  it("spends one-time codes once, binds sessions to instance + Vault item, and evicts on forget", () => {
+    const binding = { instanceId: "cliproxy", managementKeyVaultItemId: VAULT_ITEM_ID };
+    const { code } = mintRouterSigninCode(binding, 1_000);
+
+    // Wrong instance spends and invalidates the code.
+    expect(redeemRouterSigninCode(code, { instanceId: "other", managementKeyVaultItemId: VAULT_ITEM_ID }, 2_000)).toBeNull();
+    expect(redeemRouterSigninCode(code, binding, 2_000)).toBeNull();
+
+    // Fresh code redeems once.
+    const { code: code2 } = mintRouterSigninCode(binding, 1_000);
+    const redeemed = redeemRouterSigninCode(code2, binding, 2_000);
+    expect(redeemed).not.toBeNull();
+    expect(redeemRouterSigninCode(code2, binding, 2_000)).toBeNull();
+
+    const cookieHeader = `__Host-p1_router_ui=${redeemed!.sessionToken}`;
+    const resolved = resolveRouterSession(cookieHeader, binding, true, 3_000);
+    expect(resolved?.csrfToken).toBe(redeemed!.csrfToken);
+    expect(matchesSessionCsrfToken(resolved!.csrfToken, `Bearer ${redeemed!.csrfToken}`)).toBe(true);
+    expect(matchesSessionCsrfToken(resolved!.csrfToken, "Bearer arc_rp_wrong")).toBe(false);
+
+    // Wrong instance or rotated vault item fails.
+    expect(resolveRouterSession(cookieHeader, { instanceId: "other", managementKeyVaultItemId: VAULT_ITEM_ID }, true, 3_000)).toBeNull();
+    expect(resolveRouterSession(cookieHeader, { instanceId: "cliproxy", managementKeyVaultItemId: "vault-2" }, true, 3_000)).toBeNull();
+
+    forgetRouterPanelSessions("cliproxy");
+    expect(resolveRouterSession(cookieHeader, binding, true, 3_000)).toBeNull();
+  });
+});
+
+describe("routers.panel.* RPCs & scopes", () => {
+  it("registers all four methods under ADMIN_SCOPE", () => {
+    for (const method of [
+      "routers.panel.status",
+      "routers.panel.setManagementKey",
+      "routers.panel.clearManagementKey",
+      "routers.panel.signin",
+    ]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
+      expect(isAdminOnlyMethod(method), method).toBe(true);
+    }
+  });
+
+  it("refuses non-operator callers, non-cliproxy providers, and missing isolated origin", async () => {
+    let stored: Record<string, ProviderRecord> = {
+      cliproxy: {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        enabled: true,
+        discovery: true,
+        position: 0,
+      },
+      openai: {
+        id: "openai",
+        type: "openai",
+        enabled: true,
+        discovery: false,
+        position: 1,
+      },
+    };
+    let routerOrigin: string | undefined = undefined;
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => routerOrigin,
+      getProvider: (id) => stored[id],
+      upsertProvider: (rec) => {
+        stored[rec.id] = { ...stored[rec.id]!, ...rec, enabled: rec.enabled ?? true, discovery: rec.discovery ?? false };
+        return stored[rec.id]!;
+      },
+      validateVaultItem: async (itemId) =>
+        itemId === VAULT_ITEM_ID
+          ? { ok: true, item: { id: VAULT_ITEM_ID, name: "cliproxy-mgmt", title: "CLIProxy Management Key" } }
+          : { ok: false, code: "unsafe_provenance", message: "unsafe item" },
+    });
+
+    const call = async (method: string, params: unknown, client: GatewayClient | null = makeOperatorClient()) => {
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } } = { ok: false };
+      await handlers[method]!({
+        params: (params ?? {}) as Record<string, unknown>,
+        respond: (ok, payload, error) => {
+          result = { ok, payload, error };
+        },
+        client,
+        req: { type: "req", id: "1", method },
+      } as never);
+      return result;
+    };
+
+    // Agent tool over loopback is refused even with ADMIN_SCOPE.
+    const fromAgent = await call("routers.panel.signin", { instanceId: "cliproxy" }, makeAgentToolClient());
+    expect(fromAgent.ok).toBe(false);
+    expect(fromAgent.error?.message).toContain("operator-only");
+
+    // Non-cliproxy provider is refused.
+    const nonRouter = await call("routers.panel.setManagementKey", { instanceId: "openai", vaultItemId: VAULT_ITEM_ID });
+    expect(nonRouter.ok).toBe(false);
+
+    // Unsafe Vault item is refused.
+    const unsafeKey = await call("routers.panel.setManagementKey", { instanceId: "cliproxy", vaultItemId: "anthropic-key" });
+    expect(unsafeKey.ok).toBe(false);
+
+    // Link valid Vault management key.
+    const linked = await call("routers.panel.setManagementKey", {
+      instanceId: "cliproxy",
+      vaultItemId: VAULT_ITEM_ID,
+      pinnedSha256: FIXTURE_SHA256,
+    });
+    expect(linked.ok).toBe(true);
+    const statusWithoutOrigin = linked.payload as RouterPanelStatusResponse;
+    expect(statusWithoutOrigin.managementKeyLinked).toBe(true);
+    expect(statusWithoutOrigin.ready).toBe(false);
+    expect(statusWithoutOrigin.reason).toBe("router_origin_not_configured");
+
+    // Sign-in fails closed when PLAYER_ONE_ROUTER_URL is unset.
+    const signinNoOrigin = await call("routers.panel.signin", { instanceId: "cliproxy" });
+    expect(signinNoOrigin.ok).toBe(false);
+    expect((signinNoOrigin.error?.details as { reason?: string })?.reason).toBe("router_origin_not_configured");
+
+    // With isolated origin set, sign-in mints a URL on that origin.
+    routerOrigin = "https://mai-router.1p-ugc.example";
+    const signinOk = await call("routers.panel.signin", { instanceId: "cliproxy" });
+    expect(signinOk.ok).toBe(true);
+    const payload = signinOk.payload as { url: string; routerOrigin: string };
+    expect(payload.routerOrigin).toBe(routerOrigin);
+    expect(payload.url.startsWith(`${routerOrigin}/__router__/cliproxy/signin?code=`)).toBe(true);
+
+    // Clearing unlinks the management key.
+    const cleared = await call("routers.panel.clearManagementKey", { instanceId: "cliproxy" });
+    expect(cleared.ok).toBe(true);
+    expect((cleared.payload as RouterPanelStatusResponse).managementKeyLinked).toBe(false);
+  });
+});
+
+describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
+  let upstreamServer: Server;
+  let upstreamOrigin = "";
+  let proxyServer: Server;
+  let proxyOrigin = "";
+  let upstreamMode: "ok" | "tampered" | "redirect" = "ok";
+  let lastUpstreamAuth = "";
+  let lastUpstreamCookie = "";
+  let lastUpstreamPath = "";
+
+  beforeAll(async () => {
+    upstreamServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+      lastUpstreamAuth = String(req.headers.authorization ?? "");
+      lastUpstreamCookie = String(req.headers.cookie ?? "");
+      lastUpstreamPath = req.url ?? "";
+
+      if (req.url === "/management.html") {
+        if (upstreamMode === "tampered") {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/html");
+          res.end("<html><body>tampered</body></html>");
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html");
+        res.end(FIXTURE_HTML);
+        return;
+      }
+      if (upstreamMode === "redirect") {
+        res.statusCode = 302;
+        res.setHeader("Location", "http://169.254.169.254/latest/meta-data/");
+        res.end();
+        return;
+      }
+      if (req.url?.startsWith("/v8/management/")) {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Set-Cookie", "upstream_secret=should-be-stripped; Path=/"); // secret-scan-ok -- cookie stripping fixture
+        res.setHeader("X-CPA-Version", "8.0.52");
+        res.end(JSON.stringify({ ok: true, path: req.url, method: req.method }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end("upstream 404");
+    });
+    await new Promise<void>((resolve) => upstreamServer.listen(0, "127.0.0.1", resolve));
+    upstreamOrigin = `http://127.0.0.1:${(upstreamServer.address() as AddressInfo).port}`;
+
+    const providers = new Map<string, ProviderRecord>([
+      [
+        "cliproxy",
+        {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: `${upstreamOrigin}/v1`,
+          enabled: true,
+          discovery: true,
+          position: 0,
+          meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+        },
+      ],
+      [
+        "cliproxy-b",
+        {
+          id: "cliproxy-b",
+          type: "cliproxy",
+          baseUrl: `${upstreamOrigin}/v1`,
+          enabled: true,
+          discovery: true,
+          position: 1,
+          meta: { routerPanel: { managementKeyVaultItemId: "vault-mgmt-key-2", pinnedSha256: FIXTURE_SHA256 } },
+        },
+      ],
+    ]);
+
+    const handler = createRouterPanelHttpHandler({
+      resolveRouterOrigin: () => proxyOrigin,
+      getProvider: (id) => providers.get(id),
+      readManagementKey: async (itemId) =>
+        itemId === VAULT_ITEM_ID
+          ? { ok: true, secret: REAL_MANAGEMENT_KEY } // secret-scan-ok -- test fixture
+          : { ok: false, message: "missing" },
+    });
+
+    proxyServer = createServer((req, res) => {
+      void handler(req, res);
+    });
+    await new Promise<void>((resolve) => proxyServer.listen(0, "127.0.0.1", resolve));
+    proxyOrigin = `http://127.0.0.1:${(proxyServer.address() as AddressInfo).port}`;
+  });
+
+  beforeEach(() => {
+    upstreamMode = "ok";
+    lastUpstreamAuth = "";
+    lastUpstreamCookie = "";
+    lastUpstreamPath = "";
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+    await new Promise<void>((resolve) => upstreamServer.close(() => resolve()));
+  });
+
+  async function signIn(): Promise<{ cookie: string; csrfToken: string }> {
+    const { code } = mintRouterSigninCode({ instanceId: "cliproxy", managementKeyVaultItemId: VAULT_ITEM_ID });
+    const signinRes = await fetch(`${proxyOrigin}/__router__/cliproxy/signin?code=${encodeURIComponent(code)}`);
+    expect(signinRes.status).toBe(200);
+    const setCookie = signinRes.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("SameSite=Strict");
+    const cookie = setCookie.split(";")[0]!;
+
+    const htmlRes = await fetch(`${proxyOrigin}/__router__/cliproxy/`, {
+      headers: { Cookie: cookie, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get("content-security-policy")).toBe(ROUTER_PANEL_CSP);
+    expect(htmlRes.headers.get("x-frame-options")).toBe("DENY");
+    const html = await htmlRes.text();
+    expect(html).not.toContain(REAL_MANAGEMENT_KEY);
+    const match = /var k="(arc_rp_[A-Za-z0-9_-]+)"/.exec(html);
+    expect(match?.[1]).toBeTruthy();
+    return { cookie, csrfToken: match![1]! };
+  }
+
+  it("authenticates via one-time code, injects real Vault key server-side, and strips upstream cookies", async () => {
+    const { cookie, csrfToken } = await signIn();
+
+    const apiRes = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
+      method: "GET",
+      headers: {
+        Cookie: cookie,
+        Authorization: `Bearer ${csrfToken}`,
+        Origin: proxyOrigin,
+        "Sec-Fetch-Site": "same-origin",
+      },
+    });
+    expect(apiRes.status).toBe(200);
+    expect(apiRes.headers.get("set-cookie")).toBeNull();
+    expect(apiRes.headers.get("x-cpa-version")).toBe("8.0.52");
+    expect(lastUpstreamAuth).toBe(`Bearer ${REAL_MANAGEMENT_KEY}`);
+    expect(lastUpstreamCookie).toBe("");
+    expect(lastUpstreamPath).toBe("/v8/management/config");
+    const body = (await apiRes.json()) as { ok: boolean };
+    expect(body.ok).toBe(true);
+  });
+
+  it("blocks tampered management.html, CSRF bypasses, cross-instance reuse, traversal, redirects, and disallowed paths", async () => {
+    const { cookie, csrfToken } = await signIn();
+
+    // 1. Tampered HTML SHA-256 fails closed with 502.
+    upstreamMode = "tampered";
+    const tampered = await fetch(`${proxyOrigin}/__router__/cliproxy/`, {
+      headers: { Cookie: cookie, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(tampered.status).toBe(502);
+    expect(await tampered.text()).toContain("integrity check failed");
+    upstreamMode = "ok";
+
+    // 2. Missing or wrong CSRF bearer token -> 401.
+    const noCsrf = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
+      headers: { Cookie: cookie, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(noCsrf.status).toBe(401);
+
+    // 3. State-changing POST without Origin -> 403; wrong Origin -> 403; cross-site Sec-Fetch-Site -> 403.
+    const noOriginPost = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/api-keys`, {
+      method: "POST",
+      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, "Sec-Fetch-Site": "same-origin" },
+      body: "{}",
+    });
+    expect(noOriginPost.status).toBe(403);
+
+    const badOriginPost = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/api-keys`, {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        Authorization: `Bearer ${csrfToken}`,
+        Origin: "https://evil.example",
+        "Sec-Fetch-Site": "same-origin",
+      },
+      body: "{}",
+    });
+    expect(badOriginPost.status).toBe(403);
+
+    const crossSiteGet = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
+      headers: {
+        Cookie: cookie,
+        Authorization: `Bearer ${csrfToken}`,
+        Origin: proxyOrigin,
+        "Sec-Fetch-Site": "cross-site",
+      },
+    });
+    expect(crossSiteGet.status).toBe(403);
+
+    // 4. Cross-instance cookie reuse -> 401.
+    const crossInstance = await fetch(`${proxyOrigin}/__router__/cliproxy-b/v8/management/config`, {
+      headers: {
+        Cookie: cookie,
+        Authorization: `Bearer ${csrfToken}`,
+        Origin: proxyOrigin,
+        "Sec-Fetch-Site": "same-origin",
+      },
+    });
+    expect(crossInstance.status).toBe(401);
+
+    // 5. Disallowed upstream paths -> 404.
+    for (const blockedPath of [
+      "/__router__/cliproxy/v1/messages",
+      "/__router__/cliproxy/v0/resource/plugins/cpa-key-billing/ui",
+      "/__router__/cliproxy/v0/management/auth-files",
+    ]) {
+      const blocked = await fetch(`${proxyOrigin}${blockedPath}`, {
+        headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+      });
+      expect(blocked.status, blockedPath).toBe(404);
+    }
+
+    // 6. Traversal / encoded slash -> 400.
+    const encodedSlash = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/%2e%2e/secret`, {
+      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(encodedSlash.status).toBe(400);
+
+    // 7. Upstream 302 redirect is refused (502), never followed.
+    upstreamMode = "redirect";
+    const redir = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
+      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(redir.status).toBe(502);
+    expect(redir.headers.get("location")).toBeNull();
+    upstreamMode = "ok";
+
+    // 8. Sign-out revokes session immediately.
+    const signout = await fetch(`${proxyOrigin}/__router__/cliproxy/signout`, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(signout.status).toBe(204);
+
+    const afterSignout = await fetch(`${proxyOrigin}/__router__/cliproxy/v8/management/config`, {
+      headers: { Cookie: cookie, Authorization: `Bearer ${csrfToken}`, Origin: proxyOrigin, "Sec-Fetch-Site": "same-origin" },
+    });
+    expect(afterSignout.status).toBe(401);
+  });
+});

@@ -2155,6 +2155,7 @@ export function ProvidersSection({
           onSetAgentUse={(allowed) => void handleSetAgentUse(detailProvider, allowed)}
           settingAgentUse={settingAgentUse === detailProvider.id}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
+          showRouterPanelControls
           onRename={
             detailProvider.source === "profile"
               ? (name) => handleRenameAccount(detailProvider.id, name)

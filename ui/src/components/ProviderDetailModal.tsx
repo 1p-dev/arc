@@ -25,6 +25,7 @@ import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse
 import type { AgentUseView } from "@/lib/agentUse";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
+import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
 
 /**
  * A provider's official status page, from its model catalogue file (the
@@ -106,6 +107,7 @@ export function ProviderDetailModal({
   agentUse,
   onSetAgentUse,
   settingAgentUse,
+  showRouterPanelControls,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -146,6 +148,8 @@ export function ProviderDetailModal({
   agentUse?: AgentUseView;
   onSetAgentUse?: (allowed: boolean) => void;
   settingAgentUse?: boolean;
+  /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
+  showRouterPanelControls?: boolean;
 }) {
   const [editingName, setEditingName] = useState(false);
   const resolvedCustomName = customName ?? account?.customName;
@@ -176,12 +180,15 @@ export function ProviderDetailModal({
     const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId);
     const noDetails = nothingToSay && !twoColumns;
     const factsColumn =
-      facts.groups.length > 0 || noDetails ? (
+      facts.groups.length > 0 || noDetails || showRouterPanelControls ? (
         <div className={COLUMN} data-provider-detail-column="facts">
           {facts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
           ))}
-          {noDetails ? <p className="text-sm text-muted-foreground">No more details available.</p> : null}
+          {showRouterPanelControls ? <RouterPanelSection instanceId={providerId} /> : null}
+          {noDetails && !showRouterPanelControls ? (
+            <p className="text-sm text-muted-foreground">No more details available.</p>
+          ) : null}
         </div>
       ) : null;
     const aboutRow =

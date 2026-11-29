@@ -108,6 +108,7 @@ Sign-in, ordering and the account on/off switch happen in the browser, and you c
 - **Re-ordering** -- two levels, both drag-driven, both yours to set via a tool:
   - **Provider order** (which brand's flagship is the implicit default): drag a card to a different provider's position, or use the `routing` tool's `set_provider_order` (an order that puts a provider that bills per use ahead of the operator's plan providers asks them on a card first).
   - **Account order** (failover order within one provider that has several accounts): drag its account cards among themselves, or use the `providers` tool's `set_order`. The fallback engine tries the accounts in this order, so it decides which subscription/key carries the load and which is the backup. Work out the order from what the operator describes (e.g. "use the Max account first, the Pro one as backup"), then apply it.
+- **Router management panel (CLIProxyAPI)** -- clicking a connected CLIProxyAPI router opens a **Router management panel** section in its account window. There the operator saves or unlinks the router's separate management key in the Vault (distinct from the inference API key) and presses **Open Router Panel** (or opens `/admin/routers/<instanceId>`), which launches CLIProxyAPI's Management Center in a new tab on the instance's dedicated isolated router origin (`PLAYER_ONE_ROUTER_URL`, never Arc's UI origin or content origin). This surface is operator-only and has no agent tool.
 
 ## Signed-out accounts
 

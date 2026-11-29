@@ -1,0 +1,482 @@
+/**
+ * Isolated-origin HTTP handler proxying CLIProxyAPI's Management UI and
+ * Management API (A-1128-06 Step 4).
+ *
+ * Mounted ONLY on the dedicated router host (`PLAYER_ONE_ROUTER_URL`, via
+ * `setRouterHostHandler`). Never registered on Arc's UI origin or content
+ * origin (`PLAYER_ONE_CONTENT_URL`).
+ */
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { isSameOriginUrl } from "../../agents/providers/router-origin-guard.js";
+import { getProvider, type ProviderRecord } from "../../agents/providers/store.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
+import { injectRouterPanelBootstrap, isAllowedPanelSha256, renderSigninBounceHtml, sha256Hex } from "./bootstrap-html.js";
+import {
+  isCliProxyProviderRecord,
+  isValidRouterInstanceId,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+} from "./config.js";
+import {
+  matchesSessionCsrfToken,
+  redeemRouterSigninCode,
+  resolveRouterSession,
+  revokeRouterSessionByCookie,
+  routerSessionClearCookieHeader,
+  routerSessionCookieHeader,
+} from "./signin.js";
+import { readRouterManagementKeySecret } from "./vault-key.js";
+
+const log = createSubsystemLogger("router-panel");
+
+/** Covers Management Center v1.27.2's MAX_AUTH_FILE_SIZE (10 MiB) plus multipart framing. */
+const MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024;
+const MAX_RESPONSE_BODY_BYTES = 16 * 1024 * 1024;
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 30_000;
+const LOGS_UPSTREAM_TIMEOUT_MS = 60_000;
+
+/** Strict no-CDN CSP for the proxied Management Center HTML document. */
+export const ROUTER_PANEL_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+const SIGNIN_BOUNCE_CSP = "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'";
+
+const FORWARDED_RESPONSE_HEADERS = [
+  "content-type",
+  "content-disposition",
+  "x-cpa-version",
+  "x-cpa-build-date",
+  "x-cpa-support-plugin",
+  "x-server-version",
+  "x-server-build-date",
+] as const;
+
+const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "content-type", "if-none-match", "if-modified-since"] as const;
+
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export interface RouterPanelProxyDeps {
+  resolveRouterOrigin?: () => string | undefined;
+  getProvider?: (id: string) => ProviderRecord | undefined;
+  readManagementKey?: (itemId: string) => Promise<{ ok: true; secret: string } | { ok: false; message: string }>;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+}
+
+/** Rejects traversal, double slashes, encoded slashes/dots, backslashes, and control chars on the RAW path. */
+export function hasUnsafeRawPath(rawPath: string): boolean {
+  if (!rawPath || rawPath.length > 2048) {
+    return true;
+  }
+  for (let i = 0; i < rawPath.length; i += 1) {
+    const code = rawPath.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  if (rawPath.includes("\\") || rawPath.includes("//")) {
+    return true;
+  }
+  if (/(^|\/)\.\.?(\/|$)/u.test(rawPath)) {
+    return true;
+  }
+  if (/%2e|%2f|%5c|%00/iu.test(rawPath)) {
+    return true;
+  }
+  return false;
+}
+
+function splitRawUrl(rawUrl: string | undefined): { rawPath: string; rawQuery: string } {
+  const text = rawUrl ?? "/";
+  const hashIdx = text.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? text.slice(0, hashIdx) : text;
+  const queryIdx = withoutHash.indexOf("?");
+  if (queryIdx < 0) {
+    return { rawPath: withoutHash, rawQuery: "" };
+  }
+  return { rawPath: withoutHash.slice(0, queryIdx), rawQuery: withoutHash.slice(queryIdx) };
+}
+
+function setBaselineHeaders(res: ServerResponse): void {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+}
+
+function sendText(res: ServerResponse, status: number, body: string): void {
+  res.statusCode = status;
+  setBaselineHeaders(res);
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.end(body);
+}
+
+function sendHtml(res: ServerResponse, status: number, csp: string, html: string): void {
+  res.statusCode = status;
+  setBaselineHeaders(res);
+  res.setHeader("Content-Security-Policy", csp);
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(html);
+}
+
+function resolveEnabledRouterTarget(
+  instanceId: string,
+  getProviderFn: (id: string) => ProviderRecord | undefined,
+): { upstreamRoot: string; managementKeyVaultItemId: string; pinnedSha256?: string } | null {
+  const record = getProviderFn(instanceId);
+  if (!isCliProxyProviderRecord(record) || !record.enabled) {
+    return null;
+  }
+  const upstreamRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  if (!upstreamRoot) {
+    return null;
+  }
+  const meta = readRouterPanelMeta(record.meta);
+  if (!meta?.managementKeyVaultItemId) {
+    return null;
+  }
+  return {
+    upstreamRoot,
+    managementKeyVaultItemId: meta.managementKeyVaultItemId,
+    pinnedSha256: meta.pinnedSha256,
+  };
+}
+
+function isAllowedUpstreamApiPath(method: string, subpath: string): boolean {
+  if (subpath === "/v8/management" || subpath.startsWith("/v8/management/")) {
+    return true;
+  }
+  // Read-only legacy probe made by Management Center's legacyBackendProbe.ts on 404.
+  if (method === "GET" && subpath === "/v0/management/config") {
+    return true;
+  }
+  return false;
+}
+
+function checkSameOriginHeaders(req: IncomingMessage, routerOrigin: string, requireOrigin: boolean): boolean {
+  const originHeader = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  if (requireOrigin && !originHeader) {
+    return false;
+  }
+  if (originHeader && originHeader !== routerOrigin) {
+    return false;
+  }
+  const fetchSite = typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].trim().toLowerCase() : "";
+  if (fetchSite && fetchSite !== "same-origin") {
+    return false;
+  }
+  return true;
+}
+
+async function readBoundedRequestBody(req: IncomingMessage, maxBytes: number): Promise<{ ok: true; body: Buffer } | { ok: false; tooLarge: boolean }> {
+  const declared = req.headers["content-length"];
+  if (typeof declared === "string" && /^\d+$/u.test(declared.trim())) {
+    if (Number(declared.trim()) > maxBytes) {
+      return { ok: false, tooLarge: true };
+    }
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      return { ok: false, tooLarge: true };
+    }
+    chunks.push(buf);
+  }
+  return { ok: true, body: Buffer.concat(chunks) };
+}
+
+async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<{ ok: true; body: Buffer } | { ok: false }> {
+  const declared = response.headers.get("content-length");
+  if (declared && /^\d+$/u.test(declared.trim()) && Number(declared.trim()) > maxBytes) {
+    return { ok: false };
+  }
+  if (!response.body) {
+    return { ok: true, body: Buffer.alloc(0) };
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return { ok: false };
+        }
+        chunks.push(Buffer.from(value));
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { ok: true, body: Buffer.concat(chunks) };
+}
+
+export function createRouterPanelHttpHandler(
+  deps: RouterPanelProxyDeps = {},
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const getOrigin = deps.resolveRouterOrigin ?? (() => resolveRouterOrigin());
+  const lookupProvider = deps.getProvider ?? getProvider;
+  const readKey = deps.readManagementKey ?? ((id: string) => readRouterManagementKeySecret(id));
+  const fetchFn = deps.fetchImpl ?? fetch;
+  const nowFn = deps.now ?? (() => Date.now());
+
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const routerOrigin = getOrigin();
+    if (!routerOrigin) {
+      sendText(res, 404, "Not Found");
+      return;
+    }
+    const secure = routerOrigin.startsWith("https:");
+    const method = (req.method ?? "GET").toUpperCase();
+    const { rawPath, rawQuery } = splitRawUrl(req.url);
+
+    if (hasUnsafeRawPath(rawPath) || !rawPath.startsWith(ROUTER_PANEL_PATH_PREFIX)) {
+      sendText(res, 400, "Bad Request");
+      return;
+    }
+
+    const rest = rawPath.slice(ROUTER_PANEL_PATH_PREFIX.length);
+    const slashIdx = rest.indexOf("/");
+    const instanceId = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+    const subpath = slashIdx >= 0 ? rest.slice(slashIdx) : "";
+
+    if (!isValidRouterInstanceId(instanceId)) {
+      sendText(res, 404, "Not Found");
+      return;
+    }
+
+    // 1. One-time-code sign-in exchange: GET /__router__/<instanceId>/signin?code=...
+    if (subpath === "/signin") {
+      if (method !== "GET") {
+        sendText(res, 405, "Method Not Allowed");
+        return;
+      }
+      const target = resolveEnabledRouterTarget(instanceId, lookupProvider);
+      if (!target) {
+        sendText(res, 404, "Router panel not available");
+        return;
+      }
+      const params = new URLSearchParams(rawQuery.startsWith("?") ? rawQuery.slice(1) : rawQuery);
+      const code = params.get("code") ?? "";
+      const redeemed = redeemRouterSigninCode(
+        code,
+        { instanceId, managementKeyVaultItemId: target.managementKeyVaultItemId },
+        nowFn(),
+      );
+      if (!redeemed) {
+        log.warn(`evt=router_panel_signin_denied instanceId=${instanceId}`);
+        sendText(res, 403, "Sign-in code is invalid or expired. Reopen the router panel from Arc Admin.");
+        return;
+      }
+      res.setHeader("Set-Cookie", routerSessionCookieHeader(instanceId, redeemed.sessionToken, secure));
+      log.info(`evt=router_panel_signin_ok instanceId=${instanceId}`);
+      sendHtml(res, 200, SIGNIN_BOUNCE_CSP, renderSigninBounceHtml(instanceId));
+      return;
+    }
+
+    // 2. Explicit sign-out: POST /__router__/<instanceId>/signout
+    if (subpath === "/signout") {
+      if (method !== "POST") {
+        sendText(res, 405, "Method Not Allowed");
+        return;
+      }
+      if (!checkSameOriginHeaders(req, routerOrigin, true)) {
+        sendText(res, 403, "Forbidden");
+        return;
+      }
+      revokeRouterSessionByCookie(req.headers.cookie, secure);
+      res.statusCode = 204;
+      setBaselineHeaders(res);
+      res.setHeader("Set-Cookie", routerSessionClearCookieHeader(instanceId, secure));
+      res.end();
+      return;
+    }
+
+    const target = resolveEnabledRouterTarget(instanceId, lookupProvider);
+    if (!target) {
+      sendText(res, 404, "Router panel not available");
+      return;
+    }
+
+    const session = resolveRouterSession(
+      req.headers.cookie,
+      { instanceId, managementKeyVaultItemId: target.managementKeyVaultItemId },
+      secure,
+      nowFn(),
+    );
+    if (!session) {
+      sendText(res, 401, "Session expired or missing. Reopen this router panel from Arc Admin -> Accounts.");
+      return;
+    }
+
+    // Redirect bare /__router__/<id> -> /__router__/<id>/ once authenticated.
+    if (subpath === "") {
+      if (method !== "GET" && method !== "HEAD") {
+        sendText(res, 405, "Method Not Allowed");
+        return;
+      }
+      res.statusCode = 303;
+      setBaselineHeaders(res);
+      res.setHeader("Location", `${ROUTER_PANEL_PATH_PREFIX}${instanceId}/`);
+      res.end();
+      return;
+    }
+
+    // 3. Proxied Management Center HTML document: GET /__router__/<instanceId>/
+    if (subpath === "/" || subpath === "/management.html") {
+      if (method !== "GET") {
+        sendText(res, 405, "Method Not Allowed");
+        return;
+      }
+      const fetchSite =
+        typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].trim().toLowerCase() : "";
+      if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+        sendText(res, 403, "Forbidden");
+        return;
+      }
+      const upstreamUrl = `${target.upstreamRoot}/management.html`;
+      if (!isSameOriginUrl(target.upstreamRoot, upstreamUrl)) {
+        sendText(res, 502, "Invalid upstream router URL");
+        return;
+      }
+      let upstream: Response;
+      try {
+        upstream = await fetchFn(upstreamUrl, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(DEFAULT_UPSTREAM_TIMEOUT_MS),
+          headers: { Accept: "text/html" },
+        });
+      } catch (err) {
+        log.warn(`evt=router_panel_upstream_error instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`);
+        sendText(res, 502, "Could not reach the router's management panel.");
+        return;
+      }
+      if (upstream.status !== 200) {
+        sendText(res, 502, `Upstream router returned HTTP ${upstream.status} for management.html.`);
+        return;
+      }
+      const htmlBuf = await readBoundedResponseBody(upstream, MAX_RESPONSE_BODY_BYTES);
+      if (!htmlBuf.ok) {
+        sendText(res, 502, "Upstream management.html exceeded the 16 MiB size limit.");
+        return;
+      }
+      const digest = sha256Hex(htmlBuf.body);
+      if (!isAllowedPanelSha256(digest, target.pinnedSha256)) {
+        log.warn(`evt=router_panel_hash_mismatch instanceId=${instanceId} observedSha256=${digest}`);
+        sendText(
+          res,
+          502,
+          `Management panel integrity check failed (unexpected SHA-256: ${digest}). Pin this digest or disable panel auto-updates on the router before opening.`,
+        );
+        return;
+      }
+      const injected = injectRouterPanelBootstrap(htmlBuf.body.toString("utf8"), {
+        instanceId,
+        csrfToken: session.csrfToken, // secret-scan-ok -- per-session random CSRF token
+      });
+      sendHtml(res, 200, ROUTER_PANEL_CSP, injected);
+      return;
+    }
+
+    // 4. Proxied Management API calls: /v8/management/* and GET /v0/management/config
+    if (!isAllowedUpstreamApiPath(method, subpath)) {
+      sendText(res, 404, "Not Found");
+      return;
+    }
+
+    if (!matchesSessionCsrfToken(session.csrfToken, req.headers.authorization)) {
+      sendText(res, 401, "Missing or invalid router panel session token");
+      return;
+    }
+
+    const requireOrigin = method !== "GET" && method !== "HEAD";
+    if (!checkSameOriginHeaders(req, routerOrigin, requireOrigin)) {
+      sendText(res, 403, "Cross-origin router management requests are forbidden");
+      return;
+    }
+
+    const secretResult = await readKey(target.managementKeyVaultItemId);
+    if (!secretResult.ok) {
+      log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId}`);
+      sendText(res, 503, "Router management key could not be read from Vault.");
+      return;
+    }
+
+    let requestBody: Buffer | undefined;
+    if (BODY_METHODS.has(method)) {
+      const readRes = await readBoundedRequestBody(req, MAX_REQUEST_BODY_BYTES);
+      if (!readRes.ok) {
+        sendText(res, 413, "Request body exceeds 12 MiB limit");
+        return;
+      }
+      if (readRes.body.length > 0) {
+        requestBody = readRes.body;
+      }
+    }
+
+    const upstreamUrl = `${target.upstreamRoot}${subpath}${rawQuery}`;
+    if (!isSameOriginUrl(target.upstreamRoot, upstreamUrl)) {
+      sendText(res, 400, "Upstream path escaped router origin");
+      return;
+    }
+
+    const upstreamHeaders = new Headers();
+    for (const name of FORWARDED_REQUEST_HEADERS) {
+      const val = req.headers[name];
+      if (typeof val === "string" && val.trim()) {
+        upstreamHeaders.set(name, val);
+      }
+    }
+    upstreamHeaders.set("Authorization", `Bearer ${secretResult.secret}`);
+
+    const timeoutMs = subpath.includes("/logs") ? LOGS_UPSTREAM_TIMEOUT_MS : DEFAULT_UPSTREAM_TIMEOUT_MS;
+    let upstream: Response;
+    try {
+      upstream = await fetchFn(upstreamUrl, {
+        method,
+        headers: upstreamHeaders,
+        body: requestBody ? new Uint8Array(requestBody) : undefined,
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      log.warn(`evt=router_panel_api_upstream_error instanceId=${instanceId} err=${err instanceof Error ? err.message : String(err)}`);
+      sendText(res, 502, "Could not reach the upstream router management API.");
+      return;
+    }
+
+    // Refuse upstream redirects so the router cannot bounce the browser off-origin.
+    if (upstream.status >= 300 && upstream.status < 400) {
+      sendText(res, 502, "Upstream router returned an unexpected redirect.");
+      return;
+    }
+
+    const resBuf = await readBoundedResponseBody(upstream, MAX_RESPONSE_BODY_BYTES);
+    if (!resBuf.ok) {
+      sendText(res, 502, "Upstream router response exceeded the 16 MiB size limit.");
+      return;
+    }
+
+    res.statusCode = upstream.status;
+    setBaselineHeaders(res);
+    for (const name of FORWARDED_RESPONSE_HEADERS) {
+      const val = upstream.headers.get(name);
+      if (val) {
+        res.setHeader(name, val);
+      }
+    }
+    res.end(resBuf.body);
+  };
+}

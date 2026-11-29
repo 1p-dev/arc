@@ -1114,6 +1114,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
     // the `providers` tool's confirm step instead.
     "providers.setAgentUse",
+    // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
+    // Vault management-key binding and one-time sign-in handoff. Each handler
+    // also enforces `isOperatorCaller(client)` so tools over loopback are refused.
+    "routers.panel.status",
+    "routers.panel.setManagementKey",
+    "routers.panel.clearManagementKey",
+    "routers.panel.signin",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.
