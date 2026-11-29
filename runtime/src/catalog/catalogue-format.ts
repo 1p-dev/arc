@@ -2985,9 +2985,22 @@ function checkProviderRules(
   }
   for (const row of recommended) {
     if (row.minRuntimeVersion !== undefined) {
-      errors.push(
-        `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
-      );
+      // A provider whose EVERY chat row is gated at or above the recommended
+      // row's minRuntimeVersion (such as a brand-new `inheritsFrom`-only file
+      // like `player-one-provider.jsonc`) drops cleanly to zero chat rows on
+      // older runtimes instead of leaving chat rows without a recommended row.
+      const allChatRowsGatedAtOrAbove =
+        chatRows.length > 0 &&
+        chatRows.every(
+          (candidate) =>
+            candidate.minRuntimeVersion !== undefined &&
+            runtimeSatisfiesMinimum(candidate.minRuntimeVersion, row.minRuntimeVersion!),
+        );
+      if (!allChatRowsGatedAtOrAbove) {
+        errors.push(
+          `${at}/${row.id} is recommended, so it cannot carry minRuntimeVersion (an older runtime would drop it)`,
+        );
+      }
     }
   }
   checkSuccessorRules(at, file, errors);
