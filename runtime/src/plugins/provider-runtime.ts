@@ -204,13 +204,34 @@ export function resolveProviderRuntimePlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  if (!owningPluginIds || owningPluginIds.length === 0) {
+  if (owningPluginIds && owningPluginIds.length > 0) {
+    return resolveProviderPluginsForHooks({
+      ...params,
+      onlyPluginIds: owningPluginIds,
+    }).find((plugin) => matchesProviderId(plugin, params.provider));
+  }
+  // Named multi-instance router connections (`providers.db` row with `id !== type`)
+  // delegate strictly to a bundled router plugin matching the stored `type`, failing
+  // closed when no stored row or bundled router capability exists.
+  const delegatedScope =
+    typeof resolveRouterPluginScopeForCapability === "function"
+      ? resolveRouterPluginScopeForCapability({
+          provider: params.provider,
+          capability: "wireBaseUrls",
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+        })
+      : undefined;
+  if (!delegatedScope?.effectiveProvider || !delegatedScope.bundledOnly || delegatedScope.bundledIds.length === 0) {
     return undefined;
   }
+  const effectiveProvider = delegatedScope.effectiveProvider;
+  const bundledSet = new Set(delegatedScope.bundledIds);
   return resolveProviderPluginsForHooks({
     ...params,
-    onlyPluginIds: owningPluginIds,
-  }).find((plugin) => matchesProviderId(plugin, params.provider));
+    onlyPluginIds: delegatedScope.bundledIds,
+  }).find((plugin) => bundledSet.has(plugin.pluginId ?? plugin.id) && matchesProviderId(plugin, effectiveProvider));
 }
 
 export function runProviderDynamicModel(params: {
@@ -269,6 +290,46 @@ export function prepareProviderExtraParams(params: {
   return resolveProviderRuntimePlugin(params)?.prepareExtraParams?.(params.context) ?? undefined;
 }
 
+function resolveBundledRouterStreamPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin | undefined {
+  if (typeof resolveRouterPluginScopeForCapability !== "function") {
+    return undefined;
+  }
+  const effectiveConfig = resolveEffectivePluginConfig(params.config);
+  if (effectiveConfig.plugins?.enabled !== false) {
+    return undefined;
+  }
+  const scope = resolveRouterPluginScopeForCapability({
+    provider: params.provider,
+    capability: "wireBaseUrls",
+    config: effectiveConfig,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  if (!scope || scope.bundledIds.length === 0) {
+    return undefined;
+  }
+  const allowedBundled = scope.bundledIds.filter((id) => isBundledPluginDisabledGloballyOnly(effectiveConfig, id));
+  if (allowedBundled.length === 0) {
+    return undefined;
+  }
+  const forced = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: allowedBundled,
+    config: effectiveConfig,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const bundledSet = new Set(allowedBundled);
+  const targetProvider = scope.effectiveProvider ?? params.provider;
+  return preferBundled(forced, allowedBundled).find(
+    (plugin) => bundledSet.has(plugin.pluginId ?? plugin.id) && matchesProviderId(plugin, targetProvider),
+  );
+}
+
 export function wrapProviderStreamFn(params: {
   provider: string;
   config?: PlayerOneConfig;
@@ -276,7 +337,8 @@ export function wrapProviderStreamFn(params: {
   env?: NodeJS.ProcessEnv;
   context: ProviderWrapStreamFnContext;
 }) {
-  return resolveProviderRuntimePlugin(params)?.wrapStreamFn?.(params.context) ?? undefined;
+  const plugin = resolveProviderRuntimePlugin(params) ?? resolveBundledRouterStreamPlugin(params);
+  return plugin?.wrapStreamFn?.(params.context) ?? undefined;
 }
 
 /** What the provider gave the LLM endpoint to forward a Responses request to its upstream untouched, if anything. */
@@ -325,6 +387,7 @@ function resolveBundledProviderPluginsForceEnabled(params: {
   if (cached) {
     return cached;
   }
+  const existingEntries = params.config?.plugins?.entries;
   const forceConfig: PlayerOneConfig = {
     ...params.config,
     plugins: {
@@ -333,15 +396,18 @@ function resolveBundledProviderPluginsForceEnabled(params: {
       allow: ids,
       deny: [],
       entries: {
-        ...params.config?.plugins?.entries,
+        ...existingEntries,
         ...Object.fromEntries(
-          ids.map((id) => [
-            id,
-            {
-              ...params.config?.plugins?.entries?.[id],
-              enabled: true,
-            },
-          ]),
+          ids.map((id) => {
+            const existing = existingEntries && Object.hasOwn(existingEntries, id) ? existingEntries[id] : undefined;
+            return [
+              id,
+              {
+                ...existing,
+                enabled: true,
+              },
+            ];
+          }),
         ),
       },
       slots: {
@@ -364,21 +430,46 @@ function resolveBundledProviderPluginsForceEnabled(params: {
   return providers;
 }
 
-function isBundledPluginBlockedByConfig(config: PlayerOneConfig | undefined, id: string): boolean {
+function resolveEffectivePluginConfig(config: PlayerOneConfig | undefined): PlayerOneConfig {
+  if (config !== undefined) {
+    return config;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    return {};
+  }
+}
+
+function isBundledPluginExplicitlyDisabledOrDenied(config: PlayerOneConfig | undefined, id: string): boolean {
   const plugins = config?.plugins;
   if (!plugins) {
     return false;
   }
-  if (plugins.enabled === false) {
+  const normalizedTarget = normalizePluginId(id);
+  if (Array.isArray(plugins.deny) && plugins.deny.some((denied) => normalizePluginId(denied) === normalizedTarget)) {
     return true;
   }
-  const normalizedTarget = normalizePluginId(id);
   for (const [rawKey, entry] of Object.entries(plugins.entries ?? {})) {
     if (normalizePluginId(rawKey) === normalizedTarget && entry?.enabled === false) {
       return true;
     }
   }
-  return Array.isArray(plugins.deny) && plugins.deny.some((denied) => normalizePluginId(denied) === normalizedTarget);
+  return false;
+}
+
+function isBundledPluginDisabledGloballyOnly(config: PlayerOneConfig | undefined, id: string): boolean {
+  return config?.plugins?.enabled === false && !isBundledPluginExplicitlyDisabledOrDenied(config, id);
+}
+
+function isBundledPluginBlockedByConfig(config: PlayerOneConfig | undefined, id: string): boolean {
+  if (!config?.plugins) {
+    return false;
+  }
+  if (config.plugins.enabled === false) {
+    return true;
+  }
+  return isBundledPluginExplicitlyDisabledOrDenied(config, id);
 }
 
 function resolveMessagesForwardPluginsForScope(params: {
@@ -601,17 +692,6 @@ export function formatProviderAuthProfileApiKeyWithPlugin(params: {
   return resolveProviderRuntimePlugin(params)?.formatApiKey?.(params.context);
 }
 
-function resolveEffectiveConfigForNonBundledSignIn(config: PlayerOneConfig | undefined): PlayerOneConfig {
-  if (config !== undefined) {
-    return config;
-  }
-  try {
-    return loadConfig();
-  } catch {
-    return {};
-  }
-}
-
 /**
  * Filter non-bundled plugin ids in `scope` against the operator's plugin
  * enablement config (`plugins.enabled`, `plugins.entries.<id>.enabled`,
@@ -625,7 +705,7 @@ function resolveEnabledNonBundledSignInIds(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): { enabledIds: string[]; effectiveConfig: PlayerOneConfig } {
-  const effectiveConfig = resolveEffectiveConfigForNonBundledSignIn(params.config);
+  const effectiveConfig = resolveEffectivePluginConfig(params.config);
   const pluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
   if (!pluginsConfig.enabled) {
     return { enabledIds: [], effectiveConfig };
@@ -1368,25 +1448,35 @@ function resolveRouterPluginsForScope(params: {
   if (scopedPluginIds.length === 0) {
     return [];
   }
-  const loaded = resolveProviderPluginsForHooks({
-    config: params.config,
-    workspaceDir: params.workspaceDir,
-    env: params.env,
-    onlyPluginIds: scopedPluginIds,
-  });
+  const effectiveConfig = resolveEffectivePluginConfig(params.config);
+  const disabledGlobally = effectiveConfig.plugins?.enabled === false;
+  if (disabledGlobally && scope.bundledIds.length === 0) {
+    return [];
+  }
+  const loaded = disabledGlobally
+    ? []
+    : resolveProviderPluginsForHooks({
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+        onlyPluginIds: scopedPluginIds,
+      });
   if (scope.bundledIds.length === 0) {
     return loaded;
   }
   const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
+  // Bundled router hooks stay active under global `plugins.enabled: false`,
+  // without widening activation or overriding an explicit `plugins.deny` or
+  // `plugins.entries.<id>.enabled: false`.
   const missingBundled = scope.bundledIds.filter(
-    (id) => !loadedIds.has(id) && isBundledPluginBlockedByConfig(params.config, id),
+    (id) => !loadedIds.has(id) && isBundledPluginDisabledGloballyOnly(effectiveConfig, id),
   );
   if (missingBundled.length === 0) {
     return loaded;
   }
   const forced = resolveBundledProviderPluginsForceEnabled({
     bundledPluginIds: missingBundled,
-    config: params.config,
+    config: effectiveConfig,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
@@ -1411,8 +1501,9 @@ function resolveRouterProviderPlugin(params: {
     env: params.env,
   });
   const bundledSet = new Set(scope.bundledIds);
+  const targetProvider = scope.effectiveProvider ?? params.provider;
   return preferBundled(plugins, scope.bundledIds).find((plugin) => {
-    if (!matchesProviderId(plugin, params.provider)) {
+    if (!matchesProviderId(plugin, targetProvider)) {
       return false;
     }
     if (scope.bundledOnly && !bundledSet.has(plugin.pluginId ?? plugin.id)) {

@@ -25,7 +25,7 @@ import { sanitizeEnrichedModelHeaders, sanitizeEnrichedRouterModels } from "../p
 import { flushRouterCaches, primeRouterCatalog, resolveProviderFlagships } from "../routing/router.js";
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./router-feature-carry.js";
 import { filterSameOriginWireBaseUrls, isSameOriginUrl } from "./router-origin-guard.js";
-import { rowWire } from "./row-wire.js";
+import { providerConnection, rowWire } from "./row-wire.js";
 
 const tempDirs: string[] = [];
 
@@ -500,5 +500,92 @@ export default {
     await primeRouterCatalog({});
     const flagships = resolveProviderFlagships({});
     expect(flagships["mixed-discovery"]).toBe("real-graded-model");
+  });
+
+  it("rejects unsupported wire values before registration and uses own-key-only lookups", () => {
+    // 1. filterSameOriginWireBaseUrls drops unsupported wire keys and prototype keys.
+    const filtered = filterSameOriginWireBaseUrls("http://127.0.0.1:8317", {
+      "anthropic-messages": "http://127.0.0.1:8317",
+      ...({ "unsupported-wire": "http://127.0.0.1:8317/v1", constructor: "http://127.0.0.1:8317/v1" } as Record<
+        string,
+        string
+      >),
+    });
+    expect(filtered).toEqual({ "anthropic-messages": "http://127.0.0.1:8317" });
+
+    // 2. parseRouterModelMapConfig drops unsupported wire values; resolveRouterModelMapping ignores prototype ownedBy.
+    const parsedMap = routerProviderSdk.parseRouterModelMapConfig({
+      version: 1,
+      entries: [
+        { routerId: "m-bad", canonical: "openai/gpt-6.2-astra", wire: "unsupported-wire" },
+        { routerId: "m-proto", canonical: "openai/gpt-6.2-astra", wire: "constructor" },
+        { routerId: "m-good", canonical: "openai/gpt-6.2-astra", wire: "openai-responses" },
+      ],
+    });
+    expect(parsedMap?.entries.find((e) => e.routerId === "m-bad")?.wire).toBeUndefined();
+    expect(parsedMap?.entries.find((e) => e.routerId === "m-proto")?.wire).toBeUndefined();
+    expect(parsedMap?.entries.find((e) => e.routerId === "m-good")?.wire).toBe("openai-responses");
+
+    const mapped = routerProviderSdk.resolveRouterModelMapping({
+      rawModel: { id: "mystery", ownedBy: "toString", api: "unsupported-wire" as never },
+      defaultApi: "openai-completions",
+      wireBaseUrls: { "openai-completions": "http://127.0.0.1:8317/v1" },
+      catalogLookup: {
+        findRow: () => undefined,
+        findByBareId: () => [],
+      },
+    });
+    expect(mapped.api).toBe("openai-completions");
+    expect(mapped.baseUrl).toBe("http://127.0.0.1:8317/v1");
+
+    // 3. sanitizeEnrichedRouterModels rejects unsupported wire values before registration.
+    const sanitized = sanitizeEnrichedRouterModels({
+      anchorBaseUrl: "http://127.0.0.1:8317",
+      defaultApi: "openai-completions",
+      wireBaseUrls: { "openai-completions": "http://127.0.0.1:8317/v1" },
+      rawModels: [{ id: "bad-wire-model" }, { id: "proto-wire-model" }],
+      enriched: [
+        {
+          id: "bad-wire-model",
+          name: "Bad Wire",
+          api: "unsupported-wire" as never,
+          baseUrl: "http://127.0.0.1:8317/bogus",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 32_000,
+          maxTokens: 4_096, // secret-scan-ok: model output token limit field
+        },
+        {
+          id: "proto-wire-model",
+          name: "Proto Wire",
+          api: "constructor" as never,
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 32_000,
+          maxTokens: 4_096, // secret-scan-ok: model output token limit field
+        },
+      ],
+    });
+    expect(sanitized.map((m) => ({ id: m.id, api: m.api, baseUrl: m.baseUrl }))).toEqual([
+      { id: "bad-wire-model", api: "openai-completions", baseUrl: "http://127.0.0.1:8317/v1" },
+      { id: "proto-wire-model", api: "openai-completions", baseUrl: "http://127.0.0.1:8317/v1" },
+    ]);
+
+    // 4. providerConnection and rowWire stay own-key only for prototype keys.
+    expect(providerConnection({ models: { providers: {} } }, "toString")).toBeUndefined();
+    expect(providerConnection({ models: { providers: {} } }, "constructor")).toBeUndefined();
+    expect(
+      rowWire({
+        provider: "my-custom-router",
+        row: { api: "constructor" },
+        connection: { api: "openai-completions", baseUrl: "http://127.0.0.1:8317/v1" },
+        wireBaseUrls: { "openai-completions": "http://127.0.0.1:8317/v1" },
+      }),
+    ).toEqual({
+      api: "constructor",
+      baseUrl: "http://127.0.0.1:8317/v1",
+    });
   });
 });

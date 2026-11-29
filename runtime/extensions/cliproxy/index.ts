@@ -1,0 +1,133 @@
+import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
+import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
+import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
+import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
+import {
+  enrichCliProxyDiscoveredModels,
+  generateCliProxyModelAliasesYaml,
+  getBundledCliProxyModelMap,
+  loadCliProxyOperatorModelMap,
+  parseCliProxyOperatorModelMap,
+  parseCliProxyPluginConfig,
+  type CliProxyCostModeInput,
+  type CliProxyInstanceConfig,
+  type CliProxyOperatorModelMap,
+  type CliProxyPluginConfig,
+} from "./src/model-map.js";
+import {
+  applyCliProxySessionAffinity,
+  createCliProxyStreamWrapper,
+  resolveCliProxyAffinityKey,
+} from "./src/stream-wrappers.js";
+import {
+  buildCliProxyWireBaseUrls,
+  CLIPROXY_DEFAULT_BASE_URL,
+  CLIPROXY_PROVIDER_ID,
+  normalizeCliProxyRootUrl,
+} from "./src/wires.js";
+
+export {
+  applyCliProxySessionAffinity,
+  buildCliProxyWireBaseUrls,
+  CLIPROXY_DEFAULT_BASE_URL,
+  CLIPROXY_PROVIDER_ID,
+  createCliProxyStreamWrapper,
+  enrichCliProxyDiscoveredModels,
+  generateCliProxyModelAliasesYaml,
+  getBundledCliProxyModelMap,
+  loadCliProxyOperatorModelMap,
+  normalizeCliProxyRootUrl,
+  parseCliProxyOperatorModelMap,
+  parseCliProxyPluginConfig,
+  resolveCliProxyAffinityKey,
+  type CliProxyCostModeInput,
+  type CliProxyInstanceConfig,
+  type CliProxyOperatorModelMap,
+  type CliProxyPluginConfig,
+};
+
+function readOwnProviderBaseUrl(cfg: PlayerOneConfig | undefined, providerId: string): string | undefined {
+  const providers = cfg?.models?.providers;
+  if (!providers || !Object.hasOwn(providers, providerId)) {
+    return undefined;
+  }
+  const trimmed = providers[providerId]?.baseUrl?.trim();
+  return trimmed || undefined;
+}
+
+function applyCliProxyConfig(cfg: PlayerOneConfig, defaultBaseUrl: string): PlayerOneConfig {
+  const existingBaseUrl = readOwnProviderBaseUrl(cfg, CLIPROXY_PROVIDER_ID);
+  return applyProviderConfigWithDefaultModels(cfg, {
+    agentModels: { ...cfg.agents?.defaults?.models },
+    providerId: CLIPROXY_PROVIDER_ID,
+    api: "openai-completions",
+    baseUrl: existingBaseUrl || defaultBaseUrl,
+    defaultModels: [],
+  });
+}
+
+export default definePluginEntry({
+  id: CLIPROXY_PROVIDER_ID,
+  name: "CLIProxyAPI",
+  description: "Bundled CLIProxyAPI router provider plugin (multi-wire, model mapping, session affinity)",
+  register(api) {
+    const pluginConfig = parseCliProxyPluginConfig(api.pluginConfig);
+    const defaultBaseUrl = pluginConfig.baseUrl ?? CLIPROXY_DEFAULT_BASE_URL;
+
+    api.registerProvider({
+      id: CLIPROXY_PROVIDER_ID,
+      label: "CLIProxyAPI",
+      docsPath: "/providers",
+      auth: [
+        createProviderApiKeyAuthMethod({
+          providerId: CLIPROXY_PROVIDER_ID,
+          methodId: "api-key",
+          label: "CLIProxyAPI API key",
+          hint: "Client key stored in the Vault (connects to your CLIProxyAPI router)",
+          optionKey: "cliproxyApiKey",
+          flagName: "--cliproxy-api-key",
+          envVar: "",
+          promptMessage: "Enter CLIProxyAPI client API key",
+          expectedProviders: [CLIPROXY_PROVIDER_ID],
+          applyConfig: (cfg) => applyCliProxyConfig(cfg, defaultBaseUrl),
+          wizard: {
+            choiceId: "cliproxy-api-key",
+            choiceLabel: "CLIProxyAPI API key",
+            groupId: CLIPROXY_PROVIDER_ID,
+            groupLabel: "CLIProxyAPI",
+            groupHint: "Client key stored in the Vault (connects to your CLIProxyAPI router)",
+          },
+        }),
+      ],
+      catalog: {
+        order: "simple",
+        run: async (ctx) => {
+          const apiKey = ctx.resolveProviderApiKey(CLIPROXY_PROVIDER_ID).apiKey; // secret-scan-ok: resolved runtime provider key
+          if (!apiKey) {
+            return null;
+          }
+          const configuredBaseUrl = readOwnProviderBaseUrl(ctx.config, CLIPROXY_PROVIDER_ID);
+          return {
+            provider: {
+              baseUrl: configuredBaseUrl || defaultBaseUrl,
+              api: "openai-completions",
+              apiKey,
+              models: [],
+            },
+          };
+        },
+      },
+      wireBaseUrls: (baseUrl) => buildCliProxyWireBaseUrls(baseUrl),
+      enrichDiscoveredModels: (ctx) =>
+        enrichCliProxyDiscoveredModels(ctx, {
+          pluginConfig,
+        }),
+      probeRouterCapabilities: (ctx) =>
+        probeRouterCapabilitiesDefault({
+          ...ctx,
+          wireBaseUrls: ctx.wireBaseUrls ?? buildCliProxyWireBaseUrls(ctx.baseUrl),
+        }),
+      wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn),
+    });
+  },
+});

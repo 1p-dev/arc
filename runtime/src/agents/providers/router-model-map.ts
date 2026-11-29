@@ -7,6 +7,7 @@ import {
   SELF_HOSTED_DEFAULT_COST,
   SELF_HOSTED_DEFAULT_MAX_TOKENS,
 } from "../self-hosted-provider-defaults.js";
+import { getOwnWireBaseUrl, isSupportedModelApi } from "./router-origin-guard.js";
 import type {
   DiscoveredRouterModelRaw,
   EnrichedRouterModel,
@@ -47,23 +48,23 @@ export type RouterCatalogueLookup = {
 const SAFE_PROVIDER_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const THINKING_SUFFIX_RE = /^(?<base>.+?)\((?<effort>off|minimal|low|medium|high|xhigh|max|adaptive)\)$/i;
 
-const OWNED_BY_TO_PROVIDER: Readonly<Record<string, string>> = {
-  anthropic: "anthropic",
-  claude: "anthropic",
-  openai: "openai",
-  google: "google",
-  gemini: "google",
-  xai: "xai",
-  "x-ai": "xai",
-  mistral: "mistral",
-  mistralai: "mistral",
-  deepseek: "deepseek",
-  moonshot: "moonshot",
-  moonshotai: "moonshot",
-  minimax: "minimax",
-  zai: "zai",
-  zhipu: "zai",
-};
+const OWNED_BY_TO_PROVIDER: ReadonlyMap<string, string> = new Map<string, string>([
+  ["anthropic", "anthropic"],
+  ["claude", "anthropic"],
+  ["openai", "openai"],
+  ["google", "google"],
+  ["gemini", "google"],
+  ["xai", "xai"],
+  ["x-ai", "xai"],
+  ["mistral", "mistral"],
+  ["mistralai", "mistral"],
+  ["deepseek", "deepseek"],
+  ["moonshot", "moonshot"],
+  ["moonshotai", "moonshot"],
+  ["minimax", "minimax"],
+  ["zai", "zai"],
+  ["zhipu", "zai"],
+]);
 
 const DEFAULT_MATCHERS: Required<RouterModelMapMatchers> = {
   stripThinkingSuffix: true,
@@ -166,7 +167,7 @@ function matchAgainstCatalogue(params: {
 
   // 2. `owned_by` hint + bare id.
   if (matchers.useOwnedByHint && ownedBy) {
-    const hintedProvider = OWNED_BY_TO_PROVIDER[ownedBy.trim().toLowerCase()];
+    const hintedProvider = OWNED_BY_TO_PROVIDER.get(ownedBy.trim().toLowerCase());
     if (hintedProvider) {
       for (const candidate of bareCandidates) {
         const hit = catalogLookup.findRow(hintedProvider, candidate, { followSupersession });
@@ -270,8 +271,16 @@ export function resolveRouterModelMapping(params: {
     }
   }
 
-  const chosenApi = matchedEntry?.wire ?? canonicalRow?.api ?? rawModel.api ?? defaultApi ?? "openai-completions";
-  const wireBaseUrl = wireBaseUrls?.[chosenApi];
+  const chosenApi: ModelApi = isSupportedModelApi(matchedEntry?.wire)
+    ? matchedEntry.wire
+    : isSupportedModelApi(canonicalRow?.api)
+      ? canonicalRow.api
+      : isSupportedModelApi(rawModel.api)
+        ? rawModel.api
+        : isSupportedModelApi(defaultApi)
+          ? defaultApi
+          : "openai-completions";
+  const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, chosenApi);
   const displayName =
     rawModel.displayName?.trim() ||
     (rawModel.name && rawModel.name.trim() !== routerId ? rawModel.name.trim() : undefined) ||
@@ -351,10 +360,12 @@ export function parseRouterModelMapConfig(raw: unknown): RouterModelMapConfig | 
     if (!routerId || !canonical) {
       continue;
     }
+    const trimmedWire = typeof row.wire === "string" ? row.wire.trim() : undefined;
+    const wire = trimmedWire && isSupportedModelApi(trimmedWire) ? trimmedWire : undefined;
     entries.push({
       routerId,
       canonical,
-      ...(typeof row.wire === "string" ? { wire: row.wire as ModelApi } : {}),
+      ...(wire ? { wire } : {}),
       ...(row.costMode === "canonical" ||
       row.costMode === "zero" ||
       row.costMode === "override" ||
