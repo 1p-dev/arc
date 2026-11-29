@@ -16,6 +16,7 @@ type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolve
 type ResolveMessagesForwardPluginScope = typeof import("./providers.js").resolveMessagesForwardPluginScope;
 type ResolveAllMessagesForwardPluginScope = typeof import("./providers.js").resolveAllMessagesForwardPluginScope;
 type ResolveCatalogueHookPluginIds = typeof import("./providers.js").resolveCatalogueHookPluginIds;
+type ResolveRouterPluginScopeForCapability = typeof import("./providers.js").resolveRouterPluginScopeForCapability;
 type ResolveSignInPluginScopeForCapability = typeof import("./providers.js").resolveSignInPluginScopeForCapability;
 
 const resolvePluginProvidersMock = vi.fn<ResolvePluginProviders>((_) => [] as ProviderPlugin[]);
@@ -30,6 +31,7 @@ const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForPro
 const resolveMessagesForwardPluginScopeMock = vi.fn<ResolveMessagesForwardPluginScope>(() => undefined);
 const resolveAllMessagesForwardPluginScopeMock = vi.fn<ResolveAllMessagesForwardPluginScope>(() => undefined);
 const resolveCatalogueHookPluginIdsMock = vi.fn<ResolveCatalogueHookPluginIds>((_) => ["player-one-models"]);
+const resolveRouterPluginScopeForCapabilityMock = vi.fn<ResolveRouterPluginScopeForCapability>(() => undefined);
 const resolveSignInPluginScopeForCapabilityMock = vi.fn<ResolveSignInPluginScopeForCapability>((params) => {
   const owning = resolveOwningPluginIdsForProviderMock(params);
   return owning && owning.length > 0 ? { pluginIds: owning, bundledIds: [] } : undefined;
@@ -96,6 +98,8 @@ describe("provider-runtime", () => {
       resolveAllMessagesForwardPluginScope: (params: unknown) =>
         resolveAllMessagesForwardPluginScopeMock(params as never),
       resolveCatalogueHookPluginIds: (params: unknown) => resolveCatalogueHookPluginIdsMock(params as never),
+      resolveRouterPluginScopeForCapability: (params: unknown) =>
+        resolveRouterPluginScopeForCapabilityMock(params as never),
       resolveSignInPluginScopeForCapability: (params: unknown) =>
         resolveSignInPluginScopeForCapabilityMock(params as never),
     }));
@@ -144,6 +148,8 @@ describe("provider-runtime", () => {
     resolveBundledUsagePluginIdsForProviderMock.mockReturnValue(undefined);
     resolveNonBundledProviderPluginIdsMock.mockReset();
     resolveNonBundledProviderPluginIdsMock.mockReturnValue([]);
+    resolveRouterPluginScopeForCapabilityMock.mockReset();
+    resolveRouterPluginScopeForCapabilityMock.mockReturnValue(undefined);
     resolveSignInPluginScopeForCapabilityMock.mockReset();
     resolveSignInPluginScopeForCapabilityMock.mockImplementation((params) => {
       const owning = resolveOwningPluginIdsForProviderMock(params);

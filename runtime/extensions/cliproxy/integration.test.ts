@@ -415,7 +415,7 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       {},
       "cliproxy-remote",
       "claude-sonnet-5-5",
-      { cacheRetention: "long" },
+      undefined,
       undefined,
       "agent-1",
     );
