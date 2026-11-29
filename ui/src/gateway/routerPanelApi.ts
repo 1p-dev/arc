@@ -6,6 +6,16 @@ import type { GatewayClient } from "./client";
 
 export const ROUTER_INSTANCE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
+/** True only for CLIProxyAPI router providers that expose the isolated Management UI controls. */
+export function isCliProxyRouterProviderId(providerId: string | undefined): boolean {
+  return typeof providerId === "string" && providerId.trim().toLowerCase() === "cliproxy";
+}
+
+/** Top-level UI launch route that mints a one-time router sign-in code in a fresh tab. */
+export function routerPanelLaunchPath(instanceId: string): string {
+  return `/admin/routers/${encodeURIComponent(instanceId)}`;
+}
+
 export type RouterPanelUnavailableReason =
   | "not_found"
   | "not_router_provider"
@@ -13,7 +23,8 @@ export type RouterPanelUnavailableReason =
   | "missing_base_url"
   | "router_origin_not_configured"
   | "missing_management_key"
-  | "management_key_invalid";
+  | "management_key_invalid"
+  | "vault_unavailable";
 
 export interface RouterManagementKeySummary {
   id: string;

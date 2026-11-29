@@ -31,6 +31,8 @@ const CSRF_SHAPE = /^arc_rp_[A-Za-z0-9_-]{43}$/;
 export interface RouterPanelBinding {
   instanceId: string;
   managementKeyVaultItemId: string;
+  /** Canonical normalized router upstream root URL; codes and sessions fail closed if the endpoint moves. */
+  upstreamRoot: string;
 }
 
 type CodeGrant = RouterPanelBinding & {
@@ -81,7 +83,7 @@ function cookieValues(header: string | string[] | undefined, cookieName: string)
     .map((part) => part.slice(cookieName.length + 1));
 }
 
-/** Mints a single-use, 2-minute sign-in code bound to one router instance and Vault item. */
+/** Mints a single-use, 2-minute sign-in code bound to one router instance, Vault item, and canonical upstream root. */
 export function mintRouterSigninCode(
   binding: RouterPanelBinding,
   now: number = Date.now(),
@@ -92,6 +94,7 @@ export function mintRouterSigninCode(
   remember(codes, MAX_CODES, code, {
     instanceId: binding.instanceId,
     managementKeyVaultItemId: binding.managementKeyVaultItemId,
+    upstreamRoot: binding.upstreamRoot,
     expiresAt,
   });
   return { code, expiresAt };
@@ -116,6 +119,7 @@ export function redeemRouterSigninCode(
     !grant ||
     grant.instanceId !== expected.instanceId ||
     grant.managementKeyVaultItemId !== expected.managementKeyVaultItemId ||
+    grant.upstreamRoot !== expected.upstreamRoot ||
     grant.expiresAt <= now
   ) {
     return null;
@@ -127,6 +131,7 @@ export function redeemRouterSigninCode(
   remember(sessions, MAX_SESSIONS, sessionToken, {
     instanceId: expected.instanceId,
     managementKeyVaultItemId: expected.managementKeyVaultItemId,
+    upstreamRoot: expected.upstreamRoot,
     csrfToken,
     expiresAt,
   });
@@ -150,6 +155,7 @@ export function resolveRouterSession(
       grant &&
       grant.instanceId === expected.instanceId &&
       grant.managementKeyVaultItemId === expected.managementKeyVaultItemId &&
+      grant.upstreamRoot === expected.upstreamRoot &&
       grant.expiresAt > now
     ) {
       return { csrfToken: grant.csrfToken, expiresAt: grant.expiresAt }; // secret-scan-ok -- in-memory session CSRF token

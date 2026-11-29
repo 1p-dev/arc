@@ -10,10 +10,11 @@
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
 import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
-import type { GatewayRequestHandlers } from "../server-methods/types.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/types.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
   isCliProxyProviderRecord,
@@ -35,6 +36,27 @@ const log = createSubsystemLogger("router-panel-rpc");
 const OPERATOR_ONLY_MESSAGE =
   "Router management panel controls are operator-only on Admin -> Accounts and cannot be called by agents or tools.";
 
+/**
+ * Authoritative operator-admin check for router management panel RPCs and
+ * security-sensitive edits to linked router providers. Blocks agents,
+ * local-runtime capabilities, non-operator apps, backend `gateway-client`
+ * connections, non-operator roles, and operator connections lacking `operator.admin`.
+ */
+export function isAuthoritativeRouterOperator(client: GatewayClient | null | undefined): boolean {
+  if (!isOperatorCaller(client)) {
+    return false;
+  }
+  const role = client?.connect?.role;
+  if (role !== undefined && role !== "operator") {
+    return false;
+  }
+  const scopes = client?.connect?.scopes;
+  if (scopes !== undefined && !scopes.includes(ADMIN_SCOPE)) {
+    return false;
+  }
+  return true;
+}
+
 export type RouterPanelUnavailableReason =
   | "not_found"
   | "not_router_provider"
@@ -42,7 +64,8 @@ export type RouterPanelUnavailableReason =
   | "missing_base_url"
   | "router_origin_not_configured"
   | "missing_management_key"
-  | "management_key_invalid";
+  | "management_key_invalid"
+  | "vault_unavailable";
 
 export interface RouterPanelStatusResponse {
   instanceId: string;
@@ -121,6 +144,13 @@ async function computeRouterPanelStatus(
     if (validated.ok) {
       status.managementKeyLinked = true;
       status.managementKeyItem = validated.item;
+    } else if (validated.code === "locked" || validated.code === "unavailable") {
+      return {
+        ...status,
+        managementKeyLinked: true,
+        reason: "vault_unavailable",
+        reasonDetail: validated.message,
+      };
     } else {
       return {
         ...status,
@@ -174,7 +204,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
 
   return {
     "routers.panel.status": async ({ params, respond, client }) => {
-      if (!isOperatorCaller(client)) {
+      if (!isAuthoritativeRouterOperator(client)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
         return;
       }
@@ -192,7 +222,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     },
 
     "routers.panel.setManagementKey": async ({ params, respond, client }) => {
-      if (!isOperatorCaller(client)) {
+      if (!isAuthoritativeRouterOperator(client)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
         return;
       }
@@ -247,7 +277,10 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
 
       const validated = await resolvedDeps.validateVaultItem(vaultItemId);
       if (!validated.ok) {
-        const code = validated.code === "unavailable" ? ErrorCodes.UNAVAILABLE : ErrorCodes.INVALID_REQUEST;
+        const code =
+          validated.code === "locked" || validated.code === "unavailable"
+            ? ErrorCodes.UNAVAILABLE
+            : ErrorCodes.INVALID_REQUEST;
         respond(false, undefined, errorShape(code, validated.message));
         return;
       }
@@ -280,7 +313,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     },
 
     "routers.panel.clearManagementKey": async ({ params, respond, client }) => {
-      if (!isOperatorCaller(client)) {
+      if (!isAuthoritativeRouterOperator(client)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
         return;
       }
@@ -334,7 +367,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     },
 
     "routers.panel.signin": async ({ params, respond, client }) => {
-      if (!isOperatorCaller(client)) {
+      if (!isAuthoritativeRouterOperator(client)) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
         return;
       }
@@ -348,9 +381,12 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
-      if (!status.ready || !status.routerOrigin || !status.managementKeyItem) {
+      const upstreamRoot = normalizeRouterUpstreamRootUrl(resolvedDeps.getProvider(instanceId)?.baseUrl);
+      if (!status.ready || !status.routerOrigin || !status.managementKeyItem || !upstreamRoot) {
         const errorCode =
-          status.reason === "router_origin_not_configured" || status.reason === "management_key_invalid"
+          status.reason === "router_origin_not_configured" ||
+          status.reason === "management_key_invalid" ||
+          status.reason === "vault_unavailable"
             ? ErrorCodes.UNAVAILABLE
             : ErrorCodes.INVALID_REQUEST;
         respond(
@@ -364,7 +400,11 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       }
 
       const { code, expiresAt } = mintRouterSigninCode(
-        { instanceId, managementKeyVaultItemId: status.managementKeyItem.id },
+        {
+          instanceId,
+          managementKeyVaultItemId: status.managementKeyItem.id,
+          upstreamRoot,
+        },
         resolvedDeps.now(),
       );
       const url = `${status.routerOrigin}${ROUTER_PANEL_PATH_PREFIX}${instanceId}/signin?code=${encodeURIComponent(code)}`;

@@ -12,8 +12,8 @@ import { useGateway } from "@/gateway/hooks";
 import {
   clearRouterPanelManagementKey,
   getRouterPanelStatus,
-  mintRouterPanelSignin,
   ROUTER_INSTANCE_ID_RE,
+  routerPanelLaunchPath,
   setRouterPanelManagementKey,
   type RouterPanelStatus,
 } from "@/gateway/routerPanelApi";
@@ -24,7 +24,7 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
   const gateway = useGateway();
   const [status, setStatus] = useState<RouterPanelStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"save" | "clear" | "open" | null>(null);
+  const [busy, setBusy] = useState<"save" | "clear" | null>(null);
   const [keyInput, setKeyInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -110,21 +110,7 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
     }
   };
 
-  const handleOpenPanel = async () => {
-    setBusy("open");
-    setError(null);
-    try {
-      const result = await mintRouterPanelSignin(gateway, instanceId);
-      const opened = window.open(result.url, "_blank", "noopener,noreferrer");
-      if (!opened) {
-        setError("Pop-up blocked by the browser. Allow pop-ups or open /admin/routers/" + instanceId + " directly.");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not open the router management panel.");
-    } finally {
-      setBusy(null);
-    }
-  };
+  const launchHref = routerPanelLaunchPath(instanceId);
 
   return (
     <section className="space-y-2" data-router-panel-section>
@@ -135,11 +121,13 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
           The management key stays in your Vault and is injected server-side.
         </p>
 
-        {status.managementKeyLinked && status.managementKeyItem ? (
+        {status.managementKeyLinked ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 font-medium text-foreground">
               <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-              {status.managementKeyItem.title || status.managementKeyItem.name}
+              {status.managementKeyItem
+                ? status.managementKeyItem.title || status.managementKeyItem.name
+                : "Management key linked in Vault"}
             </span>
             <Button
               type="button"
@@ -191,16 +179,19 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
         ) : null}
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            disabled={!status.ready || busy !== null}
-            onClick={() => void handleOpenPanel()}
-            className="h-8 text-xs"
-          >
-            <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            {busy === "open" ? "Opening…" : "Open Router Panel"}
-          </Button>
+          {status.ready && busy === null ? (
+            <Button asChild size="sm" className="h-8 text-xs">
+              <a href={launchHref} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Open Router Panel
+              </a>
+            </Button>
+          ) : (
+            <Button type="button" size="sm" disabled className="h-8 text-xs">
+              <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Open Router Panel
+            </Button>
+          )}
         </div>
       </div>
     </section>

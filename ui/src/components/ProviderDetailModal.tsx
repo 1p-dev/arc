@@ -26,6 +26,7 @@ import type { AgentUseView } from "@/lib/agentUse";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
+import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 
 /**
  * A provider's official status page, from its model catalogue file (the
@@ -179,14 +180,15 @@ export function ProviderDetailModal({
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
     const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId);
     const noDetails = nothingToSay && !twoColumns;
+    const routerPanelEligible = Boolean(showRouterPanelControls) && isCliProxyRouterProviderId(providerId);
     const factsColumn =
-      facts.groups.length > 0 || noDetails || showRouterPanelControls ? (
+      facts.groups.length > 0 || noDetails || routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">
           {facts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
           ))}
-          {showRouterPanelControls ? <RouterPanelSection instanceId={providerId} /> : null}
-          {noDetails && !showRouterPanelControls ? (
+          {routerPanelEligible ? <RouterPanelSection instanceId={providerId} /> : null}
+          {noDetails && !routerPanelEligible ? (
             <p className="text-sm text-muted-foreground">No more details available.</p>
           ) : null}
         </div>

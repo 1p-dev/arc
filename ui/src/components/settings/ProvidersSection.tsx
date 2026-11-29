@@ -72,6 +72,7 @@ import {
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
+import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -2155,7 +2156,7 @@ export function ProvidersSection({
           onSetAgentUse={(allowed) => void handleSetAgentUse(detailProvider, allowed)}
           settingAgentUse={settingAgentUse === detailProvider.id}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
-          showRouterPanelControls
+          showRouterPanelControls={isCliProxyRouterProviderId(detailProvider.canonicalProvider ?? detailProvider.provider)}
           onRename={
             detailProvider.source === "profile"
               ? (name) => handleRenameAccount(detailProvider.id, name)

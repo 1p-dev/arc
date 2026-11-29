@@ -86,9 +86,38 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
+import {
+  hasProtectedRouterPanelMetaKey,
+  isLinkedRouterProvider,
+  mergePreservingRouterPanelMeta,
+  normalizeRouterUpstreamRootUrl,
+} from "../router-panel/config.js";
+import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+const ROUTER_PANEL_META_PROTECTED_MESSAGE =
+  "meta.routerPanel is server-owned and can only be managed via operator router panel RPCs.";
+const LINKED_ROUTER_OPERATOR_ONLY_MESSAGE =
+  "Only the operator may change the endpoint, type, enabled state, or registration of a router provider with a linked management key.";
+
+function routerProviderSecurityChange(
+  existing: ReturnType<typeof getProvider>,
+  next: { baseUrl?: string; type: string; enabled: boolean },
+): { endpointOrTypeChanged: boolean; enabledChanged: boolean; disabled: boolean } {
+  if (!existing) {
+    return { endpointOrTypeChanged: false, enabledChanged: false, disabled: !next.enabled };
+  }
+  const existingRoot = normalizeRouterUpstreamRootUrl(existing.baseUrl);
+  const nextRoot = normalizeRouterUpstreamRootUrl(next.baseUrl);
+  const rawBaseChanged = (existing.baseUrl?.trim() || undefined) !== (next.baseUrl?.trim() || undefined);
+  return {
+    endpointOrTypeChanged: nextRoot !== existingRoot || rawBaseChanged || next.type !== existing.type,
+    enabledChanged: next.enabled !== existing.enabled,
+    disabled: !next.enabled,
+  };
+}
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
   // A credential refused (or not verifiable) BEFORE the profile was linked: the
@@ -502,7 +531,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     respond(true, { provider: getProvider(id) ?? null }, undefined);
   },
 
-  "providers.set": async ({ params, respond }) => {
+  "providers.set": async ({ params, respond, client }) => {
     if (!validateProvidersSetParams(params)) {
       respond(
         false,
@@ -519,12 +548,34 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
       return;
     }
+    if (hasProtectedRouterPanelMetaKey(parsed.value.meta)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ROUTER_PANEL_META_PROTECTED_MESSAGE));
+      return;
+    }
     const connectionProblem = providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
     }
     try {
+      const existing = getProvider(parsed.value.id);
+      const nextEnabled = resolveUpsertEnabled({
+        requested: parsed.value.enabled,
+        existing: existing?.enabled,
+      });
+      const change = routerProviderSecurityChange(existing, {
+        baseUrl: parsed.value.baseUrl,
+        type: parsed.value.type,
+        enabled: nextEnabled,
+      });
+      if (
+        isLinkedRouterProvider(existing) &&
+        (change.endpointOrTypeChanged || change.enabledChanged) &&
+        !isAuthoritativeRouterOperator(client)
+      ) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+        return;
+      }
       const discovery = parsed.value.discovery ?? false;
       upsertProvider(
         {
@@ -532,15 +583,15 @@ export const providersHandlers: GatewayRequestHandlers = {
           type: parsed.value.type,
           baseUrl: parsed.value.baseUrl,
           api: parsed.value.api,
-          enabled: resolveUpsertEnabled({
-            requested: parsed.value.enabled,
-            existing: getProvider(parsed.value.id)?.enabled,
-          }),
+          enabled: nextEnabled,
           discovery,
-          meta: parsed.value.meta,
+          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
         },
         "operator",
       );
+      if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
+        forgetRouterPanelSessions(parsed.value.id);
+      }
       // A newly enabled discovery provider has no models in the cache yet, and
       // the background refresh is TTL-gated (up to 5 min), so the picker would
       // show it empty until the TTL lapsed. Kick an immediate refresh (bypasses
@@ -564,7 +615,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "providers.delete": async ({ params, respond }) => {
+  "providers.delete": async ({ params, respond, client }) => {
     if (!validateProvidersDeleteParams(params)) {
       respond(
         false,
@@ -577,6 +628,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { id } = params as { id: string };
+    const existing = getProvider(id);
+    if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+      return;
+    }
     try {
       // "Remove a provider" removes every runtime credential binding, not just
       // the store row. Provider-owned vault items are deleted; independently
@@ -630,7 +686,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "providers.setEnabled": async ({ params, respond }) => {
+  "providers.setEnabled": async ({ params, respond, client }) => {
     if (!validateProvidersSetEnabledParams(params)) {
       respond(
         false,
@@ -643,9 +699,14 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { id, enabled } = params as { id: string; enabled: boolean };
+    const existing = getProvider(id);
+    if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+      return;
+    }
     try {
       setProviderEnabled(id, enabled, "operator");
-      if (!enabled) {
+      if (!enabled || (existing && existing.enabled !== enabled)) {
         forgetRouterPanelSessions(id);
       }
       emitCatalogChanged("providers.setEnabled");
@@ -918,6 +979,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
       return;
     }
+    if (hasProtectedRouterPanelMetaKey(parsed.value.meta)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ROUTER_PANEL_META_PROTECTED_MESSAGE));
+      return;
+    }
     // Whether the account is on a plan is asked only where the provider's
     // catalogue file offers the question (`account.accountPlan`, or
     // `planUnlessDeclined`, where the answer starts on), and is checked before
@@ -946,6 +1011,26 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       const providerId = normalizeProviderId(parsed.value.id);
       const known = getKnownProvider(providerId);
+      const existing =
+        getProvider(parsed.value.id) ?? (providerId !== parsed.value.id ? getProvider(providerId) : undefined);
+      const nextBaseUrl = parsed.value.baseUrl ?? known?.baseUrl;
+      const nextEnabled = resolveUpsertEnabled({
+        requested: parsed.value.enabled,
+        existing: existing?.enabled,
+      });
+      const change = routerProviderSecurityChange(existing, {
+        baseUrl: nextBaseUrl,
+        type: parsed.value.type,
+        enabled: nextEnabled,
+      });
+      if (
+        isLinkedRouterProvider(existing) &&
+        (change.endpointOrTypeChanged || change.enabledChanged) &&
+        !isAuthoritativeRouterOperator(client)
+      ) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
+        return;
+      }
       // Multi-account: the credential is stored under `<provider>:<label>`
       // (default "default"). A DISTINCT label adds a SECOND account for the same
       // provider instead of overwriting the first -- and resolveAuthProfileOrder
@@ -1029,18 +1114,21 @@ export const providersHandlers: GatewayRequestHandlers = {
         {
           id: parsed.value.id,
           type: parsed.value.type,
-          baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
+          baseUrl: nextBaseUrl,
           api: parsed.value.api ?? known?.api,
           // Reconnecting never silently re-enables a switched-off provider.
-          enabled: resolveUpsertEnabled({
-            requested: parsed.value.enabled,
-            existing: getProvider(parsed.value.id)?.enabled,
-          }),
+          enabled: nextEnabled,
           discovery,
-          meta: parsed.value.meta,
+          meta: mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta),
         },
         "connect",
       );
+      if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
+        forgetRouterPanelSessions(parsed.value.id);
+        if (providerId !== parsed.value.id) {
+          forgetRouterPanelSessions(providerId);
+        }
+      }
       if (discovery) {
         // A connect writes the credential, which is exactly the event a refused
         // key was backed off waiting for. Clear the back-off so the new key is

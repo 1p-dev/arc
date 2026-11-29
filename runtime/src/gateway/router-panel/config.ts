@@ -116,3 +116,31 @@ export function withRouterPanelMeta(
   }
   return Object.keys(base).length > 0 ? base : undefined;
 }
+
+/** True when a caller-supplied provider `meta` object attempts to set or clear server-owned `routerPanel`. */
+export function hasProtectedRouterPanelMetaKey(meta: unknown): boolean {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return false;
+  }
+  return Object.prototype.hasOwnProperty.call(meta, "routerPanel");
+}
+
+/** Preserves server-owned `meta.routerPanel` from `existingMeta` across routine general provider edits. */
+export function mergePreservingRouterPanelMeta(
+  incomingMeta: Record<string, unknown> | undefined,
+  existingMeta: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const existingPanel = readRouterPanelMeta(existingMeta);
+  if (!existingPanel) {
+    return incomingMeta;
+  }
+  return withRouterPanelMeta(incomingMeta, existingPanel);
+}
+
+/** True when `record` is a CLIProxyAPI router with a linked operator management key. */
+export function isLinkedRouterProvider(record: ProviderRecord | undefined): boolean {
+  if (!record || !isCliProxyProviderRecord(record)) {
+    return false;
+  }
+  return Boolean(readRouterPanelMeta(record.meta)?.managementKeyVaultItemId);
+}

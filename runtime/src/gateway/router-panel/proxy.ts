@@ -32,7 +32,7 @@ import {
   routerSessionClearCookieHeader,
   routerSessionCookieHeader,
 } from "./signin.js";
-import { readRouterManagementKeySecret } from "./vault-key.js";
+import { readRouterManagementKeySecret, type RouterVaultFailureCode } from "./vault-key.js";
 
 const log = createSubsystemLogger("router-panel");
 
@@ -71,7 +71,9 @@ const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export interface RouterPanelProxyDeps {
   resolveRouterOrigin?: () => string | undefined;
   getProvider?: (id: string) => ProviderRecord | undefined;
-  readManagementKey?: (itemId: string) => Promise<{ ok: true; secret: string } | { ok: false; message: string }>;
+  readManagementKey?: (
+    itemId: string,
+  ) => Promise<{ ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string }>;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -289,7 +291,11 @@ export function createRouterPanelHttpHandler(
       const code = params.get("code") ?? "";
       const redeemed = redeemRouterSigninCode(
         code,
-        { instanceId, managementKeyVaultItemId: target.managementKeyVaultItemId },
+        {
+          instanceId,
+          managementKeyVaultItemId: target.managementKeyVaultItemId,
+          upstreamRoot: target.upstreamRoot,
+        },
         nowFn(),
       );
       if (!redeemed) {
@@ -329,7 +335,11 @@ export function createRouterPanelHttpHandler(
 
     const session = resolveRouterSession(
       req.headers.cookie,
-      { instanceId, managementKeyVaultItemId: target.managementKeyVaultItemId },
+      {
+        instanceId,
+        managementKeyVaultItemId: target.managementKeyVaultItemId,
+        upstreamRoot: target.upstreamRoot,
+      },
       secure,
       nowFn(),
     );
@@ -342,6 +352,12 @@ export function createRouterPanelHttpHandler(
     if (subpath === "") {
       if (method !== "GET" && method !== "HEAD") {
         sendText(res, 405, "Method Not Allowed");
+        return;
+      }
+      const fetchSite =
+        typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].trim().toLowerCase() : "";
+      if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+        sendText(res, 403, "Forbidden");
         return;
       }
       res.statusCode = 303;
@@ -427,10 +443,23 @@ export function createRouterPanelHttpHandler(
       return;
     }
 
-    const secretResult = await readKey(target.managementKeyVaultItemId);
+    let secretResult: { ok: true; secret: string } | { ok: false; code?: RouterVaultFailureCode; message: string };
+    try {
+      secretResult = await readKey(target.managementKeyVaultItemId);
+    } catch {
+      log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId} code=unavailable`);
+      sendText(res, 503, "Vault is currently unavailable.");
+      return;
+    }
     if (!secretResult.ok) {
-      log.warn(`evt=router_panel_vault_read_failed instanceId=${instanceId}`);
-      sendText(res, 503, "Router management key could not be read from Vault.");
+      log.warn(
+        `evt=router_panel_vault_read_failed instanceId=${instanceId} code=${secretResult.code ?? "unavailable"}`,
+      );
+      const body =
+        secretResult.code === "locked"
+          ? "Vault is locked. Unlock the Vault and retry."
+          : "Router management key could not be read from Vault.";
+      sendText(res, 503, body);
       return;
     }
 

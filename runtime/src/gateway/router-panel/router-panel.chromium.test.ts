@@ -123,6 +123,7 @@ const PANEL_SHA256 = sha256Hex(Buffer.from(PANEL_HTML, "utf8"));
 
 describe.skipIf(!chromiumAvailable)("router panel isolated origin in Chromium (A-1128-06 Step 4)", () => {
   let upstreamServer: Server;
+  let upstreamOrigin = "";
   let gatewayServer: Server;
   let gatewayPort = 0;
   let upstreamAuthSeen = "";
@@ -149,7 +150,7 @@ describe.skipIf(!chromiumAvailable)("router panel isolated origin in Chromium (A
       res.end("not found");
     });
     await new Promise<void>((resolve) => upstreamServer.listen(0, "127.0.0.1", resolve));
-    const upstreamOrigin = `http://127.0.0.1:${(upstreamServer.address() as AddressInfo).port}`;
+    upstreamOrigin = `http://127.0.0.1:${(upstreamServer.address() as AddressInfo).port}`;
 
     const providers = new Map<string, ProviderRecord>([
       [
@@ -176,7 +177,21 @@ describe.skipIf(!chromiumAvailable)("router panel isolated origin in Chromium (A
         res.statusCode = 200;
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.end(
-          `<!doctype html><html><head><title>Arc UI</title></head><body><script>localStorage.setItem(${JSON.stringify(IDENTITY_KEY)}, ${JSON.stringify(FAKE_IDENTITY)});localStorage.setItem(${JSON.stringify(DEVICE_AUTH_KEY)}, ${JSON.stringify(FAKE_DEVICE_AUTH)});</script></body></html>`,
+          `<!doctype html><html><head><title>Arc UI</title></head><body><a id="open-router-panel" href="/admin/routers/cliproxy" target="_blank" rel="noopener noreferrer">Open Router Panel</a><script>localStorage.setItem(${JSON.stringify(IDENTITY_KEY)}, ${JSON.stringify(FAKE_IDENTITY)});localStorage.setItem(${JSON.stringify(DEVICE_AUTH_KEY)}, ${JSON.stringify(FAKE_DEVICE_AUTH)});</script></body></html>`,
+        );
+        return;
+      }
+      if (req.url === "/admin/routers/cliproxy") {
+        const { code } = mintRouterSigninCode({
+          instanceId: "cliproxy",
+          managementKeyVaultItemId: VAULT_ITEM_ID,
+          upstreamRoot: upstreamOrigin,
+        });
+        const signinUrl = `${routerOrigin}/__router__/cliproxy/signin?code=${encodeURIComponent(code)}`;
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(
+          `<!doctype html><html><body><script>window.location.replace(${JSON.stringify(signinUrl)});</script></body></html>`,
         );
         return;
       }
@@ -231,14 +246,8 @@ describe.skipIf(!chromiumAvailable)("router panel isolated origin in Chromium (A
       await uiPage.goto(`${uiOrigin}/ui`, { waitUntil: "load" });
       expect(await uiPage.evaluate((k) => localStorage.getItem(k), IDENTITY_KEY)).toBe(FAKE_IDENTITY);
 
-      // 2. Open the minted one-time sign-in URL on the dedicated router origin in a new tab.
-      const { code } = mintRouterSigninCode({ instanceId: "cliproxy", managementKeyVaultItemId: VAULT_ITEM_ID });
-      const signinUrl = `${routerOrigin}/__router__/cliproxy/signin?code=${encodeURIComponent(code)}`;
-
-      const [panelPage] = await Promise.all([
-        context.waitForEvent("page"),
-        uiPage.evaluate((url) => window.open(url, "_blank", "noopener,noreferrer"), signinUrl),
-      ]);
+      // 2. Click the native `<a target="_blank" rel="noopener noreferrer">` launch link under real user activation.
+      const [panelPage] = await Promise.all([context.waitForEvent("page"), uiPage.click("#open-router-panel")]);
       await panelPage.waitForFunction(() => document.title.startsWith("panel-report:"), { timeout: 10_000 });
       const title = await panelPage.title();
       const report = JSON.parse(title.slice("panel-report:".length)) as {
