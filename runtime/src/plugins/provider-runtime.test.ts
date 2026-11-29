@@ -1078,13 +1078,7 @@ describe("provider-runtime", () => {
       "anthropic-messages": "http://127.0.0.1:8317",
       "openai-responses": "http://127.0.0.1:8317/v1",
     });
-    expect(
-      wrapProviderStreamFn({
-        provider: "router-work",
-        config: disabledGlobally,
-        context: { provider: "router-work", modelId: "m1", streamFn: vi.fn() },
-      }),
-    ).toBe(wrappedFn);
+    expect(resolvePluginProvidersMock).toHaveBeenCalledTimes(1);
     expect(resolvePluginProvidersMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         onlyPluginIds: ["router-ext"],
@@ -1100,6 +1094,13 @@ describe("provider-runtime", () => {
         }),
       }),
     );
+    expect(
+      wrapProviderStreamFn({
+        provider: "router-work",
+        config: disabledGlobally,
+        context: { provider: "router-work", modelId: "m1", streamFn: vi.fn() },
+      }),
+    ).toBe(wrappedFn);
 
     // Explicit deny and explicit per-plugin disable must never be bypassed by router hooks or wrapProviderStreamFn.
     for (const blockedConfig of [
