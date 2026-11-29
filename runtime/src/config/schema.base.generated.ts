@@ -1357,6 +1357,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       faultInjection: {
                         type: "boolean",
                       },
+                      canonicalRef: {
+                        type: "string",
+                        minLength: 1,
+                      },
+                      contextWindowKnown: {
+                        type: "boolean",
+                      },
+                      maxTokensKnown: {
+                        type: "boolean",
+                      },
+                      costUnknown: {
+                        type: "boolean",
+                      },
                     },
                     required: ["id", "name"],
                     additionalProperties: false,
