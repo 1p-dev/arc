@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPublishedCatalogue,
   INHERITS_FROM_MIN_RUNTIME,
   readProviderFile,
   resolveCatalogueInheritance,
   type ProviderFile,
 } from "./catalogue-format.js";
+import {
+  buildCatalogueSnapshot,
+  catalogueSourceDir,
+  loadCatalogueSources,
+  readCatalogueSources,
+} from "./catalogue-holder.js";
 
 function makeCanonicalAnthropicFile(): ProviderFile {
   return {
@@ -108,8 +115,8 @@ describe("catalogue inheritsFrom row pointer", () => {
     expect(child.tokenizerFamily).toBe("anthropic");
   });
 
-  it("gates inheritsFrom on minRuntimeVersion >= 4.0.44 and drops the row cleanly on older runtimes", () => {
-    expect(INHERITS_FROM_MIN_RUNTIME).toBe("4.0.44");
+  it("gates inheritsFrom on minRuntimeVersion >= 4.0.45 and drops the row cleanly on older runtimes", () => {
+    expect(INHERITS_FROM_MIN_RUNTIME).toBe("4.0.45");
 
     const missingVersion = {
       provider: "sample-router",
@@ -134,7 +141,7 @@ describe("catalogue inheritsFrom row pointer", () => {
       expect(missingRes.errors.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
     }
 
-    for (const tooOld of ["4.0.40", "4.0.41", "4.0.42", "4.0.43"]) {
+    for (const tooOld of ["4.0.40", "4.0.41", "4.0.42", "4.0.43", "4.0.44"]) {
       const oldVersion = {
         provider: "sample-router",
         superseded: {},
@@ -175,8 +182,8 @@ describe("catalogue inheritsFrom row pointer", () => {
         },
       ],
     };
-    // Older shipped runtimes (4.0.41, 4.0.42, 4.0.43) drop the row cleanly before validation.
-    for (const olderRuntime of ["4.0.41", "4.0.42", "4.0.43"]) {
+    // Older shipped runtimes (including v4.0.44 Beta hotfix) drop the row cleanly before validation.
+    for (const olderRuntime of ["4.0.41", "4.0.42", "4.0.43", "4.0.44", "4.0.44-dev"]) {
       const strictRead = readProviderFile(gated, {
         provider: "sample-router",
         runtimeVersion: olderRuntime,
@@ -238,7 +245,7 @@ describe("catalogue inheritsFrom row pointer", () => {
           id: "early-child",
           name: "Early Child",
           inheritsFrom: "anthropic/claude-sonnet-5-5",
-          minRuntimeVersion: "4.0.44",
+          minRuntimeVersion: "4.0.45",
           cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
         } as unknown as ProviderFile["models"][number],
       ],
@@ -344,7 +351,7 @@ describe("catalogue inheritsFrom row pointer", () => {
     }
   });
 
-  it("allows recommended with minRuntimeVersion when every chat row is gated at or above it (4.0.43-dev vs 4.0.44-dev)", () => {
+  it("allows recommended with minRuntimeVersion when every chat row is gated at or above it (4.0.44 / 4.0.44-dev vs 4.0.45 / 4.0.45-dev)", () => {
     const anthropic = makeCanonicalAnthropicFile();
     const allGatedRouter = {
       provider: "player-one-sample",
@@ -369,13 +376,13 @@ describe("catalogue inheritsFrom row pointer", () => {
           id: "claude-sonnet-later",
           name: "Claude Sonnet Later",
           inheritsFrom: "anthropic/claude-sonnet-5-5",
-          minRuntimeVersion: "4.0.45",
+          minRuntimeVersion: "4.0.46",
         },
       ],
     };
 
-    // Pre-4.0.44 runtimes (including mai's 4.0.43-dev) drop every chat row cleanly -> 0 rows, no errors.
-    for (const older of ["4.0.42", "4.0.43", "4.0.43-dev"]) {
+    // Pre-4.0.45 runtimes (including v4.0.44 Beta hotfix and 4.0.43-dev / 4.0.44-dev) drop every chat row cleanly -> 0 rows, no errors.
+    for (const older of ["4.0.42", "4.0.43", "4.0.43-dev", "4.0.44", "4.0.44-dev"]) {
       const read = readProviderFile(allGatedRouter, {
         provider: "player-one-sample",
         runtimeVersion: older,
@@ -386,8 +393,8 @@ describe("catalogue inheritsFrom row pointer", () => {
       }
     }
 
-    // 4.0.44-dev and 4.0.44 keep the recommended row and resolve inheritsFrom cleanly.
-    for (const current of ["4.0.44-dev", "4.0.44", "0.0.0"]) {
+    // 4.0.45-dev, 4.0.45, and unstamped 0.0.0 / 0.0.0-dev.* builds keep the recommended row and resolve inheritsFrom cleanly.
+    for (const current of ["4.0.45-dev", "4.0.45", "0.0.0", "0.0.0-dev.202611291915+38647b1"]) {
       const read = readProviderFile(allGatedRouter, {
         provider: "player-one-sample",
         runtimeVersion: current,
@@ -399,11 +406,49 @@ describe("catalogue inheritsFrom row pointer", () => {
       const resolved = resolveCatalogueInheritance([anthropic, read.value]);
       expect(resolved.ok, `resolve on ${current}: ${resolved.ok ? "" : resolved.errors.join("; ")}`).toBe(true);
       if (resolved.ok) {
-        const expectedCount = current === "0.0.0" ? 2 : 1;
+        const expectedCount = current.startsWith("0.0.0") ? 2 : 1;
         expect(resolved.value[1].models).toHaveLength(expectedCount);
         expect(resolved.value[1].models[0]?.recommended).toBe(true);
         expect(resolved.value[1].models[0]?.inheritsFrom).toBe("anthropic/claude-sonnet-5-5");
       }
+    }
+  });
+
+  it("shipped player-one-provider catalogue drops all rows on 4.0.44 and loads all 14 rows on 4.0.45 and main dev builds", () => {
+    const dir = catalogueSourceDir();
+    const { index, files } = readCatalogueSources(dir);
+    const published = buildPublishedCatalogue(index, files);
+    const publishedFiles = new Map(published.providers.map((provider) => [provider.id, provider.bytes]));
+
+    // v4.0.44 Beta hotfix (and 4.0.43-dev / 4.0.44-dev) lacks inheritsFrom: every player-one-provider row must be dropped cleanly.
+    for (const older of ["4.0.43-dev", "4.0.44", "4.0.44-dev"]) {
+      for (const lenient of [false, true]) {
+        const snapshot = buildCatalogueSnapshot({
+          index: published.index,
+          indexBytes: published.indexBytes,
+          files: publishedFiles,
+          origin: lenient ? "cache" : "bundled",
+          runtimeVersion: older,
+          lenient,
+        });
+        expect(snapshot.ok, `${older} (lenient=${lenient}): ${snapshot.ok ? "" : snapshot.errors.join("; ")}`).toBe(
+          true,
+        );
+        if (snapshot.ok) {
+          const p1p = snapshot.value.providers.find((provider) => provider.id === "player-one-provider");
+          expect(p1p, `${older} includes player-one-provider`).toBeDefined();
+          expect(p1p?.models, `${older} (lenient=${lenient}) drops player-one-provider rows`).toEqual([]);
+        }
+      }
+    }
+
+    // 4.0.45, 4.0.45-dev, and unstamped 0.0.0 / 0.0.0-dev.* builds load and resolve all 14 rows cleanly.
+    for (const current of ["4.0.45", "4.0.45-dev", "0.0.0", "0.0.0-dev.202611291915+38647b1"]) {
+      const snapshot = loadCatalogueSources(dir, { runtimeVersion: current });
+      const p1p = snapshot.providers.find((provider) => provider.id === "player-one-provider");
+      expect(p1p, `${current} includes player-one-provider`).toBeDefined();
+      expect(p1p?.models, `${current} loads all 14 player-one-provider rows`).toHaveLength(14);
+      expect(p1p?.models.find((row) => row.recommended)?.id).toBe("claude-opus-5-5");
     }
   });
 

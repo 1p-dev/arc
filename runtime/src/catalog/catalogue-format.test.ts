@@ -790,6 +790,13 @@ describe("minRuntimeVersion", () => {
     expect(runtimeSatisfiesMinimum("v1.0.0", "0.9.9")).toBe(true);
     expect(runtimeSatisfiesMinimum("0.4.0-rc.1", "0.4.0")).toBe(true);
     expect(runtimeSatisfiesMinimum("0.0.0", "99.0.0")).toBe(true);
+    expect(runtimeSatisfiesMinimum("0.0.0-dev.202611291915+38647b1", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.44", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.44-dev.202611291915.38647b1", "4.0.45")).toBe(false);
+    expect(runtimeSatisfiesMinimum("4.0.45-dev", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.45-dev.202611291915.38647b1", "4.0.45")).toBe(true);
+    expect(runtimeSatisfiesMinimum("4.0.45", "4.0.45")).toBe(true);
   });
 });
 

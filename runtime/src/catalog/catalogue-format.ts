@@ -95,9 +95,10 @@ export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
 /**
  * The first release that resolves row-level `inheritsFrom` pointers (`<provider>/<modelId>`).
  * Every row declaring `inheritsFrom` must carry `minRuntimeVersion` at or above this version
- * so older runtimes (`<= 4.0.43`) drop the row before validation rather than failing the catalogue.
+ * so older runtimes (`<= 4.0.44`, including the v4.0.44 Beta hotfix) drop the row before
+ * validation rather than failing the catalogue.
  */
-export const INHERITS_FROM_MIN_RUNTIME = "4.0.44";
+export const INHERITS_FROM_MIN_RUNTIME = "4.0.45";
 
 /**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
