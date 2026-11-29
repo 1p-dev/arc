@@ -184,7 +184,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
                 cfg: undefined,
                 provider,
                 modelId: model,
-                modelContextWindow: lookupContextTokens(model, { provider }),
+                modelContextWindow: lookupContextTokens(provider, model, { allowAsyncLoad: false }),
                 defaultTokens: DEFAULT_CONTEXT_TOKENS, // secret-scan-ok -- token count
               });
               contextWindow = resolved.tokens;

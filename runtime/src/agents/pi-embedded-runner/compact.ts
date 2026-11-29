@@ -1965,7 +1965,9 @@ export async function compactEmbeddedPiSessionDirect(
             ...(params.triggerPolicy?.compactionTriggerTokens !== undefined
               ? { compactionTriggerTokens: params.triggerPolicy.compactionTriggerTokens } // secret-scan-ok -- token count
               : {}),
-            automaticCompactionEnabled: usesStandaloneCompactor ? true : settingsManager.getCompactionEnabled(),
+            automaticCompactionEnabled: usesStandaloneCompactor
+              ? true
+              : (settingsManager.getCompactionEnabled?.() ?? true),
           });
           recordSessionCompactionPolicy({
             sessionKey: compactionPolicySessionKey,
