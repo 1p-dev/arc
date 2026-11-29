@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 226,
+  "revision": 227,
   "news": null,
   "newsHistory": [
     {
@@ -231,6 +231,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "perplexity",
       "sha256": "afaa30d320c52081bb4ad942ca8ed85cdaf618ef246a1bb2756776bcfccc5d93",
       "url": "perplexity.afaa30d320c52081.json"
+    },
+    {
+      "id": "player-one-provider",
+      "sha256": "9ac1a7b9e46c7c999c56539829f981983af700d85e4e37271493f47902509307",
+      "url": "player-one-provider.9ac1a7b9e46c7c99.json"
     },
     {
       "id": "brave",
@@ -15554,6 +15559,140 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "removed": [],
     "disabled": []
   }
+}
+`,
+  "player-one-provider": `{
+  "provider": "player-one-provider",
+  "account": {
+    "billingNote": "Billed through Player One. Plans and usage windows apply per key through your Player One Provider client key (1p-platform billing follows).",
+    "accountPlan": true
+  },
+  "billing": {
+    "perToken": true,
+    "plan": true
+  },
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "routed through Player One Provider (providers.1p.dev); each row borrows its timing from its underlying maker row"
+  },
+  "models": [
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "recommended": true,
+      "inheritsFrom": "anthropic/claude-opus-5-5",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Claude Opus 5.5 through Player One Provider (Billed through Player One)",
+      "description": "Claude Opus 5.5 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "inheritsFrom": "anthropic/claude-sonnet-5-5",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Claude Sonnet 5.5 through Player One Provider (Billed through Player One)",
+      "description": "Claude Sonnet 5.5 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "inheritsFrom": "anthropic/claude-haiku-5-5",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Claude Haiku 5.5 through Player One Provider (Billed through Player One)",
+      "description": "Claude Haiku 5.5 routed through Player One Provider over native Anthropic Messages. Billed through Player One."
+    },
+    {
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "inheritsFrom": "anthropic/claude-fable-5-2",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Claude Fable 5.2 through Player One Provider (Billed through Player One)",
+      "description": "Claude Fable 5.2 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
+    },
+    {
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "inheritsFrom": "anthropic/claude-fable-5-1",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Claude Fable 5.1 through Player One Provider (Billed through Player One)",
+      "description": "Claude Fable 5.1 routed through Player One Provider over native Anthropic Messages with 1h prompt caching and adaptive thinking. Billed through Player One."
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "inheritsFrom": "openai/gpt-6.2-sol",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "GPT-6.2 Sol through Player One Provider (Billed through Player One)",
+      "description": "GPT-6.2 Sol routed through Player One Provider over OpenAI Responses (SSE). Billed through Player One."
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "inheritsFrom": "openai/gpt-6.2-astra",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "GPT-6.2 Astra through Player One Provider (Billed through Player One)",
+      "description": "GPT-6.2 Astra routed through Player One Provider over OpenAI Responses (SSE). Billed through Player One."
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "inheritsFrom": "openai/gpt-6-luna",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "GPT-6 Luna through Player One Provider (Billed through Player One)",
+      "description": "GPT-6 Luna routed through Player One Provider over OpenAI Responses (SSE). Billed through Player One."
+    },
+    {
+      "id": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "inheritsFrom": "google/gemini-4-neon",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Gemini 4 Neon through Player One Provider (Billed through Player One)",
+      "description": "Gemini 4 Neon routed through Player One Provider over native Gemini REST. Billed through Player One."
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "inheritsFrom": "google/gemini-4-hydrogen",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Gemini 4 Hydrogen through Player One Provider (Billed through Player One)",
+      "description": "Gemini 4 Hydrogen routed through Player One Provider over native Gemini REST. Billed through Player One."
+    },
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "inheritsFrom": "google/gemini-4-carbon",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Gemini 4 Carbon through Player One Provider (Billed through Player One)",
+      "description": "Gemini 4 Carbon routed through Player One Provider over native Gemini REST. Billed through Player One."
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "inheritsFrom": "google/gemini-3.8-flash",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Gemini 3.8 Flash through Player One Provider (Billed through Player One)",
+      "description": "Gemini 3.8 Flash routed through Player One Provider over native Gemini REST. Billed through Player One."
+    },
+    {
+      "id": "grok-4.7",
+      "name": "Grok 4.7",
+      "inheritsFrom": "xai/grok-4.7",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Grok 4.7 through Player One Provider (Billed through Player One)",
+      "description": "Grok 4.7 routed through Player One Provider over OpenAI Responses (SSE). Billed through Player One."
+    },
+    {
+      "id": "grok-4.20-0309-reasoning",
+      "name": "Grok 4.20 Reasoning",
+      "inheritsFrom": "xai/grok-4.20-0309-reasoning",
+      "minRuntimeVersion": "4.0.44",
+      "tagline": "Grok 4.20 Reasoning through Player One Provider (Billed through Player One)",
+      "description": "Grok 4.20 Reasoning routed through Player One Provider over OpenAI Responses (SSE). Billed through Player One."
+    }
+  ],
+  "superseded": {},
+  "removed": [],
+  "disabled": []
 }
 `,
   brave: `{
