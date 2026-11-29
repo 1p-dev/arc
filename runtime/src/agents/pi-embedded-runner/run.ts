@@ -711,6 +711,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               provider,
               modelId,
               modelContextWindow: runtimeModel.contextWindow,
+              ...((runtimeModel as { contextWindowKnown?: boolean }).contextWindowKnown === false
+                ? { modelContextWindowKnown: false }
+                : {}),
               defaultTokens: DEFAULT_CONTEXT_TOKENS,
             });
             // Apply the resolved context window to Pi's model so native compaction,
@@ -3019,6 +3022,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       cause: request.cause,
                       tokensBefore: compactResult.result?.tokensBefore,
                       tokensAfter: compactResult.result?.tokensAfter,
+                      ...(compactResult.result?.nonReductive ? { nonReductive: true } : {}),
                       triggerTokens: request.boundaries.compactionTriggerTokens, // secret-scan-ok -- token count
                     });
                     if (pausedResolution.action === "resume_after_compaction") {

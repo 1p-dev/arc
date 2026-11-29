@@ -103,6 +103,7 @@ import {
   turnMayPin,
   warmContextNoticeDelivery,
 } from "../../context-notices.js";
+import { isConfiguredProviderModelWindowUnknown } from "../../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { isTimeoutError } from "../../failover-error.js";
@@ -193,7 +194,7 @@ import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
-import { wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
+import { withoutKnownContextWindow, wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { preparePinnedFiles } from "../pinned-files-context.js";
 import { resolvePromptCacheLifetime } from "../prompt-cache-lifetime.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
@@ -3229,6 +3230,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           getBoundaries: () => compactionBoundaries,
           onPause: capturePlayerOneCompactionPause,
         });
+      } else if (params.contextWindowEstimated === true) {
+        const baseEstimatedStreamFn = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) =>
+          baseEstimatedStreamFn(withoutKnownContextWindow(model), context, options);
       }
       // Outside the allowance guard, so a pending switch wins over an
       // output-allowance compaction: the new model compacts for its own window.
@@ -4007,11 +4012,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             params.model,
             Object.assign({}, configuredExtraParams, attemptExtraParams),
           );
-          const rawRegistryContextWindow = params.modelRegistry.find(params.provider, params.modelId)?.contextWindow;
-          const modelContextWindow =
-            getDiscoveredModelMetadata(params.provider, params.modelId)?.contextWindowKnown === false
-              ? params.model.contextWindow
-              : (rawRegistryContextWindow ?? params.model.contextWindow);
+          const rawRegistryModel = params.modelRegistry.find(params.provider, params.modelId) as
+            | { contextWindow?: number; contextWindowKnown?: boolean }
+            | null
+            | undefined;
+          const rawRegistryContextWindow = rawRegistryModel?.contextWindow;
+          const windowKnownFalse =
+            params.contextWindowEstimated === true ||
+            rawRegistryModel?.contextWindowKnown === false ||
+            isConfiguredProviderModelWindowUnknown(params.config, params.provider, params.modelId) ||
+            getDiscoveredModelMetadata(params.provider, params.modelId)?.contextWindowKnown === false;
+          const modelContextWindow = windowKnownFalse
+            ? params.model.contextWindow
+            : (rawRegistryContextWindow ?? params.model.contextWindow);
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
           const compactionKeepRecentTokens = /* secret-scan-ok -- token count */ managedCompactionSession
             ? settingsManager.getCompactionKeepRecentTokens()

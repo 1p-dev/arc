@@ -75,6 +75,7 @@ export type PlayerOneCompactionContinuationGate = {
     cause?: PlayerOneCompactionRequestCause;
     tokensBefore?: number;
     tokensAfter?: number;
+    nonReductive?: boolean;
     triggerTokens?: number;
   }) => PlayerOneCompactionPausedResolution;
   /**
@@ -109,27 +110,28 @@ export function createPlayerOneCompactionContinuationGate(): PlayerOneCompaction
       }
       if (result.ok && result.compacted) {
         if (result.cause === "output_allowance_exhausted") {
+          const hasValidAfter = typeof result.tokensAfter === "number" && Number.isFinite(result.tokensAfter);
           const hasBeforeAfter =
-            typeof result.tokensBefore === "number" &&
-            Number.isFinite(result.tokensBefore) &&
-            typeof result.tokensAfter === "number" &&
-            Number.isFinite(result.tokensAfter);
-          const didNotReduce = hasBeforeAfter && result.tokensAfter! >= result.tokensBefore!;
+            hasValidAfter && typeof result.tokensBefore === "number" && Number.isFinite(result.tokensBefore);
+          const didNotReduce =
+            result.nonReductive === true || (hasBeforeAfter && result.tokensAfter! >= result.tokensBefore!);
           const stillOverTrigger =
-            typeof result.tokensAfter === "number" &&
-            Number.isFinite(result.tokensAfter) &&
+            hasValidAfter &&
             typeof result.triggerTokens === "number" &&
             Number.isFinite(result.triggerTokens) &&
             result.triggerTokens > 0 &&
-            result.tokensAfter >= result.triggerTokens;
+            result.tokensAfter! >= result.triggerTokens;
           outputAllowanceCompactions += 1;
-          // Never loop output_allowance_exhausted when compaction could not shrink
-          // the prompt (or already compacted once in this turn and stayed over the
-          // trigger): surface impossible_fit instead of re-compacting forever.
-          if (didNotReduce || (outputAllowanceCompactions > 1 && stillOverTrigger)) {
+          // Never loop output_allowance_exhausted:
+          // - If compaction proved non-reductive (same-basis tokensAfter >= tokensBefore,
+          //   or explicit nonReductive when post-compaction transcript grew past the sanity
+          //   check and dropped tokensAfter), surface impossible_fit immediately.
+          // - If a repeated output_allowance_exhausted compaction in the same turn stays
+          //   over the trigger or has no valid tokensAfter, fail closed as impossible_fit.
+          if (didNotReduce || (outputAllowanceCompactions > 1 && (stillOverTrigger || !hasValidAfter))) {
             return { action: "impossible_fit", reason: "base_prompt_exceeds_model_window" };
           }
-          if (stillOverTrigger) {
+          if (stillOverTrigger || !hasValidAfter) {
             triggerDisarmPending = true;
           }
         }

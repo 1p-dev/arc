@@ -30,37 +30,53 @@ function normalizePositiveInt(value: unknown): number | null {
 type ConfiguredModelEntry = { id?: string; contextWindow?: number; contextWindowKnown?: boolean };
 type ConfiguredProviderEntry = { models?: ConfiguredModelEntry[] };
 
-function resolveConfiguredProviderModelWindow(
+function resolveConfiguredProviderModelWindowEntry(
   cfg: PlayerOneConfig | undefined,
   provider: string,
   modelId: string,
-): number | null {
+): { tokens: number | null; knownFalse: boolean } {
   const providers = cfg?.models?.providers as Record<string, ConfiguredProviderEntry | undefined> | undefined;
   if (!providers || !provider.trim() || !modelId.trim()) {
-    return null;
+    return { tokens: null, knownFalse: false };
   }
-  const findInProviders = (matchesProvider: (id: string) => boolean): number | null => {
+  const findInProviders = (
+    matchesProvider: (id: string) => boolean,
+  ): { tokens: number | null; knownFalse: boolean } => {
+    let sawKnownFalse = false;
     for (const [providerId, providerEntry] of Object.entries(providers)) {
       if (!matchesProvider(providerId) || !Array.isArray(providerEntry?.models)) {
         continue;
       }
       const match = providerEntry.models.find((m) => m?.id === modelId);
-      if (match?.contextWindowKnown === false) {
+      if (!match) {
         continue;
       }
-      const tokens = normalizePositiveInt(match?.contextWindow); // secret-scan-ok -- token count
+      if (match.contextWindowKnown === false) {
+        sawKnownFalse = true;
+        continue;
+      }
+      const tokens = normalizePositiveInt(match.contextWindow); // secret-scan-ok -- token count
       if (tokens !== null) {
-        return tokens;
+        return { tokens, knownFalse: false };
       }
     }
-    return null;
+    return { tokens: null, knownFalse: sawKnownFalse };
   };
   const exact = findInProviders((id) => id.trim().toLowerCase() === provider.trim().toLowerCase());
-  if (exact !== null) {
+  if (exact.tokens !== null || exact.knownFalse) {
     return exact;
   }
   const normalized = normalizeProviderId(provider);
   return findInProviders((id) => normalizeProviderId(id) === normalized);
+}
+
+export function isConfiguredProviderModelWindowUnknown(
+  cfg: PlayerOneConfig | undefined,
+  provider: string,
+  modelId: string,
+): boolean {
+  const resolved = resolveConfiguredProviderModelWindowEntry(cfg, provider, modelId);
+  return resolved.tokens === null && resolved.knownFalse;
 }
 
 export function resolveContextWindowInfo(params: {
@@ -68,13 +84,19 @@ export function resolveContextWindowInfo(params: {
   provider: string;
   modelId: string;
   modelContextWindow?: number;
-  /** Explicit override for whether `modelContextWindow` is real (false = discovery placeholder). */
+  /** Explicit override for whether `modelContextWindow` is real (false = discovery/config placeholder). */
   modelContextWindowKnown?: boolean;
   defaultTokens: number;
 }): ContextWindowInfo {
-  const fromModelsConfig = resolveConfiguredProviderModelWindow(params.cfg, params.provider, params.modelId);
+  const configuredWindow = resolveConfiguredProviderModelWindowEntry(params.cfg, params.provider, params.modelId);
+  const fromModelsConfig = configuredWindow.tokens;
   const discoveredMeta = getDiscoveredModelMetadata(params.provider, params.modelId);
-  const modelWindowKnown = params.modelContextWindowKnown ?? discoveredMeta?.contextWindowKnown !== false;
+  const modelWindowKnown =
+    params.modelContextWindowKnown === false
+      ? false
+      : params.modelContextWindowKnown === true
+        ? true
+        : !configuredWindow.knownFalse && discoveredMeta?.contextWindowKnown !== false;
   const fromModel = modelWindowKnown ? normalizePositiveInt(params.modelContextWindow) : null;
   const fromCatalog = (() => {
     if (fromModelsConfig || fromModel) {

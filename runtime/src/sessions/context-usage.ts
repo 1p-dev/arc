@@ -60,12 +60,15 @@ type StoredSessionCompactionPolicy = {
 };
 
 const MAX_SESSION_COMPACTION_POLICIES = 512;
-// Written by the llm_output hook in this graph, read by the models and whoami
-// tools through the plugin-sdk seam, which outside a dist runtime is a second
-// evaluation of this module: one map per process, not per graph.
+const MAX_MODELS_PER_SESSION_POLICY = 4;
+// Written by the llm_output hook and attempt/compact paths in this graph, read
+// by the models and whoami tools through the plugin-sdk seam, which outside a
+// dist runtime is a second evaluation of this module: one map per process, not
+// per graph. Keyed per sessionKey -> per (provider, model) so a mid-turn model
+// switch never overwrites the previously measured model's policy slot.
 const sessionCompactionPolicies = resolveGlobalSingleton(
   Symbol.for("player-one.sessions.compaction-policies"),
-  () => new Map<string, StoredSessionCompactionPolicy>(),
+  () => new Map<string, Map<string, StoredSessionCompactionPolicy>>(),
 );
 
 function normalizeBoundaryTokens(value: unknown): number | undefined {
@@ -84,11 +87,26 @@ function normalizeOptionalText(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function policyModelKey(provider?: string | null, model?: string | null): string {
+  const p = normalizeOptionalText(provider)?.toLowerCase() ?? "";
+  const m = normalizeOptionalText(model)?.toLowerCase() ?? "";
+  return `${p}\0${m}`;
+}
+
+function sameOptionalRef(stored: string | undefined, wanted: string | null): boolean {
+  if (!stored) {
+    return true;
+  }
+  const normalizedWanted = normalizeOptionalText(wanted);
+  return Boolean(normalizedWanted && stored.toLowerCase() === normalizedWanted.toLowerCase());
+}
+
 /**
  * Keep the resolved runner policy beside the current prompt estimate without
  * re-deriving it in the plugin. This is an optional, bounded runtime cache:
  * older runtimes and the first read after a restart simply return the legacy
- * context-usage shape until a completed turn publishes fresh policy values.
+ * context-usage shape until a completed turn or compaction publishes fresh
+ * policy values.
  */
 export function recordSessionCompactionPolicy(params: RecordSessionCompactionPolicyParams): void {
   const sessionKey = params.sessionKey.trim();
@@ -111,9 +129,18 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
   }
   const provider = normalizeOptionalText(params.provider);
   const model = normalizeOptionalText(params.model);
+  const modelKey = policyModelKey(provider, model);
 
-  sessionCompactionPolicies.delete(sessionKey);
-  sessionCompactionPolicies.set(sessionKey, {
+  const existing = sessionCompactionPolicies.get(sessionKey);
+  const perSession = new Map<string, StoredSessionCompactionPolicy>();
+  if (existing) {
+    for (const [key, entry] of existing.entries()) {
+      if (entry.sessionId === sessionId && key !== modelKey) {
+        perSession.set(key, entry);
+      }
+    }
+  }
+  perSession.set(modelKey, {
     sessionId,
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
@@ -123,6 +150,17 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
     compactionTriggerTokens,
     ...(params.suppression === "openai_server" ? { suppression: params.suppression } : {}),
   });
+  while (perSession.size > MAX_MODELS_PER_SESSION_POLICY) {
+    const oldestModelKey = perSession.keys().next().value;
+    if (typeof oldestModelKey === "string") {
+      perSession.delete(oldestModelKey);
+    } else {
+      break;
+    }
+  }
+
+  sessionCompactionPolicies.delete(sessionKey);
+  sessionCompactionPolicies.set(sessionKey, perSession);
 
   if (sessionCompactionPolicies.size <= MAX_SESSION_COMPACTION_POLICIES) {
     return;
@@ -135,24 +173,62 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
 
 function readSessionCompactionPolicy(params: {
   sessionKey: string;
-  sessionId: string;
+  sessionId?: string;
   provider: string | null;
   model: string | null;
 }): StoredSessionCompactionPolicy | undefined {
-  const policy = sessionCompactionPolicies.get(params.sessionKey);
-  if (!policy || !params.sessionId || policy.sessionId !== params.sessionId) {
+  const perSession = sessionCompactionPolicies.get(params.sessionKey);
+  if (!perSession || perSession.size === 0) {
     return undefined;
   }
-  if (policy.provider && policy.provider !== params.provider) {
-    return undefined;
+  const matches = (entry: StoredSessionCompactionPolicy): boolean => {
+    if (params.sessionId && entry.sessionId !== params.sessionId) {
+      return false;
+    }
+    return sameOptionalRef(entry.provider, params.provider) && sameOptionalRef(entry.model, params.model);
+  };
+  const exactKey = policyModelKey(params.provider, params.model);
+  const exact = perSession.get(exactKey);
+  let matched: StoredSessionCompactionPolicy | undefined = exact && matches(exact) ? exact : undefined;
+  if (!matched) {
+    for (const entry of perSession.values()) {
+      if (matches(entry)) {
+        matched = entry;
+      }
+    }
   }
-  if (policy.model && policy.model !== params.model) {
+  if (!matched) {
     return undefined;
   }
 
   sessionCompactionPolicies.delete(params.sessionKey);
-  sessionCompactionPolicies.set(params.sessionKey, policy);
-  return policy;
+  sessionCompactionPolicies.set(params.sessionKey, perSession);
+  return matched;
+}
+
+export function readSessionModelCompactionPolicy(params: {
+  sessionKey: string;
+  sessionId?: string;
+  provider: string | null;
+  model: string | null;
+}): { contextWindowTokens: number; contextWindowEstimated?: boolean } | undefined {
+  const key = params.sessionKey.trim();
+  if (!key) {
+    return undefined;
+  }
+  const policy = readSessionCompactionPolicy({
+    sessionKey: key,
+    ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+    provider: params.provider,
+    model: params.model,
+  });
+  if (!policy) {
+    return undefined;
+  }
+  return {
+    contextWindowTokens: policy.contextWindowTokens, // secret-scan-ok -- token count
+    ...(policy.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
+  };
 }
 
 export interface TokenUsageTotals {
@@ -247,6 +323,10 @@ export interface SessionContextUsage {
     | "dispatch-model-policy"
     | "session-recorded"
     | "none";
+  /** Runner-resolved window for the effective/dispatch model when a policy is recorded. */
+  dispatchContextWindow?: number;
+  /** True when the effective/dispatch model's window is an estimated default. */
+  dispatchContextWindowEstimated?: boolean;
   /** Runner-resolved boundary for the one-per-generation warning. */
   warningBoundaryTokens?: number;
   /** Runner-resolved point at which Player One starts automatic compaction. */
@@ -461,6 +541,8 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
     contextWindowSource,
     ...(compactionPolicy
       ? {
+          dispatchContextWindow: compactionPolicy.contextWindowTokens,
+          ...(compactionPolicy.contextWindowEstimated ? { dispatchContextWindowEstimated: true } : {}),
           warningBoundaryTokens: compactionPolicy.warningBoundaryTokens, // secret-scan-ok -- token count
           compactionTriggerTokens: compactionPolicy.compactionTriggerTokens, // secret-scan-ok -- token count
           ...(compactionPolicy.suppression ? { suppression: compactionPolicy.suppression } : {}),

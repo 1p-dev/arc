@@ -2331,22 +2331,24 @@ const CANONICAL_CONTEXT_MAKER_PROVIDERS = [
   "kimi",
 ] as const;
 
-const OWNED_BY_CONTEXT_MAKER: ReadonlyMap<string, string> = new Map<string, string>([
-  ["anthropic", "anthropic"],
-  ["claude", "anthropic"],
-  ["openai", "openai"],
-  ["google", "google"],
-  ["gemini", "google"],
-  ["xai", "xai"],
-  ["x-ai", "xai"],
-  ["mistral", "mistral"],
-  ["mistralai", "mistral"],
-  ["deepseek", "deepseek"],
-  ["moonshot", "moonshot"],
-  ["moonshotai", "moonshot"],
-  ["minimax", "minimax"],
-  ["zai", "zai"],
-  ["zhipu", "zai"],
+const OWNED_BY_CONTEXT_MAKERS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
+  ["anthropic", ["anthropic"]],
+  ["claude", ["anthropic"]],
+  ["openai", ["openai"]],
+  ["google", ["google"]],
+  ["gemini", ["google"]],
+  ["xai", ["xai"]],
+  ["x-ai", ["xai"]],
+  ["mistral", ["mistral"]],
+  ["mistralai", ["mistral"]],
+  ["deepseek", ["deepseek"]],
+  ["moonshot", ["moonshot", "kimi"]],
+  ["moonshotai", ["moonshot", "kimi"]],
+  ["kimi", ["kimi", "moonshot"]],
+  ["minimax", ["minimax"]],
+  ["zai", ["zai"]],
+  ["z-ai", ["zai"]],
+  ["zhipu", ["zai"]],
 ]);
 
 const TRAILING_EFFORT_SUFFIX_RE =
@@ -2365,6 +2367,60 @@ function claudeDotSpellingVariants(id: string): string[] {
   return [...variants];
 }
 
+/**
+ * Strict canonical lookup for unknown-window discovered models: matches ONLY
+ * an exact curated row (`id` or `otherIds`, case-insensitive) or a dated
+ * snapshot (`-YYYYMMDD` / `-YYYY-MM-DD`) of a current row — NEVER an arbitrary
+ * hyphenated prefix like `k3-8k`, `gemini-4-neon-32k`, or `gpt-6-sol-mini`.
+ */
+function findCanonicalMakerRowStrict(provider: string, id: string): CuratedModel | undefined {
+  const exact = findCuratedRow(provider, id);
+  if (exact) {
+    return exact;
+  }
+  const p = provider.trim();
+  const m = id.trim().toLowerCase();
+  if (!p || !m || namedAsSuperseded(p, m)) {
+    return undefined;
+  }
+  let best: CuratedModel | undefined;
+  let bestLen = -1;
+  for (const rows of view().rowGroups) {
+    for (const row of rows) {
+      if (row.provider !== p) {
+        continue;
+      }
+      for (const name of namesOf(row)) {
+        const lower = name.toLowerCase();
+        if (m.startsWith(lower) && DATED_SNAPSHOT_SUFFIX.test(m.slice(lower.length)) && lower.length > bestLen) {
+          best = row;
+          bestLen = lower.length;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function matchMakersStrict(
+  makers: readonly string[],
+  variants: readonly string[],
+): { canonicalRef: string; contextWindow: number } | undefined {
+  for (const variant of variants) {
+    const hits: Array<{ canonicalRef: string; contextWindow: number }> = [];
+    for (const maker of makers) {
+      const row = findCanonicalMakerRowStrict(maker, variant);
+      if (row && typeof row.contextWindow === "number" && Number.isFinite(row.contextWindow) && row.contextWindow > 0) {
+        hits.push({ canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow });
+      }
+    }
+    if (hits.length === 1) {
+      return hits[0];
+    }
+  }
+  return undefined;
+}
+
 function findUniqueCanonicalMakerRow(
   candidate: string,
   ownedBy?: string,
@@ -2375,54 +2431,26 @@ function findUniqueCanonicalMakerRow(
   }
   const slash = trimmed.indexOf("/");
   if (slash > 0 && slash < trimmed.length - 1) {
-    const provider = trimmed.slice(0, slash).trim().toLowerCase();
+    const rawProvider = trimmed.slice(0, slash).trim().toLowerCase();
     const modelId = trimmed.slice(slash + 1).trim();
-    if (provider && modelId) {
-      for (const variant of claudeDotSpellingVariants(modelId)) {
-        const row = findCuratedRowFuzzy(provider, variant);
-        if (
-          row &&
-          typeof row.contextWindow === "number" &&
-          Number.isFinite(row.contextWindow) &&
-          row.contextWindow > 0
-        ) {
-          return { canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow };
-        }
-      }
+    if (rawProvider && modelId) {
+      const makers = OWNED_BY_CONTEXT_MAKERS.get(rawProvider) ?? [rawProvider];
+      return matchMakersStrict(makers, claudeDotSpellingVariants(modelId));
     }
   }
 
   const variants = claudeDotSpellingVariants(trimmed);
   if (ownedBy?.trim()) {
-    const hinted = OWNED_BY_CONTEXT_MAKER.get(ownedBy.trim().toLowerCase());
-    if (hinted) {
-      for (const variant of variants) {
-        const row = findCuratedRowFuzzy(hinted, variant);
-        if (
-          row &&
-          typeof row.contextWindow === "number" &&
-          Number.isFinite(row.contextWindow) &&
-          row.contextWindow > 0
-        ) {
-          return { canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow };
-        }
+    const hintedMakers = OWNED_BY_CONTEXT_MAKERS.get(ownedBy.trim().toLowerCase());
+    if (hintedMakers) {
+      const hintedMatch = matchMakersStrict(hintedMakers, variants);
+      if (hintedMatch) {
+        return hintedMatch;
       }
     }
   }
 
-  for (const variant of variants) {
-    const hits: Array<{ canonicalRef: string; contextWindow: number }> = [];
-    for (const maker of CANONICAL_CONTEXT_MAKER_PROVIDERS) {
-      const row = findCuratedRowFuzzy(maker, variant);
-      if (row && typeof row.contextWindow === "number" && Number.isFinite(row.contextWindow) && row.contextWindow > 0) {
-        hits.push({ canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow });
-      }
-    }
-    if (hits.length === 1) {
-      return hits[0];
-    }
-  }
-  return undefined;
+  return matchMakersStrict(CANONICAL_CONTEXT_MAKER_PROVIDERS, variants);
 }
 
 /**

@@ -922,11 +922,27 @@ export async function runReplyAgent(params: {
       }
     }
     const cliSessionId = isCliProvider(providerUsed, cfg) ? runResult.meta?.agentMeta?.sessionId?.trim() : undefined;
-    const contextTokensUsed =
-      agentCfgContextTokens ??
-      resolveContextTokensForModel({ cfg, provider: providerUsed, model: modelUsed }) ??
-      activeSessionEntry?.contextTokens ??
+    const prevModelForContext = activeSessionEntry?.usageModel ?? activeSessionEntry?.model;
+    const prevProviderForContext = activeSessionEntry?.usageModel
+      ? activeSessionEntry?.usageModelProvider
+      : activeSessionEntry?.modelProvider;
+    const sameModelAsActiveSession =
+      Boolean(modelUsed) &&
+      prevModelForContext === modelUsed &&
+      (prevProviderForContext ?? "").trim().toLowerCase() === (providerUsed ?? "").trim().toLowerCase();
+    const resolvedModelContextTokens = /* secret-scan-ok -- token count */ resolveContextTokensForModel({
+      cfg,
+      provider: providerUsed,
+      model: modelUsed,
+    });
+    const baseContextTokensUsed =
+      resolvedModelContextTokens ??
+      (sameModelAsActiveSession ? activeSessionEntry?.contextTokens : undefined) ??
       DEFAULT_CONTEXT_TOKENS;
+    const contextTokensUsed =
+      typeof agentCfgContextTokens === "number" && agentCfgContextTokens > 0
+        ? Math.min(agentCfgContextTokens, baseContextTokensUsed)
+        : baseContextTokensUsed;
 
     const persistedUsageEntry = await persistRunSessionUsage({
       storePath,

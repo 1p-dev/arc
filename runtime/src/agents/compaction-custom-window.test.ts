@@ -1,6 +1,8 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Context, type Model } from "@earendil-works/pi-ai";
+import { clampMaxTokensToContext } from "@earendil-works/pi-ai/api/simple-options";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { curatedCanonicalContextWindowMatch } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveCompactionBoundaries, type CompactionBoundaries } from "./compaction-boundaries.js";
 import { scanCompactionGeneration } from "./compaction-generation.js";
@@ -11,7 +13,7 @@ import {
 import { describeContextFill } from "./compaction-warning.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { buildContextNoticeText, decideContextNotice } from "./context-notices.js";
-import { resolveContextWindowInfo } from "./context-window-guard.js";
+import { isConfiguredProviderModelWindowUnknown, resolveContextWindowInfo } from "./context-window-guard.js";
 import {
   applyDiscoveredContextWindows,
   resetContextWindowCacheForTest,
@@ -190,6 +192,154 @@ describe("custom model context window resolution and compaction agreement", () =
     expect(() => wrapped(model, largeContext, { maxTokens: 2_048 })).not.toThrow();
     expect(providerCall).toHaveBeenCalledOnce();
     expect(scheduler.getPendingRequest()).toBeUndefined();
+    // P2: estimated-window requests must pass pi-ai's unknown sentinel (contextWindow: 0)
+    // so buildBaseOptions / clampMaxTokensToContext does not clamp max_tokens to 1.
+    const forwardedModel = providerCall.mock.calls[0]?.[0] as Model<"openai-completions">;
+    expect(forwardedModel.contextWindow).toBe(0);
+    expect(clampMaxTokensToContext(forwardedModel, largeContext, 2_048)).toBe(2_048);
+  });
+
+  it("compares output_allowance_exhausted on the same whole-prompt basis and fails closed when tokensAfter is undefined", () => {
+    // Same-basis whole-prompt tokensBefore: 100k immutable + 80k transcript = 180k -> 115k after (15k transcript)
+    // is genuinely reductive and must resume rather than falsely aborting as impossible_fit.
+    const wholeBefore = compactTesting.resolveWholePromptTokensBefore({
+      observedTokenCount: undefined,
+      fullSessionTokensBefore: 80_000,
+      immutablePromptTokens: 100_000, // secret-scan-ok -- token count
+      fallbackTokensBefore: 80_000,
+    });
+    expect(wholeBefore).toBe(180_000);
+    const reductiveGate = createPlayerOneCompactionContinuationGate();
+    expect(
+      reductiveGate.resolvePausedCompaction({
+        ok: true,
+        compacted: true,
+        cause: "output_allowance_exhausted",
+        tokensBefore: wholeBefore,
+        tokensAfter: 115_000,
+        triggerTokens: 150_000, // secret-scan-ok -- token count
+      }),
+    ).toEqual({ action: "resume_after_compaction" });
+
+    // Non-reductive compaction where >10% transcript growth drops tokensAfter to undefined:
+    // explicit nonReductive stops immediately.
+    const grownGate = createPlayerOneCompactionContinuationGate();
+    expect(
+      grownGate.resolvePausedCompaction({
+        ok: true,
+        compacted: true,
+        cause: "output_allowance_exhausted",
+        tokensBefore: 180_000,
+        tokensAfter: undefined,
+        nonReductive: true,
+        triggerTokens: 150_000, // secret-scan-ok -- token count
+      }),
+    ).toEqual({ action: "impossible_fit", reason: "base_prompt_exceeds_model_window" });
+
+    // Even without explicit nonReductive, repeated output_allowance_exhausted with undefined
+    // tokensAfter fails closed instead of looping forever.
+    const unknownAfterGate = createPlayerOneCompactionContinuationGate();
+    expect(
+      unknownAfterGate.resolvePausedCompaction({
+        ok: true,
+        compacted: true,
+        cause: "output_allowance_exhausted",
+        tokensBefore: 180_000,
+        tokensAfter: undefined,
+        triggerTokens: 150_000, // secret-scan-ok -- token count
+      }),
+    ).toEqual({ action: "resume_after_compaction" });
+    expect(
+      unknownAfterGate.resolvePausedCompaction({
+        ok: true,
+        compacted: true,
+        cause: "output_allowance_exhausted",
+        tokensBefore: 180_000,
+        tokensAfter: undefined,
+        triggerTokens: 150_000, // secret-scan-ok -- token count
+      }),
+    ).toEqual({ action: "impossible_fit", reason: "base_prompt_exceeds_model_window" });
+  });
+
+  it("ignores contextWindowKnown: false on inline models.providers entries and marks unmapped models estimated", () => {
+    const cfg = {
+      models: {
+        providers: {
+          "custom-inline": {
+            models: [
+              { id: "private-inline-llm", contextWindow: 200_000, contextWindowKnown: false },
+              { id: "gemini-4-neon-xhigh", contextWindow: 200_000, contextWindowKnown: false },
+              { id: "operator-sized-llm", contextWindow: 512_000 },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+
+    expect(isConfiguredProviderModelWindowUnknown(cfg, "custom-inline", "private-inline-llm")).toBe(true);
+    expect(isConfiguredProviderModelWindowUnknown(cfg, "custom-inline", "operator-sized-llm")).toBe(false);
+
+    // No setDiscoveredModelMetadata call (inline models.providers resolution path).
+    const unmapped = resolveContextWindowInfo({
+      cfg,
+      provider: "custom-inline",
+      modelId: "private-inline-llm",
+      modelContextWindow: 200_000,
+      defaultTokens: 200_000,
+    });
+    expect(unmapped).toEqual({ tokens: 200_000, source: "default", estimated: true });
+
+    const catalogueMatched = resolveContextWindowInfo({
+      cfg,
+      provider: "custom-inline",
+      modelId: "gemini-4-neon-xhigh",
+      modelContextWindow: 200_000,
+      defaultTokens: 200_000,
+    });
+    expect(catalogueMatched).toEqual({ tokens: 1_048_576, source: "catalog" });
+
+    const operatorConfigured = resolveContextWindowInfo({
+      cfg,
+      provider: "custom-inline",
+      modelId: "operator-sized-llm",
+      modelContextWindow: 512_000,
+      defaultTokens: 200_000,
+    });
+    expect(operatorConfigured).toEqual({ tokens: 512_000, source: "modelsConfig" });
+  });
+
+  it("strictly matches canonical rows without hyphenated prefix over-matching and handles slash-prefixed maker aliases", () => {
+    // Hyphenated custom ids must never prefix-match a 1M curated row.
+    expect(curatedCanonicalContextWindowMatch("k3-8k")).toBeUndefined();
+    expect(curatedCanonicalContextWindowMatch("gemini-4-neon-32k")).toBeUndefined();
+    expect(curatedCanonicalContextWindowMatch("gpt-6-sol-mini")).toBeUndefined();
+    expect(curatedCanonicalContextWindowMatch("gemini-4-neon-custom")).toBeUndefined();
+
+    // Effort suffixes still strip to the exact canonical row.
+    expect(curatedCanonicalContextWindowMatch("gemini-4-neon-xhigh")?.contextWindow).toBe(1_048_576);
+    expect(curatedCanonicalContextWindowMatch("gemini-4-neon(high)")?.contextWindow).toBe(1_048_576);
+
+    // Slash-prefixed maker aliases resolve to their canonical rows.
+    expect(curatedCanonicalContextWindowMatch("x-ai/grok-4.7")).toEqual({
+      canonicalRef: "xai/grok-4.7",
+      contextWindow: 500_000,
+    });
+    expect(curatedCanonicalContextWindowMatch("moonshotai/kimi-k3")).toEqual({
+      canonicalRef: "moonshot/kimi-k3",
+      contextWindow: 1_048_576,
+    });
+    expect(curatedCanonicalContextWindowMatch("moonshotai/k3-256k")).toEqual({
+      canonicalRef: "kimi/k3-256k",
+      contextWindow: 262_144,
+    });
+    expect(curatedCanonicalContextWindowMatch("mistralai/mistral-large-2512")).toEqual({
+      canonicalRef: "mistral/mistral-large-2512",
+      contextWindow: 262_144,
+    });
+    expect(curatedCanonicalContextWindowMatch("zhipu/glm-5.3")).toEqual({
+      canonicalRef: "zai/glm-5.3",
+      contextWindow: 1_310_720,
+    });
   });
 
   it("stops looping output_allowance_exhausted when compaction fails to reduce prompt size", () => {
