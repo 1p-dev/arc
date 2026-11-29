@@ -1,5 +1,6 @@
 import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
+import { filterSameOriginWireBaseUrls } from "../agents/providers/router-origin-guard.js";
 import type {
   EnrichedRouterModel,
   ProviderEnrichDiscoveredModelsContext,
@@ -1363,11 +1364,15 @@ function resolveRouterPluginsForScope(params: {
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin[] {
   const { scope } = params;
+  const scopedPluginIds = scope.bundledOnly ? scope.bundledIds : scope.pluginIds;
+  if (scopedPluginIds.length === 0) {
+    return [];
+  }
   const loaded = resolveProviderPluginsForHooks({
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
-    onlyPluginIds: scope.pluginIds,
+    onlyPluginIds: scopedPluginIds,
   });
   if (scope.bundledIds.length === 0) {
     return loaded;
@@ -1399,12 +1404,22 @@ function resolveRouterProviderPlugin(params: {
   if (!scope || scope.pluginIds.length === 0) {
     return undefined;
   }
-  return resolveRouterPluginsForScope({
+  const plugins = resolveRouterPluginsForScope({
     scope,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
-  }).find((plugin) => matchesProviderId(plugin, params.provider));
+  });
+  const bundledSet = new Set(scope.bundledIds);
+  return preferBundled(plugins, scope.bundledIds).find((plugin) => {
+    if (!matchesProviderId(plugin, params.provider)) {
+      return false;
+    }
+    if (scope.bundledOnly && !bundledSet.has(plugin.pluginId ?? plugin.id)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function resolveProviderWireBaseUrls(params: {
@@ -1415,7 +1430,8 @@ export function resolveProviderWireBaseUrls(params: {
   env?: NodeJS.ProcessEnv;
 }): Partial<Record<ModelApi, string>> | undefined {
   const plugin = resolveRouterProviderPlugin({ ...params, capability: "wireBaseUrls" });
-  return plugin?.wireBaseUrls?.(params.baseUrl) ?? undefined;
+  const raw = plugin?.wireBaseUrls?.(params.baseUrl);
+  return filterSameOriginWireBaseUrls(params.baseUrl, raw);
 }
 
 export function enrichProviderDiscoveredModels(params: {
@@ -1440,5 +1456,11 @@ export async function probeProviderRouterCapabilities(params: {
   if (!plugin?.probeRouterCapabilities) {
     return undefined;
   }
-  return (await plugin.probeRouterCapabilities(params.context)) ?? undefined;
+  const safeWireBaseUrls = filterSameOriginWireBaseUrls(params.context.baseUrl, params.context.wireBaseUrls);
+  return (
+    (await plugin.probeRouterCapabilities({
+      ...params.context,
+      ...(safeWireBaseUrls ? { wireBaseUrls: safeWireBaseUrls } : { wireBaseUrls: undefined }),
+    })) ?? undefined
+  );
 }

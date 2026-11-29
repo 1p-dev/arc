@@ -383,6 +383,12 @@ function flagshipTier(entry: {
   capabilities?: Record<string, ModelCapabilityGrade>;
   graded?: boolean;
   costUnknown?: boolean;
+  /**
+   * When true (catalog entries in `primeRouterCatalog`), tier 1 requires real
+   * catalogue `grades` so an ungraded discovered/extension row cannot promote
+   * itself to tier 1 via `capabilities: { agentic: "native" }`.
+   */
+  requireGradesForTier1?: boolean;
 }): number {
   if (entry.recommended === true && entry.costUnknown !== true) {
     return 0;
@@ -390,7 +396,10 @@ function flagshipTier(entry: {
   if (isNonAgentic(entry.capabilities)) {
     return 3;
   }
-  if (entry.costUnknown !== true && (entry.capabilities?.agentic === "native" || entry.graded === true)) {
+  if (
+    entry.costUnknown !== true &&
+    (entry.graded === true || (entry.requireGradesForTier1 !== true && entry.capabilities?.agentic === "native"))
+  ) {
     return 1;
   }
   return 2;
@@ -462,6 +471,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
         capabilities: entry.capabilities,
         graded: Boolean(entry.grades),
         costUnknown: entry.costUnknown,
+        requireGradesForTier1: true,
       });
       const rankedForProvider = rankedEntries.get(entry.provider);
       if (rankedForProvider) {

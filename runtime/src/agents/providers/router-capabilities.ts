@@ -1,6 +1,7 @@
 import type { ModelApi } from "../../config/types.models.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { normalizeProviderId } from "../provider-id.js";
+import { resolveSameOriginUrl } from "./router-origin-guard.js";
 import type {
   ProviderProbeRouterCapabilitiesContext,
   RouterCapabilityReport,
@@ -106,6 +107,7 @@ async function probeWireSurface(params: {
       method: params.method,
       headers,
       ...(params.body !== undefined ? { body: params.body } : {}),
+      redirect: "error",
       signal: params.signal,
     });
     // 404 or 405 means the router does not expose that wire path at all.
@@ -138,7 +140,7 @@ export async function probeRouterCapabilitiesDefault(
 
   await withTimeout(
     async (signal) => {
-      const anthropicBase = wiresMap["anthropic-messages"]?.trim().replace(/\/+$/, "");
+      const anthropicBase = resolveSameOriginUrl(root, wiresMap["anthropic-messages"])?.replace(/\/+$/, "");
       if (anthropicBase) {
         wires["anthropic-messages"] = await probeWireSurface({
           url: `${anthropicBase}/v1/messages`,
@@ -155,7 +157,7 @@ export async function probeRouterCapabilitiesDefault(
         });
       }
 
-      const openAiResponsesBase = wiresMap["openai-responses"]?.trim().replace(/\/+$/, "");
+      const openAiResponsesBase = resolveSameOriginUrl(root, wiresMap["openai-responses"])?.replace(/\/+$/, "");
       if (openAiResponsesBase) {
         wires["openai-responses"] = await probeWireSurface({
           url: `${openAiResponsesBase}/responses`,
@@ -168,16 +170,20 @@ export async function probeRouterCapabilitiesDefault(
         });
       }
 
-      const openAiCompatBase = wiresMap["openai-completions"]?.trim().replace(/\/+$/, "") || `${root}/v1`;
-      wires["openai-completions"] = await probeWireSurface({
-        url: `${openAiCompatBase}/models`,
-        apiKey: ctx.apiKey,
-        method: "GET",
-        signal,
-        fetchImpl,
-      });
+      const openAiCompatBase =
+        resolveSameOriginUrl(root, wiresMap["openai-completions"])?.replace(/\/+$/, "") ||
+        (resolveSameOriginUrl(root, root) ? `${root}/v1` : undefined);
+      if (openAiCompatBase) {
+        wires["openai-completions"] = await probeWireSurface({
+          url: `${openAiCompatBase}/models`,
+          apiKey: ctx.apiKey,
+          method: "GET",
+          signal,
+          fetchImpl,
+        });
+      }
 
-      const googleBase = wiresMap["google-generative-ai"]?.trim().replace(/\/+$/, "");
+      const googleBase = resolveSameOriginUrl(root, wiresMap["google-generative-ai"])?.replace(/\/+$/, "");
       if (googleBase) {
         wires["google-generative-ai"] = await probeWireSurface({
           url: `${googleBase}/models`,

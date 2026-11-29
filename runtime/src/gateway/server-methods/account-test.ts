@@ -14,7 +14,9 @@ import {
   resolveAccountConnection,
 } from "../../agents/providers/provider-access.js";
 import { setCachedRouterCapabilities } from "../../agents/providers/router-capabilities.js";
+import { filterSameOriginWireBaseUrls } from "../../agents/providers/router-origin-guard.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
+import { curatedProviderFileId } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -22,6 +24,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { testMemoryAccount } from "../../memory-providers/accounts/test.js";
 import { isMemoryProviderId } from "../../memory-providers/types.js";
 import { probeProviderRouterCapabilities, resolveProviderWireBaseUrls } from "../../plugins/provider-runtime.js";
+import { resolveRouterPluginScopeForCapability } from "../../plugins/providers.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -141,15 +144,34 @@ export const accountTestHandlers: GatewayRequestHandlers = {
             if (!baseUrl) {
               return undefined;
             }
+            // Core decides ownership before resolving any account key so a curated
+            // or bundled provider's apiKey can never reach a non-bundled hook.
+            const probeScope = resolveRouterPluginScopeForCapability({
+              provider: id,
+              capability: "probeRouterCapabilities",
+              config: cfg,
+            });
+            if (!probeScope || probeScope.pluginIds.length === 0) {
+              return undefined;
+            }
+            if (
+              (probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) &&
+              probeScope.bundledIds.length === 0
+            ) {
+              return undefined;
+            }
             const access = accountId
               ? await resolveAccountConnection({ provider: id, profileId: accountId, cfg, agentDir })
               : undefined;
             const resolvedBaseUrl = (access?.ok ? access.baseUrl : undefined) ?? baseUrl;
-            const wireBaseUrls = resolveProviderWireBaseUrls({
-              provider: id,
-              baseUrl: resolvedBaseUrl,
-              config: cfg,
-            });
+            const wireBaseUrls = filterSameOriginWireBaseUrls(
+              resolvedBaseUrl,
+              resolveProviderWireBaseUrls({
+                provider: id,
+                baseUrl: resolvedBaseUrl,
+                config: cfg,
+              }),
+            );
             const report = await probeProviderRouterCapabilities({
               provider: id,
               config: cfg,

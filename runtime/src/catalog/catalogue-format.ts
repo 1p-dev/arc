@@ -95,9 +95,9 @@ export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
 /**
  * The first release that resolves row-level `inheritsFrom` pointers (`<provider>/<modelId>`).
  * Every row declaring `inheritsFrom` must carry `minRuntimeVersion` at or above this version
- * so older runtimes drop the row before validation rather than failing the catalogue.
+ * so older runtimes (`<= 4.0.43`) drop the row before validation rather than failing the catalogue.
  */
-export const INHERITS_FROM_MIN_RUNTIME = "4.0.41";
+export const INHERITS_FROM_MIN_RUNTIME = "4.0.44";
 
 /**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
@@ -3271,6 +3271,17 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
           `${at}.inheritsFrom targets ${JSON.stringify(row.inheritsFrom)}, which also uses inheritsFrom (chained inheritance is not allowed)`,
         );
         return row;
+      }
+      if (target.row.minRuntimeVersion !== undefined) {
+        if (
+          row.minRuntimeVersion === undefined ||
+          !runtimeSatisfiesMinimum(row.minRuntimeVersion, target.row.minRuntimeVersion)
+        ) {
+          errors.push(
+            `${at}.minRuntimeVersion (${row.minRuntimeVersion ?? "none"}) must be at or above target ${JSON.stringify(row.inheritsFrom)} minRuntimeVersion (${target.row.minRuntimeVersion})`,
+          );
+          return row;
+        }
       }
       const resolved = mergeInheritedRow(target.row, row);
       checkRow(resolved, at, errors, { allowPartialInherited: false });

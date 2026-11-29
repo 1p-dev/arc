@@ -512,6 +512,30 @@ export async function loadModelCatalog(params?: {
       for (const entry of testHarnessCatalogEntries()) {
         metaByKey.set(`${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`, entry);
       }
+      const configuredContextWindowUnknown = new Set<string>();
+      for (const [providerRaw, providerValue] of Object.entries(cfg.models?.providers ?? {})) {
+        const p = providerRaw.toLowerCase().trim();
+        const modelsList = (providerValue as { models?: unknown } | undefined)?.models;
+        if (!Array.isArray(modelsList)) {
+          continue;
+        }
+        for (const m of modelsList) {
+          if (!m || typeof m !== "object") {
+            continue;
+          }
+          const mid = typeof (m as { id?: unknown }).id === "string" ? (m as { id: string }).id.trim() : "";
+          if (!mid) {
+            continue;
+          }
+          const key = `${p}::${mid.toLowerCase()}`;
+          if (
+            metaByKey.get(key)?.contextWindow === undefined &&
+            (m as { contextWindowKnown?: unknown }).contextWindowKnown === false
+          ) {
+            configuredContextWindowUnknown.add(key);
+          }
+        }
+      }
       for (const entry of readConfiguredOptInProviderModels(cfg)) {
         const key = `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`;
         metaByKey.set(key, mergeDefinedCatalogMetadata(metaByKey.get(key), entry));
@@ -540,11 +564,17 @@ export async function loadModelCatalog(params?: {
         // canonical name only replaces a bare id-as-name.
         const discoveredName = (entry?.name ?? id).trim() || id;
         const name = (discoveredName === id ? (curated?.name ?? canonicalMeta?.name) : undefined) ?? discoveredName;
-        // Never leak discovery's invented 128k fallback into pickers: when
-        // discovery marked the context window as a placeholder, emit undefined
-        // unless a curated or matched canonical row supplies a real window.
+        // Never leak discovery's invented 128k fallback or config's defaulted
+        // contextWindow placeholder into pickers: when marked unknown, emit
+        // undefined unless a curated or matched canonical row supplies a real window.
+        const entryKey = `${provider.toLowerCase()}::${id.toLowerCase()}`;
+        const entryContextWindowKnown = (entry as { contextWindowKnown?: unknown }).contextWindowKnown;
         const rawContextWindow =
-          typeof entry?.contextWindow === "number" && entry.contextWindow > 0 ? entry.contextWindow : undefined;
+          entryContextWindowKnown === false || configuredContextWindowUnknown.has(entryKey)
+            ? undefined
+            : typeof entry?.contextWindow === "number" && entry.contextWindow > 0
+              ? entry.contextWindow
+              : undefined;
         const contextWindow =
           discoveredMeta?.contextWindowKnown === false
             ? (curated?.contextWindow ?? canonicalMeta?.contextWindow)
@@ -553,16 +583,14 @@ export async function loadModelCatalog(params?: {
           typeof entry?.reasoning === "boolean" ? entry.reasoning : (curated?.reasoning ?? canonicalMeta?.reasoning);
         const input = Array.isArray(entry?.input) ? entry.input : (curated?.input ?? canonicalMeta?.input);
         const isCostUnknown =
-          curated?.cost === undefined && (curated?.costUnknown === true || discoveredMeta?.costUnknown === true);
+          curated?.cost === undefined &&
+          (curated?.costUnknown === true ||
+            discoveredMeta?.costUnknown === true ||
+            (entry as { costUnknown?: unknown }).costUnknown === true);
         const entryCost = normalizeConfiguredModelCost((entry as { cost?: unknown }).cost);
         const cost = isCostUnknown
           ? undefined
-          : (curated?.cost ??
-            (discoveredMeta?.costMode === "canonical"
-              ? canonicalMeta?.cost
-              : discoveredMeta?.costMode === "zero" || discoveredMeta?.costMode === "override"
-                ? entryCost
-                : undefined));
+          : (curated?.cost ?? (discoveredMeta?.costMode === "canonical" ? canonicalMeta?.cost : entryCost));
         // When price is unknown on a router, never carry provider-specific cost
         // grades onto the entry; global capability grades remain valid for a
         // matched canonical model. Unmatched models never receive invented grades.
@@ -591,7 +619,7 @@ export async function loadModelCatalog(params?: {
           contextWindow,
           reasoning,
           input,
-          capabilities: curated?.capabilities ?? discoveredMeta?.capabilities ?? canonicalMeta?.capabilities,
+          capabilities: curated?.capabilities ?? canonicalMeta?.capabilities,
           releasedAt: curated?.releasedAt ?? canonicalMeta?.releasedAt,
           tagline: curated?.tagline ?? canonicalMeta?.tagline,
           description: curated?.description ?? canonicalMeta?.description,

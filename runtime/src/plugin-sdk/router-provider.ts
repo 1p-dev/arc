@@ -33,9 +33,7 @@ export {
   type RouterCatalogueLookup,
 } from "../agents/providers/router-model-map.js";
 export {
-  clearRouterCapabilitiesCache,
   formatRouterDegradationNotices,
   getCachedRouterCapabilities,
   probeRouterCapabilitiesDefault,
-  setCachedRouterCapabilities,
 } from "../agents/providers/router-capabilities.js";

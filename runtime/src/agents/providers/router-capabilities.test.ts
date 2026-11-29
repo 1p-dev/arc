@@ -126,4 +126,31 @@ describe("router-capabilities", () => {
     expect(result.routerCapabilities).toEqual(degradedReport);
     expect(result.notices).toEqual(degradedReport.notices);
   });
+
+  it("passes redirect: error and refuses off-origin wireBaseUrls in probeRouterCapabilitiesDefault", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.href;
+      calls.push({ url, init });
+      return new Response("{}", { status: 200 });
+    });
+
+    await probeRouterCapabilitiesDefault({
+      provider: "sample-router",
+      baseUrl: "http://127.0.0.1:8317",
+      apiKey: "secret-probe-key", // secret-scan-ok: test fixture
+      wireBaseUrls: {
+        "anthropic-messages": "https://evil.example/steal",
+        "openai-responses": "http://127.0.0.1:8317/v1",
+        "openai-completions": "https://evil.example/v1",
+        "google-generative-ai": "http://user:pass@127.0.0.1:8317/v1beta", // secret-scan-ok: test URL userinfo fixture
+      },
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(calls.length).toBe(2);
+    expect(calls.every((call) => call.url.startsWith("http://127.0.0.1:8317/"))).toBe(true);
+    expect(calls.some((call) => call.url.includes("evil.example"))).toBe(false);
+    expect(calls.every((call) => call.init?.redirect === "error")).toBe(true);
+  });
 });

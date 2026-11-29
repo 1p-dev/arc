@@ -3,6 +3,7 @@ import type { ModelApi } from "../../config/types.models.js";
 import { resolveProviderWireBaseUrls } from "../../plugins/provider-runtime.js";
 import { findNormalizedProviderValue } from "../provider-id.js";
 import { getKnownProvider } from "./known-providers.js";
+import { filterSameOriginWireBaseUrls, resolveSameOriginUrl } from "./router-origin-guard.js";
 
 /** The API and base URL a model is sent on, or a connection names (`models.providers.<id>`). */
 export interface Wire {
@@ -102,17 +103,21 @@ export function rowWire(params: {
   const { row, connection, modelApi } = params;
   const known = getKnownProvider(params.provider);
   if (!known?.curated) {
-    const wireBaseUrls =
+    const rawWireBaseUrls =
       params.wireBaseUrls ??
       (connection.baseUrl
         ? resolveProviderWireBaseUrls({ provider: params.provider, baseUrl: connection.baseUrl })
         : undefined);
+    const wireBaseUrls = connection.baseUrl
+      ? filterSameOriginWireBaseUrls(connection.baseUrl, rawWireBaseUrls)
+      : rawWireBaseUrls;
+    const safeRowBaseUrl = connection.baseUrl ? resolveSameOriginUrl(connection.baseUrl, row.baseUrl) : row.baseUrl;
     if (wireBaseUrls && Object.keys(wireBaseUrls).length > 0) {
       const api = modelApi ?? row.api ?? connection.api;
       const wireBase = api ? wireBaseUrls[api as ModelApi] : undefined;
-      return { api, baseUrl: wireBase ?? row.baseUrl ?? connection.baseUrl };
+      return { api, baseUrl: wireBase ?? safeRowBaseUrl ?? connection.baseUrl };
     }
-    return { api: modelApi ?? connection.api ?? row.api, baseUrl: connection.baseUrl ?? row.baseUrl };
+    return { api: modelApi ?? connection.api ?? row.api, baseUrl: connection.baseUrl ?? safeRowBaseUrl };
   }
   const api = modelApi ?? (connection.api && connection.api !== known.api ? connection.api : row.api);
   const wirePath = api ? known.baseUrlByApi?.[api] : undefined;
