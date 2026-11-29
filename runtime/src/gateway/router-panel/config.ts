@@ -56,7 +56,7 @@ export function normalizePinnedSha256(value: unknown): string | undefined {
 }
 
 /** True only for CLIProxyAPI provider rows (`id === "cliproxy"` or `type === "cliproxy"`). */
-export function isCliProxyProviderRecord(record: ProviderRecord | undefined): record is ProviderRecord {
+export function isCliProxyProviderRecord(record: ProviderRecord | undefined): boolean {
   if (!record) {
     return false;
   }

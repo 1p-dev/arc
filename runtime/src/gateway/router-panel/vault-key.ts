@@ -33,9 +33,10 @@ function routerPanelOperatorContext(purpose: string): VaultAuthorizationContext 
 }
 
 function summaryOf(item: VaultStoredItem): RouterManagementKeySummary {
+  const title = item.metadata.title?.trim() || item.id;
   return {
     id: item.id,
-    name: item.metadata.name,
+    name: title,
     ...(item.metadata.title ? { title: item.metadata.title } : {}),
   };
 }
@@ -72,8 +73,8 @@ export async function validateRouterManagementKeyVaultItem(
     }
     return { ok: false, code: "unavailable", message: msg };
   }
-  if (!item.enabled) {
-    return { ok: false, code: "disabled", message: "Vault item is disabled" };
+  if (item.status !== "active") {
+    return { ok: false, code: "disabled", message: `Vault item is ${item.status}` };
   }
   if (item.metadata.exposure === "legacy-exposed") {
     return {

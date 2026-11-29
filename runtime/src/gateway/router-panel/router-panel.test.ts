@@ -222,7 +222,7 @@ describe("routers.panel.* RPCs & scopes", () => {
       };
       await handlers[method]!({
         params: (params ?? {}) as Record<string, unknown>,
-        respond: (ok, payload, error) => {
+        respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string; details?: unknown }) => {
           result = { ok, payload, error };
         },
         client,
