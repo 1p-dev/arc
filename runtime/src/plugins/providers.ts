@@ -1,4 +1,5 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
+import { getProvider } from "../agents/providers/store.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { setMachineSignInProviderResolver, setRoutableProviderGuard } from "../canon/machine-sign-in.js";
 import { curatedProviderFileId } from "../catalog/curated-models.js";
@@ -776,7 +777,23 @@ export type RouterPluginScope = {
    * forbids non-bundled plugins from hooking it.
    */
   bundledOnly: boolean;
+  /**
+   * Canonical bundled router provider id when an uncurated, unowned named
+   * instance (`providers.db` row with `id !== type`) delegated through its
+   * stored `type`. Undefined for direct provider matches.
+   */
+  effectiveProvider?: string;
 };
+
+function readStoredProviderTypeFailClosed(provider: string): string | undefined {
+  try {
+    const record = getProvider(provider);
+    const rawType = typeof record?.type === "string" ? record.type.trim() : "";
+    return rawType || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function pluginDeclaresRouterCapability(
   plugin: { providerRouter?: Record<string, Record<string, true | undefined>> },
@@ -847,7 +864,37 @@ export function resolveRouterPluginScopeForCapability(params: {
     return isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig);
   });
   if (matched.length === 0) {
-    return undefined;
+    // Named multi-instance router rows (e.g. a second router connection in
+    // providers.db whose `id` differs from its `type`): fail closed unless
+    // `provider` is neither curated nor owned by any bundled/manifest plugin
+    // AND the stored `type` names a bundled plugin declaring `providerRouter`.
+    if (bundledOnly) {
+      return undefined;
+    }
+    const storedType = readStoredProviderTypeFailClosed(params.provider);
+    if (!storedType) {
+      return undefined;
+    }
+    const normalizedType = normalizeProviderId(storedType);
+    if (!normalizedType || normalizedType === normalizedProvider) {
+      return undefined;
+    }
+    const typeMatched = registry.plugins.filter(
+      (plugin) =>
+        plugin.origin === "bundled" &&
+        plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedType) &&
+        pluginDeclaresRouterCapability(plugin, normalizedType, params.capability),
+    );
+    if (typeMatched.length === 0) {
+      return undefined;
+    }
+    const bundledTypeIds = [...new Set(typeMatched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+    return {
+      pluginIds: bundledTypeIds,
+      bundledIds: bundledTypeIds,
+      bundledOnly: true,
+      effectiveProvider: normalizedType,
+    };
   }
   const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
   const bundledIds = [

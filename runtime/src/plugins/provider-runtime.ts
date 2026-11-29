@@ -204,13 +204,34 @@ export function resolveProviderRuntimePlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  if (!owningPluginIds || owningPluginIds.length === 0) {
+  if (owningPluginIds && owningPluginIds.length > 0) {
+    return resolveProviderPluginsForHooks({
+      ...params,
+      onlyPluginIds: owningPluginIds,
+    }).find((plugin) => matchesProviderId(plugin, params.provider));
+  }
+  // Named multi-instance router connections (`providers.db` row with `id !== type`)
+  // delegate strictly to a bundled router plugin matching the stored `type`, failing
+  // closed when no stored row or bundled router capability exists.
+  const delegatedScope =
+    typeof resolveRouterPluginScopeForCapability === "function"
+      ? resolveRouterPluginScopeForCapability({
+          provider: params.provider,
+          capability: "wireBaseUrls",
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+        })
+      : undefined;
+  if (!delegatedScope?.effectiveProvider || !delegatedScope.bundledOnly || delegatedScope.bundledIds.length === 0) {
     return undefined;
   }
+  const effectiveProvider = delegatedScope.effectiveProvider;
+  const bundledSet = new Set(delegatedScope.bundledIds);
   return resolveProviderPluginsForHooks({
     ...params,
-    onlyPluginIds: owningPluginIds,
-  }).find((plugin) => matchesProviderId(plugin, params.provider));
+    onlyPluginIds: delegatedScope.bundledIds,
+  }).find((plugin) => bundledSet.has(plugin.pluginId ?? plugin.id) && matchesProviderId(plugin, effectiveProvider));
 }
 
 export function runProviderDynamicModel(params: {
@@ -1411,8 +1432,9 @@ function resolveRouterProviderPlugin(params: {
     env: params.env,
   });
   const bundledSet = new Set(scope.bundledIds);
+  const targetProvider = scope.effectiveProvider ?? params.provider;
   return preferBundled(plugins, scope.bundledIds).find((plugin) => {
-    if (!matchesProviderId(plugin, params.provider)) {
+    if (!matchesProviderId(plugin, targetProvider)) {
       return false;
     }
     if (scope.bundledOnly && !bundledSet.has(plugin.pluginId ?? plugin.id)) {
