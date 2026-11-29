@@ -46,7 +46,7 @@ export function obfuscateManagementCenterAuth(plaintext: string, host: string): 
   const key = Buffer.from(`${MANAGEMENT_CENTER_SECRET_SALT}|${host}`, "utf8");
   const out = Buffer.allocUnsafe(data.length);
   for (let i = 0; i < data.length; i += 1) {
-    out[i] = data[i]! ^ key[i % key.length]!;
+    out[i] = data[i] ^ key[i % key.length];
   }
   return `${MANAGEMENT_CENTER_ENC_PREFIX}${out.toString("base64")}`;
 }

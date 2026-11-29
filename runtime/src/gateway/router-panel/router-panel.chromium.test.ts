@@ -19,6 +19,7 @@
  * Skipped, saying so, on a host without Chromium.
  */
 
+import { execFileSync } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -39,6 +40,20 @@ process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.join(os.userInfo().homedir, ".cach
 const { chromium } = await import("playwright-core");
 const { resolvePdfChromium } = await import("../../workspaces/pdf-export/chromium-pdf.runtime.js");
 const executablePath = resolvePdfChromium();
+
+function canLaunchChromium(bin: string | undefined): boolean {
+  if (!bin) {
+    return false;
+  }
+  try {
+    execFileSync(bin, ["--version"], { stdio: "ignore", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const chromiumAvailable = canLaunchChromium(executablePath);
 
 const IDENTITY_KEY = "agency-device-identity-v1";
 const DEVICE_AUTH_KEY = "player-one-device-auth";
@@ -106,7 +121,7 @@ const PANEL_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>CLIP
 
 const PANEL_SHA256 = sha256Hex(Buffer.from(PANEL_HTML, "utf8"));
 
-describe.skipIf(!executablePath)("router panel isolated origin in Chromium (A-1128-06 Step 4)", () => {
+describe.skipIf(!chromiumAvailable)("router panel isolated origin in Chromium (A-1128-06 Step 4)", () => {
   let upstreamServer: Server;
   let gatewayServer: Server;
   let gatewayPort = 0;
@@ -202,7 +217,7 @@ describe.skipIf(!executablePath)("router panel isolated origin in Chromium (A-11
 
   it("auto-logs into Management Center on router.test while isolating Arc UI storage and blocking content-origin reads", async () => {
     const browser = await chromium.launch({
-      executablePath: executablePath!,
+      executablePath,
       args: ["--no-sandbox", `--host-resolver-rules=MAP ${ROUTER_HOST} 127.0.0.1, MAP ${CONTENT_HOST} 127.0.0.1`],
     });
     try {

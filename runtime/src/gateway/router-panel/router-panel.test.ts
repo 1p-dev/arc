@@ -42,7 +42,7 @@ function deobfuscateV2(payload: string, host: string): string {
   const key = Buffer.from(`cli-proxy-api-webui::secure-storage|${host}`, "utf8");
   const out = Buffer.allocUnsafe(bytes.length);
   for (let i = 0; i < bytes.length; i += 1) {
-    out[i] = bytes[i]! ^ key[i % key.length]!;
+    out[i] = bytes[i] ^ key[i % key.length];
   }
   return out.toString("utf8");
 }
@@ -85,7 +85,7 @@ describe("router-panel bootstrap & config", () => {
   });
 
   it("accepts built-in v1.27.2 SHA-256 and per-instance pinned override while rejecting unknown hashes", () => {
-    expect(isAllowedPanelSha256(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256[0]!)).toBe(true);
+    expect(isAllowedPanelSha256(DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256[0])).toBe(true);
     expect(isAllowedPanelSha256(FIXTURE_SHA256)).toBe(false);
     expect(isAllowedPanelSha256(FIXTURE_SHA256, FIXTURE_SHA256)).toBe(true);
     expect(isAllowedPanelSha256("0".repeat(64), FIXTURE_SHA256)).toBe(false);
@@ -144,14 +144,19 @@ describe("router-panel signin store", () => {
     // Fresh code redeems once.
     const { code: code2 } = mintRouterSigninCode(binding, 1_000);
     const redeemed = redeemRouterSigninCode(code2, binding, 2_000);
-    expect(redeemed).not.toBeNull();
+    if (!redeemed) {
+      throw new Error("expected redeemed session");
+    }
     expect(redeemRouterSigninCode(code2, binding, 2_000)).toBeNull();
 
-    const cookieHeader = `__Host-p1_router_ui=${redeemed!.sessionToken}`;
+    const cookieHeader = `__Host-p1_router_ui=${redeemed.sessionToken}`;
     const resolved = resolveRouterSession(cookieHeader, binding, true, 3_000);
-    expect(resolved?.csrfToken).toBe(redeemed!.csrfToken);
-    expect(matchesSessionCsrfToken(resolved!.csrfToken, `Bearer ${redeemed!.csrfToken}`)).toBe(true);
-    expect(matchesSessionCsrfToken(resolved!.csrfToken, "Bearer arc_rp_wrong")).toBe(false);
+    if (!resolved) {
+      throw new Error("expected resolved session");
+    }
+    expect(resolved.csrfToken).toBe(redeemed.csrfToken);
+    expect(matchesSessionCsrfToken(resolved.csrfToken, `Bearer ${redeemed.csrfToken}`)).toBe(true);
+    expect(matchesSessionCsrfToken(resolved.csrfToken, "Bearer arc_rp_wrong")).toBe(false);
 
     // Wrong instance or rotated vault item fails.
     expect(
@@ -203,12 +208,12 @@ describe("routers.panel.* RPCs & scopes", () => {
       getProvider: (id) => stored[id],
       upsertProvider: (rec) => {
         stored[rec.id] = {
-          ...stored[rec.id]!,
+          ...stored[rec.id],
           ...rec,
           enabled: rec.enabled ?? true,
           discovery: rec.discovery ?? false,
         };
-        return stored[rec.id]!;
+        return stored[rec.id];
       },
       validateVaultItem: async (itemId) =>
         itemId === VAULT_ITEM_ID
@@ -220,7 +225,7 @@ describe("routers.panel.* RPCs & scopes", () => {
       let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } } = {
         ok: false,
       };
-      await handlers[method]!({
+      await handlers[method]({
         params: (params ?? {}) as Record<string, unknown>,
         respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string; details?: unknown }) => {
           result = { ok, payload, error };
@@ -392,7 +397,7 @@ describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
     const setCookie = signinRes.headers.get("set-cookie") ?? "";
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).toContain("SameSite=Strict");
-    const cookie = setCookie.split(";")[0]!;
+    const cookie = setCookie.split(";")[0];
 
     const htmlRes = await fetch(`${proxyOrigin}/__router__/cliproxy/`, {
       headers: { Cookie: cookie, "Sec-Fetch-Site": "same-origin" },
@@ -403,8 +408,10 @@ describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
     const html = await htmlRes.text();
     expect(html).not.toContain(REAL_MANAGEMENT_KEY);
     const match = /var k="(arc_rp_[A-Za-z0-9_-]+)"/.exec(html);
-    expect(match?.[1]).toBeTruthy();
-    return { cookie, csrfToken: match![1]! };
+    if (!match?.[1]) {
+      throw new Error("expected injected csrfToken");
+    }
+    return { cookie, csrfToken: match[1] };
   }
 
   it("authenticates via one-time code, injects real Vault key server-side, and strips upstream cookies", async () => {
