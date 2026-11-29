@@ -15,6 +15,7 @@ import cliproxyPlugin, {
   getBundledCliProxyModelMap,
   loadCliProxyOperatorModelMap,
   normalizeCliProxyRootUrl,
+  parseCliProxyOperatorModelMap,
   parseCliProxyPluginConfig,
 } from "./index.js";
 
