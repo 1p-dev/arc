@@ -108,10 +108,9 @@ describe("what the provider itself refuses about a write", () => {
       "https://providers.1p.dev/v0/management",
       "https://providers.1p.dev/v1?x=1",
     ]) {
-      expect(
-        providerConnectionProblem({ id: "player-one-provider", baseUrl: badBaseUrl }),
-        badBaseUrl,
-      ).toContain("https://providers.1p.dev");
+      expect(providerConnectionProblem({ id: "player-one-provider", baseUrl: badBaseUrl }), badBaseUrl).toContain(
+        "https://providers.1p.dev",
+      );
     }
 
     expect(providerConnectionProblem({ id: "player-one-provider", type: "cliproxy" })).toContain("connects as type");
