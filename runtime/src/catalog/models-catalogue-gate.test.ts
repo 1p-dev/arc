@@ -126,6 +126,18 @@ describe("the models-publish gate (check.mjs)", () => {
     const dir = copySources();
     const previous = legacyPublished(dir, 0);
     const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+    const inheritedTargets = new Set<string>();
+    for (const provider of index.providers) {
+      const doc = readJsonc(path.join(dir, `${provider}.jsonc`)) as {
+        models?: Array<{ inheritsFrom?: string }>;
+        disabled?: Array<{ inheritsFrom?: string }>;
+      };
+      for (const row of [...(doc.models ?? []), ...(doc.disabled ?? [])]) {
+        if (typeof row.inheritsFrom === "string") {
+          inheritedTargets.add(row.inheritsFrom);
+        }
+      }
+    }
     // Drop the first row that nothing else depends on, as an author deleting a row would.
     for (const provider of index.providers) {
       const file = path.join(dir, `${provider}.jsonc`);
@@ -134,7 +146,9 @@ describe("the models-publish gate (check.mjs)", () => {
         superseded: Record<string, string>;
       };
       const successors = new Set(Object.values(doc.superseded));
-      const dropped = doc.models.find((row) => row.recommended !== true && !successors.has(row.id));
+      const dropped = doc.models.find(
+        (row) => row.recommended !== true && !successors.has(row.id) && !inheritedTargets.has(`${provider}/${row.id}`),
+      );
       if (!dropped) {
         continue;
       }
@@ -450,8 +464,23 @@ describe("the gate on the naming fields", () => {
   it("accepts a dropped row whose id is now a current row's other id", () => {
     const dir = copySources();
     // The first chat provider with a row that is neither its default, anyone's successor nor a family's reference.
-    const index = readJsonc(path.join(dir, "index.jsonc")) as { families?: Record<string, { reference?: string }> };
+    const index = readJsonc(path.join(dir, "index.jsonc")) as {
+      providers: string[];
+      families?: Record<string, { reference?: string }>;
+    };
     const references = new Set(Object.values(index.families ?? {}).map((family) => family.reference));
+    const inheritedTargets = new Set<string>();
+    for (const provider of index.providers) {
+      const doc = readJsonc(path.join(dir, `${provider}.jsonc`)) as {
+        models?: Array<{ inheritsFrom?: string }>;
+        disabled?: Array<{ inheritsFrom?: string }>;
+      };
+      for (const row of [...(doc.models ?? []), ...(doc.disabled ?? [])]) {
+        if (typeof row.inheritsFrom === "string") {
+          inheritedTargets.add(row.inheritsFrom);
+        }
+      }
+    }
     const pick = chatProviders(dir)
       .map((provider) => {
         const doc = readJsonc(path.join(dir, `${provider}.jsonc`)) as Doc & { superseded: Record<string, string> };
@@ -460,7 +489,11 @@ describe("the gate on the naming fields", () => {
           provider,
           doc,
           dropped: doc.models.find(
-            (row) => row.recommended !== true && !successors.has(row.id) && !references.has(`${provider}/${row.id}`),
+            (row) =>
+              row.recommended !== true &&
+              !successors.has(row.id) &&
+              !references.has(`${provider}/${row.id}`) &&
+              !inheritedTargets.has(`${provider}/${row.id}`),
           ),
         };
       })

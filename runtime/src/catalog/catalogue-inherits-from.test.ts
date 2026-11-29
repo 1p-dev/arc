@@ -476,7 +476,9 @@ describe("catalogue inheritsFrom row pointer", () => {
     const lowerRes = readProviderFile(withLowerGatedSibling, { provider: "lower-gated-router" });
     expect(lowerRes.ok).toBe(false);
     if (!lowerRes.ok) {
-      expect(lowerRes.errors.some((e) => e.includes("is recommended, so it cannot carry minRuntimeVersion"))).toBe(true);
+      expect(lowerRes.errors.some((e) => e.includes("is recommended, so it cannot carry minRuntimeVersion"))).toBe(
+        true,
+      );
     }
   });
 });
