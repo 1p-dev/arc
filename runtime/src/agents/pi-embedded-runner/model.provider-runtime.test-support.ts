@@ -228,13 +228,13 @@ function buildDynamicModel(
       });
     }
     case "anthropic": {
-      if (lower !== "claude-opus-4-6" && lower !== "claude-sonnet-4-6") {
+      if (lower !== "claude-opus-4-7" && lower !== "claude-sonnet-4-6") {
         return undefined;
       }
       const template = findTemplate(
         params,
         "anthropic",
-        lower === "claude-opus-4-6" ? ["claude-opus-4-5"] : ["claude-sonnet-4-5"],
+        lower === "claude-opus-4-7" ? ["claude-opus-4-5"] : ["claude-sonnet-4-5"],
       );
       return cloneTemplate(
         template,
