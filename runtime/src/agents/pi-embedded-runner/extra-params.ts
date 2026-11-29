@@ -31,11 +31,12 @@ import {
 } from "./moonshot-stream-wrappers.js";
 import {
   createOpenAIAttributionHeadersWrapper,
+  createOpenAICodexDeveloperInstructionsWrapper,
+  createOpenAICodexEffortWrapper,
   createOpenAIDefaultTransportWrapper,
   createOpenAIResponsesContextManagementWrapper,
   createOpenAIServiceTierWrapper,
   resolveOpenAIServiceTier,
-  createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
@@ -391,6 +392,11 @@ export function applyExtraParamsToAgent(
   // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
   // express (max), clamped to the curated ladder.
   agent.streamFn = createOpenAICodexEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // OpenAI-Codex: move the standing system prompt out of top-level
+  // `instructions` into `input[0]` as a `developer` message so GPT-6.2 prefix
+  // caching covers it across growing turns.
+  agent.streamFn = createOpenAICodexDeveloperInstructionsWrapper(agent.streamFn);
 
   // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary
   // enable_thinking compat; binary GLMs pass through untouched.
