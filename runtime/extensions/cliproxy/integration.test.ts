@@ -362,12 +362,13 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
         provider: "cliproxy-remote",
         modelId: "claude-sonnet-5-5",
         api: "anthropic-messages",
-        requestParams: {},
+        requestParams: { cacheRetention: "long" },
       }),
-    ).toBe("1h");
+    ).toBe(3_600_000);
 
     // 4. End-to-end applyExtraParamsToAgent for named instance `cliproxy-remote`:
-    //    forces SSE on openai-responses and keeps prompt_cache_key even after core's non-direct strip!
+    //    (a) forces SSE on openai-responses and keeps prompt_cache_key even after core's non-direct strip;
+    //    (b) injects metadata.user_id (never x-session-id) and preserves native 1h cache_control on anthropic-messages.
     let capturedTransport: unknown;
     let capturedResponsesPayload: Record<string, unknown> | undefined;
     const responsesAgent = {
@@ -393,6 +394,48 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
     expect(capturedTransport).toBe("sse");
     expect(typeof capturedResponsesPayload?.prompt_cache_key).toBe("string");
     expect(String(capturedResponsesPayload?.prompt_cache_key)).toMatch(/^player-one-/);
+
+    let capturedAnthropicHeaders: Record<string, string> | undefined;
+    let capturedAnthropicPayload: Record<string, unknown> | undefined;
+    const anthropicAgent = {
+      streamFn: ((model, _context, options) => {
+        capturedAnthropicHeaders = options?.headers as Record<string, string> | undefined;
+        const payload: Record<string, unknown> = {
+          model: model.id,
+          system: [{ type: "text", text: "system prompt" }],
+          messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+        };
+        options?.onPayload?.(payload, model);
+        capturedAnthropicPayload = payload;
+        return {} as ReturnType<StreamFn>;
+      }) as StreamFn,
+    };
+    applyExtraParamsToAgent(
+      anthropicAgent,
+      {},
+      "cliproxy-remote",
+      "claude-sonnet-5-5",
+      { cacheRetention: "long" },
+      undefined,
+      "agent-1",
+    );
+    anthropicAgent.streamFn(
+      {
+        id: "claude-sonnet-5-5",
+        api: "anthropic-messages",
+        provider: "cliproxy-remote",
+        baseUrl: serverB.baseUrl,
+      } as Parameters<StreamFn>[0],
+      { messages: [] } as Parameters<StreamFn>[1],
+      {} as Parameters<StreamFn>[2],
+    );
+    expect(capturedAnthropicHeaders?.["x-session-id"]).toBeUndefined();
+    expect(
+      ((capturedAnthropicPayload?.metadata as Record<string, unknown> | undefined)?.user_id as string | undefined) ??
+        "",
+    ).toMatch(/^player-one-/);
+    const systemBlocks = capturedAnthropicPayload?.system as Array<Record<string, unknown>> | undefined;
+    expect(systemBlocks?.[0]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
 
     // 5. rowWire keeps each named instance on its own origin.
     expect(
