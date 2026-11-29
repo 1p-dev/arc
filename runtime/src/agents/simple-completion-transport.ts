@@ -39,9 +39,14 @@ function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: Thi
  * No level is `off`, which the row turns into its off setting, or its lowest
  * thinking level when it cannot switch thinking off.
  */
-function resolveAnthropicShapedApi(provider: string, baseUrl: string | undefined, level: string): Api {
+function resolveAnthropicShapedApi(
+  provider: string,
+  baseUrl: string | undefined,
+  level: string,
+  targetKey: string,
+): Api {
   const url = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
-  return `player-one-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}`;
+  return `player-one-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}:${encodeURIComponent(targetKey)}`;
 }
 
 /**
@@ -69,16 +74,28 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
     model.api === "anthropic-messages"
       ? resolveProviderMessagesForward({ provider: model.provider, api: model.api, model, config: cfg })
       : undefined;
+  const anthropicTarget =
+    model.api === "anthropic-messages"
+      ? resolveEffectiveAnthropicThinkingTarget({ provider: model.provider, modelId: model.id, cfg })
+      : undefined;
   if (
     model.api === "anthropic-messages" &&
-    (Boolean(resolveEffectiveAnthropicThinkingTarget({ provider: model.provider, modelId: model.id, cfg })) ||
-      messagesForward?.needsSignInClaimHeaders?.(model) === true)
+    (Boolean(anthropicTarget) || messagesForward?.needsSignInClaimHeaders?.(model) === true)
   ) {
     const level = thinking ?? "off";
-    const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level);
+    const delegatedCanonicalRef =
+      anthropicTarget && (anthropicTarget.provider !== model.provider || anthropicTarget.modelId !== model.id)
+        ? `${anthropicTarget.provider}/${anthropicTarget.modelId}`
+        : undefined;
+    const targetKey = delegatedCanonicalRef ?? (anthropicTarget ? "direct" : "passthrough");
+    const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level, targetKey);
     const base: StreamFn =
       model.provider === "anthropic-vertex" ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
-    const shaped = createAnthropicEffortWrapper(base, level, { cfg });
+    const shaped = createAnthropicEffortWrapper(
+      base,
+      level,
+      delegatedCanonicalRef ? { canonicalRef: delegatedCanonicalRef } : anthropicTarget ? undefined : { cfg: {} },
+    );
     // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
     // credential takes the client version the catalogue asks for with this model.
     ensureCustomApiRegistered(api, (routed, context, options) => {

@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { clampEffortLevel, curatedTokenizerFamily } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { retryAsync } from "../infra/retry.js";
 import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
@@ -34,11 +35,13 @@ import { reportSystemUsage } from "./usage-sink.js";
  * A model with no reasoning surface at all resolves to "off", which is correct
  * rather than a fallback.
  */
-export function resolveCompactorReasoningLevel(model: Model<Api>): string {
+export function resolveCompactorReasoningLevel(model: Model<Api>, cfg?: PlayerOneConfig): string {
   const spec = resolveEffectiveEffortSpecOrDerived({
     provider: model.provider,
     modelId: model.id,
+    api: model.api,
     reasoning: model.reasoning,
+    ...(cfg !== undefined ? { cfg } : {}),
   });
   return clampEffortLevel("minimal", spec);
 }
@@ -160,6 +163,8 @@ export async function runPlayerOneCompactorCall(params: {
    */
   enforceSourcePreflight?: boolean;
   complete?: CompleteSimpleLike;
+  /** Optional config for resolving configured custom provider effort/thinking rows. */
+  cfg?: PlayerOneConfig;
   /** The session being compacted: the call's usage is recorded under it. */
   sessionKey?: string;
 }): Promise<PlayerOneCompactorCallResult> {
@@ -193,7 +198,7 @@ export async function runPlayerOneCompactorCall(params: {
     ],
   };
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
-  const reasoning = resolveCompactorReasoningLevel(params.model);
+  const reasoning = resolveCompactorReasoningLevel(params.model, params.cfg);
   // The request is shaped from the row at the compactor's level, as every
   // other one-shot call's is (simple-completion-transport.ts): pi-ai alone
   // sends an adaptive Claude row a thinking budget, which Opus 5.5 and the
@@ -207,7 +212,11 @@ export async function runPlayerOneCompactorCall(params: {
   const sendModel =
     params.model.api === "ollama"
       ? params.model
-      : prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel });
+      : prepareModelForSimpleCompletion({
+          model: params.model,
+          thinking: reasoning as ThinkLevel,
+          ...(params.cfg !== undefined ? { cfg: params.cfg } : {}),
+        });
   // Ask for the target, bounded only by what the model can physically emit.
   //
   // This used to shrink the answer by subtracting our ESTIMATE of the source

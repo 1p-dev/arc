@@ -7,10 +7,10 @@ import {
   effortSpecForModel,
 } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import {
   getConfiguredModelMetadata,
   getDiscoveredModelMetadata,
-  inferConfiguredAnthropicEffortRef,
   resolveConfiguredMetadataFromConfig,
   resolveEffectiveModelIdentity,
 } from "./router-feature-carry.js";
@@ -31,7 +31,9 @@ export type EffectiveEffortTarget = {
  *   2. Delegated identity (`canonicalRef` from router enrichment, configured row,
  *      or curated `inheritsFrom`), unless router capabilities report `thinking: "dropped"`.
  *   3. Configured non-curated `anthropic-messages` rows whose id matches a curated
- *      Anthropic model (e.g. a custom Anthropic-wire proxy serving Claude 5.5).
+ *      Anthropic model (e.g. a custom Anthropic-wire proxy serving Claude 5.5),
+ *      respecting `routerCapabilities.thinking !== "dropped"` and carrying
+ *      `routerCapabilities` so wire-shaping callers honor `nativeAnthropicWire`.
  */
 export function resolveEffectiveEffortTarget(params: {
   provider: string;
@@ -40,12 +42,6 @@ export function resolveEffectiveEffortTarget(params: {
   canonicalRef?: string;
   routerCapabilities?: RouterCapabilityReport;
   cfg?: PlayerOneConfig;
-  /**
-   * When true (catalog assembly for a row whose `api` is known to be `anthropic-messages`),
-   * allow the narrow non-curated `anthropic-messages` curated-Anthropic fallback even if
-   * the row was registered via `models.json` rather than `cfg.models.providers`.
-   */
-  allowAnthropicWireFallback?: boolean;
 }): EffectiveEffortTarget | undefined {
   const provider = params.provider.trim();
   const modelId = params.modelId.trim();
@@ -60,7 +56,7 @@ export function resolveEffectiveEffortTarget(params: {
     modelId,
     ...(params.canonicalRef ? { canonicalRef: params.canonicalRef } : {}),
     ...(params.routerCapabilities ? { routerCapabilities: params.routerCapabilities } : {}),
-    ...(params.cfg ? { cfg: params.cfg } : {}),
+    ...(params.cfg !== undefined ? { cfg: params.cfg } : {}),
   });
   if (identity.isDelegated) {
     if (identity.routerCapabilities?.thinking === "dropped") {
@@ -74,14 +70,19 @@ export function resolveEffectiveEffortTarget(params: {
     };
   }
   const discovered = getDiscoveredModelMetadata(provider, modelId);
-  if (discovered?.routerCapabilities?.thinking === "dropped") {
+  const routerCapabilities =
+    params.routerCapabilities ?? discovered?.routerCapabilities ?? getCachedRouterCapabilities(provider);
+  if (routerCapabilities?.thinking === "dropped") {
+    return undefined;
+  }
+  if (params.api !== undefined && params.api !== "anthropic-messages") {
     return undefined;
   }
   const configured =
-    resolveConfiguredMetadataFromConfig(params.cfg, provider, modelId) ?? getConfiguredModelMetadata(provider, modelId);
-  const anthropicRef =
-    configured?.anthropicEffortCanonicalRef ??
-    (params.allowAnthropicWireFallback ? inferConfiguredAnthropicEffortRef(provider, params.api, modelId) : undefined);
+    params.cfg !== undefined
+      ? resolveConfiguredMetadataFromConfig(params.cfg, provider, modelId)
+      : getConfiguredModelMetadata(provider, modelId);
+  const anthropicRef = configured?.anthropicEffortCanonicalRef;
   if (!anthropicRef) {
     return undefined;
   }
@@ -93,6 +94,7 @@ export function resolveEffectiveEffortTarget(params: {
     provider: parsed.provider,
     modelId: parsed.modelId,
     delegated: true,
+    ...(routerCapabilities ? { routerCapabilities } : {}),
   };
 }
 
@@ -107,7 +109,6 @@ export function resolveEffectiveEffortSpec(params: {
   canonicalRef?: string;
   routerCapabilities?: RouterCapabilityReport;
   cfg?: PlayerOneConfig;
-  allowAnthropicWireFallback?: boolean;
 }): EffortSpec | undefined {
   const target = resolveEffectiveEffortTarget(params);
   return target ? curatedEffortSpec(target.provider, target.modelId) : undefined;
@@ -125,7 +126,6 @@ export function resolveEffectiveEffortSpecOrDerived(params: {
   reasoning?: boolean;
   routerCapabilities?: RouterCapabilityReport;
   cfg?: PlayerOneConfig;
-  allowAnthropicWireFallback?: boolean;
 }): EffortSpec {
   return (
     resolveEffectiveEffortSpec(params) ??
@@ -148,7 +148,6 @@ export function resolveEffectiveEffortDefault(params: {
   canonicalRef?: string;
   routerCapabilities?: RouterCapabilityReport;
   cfg?: PlayerOneConfig;
-  allowAnthropicWireFallback?: boolean;
 }): EffortLevel | undefined {
   const provider = params.provider.trim();
   const modelId = params.modelId.trim();
@@ -185,7 +184,7 @@ export function resolveEffectiveAnthropicThinkingTarget(params: {
   if (directSpec) {
     return { provider, modelId, spec: directSpec };
   }
-  const target = resolveEffectiveEffortTarget(params);
+  const target = resolveEffectiveEffortTarget({ ...params, api: "anthropic-messages" });
   if (!target || target.routerCapabilities?.nativeAnthropicWire === "dropped") {
     return undefined;
   }

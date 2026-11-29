@@ -177,7 +177,6 @@ export function resolveThinkingDefaultForModel(params: {
     api: candidate?.api,
     canonicalRef: candidate?.canonicalRef,
     cfg: params.cfg,
-    allowAnthropicWireFallback: candidate?.api === "anthropic-messages",
   });
   if (curatedDefault) {
     return curatedDefault;

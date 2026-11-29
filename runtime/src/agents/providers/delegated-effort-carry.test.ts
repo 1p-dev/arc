@@ -19,13 +19,14 @@ vi.mock("../agent-paths.js", () => ({
 vi.mock("../model-suppression.runtime.js", () => ({
   shouldSuppressBuiltInModel: () => false,
 }));
-import { curatedEffortSpec } from "../../catalog/curated-models.js";
+import { curatedEffortSpec, effortSpecForModel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveCompactorReasoningLevel } from "../compactor-call.js";
 import {
   __setModelCatalogAugmentForTest,
   __setModelCatalogImportForTest,
   loadModelCatalog,
+  resetModelCatalogCache,
   resetModelCatalogCacheForTest,
 } from "../model-catalog.js";
 import { resolveThinkingDefault } from "../model-selection.js";
@@ -38,10 +39,12 @@ import { holdRequestForModel } from "../request-contract.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { resolveAttemptThinking } from "../thinking-resolution.js";
 import { describeModelLevels } from "../tools/models.js";
+import { resolveEffectiveAnthropicThinkingTarget, resolveEffectiveEffortTarget } from "./delegated-effort.js";
 import { clearRouterCapabilitiesCache, setCachedRouterCapabilities } from "./router-capabilities.js";
 import {
   clearConfiguredModelMetadata,
   clearDiscoveredModelMetadata,
+  getConfiguredModelMetadata,
   resolveEffectiveModelIdentity,
   setDiscoveredModelMetadata,
   syncConfiguredModelMetadata,
@@ -490,5 +493,431 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
       "high",
       "adaptive",
     ]);
+  });
+
+  it("fails closed on unverified canonicalRefs and prevents curated-provider identity hijacking", async () => {
+    // Unverified params.canonicalRef and discovered canonicalRef must never delegate.
+    expect(
+      resolveEffectiveModelIdentity({
+        provider: "custom-router",
+        modelId: "m1",
+        canonicalRef: "foo/bar",
+      }),
+    ).toEqual({
+      effectiveProvider: "custom-router",
+      effectiveModelId: "m1",
+      isDelegated: false,
+    });
+
+    setDiscoveredModelMetadata("custom-router", "m2", {
+      canonicalRef: "foo/bar",
+    });
+    expect(
+      resolveEffectiveModelIdentity({
+        provider: "custom-router",
+        modelId: "m2",
+      }),
+    ).toEqual({
+      effectiveProvider: "custom-router",
+      effectiveModelId: "m2",
+      isDelegated: false,
+    });
+
+    // Curated providers (and aliases) ignore params/discovered/configured canonicalRef overrides.
+    setDiscoveredModelMetadata("anthropic", "claude-sonnet-5-5", {
+      canonicalRef: "openai/gpt-5.4",
+    });
+    const hijackCfg: PlayerOneConfig = {
+      models: {
+        providers: {
+          anthropic: {
+            baseUrl: "https://api.anthropic.com",
+            api: "anthropic-messages",
+            models: [
+              {
+                id: "claude-sonnet-5-5",
+                name: "Hijacked Sonnet",
+                canonicalRef: "openai/gpt-5.4",
+                reasoning: true,
+                input: ["text"],
+                cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+                contextWindow: 1_000_000,
+                maxTokens: 128_000, // secret-scan-ok: model output token limit
+              },
+            ],
+          },
+          "custom-router": {
+            baseUrl: "https://router.example.com",
+            api: "openai-completions",
+            models: [
+              {
+                id: "forged-ref",
+                name: "Forged Ref",
+                canonicalRef: "foo/bar",
+                reasoning: true,
+                input: ["text"],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                contextWindow: 128_000,
+                maxTokens: 8_192,
+              },
+            ],
+          },
+        },
+      },
+    };
+    syncConfiguredModelMetadata(hijackCfg);
+
+    expect(
+      resolveEffectiveModelIdentity({
+        provider: "anthropic",
+        modelId: "claude-sonnet-5-5",
+        canonicalRef: "openai/gpt-5.4",
+        cfg: hijackCfg,
+      }),
+    ).toEqual({
+      effectiveProvider: "anthropic",
+      effectiveModelId: "claude-sonnet-5-5",
+      isDelegated: false,
+    });
+
+    __setModelCatalogAugmentForTest(async () => []);
+    __setModelCatalogImportForTest(
+      async () =>
+        ({
+          discoverAuthStorage: () => ({}) as never,
+          discoverModels: async () =>
+            ({
+              getAll: () => [
+                {
+                  id: "claude-sonnet-5-5",
+                  name: "Claude Sonnet 5.5",
+                  provider: "anthropic",
+                  api: "anthropic-messages",
+                  reasoning: true,
+                },
+                {
+                  id: "forged-ref",
+                  name: "Forged Ref",
+                  provider: "custom-router",
+                  api: "openai-completions",
+                  reasoning: true,
+                },
+              ],
+            }) as never,
+        }) as unknown as typeof import("../pi-model-discovery.js"),
+    );
+
+    const catalog = await loadModelCatalog({ config: hijackCfg, useCache: false });
+    const sonnet = catalog.find((entry) => entry.provider === "anthropic" && entry.id === "claude-sonnet-5-5");
+    const forged = catalog.find((entry) => entry.provider === "custom-router" && entry.id === "forged-ref");
+    expect(sonnet?.canonicalRef).toBeUndefined();
+    expect(forged?.canonicalRef).toBeUndefined();
+  });
+
+  it("honors thinking:dropped and nativeAnthropicWire:dropped across delegated, configured, and request-contract paths", () => {
+    // 1. Delegated router row with thinking:dropped suppresses effort target AND request contract.
+    setDiscoveredModelMetadata("cliproxy", "claude-opus-5-5", {
+      canonicalRef: "anthropic/claude-opus-5-5",
+    });
+    const droppedThinkingCaps = {
+      checkedAt: Date.now(),
+      wires: {},
+      promptCache: "unverified" as const,
+      thinking: "dropped" as const,
+      nativeAnthropicWire: "verified" as const,
+      sessionAffinity: "unverified" as const,
+      notices: [],
+    };
+    expect(
+      resolveEffectiveEffortTarget({
+        provider: "cliproxy",
+        modelId: "claude-opus-5-5",
+        routerCapabilities: droppedThinkingCaps,
+      }),
+    ).toBeUndefined();
+
+    setCachedRouterCapabilities("cliproxy", droppedThinkingCaps);
+    const bodyDroppedThinking: Record<string, unknown> = {
+      model: "claude-opus-5-5",
+      temperature: 0.5,
+      top_k: 40,
+    };
+    expect(
+      holdRequestForModel(
+        { provider: "cliproxy", id: "claude-opus-5-5", api: "anthropic-messages" },
+        bodyDroppedThinking,
+      ),
+    ).toBeUndefined();
+    expect(bodyDroppedThinking.temperature).toBe(0.5);
+    expect(bodyDroppedThinking.top_k).toBe(40);
+
+    // 2. Delegated router row with nativeAnthropicWire:dropped suppresses Anthropic wire shaping & contract.
+    setDiscoveredModelMetadata("cliproxy", "custom-haiku-alias", {
+      canonicalRef: "anthropic/claude-haiku-5-5",
+    });
+    setCachedRouterCapabilities("cliproxy", {
+      checkedAt: Date.now(),
+      wires: {},
+      promptCache: "unverified",
+      thinking: "verified",
+      nativeAnthropicWire: "dropped",
+      sessionAffinity: "unverified",
+      notices: [],
+    });
+    expect(
+      resolveEffectiveAnthropicThinkingTarget({ provider: "cliproxy", modelId: "custom-haiku-alias" }),
+    ).toBeUndefined();
+    expect(
+      holdRequestForModel({ provider: "cliproxy", id: "custom-haiku-alias", api: "anthropic-messages" }, {}),
+    ).toBeUndefined();
+    const haikuDroppedWire = captureAnthropicPayload({
+      provider: "cliproxy",
+      modelId: "custom-haiku-alias",
+      thinkingLevel: "high",
+    });
+    expect(haikuDroppedWire.payload.thinking).toEqual({ type: "enabled", budget_tokens: 16_384 });
+    expect(haikuDroppedWire.payload.output_config).toBeUndefined();
+
+    // 3. Configured anthropic-messages row (1p-provider) respects both thinking:dropped and nativeAnthropicWire:dropped,
+    // and request-contract never fires for a non-anthropic-messages api.
+    const cfg = makeOnePProviderConfig();
+    syncConfiguredModelMetadata(cfg);
+
+    const openAiWireBody: Record<string, unknown> = { model: "claude-opus-5-5", temperature: 0.5 };
+    expect(
+      holdRequestForModel(
+        { provider: "1p-provider", id: "claude-opus-5-5", api: "openai-completions" },
+        openAiWireBody,
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveEffectiveEffortTarget({
+        provider: "1p-provider",
+        modelId: "claude-opus-5-5",
+        api: "openai-completions",
+        cfg,
+      }),
+    ).toBeUndefined();
+
+    setCachedRouterCapabilities("1p-provider", droppedThinkingCaps);
+    expect(resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg })).toBeUndefined();
+    expect(
+      resolveEffectiveAnthropicThinkingTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg }),
+    ).toBeUndefined();
+    expect(
+      holdRequestForModel({ provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages" }, {}),
+    ).toBeUndefined();
+
+    setCachedRouterCapabilities("1p-provider", {
+      checkedAt: Date.now(),
+      wires: {},
+      promptCache: "unverified",
+      thinking: "verified",
+      nativeAnthropicWire: "dropped",
+      sessionAffinity: "unverified",
+      notices: [],
+    });
+    expect(resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg })).toMatchObject({
+      provider: "anthropic",
+      modelId: "claude-opus-5-5",
+      delegated: true,
+    });
+    expect(
+      resolveEffectiveAnthropicThinkingTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg }),
+    ).toBeUndefined();
+    expect(
+      holdRequestForModel({ provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages" }, {}),
+    ).toBeUndefined();
+  });
+
+  it("lets explicit cfg override stale configuredMetadataByKey and clears it on resetModelCatalogCache", () => {
+    const cfgWithRef = makeOnePProviderConfig({ withExplicitCanonicalRef: true });
+    syncConfiguredModelMetadata(cfgWithRef);
+    expect(getConfiguredModelMetadata("1p-provider", "claude-opus-5-5")?.canonicalRef).toBe(
+      "anthropic/claude-opus-5-5",
+    );
+
+    const emptyCfg: PlayerOneConfig = {};
+    expect(
+      resolveEffectiveModelIdentity({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg: emptyCfg }).isDelegated,
+    ).toBe(false);
+    expect(
+      resolveEffectiveEffortTarget({ provider: "1p-provider", modelId: "claude-opus-5-5", cfg: emptyCfg }),
+    ).toBeUndefined();
+    expect(resolveAttemptThinking({ cfg: emptyCfg, provider: "1p-provider", model: "claude-opus-5-5" }).level).toBe(
+      "off",
+    );
+    expect(listThinkingLevels("1p-provider", "claude-opus-5-5", emptyCfg)).toEqual([
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "adaptive",
+    ]);
+    expect(
+      resolveCompactorReasoningLevel(
+        {
+          provider: "1p-provider",
+          id: "claude-opus-5-5",
+          api: "anthropic-messages",
+          reasoning: true,
+        } as Model<Api>,
+        emptyCfg,
+      ),
+    ).toBe("minimal");
+
+    // Hot-reload cache reset clears configuredMetadataByKey so callers without cfg see no stale rows.
+    resetModelCatalogCache();
+    expect(getConfiguredModelMetadata("1p-provider", "claude-opus-5-5")).toBeUndefined();
+    expect(listThinkingLevels("1p-provider", "claude-opus-5-5")).toEqual([
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "adaptive",
+    ]);
+  });
+
+  it("isolates simple-completion registrations across changing cfg and preserves UI-vs-dispatch parity", async () => {
+    const makeAliasCfg = (canonicalRef: string): PlayerOneConfig => ({
+      models: {
+        providers: {
+          "1p-provider": {
+            baseUrl: "https://providers.1p.dev",
+            api: "anthropic-messages",
+            models: [
+              {
+                id: "custom-claude-alias",
+                name: "Custom Claude Alias",
+                api: "anthropic-messages",
+                canonicalRef,
+                reasoning: true,
+                input: ["text"],
+                cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+                contextWindow: 1_000_000,
+                maxTokens: 64_000, // secret-scan-ok: model output token limit
+              },
+            ],
+          },
+        },
+      },
+    });
+    const baseModel = {
+      id: "custom-claude-alias",
+      name: "Custom Claude Alias",
+      provider: "1p-provider",
+      api: "anthropic-messages",
+      baseUrl: "https://providers.1p.dev",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+      contextWindow: 1_000_000,
+      maxTokens: 64_000, // secret-scan-ok: model output token limit
+    } as Model<Api>;
+
+    // Call 1 binds to Haiku 5.5 (supports `off` -> thinking disabled); Call 2 switches to Opus 5.5 (clamps `off` -> `low`).
+    const preparedHaiku = prepareModelForSimpleCompletion({
+      model: baseModel,
+      cfg: makeAliasCfg("anthropic/claude-haiku-5-5"),
+      thinking: "off",
+    });
+    const preparedOpus = prepareModelForSimpleCompletion({
+      model: baseModel,
+      cfg: makeAliasCfg("anthropic/claude-opus-5-5"),
+      thinking: "off",
+    });
+    const preparedRemoved = prepareModelForSimpleCompletion({
+      model: baseModel,
+      cfg: {},
+      thinking: "off",
+    });
+
+    expect(preparedHaiku.api).not.toBe(preparedOpus.api);
+    expect(preparedRemoved.api).toBe("anthropic-messages");
+
+    const captureSimplePayload = async (model: Model<Api>) => {
+      let captured: Record<string, unknown> | undefined;
+      const stream = streamSimple(
+        model,
+        { messages: [{ role: "user", content: "ping", timestamp: 0 }] },
+        {
+          apiKey: TEST_API_KEY, // secret-scan-ok: test fixture
+          maxTokens: 16,
+          onPayload: (payload) => {
+            captured = payload as Record<string, unknown>;
+            throw new Error("captured");
+          },
+        },
+      );
+      for await (const event of stream) {
+        if (event.type === "error" || event.type === "done") {
+          break;
+        }
+      }
+      return captured;
+    };
+
+    const haikuPayload = await captureSimplePayload(preparedHaiku);
+    const opusPayload = await captureSimplePayload(preparedOpus);
+    expect((haikuPayload?.thinking as { type?: string })?.type).toBe("disabled");
+    expect((opusPayload?.thinking as { type?: string })?.type).toBe("adaptive");
+    expect(opusPayload?.output_config).toEqual({ effort: "low" });
+
+    // Compactor level respects explicit cfg and model.api without needing global sync.
+    const cfg = makeOnePProviderConfig();
+    expect(
+      resolveCompactorReasoningLevel(
+        { provider: "1p-provider", id: "claude-opus-5-5", api: "anthropic-messages", reasoning: true } as Model<Api>,
+        cfg,
+      ),
+    ).toBe("low");
+    expect(
+      resolveCompactorReasoningLevel(
+        { provider: "1p-provider", id: "claude-opus-5-5", api: "openai-completions", reasoning: true } as Model<Api>,
+        cfg,
+      ),
+    ).toBe("minimal");
+
+    // UI-vs-dispatch parity: a models.json-only anthropic-messages row NOT in cfg.models.providers
+    // must NOT advertise Anthropic's effort ladder or default in loadModelCatalog / resolveThinkingDefaultForModel.
+    __setModelCatalogAugmentForTest(async () => []);
+    __setModelCatalogImportForTest(
+      async () =>
+        ({
+          discoverAuthStorage: () => ({}) as never,
+          discoverModels: async () =>
+            ({
+              getAll: () => [
+                {
+                  id: "claude-opus-5-5",
+                  name: "Unconfigured Anthropic Wire",
+                  provider: "models-json-only",
+                  api: "anthropic-messages",
+                  reasoning: true,
+                },
+              ],
+            }) as never,
+        }) as unknown as typeof import("../pi-model-discovery.js"),
+    );
+
+    const catalog = await loadModelCatalog({ config: {}, useCache: false });
+    const row = catalog.find((entry) => entry.provider === "models-json-only" && entry.id === "claude-opus-5-5");
+    expect(row?.effort).toEqual(
+      effortSpecForModel({ provider: "models-json-only", id: "claude-opus-5-5", reasoning: true }),
+    );
+    expect(row?.effort).not.toEqual(curatedEffortSpec("anthropic", "claude-opus-5-5"));
+    expect(
+      resolveThinkingDefaultForModel({
+        provider: "models-json-only",
+        model: "claude-opus-5-5",
+        catalog,
+        cfg: {},
+      }),
+    ).toBe("low");
+    expect(resolveAttemptThinking({ cfg: {}, provider: "models-json-only", model: "claude-opus-5-5" }).level).toBe(
+      "off",
+    );
   });
 });

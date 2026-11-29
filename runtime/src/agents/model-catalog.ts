@@ -3,6 +3,7 @@ import {
   type EffortSpec,
   type GlobalGrades,
   isCuratedManualOnly,
+  isCuratedProvider,
   type ProjectedGrades,
   type ProviderGrades,
   toModelEntry,
@@ -13,10 +14,12 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
+import { normalizeProviderId } from "./provider-id.js";
 import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
 import {
   clearConfiguredModelMetadata,
   getDiscoveredModelMetadata,
+  normalizeVerifiedCanonicalRef,
   syncConfiguredModelMetadata,
 } from "./providers/router-feature-carry.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
@@ -313,7 +316,9 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
       const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
-      const canonicalRef = normalizeConfiguredText((configuredModel as { canonicalRef?: unknown }).canonicalRef);
+      const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
+        ? undefined
+        : normalizeVerifiedCanonicalRef((configuredModel as { canonicalRef?: unknown }).canonicalRef);
       const faultInjection =
         (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
@@ -402,6 +407,7 @@ export function __setModelCatalogAugmentForTest(fn?: typeof augmentModelCatalogW
 export function resetModelCatalogCache() {
   modelCatalogPromise = null;
   hasLoggedModelCatalogError = false;
+  clearConfiguredModelMetadata();
 }
 
 // Test-only escape hatch: allow mocking the dynamic import to simulate transient failures.
@@ -569,7 +575,10 @@ export async function loadModelCatalog(params?: {
         }
         const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
         const discoveredMeta = getDiscoveredModelMetadata(provider, id);
-        const canonicalRef = curated?.canonicalRef ?? discoveredMeta?.canonicalRef;
+        const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
+          ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
+          : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
+            normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
         const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
         const canonicalMeta = canonicalParts
           ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
@@ -740,7 +749,6 @@ export async function loadModelCatalog(params?: {
           canonicalRef: entry.canonicalRef,
           reasoning: entry.reasoning,
           cfg,
-          allowAnthropicWireFallback: true,
         });
       }
 
