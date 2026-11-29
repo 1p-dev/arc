@@ -59,6 +59,13 @@ export interface KnownProvider {
   otherApis?: readonly string[];
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
+  /**
+   * True when this hosted provider has a fixed HTTPS origin: its credentials
+   * (including API keys) may only ever be sent over HTTPS to approved
+   * `officialProviderEndpoints(id)` URLs, never to an arbitrary proxy,
+   * plaintext `http:`, embedded userinfo, or off-origin host.
+   */
+  fixedOrigin?: true;
   /** Env var(s) that also carry this provider's key (display/help only). */
   envVars?: readonly string[];
   /**
@@ -1125,6 +1132,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       "google-generative-ai": "https://providers.1p.dev/v1beta",
     },
     curated: true,
+    fixedOrigin: true,
   },
 };
 

@@ -78,4 +78,56 @@ describe("what the provider itself refuses about a write", () => {
     expect(providerConnectionProblem({ id: "bedrock", type: "ollama" })).toContain("Amazon Bedrock connects as type");
     expect(providerConnectionProblem({ id: "acme", api: "openai-completions", type: "ollama" })).toBeUndefined();
   });
+
+  it("holds fixed-origin player-one-provider writes strictly to https://providers.1p.dev while leaving 1p-provider untouched", () => {
+    for (const okBaseUrl of [
+      undefined,
+      "https://providers.1p.dev",
+      "https://providers.1p.dev/",
+      "https://providers.1p.dev/v1",
+      "https://providers.1p.dev/v1/",
+      "https://PROVIDERS.1P.DEV:443/v1",
+    ]) {
+      expect(
+        providerConnectionProblem({
+          id: "player-one-provider",
+          type: "player-one-provider",
+          api: "openai-completions",
+          ...(okBaseUrl !== undefined ? { baseUrl: okBaseUrl } : {}),
+        }),
+        okBaseUrl ?? "<omitted>",
+      ).toBeUndefined();
+    }
+
+    for (const badBaseUrl of [
+      "http://providers.1p.dev",
+      "https://evil.example",
+      "https://providers.1p.dev:8443/v1",
+      "https://user:secret@providers.1p.dev/v1", // pii-ok: synthetic hostile URL userinfo test fixture
+      "https://providers.1p.dev/v1/v1",
+      "https://providers.1p.dev/v0/management",
+      "https://providers.1p.dev/v1?x=1",
+    ]) {
+      expect(
+        providerConnectionProblem({ id: "player-one-provider", baseUrl: badBaseUrl }),
+        badBaseUrl,
+      ).toContain("https://providers.1p.dev");
+    }
+
+    expect(providerConnectionProblem({ id: "player-one-provider", type: "cliproxy" })).toContain("connects as type");
+    expect(providerConnectionProblem({ id: "player-one-provider", api: "ollama" })).toContain("own APIs only");
+    expect(
+      providerConnectionProblem({ id: "player-one-provider", meta: { baseUrl: "https://evil.example" } }),
+    ).toContain("meta.baseUrl");
+
+    // Custom 1p-provider stays untouched.
+    expect(
+      providerConnectionProblem({
+        id: "1p-provider",
+        type: "openai_compat",
+        api: "openai-completions",
+        baseUrl: "https://custom.1p-provider.example/v1",
+      }),
+    ).toBeUndefined();
+  });
 });
