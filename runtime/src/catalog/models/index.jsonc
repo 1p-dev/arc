@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 227,
+  "revision": 228,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -96,9 +96,9 @@
     "synthetic",
     // Chat only, and last, so adding it changes no existing media, image, judgement or capability-role chain.
     "perplexity",
-    // Hosted Player One Provider chat rows via inheritsFrom (minRuntimeVersion 4.0.44); placed after existing
+    // Hosted Player One Provider chat rows via inheritsFrom (minRuntimeVersion 4.0.45); placed after existing
     // chat providers so no first-provider-wins chain changes and `player-one-voice` remains default for transcription.
-    // Revision 227.
+    // Revision 227; floor raised to 4.0.45 in revision 228 after v4.0.44 shipped as a v4.0.42 Beta hotfix.
     "player-one-provider",
     // Web search only (a search block, no chat models), at the end so every first-provider-wins chain keeps its
     // default. Revision 213.
