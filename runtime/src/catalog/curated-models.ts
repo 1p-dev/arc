@@ -316,6 +316,7 @@ export interface CuratedModelEntry extends Omit<CuratedModelMeta, "grades"> {
   id: string;
   name: string;
   recommended?: boolean;
+  manualOnly?: boolean;
   provider: string;
   api?: CuratedModelApi;
   contextWindow?: number;
@@ -342,6 +343,7 @@ export interface CuratedModelDefinition extends Omit<CuratedModelMeta, "grades">
   id: string;
   name: string;
   recommended?: boolean;
+  manualOnly?: boolean;
   api?: CuratedModelApi;
   reasoning?: boolean;
   input?: Array<"text" | "image">;
@@ -561,6 +563,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     id: m.id,
     name: m.name,
     recommended: m.recommended,
+    ...(m.manualOnly ? { manualOnly: true } : {}),
     provider: m.provider,
     api: m.api,
     contextWindow: m.contextWindow,
@@ -586,6 +589,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     id: m.id,
     name: m.name,
     recommended: m.recommended,
+    ...(m.manualOnly ? { manualOnly: true } : {}),
     api: m.api,
     reasoning: m.reasoning,
     input: m.input.filter((v): v is "text" | "image" => v !== "document"),
@@ -998,6 +1002,9 @@ export function curatedPicksForNeed(
     }
     const onPlan = params.servedOnPlan?.has(provider) === true;
     curatedRowsForProvider(provider).forEach((row, rowIndex) => {
+      if (row.manualOnly === true) {
+        return;
+      }
       // A pick reads the provider group only: the model on this provider.
       const grades = providerGradesOf(row);
       if (!row.api || !row.input.includes("text") || grades?.cost === undefined) {
@@ -1101,6 +1108,9 @@ export function curatedModelsForRole(role: ModelRole): string[] {
   const out: string[] = [];
   for (const rows of view().rowGroups) {
     const eligible = rows.filter((m) => {
+      if (m.manualOnly === true) {
+        return false;
+      }
       const caps = effectiveCapabilities(m);
       const isAgentic = caps.agentic !== "limited" && caps.agentic !== "unsupported";
       return caps[role] === "native" && isAgentic;
@@ -1148,6 +1158,9 @@ export interface AutoModelRow {
  */
 export function curatedAutoModelRows(provider: string): AutoModelRow[] {
   return curatedRowsForProvider(provider).flatMap((row): AutoModelRow[] => {
+    if (row.manualOnly === true) {
+      return [];
+    }
     const caps = effectiveCapabilities(row);
     if (!row.api || !row.input.includes("text") || caps.chat === "unsupported" || caps.agentic !== "native") {
       return [];
@@ -1198,7 +1211,7 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
     const seen = new Set<string>();
     for (const rows of rowGroups) {
       for (const m of rows) {
-        if (!m.api || seen.has(m.provider) || !accepts(m)) {
+        if (!m.api || m.manualOnly === true || seen.has(m.provider) || !accepts(m)) {
           continue;
         }
         if (effectiveCapabilities(m).chat === "unsupported") {
@@ -1266,7 +1279,10 @@ export function curatedJudgementChain(): string[] {
   const seen = new Set<string>();
   for (const rows of view().rowGroups) {
     const eligible = rows.filter(
-      (m) => effectiveCapabilities(m).judgement === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+      (m) =>
+        m.manualOnly !== true &&
+        effectiveCapabilities(m).judgement === "native" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
     );
     eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
     for (const m of eligible) {
@@ -1371,7 +1387,12 @@ export function curatedJudgementLimits(provider: string, id: string): JudgementL
 function judgementOptInRows() {
   return view()
     .rowGroups.flat()
-    .filter((m) => effectiveCapabilities(m).judgement === "limited" && !isDisabledModel(`${m.provider}/${m.id}`));
+    .filter(
+      (m) =>
+        m.manualOnly !== true &&
+        effectiveCapabilities(m).judgement === "limited" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
+    );
 }
 
 /** The decision models one provider offers for choosing: the `native` rows, then the `limited` ones. */
@@ -1416,7 +1437,10 @@ export function curatedImageGenerationChain(): string[] {
   const seen = new Set<string>();
   for (const rows of view().rowGroups) {
     const eligible = rows.filter(
-      (m) => effectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+      (m) =>
+        m.manualOnly !== true &&
+        effectiveCapabilities(m).image === "native" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
     );
     // Same flagship rule as curatedModelsForRole/flagshipForProvider: a
     // provider's `recommended` row leads. Stable: others keep array order.
@@ -1805,7 +1829,7 @@ export function recommendedModelForProvider(provider: string): string | null {
     return null;
   }
   const recommended = rows.find((m) => m.recommended === true);
-  return (recommended ?? rows[0])?.id ?? null;
+  return (recommended ?? rows.find((m) => m.manualOnly !== true) ?? rows[0])?.id ?? null;
 }
 
 // ── Capability lookups ──────────────────────────────────────────────────────

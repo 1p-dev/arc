@@ -368,6 +368,8 @@ type PrimedCatalog = {
   gradedKeys?: Set<string>;
   /** Keys whose price is unknown (must not rank ahead of graded, priced generalists). */
   costUnknownKeys?: Set<string>;
+  /** Keys marked `manualOnly` in the catalogue (explicit selection only; excluded from implicit defaults). */
+  manualOnlyKeys?: Set<string>;
   signature: string;
 };
 
@@ -442,6 +444,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     const firstModelByProvider = new Map<string, string>();
     const gradedKeys = new Set<string>();
     const costUnknownKeys = new Set<string>();
+    const manualOnlyKeys = new Set<string>();
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // graded generalist (1) beats ungraded/unpriced (2) beats specialist (3);
     // ties keep the earlier entry.
@@ -465,6 +468,10 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       const contextWindow = entry.contextWindow;
       if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
         contextWindows.set(key, Math.floor(contextWindow));
+      }
+      if (entry.manualOnly === true) {
+        manualOnlyKeys.add(key);
+        continue;
       }
       const tier = flagshipTier({
         recommended: entry.recommended,
@@ -501,6 +508,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       ),
       gradedKeys,
       costUnknownKeys,
+      manualOnlyKeys,
       signature,
     };
     if (changed) {
@@ -1437,6 +1445,9 @@ function flagshipForProvider(
         continue;
       }
       const key = modelKey(providerId, id);
+      if (primedCatalog?.manualOnlyKeys?.has(key) === true) {
+        continue;
+      }
       const caps =
         (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
         primedCatalog?.capabilities.get(key);

@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 228,
+  "revision": 229,
   "news": null,
   "newsHistory": [
     {
@@ -39,8 +39,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "5bb9f23e200801b38494fdf2a11a1059681327cef7b50a5f849a65bbb4843351",
-      "url": "anthropic.5bb9f23e200801b3.json"
+      "sha256": "8d03e66b8c66fc9bb076342ac3694e12e14e5a9eb6e6f0970134f584787f2fd1",
+      "url": "anthropic.8d03e66b8c66fc9b.json"
     },
     {
       "id": "openai",
@@ -94,8 +94,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "a61136666646c371391ad544ed1af908450fc29b67c2aabf3dbf72217953f0f9",
-      "url": "venice.a61136666646c371.json"
+      "sha256": "a019fc9ffa074c80bacb7cbbbf93f19d94ed05683d23a7e8687b91023e78532d",
+      "url": "venice.a019fc9ffa074c80.json"
     },
     {
       "id": "xiaomi",
@@ -144,13 +144,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "96e777135dce7b34442c9493b91b48ce6dea15998439a68d5c8b88d147a28f28",
-      "url": "openrouter.96e777135dce7b34.json"
+      "sha256": "c0f11cb4d82a6cfecad8cc1d31b0c9074b84422ea132eb3eda6b1485c0360939",
+      "url": "openrouter.c0f11cb4d82a6cfe.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "d45a98b649eeafb29332de80f4602d07501eedc994afc928923cfb6d48d7c48f",
-      "url": "anthropic-vertex.d45a98b649eeafb2.json"
+      "sha256": "fac17e1a095c760f08cf53c904439eb03fa7c5b1511a48ed08e152201407b4a7",
+      "url": "anthropic-vertex.fac17e1a095c760f.json"
     },
     {
       "id": "volcengine-plan",
@@ -159,8 +159,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "4066e49367039652e7f12436c87e43b3957a205ef9647196fa3ef9de9a4d8547",
-      "url": "vercel-ai-gateway.4066e49367039652.json"
+      "sha256": "0536e65b945a485fac06a560048545839400149ce755f4e2157115e94055755e",
+      "url": "vercel-ai-gateway.0536e65b945a485f.json"
     },
     {
       "id": "minimax",
@@ -179,8 +179,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "4fb70177825a9b8d4c825f76c9d821551c60963b98674960bd0dabd9fc348694",
-      "url": "opencode.4fb70177825a9b8d.json"
+      "sha256": "da4d8650e26ad6fb1d36f5f1c163e79f22672cb85807e352a8d88cefe401a863",
+      "url": "opencode.da4d8650e26ad6fb.json"
     },
     {
       "id": "opencode-go",
@@ -199,8 +199,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "0f94c4d886f20b34c21c405776bf701eec96035c981544df3ca2235e3fd19e46",
-      "url": "amazon-bedrock.0f94c4d886f20b34.json"
+      "sha256": "30345f9addf714a66571e91e03b92344e07a6bc6533fcf4297c8be9f9698d421",
+      "url": "amazon-bedrock.30345f9addf714a6.json"
     },
     {
       "id": "elevenlabs",
@@ -299,6 +299,17 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       },
       "evidence": "independent",
       "reference": "anthropic/claude-opus-5-5"
+    },
+    "claude-opus-4.6": {
+      "name": "Claude Opus 4.6",
+      "grades": {
+        "overall": 7,
+        "reasoning": 6,
+        "coding": 7,
+        "agent": 7
+      },
+      "evidence": "independent",
+      "reference": "anthropic/claude-opus-4-6"
     },
     "claude-fable-5.1": {
       "name": "Claude Fable 5.1",
@@ -1443,13 +1454,82 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Claude Haiku 5.5 (7 Oct 2026): Anthropic's cheapest, fastest and most capable small model, built for high-volume, latency-sensitive work such as classification, routing, extraction, summaries, compaction and subagent tasks. Adaptive thinking with effort, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a prompt over 100K tokens bills five times that, $0.50/$2.50. Sonnet 5.5 and Opus 5.5 remain the better choice for complex agentic coding.",
       "docs": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
       "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "claude-opus-4-6",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "otherIds": [
+        "opus-4.6"
+      ],
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max",
+          "adaptive"
+        ],
+        "native": "off",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort."
+      },
+      "compat": {
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) for explicit selection",
+      "description": "Claude Opus 4.6 (5 Feb 2026): Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision, PDF input and adaptive thinking (off by default, effort up to max). Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens with $0.50 cache reads and $10 one-hour cache writes.",
+      "docs": "https://platform.claude.com/docs/en/models/opus-4-6/overview",
+      "knowledgeCutoff": "2025-05"
     }
   ],
   "superseded": {
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
-    "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
@@ -1460,7 +1540,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-fable-5": "claude-fable-5-1",
     "opus-4": "claude-opus-5-5",
     "opus-4.5": "claude-opus-5-5",
-    "opus-4.6": "claude-opus-5-5",
     "sonnet-4.0": "claude-sonnet-5-5",
     "sonnet-4.1": "claude-sonnet-5-5",
     "sonnet-4.5": "claude-sonnet-5-5",
@@ -5598,6 +5677,54 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
+      "id": "claude-opus-4-6",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "venice-anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high on Venice (default medium)."
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through Venice",
+      "description": "Claude Opus 4.6 on Venice: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output and vision. Uses the pre-4.7 tokenizer. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
+      "docs": "https://venice.ai/models/claude-opus-4-6",
+      "knowledgeCutoff": "2025-05"
+    },
+    {
       "id": "openai-gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
@@ -6035,7 +6162,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   ],
   "superseded": {
     "claude-opus-4-5": "claude-opus-5-5",
-    "claude-opus-4-6": "claude-opus-5-5",
     "claude-sonnet-5": "claude-sonnet-5-5",
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
@@ -8511,6 +8637,55 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
+      "id": "anthropic/claude-opus-4.6",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "openrouter-anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "off",
+        "default": "medium",
+        "note": "Thinking is off by default; effort is low, medium or high on OpenRouter, and off sends none."
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through OpenRouter",
+      "description": "Claude Opus 4.6 through OpenRouter: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output and vision, at Anthropic's own price. Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-opus-4.6",
+      "knowledgeCutoff": "2025-05"
+    },
+    {
       "id": "openai/gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
@@ -9839,6 +10014,72 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Claude Haiku 5.5 (7 Oct 2026): Anthropic's cheapest, fastest and most capable small model, built for high-volume, latency-sensitive work such as classification, routing, extraction, summaries, compaction and subagent tasks. Adaptive thinking with effort, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a prompt over 100K tokens bills five times that, $0.50/$2.50. Sonnet 5.5 and Opus 5.5 remain the better choice for complex agentic coding.",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/haiku-5-5",
       "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "claude-opus-4-6",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max",
+          "adaptive"
+        ],
+        "native": "off",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) for explicit selection",
+      "description": "Claude Opus 4.6 (5 Feb 2026) on Google Cloud Vertex AI: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision, PDF input and adaptive thinking (off by default, effort up to max). Uses the pre-4.7 tokenizer. Global $5/$25 per 1M tokens with $0.50 cache reads and $10 one-hour cache writes.",
+      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/opus-4-6",
+      "knowledgeCutoff": "2025-05"
     }
   ],
   "superseded": {
@@ -9846,7 +10087,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
-    "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
@@ -10658,6 +10898,65 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
+      "id": "anthropic/claude-opus-4.6",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "vercel-anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max",
+          "adaptive"
+        ],
+        "native": "off",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through Vercel",
+      "description": "Claude Opus 4.6 through Vercel AI Gateway: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision and adaptive thinking (off by default, effort up to max), at Anthropic's own price. Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/anthropic/claude-opus-4.6",
+      "knowledgeCutoff": "2025-05"
+    },
+    {
       "id": "openai/gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
@@ -11337,7 +11636,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   ],
   "superseded": {
-    "anthropic/claude-opus-4.6": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4.5": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-4.7": "anthropic/claude-opus-5.5",
@@ -12084,6 +12382,65 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-01"
     },
     {
+      "id": "claude-opus-4-6",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "opencode-anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max",
+          "adaptive"
+        ],
+        "native": "off",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) through OpenCode Zen",
+      "description": "Claude Opus 4.6 through OpenCode Zen: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision, PDF input and adaptive thinking (off by default, effort up to max), at Anthropic's own price. Uses the pre-4.7 tokenizer. $5/$25 per 1M tokens, $0.50 cache reads, $6.25 cache writes.",
+      "knowledgeCutoff": "2025-05"
+    },
+    {
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
@@ -12526,7 +12883,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   ],
   "superseded": {
-    "claude-opus-4-6": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
@@ -14138,6 +14494,71 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
+      "id": "global.anthropic.claude-opus-4-6-v1",
+      "name": "Claude Opus 4.6",
+      "family": "claude-opus-4.6",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "bedrock-converse-stream",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 6,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "anthropic-pre-4.7",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max",
+          "adaptive"
+        ],
+        "native": "off",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinking is off by default; adaptive thinking supports low, medium, high (default) and max effort."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "params": {
+        "cachePoint": {
+          "type": "default",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2026-02-05",
+      "tagline": "Legacy Claude Opus 4.6 (pre-4.7 tokenizer) for explicit selection",
+      "description": "Claude Opus 4.6 (5 Feb 2026) on Amazon Bedrock, through the Global cross-Region inference profile: Anthropic's legacy 4.6-generation Opus model with a 1M-token context, 128K output, vision and adaptive thinking (off by default, effort up to max). Uses the pre-4.7 tokenizer. Bedrock's Global price, $5/$25 per 1M tokens with $0.50 cache reads and $10 one-hour cache writes.",
+      "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-4-6.html",
+      "knowledgeCutoff": "2025-05"
+    },
+    {
       "id": "global.zai.glm-5.3",
       "name": "GLM-5.3",
       "family": "glm-5.3",
@@ -14507,7 +14928,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   ],
   "superseded": {
     "global.anthropic.claude-opus-4-5-20251101-v1:0": "global.anthropic.claude-opus-5-5",
-    "global.anthropic.claude-opus-4-6-v1": "global.anthropic.claude-opus-5-5",
     "global.anthropic.claude-opus-4-7": "global.anthropic.claude-opus-5-5",
     "global.anthropic.claude-opus-4-8": "global.anthropic.claude-opus-5-5",
     "global.anthropic.claude-opus-5": "global.anthropic.claude-opus-5-5",

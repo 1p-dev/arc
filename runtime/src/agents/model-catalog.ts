@@ -71,6 +71,8 @@ export type ModelCatalogEntry = {
   description?: string;
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
+  /** Opt-in manual selection only: excluded from Auto, role, need, and implicit-default chains. */
+  manualOnly?: boolean;
   /** Most tokens one reply can write, from the curated catalogue; display
    *  only (the picker's "N out"). Never the registry's discovery default. */
   maxTokens?: number;
@@ -495,6 +497,7 @@ export async function loadModelCatalog(params?: {
             tagline: projected.tagline,
             description: projected.description,
             recommended: projected.recommended,
+            ...(projected.manualOnly ? { manualOnly: true } : {}),
             maxTokens: projected.maxTokens,
             knowledgeCutoff: projected.knowledgeCutoff,
             retiresOn: projected.retiresOn,
@@ -624,6 +627,7 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline ?? canonicalMeta?.tagline,
           description: curated?.description ?? canonicalMeta?.description,
           recommended: curated?.recommended,
+          ...(curated?.manualOnly ? { manualOnly: true } : {}),
           // From the catalogue (or explicitly reported by a router), never a discovery fallback.
           maxTokens,
           knowledgeCutoff: curated?.knowledgeCutoff ?? canonicalMeta?.knowledgeCutoff,
