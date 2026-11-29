@@ -231,8 +231,12 @@ import {
   NodeRenameParamsSchema,
 } from "./nodes.js";
 import {
+  PushDeclineCallParamsSchema,
+  PushDeclineCallResultSchema,
   PushRegisterParamsSchema,
   PushRegisterResultSchema,
+  PushRingUserParamsSchema,
+  PushRingUserResultSchema,
   PushSelfTestParamsSchema,
   PushSelfTestResultSchema,
   PushTestParamsSchema,
@@ -327,6 +331,10 @@ export const ProtocolSchemas = {
   PushUnregisterResult: PushUnregisterResultSchema,
   PushSelfTestParams: PushSelfTestParamsSchema,
   PushSelfTestResult: PushSelfTestResultSchema,
+  PushDeclineCallParams: PushDeclineCallParamsSchema,
+  PushDeclineCallResult: PushDeclineCallResultSchema,
+  PushRingUserParams: PushRingUserParamsSchema,
+  PushRingUserResult: PushRingUserResultSchema,
   SecretsReloadParams: SecretsReloadParamsSchema,
   SecretsResolveParams: SecretsResolveParamsSchema,
   SecretsResolveAssignment: SecretsResolveAssignmentSchema,

@@ -21,6 +21,7 @@ import { createAgentProfileUpdateTool } from "../../agents/tools/agent-profile-u
 import { createAppsTool } from "../../agents/tools/apps-tool.js";
 import { createAvatarBrowseTool } from "../../agents/tools/avatar-browse-tool.js";
 import { createAvatarSetTool } from "../../agents/tools/avatar-set-tool.js";
+import { createCallUserTool } from "../../agents/tools/call-user-tool.js";
 import { createChatInfoTool } from "../../agents/tools/chat-info.js";
 import { createCliMirrorTool } from "../../agents/tools/cli-mirror.js";
 import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
@@ -333,6 +334,18 @@ export function installCoreAgentTools(): void {
   // (`run-notice/`): loadable by every active agent by name or search, never force-loaded, and refused
   // in-tool to a sandboxed session, as `lock` is.
   api.registerTool((ctx) => createRunNoticeTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }));
+  // Ringing the person's phone like a phone call (`push/incoming-call.ts`): loadable by every active
+  // agent by name or search, never force-loaded. The run's facts decide whether this turn may, as for
+  // pins (call-user-tool.ts), and the ringer holds an agent to one ring per chat a minute.
+  api.registerTool((ctx) =>
+    createCallUserTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+    }),
+  );
   // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
   // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
   // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,

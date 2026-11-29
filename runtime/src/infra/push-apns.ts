@@ -63,7 +63,8 @@ export type ApnsPushResult = {
 export type ApnsPushAlertResult = ApnsPushResult;
 export type ApnsPushWakeResult = ApnsPushResult;
 
-type ApnsPushType = "alert" | "background";
+/** `voip` rings an iPhone through PushKit (incoming calls); its topic is the app id plus `.voip`. */
+type ApnsPushType = "alert" | "background" | "voip";
 
 /**
  * How a notification behaves once Apple has it. Both are for a notification a
@@ -981,6 +982,8 @@ export async function sendApnsNotification(params: {
   delivery?: ApnsDeliveryOptions;
   timeoutMs?: number;
   requestSender?: ApnsRequestSender;
+  /** `alert` unless said otherwise: an incoming call rings with `voip`. */
+  pushType?: "alert" | "voip";
 }): Promise<ApnsPushResult> {
   return await sendDirectApnsPush({
     auth: params.auth,
@@ -988,7 +991,7 @@ export async function sendApnsNotification(params: {
     payload: params.payload,
     timeoutMs: params.timeoutMs,
     requestSender: params.requestSender,
-    pushType: "alert",
+    pushType: params.pushType ?? "alert",
     priority: "10",
     delivery: params.delivery,
   });

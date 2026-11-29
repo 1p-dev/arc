@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ApnsRequestSender } from "../infra/push-apns.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
+import { buildVoipCallPush } from "./incoming-call.js";
 import { buildApnsPushMessage, buildFcmPushMessage, type PushNotification } from "./notification.js";
 import { createPushProviders, type PushSender } from "./providers.js";
 
@@ -199,6 +200,24 @@ describe("APNs, direct", () => {
     expect(outcome).toMatchObject({ ok: false, transport: "direct", status: answer.status, gone });
   });
 
+  it("rings an iPhone with a VoIP push on the app's .voip topic, no collapse id and the ring's short life", async () => {
+    const { requestSender, providers } = directApns({ status: 200 });
+    const message = buildVoipCallPush(
+      { kind: "call", chatId: "agent:main:main", callId: "call-1", agentId: "main", agentName: "Main" },
+      NOW_MS,
+    );
+    await (await senderFor(providers, "apns")).send(iphone(), message);
+    const sent = requestSender.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
+      topic: "playerone.sidekick.voip",
+      pushType: "voip",
+      priority: "10",
+      expiresAtSec: Math.floor(NOW_MS / 1000) + 30,
+      payload: { kind: "call", chatId: "agent:main:main", callId: "call-1", agentId: "main", agentName: "Main" },
+    });
+    expect(sent?.collapseId).toBeUndefined();
+  });
+
   it("refuses to send an FCM message to an Apple token", async () => {
     const { requestSender, providers } = directApns({ status: 200 });
     await expect(
@@ -235,6 +254,25 @@ describe("APNs, through the relay", () => {
       collapseId: message.collapseId,
       payload: message.payload,
     });
+  });
+
+  it("hands the relay a VoIP push with its topic and push type", async () => {
+    const { calls, fetchImpl } = fakeFetch({
+      "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
+    });
+    const providers = createPushProviders({
+      env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
+      fetchImpl,
+      gatewayIdentity,
+    });
+    const message = buildVoipCallPush(
+      { kind: "call", chatId: "agent:main:main", callId: "call-1", agentId: "main", agentName: "Main" },
+      NOW_MS,
+    );
+    await (await senderFor(providers, "apns")).send(iphone(), message);
+    const body = JSON.parse(calls[0]?.body ?? "{}");
+    expect(body).toMatchObject({ topic: "playerone.sidekick.voip", pushType: "voip", priority: 10 });
+    expect(body.collapseId).toBeUndefined();
   });
 });
 

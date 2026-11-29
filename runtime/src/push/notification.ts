@@ -188,8 +188,10 @@ function customFields(
 export type ApnsPushMessage = {
   family: "apns";
   payload: Record<string, unknown>;
-  collapseId: string;
+  collapseId?: string;
   expiresAtSec: number;
+  /** `alert` when left out. An incoming call (`incoming-call.ts`) is `voip`, on its own topic. */
+  pushType?: "alert" | "voip";
 };
 
 export type FcmPushMessage = {

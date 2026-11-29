@@ -711,6 +711,11 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "no_project_workspace",
   "not_allowed",
   "coding_profile",
+  // `call_user`: a turn from outside the installation may not ring the person, and
+  // a person with no phone that takes calls cannot be rung; both sentences say to
+  // tell them in the chat instead.
+  "outside_turn",
+  "no_phone",
 ]);
 
 /**
@@ -728,6 +733,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
  */
 export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "no_session",
+  // `call_user`: the gateway started no ringer (phone calls are not running).
+  "calls_unavailable",
   // `memory_accounts`: a runtime method failed with no code of its own.
   "memory_accounts_failed",
   // `harness_pools`: a harness list method failed with no code of its own.

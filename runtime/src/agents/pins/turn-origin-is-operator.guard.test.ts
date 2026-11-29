@@ -31,6 +31,8 @@ const INSIDE_TURN_READERS = new Set([
   "agents/subagent-spawn.ts",
   "agents/team-chat/teammate-move.ts",
   "agents/tools/apps-tool.ts",
+  // Rings the installation's own person and no one else; the refusal keeps an outside turn from doing it.
+  "agents/tools/call-user-tool.ts",
   "agents/tools/compaction-settings-param.ts",
   "agents/tools/compaction-tool.ts",
   "agents/tools/panels.ts",

@@ -6,7 +6,9 @@ import { operatorRequestSourceChat } from "../channels/operator/request-entries.
 import { sessionIndexCount, sessionIndexGet } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
 import { listPushRegistrations, peekPushRegistrationCount, prunePushToken } from "../infra/push-registrations.js";
+import { listVoipTokens, pruneVoipToken } from "../infra/push-voip-tokens.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createIncomingCalls, type IncomingCalls, setProcessIncomingCalls } from "../push/incoming-call.js";
 import { createPushOutbox } from "../push/outbox.js";
 import { setProcessPushService } from "../push/process.js";
 import { createPushProviders } from "../push/providers.js";
@@ -96,15 +98,49 @@ function unreadChatCount(): number | undefined {
 }
 
 /**
+ * The ringer for incoming calls (`push/incoming-call.ts`) with this gateway's
+ * facts. Its lines go into the chat as a system notice, without starting a
+ * turn: joined to a running one when there is one, else recorded.
+ */
+export function createGatewayIncomingCalls(providers: ReturnType<typeof createPushProviders>): IncomingCalls {
+  return createIncomingCalls({
+    listRegistrations: async () => await listPushRegistrations(),
+    listVoipTokens: async () => await listVoipTokens(),
+    pruneToken: async ({ token, kind }) => await prunePushToken({ token, kind }),
+    pruneVoipToken: async (token) => await pruneVoipToken({ token }), // secret-scan-ok: the caller's value passed on, no literal
+    providers,
+    agentName: (agentId) => resolveOwnAgentName(loadConfig(), agentId) ?? PRODUCT_NAME,
+    agentIdOf: (chatId) => resolveAgentIdFromSessionKey(chatId),
+    writeToChat: async ({ chatId, text, event, callId }) => {
+      const { deliverPassiveSystemEntry } = await import("../agents/session-input/passive-entry.runtime.js");
+      const outcome = await deliverPassiveSystemEntry({
+        sessionKey: chatId,
+        type: "system-notice",
+        severity: "info",
+        text,
+        data: { source: "call", event, callId },
+        idempotencyKey: `call:${callId}:${event}`,
+      });
+      return outcome !== "skipped";
+    },
+    instanceOrigin: () => resolvePublicOrigin(),
+    allowPreviews: () => loadConfig().gateway?.push?.allowPreviews === true,
+    now: Date.now,
+    log,
+  });
+}
+
+/**
  * Start the phone notifications for this gateway: build the service, put it
  * where the `push.*` handlers find it, and give the operator channel its phone
  * adapter. Starting again replaces both, so an in-process restart is safe.
  */
 export function startGatewayPush(params: GatewayPushParams): PushService {
+  const providers = createPushProviders({ loadGatewayConfig: () => loadConfig().gateway });
   const service = createPushService({
     listRegistrations: async () => await listPushRegistrations(),
     pruneToken: async ({ token, kind }) => await prunePushToken({ token, kind }),
-    providers: createPushProviders({ loadGatewayConfig: () => loadConfig().gateway }),
+    providers,
     outbox: createPushOutbox({ log }),
     chatFacts: readPushChatFacts,
     chatViewers: (sessionKey) => listChatViewers(params, sessionKey),
@@ -115,6 +151,7 @@ export function startGatewayPush(params: GatewayPushParams): PushService {
     log,
   });
   setProcessPushService(service);
+  setProcessIncomingCalls(createGatewayIncomingCalls(providers));
   registerOperatorChannelAdapter(
     createPushAdapter({
       hasPhone: () => (peekPushRegistrationCount() ?? 0) > 0,

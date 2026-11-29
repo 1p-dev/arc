@@ -2,6 +2,7 @@ import path from "node:path";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
 import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-apps.js";
+import { removeVoipTokensForDevices } from "./push-voip-tokens.js";
 
 /**
  * The phone apps' notification tokens, one file beside the pairing records.
@@ -202,7 +203,10 @@ export async function unregisterPushToken(params: {
   });
 }
 
-/** Every removal path for a paired device owes the store this call. Returns how many rows went. */
+/**
+ * Every removal path for a paired device owes the store this call. Returns how
+ * many rows went. The devices' VoIP tokens (`push-voip-tokens.ts`) go with them.
+ */
 export async function removePushRegistrationsForDevices(
   deviceIds: Iterable<string>,
   baseDir?: string,
@@ -211,6 +215,7 @@ export async function removePushRegistrationsForDevices(
   if (gone.size === 0) {
     return 0;
   }
+  await removeVoipTokensForDevices(gone, baseDir);
   return await withLock(async () => {
     const all = await loadState(baseDir);
     const kept = all.filter((row) => !gone.has(row.deviceId));

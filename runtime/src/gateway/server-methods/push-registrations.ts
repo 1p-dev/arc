@@ -2,13 +2,17 @@ import { companionKeyUserIdForDevice } from "../../infra/companion-keys.js";
 import { getPairedDevice } from "../../infra/device-pairing.js";
 import { checkPushToken, isPushAppId, isPushKind, PUSH_APPS, pushAppTakesKind } from "../../infra/push-apps.js";
 import { registerPushToken, unregisterPushToken } from "../../infra/push-registrations.js";
+import { registerVoipToken, unregisterVoipToken } from "../../infra/push-voip-tokens.js";
+import { type IncomingCalls, peekProcessIncomingCalls } from "../../push/incoming-call.js";
 import { peekProcessPushService } from "../../push/process.js";
 import type { PushService } from "../../push/service.js";
 import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
 import {
   ErrorCodes,
   errorShape,
+  validatePushDeclineCallParams,
   validatePushRegisterParams,
+  validatePushRingUserParams,
   validatePushSelfTestParams,
   validatePushUnregisterParams,
 } from "../protocol/index.js";
@@ -26,6 +30,12 @@ import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.j
  * nobody else's. A connection with no paired device (a bare token, the CLI)
  * has nothing to bind a token to and is refused.
  *
+ * With `voip` the token is the iPhone's PushKit VoIP token, for incoming calls
+ * (`infra/push-voip-tokens.ts`): kept apart, so a reply is never sent to it,
+ * and taken back by the same `push.unregister`. `push.declineCall` and
+ * `push.ringUser` are the calls' own (`push/incoming-call.ts`): the phone
+ * saying the person did not take one, and an operator ringing the person.
+ *
  * Registering succeeds whether or not this instance can send: a phone should
  * not be told to try again because an Apple key is missing on the server. What
  * is configured is said once in the gateway's log at start (`push/service.ts`).
@@ -38,7 +48,10 @@ export type PushRegistrationHandlerDeps = {
   userIdOf: (deviceId: string) => Promise<string | null>;
   register: typeof registerPushToken;
   unregister: typeof unregisterPushToken;
+  registerVoip: typeof registerVoipToken;
+  unregisterVoip: typeof unregisterVoipToken;
   pushService: () => PushService | null;
+  incomingCalls: () => IncomingCalls | null;
 };
 
 const defaultDeps: PushRegistrationHandlerDeps = {
@@ -47,7 +60,10 @@ const defaultDeps: PushRegistrationHandlerDeps = {
     peekProcessPlayerOneAuthService()?.getUserByDeviceId(deviceId)?.id ?? (await companionKeyUserIdForDevice(deviceId)),
   register: registerPushToken,
   unregister: unregisterPushToken,
+  registerVoip: registerVoipToken,
+  unregisterVoip: unregisterVoipToken,
   pushService: peekProcessPushService,
+  incomingCalls: peekProcessIncomingCalls,
 };
 
 function refuse(respond: RespondFn, message: string): void {
@@ -92,9 +108,29 @@ export function createPushRegistrationHandlers(
         refuse(respond, token.error);
         return;
       }
+      if (params.voip === true && kind === "fcm") {
+        refuse(respond, "a VoIP token is an APNs token");
+        return;
+      }
       await respondUnavailableOnThrow(respond, async () => {
         const deviceId = await callerDevice(client, respond, deps);
         if (!deviceId) {
+          return;
+        }
+        if (params.voip === true && kind !== "fcm") {
+          const row = await deps.registerVoip({
+            deviceId,
+            userId: await deps.userIdOf(deviceId),
+            token: token.token,
+            kind,
+            appId,
+            preview: params.preview,
+          });
+          // Never the token.
+          context.logGateway.info(
+            `voip token registered device=${deviceId} kind=${kind} preview=${row.preview ? "yes" : "no"}`,
+          );
+          respond(true, { registered: true }, undefined);
           return;
         }
         const registration = await deps.register({
@@ -128,13 +164,63 @@ export function createPushRegistrationHandlers(
         }
         const token = params.token.trim(); // secret-scan-ok: the caller's value passed on, no literal
         // An APNs token is stored lower-cased, and the caller does not say which kind it is dropping.
+        const lower = token.toLowerCase(); // secret-scan-ok: the caller's value passed on, no literal
         const unregistered =
           (await deps.unregister({ deviceId, token })) ||
-          (token !== token.toLowerCase() && (await deps.unregister({ deviceId, token: token.toLowerCase() }))); // secret-scan-ok: the caller's value passed on, no literal
+          (token !== lower && (await deps.unregister({ deviceId, token: lower }))) || // secret-scan-ok: the caller's value passed on, no literal
+          // A VoIP token is APNs, stored lower-cased.
+          (await deps.unregisterVoip({ deviceId, token: lower })); // secret-scan-ok: the caller's value passed on, no literal
         if (unregistered) {
           context.logGateway.info(`push token unregistered device=${deviceId}`);
         }
         respond(true, { unregistered }, undefined);
+      });
+    },
+
+    "push.declineCall": async ({ params, respond, client }) => {
+      if (!validatePushDeclineCallParams(params)) {
+        respondInvalidParams({ respond, method: "push.declineCall", validator: validatePushDeclineCallParams });
+        return;
+      }
+      await respondUnavailableOnThrow(respond, async () => {
+        const deviceId = await callerDevice(client, respond, deps);
+        if (!deviceId) {
+          return;
+        }
+        const calls = deps.incomingCalls();
+        const recorded = calls
+          ? await calls.declined({ chatId: params.chatId, callId: params.callId, missed: params.missed === true })
+          : false;
+        respond(true, { recorded }, undefined);
+      });
+    },
+
+    "push.ringUser": async ({ params, respond, client }) => {
+      if (!validatePushRingUserParams(params)) {
+        respondInvalidParams({ respond, method: "push.ringUser", validator: validatePushRingUserParams });
+        return;
+      }
+      await respondUnavailableOnThrow(respond, async () => {
+        const calls = deps.incomingCalls();
+        if (!calls) {
+          respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "phone calls are not running"));
+          return;
+        }
+        // A paired phone or browser rings its own person; a connection with no device, every phone here.
+        const deviceId = client?.connect?.device?.id?.trim();
+        const userId = deviceId ? await deps.userIdOf(deviceId) : null;
+        const result = await calls.ringUser({
+          chatId: params.chatId,
+          reason: params.reason,
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          ...(userId ? { userId } : {}),
+          source: "operator",
+        });
+        if (!result.ok) {
+          refuse(respond, result.error);
+          return;
+        }
+        respond(true, { callId: result.callId, rung: result.rung, phones: result.phones }, undefined);
       });
     },
 

@@ -141,6 +141,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "The places work can run: this machine, servers over SSH and the operator's paired computers, with harnesses installed, memory and who holds a seat. Says how to run work on one, makes a seat's key for a harness there, adds and removes them.",
 
   // ── Every session ─────────────────────────────────────────────────────
+  call_user:
+    "Rings the person's phone like a phone call, even locked, with a one-line reason; answering starts a voice call with this agent in the chat, and a decline or a missed ring is written there.",
   pins: "Pins files, texts, skills and tools to this session or one below it so they stay through every compaction, and lists or removes them with who pinned each and when.",
   compaction:
     "Reads and changes when this session or one below it compacts, how large its summary is and whether it compacts while idle, with what the settings come to in tokens and why idle does or does not apply.",

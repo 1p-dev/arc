@@ -65,9 +65,10 @@ Three operator-role methods, each needing `operator.write` and each acting on th
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview? }` | `{ registered: true }` |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview?, voip? }` | `{ registered: true }` |
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
+| `push.declineCall` | `{ chatId, callId, missed? }` | `{ recorded: boolean }` |
 
 `kind` is `apns` (Apple's production service), `apns-sandbox` or `fcm`. `appId` is `playerone.sidekick`, the id of both the iOS and the Android app and also the APNs topic; the table of apps and the kinds each takes is `runtime/src/infra/push-apps.ts`, and an app id that is not there, or a kind the app does not take, is refused. An APNs token is 32 to 512 hex characters and is stored lower-cased; an FCM token is 16 to 4096 printable characters with no spaces. The schemas refuse unknown properties, so a field added later has to be added here first.
 
@@ -156,6 +157,17 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
 `message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.
 
 Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`, plus `apnsId` or `messageName` on success. `status` is the provider's HTTP status and `reason` the provider's own reason (`Unregistered`, `BadDeviceToken`, `UNREGISTERED`), passed on unchanged, because the instance drops a registration on them. A field left out is read from the relay's own HTTP status. A redirect is never followed, and each send waits at most the configured timeout, 10 seconds by default.
+
+### Incoming calls
+
+An agent can ring the person's phone like a phone call, even locked; answering starts the phone's existing voice call with that agent on that chat (`voice.session.start`). The one way in is `ringUser({ userId?, chatId, agentId?, reason, reasonInChat?, source })` in `runtime/src/push/incoming-call.ts`, which the instance's notification system can call as a `call` channel. It writes the reason into the chat as a system notice first (unless the caller says it is already there), then sends, in parallel:
+
+- to every iPhone that registered a PushKit VoIP token (`push.register` with `voip: true`, APNs only, kept in `devices/push-voip-tokens.json` apart from the phone's own token and removed with its pairing): an APNs push with `apns-push-type: voip` on the topic `playerone.sidekick.voip`, priority 10, expiring after 30 seconds, no `aps` and no collapse id. Through the relay it is the same `POST /v1/push/send` with `"pushType": "voip"` and that topic, which the relay must accept;
+- to every Android phone's own FCM token: a data-only message with `android.priority` `HIGH` and a `ttl` of `30s`.
+
+Both carry `kind: "call"`, `instance`, `chatId`, `callId`, `agentId`, `agentName`, and `reason` only when the phone asked for previews and `gateway.push.allowPreviews` is on (its first line, as for any push). With `userId`, only that person's phones and those whose person the instance could not tell are rung. The phones ring for 30 seconds. The phone says a decline or a ring that ran out with `push.declineCall { chatId, callId, missed? }`, which writes it into the chat for a call this instance remembers ringing (ten minutes).
+
+Agents ring with `call_user { reason }` (`agents/tools/call-user-tool.ts`), loadable by every active agent and never force-loaded: it names no person or phone, rings on the calling chat when it is the person's own chat here and otherwise on the agent's main chat, is refused to a sandboxed, remote-peer or outside turn (`inside-turn.ts`), and is held to one ring per chat a minute and ten an hour. An operator rings with `push.ringUser { chatId, reason, agentId? }` (a paired caller rings its own person), which is also the way to try a ring: `player-one gateway call push.ringUser --params '{"chatId":"agent:main:main","reason":"Test ring"}'`.
 
 ### Not proven
 
