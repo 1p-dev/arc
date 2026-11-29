@@ -30,6 +30,7 @@ import {
 } from "../context-search-scope.js";
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
+import type { NamedOnlySourceKind } from "./named-only-summary.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
 import { foldSourceRefs } from "./refs.js";
@@ -59,6 +60,9 @@ export type PolicySources = {
    *  named, left out of this automatic call, each by the name `sources` takes.
    *  Empty when the call named its sources. */
   namedOnly?: string[];
+  /** Connection kinds represented by `namedOnly`, so the compact summary hints
+   *  the right `context_connections` inspect kind(s) for agent callers. */
+  namedOnlyKinds?: readonly NamedOnlySourceKind[];
   /** The memory spaces a search that names none would have asked and cannot
    *  (no search index here, not connected here), each group one
    *  `names (reason: step)` entry (`unsearchable.ts`): every such space here
@@ -275,6 +279,14 @@ export function resolvePolicySources(
     resourceSnapshot.memoryProvenanceByFoldSlug,
   );
 
+  const filteredNamedOnlyIds = namedOnlySourceIds.filter((id) => !ownFoldIds.has(id));
+  const namedOnlyKinds =
+    filteredNamedOnlyIds.length === 0
+      ? undefined
+      : callerPolicy.kind === "operator"
+        ? (["memory_spaces"] as const)
+        : classifyNamedOnlyKinds(filteredNamedOnlyIds, resourceSnapshot);
+
   return {
     kind: "allowed",
     projectScope,
@@ -284,7 +296,8 @@ export function resolvePolicySources(
     trimmedSources,
     unusableSourceIds,
     waitingForPick: waitingForPick.map(shownAs),
-    namedOnly: namedOnlySourceIds.filter((id) => !ownFoldIds.has(id)).map(shownAs),
+    namedOnly: filteredNamedOnlyIds.map(shownAs),
+    ...(namedOnlyKinds ? { namedOnlyKinds } : {}),
     ...(unsearchable.length > 0 ? { unsearchable } : {}),
     pickedSourceIds: picked,
     foldRoots,
@@ -294,6 +307,25 @@ export function resolvePolicySources(
     sourceRefs,
     spaceLabels,
   };
+}
+
+function classifyNamedOnlyKinds(
+  sourceIds: readonly string[],
+  snapshot: Pick<ContextSourceResourceSnapshot, "memories" | "workspaces">,
+): NamedOnlySourceKind[] {
+  const memorySourceIds = new Set(snapshot.memories.map((binding) => binding.sourceId));
+  const workspaceSourceIds = new Set(snapshot.workspaces.map((binding) => binding.sourceId));
+  const kinds = new Set<NamedOnlySourceKind>();
+  for (const id of sourceIds) {
+    if (memorySourceIds.has(id)) {
+      kinds.add("memory_spaces");
+    } else if (workspaceSourceIds.has(id)) {
+      kinds.add("workspaces");
+    } else {
+      kinds.add("sources");
+    }
+  }
+  return [...kinds];
 }
 
 /**

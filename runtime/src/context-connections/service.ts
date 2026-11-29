@@ -429,7 +429,7 @@ function searchable(item: ContextConnectionInspectItem, query: string): boolean 
   }
   const haystack = [item.id, item.name, item.description ?? ""];
   if (item.entityType === "memory") {
-    haystack.push(item.audience, ...item.owners);
+    haystack.push(item.slug ?? "", item.ref ?? "", item.audience, ...item.owners);
   }
   if (item.entityType === "workspace") {
     haystack.push(item.workspaceKind ?? "", item.agentId ?? "");
