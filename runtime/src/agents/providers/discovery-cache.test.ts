@@ -101,6 +101,7 @@ describe("provider discovery cache", () => {
       label: "vl",
       apiKey: undefined,
       onFailure: expect.any(Function),
+      onRawModels: expect.any(Function),
     });
   });
 
@@ -118,6 +119,7 @@ describe("provider discovery cache", () => {
       label: "vllm",
       apiKey: "sk-vllm-secret", // pragma: allowlist secret
       onFailure: expect.any(Function),
+      onRawModels: expect.any(Function),
     });
   });
 
