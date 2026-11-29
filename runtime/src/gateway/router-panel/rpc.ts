@@ -197,7 +197,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
         return;
       }
       const instanceId = readInstanceIdParam(params);
-      const rawParams = (params ?? {}) as Record<string, unknown>;
+      const rawParams = params ?? {};
       const vaultItemId = typeof rawParams.vaultItemId === "string" ? rawParams.vaultItemId.trim() : "";
       if (!instanceId || !vaultItemId) {
         respond(
