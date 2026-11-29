@@ -3,6 +3,7 @@
  * Management UI (A-1128-06 Step 4).
  */
 
+import { normalizeCliProxyRootUrl } from "../../agents/providers/cliproxy-wire.js";
 import type { ProviderRecord } from "../../agents/providers/store.js";
 
 /** Safe single path segment for a router instance id in `/__router__/<instanceId>/`. */
@@ -29,20 +30,6 @@ export interface RouterPanelMeta {
   pinnedSha256?: string;
 }
 
-const WIRE_PATH_SUFFIXES = [
-  "/openai/v1/chat/completions",
-  "/openai/v1/responses",
-  "/openai/v1/models",
-  "/openai/v1",
-  "/v1/chat/completions",
-  "/v1/responses",
-  "/v1/messages",
-  "/v1/models",
-  "/v1beta/models",
-  "/v1beta",
-  "/v1",
-] as const;
-
 export function isValidRouterInstanceId(value: unknown): value is string {
   return typeof value === "string" && ROUTER_INSTANCE_ID_RE.test(value);
 }
@@ -65,8 +52,8 @@ export function isCliProxyProviderRecord(record: ProviderRecord | undefined): bo
 
 /**
  * Normalizes a CLIProxyAPI connection `baseUrl` down to its router root
- * (preserving reverse-proxy path prefixes, stripping trailing wire suffixes).
- * Fails closed on non-http(s) URLs or embedded userinfo.
+ * (reusing `normalizeCliProxyRootUrl` from core while also refusing any query
+ * or fragment on the management panel upstream anchor).
  */
 export function normalizeRouterUpstreamRootUrl(baseUrl: string | undefined): string | undefined {
   if (typeof baseUrl !== "string") {
@@ -76,27 +63,15 @@ export function normalizeRouterUpstreamRootUrl(baseUrl: string | undefined): str
   if (!trimmed) {
     return undefined;
   }
-  let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    const parsed = new URL(trimmed);
+    if (parsed.search || parsed.hash) {
+      return undefined;
+    }
   } catch {
     return undefined;
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return undefined;
-  }
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    return undefined;
-  }
-  let pathname = parsed.pathname.replace(/\/+$/u, "");
-  const lowerPath = pathname.toLowerCase();
-  for (const suffix of WIRE_PATH_SUFFIXES) {
-    if (lowerPath === suffix || lowerPath.endsWith(suffix)) {
-      pathname = pathname.slice(0, pathname.length - suffix.length).replace(/\/+$/u, "");
-      break;
-    }
-  }
-  return `${parsed.origin}${pathname}`;
+  return normalizeCliProxyRootUrl(trimmed);
 }
 
 export function readRouterPanelMeta(meta: Record<string, unknown> | undefined): RouterPanelMeta | undefined {

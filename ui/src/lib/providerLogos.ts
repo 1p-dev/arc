@@ -50,6 +50,7 @@ export const PROVIDERS_WITHOUT_LOGO: Readonly<Record<string, string>> = {
   // interface, and its trademark guidelines need written permission for any
   // other use of the AWS Marks.
   "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
+  cliproxy: "the operator's own CLIProxyAPI router, with no bundled brand mark",
   "copilot-proxy": "the operator's own local proxy, with no brand of its own",
   "player-one-dev-fake": "a development fixture",
 };
