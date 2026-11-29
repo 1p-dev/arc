@@ -5,6 +5,7 @@ import type { ProviderIssue } from "../../../shared/provider-issue.js";
 import type { ProviderAccountProbeResult, ProviderProbeStatus } from "../account-probe.js";
 import { connectionProviderName } from "../provider-access-message.js";
 import type { ProviderAccess } from "../provider-access.js";
+import type { RouterCapabilityReport } from "../router-provider.types.js";
 import { ADDRESS_CHECK_METHOD } from "./address.js";
 import type {
   AccountTestFailure,
@@ -42,6 +43,8 @@ export type AccountTestDeps = {
   connection: (provider: string, account: string) => Promise<ProviderAccess>;
   /** Whether the provider's address answers, with no key sent. */
   address: (provider: string, signal: AbortSignal) => Promise<AccountTestOutcome>;
+  /** Optional router capability probe for multi-wire router providers. */
+  routerProbe?: (provider: string, account?: string) => Promise<RouterCapabilityReport | undefined>;
   now: () => number;
   deadlineMs: number;
 };
@@ -125,11 +128,35 @@ function timed(
   };
 }
 
+async function attachRouterCapabilities(
+  target: AccountTestTarget,
+  result: AccountTestResult,
+  deps: Pick<AccountTestDeps, "routerProbe">,
+): Promise<AccountTestResult> {
+  if (!deps.routerProbe) {
+    return result;
+  }
+  try {
+    const report = await deps.routerProbe(target.provider, target.account);
+    if (!report) {
+      return result;
+    }
+    return {
+      ...result,
+      routerCapabilities: report,
+      ...(report.notices.length > 0 ? { notices: report.notices } : {}),
+    };
+  } catch {
+    return result;
+  }
+}
+
 /** The test of one account, in the contract's order. Never throws for a failed test: the failure is the answer. */
 export async function runAccountTest(target: AccountTestTarget, deps: AccountTestDeps): Promise<AccountTestResult> {
   const chat = deps.chatModel(target.provider);
   if (chat) {
-    return chatResult(target, await deps.chatTest({ ...chat, account: target.account }));
+    const result = chatResult(target, await deps.chatTest({ ...chat, account: target.account }));
+    return await attachRouterCapabilities(target, result, deps);
   }
 
   const own = target.account ? deps.ownTest(target.provider) : undefined;
@@ -137,7 +164,7 @@ export async function runAccountTest(target: AccountTestTarget, deps: AccountTes
     const started = deps.now();
     const access = await deps.connection(target.provider, target.account);
     if (!access.ok) {
-      return timed(
+      const result = timed(
         target,
         "own",
         {
@@ -148,6 +175,7 @@ export async function runAccountTest(target: AccountTestTarget, deps: AccountTes
         },
         deps.now() - started,
       );
+      return await attachRouterCapabilities(target, result, deps);
     }
     const connection = { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }; // secret-scan-ok: the seam's key passed on, no literal
     const outcome = await underDeadline(
@@ -156,13 +184,14 @@ export async function runAccountTest(target: AccountTestTarget, deps: AccountTes
       `Tested this ${connectionProviderName(target.provider)} account`,
     );
     if (outcome) {
-      return timed(target, "own", outcome, deps.now() - started, [access.apiKey]);
+      const result = timed(target, "own", outcome, deps.now() - started, [access.apiKey]);
+      return await attachRouterCapabilities(target, result, deps);
     }
   }
 
   const started = deps.now();
   const outcome = await underDeadline((signal) => deps.address(target.provider, signal), deps, ADDRESS_CHECK_METHOD);
-  return timed(
+  const result = timed(
     target,
     "address",
     outcome ?? {
@@ -173,4 +202,5 @@ export async function runAccountTest(target: AccountTestTarget, deps: AccountTes
     },
     deps.now() - started,
   );
+  return await attachRouterCapabilities(target, result, deps);
 }

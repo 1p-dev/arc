@@ -364,8 +364,46 @@ type PrimedCatalog = {
    * hand in only `firstModelByProvider`.
    */
   rankedModelsByProvider?: Map<string, string[]>;
+  /** Keys with catalogue grades (so flagship selection ranks graded generalists strictly above ungraded rows). */
+  gradedKeys?: Set<string>;
+  /** Keys whose price is unknown (must not rank ahead of graded, priced generalists). */
+  costUnknownKeys?: Set<string>;
   signature: string;
 };
+
+/**
+ * Four-tier flagship ranking for automatic routing:
+ *   0 = recommended pick (with known price)
+ *   1 = graded generalist (`agentic: "native"` or catalogue-graded, non-specialist, known price)
+ *   2 = ungraded or unpriced non-specialist (usable when a provider has only ungraded models, or when picked explicitly)
+ *   3 = non-agentic specialist (`agentic: "limited"` / `"unsupported"`)
+ */
+function flagshipTier(entry: {
+  recommended?: boolean;
+  capabilities?: Record<string, ModelCapabilityGrade>;
+  graded?: boolean;
+  costUnknown?: boolean;
+  /**
+   * When true (catalog entries in `primeRouterCatalog`), tier 1 requires real
+   * catalogue `grades` so an ungraded discovered/extension row cannot promote
+   * itself to tier 1 via `capabilities: { agentic: "native" }`.
+   */
+  requireGradesForTier1?: boolean;
+}): number {
+  if (entry.recommended === true && entry.costUnknown !== true) {
+    return 0;
+  }
+  if (isNonAgentic(entry.capabilities)) {
+    return 3;
+  }
+  if (
+    entry.costUnknown !== true &&
+    (entry.graded === true || (entry.requireGradesForTier1 !== true && entry.capabilities?.agentic === "native"))
+  ) {
+    return 1;
+  }
+  return 2;
+}
 
 /**
  * A non-agentic model must never be the implicit default: one the curated
@@ -402,17 +440,24 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     const contextWindows = new Map<string, number>();
     const inputs = new Map<string, ModelInputType[]>();
     const firstModelByProvider = new Map<string, string>();
+    const gradedKeys = new Set<string>();
+    const costUnknownKeys = new Set<string>();
     // Flagship pick per provider, best tier wins: recommended (0) beats
-    // generalist (1) beats specialist (2); ties keep the earlier entry.
+    // graded generalist (1) beats ungraded/unpriced (2) beats specialist (3);
+    // ties keep the earlier entry.
     const pickTier = new Map<string, number>();
     const rankedEntries = new Map<string, Array<{ id: string; tier: number }>>();
-    const tierOf = (entry: { recommended?: boolean; capabilities?: Record<string, ModelCapabilityGrade> }) =>
-      entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1;
     for (const entry of catalog) {
       const key = modelKey(entry.provider, entry.id);
       known.add(key);
       if (entry.capabilities) {
         capabilities.set(key, entry.capabilities);
+      }
+      if (entry.grades) {
+        gradedKeys.add(key);
+      }
+      if (entry.costUnknown === true) {
+        costUnknownKeys.add(key);
       }
       if (Array.isArray(entry.input) && entry.input.length > 0) {
         inputs.set(key, entry.input);
@@ -421,7 +466,13 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
         contextWindows.set(key, Math.floor(contextWindow));
       }
-      const tier = tierOf(entry);
+      const tier = flagshipTier({
+        recommended: entry.recommended,
+        capabilities: entry.capabilities,
+        graded: Boolean(entry.grades),
+        costUnknown: entry.costUnknown,
+        requireGradesForTier1: true,
+      });
       const rankedForProvider = rankedEntries.get(entry.provider);
       if (rankedForProvider) {
         rankedForProvider.push({ id: entry.id, tier });
@@ -448,6 +499,8 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
           entries.toSorted((a, b) => a.tier - b.tier).map((entry) => entry.id),
         ]),
       ),
+      gradedKeys,
+      costUnknownKeys,
       signature,
     };
     if (changed) {
@@ -1376,24 +1429,35 @@ function flagshipForProvider(
       ? configured.filter((m) => !(typeof m?.id === "string" && exclude(m.id.trim())))
       : configured;
   if (Array.isArray(models) && models.length > 0) {
-    const recommended = models.find(
-      (m) => (m as { recommended?: boolean }).recommended === true && typeof m?.id === "string" && m.id.trim(),
-    );
-    const generalist =
-      recommended ??
-      models.find((m) => {
-        const id = typeof m?.id === "string" ? m.id.trim() : "";
-        if (!id) {
-          return false;
-        }
-        const caps =
-          (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
-          primedCatalog?.capabilities.get(modelKey(providerId, id));
-        return !isNonAgentic(caps);
+    let bestId: string | undefined;
+    let bestTier = Number.POSITIVE_INFINITY;
+    for (const m of models) {
+      const id = typeof m?.id === "string" ? m.id.trim() : "";
+      if (!id) {
+        continue;
+      }
+      const key = modelKey(providerId, id);
+      const caps =
+        (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
+        primedCatalog?.capabilities.get(key);
+      const costUnknown =
+        (m as { costUnknown?: boolean }).costUnknown === true || primedCatalog?.costUnknownKeys?.has(key) === true;
+      const tier = flagshipTier({
+        recommended: (m as { recommended?: boolean }).recommended === true,
+        capabilities: caps,
+        graded: primedCatalog?.gradedKeys?.has(key) === true,
+        costUnknown,
       });
-    const flagship = (generalist ?? models[0])?.id;
-    if (typeof flagship === "string" && flagship.trim()) {
-      return flagship.trim();
+      if (tier < bestTier) {
+        bestTier = tier;
+        bestId = id;
+        if (tier === 0) {
+          break;
+        }
+      }
+    }
+    if (bestId) {
+      return bestId;
     }
   }
   const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);

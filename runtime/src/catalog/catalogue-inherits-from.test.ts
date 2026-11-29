@@ -1,0 +1,346 @@
+import { describe, expect, it } from "vitest";
+import {
+  INHERITS_FROM_MIN_RUNTIME,
+  readProviderFile,
+  resolveCatalogueInheritance,
+  type ProviderFile,
+} from "./catalogue-format.js";
+
+function makeCanonicalAnthropicFile(): ProviderFile {
+  return {
+    provider: "anthropic",
+    superseded: {},
+    removed: [],
+    disabled: [],
+    models: [
+      {
+        id: "claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5",
+        api: "anthropic-messages",
+        contextWindow: 1_000_000,
+        maxTokens: 64_000, // secret-scan-ok: model output token limit field
+        reasoning: true,
+        input: ["text", "image", "document"],
+        cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        capabilities: { agentic: "native", chat: "native", coding: "native" },
+        grades: {
+          power: 9,
+          speed: 7,
+          speedBasis: "measured",
+          tokensPerSecond: 80,
+        },
+        effort: {
+          native: "adaptive",
+          levels: ["off", "low", "medium", "high", "max", "adaptive"],
+          default: "adaptive",
+        },
+        compat: { anthropicAdaptiveThinking: true },
+        tokenizerFamily: "anthropic",
+        tagline: "Fast frontier Claude",
+        description: "Canonical Claude Sonnet 5.5",
+        releasedAt: "2026-09-01",
+      },
+    ],
+  };
+}
+
+describe("catalogue inheritsFrom row pointer", () => {
+  it("resolves valid inheritsFrom rows, stamps borrowed speedBasis, and keeps child cost/id/name", () => {
+    const anthropic = makeCanonicalAnthropicFile();
+    const rawRouter = {
+      provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "router-anchor",
+          name: "Router Anchor",
+          recommended: true,
+          api: "openai-completions",
+          contextWindow: 128_000,
+          maxTokens: 8_192, // secret-scan-ok: model output token limit field
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+          tokenizerFamily: "openai",
+          capabilities: { agentic: "native", chat: "native" },
+          effort: { native: "off", levels: ["off"], default: "off" },
+        },
+        {
+          id: "sonnet-5-5-via-router",
+          name: "Sonnet 5.5 (Router)",
+          inheritsFrom: "anthropic/claude-sonnet-5-5",
+          minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          api: "anthropic-messages",
+          cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        },
+      ],
+    };
+
+    const parsed = readProviderFile(rawRouter, {
+      provider: "sample-router",
+      runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+    });
+    expect(parsed.ok, parsed.ok ? "" : parsed.errors.join("; ")).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+
+    const resolved = resolveCatalogueInheritance([anthropic, parsed.value]);
+    expect(resolved.ok, resolved.ok ? "" : resolved.errors.join("; ")).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+
+    const child = resolved.value[1].models[1];
+    expect(child.id).toBe("sonnet-5-5-via-router");
+    expect(child.name).toBe("Sonnet 5.5 (Router)");
+    expect(child.inheritsFrom).toBe("anthropic/claude-sonnet-5-5");
+    expect(child.contextWindow).toBe(1_000_000);
+    expect(child.maxTokens).toBe(64_000);
+    expect(child.reasoning).toBe(true);
+    expect(child.input).toEqual(["text", "image", "document"]);
+    expect(child.capabilities).toEqual({ agentic: "native", chat: "native", coding: "native" });
+    expect(child.grades?.speedBasis).toBe("borrowed");
+    expect(child.effort?.native).toBe("adaptive");
+    expect(child.compat?.anthropicAdaptiveThinking).toBe(true);
+    expect(child.tokenizerFamily).toBe("anthropic");
+  });
+
+  it("gates inheritsFrom on minRuntimeVersion >= 4.0.44 and drops the row cleanly on older runtimes", () => {
+    expect(INHERITS_FROM_MIN_RUNTIME).toBe("4.0.44");
+
+    const missingVersion = {
+      provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "sonnet-missing-min",
+          name: "Sonnet Missing Min",
+          inheritsFrom: "anthropic/claude-sonnet-5-5",
+          cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        },
+      ],
+    };
+    const missingRes = readProviderFile(missingVersion, {
+      provider: "sample-router",
+      runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+    });
+    expect(missingRes.ok).toBe(false);
+    if (!missingRes.ok) {
+      expect(missingRes.errors.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
+    }
+
+    for (const tooOld of ["4.0.40", "4.0.41", "4.0.42", "4.0.43"]) {
+      const oldVersion = {
+        provider: "sample-router",
+        superseded: {},
+        removed: [],
+        disabled: [],
+        models: [
+          {
+            id: "sonnet-old-min",
+            name: "Sonnet Old Min",
+            inheritsFrom: "anthropic/claude-sonnet-5-5",
+            minRuntimeVersion: tooOld,
+            cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          },
+        ],
+      };
+      const oldRes = readProviderFile(oldVersion, {
+        provider: "sample-router",
+        runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+      });
+      expect(oldRes.ok, `minRuntimeVersion ${tooOld} must fail`).toBe(false);
+      if (!oldRes.ok) {
+        expect(oldRes.errors.some((e) => e.includes(`minRuntimeVersion ${INHERITS_FROM_MIN_RUNTIME}`))).toBe(true);
+      }
+    }
+
+    const gated = {
+      provider: "sample-router",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "sonnet-gated",
+          name: "Sonnet Gated",
+          inheritsFrom: "anthropic/claude-sonnet-5-5",
+          minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        },
+      ],
+    };
+    // Older shipped runtimes (4.0.41, 4.0.42, 4.0.43) drop the row cleanly before validation.
+    for (const olderRuntime of ["4.0.41", "4.0.42", "4.0.43"]) {
+      const strictRead = readProviderFile(gated, {
+        provider: "sample-router",
+        runtimeVersion: olderRuntime,
+      });
+      expect(strictRead.ok, `strict read on ${olderRuntime}`).toBe(true);
+      if (strictRead.ok) {
+        expect(strictRead.value.models).toEqual([]);
+      }
+      const lenientRead = readProviderFile(gated, {
+        provider: "sample-router",
+        runtimeVersion: olderRuntime,
+        lenient: true,
+      });
+      expect(lenientRead.ok, `lenient read on ${olderRuntime}`).toBe(true);
+      if (lenientRead.ok) {
+        expect(lenientRead.value.models).toEqual([]);
+      }
+    }
+
+    const malformedLenient = readProviderFile(
+      {
+        provider: "sample-router",
+        superseded: {},
+        removed: [],
+        disabled: [],
+        models: [
+          {
+            id: "bad-ref",
+            name: "Bad Ref",
+            inheritsFrom: "not-a-canonical-ref",
+            minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+            cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          },
+        ],
+      },
+      {
+        provider: "sample-router",
+        runtimeVersion: INHERITS_FROM_MIN_RUNTIME,
+        lenient: true,
+      },
+    );
+    expect(malformedLenient.ok).toBe(true);
+    if (malformedLenient.ok) {
+      expect(malformedLenient.value.models).toEqual([]);
+    }
+  });
+
+  it("requires child.minRuntimeVersion >= target.minRuntimeVersion during resolution", () => {
+    const anthropic = makeCanonicalAnthropicFile();
+    anthropic.models[0].minRuntimeVersion = "4.0.46";
+
+    const tooEarlyChild: ProviderFile = {
+      provider: "r-early",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "early-child",
+          name: "Early Child",
+          inheritsFrom: "anthropic/claude-sonnet-5-5",
+          minRuntimeVersion: "4.0.44",
+          cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        } as unknown as ProviderFile["models"][number],
+      ],
+    };
+    const earlyRes = resolveCatalogueInheritance([anthropic, tooEarlyChild]);
+    expect(earlyRes.ok).toBe(false);
+    if (!earlyRes.ok) {
+      expect(earlyRes.errors.some((e) => e.includes("must be at or above target"))).toBe(true);
+    }
+
+    const matchingChild: ProviderFile = {
+      ...tooEarlyChild,
+      models: [
+        {
+          ...tooEarlyChild.models[0],
+          minRuntimeVersion: "4.0.46",
+        },
+      ],
+    };
+    const okRes = resolveCatalogueInheritance([anthropic, matchingChild]);
+    expect(okRes.ok, okRes.ok ? "" : okRes.errors.join("; ")).toBe(true);
+  });
+
+  it("rejects dangling target, self-reference, and chained inheritance", () => {
+    const anthropic = makeCanonicalAnthropicFile();
+
+    const dangling: ProviderFile = {
+      provider: "r1",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "m1",
+          name: "M1",
+          inheritsFrom: "anthropic/does-not-exist",
+          minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+        } as unknown as ProviderFile["models"][number],
+      ],
+    };
+    const danglingRes = resolveCatalogueInheritance([anthropic, dangling]);
+    expect(danglingRes.ok).toBe(false);
+    if (!danglingRes.ok) {
+      expect(danglingRes.errors.some((e) => e.includes("not a current row"))).toBe(true);
+    }
+
+    const selfRef: ProviderFile = {
+      provider: "r2",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "m1",
+          name: "M1",
+          inheritsFrom: "r2/m1",
+          minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+        } as unknown as ProviderFile["models"][number],
+      ],
+    };
+    const selfRes = resolveCatalogueInheritance([anthropic, selfRef]);
+    expect(selfRes.ok).toBe(false);
+    if (!selfRes.ok) {
+      expect(selfRes.errors.some((e) => e.includes("cannot reference itself"))).toBe(true);
+    }
+
+    const middle: ProviderFile = {
+      provider: "r3",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "mid",
+          name: "Mid",
+          inheritsFrom: "anthropic/claude-sonnet-5-5",
+          minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        } as unknown as ProviderFile["models"][number],
+      ],
+    };
+    const chained: ProviderFile = {
+      provider: "r4",
+      superseded: {},
+      removed: [],
+      disabled: [],
+      models: [
+        {
+          id: "leaf",
+          name: "Leaf",
+          inheritsFrom: "r3/mid",
+          minRuntimeVersion: INHERITS_FROM_MIN_RUNTIME,
+          cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+        } as unknown as ProviderFile["models"][number],
+      ],
+    };
+    const chainedRes = resolveCatalogueInheritance([anthropic, middle, chained]);
+    expect(chainedRes.ok).toBe(false);
+    if (!chainedRes.ok) {
+      expect(chainedRes.errors.some((e) => e.includes("chained inheritance is not allowed"))).toBe(true);
+    }
+  });
+});

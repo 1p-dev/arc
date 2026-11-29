@@ -1,6 +1,7 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { setMachineSignInProviderResolver, setRoutableProviderGuard } from "../canon/machine-sign-in.js";
+import { curatedProviderFileId } from "../catalog/curated-models.js";
 import { curatedProviderRoutingKinds } from "../catalog/provider-offers.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { ownsConnectableProviderType } from "./catalogue-hook-providers.js";
@@ -763,6 +764,98 @@ export function resolveNonBundledProviderPluginIds(params: {
  * neither hook (`catalogue-hook-owners.contract.test.ts`), so the catalogue
  * build no longer loads every bundled provider plugin to ask them.
  */
+export type ProviderRouterCapability = "wireBaseUrls" | "enrichDiscoveredModels" | "probeRouterCapabilities";
+
+export type RouterPluginScope = {
+  /** All plugin ids owning `provider` that may carry the requested router hook. */
+  pluginIds: string[];
+  /** Subset of `pluginIds` whose manifest origin is `"bundled"`. */
+  bundledIds: string[];
+  /**
+   * True when `provider` is curated or owned by any bundled plugin, so core
+   * forbids non-bundled plugins from hooking it.
+   */
+  bundledOnly: boolean;
+};
+
+function pluginDeclaresRouterCapability(
+  plugin: { providerRouter?: Record<string, Record<string, true | undefined>> },
+  normalizedProvider: string,
+  capability: ProviderRouterCapability,
+): boolean {
+  const map = plugin.providerRouter;
+  if (!map) {
+    return false;
+  }
+  for (const [providerId, caps] of Object.entries(map)) {
+    if (normalizeProviderId(providerId) === normalizedProvider && caps?.[capability] === true) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Manifest-scoped lookup for router-provider hooks (`wireBaseUrls`,
+ * `enrichDiscoveredModels`, `probeRouterCapabilities`):
+ * - Curated providers and providers owned by any bundled plugin can ONLY be
+ *   hooked by a bundled plugin declaring the matching `providerRouter` flag;
+ *   non-bundled plugins are never allowed to claim them.
+ * - Bundled plugins without the matching `providerRouter` flag are skipped
+ *   without loading JS.
+ * - Non-bundled plugins owning an uncurated, non-bundled provider stay eligible
+ *   only when enabled in config.
+ */
+export function resolveRouterPluginScopeForCapability(params: {
+  provider: string;
+  capability: ProviderRouterCapability;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): RouterPluginScope | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const registry = loadPluginManifestRegistry({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const isCurated =
+    curatedProviderFileId(params.provider) !== undefined || curatedProviderFileId(normalizedProvider) !== undefined;
+  const isBundledOwned = registry.plugins.some(
+    (plugin) =>
+      plugin.origin === "bundled" &&
+      plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider),
+  );
+  const bundledOnly = isCurated || isBundledOwned;
+  const effectiveConfig = params.config !== undefined ? params.config : resolveEffectiveManifestConfig();
+  const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
+
+  const matched = registry.plugins.filter((plugin) => {
+    const ownsProvider = plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider);
+    if (!ownsProvider) {
+      return false;
+    }
+    if (plugin.origin === "bundled") {
+      return pluginDeclaresRouterCapability(plugin, normalizedProvider, params.capability);
+    }
+    if (bundledOnly) {
+      return false;
+    }
+    return isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig);
+  });
+  if (matched.length === 0) {
+    return undefined;
+  }
+  const pluginIds = [...new Set(matched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+  const bundledIds = [
+    ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  return { pluginIds, bundledIds, bundledOnly };
+}
+
 export function resolveCatalogueHookPluginIds(params: {
   config?: PluginLoadOptions["config"];
   workspaceDir?: string;

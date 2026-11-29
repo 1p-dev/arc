@@ -41,6 +41,7 @@ import {
   readCatalogueSourceDir,
   readProviderFile,
   readPublishedIndex,
+  resolveCatalogueInheritance,
   type RemovedEntry,
   sha256Hex,
   type SpeedSource,
@@ -214,7 +215,20 @@ export function buildCatalogueSnapshot(params: {
     });
   }
   if (errors.length === 0) {
-    errors.push(...checkCatalogueRules(files));
+    const inherited = resolveCatalogueInheritance(files);
+    if (!inherited.ok) {
+      errors.push(...inherited.errors);
+    } else {
+      for (let i = 0; i < inherited.value.length; i += 1) {
+        const resolvedFile = inherited.value[i];
+        const targetProvider = providers[i];
+        if (resolvedFile && targetProvider) {
+          targetProvider.models = withProvider(targetProvider.id, resolvedFile.models);
+          targetProvider.disabled = withProvider(targetProvider.id, resolvedFile.disabled);
+        }
+      }
+      errors.push(...checkCatalogueRules(inherited.value));
+    }
   }
   if (errors.length > 0) {
     return { ok: false, errors };

@@ -286,6 +286,13 @@ export const ModelDefinitionSchema = z
     // Excluded from the connectivity-test model derivation (canon
     // test-model.ts owns the key); written only by fixture row definitions.
     faultInjection: z.boolean().optional(),
+    // Canonical `<provider>/<modelId>` in the signed catalogue for a router/custom row.
+    canonicalRef: z.string().min(1).optional(),
+    // Explicit provenance flags so defaulted contextWindow/maxTokens/cost placeholders
+    // never masquerade as real reported metadata or $0.00 pricing.
+    contextWindowKnown: z.boolean().optional(),
+    maxTokensKnown: z.boolean().optional(),
+    costUnknown: z.boolean().optional(),
   })
   .strict();
 

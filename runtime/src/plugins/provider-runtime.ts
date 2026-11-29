@@ -1,12 +1,22 @@
 import type { AuthProfileCredential, ResolvedOAuthCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/provider-id.js";
+import { filterSameOriginWireBaseUrls } from "../agents/providers/router-origin-guard.js";
+import type {
+  EnrichedRouterModel,
+  ProviderEnrichDiscoveredModelsContext,
+  ProviderProbeRouterCapabilitiesContext,
+  RouterCapabilityReport,
+} from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import type { ModelApi } from "../config/types.models.js";
 import { normalizePluginId, normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import {
   type MessagesForwardPluginScope,
+  type ProviderRouterCapability,
   type ProviderSignInCapability,
+  type RouterPluginScope,
   type SignInPluginScope,
   resolveAllHarnessSignInPluginScope,
   resolveAllMessagesForwardPluginScope,
@@ -19,6 +29,7 @@ import {
   resolveMessagesForwardPluginScope,
   resolveOwningPluginIdsForProvider,
   resolveProviderAgentUseFromManifests,
+  resolveRouterPluginScopeForCapability,
   resolveSignInPluginScopeForCapability,
 } from "./providers.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
@@ -1344,4 +1355,112 @@ export async function augmentModelCatalogWithProviderPlugins(params: {
     supplemental.push(...next);
   }
   return supplemental;
+}
+
+function resolveRouterPluginsForScope(params: {
+  scope: RouterPluginScope;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin[] {
+  const { scope } = params;
+  const scopedPluginIds = scope.bundledOnly ? scope.bundledIds : scope.pluginIds;
+  if (scopedPluginIds.length === 0) {
+    return [];
+  }
+  const loaded = resolveProviderPluginsForHooks({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+    onlyPluginIds: scopedPluginIds,
+  });
+  if (scope.bundledIds.length === 0) {
+    return loaded;
+  }
+  const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
+  const missingBundled = scope.bundledIds.filter(
+    (id) => !loadedIds.has(id) && isBundledPluginBlockedByConfig(params.config, id),
+  );
+  if (missingBundled.length === 0) {
+    return loaded;
+  }
+  const forced = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: missingBundled,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  return loaded.length === 0 ? forced : [...loaded, ...forced];
+}
+
+function resolveRouterProviderPlugin(params: {
+  provider: string;
+  capability: ProviderRouterCapability;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): ProviderPlugin | undefined {
+  const scope = resolveRouterPluginScopeForCapability(params);
+  if (!scope || scope.pluginIds.length === 0) {
+    return undefined;
+  }
+  const plugins = resolveRouterPluginsForScope({
+    scope,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
+  const bundledSet = new Set(scope.bundledIds);
+  return preferBundled(plugins, scope.bundledIds).find((plugin) => {
+    if (!matchesProviderId(plugin, params.provider)) {
+      return false;
+    }
+    if (scope.bundledOnly && !bundledSet.has(plugin.pluginId ?? plugin.id)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function resolveProviderWireBaseUrls(params: {
+  provider: string;
+  baseUrl: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): Partial<Record<ModelApi, string>> | undefined {
+  const plugin = resolveRouterProviderPlugin({ ...params, capability: "wireBaseUrls" });
+  const raw = plugin?.wireBaseUrls?.(params.baseUrl);
+  return filterSameOriginWireBaseUrls(params.baseUrl, raw);
+}
+
+export function enrichProviderDiscoveredModels(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderEnrichDiscoveredModelsContext;
+}): EnrichedRouterModel[] | undefined {
+  const plugin = resolveRouterProviderPlugin({ ...params, capability: "enrichDiscoveredModels" });
+  return plugin?.enrichDiscoveredModels?.(params.context) ?? undefined;
+}
+
+export async function probeProviderRouterCapabilities(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderProbeRouterCapabilitiesContext;
+}): Promise<RouterCapabilityReport | undefined> {
+  const plugin = resolveRouterProviderPlugin({ ...params, capability: "probeRouterCapabilities" });
+  if (!plugin?.probeRouterCapabilities) {
+    return undefined;
+  }
+  const safeWireBaseUrls = filterSameOriginWireBaseUrls(params.context.baseUrl, params.context.wireBaseUrls);
+  return (
+    (await plugin.probeRouterCapabilities({
+      ...params.context,
+      ...(safeWireBaseUrls ? { wireBaseUrls: safeWireBaseUrls } : { wireBaseUrls: undefined }),
+    })) ?? undefined
+  );
 }

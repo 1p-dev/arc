@@ -17,7 +17,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { isTypedSystemEntry } from "../sessions/system-entry-reader.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 import { countToolResults, extractToolCallNames } from "../utils/transcript-tools.js";
-import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
+import { estimateUsageCost, isModelCostUnknown, resolveModelCostConfig } from "../utils/usage-format.js";
 import type {
   CostBreakdown,
   CostUsageTotals,
@@ -105,6 +105,13 @@ const extractCostBreakdown = (usageRaw?: UsageLike | null): CostBreakdown | unde
     cacheWrite: toFiniteNumber(cost.cacheWrite),
   };
 };
+
+const isZeroCostBreakdown = (breakdown: CostBreakdown): boolean =>
+  breakdown.total === 0 &&
+  (breakdown.input ?? 0) === 0 &&
+  (breakdown.output ?? 0) === 0 &&
+  (breakdown.cacheRead ?? 0) === 0 &&
+  (breakdown.cacheWrite ?? 0) === 0;
 
 const parseTimestamp = (entry: Record<string, unknown>): Date | undefined => {
   const raw = entry.timestamp;
@@ -252,6 +259,15 @@ async function scanTranscriptFile(params: {
     const entry = parseTranscriptEntry(parsed);
     if (!entry) {
       continue;
+    }
+
+    if (
+      entry.costBreakdown &&
+      isZeroCostBreakdown(entry.costBreakdown) &&
+      isModelCostUnknown({ provider: entry.provider, model: entry.model, config: params.config })
+    ) {
+      entry.costBreakdown = undefined;
+      entry.costTotal = undefined;
     }
 
     if (entry.usage && entry.costTotal === undefined) {
@@ -938,13 +954,21 @@ export async function loadSessionLogs(params: {
         if (usage) {
           tokens =
             usage.total ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
-          const breakdown = extractCostBreakdown(usageRaw);
+          const rawBreakdown = extractCostBreakdown(usageRaw);
+          const msgProvider = typeof message.provider === "string" ? message.provider : undefined;
+          const msgModel = typeof message.model === "string" ? message.model : undefined;
+          const breakdown =
+            rawBreakdown &&
+            isZeroCostBreakdown(rawBreakdown) &&
+            isModelCostUnknown({ provider: msgProvider, model: msgModel, config: params.config })
+              ? undefined
+              : rawBreakdown;
           if (breakdown?.total !== undefined) {
             cost = breakdown.total;
           } else {
             const costConfig = resolveModelCostConfig({
-              provider: message.provider as string | undefined,
-              model: message.model as string | undefined,
+              provider: msgProvider,
+              model: msgModel,
               config: params.config,
             });
             cost = estimateUsageCost({ usage, cost: costConfig });

@@ -16,6 +16,13 @@ import type { CliProvisionResult } from "../agents/cli-credentials.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
+import type {
+  EnrichedRouterModel,
+  ProviderEnrichDiscoveredModelsContext,
+  ProviderProbeRouterCapabilitiesContext,
+  ProviderRouterWireBaseUrlsFn,
+  RouterCapabilityReport,
+} from "../agents/providers/router-provider.types.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
@@ -1535,6 +1542,24 @@ export type ProviderPlugin = {
     | Promise<Array<ModelCatalogEntry> | ReadonlyArray<ModelCatalogEntry> | null | undefined>
     | null
     | undefined;
+  /**
+   * Per-wire base URL mapping for multi-wire router providers (generalizes
+   * `KNOWN_PROVIDERS[id].baseUrlByApi`).
+   */
+  wireBaseUrls?: ProviderRouterWireBaseUrlsFn;
+  /**
+   * Enriches dynamically discovered `/models` entries inside the single
+   * `ModelRegistry` path with canonical catalogue matches, per-model wires,
+   * and honest unknown-metadata markers.
+   */
+  enrichDiscoveredModels?: (ctx: ProviderEnrichDiscoveredModelsContext) => EnrichedRouterModel[] | null | undefined;
+  /**
+   * Probes which wire surfaces and model features (native Anthropic wire,
+   * prompt caching, thinking, session affinity) a router connection preserves.
+   */
+  probeRouterCapabilities?: (
+    ctx: ProviderProbeRouterCapabilitiesContext,
+  ) => Promise<RouterCapabilityReport | null | undefined>;
   /**
    * Provider-owned binary thinking toggle.
    *

@@ -25,6 +25,7 @@ import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
 import { autoChoiceWords } from "../auto-model/precedence.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { formatRouterDegradationNotices, getCachedRouterCapabilities } from "../providers/router-capabilities.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import {
   automaticRoutingStatus,
@@ -192,6 +193,18 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
               `context-window figures still reflect the previous model (${lastRunModel ?? "unknown"}).`,
           );
         }
+        const routerCapabilities = provider ? getCachedRouterCapabilities(provider, match?.id) : undefined;
+        if (routerCapabilities) {
+          const routerNotices =
+            routerCapabilities.notices.length > 0
+              ? routerCapabilities.notices
+              : formatRouterDegradationNotices(routerCapabilities);
+          for (const notice of routerNotices) {
+            if (!notes.includes(notice)) {
+              notes.push(notice);
+            }
+          }
+        }
 
         const display = provider ? resolveProviderDisplay(provider) : null;
         return ok({
@@ -240,6 +253,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the
           // whole account), limits reached, extra usage, balance, the reading's age, a refresh issue, the cooldown.
           usage: accountUsage,
+          ...(routerCapabilities ? { routerCapabilities } : {}),
           note: notes.length > 0 ? notes.join(" ") : undefined,
         });
       } catch (e) {

@@ -13,6 +13,9 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
+import { getDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { splitCanonicalRef } from "./providers/router-model-map.js";
+import type { RouterModelBilling, RouterModelMappingStatus } from "./providers/router-provider.types.js";
 import { testHarnessCatalogEntries } from "./test-harness/catalog.js";
 import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 
@@ -96,6 +99,14 @@ export type ModelCatalogEntry = {
   faultInjection?: boolean;
   /** Standard USD price per million tokens for the provider surface. */
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  /** True when price is unknown (e.g. an unpriced router/local model); must read as unknown, never $0.00. */
+  costUnknown?: boolean;
+  /** Canonical `<provider>/<modelId>` in the signed catalogue when mapped through a router or `inheritsFrom`. */
+  canonicalRef?: string;
+  /** How a router-discovered model was matched to the signed catalogue. */
+  mappingStatus?: RouterModelMappingStatus;
+  /** Billing posture reported directly by a router (never invented). */
+  billing?: RouterModelBilling;
   /** Per-model effort surface. Stamped once at catalog assembly from the
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
@@ -206,9 +217,15 @@ function mergeDefinedCatalogMetadata(
     if (key === "cost" && base.cost !== undefined) {
       continue;
     }
+    if (key === "costUnknown" && base.cost !== undefined) {
+      continue;
+    }
     if (value !== undefined) {
       target[key] = value;
     }
+  }
+  if (override.cost !== undefined && override.costUnknown !== true) {
+    delete merged.costUnknown;
   }
   if (override.name === override.id && base.name !== base.id) {
     merged.name = base.name;
@@ -263,8 +280,14 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       }
       const rawName = (configuredModel as { name?: unknown }).name;
       const name = (typeof rawName === "string" ? rawName : id).trim() || id;
+      const contextWindowKnown = (configuredModel as { contextWindowKnown?: unknown }).contextWindowKnown;
       const contextWindowRaw = (configuredModel as { contextWindow?: unknown }).contextWindow;
-      const contextWindow = typeof contextWindowRaw === "number" && contextWindowRaw > 0 ? contextWindowRaw : undefined;
+      const contextWindow =
+        contextWindowKnown === false
+          ? undefined
+          : typeof contextWindowRaw === "number" && contextWindowRaw > 0
+            ? contextWindowRaw
+            : undefined;
       const reasoningRaw = (configuredModel as { reasoning?: unknown }).reasoning;
       const reasoning = typeof reasoningRaw === "boolean" ? reasoningRaw : undefined;
       const input = normalizeConfiguredModelInput((configuredModel as { input?: unknown }).input);
@@ -277,7 +300,9 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
       const recommended = recommendedRaw === true ? true : undefined;
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
-      const cost = normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
+      const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
+      const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
+      const canonicalRef = normalizeConfiguredText((configuredModel as { canonicalRef?: unknown }).canonicalRef);
       const faultInjection =
         (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
@@ -295,6 +320,8 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
         recommended,
         faultInjection,
         cost,
+        ...(costUnknown ? { costUnknown } : {}),
+        ...(canonicalRef ? { canonicalRef } : {}),
       });
     }
   }
@@ -485,6 +512,30 @@ export async function loadModelCatalog(params?: {
       for (const entry of testHarnessCatalogEntries()) {
         metaByKey.set(`${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`, entry);
       }
+      const configuredContextWindowUnknown = new Set<string>();
+      for (const [providerRaw, providerValue] of Object.entries(cfg.models?.providers ?? {})) {
+        const p = providerRaw.toLowerCase().trim();
+        const modelsList = (providerValue as { models?: unknown } | undefined)?.models;
+        if (!Array.isArray(modelsList)) {
+          continue;
+        }
+        for (const m of modelsList) {
+          if (!m || typeof m !== "object") {
+            continue;
+          }
+          const mid = typeof (m as { id?: unknown }).id === "string" ? (m as { id: string }).id.trim() : "";
+          if (!mid) {
+            continue;
+          }
+          const key = `${p}::${mid.toLowerCase()}`;
+          if (
+            metaByKey.get(key)?.contextWindow === undefined &&
+            (m as { contextWindowKnown?: unknown }).contextWindowKnown === false
+          ) {
+            configuredContextWindowUnknown.add(key);
+          }
+        }
+      }
       for (const entry of readConfiguredOptInProviderModels(cfg)) {
         const key = `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`;
         metaByKey.set(key, mergeDefinedCatalogMetadata(metaByKey.get(key), entry));
@@ -502,38 +553,89 @@ export async function loadModelCatalog(params?: {
           continue;
         }
         const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+        const discoveredMeta = getDiscoveredModelMetadata(provider, id);
+        const canonicalRef = curated?.canonicalRef ?? discoveredMeta?.canonicalRef;
+        const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
+        const canonicalMeta = canonicalParts
+          ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
+          : undefined;
         // Display name: a REAL discovered name wins (operator-configured rows
-        // like kilocode keep the registry's label); the curated config name
-        // only replaces a bare id-as-name (the injected-row case: the row's id
-        // shown as its name becomes the row's display name).
+        // like kilocode keep the registry's label); the curated or matched
+        // canonical name only replaces a bare id-as-name.
         const discoveredName = (entry?.name ?? id).trim() || id;
-        const name = (discoveredName === id ? curated?.name : undefined) ?? discoveredName;
+        const name = (discoveredName === id ? (curated?.name ?? canonicalMeta?.name) : undefined) ?? discoveredName;
+        // Never leak discovery's invented 128k fallback or config's defaulted
+        // contextWindow placeholder into pickers: when marked unknown, emit
+        // undefined unless a curated or matched canonical row supplies a real window.
+        const entryKey = `${provider.toLowerCase()}::${id.toLowerCase()}`;
+        const entryContextWindowKnown = (entry as { contextWindowKnown?: unknown }).contextWindowKnown;
+        const rawContextWindow =
+          entryContextWindowKnown === false || configuredContextWindowUnknown.has(entryKey)
+            ? undefined
+            : typeof entry?.contextWindow === "number" && entry.contextWindow > 0
+              ? entry.contextWindow
+              : undefined;
         const contextWindow =
-          typeof entry?.contextWindow === "number" && entry.contextWindow > 0 ? entry.contextWindow : undefined;
-        const reasoning = typeof entry?.reasoning === "boolean" ? entry.reasoning : undefined;
-        const input = Array.isArray(entry?.input) ? entry.input : undefined;
+          discoveredMeta?.contextWindowKnown === false
+            ? (curated?.contextWindow ?? canonicalMeta?.contextWindow)
+            : (rawContextWindow ?? curated?.contextWindow ?? canonicalMeta?.contextWindow);
+        const reasoning =
+          typeof entry?.reasoning === "boolean" ? entry.reasoning : (curated?.reasoning ?? canonicalMeta?.reasoning);
+        const input = Array.isArray(entry?.input) ? entry.input : (curated?.input ?? canonicalMeta?.input);
+        const isCostUnknown =
+          curated?.cost === undefined &&
+          (curated?.costUnknown === true ||
+            discoveredMeta?.costUnknown === true ||
+            (entry as { costUnknown?: unknown }).costUnknown === true);
+        const entryCost = normalizeConfiguredModelCost((entry as { cost?: unknown }).cost);
+        const cost = isCostUnknown
+          ? undefined
+          : (curated?.cost ?? (discoveredMeta?.costMode === "canonical" ? canonicalMeta?.cost : entryCost));
+        // When price is unknown on a router, never carry provider-specific cost
+        // grades onto the entry; global capability grades remain valid for a
+        // matched canonical model. Unmatched models never receive invented grades.
+        const grades =
+          curated?.grades ??
+          (canonicalMeta?.grades
+            ? isCostUnknown
+              ? canonicalMeta.grades.global
+                ? { global: canonicalMeta.grades.global }
+                : undefined
+              : canonicalMeta.grades
+            : undefined);
+        const entryApi = normalizeConfiguredModelApi((entry as { api?: unknown }).api);
+        const rawEntryMaxTokens = (entry as unknown as { maxTokens?: unknown }).maxTokens; // secret-scan-ok: model output token limit field
+        const maxTokens =
+          curated?.maxTokens ??
+          canonicalMeta?.maxTokens ??
+          (discoveredMeta?.maxTokensKnown === true && typeof rawEntryMaxTokens === "number" && rawEntryMaxTokens > 0
+            ? rawEntryMaxTokens
+            : undefined);
         models.push({
           id,
           name,
           provider,
-          api: curated?.api,
+          api: curated?.api ?? entryApi,
           contextWindow,
           reasoning,
           input,
-          capabilities: curated?.capabilities,
-          releasedAt: curated?.releasedAt,
-          tagline: curated?.tagline,
-          description: curated?.description,
+          capabilities: curated?.capabilities ?? canonicalMeta?.capabilities,
+          releasedAt: curated?.releasedAt ?? canonicalMeta?.releasedAt,
+          tagline: curated?.tagline ?? canonicalMeta?.tagline,
+          description: curated?.description ?? canonicalMeta?.description,
           recommended: curated?.recommended,
-          // From the catalogue, not the registry row: discovery fills an
-          // unknown output limit with a default, which is not the model's.
-          maxTokens: curated?.maxTokens,
-          knowledgeCutoff: curated?.knowledgeCutoff,
-          retiresOn: curated?.retiresOn,
-          docs: curated?.docs,
-          grades: curated?.grades,
-          cost: curated?.cost,
-          tokenizerFamily: curated?.tokenizerFamily,
+          // From the catalogue (or explicitly reported by a router), never a discovery fallback.
+          maxTokens,
+          knowledgeCutoff: curated?.knowledgeCutoff ?? canonicalMeta?.knowledgeCutoff,
+          retiresOn: curated?.retiresOn ?? canonicalMeta?.retiresOn,
+          docs: curated?.docs ?? canonicalMeta?.docs,
+          grades,
+          cost,
+          ...(isCostUnknown ? { costUnknown: true } : {}),
+          ...(canonicalRef ? { canonicalRef } : {}),
+          ...(discoveredMeta?.mappingStatus ? { mappingStatus: discoveredMeta.mappingStatus } : {}),
+          ...(discoveredMeta?.billing ? { billing: discoveredMeta.billing } : {}),
+          tokenizerFamily: curated?.tokenizerFamily ?? canonicalMeta?.tokenizerFamily,
         });
       }
       // The curated catalogue is the single list of sanctioned models, but the
@@ -613,9 +715,10 @@ export async function loadModelCatalog(params?: {
       // rows get their spec, dated snapshots resolve fuzzily, everything else
       // derives a generic surface from `reasoning`).
       for (const entry of models) {
+        const canonicalParts = entry.canonicalRef ? splitCanonicalRef(entry.canonicalRef) : undefined;
         entry.effort ??= effortSpecForModel({
-          provider: entry.provider,
-          id: entry.id,
+          provider: canonicalParts?.provider ?? entry.provider,
+          id: canonicalParts?.modelId ?? entry.id,
           reasoning: entry.reasoning,
         });
       }
