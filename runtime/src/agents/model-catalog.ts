@@ -3,6 +3,7 @@ import {
   type EffortSpec,
   effortSpecForModel,
   type GlobalGrades,
+  isCuratedManualOnly,
   type ProjectedGrades,
   type ProviderGrades,
   toModelEntry,
@@ -71,6 +72,8 @@ export type ModelCatalogEntry = {
   description?: string;
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
+  /** Opt-in manual selection only: excluded from Auto, role, need, and implicit-default chains. */
+  manualOnly?: boolean;
   /** Most tokens one reply can write, from the curated catalogue; display
    *  only (the picker's "N out"). Never the registry's discovery default. */
   maxTokens?: number;
@@ -299,6 +302,10 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const description = normalizeConfiguredText((configuredModel as { description?: unknown }).description);
       const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
       const recommended = recommendedRaw === true ? true : undefined;
+      const manualOnly =
+        (configuredModel as { manualOnly?: unknown }).manualOnly === true || isCuratedManualOnly(provider, id)
+          ? true
+          : undefined;
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
       const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
@@ -318,6 +325,7 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
         tagline,
         description,
         recommended,
+        ...(manualOnly ? { manualOnly } : {}),
         faultInjection,
         cost,
         ...(costUnknown ? { costUnknown } : {}),
@@ -495,6 +503,7 @@ export async function loadModelCatalog(params?: {
             tagline: projected.tagline,
             description: projected.description,
             recommended: projected.recommended,
+            ...(projected.manualOnly ? { manualOnly: true } : {}),
             maxTokens: projected.maxTokens,
             knowledgeCutoff: projected.knowledgeCutoff,
             retiresOn: projected.retiresOn,
@@ -624,6 +633,7 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline ?? canonicalMeta?.tagline,
           description: curated?.description ?? canonicalMeta?.description,
           recommended: curated?.recommended,
+          ...(curated?.manualOnly || isCuratedManualOnly(provider, id) ? { manualOnly: true } : {}),
           // From the catalogue (or explicitly reported by a router), never a discovery fallback.
           maxTokens,
           knowledgeCutoff: curated?.knowledgeCutoff ?? canonicalMeta?.knowledgeCutoff,
@@ -694,6 +704,7 @@ export async function loadModelCatalog(params?: {
             existing.tagline ??= entry.tagline;
             existing.description ??= entry.description;
             existing.recommended ??= entry.recommended;
+            existing.manualOnly ??= entry.manualOnly;
             existing.grades ??= entry.grades;
             existing.cost ??= entry.cost;
             existing.contextWindow ??= entry.contextWindow;

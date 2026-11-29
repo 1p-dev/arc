@@ -101,6 +101,15 @@ export const JUDGEMENT_API_MIN_RUNTIME = "4.0.25";
 export const INHERITS_FROM_MIN_RUNTIME = "4.0.45";
 
 /**
+ * First runtime release that honours `manualOnly: true` on a catalogue row.
+ * An older runtime ignores unknown fields on lenient reads and would treat the
+ * row as automatic (entering Auto, role chains, need picks and implicit-default
+ * ranking). v4.0.44 is the Codex-only Beta hotfix (without main features), so
+ * `manualOnly` rows gate at 4.0.45+.
+ */
+export const MANUAL_ONLY_MIN_RUNTIME = "4.0.45";
+
+/**
  * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
  * a row that differs from its provider):
  *   - `measured`: a dated measurement of this endpoint (a third party's, which
@@ -755,6 +764,15 @@ export interface CuratedModel extends CuratedModelMeta {
    * it (then falls back to the first-non-specialised scan).
    */
   recommended?: boolean;
+  /**
+   * Opt-in manual selection only. Keeps truthful capability grades and explicit
+   * selection/pinning under all existing account, billing and operator controls,
+   * while excluding the row from every automatic selector (Auto candidates,
+   * capability role chains, need picks/fallbacks, media/image/judgement chains,
+   * and implicit-default provider ranking). Cannot be combined with `recommended`
+   * and requires `minRuntimeVersion >= MANUAL_ONLY_MIN_RUNTIME`.
+   */
+  manualOnly?: boolean;
   /**
    * The oldest runtime release that understands this row. An older runtime
    * drops the row before validating the file, so a row that needs a new field
@@ -1567,6 +1585,7 @@ const ROW_FIELDS = [
   "harnessNames",
   "imageGeometry",
   "recommended",
+  "manualOnly",
   "minRuntimeVersion",
   "inheritsFrom",
   "api",
@@ -2099,6 +2118,22 @@ function checkRow(
   checkNamingFields(value, label, errors);
   if (value.recommended !== undefined) {
     checkBoolean(value.recommended, `${label}.recommended`, errors);
+  }
+  if (value.manualOnly !== undefined) {
+    checkBoolean(value.manualOnly, `${label}.manualOnly`, errors);
+    if (value.manualOnly === true) {
+      if (value.recommended === true) {
+        errors.push(`${label} cannot be both recommended and manualOnly`);
+      }
+      if (
+        typeof value.minRuntimeVersion !== "string" ||
+        !runtimeSatisfiesMinimum(value.minRuntimeVersion, MANUAL_ONLY_MIN_RUNTIME)
+      ) {
+        errors.push(
+          `${label}.manualOnly needs minRuntimeVersion ${MANUAL_ONLY_MIN_RUNTIME} or later: an older runtime ignores unknown fields and would route the row automatically`,
+        );
+      }
+    }
   }
   if (value.minRuntimeVersion !== undefined) {
     if (typeof value.minRuntimeVersion !== "string" || !RELEASE_VERSION.test(value.minRuntimeVersion)) {
@@ -3184,6 +3219,7 @@ export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
 
 const INHERITABLE_ROW_FIELDS = [
   "family",
+  "manualOnly",
   "api",
   "reasoning",
   "input",

@@ -181,7 +181,11 @@ export async function readHarnessEndpointModels(params: {
     // own models.
     const routable = routableHarnessRef();
     const fallen = candidates.providers
-      .flatMap((provider) => curatedRowsForProvider(provider).map((row) => ({ provider, id: row.id })))
+      .flatMap((provider) =>
+        curatedRowsForProvider(provider)
+          .filter((row) => row.manualOnly !== true)
+          .map((row) => ({ provider, id: row.id })),
+      )
       .filter((candidate) => reaches(candidate) && routable(`${candidate.provider}/${candidate.id}`));
     main = fallen.find((candidate) => ready(candidate.provider)) ?? fallen[0];
   }
