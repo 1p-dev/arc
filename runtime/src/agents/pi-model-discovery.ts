@@ -480,12 +480,13 @@ export function sanitizeEnrichedRouterModels(params: {
 
     const safeDefaultApi: ModelApi = isSupportedModelApi(params.defaultApi) ? params.defaultApi : "openai-completions";
     const hasExplicitApi = model.api !== undefined;
-    const explicitApiValid = isSupportedModelApi(model.api);
-    const api: ModelApi = explicitApiValid ? model.api : safeDefaultApi;
+    const explicitApi = isSupportedModelApi(model.api) ? model.api : undefined;
+    const api: ModelApi = explicitApi ?? safeDefaultApi;
     const wireBaseUrl = getOwnWireBaseUrl(safeWires, api);
     const safeBaseUrl =
-      (!hasExplicitApi || explicitApiValid ? resolveSameOriginUrl(params.anchorBaseUrl, model.baseUrl) : undefined) ??
-      (wireBaseUrl ? resolveSameOriginUrl(params.anchorBaseUrl, wireBaseUrl) : undefined);
+      (!hasExplicitApi || explicitApi !== undefined
+        ? resolveSameOriginUrl(params.anchorBaseUrl, model.baseUrl)
+        : undefined) ?? (wireBaseUrl ? resolveSameOriginUrl(params.anchorBaseUrl, wireBaseUrl) : undefined);
     const safeHeaders = sanitizeEnrichedModelHeaders(model.headers);
 
     let costMode = model.costMode;
