@@ -1275,6 +1275,7 @@ export function resolveThinkingDefault(params: {
     provider: params.provider,
     model: params.model,
     catalog: params.catalog,
+    cfg: params.cfg,
   });
 }
 

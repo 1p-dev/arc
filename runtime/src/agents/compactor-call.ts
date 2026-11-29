@@ -7,7 +7,7 @@ import type {
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import { clampEffortLevel, curatedTokenizerFamily, effortSpecForModel } from "../catalog/curated-models.js";
+import { clampEffortLevel, curatedTokenizerFamily } from "../catalog/curated-models.js";
 import { retryAsync } from "../infra/retry.js";
 import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
@@ -15,6 +15,7 @@ import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
 
@@ -34,9 +35,9 @@ import { reportSystemUsage } from "./usage-sink.js";
  * rather than a fallback.
  */
 export function resolveCompactorReasoningLevel(model: Model<Api>): string {
-  const spec = effortSpecForModel({
+  const spec = resolveEffectiveEffortSpecOrDerived({
     provider: model.provider,
-    id: model.id,
+    modelId: model.id,
     reasoning: model.reasoning,
   });
   return clampEffortLevel("minimal", spec);

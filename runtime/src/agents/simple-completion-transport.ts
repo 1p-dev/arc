@@ -1,7 +1,6 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { BEDROCK_SHAPED_API_PREFIX } from "./amazon-bedrock-region.js";
@@ -11,6 +10,7 @@ import { createConfiguredOllamaStreamFn, resolveOllamaBaseUrlForRun } from "./ol
 import { streamSimple } from "./pi-api-registry.js";
 import { createAnthropicEffortWrapper } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
 import { BEDROCK_CONVERSE_API, createBedrockRequestShapeWrapper } from "./pi-embedded-runner/bedrock-request-shape.js";
+import { resolveEffectiveAnthropicThinkingTarget } from "./providers/delegated-effort.js";
 
 function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
   const suffix = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
@@ -71,14 +71,14 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
       : undefined;
   if (
     model.api === "anthropic-messages" &&
-    (curatedAnthropicAdaptiveThinking(model.provider, model.id) ||
+    (Boolean(resolveEffectiveAnthropicThinkingTarget({ provider: model.provider, modelId: model.id, cfg })) ||
       messagesForward?.needsSignInClaimHeaders?.(model) === true)
   ) {
     const level = thinking ?? "off";
     const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level);
     const base: StreamFn =
       model.provider === "anthropic-vertex" ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
-    const shaped = createAnthropicEffortWrapper(base, level);
+    const shaped = createAnthropicEffortWrapper(base, level, { cfg });
     // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
     // credential takes the client version the catalogue asks for with this model.
     ensureCustomApiRegistered(api, (routed, context, options) => {

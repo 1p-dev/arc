@@ -28,7 +28,6 @@ import { isRoutingKind, ROUTING_KIND_LABELS } from "../../canon/routing-kinds.js
 import { kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedDispatchModelId,
-  curatedEffortSpec,
   curatedKindDispatchId,
   type EffortLevel,
   pickEffort,
@@ -41,6 +40,7 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
+import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { isListedKind, type ListedKind, turnedOffRefusal } from "../routing/kind-resolver.js";
 import { setModelSwitch, setSessionRoute } from "../routing/store.js";
 import { billingRowsPutAhead, chainAt, type RoutingTable, withRouteAt } from "./routing-chain-order.js";
@@ -346,7 +346,7 @@ async function resolveListedSetting(
   let effort: string | undefined;
   let note: string | undefined;
   if (setting === "cheap" || setting === "fast") {
-    const spec = curatedEffortSpec(row.provider, row.id);
+    const spec = resolveEffectiveEffortSpec({ provider: row.provider, modelId: row.id });
     if (effortAsked) {
       if (spec && !(spec.levels as readonly string[]).includes(effortAsked)) {
         return {

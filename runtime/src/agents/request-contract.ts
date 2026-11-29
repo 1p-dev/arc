@@ -25,6 +25,7 @@ import { curatedRequestContract } from "../catalog/curated-models.js";
 import { type ContractChange, holdOptions, holdRequest, type RequestContract } from "../catalog/request-contract.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
+import { resolveEffectiveEffortTarget } from "./providers/delegated-effort.js";
 import { resolveEffectiveModelIdentity } from "./providers/router-feature-carry.js";
 
 /** A model as the contract reads it: its row is found by provider and id, its wire by api. */
@@ -64,10 +65,14 @@ function resolveContractForModel(model: ModelRef): RequestContract | undefined {
     return direct;
   }
   const identity = resolveEffectiveModelIdentity({ provider: model.provider, modelId: model.id });
-  if (!identity.isDelegated) {
+  if (identity.isDelegated) {
+    return curatedRequestContract(identity.effectiveProvider, identity.effectiveModelId, model.api);
+  }
+  const target = resolveEffectiveEffortTarget({ provider: model.provider, modelId: model.id });
+  if (!target?.delegated) {
     return undefined;
   }
-  return curatedRequestContract(identity.effectiveProvider, identity.effectiveModelId, model.api);
+  return curatedRequestContract(target.provider, target.modelId, model.api);
 }
 
 /**
