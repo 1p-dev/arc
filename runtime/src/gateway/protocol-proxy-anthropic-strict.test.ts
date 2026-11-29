@@ -511,6 +511,125 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it("resolves a harness session's bare id to its own provider before the canonical anthropic default", async () => {
+    const { resolveStrictAnthropicModel } = await import("./protocol-proxy-anthropic-strict.js");
+    const oneP = entry(
+      anthropicModel({
+        provider: "1p-provider",
+        id: "claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5 (1p)",
+        baseUrl: "https://providers.1p.dev",
+      } as Partial<Model<"anthropic-messages">>),
+    );
+    const anthropicSonnet = entry(anthropicModel({ id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" }));
+    const zaiOpus = entry(
+      anthropicModel({
+        provider: "zai",
+        id: "claude-opus-5-5",
+        name: "Claude Opus 5.5 (zai)",
+        baseUrl: "https://api.zai.example",
+      } as Partial<Model<"anthropic-messages">>),
+    );
+    const openrouterOpus = entry(
+      anthropicModel({
+        provider: "openrouter",
+        id: "claude-opus-5-5",
+        name: "Claude Opus 5.5 (or)",
+        baseUrl: "https://api.openrouter.example",
+      } as Partial<Model<"anthropic-messages">>),
+    );
+    inference.list.mockResolvedValue([anthropicSonnet, oneP, zaiOpus, openrouterOpus]);
+
+    // 1p-provider-only profile resolves a colliding bare id to 1p-provider, untouched.
+    const onePTarget = await resolveStrictAnthropicModel({
+      requested: "claude-sonnet-5-5",
+      harness: {
+        main: { provider: "1p-provider", id: "claude-sonnet-5-5" },
+        session: {
+          profile: "one-p",
+          main: "claude-sonnet-5-5",
+          provider: "1p-provider",
+          served: [{ id: "claude-sonnet-5-5", names: {} }],
+        },
+      },
+    });
+    expect(onePTarget).toMatchObject({
+      resolved: { id: "1p-provider/claude-sonnet-5-5" },
+      upstreamId: "claude-sonnet-5-5",
+      rewritten: false,
+      swapped: false,
+    });
+
+    // Mixed profile follows the session's main provider even when another provider appears first in `served`.
+    const mixedOneP = await resolveStrictAnthropicModel({
+      requested: "claude-sonnet-5-5",
+      harness: {
+        main: { provider: "1p-provider", id: "claude-sonnet-5-5" },
+        session: {
+          profile: "mixed",
+          main: "claude-sonnet-5-5",
+          provider: "1p-provider",
+          served: [
+            { id: "claude-sonnet-5-5", provider: "anthropic", names: {} },
+            { id: "claude-sonnet-5-5", provider: "1p-provider", names: {} },
+          ],
+        },
+      },
+    });
+    expect(mixedOneP.resolved.id).toBe("1p-provider/claude-sonnet-5-5");
+
+    const mixedAnthropic = await resolveStrictAnthropicModel({
+      requested: "claude-sonnet-5-5",
+      harness: {
+        main: { provider: "anthropic", id: "claude-sonnet-5-5" },
+        session: {
+          profile: "mixed",
+          main: "claude-sonnet-5-5",
+          provider: "anthropic",
+          served: [
+            { id: "claude-sonnet-5-5", provider: "1p-provider", names: {} },
+            { id: "claude-sonnet-5-5", provider: "anthropic", names: {} },
+          ],
+        },
+      },
+    });
+    expect(mixedAnthropic.resolved.id).toBe("anthropic/claude-sonnet-5-5");
+
+    // When main's provider does not serve the bare id, the profile's served entry disambiguates it.
+    const mixedSecondary = await resolveStrictAnthropicModel({
+      requested: "claude-opus-5-5",
+      harness: {
+        main: { provider: "1p-provider", id: "claude-sonnet-5-5" },
+        session: {
+          profile: "mixed-zai",
+          main: "claude-sonnet-5-5",
+          provider: "1p-provider",
+          served: [
+            { id: "claude-sonnet-5-5", provider: "1p-provider", names: {} },
+            { id: "claude-opus-5-5", provider: "zai", names: {} },
+          ],
+        },
+      },
+    });
+    expect(mixedSecondary.resolved.id).toBe("zai/claude-opus-5-5");
+
+    // Anthropic-only and non-harness / unset callers are unchanged.
+    expect(
+      (
+        await resolveStrictAnthropicModel({
+          requested: "claude-sonnet-5-5",
+          harness: { main: { provider: "anthropic", id: "claude-sonnet-5-5" } },
+        })
+      ).resolved.id,
+    ).toBe("anthropic/claude-sonnet-5-5");
+    expect((await resolveStrictAnthropicModel({ requested: "claude-sonnet-5-5", harness: {} })).resolved.id).toBe(
+      "anthropic/claude-sonnet-5-5",
+    );
+    expect((await resolveStrictAnthropicModel({ requested: "claude-sonnet-5-5" })).resolved.id).toBe(
+      "anthropic/claude-sonnet-5-5",
+    );
+  });
+
   it("asks the caller to disambiguate when two providers serve one id", async () => {
     const zai = entry(anthropicModel({ provider: "zai" } as Partial<Model<"anthropic-messages">>));
     inference.list.mockResolvedValue([
