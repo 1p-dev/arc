@@ -68,6 +68,7 @@ import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
 import { closeCompactionActivity } from "../compaction-activity.js";
+import { basePromptTokensOn, isMeasuredBasePrompt } from "../compaction-base-prompt.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
@@ -724,6 +725,34 @@ function resolveCompactionSystemPrompt(params: {
   return params.engramPromptBuild?.systemPrompt ?? params.buildOrdinary();
 }
 
+function resolveCompactionImmutablePromptTokens(params: {
+  measuredBranchImmutablePromptTokens?: number;
+  recordedBasePromptTokens?: number;
+  callerEstimatedImmutablePromptTokens?: number;
+  localEstimatedImmutablePromptTokens: number;
+}): { tokens: number; source: "provider_cache" | "recorded_base" | "caller_estimate" | "estimate" } {
+  const positiveInt = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value > 0
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+      : undefined;
+  const fromBranch = positiveInt(params.measuredBranchImmutablePromptTokens);
+  if (fromBranch !== undefined) {
+    return { tokens: fromBranch, source: "provider_cache" };
+  }
+  const fromRecordedBase = positiveInt(params.recordedBasePromptTokens);
+  if (fromRecordedBase !== undefined) {
+    return { tokens: fromRecordedBase, source: "recorded_base" }; // secret-scan-ok -- token count
+  }
+  const fromCaller = positiveInt(params.callerEstimatedImmutablePromptTokens);
+  if (fromCaller !== undefined) {
+    return { tokens: fromCaller, source: "caller_estimate" };
+  }
+  return {
+    tokens: Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(params.localEstimatedImmutablePromptTokens))), // secret-scan-ok -- token count
+    source: "estimate",
+  };
+}
+
 function estimateTokensAfterCompaction(params: {
   messagesAfter: AgentMessage[];
   immutablePromptTokens?: number;
@@ -1010,7 +1039,7 @@ export async function compactEmbeddedPiSessionDirect(
     });
     const effectiveModel = applyAccountPlanCost(
       applyLocalNoAuthHeaderOverride(
-        ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
+        ctxInfo.tokens !== runtimeModel.contextWindow
           ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
           : runtimeModel,
         apiKeyInfo,
@@ -1557,17 +1586,29 @@ export async function compactEmbeddedPiSessionDirect(
             to: { provider, id: modelId },
             charsPerToken: resolveCompactionCharsPerToken,
           });
+        const recordedBasePromptTokens = /* secret-scan-ok -- token count */ isMeasuredBasePrompt(
+          headerSessionEntry?.measuredBasePrompt,
+        )
+          ? basePromptTokensOn(
+              headerSessionEntry.measuredBasePrompt,
+              { provider, id: modelId },
+              resolveCompactionCharsPerToken,
+            )
+          : undefined;
         const estimatedImmutablePromptTokens =
           /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
             systemPrompt: systemPromptOverride(),
             tools: session.agent.state.tools ?? [],
             charsPerToken: resolveCompactionCharsPerToken({ provider, id: modelId }),
           });
-        const immutablePromptSourceKind = measuredImmutablePromptTokens !== undefined ? "provider_cache" : "estimate";
-        const immutablePromptTokens = Math.min(
-          Number.MAX_SAFE_INTEGER,
-          measuredImmutablePromptTokens ?? estimatedImmutablePromptTokens,
-        );
+        const resolvedImmutablePrompt = resolveCompactionImmutablePromptTokens({
+          measuredBranchImmutablePromptTokens: measuredImmutablePromptTokens, // secret-scan-ok -- token count
+          recordedBasePromptTokens, // secret-scan-ok -- token count
+          callerEstimatedImmutablePromptTokens: params.triggerPolicy?.estimatedImmutablePromptTokens, // secret-scan-ok -- token count
+          localEstimatedImmutablePromptTokens: estimatedImmutablePromptTokens, // secret-scan-ok -- token count
+        });
+        const immutablePromptSourceKind = resolvedImmutablePrompt.source;
+        const immutablePromptTokens = resolvedImmutablePrompt.tokens; // secret-scan-ok -- token count
         // The public /compact path reaches this function with force=true. Apply
         // Player One's model-relative cut there as well, otherwise Pi falls back to
         // its fixed keepRecentTokens default and small-window manual compaction
@@ -1839,10 +1880,6 @@ export async function compactEmbeddedPiSessionDirect(
             operationId: compactionOperationId,
           });
         }
-        const completedStatusDetails: CompactionStatusDetails = {
-          ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
-          ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
-        };
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
         let compactedCount = 0;
@@ -1858,6 +1895,11 @@ export async function compactEmbeddedPiSessionDirect(
           fullSessionTokensBefore,
           estimateTokensFn: estimateTokens,
         });
+        const completedStatusDetails: CompactionStatusDetails = {
+          ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
+          ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
+          ...(typeof tokensAfter === "number" && Number.isFinite(tokensAfter) ? { tokensAfter } : {}),
+        };
         await runPostCompactionSideEffects({
           config: params.config,
           sessionAgentId,
@@ -1887,7 +1929,9 @@ export async function compactEmbeddedPiSessionDirect(
           durableCompactionClosed = true;
           writeDurableCompactionStatus(
             "completed",
-            completedStatusDetails.triggerPolicy || completedStatusDetails.reductiveness
+            completedStatusDetails.triggerPolicy ||
+              completedStatusDetails.reductiveness ||
+              completedStatusDetails.tokensAfter !== undefined
               ? { details: completedStatusDetails }
               : undefined,
           );
@@ -2229,6 +2273,7 @@ export const __testing = {
   hasMeaningfulConversationContent,
   containsRealConversationMessages,
   estimateTokensAfterCompaction,
+  resolveCompactionImmutablePromptTokens,
   readPersistedCompactionProjection,
   measureCompactionReductiveness,
   resolveCompactionSystemPrompt,

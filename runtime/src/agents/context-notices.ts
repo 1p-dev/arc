@@ -31,7 +31,12 @@ export const CONTEXT_NOTICE_WARNING_GAP_RATIO = 0.05;
 
 type NoticeBoundaries = Pick<
   CompactionBoundaries,
-  "contextWindowTokens" | "warningBoundaryTokens" | "compactionTriggerTokens" | "suppression" | "impossibleFitReason"
+  | "contextWindowTokens"
+  | "contextWindowEstimated"
+  | "warningBoundaryTokens"
+  | "compactionTriggerTokens"
+  | "suppression"
+  | "impossibleFitReason"
 >;
 
 /** The marks this session uses, each as the token count that passes it. */
@@ -59,6 +64,7 @@ export type ContextNotice = {
   pct: number;
   usedTokens: number;
   contextWindowTokens: number;
+  contextWindowEstimated?: boolean;
   compactionTriggerTokens: number;
   remainingTokens: number;
 };
@@ -95,6 +101,7 @@ export function decideContextNotice(params: {
     pct: Math.round((used / limit) * 1000) / 10,
     usedTokens: used,
     contextWindowTokens: boundaries.contextWindowTokens, // secret-scan-ok -- token count
+    ...(boundaries.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
     compactionTriggerTokens: limit,
     remainingTokens: Math.max(0, limit - used),
   };

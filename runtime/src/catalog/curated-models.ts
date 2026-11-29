@@ -2318,6 +2318,140 @@ export function curatedTokenizerFamily(provider: string, id: string): string {
   return findCuratedRowFuzzy(provider, id)?.tokenizerFamily ?? provider;
 }
 
+const CANONICAL_CONTEXT_MAKER_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "google",
+  "xai",
+  "mistral",
+  "deepseek",
+  "moonshot",
+  "minimax",
+  "zai",
+  "kimi",
+] as const;
+
+const OWNED_BY_CONTEXT_MAKER: ReadonlyMap<string, string> = new Map<string, string>([
+  ["anthropic", "anthropic"],
+  ["claude", "anthropic"],
+  ["openai", "openai"],
+  ["google", "google"],
+  ["gemini", "google"],
+  ["xai", "xai"],
+  ["x-ai", "xai"],
+  ["mistral", "mistral"],
+  ["mistralai", "mistral"],
+  ["deepseek", "deepseek"],
+  ["moonshot", "moonshot"],
+  ["moonshotai", "moonshot"],
+  ["minimax", "minimax"],
+  ["zai", "zai"],
+  ["zhipu", "zai"],
+]);
+
+const TRAILING_EFFORT_SUFFIX_RE =
+  /^(?<base>.+?)(?:\((?:off|minimal|low|medium|high|xhigh|max|adaptive)\)|-(?:off|minimal|low|medium|high|xhigh|max|adaptive))$/i;
+
+function claudeDotSpellingVariants(id: string): string[] {
+  const variants = new Set<string>([id]);
+  const dashed = id
+    .replace(/^claude-(\d+)\.(\d+)-/iu, "claude-$1-$2-")
+    .replace(/^claude-([a-z]+)-(\d+)\.(\d+)$/iu, "claude-$1-$2-$3");
+  const dotted = id
+    .replace(/^claude-(\d+)-(\d+)-/iu, "claude-$1.$2-")
+    .replace(/^claude-([a-z]+)-(\d+)-(\d+)$/iu, "claude-$1-$2.$3");
+  variants.add(dashed);
+  variants.add(dotted);
+  return [...variants];
+}
+
+function findUniqueCanonicalMakerRow(
+  candidate: string,
+  ownedBy?: string,
+): { canonicalRef: string; contextWindow: number } | undefined {
+  const trimmed = candidate.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const slash = trimmed.indexOf("/");
+  if (slash > 0 && slash < trimmed.length - 1) {
+    const provider = trimmed.slice(0, slash).trim().toLowerCase();
+    const modelId = trimmed.slice(slash + 1).trim();
+    if (provider && modelId) {
+      for (const variant of claudeDotSpellingVariants(modelId)) {
+        const row = findCuratedRowFuzzy(provider, variant);
+        if (
+          row &&
+          typeof row.contextWindow === "number" &&
+          Number.isFinite(row.contextWindow) &&
+          row.contextWindow > 0
+        ) {
+          return { canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow };
+        }
+      }
+    }
+  }
+
+  const variants = claudeDotSpellingVariants(trimmed);
+  if (ownedBy?.trim()) {
+    const hinted = OWNED_BY_CONTEXT_MAKER.get(ownedBy.trim().toLowerCase());
+    if (hinted) {
+      for (const variant of variants) {
+        const row = findCuratedRowFuzzy(hinted, variant);
+        if (
+          row &&
+          typeof row.contextWindow === "number" &&
+          Number.isFinite(row.contextWindow) &&
+          row.contextWindow > 0
+        ) {
+          return { canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow };
+        }
+      }
+    }
+  }
+
+  for (const variant of variants) {
+    const hits: Array<{ canonicalRef: string; contextWindow: number }> = [];
+    for (const maker of CANONICAL_CONTEXT_MAKER_PROVIDERS) {
+      const row = findCuratedRowFuzzy(maker, variant);
+      if (row && typeof row.contextWindow === "number" && Number.isFinite(row.contextWindow) && row.contextWindow > 0) {
+        hits.push({ canonicalRef: `${row.provider}/${row.id}`, contextWindow: row.contextWindow });
+      }
+    }
+    if (hits.length === 1) {
+      return hits[0];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Establish the real context window for an uncurated/discovered model whose
+ * provider did not report one, by matching its id against canonical maker rows
+ * in the curated catalogue (exact/spelling/dated snapshot first, then stripping
+ * a trailing router effort suffix such as `-xhigh` or `(high)`). Returns
+ * `undefined` when no unique canonical row matches so callers never fabricate a
+ * window as known.
+ */
+export function curatedCanonicalContextWindowMatch(
+  modelId: string,
+  opts?: { ownedBy?: string },
+): { canonicalRef: string; contextWindow: number } | undefined {
+  const trimmed = modelId.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const exact = findUniqueCanonicalMakerRow(trimmed, opts?.ownedBy);
+  if (exact) {
+    return exact;
+  }
+  const stripped = TRAILING_EFFORT_SUFFIX_RE.exec(trimmed)?.groups?.base?.trim();
+  if (stripped && stripped !== trimmed) {
+    return findUniqueCanonicalMakerRow(stripped, opts?.ownedBy);
+  }
+  return undefined;
+}
+
 /**
  * The curated context window for a model, if we hold a row for it.
  *

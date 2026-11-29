@@ -73,6 +73,9 @@ export type PlayerOneCompactionContinuationGate = {
     compacted: boolean;
     reason?: string;
     cause?: PlayerOneCompactionRequestCause;
+    tokensBefore?: number;
+    tokensAfter?: number;
+    triggerTokens?: number;
   }) => PlayerOneCompactionPausedResolution;
   /**
    * True once after the trigger's own compaction paused the turn: the attempt
@@ -85,6 +88,7 @@ export const PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE = "Arc compaction is 
 
 export function createPlayerOneCompactionContinuationGate(): PlayerOneCompactionContinuationGate {
   let triggerDisarmPending = false;
+  let outputAllowanceCompactions = 0;
 
   return {
     resolvePausedCompaction(result) {
@@ -100,7 +104,35 @@ export function createPlayerOneCompactionContinuationGate(): PlayerOneCompaction
       // An asked-for compaction is optional: whatever became of it (compacted,
       // nothing to reduce, failed), the turn it paused goes on. The durable
       // status entry tells the model the outcome.
-      if ((result.ok && result.compacted) || isAskedCompactionCause(result.cause)) {
+      if (isAskedCompactionCause(result.cause)) {
+        return { action: "resume_after_compaction" };
+      }
+      if (result.ok && result.compacted) {
+        if (result.cause === "output_allowance_exhausted") {
+          const hasBeforeAfter =
+            typeof result.tokensBefore === "number" &&
+            Number.isFinite(result.tokensBefore) &&
+            typeof result.tokensAfter === "number" &&
+            Number.isFinite(result.tokensAfter);
+          const didNotReduce = hasBeforeAfter && result.tokensAfter! >= result.tokensBefore!;
+          const stillOverTrigger =
+            typeof result.tokensAfter === "number" &&
+            Number.isFinite(result.tokensAfter) &&
+            typeof result.triggerTokens === "number" &&
+            Number.isFinite(result.triggerTokens) &&
+            result.triggerTokens > 0 &&
+            result.tokensAfter >= result.triggerTokens;
+          outputAllowanceCompactions += 1;
+          // Never loop output_allowance_exhausted when compaction could not shrink
+          // the prompt (or already compacted once in this turn and stayed over the
+          // trigger): surface impossible_fit instead of re-compacting forever.
+          if (didNotReduce || (outputAllowanceCompactions > 1 && stillOverTrigger)) {
+            return { action: "impossible_fit", reason: "base_prompt_exceeds_model_window" };
+          }
+          if (stillOverTrigger) {
+            triggerDisarmPending = true;
+          }
+        }
         return { action: "resume_after_compaction" };
       }
       if (isCompactionImpossibleFitReason(result.reason)) {

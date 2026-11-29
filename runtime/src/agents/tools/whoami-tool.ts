@@ -193,6 +193,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
               `context-window figures still reflect the previous model (${lastRunModel ?? "unknown"}).`,
           );
         }
+        if (usage?.contextWindowEstimated) {
+          notes.push("Context window is an estimated default because the model/provider did not report one.");
+        }
         const routerCapabilities = provider ? getCachedRouterCapabilities(provider, match?.id) : undefined;
         if (routerCapabilities) {
           const routerNotices =
@@ -227,6 +230,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           thinkingLevelSource: resolvedEffort?.source ?? null,
           fastMode: usage?.fastMode ?? null,
           contextWindow: usage?.contextWindow ?? null,
+          ...(usage?.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
           contextPct: usage?.pct ?? null,
           contextBucket: usage?.bucket ?? null,
           providerType: match?.type ?? match?.source ?? null,

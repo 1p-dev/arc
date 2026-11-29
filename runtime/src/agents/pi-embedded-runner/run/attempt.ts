@@ -45,6 +45,7 @@ import type {
   PluginHookBeforePromptBuildResult,
 } from "../../../plugins/types.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
+import { recordSessionCompactionPolicy } from "../../../sessions/context-usage.js";
 import { isToolsLoadContinuationInputProvenance } from "../../../sessions/input-provenance.js";
 import { createModelCopyCapture } from "../../../sessions/model-copy-capture.js";
 import { openSessionManagerOffLoop } from "../../../sessions/session-manager-open.js";
@@ -145,6 +146,7 @@ import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
+import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -4005,8 +4007,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             params.model,
             Object.assign({}, configuredExtraParams, attemptExtraParams),
           );
+          const rawRegistryContextWindow = params.modelRegistry.find(params.provider, params.modelId)?.contextWindow;
           const modelContextWindow =
-            params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ?? params.model.contextWindow;
+            getDiscoveredModelMetadata(params.provider, params.modelId)?.contextWindowKnown === false
+              ? params.model.contextWindow
+              : (rawRegistryContextWindow ?? params.model.contextWindow);
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
           const compactionKeepRecentTokens = /* secret-scan-ok -- token count */ managedCompactionSession
             ? settingsManager.getCompactionKeepRecentTokens()
@@ -4058,6 +4063,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               model: params.modelId,
               modelContextWindow,
               effectiveContextWindowTokens,
+              ...(params.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
               compactionReserveTokens,
               managedCompaction: managedCompactionSession,
               ...(managedCompactionSession && compactionKeepRecentTokens !== undefined
@@ -4090,10 +4096,28 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
           preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
+          const publishAttemptCompactionPolicy = (nextBoundaries: CompactionBoundaries) => {
+            if (!compactionSessionKey || !params.sessionId) {
+              return;
+            }
+            recordSessionCompactionPolicy({
+              sessionKey: compactionSessionKey,
+              sessionId: params.sessionId,
+              provider: params.provider,
+              model: params.modelId,
+              contextWindowTokens: nextBoundaries.contextWindowTokens, // secret-scan-ok -- token count
+              ...(nextBoundaries.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
+              warningBoundaryTokens: nextBoundaries.warningBoundaryTokens, // secret-scan-ok -- token count
+              compactionTriggerTokens: nextBoundaries.compactionTriggerTokens, // secret-scan-ok -- token count
+              ...(nextBoundaries.suppression ? { suppression: nextBoundaries.suppression } : {}),
+            });
+          };
+          publishAttemptCompactionPolicy(boundaries);
           const applyManagedCompactionBoundaries = () => {
             const nextBoundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
             compactionBoundaries = nextBoundaries;
             preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
+            publishAttemptCompactionPolicy(nextBoundaries);
             compactionWarningMonitor?.updateBoundaries(nextBoundaries);
           };
           refreshCompactionBoundaryInputs = () => {
@@ -4113,17 +4137,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // The session's first request was measured at this reply: the trigger
           // now counts from the measured base, not the default one.
           onCompactionThresholdMoved = managedCompactionSession ? applyManagedCompactionBoundaries : undefined;
-          playerOneCompactionScheduler =
-            managedCompactionSession && !preflightImpossibleFitReason
-              ? createPlayerOneCompactionScheduler({
-                  boundaries,
-                  measuredTrigger: compactionSettings.trigger !== "full",
-                  // After the trigger's own compaction paused this turn, it
-                  // waits for a reply measured under the threshold.
-                  measuredTriggerArmed: params.compactionTriggerDisarmed !== true,
-                })
-              : undefined;
-
           const warningRuntime = warningSessionKey
             ? resolveCompactionWarningRuntimeState({
                 sessionManager,
@@ -4133,6 +4146,23 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 boundaries,
               })
             : undefined;
+          const latestCompactionStillOverTrigger =
+            warningRuntime !== undefined &&
+            !warningRuntime.scan.observedBelowTrigger &&
+            (warningRuntime.scan.latestCompactionNonReductive ||
+              (warningRuntime.scan.latestCompactionTokensAfter !== undefined &&
+                warningRuntime.scan.latestCompactionTokensAfter >= boundaries.compactionTriggerTokens));
+          playerOneCompactionScheduler =
+            managedCompactionSession && !preflightImpossibleFitReason
+              ? createPlayerOneCompactionScheduler({
+                  boundaries,
+                  measuredTrigger: compactionSettings.trigger !== "full",
+                  // After a compaction that paused this turn, or one that could
+                  // not bring the prompt below the threshold, wait for a reply
+                  // measured under the threshold before firing again.
+                  measuredTriggerArmed: params.compactionTriggerDisarmed !== true && !latestCompactionStillOverTrigger,
+                })
+              : undefined;
           const generation = warningRuntime?.generation;
           if (warningSessionKey && generation && boundaries.suppression) {
             log.debug(
@@ -4946,6 +4976,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
               ),
               contextWindowTokens: compactionBoundaries?.contextWindowTokens,
+              ...(compactionBoundaries?.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
               warningBoundaryTokens: compactionBoundaries?.warningBoundaryTokens,
               compactionTriggerTokens: compactionBoundaries?.compactionTriggerTokens,
               suppression: compactionBoundaries?.suppression,

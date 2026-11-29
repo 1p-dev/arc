@@ -54,6 +54,14 @@ export function wrapStreamFnOutputAllowanceGuard(
   },
 ): StreamFn {
   return (model, context, options) => {
+    const boundaries = params.getBoundaries();
+    // When the window is only an estimated default (neither config, provider
+    // discovery, nor catalogue established a real limit), never pre-emptively
+    // pause-compact on an estimated output floor: let the provider decide and
+    // let real overflow recovery handle any actual refusal.
+    if (boundaries?.contextWindowEstimated === true) {
+      return baseFn(model, context, options);
+    }
     const physicalWindowModel = withoutPiContextSafetyReserve(model);
     const requestedMaxTokens = options?.maxTokens ?? model.maxTokens; // secret-scan-ok -- token count
     const clampedMaxTokens = /* secret-scan-ok -- token count */ clampMaxTokensToContext(
@@ -67,7 +75,6 @@ export function wrapStreamFnOutputAllowanceGuard(
       clampedMaxTokens <= MIN_VIABLE_OUTPUT_ALLOWANCE_TOKENS
     ) {
       const scheduler = params.getScheduler();
-      const boundaries = params.getBoundaries();
       if (scheduler && boundaries && scheduler.requestImmediateCompaction("output_allowance_exhausted", boundaries)) {
         pauseForPendingPlayerOneCompaction(scheduler, params.onPause);
       }

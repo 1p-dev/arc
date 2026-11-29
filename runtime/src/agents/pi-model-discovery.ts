@@ -4,6 +4,7 @@ import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from 
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import {
+  curatedCanonicalContextWindowMatch,
   curatedProviderApi,
   curatedRowIdForSpelling,
   curatedRowsForProvider,
@@ -459,12 +460,18 @@ export function sanitizeEnrichedRouterModels(params: {
     const mappingStatus = canonicalRef ? model.mappingStatus : "unmapped";
 
     const rawContext = isPositiveFinite(rawModel.contextWindow) ? rawModel.contextWindow : undefined;
-    const canonicalContext = isPositiveFinite(canonicalRow?.contextWindow) ? canonicalRow.contextWindow : undefined;
+    const canonicalContext =
+      (isPositiveFinite(canonicalRow?.contextWindow) ? canonicalRow.contextWindow : undefined) ??
+      (rawContext === undefined
+        ? curatedCanonicalContextWindowMatch(rawModel.id, { ownedBy: rawModel.ownedBy })?.contextWindow
+        : undefined);
     const maxAllowedContext = Math.max(rawContext ?? 0, canonicalContext ?? 0);
     const contextWindowKnown = maxAllowedContext > 0;
+    const extensionReportedContext =
+      model.contextWindowKnown !== false && isPositiveFinite(model.contextWindow) ? model.contextWindow : undefined;
     const contextWindow = contextWindowKnown
-      ? isPositiveFinite(model.contextWindow) && model.contextWindow <= maxAllowedContext
-        ? model.contextWindow
+      ? extensionReportedContext !== undefined && extensionReportedContext <= maxAllowedContext
+        ? extensionReportedContext
         : (rawContext ?? canonicalContext ?? DISCOVERED_FALLBACK_CONTEXT_WINDOW)
       : DISCOVERED_FALLBACK_CONTEXT_WINDOW;
 
@@ -656,10 +663,32 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           }) as NonNullable<DiscoveredProviderConfigInput["models"]>,
         });
       } else {
-        for (const model of discovered) {
+        const rawById = new Map<string, DiscoveredRouterModelRaw>();
+        for (const raw of rawModels) {
+          const id = typeof raw.id === "string" ? raw.id.trim().toLowerCase() : "";
+          if (id && !rawById.has(id)) {
+            rawById.set(id, raw);
+          }
+        }
+        const resolvedDiscovered = discovered.map((model) => {
+          if (model.contextWindowKnown !== false) {
+            return model;
+          }
+          const raw = rawById.get(model.id.trim().toLowerCase());
+          const matched = curatedCanonicalContextWindowMatch(model.id, { ownedBy: raw?.ownedBy });
+          if (!matched) {
+            return model;
+          }
+          return {
+            ...model,
+            contextWindow: matched.contextWindow,
+            contextWindowKnown: true,
+          };
+        });
+        for (const model of resolvedDiscovered) {
           if (
             model.canonicalRef ||
-            model.contextWindowKnown === false ||
+            model.contextWindowKnown !== undefined ||
             model.maxTokensKnown === false ||
             model.costUnknown === true
           ) {
@@ -675,7 +704,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           baseUrl: rec.baseUrl,
           api: defaultApi as DiscoveredProviderConfigInput["api"],
           apiKey: DISCOVERED_REGISTRATION_API_KEY, // secret-scan-ok: inert registration marker
-          models: discovered.map((model) => {
+          models: resolvedDiscovered.map((model) => {
             const api: ModelApi | undefined = isSupportedModelApi(model.api)
               ? model.api
               : isSupportedModelApi(rec.api)

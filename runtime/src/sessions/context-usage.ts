@@ -42,6 +42,7 @@ export type RecordSessionCompactionPolicyParams = {
   provider?: string;
   model?: string;
   contextWindowTokens?: number;
+  contextWindowEstimated?: boolean;
   warningBoundaryTokens?: number;
   compactionTriggerTokens?: number;
   suppression?: CompactionPolicySuppression;
@@ -52,6 +53,7 @@ type StoredSessionCompactionPolicy = {
   provider?: string;
   model?: string;
   contextWindowTokens: number;
+  contextWindowEstimated?: boolean;
   warningBoundaryTokens: number;
   compactionTriggerTokens: number;
   suppression?: CompactionPolicySuppression;
@@ -116,6 +118,7 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     contextWindowTokens,
+    ...(params.contextWindowEstimated === true ? { contextWindowEstimated: true } : {}),
     warningBoundaryTokens,
     compactionTriggerTokens,
     ...(params.suppression === "openai_server" ? { suppression: params.suppression } : {}),
@@ -235,6 +238,8 @@ export interface SessionContextUsage {
    * override model's window and showed 100%).
    */
   contextWindow: number | null;
+  /** True when the active model's context window is an estimated default rather than a known limit. */
+  contextWindowEstimated?: boolean;
   /** Which window became the denominator. */
   contextWindowSource:
     | "usage-model-policy"
@@ -356,8 +361,16 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
     ? sameRef(usageModelProvider, effectiveProvider) && sameRef(usageModel, effectiveModel)
     : null;
   let contextWindow: number | null = null;
+  let contextWindowEstimated = false;
   let contextWindowSource: SessionContextUsage["contextWindowSource"] = "none";
-  if (hasMeasuredProvenance) {
+  // After compaction rewrites lastTurnPromptTokens in the compacting (effective)
+  // model's basis, align the denominator with the effective model's live policy
+  // rather than a stale pre-switch usageModel window.
+  if (row?.contextProjectionSource === "compaction" && compactionPolicy) {
+    contextWindow = compactionPolicy.contextWindowTokens;
+    contextWindowEstimated = compactionPolicy.contextWindowEstimated === true;
+    contextWindowSource = "dispatch-model-policy";
+  } else if (hasMeasuredProvenance) {
     const usagePolicy = row
       ? readSessionCompactionPolicy({
           sessionKey,
@@ -368,6 +381,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
       : undefined;
     if (usagePolicy) {
       contextWindow = usagePolicy.contextWindowTokens;
+      contextWindowEstimated = usagePolicy.contextWindowEstimated === true;
       contextWindowSource = "usage-model-policy";
     } else if (recordedContextTokens) {
       contextWindow = recordedContextTokens;
@@ -375,6 +389,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
     }
   } else if (compactionPolicy) {
     contextWindow = compactionPolicy.contextWindowTokens;
+    contextWindowEstimated = compactionPolicy.contextWindowEstimated === true;
     contextWindowSource = "dispatch-model-policy";
   } else if (recordedContextTokens) {
     contextWindow = recordedContextTokens;
@@ -442,6 +457,7 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
     usageModelProvider,
     measuredOnEffective,
     contextWindow,
+    ...(contextWindowEstimated ? { contextWindowEstimated: true } : {}),
     contextWindowSource,
     ...(compactionPolicy
       ? {

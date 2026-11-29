@@ -713,10 +713,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               modelContextWindow: runtimeModel.contextWindow,
               defaultTokens: DEFAULT_CONTEXT_TOKENS,
             });
-            // Apply the contextTokens cap to Pi's model so native compaction and the
-            // provider output-allowance clamp use the effective physical window.
+            // Apply the resolved context window to Pi's model so native compaction,
+            // notices, and the provider output-allowance guard share the same effective
+            // window (both when capped smaller and when overriding a discovery placeholder).
             let effectiveModel =
-              ctxInfo.tokens < (runtimeModel.contextWindow ?? Infinity)
+              ctxInfo.tokens !== runtimeModel.contextWindow
                 ? { ...runtimeModel, contextWindow: ctxInfo.tokens }
                 : runtimeModel;
             const ctxGuard = evaluateContextWindowGuard({
@@ -1860,6 +1861,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
                   contextEngine,
                   contextTokenBudget: ctxInfo.tokens,
+                  ...(ctxInfo.estimated ? { contextWindowEstimated: true } : {}),
                   compactionTriggerDisarmed: playerOneCompactionContinuationGate.consumeTriggerDisarm(),
                   skillsSnapshot: params.skillsSnapshot,
                   prompt,
@@ -3015,6 +3017,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     const pausedResolution = playerOneCompactionContinuationGate.resolvePausedCompaction({
                       ...compactResult,
                       cause: request.cause,
+                      tokensBefore: compactResult.result?.tokensBefore,
+                      tokensAfter: compactResult.result?.tokensAfter,
+                      triggerTokens: request.boundaries.compactionTriggerTokens, // secret-scan-ok -- token count
                     });
                     if (pausedResolution.action === "resume_after_compaction") {
                       // The persisted assistant/tool batch remains the active turn.
