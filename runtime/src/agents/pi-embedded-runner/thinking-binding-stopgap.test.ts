@@ -93,7 +93,14 @@ describe("the thinking-binding stopgap (#888)", () => {
     const rows = bindingRows();
     // Anthropic and Vertex, and the gateways whose spelling differs (`<maker>/<id>`, `.` for `-`).
     expect(new Set(rows.map((handle) => handle.provider))).toEqual(
-      new Set(["anthropic", "anthropic-vertex", "github-copilot", "opencode", "player-one-provider", "vercel-ai-gateway"]),
+      new Set([
+        "anthropic",
+        "anthropic-vertex",
+        "github-copilot",
+        "opencode",
+        "player-one-provider",
+        "vercel-ai-gateway",
+      ]),
     );
     // Every row it covers is always-on adaptive: nothing it binds can be sent `disabled` or `between_tools`.
     for (const handle of rows) {

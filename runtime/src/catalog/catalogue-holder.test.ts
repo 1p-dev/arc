@@ -4,7 +4,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkModelsCatalogue } from "../../scripts/check-models-catalogue.js";
-import { copyCatalogueSources, extendsAnotherRow, inheritedTargetsInFiles } from "../../test/helpers/catalogue-source.js";
+import {
+  copyCatalogueSources,
+  extendsAnotherRow,
+  inheritedTargetsInFiles,
+} from "../../test/helpers/catalogue-source.js";
 import {
   BUNDLED_CATALOGUE_INDEX_BYTES,
   BUNDLED_CATALOGUE_PROVIDER_BYTES,

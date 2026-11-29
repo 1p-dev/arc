@@ -565,13 +565,10 @@ describe("catalogue inheritsFrom row pointer", () => {
       return;
     }
 
-    const resolvedWithJudgement = resolveCatalogueInheritance([maker, routerWithJudgement.value]);
-    expect(
-      resolvedWithJudgement.ok,
-      resolvedWithJudgement.ok ? "" : resolvedWithJudgement.errors.join("; "),
-    ).toBe(true);
-    if (resolvedWithJudgement.ok) {
-      const row = resolvedWithJudgement.value[1].models[0];
+    const resolvedJudging = resolveCatalogueInheritance([maker, routerWithJudgement.value]);
+    expect(resolvedJudging.ok, resolvedJudging.ok ? "" : resolvedJudging.errors.join("; ")).toBe(true);
+    if (resolvedJudging.ok) {
+      const row = resolvedJudging.value[1].models[0];
       expect(row?.capabilities?.judgement).toBe("limited");
       expect(row?.judgementLimits).toEqual({ maxQuestionInputTokens: 64_000, maxRequestInputTokens: 128_000 });
     }

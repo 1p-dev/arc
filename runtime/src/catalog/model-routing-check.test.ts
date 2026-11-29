@@ -711,7 +711,9 @@ describe("checkAndFixModelRouting", () => {
         // it is (tested above): only its superseded pin moves.
         const bedrock = provider === "amazon-bedrock";
         if (hasSuperseded) {
-          expect(cfg.agents.defaults.model.primary, `${provider} superseded`).toBe(`${provider}/${flagshipOf(provider)}`);
+          expect(cfg.agents.defaults.model.primary, `${provider} superseded`).toBe(
+            `${provider}/${flagshipOf(provider)}`,
+          );
         }
         expect(cfg.agents.defaults.heartbeat.model, `${provider} stale`).toBe(
           bedrock ? `${provider}/${STALE}` : `${provider}/${flagshipOf(provider)}`,
