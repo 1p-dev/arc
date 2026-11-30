@@ -139,6 +139,7 @@ jobs:
       # Same context, same Dockerfile, same cache as the build above, so this
       # is a cache hit that pushes the layers the verification just passed.
       - name: Build and push Docker image
+        id: push
         if: steps.version.outputs.publish == 'true'
         uses: docker/build-push-action@v5
         with:
@@ -151,3 +152,20 @@ jobs:
             BUILD_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Player One's CDN for the UI's /assets/ (docs/technical/operate/ui-asset-origin.md,
+      # "Player One's CDN"): the files of the image just published, by its
+      # digest, into the bucket(s) in UI_ASSETS_BUCKET. It only adds. Without its
+      # settings it warns and the build goes on; a failed copy leaves the release
+      # published and green, since the UI serves its own files until the CDN has
+      # them, and ui-assets-backfill.yml copies the tag again.
+      - name: Copy the UI assets to the CDN
+        if: steps.version.outputs.publish == 'true'
+        continue-on-error: true
+        env:
+          UI_ASSETS_BUCKET: ${{ vars.UI_ASSETS_BUCKET }}
+          UI_ASSETS_R2_ENDPOINT: ${{ vars.UI_ASSETS_R2_ENDPOINT }}
+          UI_ASSETS_R2_ACCESS_KEY_ID: ${{ secrets.UI_ASSETS_R2_ACCESS_KEY_ID }}
+          UI_ASSETS_R2_SECRET_ACCESS_KEY: ${{ secrets.UI_ASSETS_R2_SECRET_ACCESS_KEY }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
+        run: bash scripts/ci/ui-assets-to-cdn.sh "$IMAGE"
