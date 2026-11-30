@@ -230,7 +230,7 @@ export function billingPhraseServingKind(
   }
   return billingPhraseOfRow({
     accountKind: accountKindServingKind(provider, kind, modelId),
-    keyless: opts?.keyless === true,
+    keyless: false,
     chargedApart: providerDrawsPaidExtra(provider, kind),
   });
 }
