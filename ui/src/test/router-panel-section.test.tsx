@@ -258,7 +258,7 @@ describe("RouterPanelSection: links to the router's own panel", () => {
       payload: {
         ...base,
         links: {
-          management: "javascript:alert(1)",
+          management: "javascript://router.example.test/management.html",
           priorityList: "https://providers.1p.dev/management.html?key=abc#/routing",
         },
       },
