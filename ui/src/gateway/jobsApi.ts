@@ -2199,13 +2199,22 @@ export type OperatorRequestAction =
       label?: string;
     };
 
+export type NotificationLevel = "urgent" | "normal" | "low";
+
+export function isUrgentNotificationLevel(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === "urgent" || normalized === "critical";
+}
+
 export type OperatorRequest = {
   id: string;
   token: string;
   question: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
-  urgency: "critical" | "normal" | "fyi";
+  urgency: NotificationLevel | "critical" | "fyi";
+  /** One-line reason why an Urgent item needs the person now (D7, N-08). */
+  reason?: string;
   channels: string[];
   status: "pending" | "answered" | "timed_out" | "cancelled";
   projectId?: string;
