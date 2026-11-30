@@ -3,21 +3,27 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Alerts from "@/pages/Alerts";
 
-const mocks = vi.hoisted(() => ({
-  request: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    gateway: { request },
+    operatorRequests: {
+      requests: [] as unknown[],
+      notices: [] as unknown[],
+      respond: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    },
+    tabRoute: { tab: "routing" as const, setTab: vi.fn() },
+  };
+});
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: mocks.request }),
+  useGateway: () => mocks.gateway,
 }));
 
 vi.mock("@/gateway/jobsApi", () => ({
-  useOperatorRequests: () => ({
-    requests: [],
-    notices: [],
-    respond: vi.fn(async () => true),
-    cancel: vi.fn(async () => true),
-  }),
+  useOperatorRequests: () => mocks.operatorRequests,
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
@@ -48,7 +54,7 @@ vi.mock("@/components/ui/responsive-tab-header", () => ({
 }));
 
 vi.mock("@/lib/tab-routes", () => ({
-  useTabRoute: () => ({ tab: "routing", setTab: vi.fn() }),
+  useTabRoute: () => mocks.tabRoute,
 }));
 
 describe("Alerts routing canonical writes (N-08 P2-2)", () => {
