@@ -736,6 +736,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "backup/restore-reconcile.ts": { store: "orchestration.db", route: "sync" },
   "channels/flow-conversation-locks.ts": { store: "orchestration.db", route: "sync" },
   "channels/operator/registry.ts": { store: "orchestration.db", route: "sync" },
+  "channels/operator/store.ts": { store: "orchestration.db", route: "sync" },
   "context-sources/service.ts": { store: "orchestration.db", route: "sync" },
   "dev-fake/index.ts": { store: "orchestration.db", route: "sync" },
   "player-one-db/orchestration-schema.ts": { store: "orchestration.db", route: "sync" },

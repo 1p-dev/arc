@@ -939,6 +939,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "Every contact handle ever issued, so none is reused on the target.",
   ),
+  table(
+    "orchestration.db",
+    "operator_channel_routing",
+    { owner: "instance" },
+    "Operator channel routing migrated once from operator.json.",
+  ),
   table("orchestration.db", "agent_tags", { owner: "instance" }, "Agent tags."),
   table("orchestration.db", "tag_order", { owner: "instance" }, "Tag order."),
   table("orchestration.db", "applied_updates", { owner: "instance" }, "Which agent template updates were applied."),

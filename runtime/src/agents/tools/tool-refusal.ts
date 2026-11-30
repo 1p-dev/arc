@@ -540,6 +540,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "recommendation_too_long",
   "rejected_placeholder_artifact",
   "resource_pressure",
+  // Contact card channels: self-registered channels (`in-app`, `push`) are managed by the device/browser and cannot be added, edited, or deleted manually.
+  "self_registered_channel_managed_by_device",
   "unknown_code",
   "use_flow_step",
   "worker_retired",
