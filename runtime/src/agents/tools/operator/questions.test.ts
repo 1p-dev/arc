@@ -8,6 +8,14 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../../channels/operator/registry.js";
+import { addChannel, ensureOperatorCard } from "../../../flowdown/runtime/contacts.js";
+import {
+  clearNotificationChannelsForTests,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+  setContactMode,
+  setOperatorMode,
+} from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { createQuestionsTool } from "./questions.js";
 
@@ -23,14 +31,51 @@ const OTHER_CHAT = "agent:main:aa:chat-2";
 
 let sends: string[];
 
+function seedOperatorModes(active: "work-test" | "current-test" = "work-test"): void {
+  const card = ensureOperatorCard();
+  addChannel({
+    contactId: card.id,
+    channel: "telegram",
+    address: "c-1",
+    verified: true,
+    verifiedBy: "operator",
+  });
+  setContactMode(card.id, {
+    id: "work-test",
+    name: "Work Test",
+    routing: {
+      urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      normal: { channels: ["in-app", "telegram"], strategy: "one-after-another", stepWaitMs: 10 * 60_000 },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  });
+  setContactMode(card.id, {
+    id: "current-test",
+    name: "Current Test",
+    routing: {
+      urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      low: { channels: ["in-app"], strategy: "all-at-once" },
+    },
+  });
+  setOperatorMode(active);
+}
+
 beforeEach(() => {
   // A frozen clock, so a reminder's time can be compared with the time it was asked.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-11-26T10:00:00.000Z"));
   setOrchestrationDbPathForTests(":memory:");
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
   sends = [];
-  setOperatorConfigReader(() => ({ channels: { telegram: [{ chat_id: "c-1" }] }, routing: { normal: ["telegram"] } }));
+  registerNotificationChannel(
+    createWebUiNotificationChannel({
+      hasClient: () => true,
+      broadcast: () => undefined,
+    }),
+  );
+  seedOperatorModes("work-test");
   setOperatorOutboundSender(async ({ channel }) => {
     sends.push(channel);
     return { ok: true, messageId: `m-${sends.length}`, conversationId: "c-1" };
@@ -44,6 +89,7 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
 });
 
 /** What the tool answers with, for the fields these tests read. */
@@ -115,13 +161,12 @@ describe("the questions tool's contract", () => {
 });
 
 describe("the questions tool, action by action", () => {
-  it("ask: quiet goes to Now only, and says when it will be pushed and what to do next", async () => {
+  it("ask: in one-after-another mode goes to Now first, sets remindAt from mode stepWaitMs, and aliases legacy quiet to normal", async () => {
     const answer = await call(createQuestionsTool("main", CHAT), {
       action: "ask",
       question: "Ship it?",
       context: "I recommend yes",
       urgency: "quiet",
-      remindAfterMinutes: 5,
     });
     expect(answer).toMatchObject({ ok: true, urgency: "normal", reachedChannels: [] });
     expect(answer.hint).toContain("arrives in this chat");
@@ -131,12 +176,18 @@ describe("the questions tool, action by action", () => {
       context: "I recommend yes",
       source: { kind: "agent", agentId: "main", sessionKey: CHAT },
     });
-    expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(5 * 60_000);
+    expect(Date.parse(answer.remindAt) - Date.parse(request?.createdAt ?? "")).toBe(10 * 60_000);
   });
 
-  it("ask: returns at once for a normal question, which goes to the channels, and for an urgent one with reason", async () => {
+  it("ask: in all-at-once mode routes normal (and legacy quiet alias) directly to channels, and urgent with reason", async () => {
+    setOperatorMode("current-test");
     const tool = createQuestionsTool("main", CHAT);
     expect(await call(tool, { action: "ask", question: "Ship it?" })).toMatchObject({
+      ok: true,
+      urgency: "normal",
+      reachedChannels: ["telegram"],
+    });
+    expect(await call(tool, { action: "ask", question: "Legacy quiet?", urgency: "quiet" })).toMatchObject({
       ok: true,
       urgency: "normal",
       reachedChannels: ["telegram"],
@@ -292,17 +343,18 @@ describe("the questions tool, action by action", () => {
     });
   });
 
-  it("remind: moves a quiet question's push, and says plainly when there is none to move", async () => {
+  it("remind: moves a waiting escalation push, and says plainly when an all-at-once question has none to move", async () => {
     const tool = createQuestionsTool("main", CHAT);
-    const quiet = await call(tool, { action: "ask", question: "Ship it?", urgency: "quiet" });
-    const moved = await call(tool, { action: "remind", requestId: quiet.requestId, remindAfterMinutes: 30 });
+    const waiting = await call(tool, { action: "ask", question: "Ship it?" });
+    const moved = await call(tool, { action: "remind", requestId: waiting.requestId, remindAfterMinutes: 30 });
     expect(moved).toMatchObject({ ok: true });
-    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(quiet.requestId)?.createdAt ?? "")).toBe(
+    expect(Date.parse(moved.remindAt) - Date.parse(getOperatorRequest(waiting.requestId)?.createdAt ?? "")).toBe(
       30 * 60_000,
     );
 
-    const normal = await call(tool, { action: "ask", question: "Deploy?" });
-    const none = await call(tool, { action: "remind", requestId: normal.requestId, remindAfterMinutes: 30 });
+    setOperatorMode("current-test");
+    const immediate = await call(tool, { action: "ask", question: "Deploy?" });
+    const none = await call(tool, { action: "remind", requestId: immediate.requestId, remindAfterMinutes: 30 });
     expect(none).toMatchObject({ ok: false, error: "no_reminder_waiting" });
     expect(none.message).toContain("no reminder waiting");
   });

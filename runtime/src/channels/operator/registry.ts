@@ -862,10 +862,9 @@ function buildOperatorRouteOptions(params: {
   if (state.configReader && !state.configReaderIsCardBacked) {
     const config = readConfig();
     const cardRows = buildSyntheticCardRowsFromConfig(config, explicitChannels);
-    const hasCustomModes = Boolean(
-      getDb().prepare("SELECT 1 FROM contact_active_modes LIMIT 1").get(),
-    );
-    const effectiveRule = ruleOverride ?? (!hasCustomModes ? buildCurrentModeRouting(config.routing)[level] : undefined);
+    const hasCustomModes = Boolean(getDb().prepare("SELECT 1 FROM contact_active_modes LIMIT 1").get());
+    const effectiveRule =
+      ruleOverride ?? (!hasCustomModes ? buildCurrentModeRouting(config.routing)[level] : undefined);
     return {
       cardRows,
       ...(effectiveRule ? { ruleOverride: effectiveRule } : {}),
@@ -878,16 +877,18 @@ function buildOperatorRouteOptions(params: {
   }
 
   // If `setup.ts` installed the card-backed reader AND a test mocked `./store.js`
-  // without populating SQLite `contact_channels`, supply those mocked targets
-  // for explicit channel sends (e.g. `setup.email-reply.test.ts`).
-  if (state.configReader && state.configReaderIsCardBacked && explicitChannels && explicitChannels.length > 0) {
+  // without populating SQLite `contact_channels` or `contact_active_modes`,
+  // translate that mocked config into synthetic card rows + Current rule so
+  // every send still flows through `router.ts`.
+  if (state.configReader && state.configReaderIsCardBacked) {
     const hasDbRows = Boolean(getDb().prepare("SELECT 1 FROM contact_channels LIMIT 1").get());
-    if (!hasDbRows) {
+    const hasDbModes = Boolean(getDb().prepare("SELECT 1 FROM contact_active_modes LIMIT 1").get());
+    if (!hasDbRows && !hasDbModes) {
       const config = readConfig();
-      if (Object.keys(config.channels).length > 0) {
+      if (Object.keys(config.channels).length > 0 || Object.keys(config.routing).length > 0) {
         return {
           cardRows: buildSyntheticCardRowsFromConfig(config, explicitChannels),
-          ruleOverride,
+          ruleOverride: ruleOverride ?? buildCurrentModeRouting(config.routing)[level],
           ...(strictAvailability ? { strictAvailability: true } : {}),
           ...(startStepIndex !== undefined ? { startStepIndex } : {}),
           now: now.getTime(),
@@ -1471,9 +1472,9 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       ? new Date(now.getTime() + routeResult.nextStepWaitMs).toISOString()
       : null;
 
-  db.prepare(
-    "UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?",
-  ).run(...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id));
+  db.prepare("UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?").run(
+    ...sqlParams(JSON.stringify(notified), JSON.stringify(finalTags), remindAt, escalationStep, id),
+  );
 
   const updatedRequest: OperatorRequest = {
     ...request,

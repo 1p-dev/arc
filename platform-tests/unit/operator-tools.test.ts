@@ -29,7 +29,8 @@ const mocks = vi.hoisted(() => ({
   writeOperatorChannelConfig: vi.fn(),
 }));
 
-vi.mock("../../runtime/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),

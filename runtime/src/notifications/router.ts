@@ -22,14 +22,15 @@
  * constant for D5's fail-open fallback when config or mode lookup throws.
  */
 
-import { getContact, getPrimaryContact, listContactCardChannelRows, MAIN_LIST_ID } from "../flowdown/runtime/contacts.js";
+import {
+  getContact,
+  getPrimaryContact,
+  listContactCardChannelRows,
+  MAIN_LIST_ID,
+} from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import {
-  contactRowToNotificationTarget,
-  isOperatorVouchedCardRow,
-  type ContactChannelCardRow,
-} from "./card-rows.js";
+import { contactRowToNotificationTarget, isOperatorVouchedCardRow, type ContactChannelCardRow } from "./card-rows.js";
 import {
   normalizeNotificationLevel,
   type NotificationChannel,
@@ -223,8 +224,7 @@ function resolveModeRuleForLevel(
   readonly activeMode: ActiveContactMode | null;
   readonly rule: ModeLevelRule;
 } {
-  const activeMode =
-    activeModeOverride !== undefined ? activeModeOverride : getActiveContactMode(contactId, nowMs);
+  const activeMode = activeModeOverride !== undefined ? activeModeOverride : getActiveContactMode(contactId, nowMs);
   if (!activeMode) {
     return { activeMode: null, rule: DEFAULT_CONTACT_LEVEL_RULE };
   }
@@ -296,13 +296,14 @@ function buildSteps(
       const entry = snapshot.byId.get(parsed.channelId);
       const declaration = entry?.declaration ?? null;
       const channel = entry?.channel ?? null;
-      const unavailableReason = !channel || !declaration
-        ? "channel_not_registered"
-        : declaration.addressing.kind === "configured"
-          ? "no_target_configured"
-          : declaration.availability.ok
-            ? undefined
-            : declaration.availability.reason || "unavailable";
+      const unavailableReason =
+        !channel || !declaration
+          ? "channel_not_registered"
+          : declaration.addressing.kind === "configured"
+            ? "no_target_configured"
+            : declaration.availability.ok
+              ? undefined
+              : declaration.availability.reason || "unavailable";
       steps.push({
         index: steps.length,
         ref: parsed.channelId,
@@ -710,8 +711,7 @@ export async function routeNotification(
 
   const hasRemainingStep = deliveredStepIndex !== null && deliveredStepIndex + 1 < plan.steps.length;
   const nextStepIndex = item.expectReply && hasRemainingStep ? deliveredStepIndex + 1 : null;
-  const nextStepWaitMs =
-    nextStepIndex !== null ? (plan.rule.stepWaitMs ?? DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS) : null;
+  const nextStepWaitMs = nextStepIndex !== null ? (plan.rule.stepWaitMs ?? DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS) : null;
 
   return {
     plan,
