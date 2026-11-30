@@ -27,6 +27,11 @@
  * Every hook resolver in provider-runtime.ts (messagesForward, the catalogue
  * hooks, built-in model suppression, auth) reads that snapshot, so the
  * plugin's own hooks still answer.
+ *
+ * The stand-in ignores the config's plugin enablement (`plugins.enabled`,
+ * `plugins.entries.<id>.enabled`, `plugins.deny`), and a call without
+ * `onlyPluginIds` gets every stand-in. Do not use it for a test about plugins
+ * being switched off: that test needs the real loader.
  */
 
 import { createCapturedPluginRegistration } from "../../src/plugins/captured-registration.js";

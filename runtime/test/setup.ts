@@ -434,13 +434,14 @@ function failOnSourcePluginLoad(): void {
 }
 
 afterEach(async () => {
-  failOnSourcePluginLoad();
   await runLazyTestResets();
   if (globalRegistryState.registry !== DEFAULT_PLUGIN_REGISTRY) {
     installDefaultPluginRegistry();
     globalRegistryState.key = null;
     globalRegistryState.version += 1;
   }
+  // Last, after the shared cleanup, so a refused test still leaves the next one a clean slate.
+  failOnSourcePluginLoad();
 });
 
 afterAll(async () => {
