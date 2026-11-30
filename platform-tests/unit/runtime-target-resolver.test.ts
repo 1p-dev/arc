@@ -49,7 +49,15 @@ import { resolveAskTarget } from "../../runtime/src/gateway/player-one-registrat
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
+  getOrchestrationDb,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
+
+/** Seed legacy pre-N-05 `urgencies`/`priority` columns directly in SQLite (as on existing instances like mai). */
+function setLegacyChannelRouting(channelId: string, urgencies: string[], priority: number): void {
+  getOrchestrationDb()
+    .prepare("UPDATE contact_channels SET urgencies = ?, priority = ? WHERE id = ?")
+    .run(JSON.stringify(urgencies), priority, channelId);
+}
 
 let tmpDb: string;
 
@@ -241,22 +249,20 @@ describe("targetResolver — kind: 'operator'", () => {
       kind: "operator",
       isPrimary: true,
     });
-    // Telegram is higher priority but restricted to critical only;
+    // Telegram is higher priority but restricted to critical only (pre-N-05 DB row);
     // email has lower priority but accepts all urgencies (empty array).
-    addChannel({
+    const tg = addChannel({
       contactId: operator.id,
       channel: "telegram",
       address: "1234",
-      urgencies: ["critical"],
-      priority: 10,
     });
-    addChannel({
+    setLegacyChannelRouting(tg.id, ["critical"], 10);
+    const email = addChannel({
       contactId: operator.id,
       channel: "email",
       address: "frank@example.com",
-      urgencies: [],
-      priority: 5,
     });
+    setLegacyChannelRouting(email.id, [], 5);
     bindingMock.resolveConversationBindingRecord.mockImplementation((ref) => {
       if (ref.channel === "email") return activeBinding("agent:main:email:frank");
       return null;
@@ -301,37 +307,33 @@ describe("targetResolver — kind: 'operator'", () => {
       kind: "operator",
       isPrimary: true,
     });
-    // Mirrors mai's four pre-existing rows: WhatsApp (prio 4, critical only),
-    // two email rows (prio 3/2, normal only), Telegram (prio 1, all urgencies).
-    addChannel({
+    // Mirrors mai's four pre-existing SQLite rows: WhatsApp (prio 4, normal/critical),
+    // two email rows (prio 3/2, normal/critical and normal), Telegram (prio 1, all urgencies).
+    const wa = addChannel({
       contactId: operator.id,
       channel: "whatsapp",
       address: "+15550100001",
-      urgencies: ["critical"],
-      priority: 4,
     });
-    addChannel({
+    setLegacyChannelRouting(wa.id, ["normal", "critical"], 4);
+    const em1 = addChannel({
       contactId: operator.id,
       channel: "email",
       address: "operator-primary@example.com",
-      urgencies: ["normal"],
-      priority: 3,
     });
-    addChannel({
+    setLegacyChannelRouting(em1.id, ["normal", "critical"], 3);
+    const em2 = addChannel({
       contactId: operator.id,
       channel: "email",
       address: "operator-secondary@example.com",
-      urgencies: ["normal"],
-      priority: 2,
     });
-    addChannel({
+    setLegacyChannelRouting(em2.id, ["normal"], 2);
+    const tg = addChannel({
       contactId: operator.id,
       channel: "telegram",
       address: "100000001",
       account: "acct_tg_main",
-      urgencies: [],
-      priority: 1,
     });
+    setLegacyChannelRouting(tg.id, [], 1);
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(
@@ -430,12 +432,12 @@ describe("targetResolver — kind: 'operator'", () => {
       kind: "operator",
       isPrimary: true,
     });
-    addChannel({
+    const tg = addChannel({
       contactId: operator.id,
       channel: "telegram",
       address: "1234",
-      urgencies: ["critical"],
     });
+    setLegacyChannelRouting(tg.id, ["critical"], 1);
 
     const res = await resolveAskTarget(
       stubApi,
