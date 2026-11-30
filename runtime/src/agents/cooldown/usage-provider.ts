@@ -137,11 +137,17 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
     } catch {
       token = "";
     }
+    // A stored key of an `authMode: "api-key"` provider is the same account the usage reads stamp as `"api_key"`
+    // (B-5b), under the same orchestrator key: say so, so a failed read here reads as a key's problem there too.
+    const keyAccount =
+      (cred?.type === "api_key" || cred?.type === "token") &&
+      resolveProviderUsageMetadataFromManifests({ provider: usageId, config: params.cfg })?.authMode === "api-key";
     const auth: ProviderAuth = {
       provider: usageId,
       token,
       accountId,
       profileId: params.profileId,
+      ...(keyAccount ? { credentialType: "api_key" as const } : {}),
     };
     const load = loaderOverride ?? loadProviderUsageSummary;
     return load({

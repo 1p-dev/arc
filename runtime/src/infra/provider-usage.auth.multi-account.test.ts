@@ -192,8 +192,8 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     expect(resolveProviderUsageAuthWithPluginMock).not.toHaveBeenCalled();
   });
 
-  it("does not fan out pure-API-key providers (zai stays single)", async () => {
-    resolveProviderUsageAuthWithPluginMock.mockImplementationOnce(async (raw: unknown) => {
+  it("reads a pure-API-key provider once per stored key (router plan v2, B-5b)", async () => {
+    resolveProviderUsageAuthWithPluginMock.mockImplementation(async (raw: unknown) => {
       const ctx = (
         raw as {
           context: {
@@ -217,9 +217,10 @@ describe("resolveProviderAuths multi-account fan-out", () => {
       config: pluginsOff,
     });
 
-    expect(auths).toHaveLength(1);
-    expect(auths[0]).toMatchObject({ provider: "zai" });
-    expect(auths[0]?.profileId).toBeUndefined();
+    expect(auths.map((auth) => [auth.provider, auth.profileId, auth.token])).toEqual([
+      ["zai", "zai:default", "zai-key-1"],
+      ["zai", "zai:second", "zai-key-2"],
+    ]);
   });
 
   it("fans out per-account even when a plugin usage-auth handler is present (regression)", async () => {
