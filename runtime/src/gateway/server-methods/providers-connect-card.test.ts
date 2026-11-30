@@ -258,6 +258,7 @@ describe("what a connectable row adds for the connect card", () => {
     expect(cliproxy.card).toMatchObject({
       auth: "api_key",
       keyPlaceholder: expect.any(String),
+      logo: "cliproxy.png",
       hiddenFromAdd: true,
       baseUrlField: {
         label: expect.any(String),

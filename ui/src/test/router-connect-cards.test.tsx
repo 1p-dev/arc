@@ -48,6 +48,7 @@ const ROWS = [
       auth: "api_key",
       description: "Connect your own CLIProxyAPI router with its address and client key",
       keyPlaceholder: "CLIProxyAPI client key",
+      logo: "cliproxy.png",
       baseUrlField: {
         label: "Router address",
         placeholder: "https://router.example.com",
@@ -128,6 +129,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
       id: "cliproxy",
       name: "CLIProxyAPI",
       auth: "api-key",
+      logoSrc: "/provider-logos/cliproxy.png",
       connect: { type: "cliproxy" },
       hiddenFromAdd: true,
       baseUrlField: {
@@ -182,6 +184,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     const addressInput = await screen.findByLabelText("Router address");
     expect(dialog).toHaveTextContent("CLIProxyAPI");
     expect(dialog).toHaveTextContent("Address and key");
+    expect(dialog.querySelector("img")?.getAttribute("src")).toBe("/provider-logos/cliproxy.png");
 
     const keyInput = screen.getByLabelText("API key");
     const saveButton = screen.getByRole("button", { name: "Save provider" });

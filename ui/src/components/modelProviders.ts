@@ -92,6 +92,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
   { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
   { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
+  { id: "cliproxy", label: "CLIProxyAPI", providers: ["cliproxy"], logo: "/provider-logos/cliproxy.png" },
   { id: "player-one-provider", label: "Player One", providers: ["player-one-provider"], logo: "/icon-192.png" },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
