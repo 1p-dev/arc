@@ -467,7 +467,16 @@ describe("targetResolver — kind: 'operator'", () => {
       verifiedBy: "operator",
     });
     reorderChannels(operator.id, [web.id, dummy.id]);
-    switchContactMode({ contactId: operator.id, modeId: "work" });
+    const { mode } = createContactMode({
+      contactId: operator.id,
+      name: "All Card Order",
+      routing: {
+        urgent: { channels: ["*"], strategy: "all-at-once" },
+        normal: { channels: ["*"], strategy: "best-one" },
+        low: { channels: ["*"], strategy: "best-one" },
+      },
+    });
+    switchContactMode({ contactId: operator.id, modeId: mode.id });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(
