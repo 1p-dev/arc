@@ -175,7 +175,7 @@ export type NotificationDeliveryInput = {
   /** Source chat session key, when raised from a chat. */
   readonly chatId?: string;
   readonly expectReply: boolean;
-  /** Answer choices (recommendation already first when present). */
+  /** Answer choices as offered on the item (see `recommendation` for any separate recommended choice). */
   readonly options?: readonly string[];
   readonly recommendation?: string;
   readonly explainable?: boolean;

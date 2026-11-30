@@ -397,7 +397,7 @@ describe("an operator request", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("forwards additive itemId, level, and privacy-gated reason, and handles kind: test", async () => {
+  it("forwards additive itemId, level, and privacy-gated reason on operator requests", async () => {
     const { service, sent, outbox, state } = world();
     state.allowPreviews = true;
     state.registrations = [phone("iphone", { preview: true })];
@@ -411,10 +411,9 @@ describe("an operator request", () => {
       title: "Ready",
       previewSource: "The disk is full",
     });
-    await service.operatorRequest({ kind: "test", level: "normal", title: "Arc" });
     await outbox.settled();
 
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(1);
     expect(apnsPayloadOf(sent[0])).toMatchObject({
       requestId: "op_2",
       itemId: "op_2",
@@ -422,12 +421,6 @@ describe("an operator request", () => {
       level: "urgent",
       reason: "Disk at 99%",
     });
-    expect(apnsPayloadOf(sent[1])).toMatchObject({
-      aps: { alert: { title: "Arc", body: "Test notification" } },
-      kind: "test",
-      level: "normal",
-    });
-    expect(apnsPayloadOf(sent[1])).not.toHaveProperty("requestId");
   });
 });
 

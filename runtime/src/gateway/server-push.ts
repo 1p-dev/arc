@@ -102,20 +102,14 @@ function unreadChatCount(): number | undefined {
  *
  * The push title is always the agent's own name or `PRODUCT_NAME` — never a
  * chat title or free-form `senderName`. Today's wire `kind` (`request` /
- * `notice` / `test`) is kept while newer apps read additive `itemId`, `level`,
- * and privacy-gated `reason`.
+ * `notice`, including for operator test sends), Android channels, APNs
+ * categories, and collapse ids are kept intact while newer apps read additive
+ * `itemId`, `level`, and privacy-gated `reason`.
  */
 export function buildPhoneOperatorPushRequest(
   input: NotificationDeliveryInput,
   resolveAgentName: (agentId: string) => string | undefined,
 ): OperatorPushRequest {
-  if (input.kind === "test") {
-    return {
-      kind: "test",
-      level: "normal",
-      title: PRODUCT_NAME,
-    };
-  }
   const agentId =
     input.senderAgentId ??
     (input.tags.includes("source:agent") && input.chatId ? resolveAgentIdFromSessionKey(input.chatId) : undefined);
@@ -130,7 +124,7 @@ export function buildPhoneOperatorPushRequest(
     ...(input.chatId ? { chatId: input.chatId } : {}),
     // The question alone: a request's context can run to paragraphs and is not a first line.
     previewSource: input.text,
-    // What the phone needs to answer from the banner: the options, or that it wants words.
+    // What the phone needs to answer from the banner: the item's own options, or that it wants words.
     ...(input.expectReply
       ? {
           request: input.options?.length

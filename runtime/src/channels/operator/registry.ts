@@ -1223,7 +1223,7 @@ async function deliverToChannels(params: {
         ...(request.context ? { context: request.context } : {}),
         ...(operatorRequestSourceChat(request.source) ? { chatId: operatorRequestSourceChat(request.source) } : {}),
         expectReply,
-        ...(hasChoices ? { options: orderedOptions } : {}),
+        ...(request.options?.length ? { options: request.options } : {}),
         ...(request.recommendation ? { recommendation: request.recommendation } : {}),
         ...(explain ? { explainable: true } : {}),
         ...(request.action ? { action: request.action } : {}),

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PRODUCT_NAME } from "../canon/product-name.js";
+import { buildApnsPushMessage, buildFcmPushMessage, pushCollapseId } from "../push/notification.js";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -178,7 +179,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     });
   });
 
-  it("maps kind: test to a clean test push without a requestId", () => {
+  it("keeps the existing wire for operator test sends (kind: notice, agent title, requests channel, notice collapse id)", () => {
     const mapped = buildPhoneOperatorPushRequest(
       {
         itemId: "op_test",
@@ -186,16 +187,71 @@ describe("mapping a notification delivery to a phone push request", () => {
         level: "low",
         tags: ["source:agent", "kind:test"],
         senderName: "ui",
-        text: "Test notification",
+        senderAgentId: "ready",
+        text: "Test notification from Communication page",
         expectReply: false,
       },
       resolveName,
     );
 
     expect(mapped).toEqual({
-      kind: "test",
-      level: "normal",
-      title: PRODUCT_NAME,
+      requestId: "op_test",
+      itemId: "op_test",
+      kind: "notice",
+      level: "low",
+      title: "Ready",
+      previewSource: "Test notification from Communication page",
     });
+
+    const fcm = buildFcmPushMessage(mapped, { preview: false, token: "fcm-tok" }, { allowPreviews: false, nowMs: 1 });
+    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });
+    expect(pushCollapseId(mapped)).toBe(pushCollapseId({ kind: "notice", title: "Ready", requestId: "op_test" }));
+  });
+
+  it("pins byte-identical APNs categories and request shapes for options + separate recommendation", () => {
+    const threePlusRec = buildPhoneOperatorPushRequest(
+      {
+        itemId: "op_3",
+        kind: "question",
+        level: "normal",
+        tags: ["source:agent", "kind:question"],
+        senderName: "agent ready",
+        senderAgentId: "ready",
+        text: "Pick one",
+        expectReply: true,
+        options: ["A", "B", "C"],
+        recommendation: "D",
+      },
+      resolveName,
+    );
+    expect(threePlusRec.request).toEqual({ kind: "choice", options: ["A", "B", "C"] });
+    const apnsThree = buildApnsPushMessage(threePlusRec, { preview: true }, { allowPreviews: true, nowMs: 1 });
+    expect(apnsThree.payload).toMatchObject({
+      aps: { category: "request.op:op_3" },
+      requestKind: "choice",
+      options: JSON.stringify(["A", "B", "C"]),
+    });
+
+    const noOptionsWithRec = buildPhoneOperatorPushRequest(
+      {
+        itemId: "op_rec_only",
+        kind: "question",
+        level: "normal",
+        tags: ["source:agent", "kind:question"],
+        senderName: "agent ready",
+        senderAgentId: "ready",
+        text: "Any comments?",
+        expectReply: true,
+        recommendation: "D",
+      },
+      resolveName,
+    );
+    expect(noOptionsWithRec.request).toEqual({ kind: "text" });
+    const apnsText = buildApnsPushMessage(noOptionsWithRec, { preview: true }, { allowPreviews: true, nowMs: 1 });
+    expect(apnsText.payload).toMatchObject({
+      aps: { category: "requests" },
+      requestKind: "text",
+    });
+    expect(apnsText.payload).not.toHaveProperty("options");
   });
 });

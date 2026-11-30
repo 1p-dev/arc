@@ -74,7 +74,7 @@ export type OperatorPushRequest = {
   requestId?: string;
   /** Additive inbox item id (same value as `requestId`). */
   itemId?: string;
-  kind: "request" | "notice" | "test";
+  kind: "request" | "notice";
   /** Additive priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;
   /** Additive Urgent reason line (privacy-gated by `notification.ts`). */

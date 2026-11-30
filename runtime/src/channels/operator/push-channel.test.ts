@@ -270,12 +270,38 @@ describe("the phone notification channel (D11)", () => {
     });
   });
 
+  it("hands the phone request.options unmodified even when a separate recommendation is present", async () => {
+    const threePlusRec = await askOperator({
+      question: "Pick one?",
+      source: SOURCE,
+      options: ["A", "B", "C"],
+      recommendation: "D",
+    });
+    expect(notified).toHaveLength(1);
+    expect(notified[0]).toMatchObject({
+      itemId: threePlusRec.requestId,
+      options: ["A", "B", "C"],
+      recommendation: "D",
+    });
+
+    const recOnly = await askOperator({
+      question: "Free text with recommendation?",
+      source: SOURCE,
+      recommendation: "D",
+    });
+    expect(notified).toHaveLength(2);
+    expect(notified[1]?.itemId).toBe(recOnly.requestId);
+    expect(notified[1]?.options).toBeUndefined();
+    expect(notified[1]?.recommendation).toBe("D");
+  });
+
   it("supports operator.testChannel through the unified contract", async () => {
     const okRes = await invokeHandler("operator.testChannel", { channel: OPERATOR_PUSH_CHANNEL });
     expect(okRes.ok).toBe(true);
     expect(okRes.payload).toMatchObject({ ok: true, notified: [OPERATOR_PUSH_CHANNEL, "in-app"], failed: [] });
     expect(notified).toHaveLength(1);
-    expect(notified[0]).toMatchObject({ kind: "test", expectReply: false });
+    expect(notified[0]).toMatchObject({ kind: "test", expectReply: false, senderAgentId: "ui" });
+    expect(notified[0]?.itemId).toBeTruthy();
 
     notifyImpl = async () => false;
     const failRes = await invokeHandler("operator.testChannel", { channel: OPERATOR_PUSH_CHANNEL });
