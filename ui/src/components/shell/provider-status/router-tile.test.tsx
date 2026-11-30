@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ProviderAccountsMap } from "@/gateway/jobsApi";
 import type { ProviderUsageSnapshot, RouterUsageAccount } from "@/gateway/providerUsage";
 import { buildHeaderChips, buildHeaderStatusTabs, headerChipSuppliesUsage } from "./header-chips";
-import { RouterAccountsPanel, routerAccountStatusText } from "./RouterAccountsPanel";
+import { RouterAccountsPanel, routerAccountStatusText, routerPlanStateText } from "./RouterAccountsPanel";
 import { headerChipTileState, tileValueText } from "./tile-state";
 
 /**
@@ -56,8 +56,8 @@ describe("a router's tile", () => {
     expect(tileValueText(headerChipTileState(chip, null))).toBe("35%");
   });
 
-  it("is blocked only when a whole plan is", () => {
-    const [chip] = chipsFor([router({ windows: [{ label: "Antigravity", usedPercent: 100, blocked: true }, { label: "Claude Code", usedPercent: 7 }] })]);
+  it("reads Blocked only when the runtime leaves nothing but blocked plans, which it does when every plan is", () => {
+    const [chip] = chipsFor([router({ windows: [{ label: "Antigravity", usedPercent: 100, blocked: true }] })]);
     expect(tileValueText(headerChipTileState(chip, null))).toBe("Blocked");
   });
 
@@ -81,6 +81,14 @@ describe("the accounts behind the router", () => {
     expect(screen.getByText("Blocked · back in 1h 0m")).toBeTruthy();
     expect(screen.getByText("plus")).toBeTruthy();
     expect(screen.getByText("4 answered, 1 failed in the last 3 hours")).toBeTruthy();
+  });
+
+  it("marks a plan none of whose accounts serves, which the tile leaves out", () => {
+    render(<RouterAccountsPanel accounts={router().routerAccounts ?? []} now={NOW} />);
+    expect(document.querySelectorAll("[data-router-plan-blocked]")).toHaveLength(0);
+    expect(routerPlanStateText([account({ status: "blocked", retryAt: NOW + 3_600_000 })], NOW)).toBe("Blocked · back in 1h 0m");
+    expect(routerPlanStateText([account({ status: "cooling" }), account({ ref: "b", status: "disabled" })], NOW)).toBe("Cooling");
+    expect(routerPlanStateText([account({ status: "blocked" }), account({ ref: "b" })], NOW)).toBeNull();
   });
 
   it("says so when the router reports no accounts", () => {

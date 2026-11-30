@@ -316,6 +316,10 @@ function tightest(windows: readonly UsageWindow[]): UsageWindow | undefined {
  * when every account in it is: its window is its best serving account's tightest window. A plan whose accounts are all
  * blocked or cooling is blocked until the first comes back. A plan with no serving account that has a reading shows
  * nothing, never 0%. The tightest plan comes first, so the tile reads it.
+ *
+ * The tile says what the router can still serve (the lead's call, router plan v2 B-5a): a blocked plan's window is
+ * left out while any other plan still serves, so one spent plan never turns the router's tile red; the detail's
+ * accounts list shows that plan blocked. Only when every plan is blocked does the tile read blocked.
  */
 export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): UsageWindow[] {
   const plans = new Map<string, RouterUsageAccount[]>();
@@ -355,7 +359,9 @@ export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): Us
       });
     }
   }
-  return windows.toSorted((a, b) => (b.blocked ? 101 : b.usedPercent) - (a.blocked ? 101 : a.usedPercent));
+  const blockedPlans = windows.filter((window) => window.blocked).length;
+  const shown = blockedPlans < plans.size ? windows.filter((window) => !window.blocked) : windows;
+  return shown.toSorted((a, b) => (b.blocked ? 101 : b.usedPercent) - (a.blocked ? 101 : a.usedPercent));
 }
 
 async function fetchQuotaWindows(params: {
