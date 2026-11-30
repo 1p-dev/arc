@@ -149,6 +149,14 @@ describe("push.register", () => {
     expect((await listPushRegistrations(baseDir))[0]).toMatchObject({ deviceId: "a-tablet", userId: null });
   });
 
+  it("keeps the phone's platform device id, for the relay to check the device by", async () => {
+    await call("push.register", { ...iosRegistration, platformDeviceId: "dev_7Hq2" }, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]?.platformDeviceId).toBe("dev_7Hq2");
+    // Registering again without one says the phone has none now.
+    await call("push.register", iosRegistration, "sams-phone");
+    expect((await listPushRegistrations(baseDir))[0]).not.toHaveProperty("platformDeviceId");
+  });
+
   it("succeeds though nothing can be sent: the answer does not depend on a provider", async () => {
     serviceRunning = false;
     expect(await call("push.register", iosRegistration, "sams-phone")).toMatchObject({
@@ -176,6 +184,8 @@ describe("push.register", () => {
     ["a property that is not in the contract", { ...iosRegistration, deviceId: "somebody-elses-phone" }],
     ["a preview that is not a boolean", { ...iosRegistration, preview: "yes" }],
     ["an oversized device name", { ...iosRegistration, deviceName: "n".repeat(257) }],
+    ["an oversized platform device id", { ...iosRegistration, platformDeviceId: "d".repeat(129) }],
+    ["a platform device id with a space in it", { ...iosRegistration, platformDeviceId: "dev 1" }],
     ["no params at all", undefined],
   ])("refuses %s, and stores nothing", async (_name, params) => {
     const answer = await call("push.register", params, "sams-phone");

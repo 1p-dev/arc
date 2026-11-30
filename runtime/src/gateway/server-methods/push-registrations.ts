@@ -106,6 +106,7 @@ export function createPushRegistrationHandlers(
           deviceName: params.deviceName,
           locale: params.locale,
           preview: params.preview,
+          platformDeviceId: params.platformDeviceId,
         });
         // Never the token: it is the address a notification is sent to.
         context.logGateway.info(

@@ -41,6 +41,12 @@ export const PushRegisterParamsSchema = Type.Object(
     deviceName: Type.Optional(Type.String({ maxLength: 256 })),
     locale: Type.Optional(Type.String({ maxLength: 64 })),
     preview: Type.Optional(Type.Boolean()),
+    /**
+     * The phone's device on the platform (the `device_id` of its platform
+     * token), for a phone signed in through the platform. A relayed send names
+     * it so the platform's relay refuses a device it ended.
+     */
+    platformDeviceId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[\\x21-\\x7e]+$" })),
   },
   { additionalProperties: false },
 );

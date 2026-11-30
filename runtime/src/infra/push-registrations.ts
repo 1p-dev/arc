@@ -49,6 +49,13 @@ export type PushRegistration = {
   preview: boolean;
   /** The key a notification's `chatRef` is a digest under: 32 random bytes, base64url. The phone's, and nobody else's. */
   refKey: string;
+  /**
+   * The phone's device on the platform (the `device_id` of its platform
+   * token), as the phone said when it registered. A relayed send names it so
+   * the platform's relay can refuse a device it ended. Absent for a phone
+   * paired on the instance itself.
+   */
+  platformDeviceId?: string;
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -58,6 +65,8 @@ type PushRegistrationStateFile = { version: 1; registrations: PushRegistration[]
 const STATE_VERSION = 1;
 const MAX_DEVICE_NAME_CHARS = 64;
 const MAX_LOCALE_CHARS = 35;
+/** The platform relay's limit on the `deviceId` it is sent. */
+export const MAX_PLATFORM_DEVICE_ID_CHARS = 128;
 const REF_KEY_BYTES = 32;
 const REF_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -98,6 +107,14 @@ function optionalText(value: unknown, maxChars: number): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+/** A platform device id as the relay takes it: printable, no spaces, at most 128 characters; anything else is none. */
+function platformDeviceIdOf(value: unknown): string | undefined {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed.length > 0 && trimmed.length <= MAX_PLATFORM_DEVICE_ID_CHARS && /^[\x21-\x7e]+$/.test(trimmed)
+    ? trimmed
+    : undefined;
+}
+
 function finiteMs(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0;
 }
@@ -115,6 +132,7 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
   }
   const deviceName = optionalText(record.deviceName, MAX_DEVICE_NAME_CHARS);
   const locale = optionalText(record.locale, MAX_LOCALE_CHARS);
+  const platformDeviceId = platformDeviceIdOf(record.platformDeviceId);
   return {
     deviceId,
     userId: typeof record.userId === "string" && record.userId.trim() ? record.userId.trim() : null,
@@ -125,6 +143,7 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
     ...(locale ? { locale } : {}),
     preview: record.preview === true,
     refKey: storedRefKey(record) ?? newRefKey(),
+    ...(platformDeviceId ? { platformDeviceId } : {}),
     createdAtMs: finiteMs(record.createdAtMs),
     updatedAtMs: finiteMs(record.updatedAtMs),
   };
@@ -164,6 +183,8 @@ export type RegisterPushTokenParams = {
   deviceName?: string;
   locale?: string;
   preview?: boolean;
+  /** The phone's platform device id, when it signed in through the platform. */
+  platformDeviceId?: string;
   now?: number;
   baseDir?: string;
 };
@@ -186,6 +207,7 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
     const previous = all.find((row) => sameSlot(row) && sameToken(row)) ?? all.find(sameSlot);
     const deviceName = optionalText(params.deviceName, MAX_DEVICE_NAME_CHARS);
     const locale = optionalText(params.locale, MAX_LOCALE_CHARS);
+    const platformDeviceId = platformDeviceIdOf(params.platformDeviceId);
     const next: PushRegistration = {
       deviceId,
       userId: params.userId,
@@ -196,6 +218,7 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       ...(locale ? { locale } : {}),
       preview: params.preview === true,
       refKey: all.find(sameSlot)?.refKey ?? newRefKey(),
+      ...(platformDeviceId ? { platformDeviceId } : {}),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,
     };

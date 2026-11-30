@@ -214,6 +214,22 @@ describe("the phone notification registrations", () => {
     expect(renewed.refKey).toBe(first.refKey);
   });
 
+  it("keeps a platform device id the relay can take, and drops one it cannot", async () => {
+    const register = (platformDeviceId: string) =>
+      registerPushToken({
+        deviceId: "phone-1",
+        userId: null,
+        token: APNS_A,
+        kind: "apns",
+        appId: APP,
+        platformDeviceId,
+        baseDir,
+      });
+    expect((await register("  dev_7Hq2 ")).platformDeviceId).toBe("dev_7Hq2");
+    expect(await register("d".repeat(129))).not.toHaveProperty("platformDeviceId");
+    expect(await register("dev 1")).not.toHaveProperty("platformDeviceId");
+  });
+
   it("a row stored before the key existed is given one on read, and keeps it", async () => {
     await iphone("phone-1", APNS_A, { now: 7 });
     const filePath = resolvePushRegistrationsPath(baseDir);
