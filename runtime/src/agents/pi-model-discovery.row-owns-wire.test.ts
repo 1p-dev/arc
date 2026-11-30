@@ -8,8 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import githubCopilotPlugin from "../../extensions/github-copilot/index.js";
-import opencodePlugin from "../../extensions/opencode/index.js";
 import opencodeGoPlugin from "../../extensions/opencode-go/index.js";
+import opencodePlugin from "../../extensions/opencode/index.js";
 import playerOneModelsPlugin from "../../extensions/player-one-models/index.js";
 import playerOneProviderPlugin from "../../extensions/player-one-provider/index.js";
 import vercelAiGatewayPlugin from "../../extensions/vercel-ai-gateway/index.js";
@@ -29,7 +29,14 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
     await importOriginal<typeof import("../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([githubCopilotPlugin, opencodePlugin, opencodeGoPlugin, playerOneModelsPlugin, playerOneProviderPlugin, vercelAiGatewayPlugin]);
+useBundledProviderPlugins([
+  githubCopilotPlugin,
+  opencodePlugin,
+  opencodeGoPlugin,
+  playerOneModelsPlugin,
+  playerOneProviderPlugin,
+  vercelAiGatewayPlugin,
+]);
 
 /**
  * #164, the curated row owns its wire (operator ruling, 22 Nov 2026). Connecting a built-in provider on Accounts

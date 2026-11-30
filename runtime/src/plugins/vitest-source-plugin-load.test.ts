@@ -49,7 +49,8 @@ describe("a bundled extension loaded from source in a vitest run", () => {
 
   it("is warned about once per test file and plugin by default, and goes ahead", () => {
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    const call = () => checkVitestSourcePluginLoad({ pluginId: "warn-probe", source: ANTHROPIC_ENTRY }, { VITEST: "true" });
+    const call = () =>
+      checkVitestSourcePluginLoad({ pluginId: "warn-probe", source: ANTHROPIC_ENTRY }, { VITEST: "true" });
     expect(call).not.toThrow();
     expect(call).not.toThrow();
     const lines = stderr.mock.calls.map(([chunk]) => String(chunk)).filter((line) => line.includes("warn-probe"));

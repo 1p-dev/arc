@@ -83,7 +83,9 @@ export function providersRuntimeStandIn<T extends { resolvePluginProviders: Reso
       const held = new Set(standInPlugins.map((plugin) => plugin.id));
       const standIns = all().filter((provider) => provider.pluginId !== undefined && only.includes(provider.pluginId));
       const rest = only.filter((id) => !held.has(id));
-      return rest.length > 0 ? [...standIns, ...actual.resolvePluginProviders({ ...params, onlyPluginIds: rest })] : standIns;
+      return rest.length > 0
+        ? [...standIns, ...actual.resolvePluginProviders({ ...params, onlyPluginIds: rest })]
+        : standIns;
     },
   };
 }
