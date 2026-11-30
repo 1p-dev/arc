@@ -234,7 +234,11 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                       onSelect={() => selectStatusTab(tab.value)}
                       className="gap-[9px]"
                     >
-                      <ProviderStatusGlyph family={tab.chip.family} providerId={tab.chip.provider?.provider} />
+                      <ProviderStatusGlyph
+                        family={tab.chip.family}
+                        providerId={tab.chip.provider?.provider}
+                        usageKind={tab.chip.provider?.usageKind}
+                      />
                       <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                       <span
                         className={cn(

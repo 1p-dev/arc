@@ -73,8 +73,7 @@ function accountForDropdown(
   return null;
 }
 
-type HeaderProviderFamily =
-  | "Player One"
+type KnownHeaderProviderFamily =
   | "Claude"
   | "ChatGPT"
   | "Kimi Code"
@@ -85,9 +84,11 @@ type HeaderProviderFamily =
   /** A router reporting the accounts behind it (CLIProxyAPI): one tile per router, named by the router. */
   | "Router";
 
+/** Known families plus any `usageKind`-driven provider's own `displayName` (e.g. `cpa-key-billing`). */
+type HeaderProviderFamily = KnownHeaderProviderFamily | (string & {});
+
 /** Provider ids (runtime provider strings) that back each header meter chip. */
-const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
-  "Player One": ["player-one-provider"],
+const CHIP_PROVIDER_IDS: Partial<Record<KnownHeaderProviderFamily, string[]>> = {
   Claude: ["anthropic"],
   ChatGPT: ["openai-codex", "openai"],
   "Kimi Code": ["kimi", "kimi-code", "kimi-coding"],
@@ -98,19 +99,39 @@ const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   Google: ["antigravity"],
 };
 
+function chipProviderIds(family: HeaderProviderFamily): string[] | undefined {
+  return Object.hasOwn(CHIP_PROVIDER_IDS, family)
+    ? CHIP_PROVIDER_IDS[family as KnownHeaderProviderFamily]
+    : undefined;
+}
+
 /**
  * Does this tile's provider supply usage: a usage reader in the runtime (`UsageProviderId`,
- * runtime/src/infra/provider-usage.types.ts) reporting its limits or balance? True for every family above, whose tiles
- * read a usage snapshot, whether or not a figure has arrived yet. False for a tile that counts tokens from the local
- * session index instead: Ollama always, and Grok while no xAI sign-in has a usage reading.
+ * runtime/src/infra/provider-usage.types.ts) reporting its limits or balance? True for every family above and every
+ * `usageKind`-driven snapshot, whose tiles read a usage snapshot whether or not a figure has arrived yet. False for a
+ * tile that counts tokens from the local session index instead: Ollama always, and Grok while no xAI sign-in has a
+ * usage reading.
  */
-export function headerChipSuppliesUsage(chip: Pick<HeaderChip, "family" | "countsTokens">): boolean {
-  return !chip.countsTokens && (chip.family === "Router" || CHIP_PROVIDER_IDS[chip.family] !== undefined);
+export function headerChipSuppliesUsage(
+  chip: Pick<HeaderChip, "family" | "countsTokens"> & { provider?: ProviderUsageSnapshot | null },
+): boolean {
+  return (
+    !chip.countsTokens &&
+    (chip.family === "Router" ||
+      isRouterUsage(chip.provider) ||
+      isCpaKeyBillingUsage(chip.provider) ||
+      chipProviderIds(chip.family) !== undefined)
+  );
 }
 
 /** A router's usage snapshot: its tile follows its pools, and its detail lists the accounts behind it. */
 export function isRouterUsage(snapshot: ProviderUsageSnapshot | null | undefined): boolean {
   return snapshot?.usageKind === "router-accounts";
+}
+
+/** A per-key billing usage snapshot (`cpa-key-billing`): remaining-% meters, per-key plan, and one tile per key. */
+export function isCpaKeyBillingUsage(snapshot: ProviderUsageSnapshot | null | undefined): boolean {
+  return snapshot?.usageKind === "cpa-key-billing";
 }
 
 /** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
@@ -273,28 +294,97 @@ export function buildHeaderChips(args: {
     return chips;
   };
 
-  const singleCardChip = (family: "Player One" | "Kimi Code" | "Kimi API"): HeaderChip[] => {
+  // Filter per-key snapshots against onboard.status when account rows exist for the provider:
+  // drop operator-disabled keys and stale snapshots for removed keys, while leaving accounts-less
+  // test/loading inputs untouched.
+  const filterVisibleKeySnapshots = (
+    snaps: ProviderUsageSnapshot[],
+    matchesProvider: (provider: string) => boolean,
+  ): ProviderUsageSnapshot[] => {
+    if (!accounts) return snaps;
+    const hasProviderProfiles = Object.values(accounts.byProfile).some((acc) => matchesProvider(acc.provider));
+    return snaps.filter((snap) => {
+      if (!snap.profileId) return true;
+      const acc = accounts.byProfile[snap.profileId];
+      if (acc) return !isDisableStanding(acc.disabled, now);
+      return !hasProviderProfiles;
+    });
+  };
+
+  // Q5 tile keys: a single-key provider keeps its family key (e.g. "Player One", "Kimi Code")
+  // so held tile order and saved mutes don't move; multiple keys emit one tile per profileId.
+  const makeKeyChips = (family: HeaderProviderFamily, snaps: ProviderUsageSnapshot[]): HeaderChip[] => {
+    const single = snaps.length === 1;
+    return snaps.map((snap, index): HeaderChip => {
+      const percents = snap.windows.length ? pickHeaderWindows(snap.windows) : [];
+      const account = snap.profileId ? (accounts?.byProfile[snap.profileId] ?? null) : null;
+      const customName = account?.customName?.trim();
+      const fallbackName = customName ? undefined : snap.accountLabel?.trim() || undefined;
+      return {
+        key: single ? family : (snap.profileId ?? `${snap.provider}:${index}`),
+        family,
+        ...(snap.profileId ? { profileId: snap.profileId } : {}),
+        provider: snap,
+        percents,
+        max: percents.length > 0 ? Math.max(...percents) : 0,
+        tokenUsage: null,
+        account,
+        ...(fallbackName ? { name: fallbackName } : {}),
+      };
+    });
+  };
+
+  // A provider billed per key via cpa-key-billing (e.g. Player One Provider): keyed on
+  // `snapshot.usageKind === "cpa-key-billing"`, never on a hardcoded family name or provider id.
+  const cpaKeyBillingChips = (): HeaderChip[] => {
+    const byProvider = new Map<string, ProviderUsageSnapshot[]>();
+    for (const snap of providers) {
+      if (!isCpaKeyBillingUsage(snap)) continue;
+      const id = snap.provider.toLowerCase();
+      const group = byProvider.get(id) ?? [];
+      group.push(snap);
+      byProvider.set(id, group);
+    }
+    const chips: HeaderChip[] = [];
+    for (const [providerId, snaps] of byProvider) {
+      const own = (provider: string) => provider.toLowerCase() === providerId;
+      if (accounts && !accounts.providerIds.some(own)) continue;
+      if (providerFamilySwitchedOff(accounts, own)) continue;
+      if (allAccountsOperatorDisabled(accounts, own, now)) continue;
+      const visible = filterVisibleKeySnapshots(snaps, own);
+      if (visible.length === 0) continue;
+      chips.push(...makeKeyChips(visible[0].displayName, visible));
+    }
+    return chips;
+  };
+
+  const singleCardChip = (family: "Kimi Code" | "Kimi API"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
-    const snap = providers.find((provider) => ids.includes(provider.provider.toLowerCase()));
-    const configured = (accounts?.providerIds ?? []).some((provider) =>
-      ids.includes(provider.toLowerCase()),
-    );
+    const matchesFamily = (provider: string) => ids.includes(provider.toLowerCase());
+    const snaps = providers.filter((provider) => matchesFamily(provider.provider));
+    const configured = (accounts?.providerIds ?? []).some(matchesFamily);
     // Once onboard.status is available it is authoritative. Do not keep a
     // removed provider visible from a stale usage snapshot.
-    if ((accounts && !configured) || (!accounts && !snap)) {
+    if ((accounts && !configured) || (!accounts && snaps.length === 0)) {
       return [];
     }
-    if (allAccountsOperatorDisabled(accounts, (provider) => ids.includes(provider.toLowerCase()), now)) {
+    if (providerFamilySwitchedOff(accounts, matchesFamily)) {
       return [];
     }
-    const percents = snap?.windows.length ? pickHeaderWindows(snap.windows) : [];
+    if (allAccountsOperatorDisabled(accounts, matchesFamily, now)) {
+      return [];
+    }
+    const visible = filterVisibleKeySnapshots(snaps, matchesFamily);
+    if (visible.length > 0) {
+      return makeKeyChips(family, visible);
+    }
     return [
       {
         key: family,
         family,
-        provider: snap ?? null,
-        percents,
-        max: percents.length > 0 ? Math.max(...percents) : 0,
+        provider: null,
+        percents: [],
+        max: 0,
         tokenUsage: null,
         account: null,
       },
@@ -402,7 +492,7 @@ export function buildHeaderChips(args: {
       });
 
   return [
-    ...singleCardChip("Player One"),
+    ...cpaKeyBillingChips(),
     ...routerChips(),
     ...familyChips("Claude"),
     ...familyChips("ChatGPT"),
@@ -424,7 +514,7 @@ export function buildHeaderChips(args: {
 export function headerChipProviderId(chip: HeaderChip): string | undefined {
   const direct = chip.provider?.provider ?? chip.account?.provider;
   if (direct) return direct.toLowerCase();
-  const ids = CHIP_PROVIDER_IDS[chip.family];
+  const ids = chipProviderIds(chip.family);
   if (ids?.length) return ids[0];
   if (chip.family === "Ollama") return "ollama";
   return undefined;

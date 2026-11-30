@@ -17,7 +17,13 @@ import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
-import { headerChipProviderId, isRouterUsage, type HeaderChip, type HeaderStatusTab } from "./header-chips";
+import {
+  headerChipProviderId,
+  isCpaKeyBillingUsage,
+  isRouterUsage,
+  type HeaderChip,
+  type HeaderStatusTab,
+} from "./header-chips";
 import { accountHasDetails, detailFlag, detailString, planTierLabel } from "./account-plan";
 import { AccountAlertLine } from "./AccountAlertLine";
 import { ProviderUsagePanel, TokenUsagePanel } from "./AccountUsagePanels";
@@ -27,21 +33,10 @@ import type { HeaderTileState } from "./tile-state";
 
 /** The provider id a chip's service status page is published under. */
 function providerStatusId(chip: HeaderChip): string | undefined {
-  return (
-    chip.provider?.provider ??
-    chip.account?.provider ??
-    (chip.family === "Claude"
-      ? "anthropic"
-      : chip.family === "ChatGPT"
-        ? "openai-codex"
-        : chip.family === "Kimi Code"
-          ? "kimi"
-          : chip.family === "Kimi API"
-            ? "moonshot"
-            : chip.family === "Grok"
-              ? "xai"
-              : undefined)
-  );
+  if (chip.provider?.provider) return chip.provider.provider.toLowerCase();
+  if (chip.account?.provider) return chip.account.provider.toLowerCase();
+  if (chip.family === "Ollama" || chip.family === "Google") return undefined;
+  return headerChipProviderId(chip);
 }
 
 /**
@@ -186,13 +181,13 @@ function AccountHeader({
             {subtitle.join("\u00a0· ")}
           </span>
         ) : null}
-        {/* A harness sign-in's plan (or Player One's per-key plan) comes directly from its usage snapshot. */}
+        {/* A harness sign-in's plan (or a cpa-key-billing key's plan) comes directly from its usage snapshot. */}
         <AccountTags
           plan={
-            account
-              ? planTierLabel(account)
-              : chip.provider?.signIn || chip.family === "Player One"
-                ? chip.provider?.plan
+            chip.provider?.signIn || isCpaKeyBillingUsage(chip.provider)
+              ? chip.provider?.plan
+              : account
+                ? planTierLabel(account)
                 : undefined
           }
           uses={uses}
