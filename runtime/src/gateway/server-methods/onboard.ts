@@ -21,6 +21,7 @@ import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
+import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -162,8 +163,19 @@ export const onboardHandlers: GatewayRequestHandlers = {
    */
   "onboard.auth.remove": async ({ params, respond, context }) => {
     try {
+      const input = params as { profileId?: unknown; acknowledgeReferences?: unknown } | undefined;
+      // Removing a provider's last account disconnects it: what still names the provider is checked first, and
+      // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
+      const last = typeof input?.profileId === "string" ? lastAccountProvider(input.profileId.trim()) : undefined;
+      if (last) {
+        const gate = await disconnectGate(last, input?.acknowledgeReferences);
+        if (!gate.go) {
+          respond(false, gate.payload, undefined);
+          return;
+        }
+      }
       const result = await handleOnboardAuthRemove({
-        profileId: (params as { profileId?: unknown } | undefined)?.profileId,
+        profileId: input?.profileId,
         stateDir: resolvePlayerOneStateDir(),
         log: context.logGateway,
       });

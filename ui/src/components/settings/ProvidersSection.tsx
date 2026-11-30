@@ -30,6 +30,8 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
+import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
+import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
@@ -930,65 +932,82 @@ export function ProvidersSection({
 
   const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // A removal that would disconnect a provider while things still name it answers with the list and removes
+  // nothing; it is asked about here, and "Disconnect anyway" sends the same removal with the list's fingerprint.
+  const [referencesAsk, setReferencesAsk] = useState<{ profileId: string; name: string; left: ReferencesLeft } | null>(null);
+
+  const removeAccount = useCallback((profileId: string, acknowledgeReferences?: string) => {
+    void (async () => {
+      setRemoving(profileId);
+      try {
+        const provider = providers.find(p => p.id === profileId);
+        const isConfigProvider = profileId.endsWith(":config");
+        const ack = acknowledgeReferences ? { acknowledgeReferences } : {};
+        const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
+          const left = referencesLeftOf(res);
+          if (!left) return false;
+          setReferencesAsk({ profileId, name: provider ? accountName(provider) : providerDisplayName(left.from), left });
+          return true;
+        };
+
+        if (isConfigProvider && provider) {
+          // Provider CONNECTION lives in the runtime providers store now; the
+          // config-resolution overlay re-injects any store provider the config
+          // lacks. So removing it from config alone makes it "come back" on the
+          // next read -- delete it from the store FIRST so it stays gone. Then
+          // the config.patch below clears any lingering config copy (transition).
+          const deleted = await gw.request("providers.delete", { id: provider.provider, ...ack }).catch(() => undefined);
+          if (deleted && askAbout(deleted)) return;
+          // Config-based provider: remove from models.providers via config.patch
+          const configRes = await gw.request("config.get", {});
+          if (configRes.ok) {
+            const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
+            const baseHash = configPayload.hash;
+            const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
+            // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
+            // the UI acknowledges on the operator's behalf (human-supervised).
+            const patchParams: Record<string, unknown> = {
+              raw,
+              acknowledged_skills_loaded: true,
+            };
+            if (baseHash) patchParams.baseHash = baseHash;
+            const patchRes = await gw.request("config.patch", patchParams);
+            if (patchRes.ok) {
+              setProviders(prev => prev.filter(p => p.id !== profileId));
+              setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+            } else {
+              showRemoveError(provider.provider, patchRes.error?.message);
+            }
+          }
+        } else {
+          const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
+          if (askAbout(res)) return;
+          if (res.ok) {
+            setProviders(prev => prev.filter(p => p.id !== profileId));
+            setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+          } else {
+            showRemoveError(provider?.provider ?? profileId, res.error?.message);
+          }
+        }
+      } catch (err) {
+        showRemoveError(profileId, err instanceof Error ? err.message : String(err));
+      } finally {
+        setRemoving(null);
+      }
+    })();
+  }, [gw, providers]);
+
   const handleRemoveClick = useCallback((profileId: string) => {
     if (confirmRemove === profileId) {
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
       setConfirmRemove(null);
-      void (async () => {
-        setRemoving(profileId);
-        try {
-          const provider = providers.find(p => p.id === profileId);
-          const isConfigProvider = profileId.endsWith(":config");
-
-          if (isConfigProvider && provider) {
-            // Provider CONNECTION lives in the runtime providers store now; the
-            // config-resolution overlay re-injects any store provider the config
-            // lacks. So removing it from config alone makes it "come back" on the
-            // next read -- delete it from the store FIRST so it stays gone. Then
-            // the config.patch below clears any lingering config copy (transition).
-            await gw.request("providers.delete", { id: provider.provider }).catch(() => {});
-            // Config-based provider: remove from models.providers via config.patch
-            const configRes = await gw.request("config.get", {});
-            if (configRes.ok) {
-              const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
-              const baseHash = configPayload.hash;
-              const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
-              // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
-              // the UI acknowledges on the operator's behalf (human-supervised).
-              const patchParams: Record<string, unknown> = {
-                raw,
-                acknowledged_skills_loaded: true,
-              };
-              if (baseHash) patchParams.baseHash = baseHash;
-              const patchRes = await gw.request("config.patch", patchParams);
-              if (patchRes.ok) {
-                setProviders(prev => prev.filter(p => p.id !== profileId));
-                setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-              } else {
-                showRemoveError(provider.provider, patchRes.error?.message);
-              }
-            }
-          } else {
-            const res = await gw.request("onboard.auth.remove", { profileId });
-            if (res.ok) {
-              setProviders(prev => prev.filter(p => p.id !== profileId));
-              setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-            } else {
-              showRemoveError(provider?.provider ?? profileId, res.error?.message);
-            }
-          }
-        } catch (err) {
-          showRemoveError(profileId, err instanceof Error ? err.message : String(err));
-        } finally {
-          setRemoving(null);
-        }
-      })();
+      removeAccount(profileId);
     } else {
       setConfirmRemove(profileId);
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = setTimeout(() => setConfirmRemove(null), 3000);
     }
-  }, [gw, confirmRemove, providers]);
+  }, [confirmRemove, removeAccount]);
 
   const handleClearCooldown = useCallback(async (p: ProviderInfo) => {
     setClearingCooldown(p.id);
@@ -2295,6 +2314,17 @@ export function ProvidersSection({
           }}
         />
       )}
+      {/* A disconnect that would leave things naming the provider asks once, with the counts. */}
+      <DisconnectReferencesDialog
+        name={referencesAsk?.name ?? ""}
+        left={referencesAsk?.left ?? null}
+        onCancel={() => setReferencesAsk(null)}
+        onConfirm={(left) => {
+          const target = referencesAsk;
+          setReferencesAsk(null);
+          if (target) removeAccount(target.profileId, left.fingerprint);
+        }}
+      />
 
       {/* Full provider-detail modal -- opened by clicking a provider row. */}
       {detailProvider && (

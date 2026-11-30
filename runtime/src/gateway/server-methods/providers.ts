@@ -105,6 +105,7 @@ import {
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -784,13 +785,20 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { id } = params as { id: string };
+    const { id, acknowledgeReferences } = params as { id: string; acknowledgeReferences?: string };
     const existing = getProvider(id);
     if (isLinkedRouterProvider(existing) && !isAuthoritativeRouterOperator(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, LINKED_ROUTER_OPERATOR_ONLY_MESSAGE));
       return;
     }
     try {
+      // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
+      // is removed and the answer lists it (`disconnect-references.ts`).
+      const gate = await disconnectGate(id, acknowledgeReferences);
+      if (!gate.go) {
+        respond(false, gate.payload, undefined);
+        return;
+      }
       // "Remove a provider" removes every runtime credential binding, not just
       // the store row. Provider-owned vault items are deleted; independently
       // captured source items are retained with this integration grant revoked.

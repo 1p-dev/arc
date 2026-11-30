@@ -30,6 +30,12 @@ const authProfiles = vi.hoisted(() => ({
   ),
 }));
 
+// The disconnect check reads every store; these tests set its answer (its own tests are disconnect-references.test.ts).
+const gate = vi.hoisted(() => ({
+  disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
+}));
+vi.mock("./disconnect-references.js", () => gate);
+
 vi.mock("../../agents/model-provider-cache.js", () => ({ flushModelProviderCaches }));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
@@ -67,6 +73,7 @@ describe("providers.* handlers", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "providers-rpc-"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     flushModelProviderCaches.mockClear();
+    gate.disconnectGate.mockReset().mockResolvedValue({ go: true });
     authProfiles.deleteForProvider.mockReset().mockResolvedValue({
       status: "updated",
       removedProfiles: [],
@@ -218,6 +225,35 @@ describe("providers.* handlers", () => {
     await set.run();
     const after = listed(set.respond);
     expect(after.find((row) => row.id === "cliproxy")).not.toHaveProperty("needsAddress");
+  });
+
+  it("delete removes nothing while things still name the connection, and answers the list (T-763d03a052cd)", async () => {
+    await call("providers.set", {
+      provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
+    }).run();
+    const payload = { error: "references_left", message: "1 cron job still name a.", check: { fingerprint: "fp1" } };
+    gate.disconnectGate.mockResolvedValueOnce({ go: false, payload });
+
+    const del = call("providers.delete", { id: "a" });
+    await del.run();
+
+    expect(gate.disconnectGate).toHaveBeenCalledWith("a", undefined);
+    expect(ok(del.respond)?.[0]).toBe(false);
+    expect(ok(del.respond)?.[1]).toEqual(payload);
+    expect(getProvider("a")).toBeDefined();
+    expect(authProfiles.deleteForProvider).not.toHaveBeenCalled();
+    expect(flushModelProviderCaches).not.toHaveBeenCalled();
+  });
+
+  it("delete passes the acknowledgement to the check and removes it when the check lets it go", async () => {
+    await call("providers.set", {
+      provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
+    }).run();
+    const del = call("providers.delete", { id: "a", acknowledgeReferences: "fp1" });
+    await del.run();
+    expect(gate.disconnectGate).toHaveBeenCalledWith("a", "fp1");
+    expect(ok(del.respond)?.[0]).toBe(true);
+    expect(getProvider("a")).toBeUndefined();
   });
 
   it("does not hide a provider when durable auth-profile removal fails", async () => {

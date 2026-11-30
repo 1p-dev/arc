@@ -531,6 +531,11 @@ export const ProvidersSetParamsSchema = Type.Object(
 export const ProvidersDeleteParamsSchema = Type.Object(
   {
     id: NonEmptyString,
+    /**
+     * The fingerprint a `references_left` answer gave: disconnect although harness agents, cron jobs, chats, routing
+     * or settings still name the connection. Taken only while that exact list stands.
+     */
+    acknowledgeReferences: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
