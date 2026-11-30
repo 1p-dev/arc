@@ -849,6 +849,7 @@ export class AcpSessionManager {
         identity: initializedIdentity,
         mode: input.mode,
         ...(Object.keys(effectiveRuntimeOptions).length > 0 ? { runtimeOptions: effectiveRuntimeOptions } : {}),
+        ...(input.effort && input.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
@@ -1098,6 +1099,9 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: nextOptions,
+        clearEffortDefault: ["thought_level", "reasoning_effort", "effort"].some((effortKey) =>
+          Boolean(inferredPatch.backendExtras?.[effortKey]),
+        ),
       });
       return nextOptions;
     });
@@ -1129,6 +1133,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: nextOptions,
+        clearEffortDefault: validatedPatch.backendExtras !== undefined,
       });
       return nextOptions;
     });
@@ -1168,6 +1173,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: {},
+        clearEffortDefault: true,
       });
       return {};
     });
@@ -2181,6 +2187,7 @@ export class AcpSessionManager {
       ...(nextIdentity ? { identity: nextIdentity } : {}),
       mode: params.meta.mode,
       ...(Object.keys(nextRuntimeOptions).length > 0 ? { runtimeOptions: nextRuntimeOptions } : {}),
+      ...(previousMeta.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
       state: previousMeta.state,
       lastActivityAt: now,
@@ -2290,6 +2297,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     options: AcpSessionRuntimeOptions;
+    clearEffortDefault?: boolean;
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
@@ -2311,6 +2319,11 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           runtimeOptions: hasOptions ? normalized : undefined,
+          ...(!params.clearEffortDefault &&
+          base.effortFromAgentDefault &&
+          normalized.backendExtras?.[HARNESS_EFFORT_CATEGORY]
+            ? { effortFromAgentDefault: true as const }
+            : {}),
           cwd: normalized.cwd,
           state: base.state,
           lastActivityAt: Date.now(),
@@ -2509,6 +2522,7 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           ...(base.runtimeOptions ? { runtimeOptions: base.runtimeOptions } : {}),
+          ...(base.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
           ...(base.cwd ? { cwd: base.cwd } : {}),
           state: params.state,
           lastActivityAt: Date.now(),

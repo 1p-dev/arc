@@ -58,6 +58,8 @@ export type AcpInitializeSessionInput = {
   model?: string;
   /** The effort it runs at, by the harness's own name for it, already checked; absent, its harness's own. */
   effort?: string;
+  /** True when `effort` was seeded from the agent's `harness.effort` default rather than explicitly picked. */
+  effortFromAgentDefault?: true;
   backendId?: string;
 };
 

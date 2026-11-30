@@ -13,18 +13,22 @@ function reads(profiles: Record<string, string[]>, rule?: string, pool: string[]
 }
 
 describe("a harness session's candidate models", () => {
-  it("are its agent's profile's chain, levels and accounts off, in order, with their providers", () => {
+  it("are its agent's profile's chain, accounts off and entry levels kept, in order, with their providers", () => {
     const out = readHarnessSessionCandidates(
       { harness: "claude", profile: "gpt-coding" },
       reads({
-        "gpt-coding": ["openai-codex/gpt-6.2-sol[high]", "openrouter/z-ai/glm-5@work", "anthropic/claude-opus-5-5"],
+        "gpt-coding": [
+          "openai-codex/gpt-6.2-sol[high]",
+          "openrouter/z-ai/glm-5@work[low]",
+          "anthropic/claude-opus-5-5[default]",
+        ],
       }),
     );
     expect(out).toEqual({
       profile: "gpt-coding",
       models: [
-        { provider: "openai-codex", id: "gpt-6.2-sol" },
-        { provider: "openrouter", id: "z-ai/glm-5" },
+        { provider: "openai-codex", id: "gpt-6.2-sol", thinking: "high" },
+        { provider: "openrouter", id: "z-ai/glm-5", thinking: "low" },
         { provider: "anthropic", id: "claude-opus-5-5" },
       ],
       providers: ["openai-codex", "openrouter", "anthropic"],

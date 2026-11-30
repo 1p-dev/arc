@@ -21,8 +21,9 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { harnessRunsOnPlan, routableHarnessRef } from "../../agents/harness-model.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { resolveEffectiveEffortSpec } from "../../agents/providers/delegated-effort.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessEndpointModel, HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
@@ -66,15 +67,32 @@ function sizesOf(model: { contextWindow?: number; maxTokens?: number } | undefin
   return { ...(contextWindow ? { contextWindow } : {}), ...(maxTokens ? { maxTokens } : {}) };
 }
 
-/** A served model's effort as its row gives it, when the catalogue has a row for it. */
-function effortOf(provider: string, id: string): { effort?: { levels: string[]; default: string } } {
-  const spec = curatedEffortSpec(provider, id);
+/** A served model's effort as its effective catalogue row gives it (direct, delegated, or configured anthropic-messages). */
+function effortOf(
+  provider: string,
+  model: ListedModel["model"],
+  cfg: PlayerOneConfig | undefined,
+): { effort?: { levels: string[]; default: string } } {
+  const spec = resolveEffectiveEffortSpec({
+    provider,
+    modelId: model.id,
+    ...(model.api ? { api: model.api } : {}),
+    ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+    ...(cfg !== undefined ? { cfg } : {}),
+  });
   return spec ? { effort: { levels: [...spec.levels], default: spec.default } } : {};
 }
 
 /** A row the endpoint lists, as its model source gives it. */
 type ListedModel = {
-  model: { provider: string; id: string; api?: string; contextWindow?: number; maxTokens?: number };
+  model: {
+    provider: string;
+    id: string;
+    api?: string;
+    canonicalRef?: string;
+    contextWindow?: number;
+    maxTokens?: number;
+  };
 };
 
 /**
@@ -156,7 +174,7 @@ export async function readHarnessEndpointModels(params: {
         ...(several ? { provider } : {}),
         names: { ...rows.find((row) => row.id === model.id)?.harnessNames },
         ...sizesOf(model),
-        ...effortOf(provider, model.id),
+        ...effortOf(provider, model, params.cfg),
       }));
   });
   const own = harnessDefinitionOf(params.harness)?.endpoint?.surface;
@@ -209,6 +227,7 @@ export async function readHarnessEndpointModels(params: {
   return {
     main: main.id,
     provider: main.provider,
+    ...(main.thinking ? { thinking: main.thinking } : {}),
     served,
     ...profile,
     ...(surface && surface !== own ? { surface } : {}),

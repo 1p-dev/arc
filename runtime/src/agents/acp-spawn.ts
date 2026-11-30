@@ -82,6 +82,8 @@ export type SpawnAcpParams = {
   model?: string;
   /** The effort it runs at, already checked by the caller; absent, its harness's own. */
   effort?: string;
+  /** True when `effort` was seeded from the agent's `harness.effort` default rather than picked explicitly. */
+  effortFromAgentDefault?: true;
   /**
    * The project to file the child chat under, already checked by the caller (`team-chat/start-project.ts`); absent,
    * it lives in the starter's, as it always did.
@@ -210,6 +212,7 @@ async function initializeAcpSpawnRuntime(params: {
   cwd?: string;
   model?: string;
   effort?: string;
+  effortFromAgentDefault?: true;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -241,6 +244,7 @@ async function initializeAcpSpawnRuntime(params: {
     cwd: params.cwd,
     ...(params.model ? { model: params.model } : {}),
     ...(params.effort ? { effort: params.effort } : {}),
+    ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -484,6 +488,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cwd: spawnCwd,
       model: requestedModel,
       ...(params.effort ? { effort: params.effort } : {}),
+      ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);

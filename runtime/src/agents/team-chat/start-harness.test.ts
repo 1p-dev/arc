@@ -436,9 +436,11 @@ describe("the model and effort a harness is started on", () => {
     await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), effort: "high" });
     await startHarnessTeammate(START, TURN, deps);
     expect(spawned[0]?.params.effort).toBe("high");
+    expect(spawned[0]?.params.effortFromAgentDefault).toBe(true);
     await startHarnessTeammate({ ...START, label: "ui-parser-2", model: OTHER }, TURN, deps);
     expect(spawned[1]?.params.model).toBe(OTHER);
     expect(spawned[1]?.params.effort).toBeUndefined();
+    expect(spawned[1]?.params.effortFromAgentDefault).toBeUndefined();
   });
 });
 
