@@ -254,6 +254,20 @@ export function nodeProcessStreamCount(): number {
   return entries.size;
 }
 
+/**
+ * How many streams the gateway currently tracks as registered for `nodeId`.
+ * This is a gateway-tracked diagnostic count, not authoritative Sidekick occupancy.
+ */
+export function nodeProcessStreamCountForNode(nodeId: string): number {
+  let count = 0;
+  for (const entry of entries.values()) {
+    if (entry.listener.nodeId === nodeId) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function resetNodeProcessStreamsForTests(): void {
   entries.clear();
   slotState.waiters.clear();

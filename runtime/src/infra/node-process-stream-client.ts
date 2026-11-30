@@ -11,6 +11,7 @@ import {
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
 import { NodeProcessStreamRelay } from "./node-process-stream-relay.js";
 import {
+  nodeProcessStreamCountForNode,
   nodeProcessStreamSlotGeneration,
   notifyNodeProcessStreamSlotFreed,
   onNodeProcessStreamSlotFreed,
@@ -302,7 +303,10 @@ export async function openNodeProcessStream(
   ) {
     if (!waitedForSlot) {
       waitedForSlot = true;
-      log.info(`evt=process-stream-wait-slot node=${nodeId} stream=${tag}`);
+      const gatewayTrackedStreams = Math.max(0, nodeProcessStreamCountForNode(nodeId) - 1);
+      log.info(
+        `evt=process-stream-wait-slot node=${nodeId} stream=${tag} gatewayTrackedStreams=${gatewayTrackedStreams}`,
+      );
     }
     if (nodeProcessStreamSlotGeneration(nodeId) === genBeforeOpen) {
       const remaining = limitGiveUpAt - Date.now();
@@ -321,9 +325,19 @@ export async function openNodeProcessStream(
   }
   if (!opened.ok) {
     finish("refused", null);
+    if (opened.error.code === SIDEKICK_STREAM_LIMIT) {
+      log.warn(
+        `evt=process-stream-limit-refused node=${nodeId} stream=${tag} waited=${waitedForSlot} gatewayTrackedStreams=${nodeProcessStreamCountForNode(nodeId)}`,
+      );
+    }
     throw opened.error;
   }
   streamOpen = true;
+  if (endReason !== undefined) {
+    // The stream exited on the computer before `process.stream.open` answered, so `finish` ran before `streamOpen`
+    // was set and could not wake slot waiters yet.
+    notifyNodeProcessStreamSlotFreed(nodeId);
+  }
   const relayPath = launch.relay ? readRelayPath(opened.payload.relayPath, launch.relay.kind) : undefined;
   if (launch.relay && !relayPath) {
     // Started there without a socket its bridge can reach: ended there too, rather than run without Arc's MCP.

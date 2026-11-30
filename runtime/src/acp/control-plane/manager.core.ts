@@ -1149,7 +1149,7 @@ export class AcpSessionManager {
         sessionKey,
       });
       const resolvedMeta = requireReadySessionMeta(resolution);
-      const { runtime, handle } = await this.ensureRuntimeHandle({
+      const { runtime, handle } = await this.resolveRuntimeHandleForClose({
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
@@ -1922,7 +1922,7 @@ export class AcpSessionManager {
       let runtimeClosed = false;
       let runtimeNotice: string | undefined;
       try {
-        const { runtime, handle } = await this.ensureRuntimeHandle({
+        const { runtime, handle } = await this.resolveRuntimeHandleForClose({
           cfg: input.cfg,
           sessionKey,
           meta,
@@ -2014,6 +2014,37 @@ export class AcpSessionManager {
     });
   }
 
+  /**
+   * Resolves the runtime and handle for closing an existing session without calling `ensureSession` (avoiding
+   * spawning a new remote process stream just to close an uncached or already-ended session).
+   */
+  private async resolveRuntimeHandleForClose(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    meta: SessionAcpMeta;
+  }): Promise<{ runtime: AcpRuntime; handle: AcpRuntimeHandle }> {
+    const cached = this.getCachedRuntimeState(params.sessionKey);
+    if (cached) {
+      return { runtime: cached.runtime, handle: cached.handle };
+    }
+    const configuredBackend = (params.meta.backend || params.cfg.acp?.backend || "").trim();
+    const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey);
+    const runtimeOptions = resolveRuntimeOptionsFromMeta(params.meta);
+    const cwd = runtimeOptions.cwd ?? normalizeText(params.meta.cwd);
+    const ids = resolveRuntimeHandleIdentifiersFromIdentity(resolveSessionIdentityFromMeta(params.meta));
+    return {
+      runtime: backend.runtime,
+      handle: {
+        sessionKey: params.sessionKey,
+        backend: params.meta.backend || backend.id,
+        runtimeSessionName: params.meta.runtimeSessionName,
+        ...(cwd ? { cwd } : {}),
+        ...(ids.backendSessionId ? { backendSessionId: ids.backendSessionId } : {}),
+        ...(ids.agentSessionId ? { agentSessionId: ids.agentSessionId } : {}),
+      },
+    };
+  }
+
   private async ensureRuntimeHandle(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
@@ -2038,11 +2069,9 @@ export class AcpSessionManager {
       const agentMatches = cached.agent === agent;
       const modeMatches = cached.mode === mode;
       const cwdMatches = (cached.cwd ?? "") === (cwd ?? "");
+      const configMatches = backendMatches && agentMatches && modeMatches && cwdMatches;
       if (
-        backendMatches &&
-        agentMatches &&
-        modeMatches &&
-        cwdMatches &&
+        configMatches &&
         (await this.isCachedRuntimeHandleReusable({
           sessionKey: params.sessionKey,
           runtime: cached.runtime,
@@ -2057,6 +2086,11 @@ export class AcpSessionManager {
         };
       }
       this.clearCachedRuntimeState(params.sessionKey);
+      if (!configMatches) {
+        await cached.runtime.close({ handle: cached.handle, reason: "runtime-handle-replaced" }).catch((error) => {
+          logVerbose(`acp-manager: displaced runtime close failed for ${params.sessionKey}: ${String(error)}`);
+        });
+      }
     }
 
     this.enforceConcurrentSessionLimit({
@@ -2296,6 +2330,11 @@ export class AcpSessionManager {
     }
     if ((cached.cwd ?? "") !== (normalized.cwd ?? "")) {
       this.clearCachedRuntimeState(params.sessionKey);
+      await cached.runtime
+        .close({ handle: cached.handle, reason: "runtime-options-cwd-changed" })
+        .catch((error: unknown) => {
+          logVerbose(`acp-manager: runtime close after cwd change failed for ${params.sessionKey}: ${String(error)}`);
+        });
       return;
     }
     // Persisting options does not guarantee this process pushed all controls to the runtime.
