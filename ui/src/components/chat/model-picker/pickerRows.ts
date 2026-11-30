@@ -258,13 +258,21 @@ export function modelRowFacts(
 
 /** The capability chips a row carries, in the mock's order after any
  *  availability chip (availability tags first: modelAvailability.ts). */
+export interface CapabilityChip {
+  key: string;
+  label: string;
+  title: string;
+  tone: "neutral" | "agentic" | "fast" | "warn";
+}
+
 export function capabilityChips(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
-  options: { routerPicks?: boolean } = {},
-): { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] {
-  const chips: { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] = [];
-  const upstream = modelUpstreamTag(m);
+  options: { routerPicks?: boolean; hideUpstream?: boolean } = {},
+): CapabilityChip[] {
+  const chips: CapabilityChip[] = [];
+  // Left out inside the group of the very service it names (`groupNamesRowUpstream`): the heading says it.
+  const upstream = options.hideUpstream ? undefined : modelUpstreamTag(m);
   if (upstream) {
     chips.push({ key: "upstream", label: upstream.label, title: upstream.title, tone: "neutral" });
   }

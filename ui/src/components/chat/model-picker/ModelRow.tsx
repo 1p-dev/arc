@@ -49,6 +49,7 @@ export function ModelRow({
   onFocusItem,
   providerLogo,
   routerPicks,
+  hideUpstream,
 }: {
   model: ModelChoice;
   facts: ModelRowFacts;
@@ -71,9 +72,11 @@ export function ModelRow({
   providerLogo?: { logo?: string; providerId: string; label: string };
   /** Two of a router's services serve this row: the router picks which account runs it. */
   routerPicks?: boolean;
+  /** The row is shown in the group of the service its "via" tag names, so the tag is left out. */
+  hideUpstream?: boolean;
 }) {
   const detailsId = useId();
-  const chips = capabilityChips(model, accountKind, { routerPicks });
+  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
   const notRoutable = notRoutablePresentation(model.notRoutable);
