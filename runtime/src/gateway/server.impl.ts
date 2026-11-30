@@ -254,6 +254,7 @@ import { logGatewayStartup } from "./server-startup-log.js";
 import { runStartupMatrixMigration } from "./server-startup-matrix-migration.js";
 import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
+import { startGatewayWebUiNotifications } from "./server-web-notifications.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import { wireAppsChangedEvents } from "./server/apps-events.js";
@@ -1618,6 +1619,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     : startGatewayPush({
         connections: () => clients,
         messageSubscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+      });
+  // The web UI bell as a notification channel (`notifications/web-ui.ts`, N-03):
+  // live browser presence + targeted alert fan-out separate from the inbox record.
+  const webUiNotificationsUnsub = minimalTestGateway
+    ? null
+    : startGatewayWebUiNotifications({
+        connections: () => clients,
+        broadcastToConnIds,
       });
   const agentUnsub = minimalTestGateway
     ? null
@@ -3113,6 +3122,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }
       skillsChangeUnsub();
       participantsUnsub?.();
+      webUiNotificationsUnsub?.();
       contactsUnsub?.();
       sharesUnsub?.();
       teamsUnsub?.();

@@ -32,12 +32,14 @@ import {
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
   getNotificationChannel,
+  listNotificationChannelsWithCapability,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
   normalizeNotificationAddress,
   normalizeNotificationLevel,
   notificationChannelCanUpdate,
   readNotificationChannelDeclaration,
   resolveNotificationTargetAddress,
+  WEB_UI_NOTIFICATION_CHANNEL_ID,
   type NotificationDeliveryInput,
   type NotificationKind,
   type NotificationTagFilter,
@@ -1474,8 +1476,13 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
   // Closed at once, because nothing waits on it; but the bell lists only open
   // questions, so a notice routed to in-app alone reached nobody (#880). It is
   // an unread notice until the operator reads or dismisses it, and stays in
-  // the Alerts history after that.
-  if (params.showInBell !== false && notifiedChannels.includes("in-app")) {
+  // the Alerts history after that. Recording it as unread belongs to the inbox
+  // itself (D5), so it stays unread even when no browser was connected at the
+  // exact instant the notice arrived.
+  const targetsWebUi =
+    notifiedChannels.includes(WEB_UI_NOTIFICATION_CHANNEL_ID) ||
+    getOperatorRequest(requestId)?.channels.includes(WEB_UI_NOTIFICATION_CHANNEL_ID) === true;
+  if (params.showInBell !== false && targetsWebUi) {
     getDb()
       .prepare("UPDATE operator_requests SET noticeUnread = 1 WHERE id = ?")
       .run(...sqlParams(requestId));
@@ -1543,11 +1550,18 @@ async function notifyInAppAction(
   params: NotifyInAppActionParams,
   action: OperatorRequestAction,
 ): Promise<NotifyInAppActionResult> {
+  // Route one-click fresh-chat/action notices to whichever registered channel(s)
+  // declare `navigation.openFreshChat` (N-03, D11), falling back to `in-app`
+  // when no web UI channel has been registered (e.g. standalone unit tests).
+  const freshChatChannels = listNotificationChannelsWithCapability((decl) => decl.navigation.openFreshChat).map(
+    (decl) => decl.id,
+  );
+  const channels = freshChatChannels.length > 0 ? freshChatChannels : [WEB_UI_NOTIFICATION_CHANNEL_ID];
   const { requestId, token, deduplicated } = await askOperator({
     question: params.message ?? params.prompt,
     source: params.source ?? { kind: "agent", agentId: "system" },
     urgency: params.urgency ?? "fyi",
-    channels: ["in-app"],
+    channels,
     expectReply: false,
     action,
     dedupeKey: params.dedupeKey,
