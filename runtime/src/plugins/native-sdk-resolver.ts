@@ -139,7 +139,8 @@ export function registerNativeOperatorSdkRoot(params: { rootDir: string; moduleP
   for (const [specifier, url] of compiled.entries()) {
     state.aliasUrls.set(specifier, url);
   }
-  const hasCompiledSdk = state.aliasUrls.size > 0;
+  const subpathPrefix = `${PACKAGE_PREFIX}plugin-sdk/`;
+  const hasCompiledSdk = Array.from(state.aliasUrls.keys()).some((specifier) => specifier.startsWith(subpathPrefix));
   if (!hasCompiledSdk) {
     return { hooksInstalled: false, hasCompiledSdk: false };
   }

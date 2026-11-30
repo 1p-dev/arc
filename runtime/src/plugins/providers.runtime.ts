@@ -175,20 +175,35 @@ export function resolveAvailableProviders(params: {
     }
   }
 
-  const loaded =
-    nonBundledIds.length > 0
-      ? resolvePluginProviders({
-          ...params,
-          env,
-          onlyPluginIds: nonBundledIds,
-          bundledProviderAllowlistCompat: true,
-          bundledProviderVitestCompat: true,
-        }).map((provider) => ({
-          id: provider.id,
-          label: provider.label ?? provider.id,
-          authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
-        }))
-      : [];
+  let loaded: AvailableProviderEntry[] = [];
+  if (nonBundledIds.length > 0) {
+    const loadedRegistry = loadPlayerOnePlugins({
+      config: compatConfig,
+      workspaceDir: params.workspaceDir,
+      env,
+      onlyPluginIds: nonBundledIds,
+      cache: false,
+      activate: false,
+      cacheProviderSnapshot: true,
+      logger: createPluginLoaderLogger(log),
+    });
+    for (const attachmentEntry of loadedRegistry.providerAttachments ?? []) {
+      if (attachmentEntry.operatorExtension === true) {
+        addAttachmentAuthKinds(
+          attachmentEntry.attachment.providerId,
+          (attachmentEntry.attachment.auth ?? []).map((method) => method.kind),
+        );
+      }
+    }
+    loaded = composeEffectiveProviders({
+      providers: loadedRegistry.providers,
+      providerAttachments: loadedRegistry.providerAttachments,
+    }).map((provider) => ({
+      id: provider.id,
+      label: provider.label ?? provider.id,
+      authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
+    }));
+  }
   const overridden = new Set(nonBundledIds);
   const loadedProviderIds = new Set(loaded.map((entry) => normalizeProviderId(entry.id)));
   const pluginsConfig = normalizePluginsConfig(compatConfig?.plugins);
