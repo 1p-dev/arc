@@ -317,7 +317,10 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
       env: testEnv(),
     });
 
-    expect(auths.map((auth) => [auth.provider, auth.profileId, auth.token]).sort()).toEqual([
+    const read = auths
+      .map((auth) => [auth.provider, auth.profileId ?? "", auth.token])
+      .toSorted((a, b) => a[1].localeCompare(b[1]));
+    expect(read).toEqual([
       ["zai", "zai:helper-a", "zai-key-a"],
       ["zai", "zai:helper-b", "zai-key-b"],
     ]);
