@@ -3,7 +3,8 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConnectableProviders } from "@/lib/providerConnectCards";
-import { genericProviderDefs } from "@/components/setup/provider-defs";
+import { providerChoices } from "@/components/add-account/catalogue";
+import { genericProviderDefs, setupIdForProvider } from "@/components/setup/provider-defs";
 import { cardOf, hasCard, renderAddAccount } from "@/test/helpers/add-account";
 
 const mocks = vi.hoisted(() => ({
@@ -52,6 +53,7 @@ const ROWS = [
         placeholder: "https://router.example.com",
         hint: "Your CLIProxyAPI router URL (with or without /v1).",
       },
+      hiddenFromAdd: true,
     },
     newAccount: {
       key: { serves: ["chat", "image-generation"], phrase: "pay_per_use" },
@@ -117,7 +119,7 @@ afterEach(() => {
 });
 
 describe("CLIProxyAPI and Player One Provider connect cards", () => {
-  it("parses both cards into genericProviderDefs without dropping cliproxy's baseUrlField", () => {
+  it("parses both cards into genericProviderDefs, marks cliproxy hiddenFromAdd, and omits it from providerChoices", () => {
     const parsed = parseConnectableProviders({ providers: ROWS });
     const defs = genericProviderDefs(parsed);
     const cliproxy = defs.find((d) => d.id === "cliproxy");
@@ -127,6 +129,7 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
       name: "CLIProxyAPI",
       auth: "api-key",
       connect: { type: "cliproxy" },
+      hiddenFromAdd: true,
       baseUrlField: {
         label: "Router address",
         placeholder: "https://router.example.com",
@@ -139,30 +142,47 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
       connect: { type: "player-one-provider" },
       account: { accountPlan: true },
     });
+    expect(p1?.hiddenFromAdd).toBeUndefined();
+
+    // Add-account chooser choices exclude hidden cards; includeHidden retains them for existing-account reconnects.
+    expect(providerChoices(parsed).some((c) => c.id === "cliproxy")).toBe(false);
+    expect(providerChoices(parsed).some((c) => c.id === "player-one-provider")).toBe(true);
+    expect(providerChoices(parsed, { includeHidden: true }).some((c) => c.id === "cliproxy")).toBe(true);
   });
 
-  it("shows CLIProxyAPI and Player One Provider in Add an account and submits cliproxy with address, key, and discovery:true", async () => {
+  it("hides CLIProxyAPI from Add an account while still showing Player One Provider", async () => {
     renderAddAccount();
     await screen.findByRole("dialog", { name: "Add an account" });
     await waitFor(() => {
-      expect(hasCard("cliproxy")).toBe(true);
       expect(hasCard("player-one-provider")).toBe(true);
     });
+    expect(hasCard("cliproxy")).toBe(false);
 
-    const cliproxyCard = cardOf("cliproxy")!;
-    expect(cliproxyCard).toHaveTextContent("CLIProxyAPI");
-    expect(cliproxyCard).toHaveTextContent("Address and key");
-    // Self-hosted router must not claim a fixed Pay per use chip.
-    expect(cliproxyCard.querySelector("[data-billing]")).toBeNull();
+    // Searching for CLIProxyAPI in the chooser must not surface the hidden card either.
+    const search = screen.getByPlaceholderText("Search providers or what you need");
+    fireEvent.change(search, { target: { value: "cliproxy" } });
+    expect(hasCard("cliproxy")).toBe(false);
 
+    fireEvent.change(search, { target: { value: "" } });
     const p1Card = cardOf("player-one-provider")!;
     expect(p1Card).toHaveTextContent("Player One");
     expect(p1Card).toHaveTextContent("API key");
     expect(p1Card.querySelector("img")?.getAttribute("src")).toBe("/icon-192.png");
+  });
 
-    // Open CLIProxyAPI connect step.
-    fireEvent.click(cliproxyCard);
+  it("still renders and edits an existing cliproxy account when opened for reconnect", async () => {
+    expect(setupIdForProvider({ provider: "cliproxy", type: "api_key" })).toBe("cliproxy");
+
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:providers-1p-dev",
+    });
+    const dialog = await screen.findByRole("dialog");
     const addressInput = await screen.findByLabelText("Router address");
+    expect(dialog).toHaveTextContent("CLIProxyAPI");
+    expect(dialog).toHaveTextContent("Address and key");
+
     const keyInput = screen.getByLabelText("API key");
     const saveButton = screen.getByRole("button", { name: "Save provider" });
     expect(saveButton).toBeDisabled();
@@ -175,7 +195,6 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
 
     // Valid https address enables Save and sends baseUrl + discovery:true to providers.connect.
     fireEvent.change(addressInput, { target: { value: "https://router.example.com" } });
-    // Host changed -> re-confirm data terms for the new host.
     const checkbox = screen.getByRole("checkbox") as HTMLInputElement;
     if (!checkbox.checked) {
       fireEvent.click(checkbox);

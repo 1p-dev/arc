@@ -62,6 +62,8 @@ export interface ConnectCardCopy {
   logo?: string;
   endpoints?: ConnectEndpoint[];
   baseUrlField?: ConnectBaseUrlField;
+  /** Hide from the Add an account chooser while keeping reconnect/edit flows working. */
+  hiddenFromAdd?: boolean;
 }
 
 /**
@@ -174,6 +176,7 @@ function parseCard(value: unknown): ConnectCardCopy | undefined {
     ...(logo ? { logo } : {}),
     ...(endpoints ? { endpoints } : {}),
     ...(baseUrlField ? { baseUrlField } : {}),
+    ...(value.hiddenFromAdd === true ? { hiddenFromAdd: true } : {}),
   };
 }
 

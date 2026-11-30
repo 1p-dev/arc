@@ -50,9 +50,15 @@ export interface ConnectedAccount {
   type?: string;
 }
 
-export function providerChoices(rows: readonly ConnectableProvider[]): ProviderChoice[] {
+export function providerChoices(
+  rows: readonly ConnectableProvider[],
+  opts?: { includeHidden?: boolean },
+): ProviderChoice[] {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
-  const cards = [...ALL_PROVIDER_DEFS, ...genericProviderDefs(rows)].map((def): ProviderChoice => {
+  const includeHidden = opts?.includeHidden === true;
+  const cards = [...ALL_PROVIDER_DEFS, ...genericProviderDefs(rows)]
+    .filter((def) => includeHidden || !def.hiddenFromAdd)
+    .map((def): ProviderChoice => {
     const method: ConnectMethod =
       def.auth === "api-key"
         ? def.baseUrlField
