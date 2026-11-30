@@ -24,9 +24,19 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
+import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/team-chat-display.js";
+import {
+  buildContactCardChannelRows,
+  isSelfRegisteredCardRowId,
+  normalizeTargetMetadata,
+  parseSelfRegisteredCardRowId,
+  readNotificationChannelDeclaration,
+  SELF_REGISTERED_CHANNEL_ADDRESS,
+  type ContactChannelCardRow,
+} from "../../notifications/index.js";
 import {
   getOrchestrationDb as getDb,
   runOrchestrationWrite,
@@ -440,13 +450,26 @@ function rowToChannel(row: Row): ContactChannel {
     const parsed = safeJson(row.urgencies);
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
   })();
+  const channel = String(row.channel);
+  const address = String(row.address);
+  const label = typeof row.label === "string" && row.label.trim() ? row.label.trim() : null;
+  const targetMetadata = normalizeTargetMetadata(safeJson(row.targetMetadata)) ?? null;
+  const position = row.position == null || !Number.isFinite(Number(row.position)) ? 0 : Number(row.position);
+  const capabilities = readNotificationChannelDeclaration(channel) ?? undefined;
+  const selfRegistered =
+    address === SELF_REGISTERED_CHANNEL_ADDRESS || capabilities?.addressing.kind === "self-registered";
   return {
     id: String(row.id),
     contactId: String(row.contactId),
     listId: (row.listId as string | null) ?? MAIN_LIST_ID,
-    channel: String(row.channel),
+    channel,
     account: (row.account as string | null) ?? null,
-    address: String(row.address),
+    address,
+    label,
+    targetMetadata,
+    position,
+    ...(selfRegistered ? { selfRegistered: true } : {}),
+    ...(capabilities ? { capabilities } : {}),
     urgencies,
     priority: Number(row.priority ?? 0),
     verified: Number(row.verified) === 1,
@@ -605,8 +628,8 @@ export function insertAgentCard(input: {
       );
       db.prepare(
         `INSERT INTO contact_channels
-           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, 1, ?, ?, NULL, ?, ?)`,
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, 1, ?, ?, NULL, 0, NULL, NULL, ?, ?)`,
       ).run(
         ...sqlParams(
           `cch_${ulid()}`,
@@ -1257,13 +1280,64 @@ export function listContactRefs(filter: ListContactsFilter): ContactRef[] {
 // Channel rows
 // ---------------------------------------------------------------------------
 
+/** Refused: self-registered channel rows (`in-app`, `push`, etc.) are managed by the device/browser and cannot be added, edited, or deleted manually. Reordering is allowed. */
+export class SelfRegisteredChannelError extends Error {
+  readonly code = "self_registered_channel_managed_by_device" as const;
+  readonly channel: string;
+  constructor(action: "add" | "update" | "delete", channel: string) {
+    super(
+      action === "add"
+        ? `Channel '${channel}' is self-registered by the device or browser and cannot be added manually.`
+        : action === "update"
+          ? `Channel '${channel}' is self-registered by the device or browser; its address cannot be edited manually (reordering is allowed).`
+          : `Channel '${channel}' is self-registered by the device or browser and cannot be deleted manually.`,
+    );
+    this.name = "SelfRegisteredChannelError";
+    this.channel = channel;
+  }
+}
+
+/** Refused: invalid row id list supplied to `reorderChannels`. */
+export class InvalidChannelReorderError extends Error {
+  readonly code: "invalid_params" | "not_found";
+  constructor(code: "invalid_params" | "not_found", message: string) {
+    super(message);
+    this.name = "InvalidChannelReorderError";
+    this.code = code;
+  }
+}
+
+function isSelfRegisteredChannel(channel: string, address?: string): boolean {
+  if (address === SELF_REGISTERED_CHANNEL_ADDRESS) {
+    return true;
+  }
+  return readNotificationChannelDeclaration(channel)?.addressing.kind === "self-registered";
+}
+
+function serializeTargetMetadata(meta: Record<string, string> | null | undefined): string | null {
+  const cleaned = normalizeTargetMetadata(meta);
+  return cleaned ? JSON.stringify(cleaned) : null;
+}
+
+function nextChannelPosition(contactId: string): number {
+  const row = getDb()
+    .prepare("SELECT COALESCE(MAX(position), -1) + 1 AS nextPos FROM contact_channels WHERE contactId = ?")
+    .get(contactId) as { nextPos?: number } | undefined;
+  return typeof row?.nextPos === "number" && Number.isFinite(row.nextPos) ? row.nextPos : 0;
+}
+
 export interface AddChannelInput {
   id?: string;
   contactId: string;
   channel: string;
   account?: string | null;
   address: string;
+  label?: string | null;
+  targetMetadata?: Record<string, string> | null;
+  position?: number;
+  /** Rollback-only legacy field; new rows always store `'[]'` (D10). */
   urgencies?: string[];
+  /** Rollback-only legacy field; new rows always store `0` (D10). */
   priority?: number;
   verified?: boolean;
   /**
@@ -1296,13 +1370,16 @@ export class ContactChannelAddressInUseError extends Error {
 }
 
 export function addChannel(input: AddChannelInput): ContactChannel {
+  const channel = input.channel.trim();
   // `insertAgentCard` is the one writer of an agent's link row.
-  if (input.channel.trim() === AGENT_CARD_CHANNEL) {
+  if (channel === AGENT_CARD_CHANNEL) {
     throw new AgentCardProtectedError("link");
+  }
+  if (isSelfRegisteredChannel(channel, input.address)) {
+    throw new SelfRegisteredChannelError("add", channel);
   }
   const id = input.id?.trim() || `cch_${ulid()}`;
   const now = nowIso();
-  const urgenciesJson = JSON.stringify(input.urgencies ?? []);
   // Look up the parent contact's listId so we can denormalise it onto
   // the channel row (UNIQUE(listId, channel, address) lives on the
   // channels table).
@@ -1314,27 +1391,34 @@ export function addChannel(input: AddChannelInput): ContactChannel {
   }
   const contactId = String(parentRow.id);
   const listId = (parentRow.listId as string | null) ?? MAIN_LIST_ID;
+  const position =
+    typeof input.position === "number" && Number.isFinite(input.position)
+      ? Math.trunc(input.position)
+      : nextChannelPosition(contactId);
+  const label = typeof input.label === "string" && input.label.trim() ? input.label.trim() : null;
+  const targetMetadataJson = serializeTargetMetadata(input.targetMetadata);
   try {
     getDb()
       .prepare(
         `INSERT INTO contact_channels
-           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, '[]', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         ...sqlParams(
           id,
           contactId,
           listId,
-          input.channel,
+          channel,
           input.account ?? null,
           input.address,
-          urgenciesJson,
-          input.priority ?? 0,
           input.verified ? 1 : 0,
           input.verified ? (input.verifiedBy ?? null) : null,
           input.verified ? now : null,
           input.notifyVia ?? null,
+          position,
+          label,
+          targetMetadataJson,
           now,
           now,
         ),
@@ -1346,8 +1430,8 @@ export function addChannel(input: AddChannelInput): ContactChannel {
     if (/UNIQUE constraint failed.*contact_channels/i.test(msg)) {
       const existing = getDb()
         .prepare("SELECT contactId FROM contact_channels WHERE listId = ? AND channel = ? AND address = ? LIMIT 1")
-        .get(...sqlParams(listId, input.channel, input.address)) as { contactId?: string } | undefined;
-      throw new ContactChannelAddressInUseError(listId, input.channel, input.address, existing?.contactId ?? null);
+        .get(...sqlParams(listId, channel, input.address)) as { contactId?: string } | undefined;
+      throw new ContactChannelAddressInUseError(listId, channel, input.address, existing?.contactId ?? null);
     }
     throw err;
   }
@@ -1362,7 +1446,11 @@ export function addChannel(input: AddChannelInput): ContactChannel {
 export interface UpdateChannelInput {
   account?: string | null;
   address?: string;
+  label?: string | null;
+  targetMetadata?: Record<string, string> | null;
+  /** Rollback-only legacy field; ignored on update (D10). */
   urgencies?: string[];
+  /** Rollback-only legacy field; ignored on update (D10). */
   priority?: number;
   verified?: boolean;
   /**
@@ -1374,6 +1462,9 @@ export interface UpdateChannelInput {
 }
 
 export function updateChannel(id: string, patch: UpdateChannelInput): ContactChannel | null {
+  if (isSelfRegisteredCardRowId(id)) {
+    throw new SelfRegisteredChannelError("update", parseSelfRegisteredCardRowId(id) ?? id);
+  }
   const current = getChannel(id);
   if (!current) {
     return null;
@@ -1381,17 +1472,30 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
   if (current.channel === AGENT_CARD_CHANNEL) {
     throw new AgentCardProtectedError("link");
   }
+  if (isSelfRegisteredChannel(current.channel, current.address)) {
+    throw new SelfRegisteredChannelError("update", current.channel);
+  }
+  const nextLabel =
+    patch.label === undefined
+      ? current.label
+      : typeof patch.label === "string" && patch.label.trim()
+        ? patch.label.trim()
+        : null;
+  const nextTargetMetadata =
+    patch.targetMetadata === undefined
+      ? current.targetMetadata
+      : (normalizeTargetMetadata(patch.targetMetadata) ?? null);
   const next = {
     account: patch.account === undefined ? current.account : patch.account,
     address: patch.address ?? current.address,
-    urgencies: patch.urgencies ?? current.urgencies,
-    priority: patch.priority ?? current.priority,
+    label: nextLabel,
+    targetMetadata: nextTargetMetadata,
     verified: patch.verified === undefined ? current.verified : patch.verified,
     notifyVia: patch.notifyVia === undefined ? current.notifyVia : patch.notifyVia,
   };
   const now = nowIso();
-  // The audit pair moves only when the bit does, so a patch that touches the
-  // priority does not rewrite who verified the channel.
+  // The audit pair moves only when the bit does, so a patch that touches
+  // another field does not rewrite who verified the channel.
   const verifiedChanged = next.verified !== current.verified;
   const verifiedBy = verifiedChanged ? (patch.verifiedBy ?? null) : current.verifiedBy;
   const verifiedAt = verifiedChanged ? now : current.verifiedAt;
@@ -1399,15 +1503,15 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     getDb()
       .prepare(
         `UPDATE contact_channels
-           SET account = ?, address = ?, urgencies = ?, priority = ?, verified = ?, verifiedBy = ?, verifiedAt = ?, notifyVia = ?, updatedAt = ?
+           SET account = ?, address = ?, label = ?, targetMetadata = ?, verified = ?, verifiedBy = ?, verifiedAt = ?, notifyVia = ?, updatedAt = ?
            WHERE id = ?`,
       )
       .run(
         ...sqlParams(
           next.account,
           next.address,
-          JSON.stringify(next.urgencies),
-          next.priority,
+          next.label,
+          serializeTargetMetadata(next.targetMetadata),
           next.verified ? 1 : 0,
           verifiedBy,
           verifiedAt,
@@ -1438,11 +1542,17 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
 }
 
 export function deleteChannel(id: string): boolean {
-  const held = getDb().prepare("SELECT contactId, channel FROM contact_channels WHERE id = ?").get(id) as
+  if (isSelfRegisteredCardRowId(id)) {
+    throw new SelfRegisteredChannelError("delete", parseSelfRegisteredCardRowId(id) ?? id);
+  }
+  const held = getDb().prepare("SELECT contactId, channel, address FROM contact_channels WHERE id = ?").get(id) as
     | Row
     | undefined;
   if (held?.channel === AGENT_CARD_CHANNEL) {
     throw new AgentCardProtectedError("link");
+  }
+  if (held && isSelfRegisteredChannel(String(held.channel), String(held.address ?? ""))) {
+    throw new SelfRegisteredChannelError("delete", String(held.channel));
   }
   const result = getDb().prepare("DELETE FROM contact_channels WHERE id = ?").run(id);
   const removed = Number(result.changes) > 0;
@@ -1459,9 +1569,181 @@ export function getChannel(id: string): ContactChannel | null {
 
 function listChannelsForContact(contactId: string): ContactChannel[] {
   const rows = getDb()
-    .prepare("SELECT * FROM contact_channels WHERE contactId = ? ORDER BY priority DESC, createdAt ASC")
+    .prepare(
+      "SELECT * FROM contact_channels WHERE contactId = ? ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC",
+    )
     .all(contactId) as Row[];
   return rows.map(rowToChannel);
+}
+
+/**
+ * Return the ordered `ContactChannelCardRow[]` for a contact (by id or handle).
+ * On the primary operator contact card, self-registered channels (`in-app`,
+ * `push`, etc.) from registered declarations are merged alongside persisted rows.
+ */
+export function listContactCardChannelRows(contactId: string): ContactChannelCardRow[] {
+  const row = readLiveContactRow(contactId);
+  if (!row) {
+    return [];
+  }
+  const resolvedId = String(row.id);
+  return buildContactCardChannelRows({
+    contactId: resolvedId,
+    isOperatorCard: rowIsOperatorCard(row),
+    persistedRows: listChannelsForContact(resolvedId),
+  });
+}
+
+/**
+ * Return the ordered `ContactChannelCardRow[]` for the primary operator card,
+ * ensuring the operator card exists first.
+ */
+export function listOperatorCardChannelRows(): ContactChannelCardRow[] {
+  let card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (!card) {
+    const operators = listContacts({ listId: MAIN_LIST_ID, kind: "operator", limit: 2 });
+    if (operators.length === 1) {
+      card = updateContact(operators[0].id, { isPrimary: true }) ?? operators[0];
+    } else {
+      try {
+        card = createContact({
+          listId: MAIN_LIST_ID,
+          displayName: DEFAULT_OPERATOR_NAME,
+          kind: "operator",
+          isPrimary: true,
+        });
+      } catch {
+        card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+      }
+    }
+  }
+  return card ? listContactCardChannelRows(card.id) : [];
+}
+
+/**
+ * Persist a new 0-based `position` order for a contact's channel rows (N-05).
+ *
+ * On the primary operator card, `orderedRowIds` may include synthetic
+ * `self:<channelId>` ids for self-registered channels; reordering persists a
+ * lightweight order marker row (`address = "self-registered"`) so the chosen
+ * order survives restarts. Any existing rows omitted from `orderedRowIds` are
+ * placed after the specified rows in their existing relative order.
+ */
+export function reorderChannels(contactId: string, orderedRowIds: readonly string[]): ContactChannelCardRow[] | null {
+  const parentRow = readLiveContactRow(contactId);
+  if (!parentRow) {
+    return null;
+  }
+  const resolvedContactId = String(parentRow.id);
+  const listId = (parentRow.listId as string | null) ?? MAIN_LIST_ID;
+  const isOperatorCard = rowIsOperatorCard(parentRow);
+
+  const cleanedIds: string[] = [];
+  const seenRequested = new Set<string>();
+  for (const raw of orderedRowIds) {
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (!trimmed) {
+      throw new InvalidChannelReorderError("invalid_params", "orderedRowIds must contain non-empty string row ids.");
+    }
+    if (!seenRequested.has(trimmed)) {
+      seenRequested.add(trimmed);
+      cleanedIds.push(trimmed);
+    }
+  }
+
+  const db = getDb();
+  const now = nowIso();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const existingRows = db
+      .prepare(
+        `SELECT id, channel, address FROM contact_channels
+          WHERE contactId = ?
+          ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC`,
+      )
+      .all(resolvedContactId) as Array<{ id: string; channel: string; address: string }>;
+
+    const existingIdSet = new Set(existingRows.map((r) => r.id));
+    const existingMarkerByChannel = new Map<string, string>();
+    for (const row of existingRows) {
+      if (row.address === SELF_REGISTERED_CHANNEL_ADDRESS) {
+        existingMarkerByChannel.set(row.channel.trim().toLowerCase(), row.id);
+      }
+    }
+
+    const finalIds: string[] = [];
+    const placedIds = new Set<string>();
+
+    for (const rowId of cleanedIds) {
+      if (existingIdSet.has(rowId)) {
+        if (!placedIds.has(rowId)) {
+          placedIds.add(rowId);
+          finalIds.push(rowId);
+        }
+        continue;
+      }
+      const selfChannelId = parseSelfRegisteredCardRowId(rowId);
+      if (selfChannelId && isOperatorCard) {
+        const declaration = readNotificationChannelDeclaration(selfChannelId);
+        if (!declaration || declaration.hidden || declaration.addressing.kind !== "self-registered") {
+          throw new InvalidChannelReorderError(
+            "not_found",
+            `Self-registered channel row '${rowId}' is not a registered self-registered channel.`,
+          );
+        }
+        let markerId = existingMarkerByChannel.get(selfChannelId);
+        if (!markerId) {
+          markerId = `cch_${ulid()}`;
+          db.prepare(
+            `INSERT INTO contact_channels
+               (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
+               VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, 1, ?, ?, NULL, 0, NULL, NULL, ?, ?)`,
+          ).run(
+            ...sqlParams(
+              markerId,
+              resolvedContactId,
+              listId,
+              selfChannelId,
+              SELF_REGISTERED_CHANNEL_ADDRESS,
+              PLATFORM_VERIFIER,
+              now,
+              now,
+              now,
+            ),
+          );
+          existingMarkerByChannel.set(selfChannelId, markerId);
+        }
+        if (!placedIds.has(markerId)) {
+          placedIds.add(markerId);
+          finalIds.push(markerId);
+        }
+        continue;
+      }
+      throw new InvalidChannelReorderError(
+        "not_found",
+        `Channel row '${rowId}' does not belong to contact '${resolvedContactId}'.`,
+      );
+    }
+
+    for (const row of existingRows) {
+      if (!placedIds.has(row.id)) {
+        placedIds.add(row.id);
+        finalIds.push(row.id);
+      }
+    }
+
+    const updateStmt = db.prepare("UPDATE contact_channels SET position = ?, updatedAt = ? WHERE id = ?");
+    for (let position = 0; position < finalIds.length; position += 1) {
+      updateStmt.run(position, now, finalIds[position]);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  emitContactsChanged([resolvedContactId]);
+  return listContactCardChannelRows(resolvedContactId);
 }
 
 /**
@@ -1737,8 +2019,8 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         );
         db.prepare(
           `INSERT INTO contact_channels
-           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, ?, ?, ?, NULL, ?, ?)`,
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, ?, ?, ?, NULL, 0, NULL, NULL, ?, ?)`,
         ).run(
           ...sqlParams(
             channelId,
@@ -2304,8 +2586,11 @@ function mergeInTx(
         message: `${String(holder.displayName)} already holds ${String(channel.channel)} address ${JSON.stringify(String(channel.address))} in the target's list; resolve that first.`,
       };
     }
-    db.prepare("UPDATE contact_channels SET contactId = ?, listId = ?, updatedAt = ? WHERE id = ?").run(
-      ...sqlParams(intoId, intoListId, now, channelId),
+    const nextPosRow = db
+      .prepare("SELECT COALESCE(MAX(position), -1) + 1 AS nextPos FROM contact_channels WHERE contactId = ?")
+      .get(intoId) as { nextPos?: number } | undefined;
+    db.prepare("UPDATE contact_channels SET contactId = ?, listId = ?, position = ?, updatedAt = ? WHERE id = ?").run(
+      ...sqlParams(intoId, intoListId, nextPosRow?.nextPos ?? 0, now, channelId),
     );
     movedChannels += 1;
   }

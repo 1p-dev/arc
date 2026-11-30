@@ -960,6 +960,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.channels.add",
     "contacts.channels.update",
     "contacts.channels.delete",
+    "contacts.channels.reorder",
     "contacts.avatar.set",
     "contacts.avatar.remove",
     "contacts.operator.get",

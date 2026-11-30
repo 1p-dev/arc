@@ -1,4 +1,19 @@
 export {
+  buildContactCardChannelRows,
+  contactRowToNotificationTarget,
+  extractNotificationTargetFields,
+  isSelfRegisteredCardRowId,
+  normalizeTargetMetadata,
+  parseSelfRegisteredCardRowId,
+  SELF_REGISTERED_CHANNEL_ADDRESS,
+  SELF_REGISTERED_ROW_ID_PREFIX,
+  selfRegisteredRowId,
+  type ContactChannelCardRow,
+  type ExtractedNotificationTargetFields,
+  type PersistedContactChannelRow,
+} from "./card-rows.js";
+
+export {
   NOTIFICATION_KINDS,
   NOTIFICATION_LEVELS,
   normalizeNotificationLevel,

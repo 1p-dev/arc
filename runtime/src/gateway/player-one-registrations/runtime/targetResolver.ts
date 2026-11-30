@@ -230,18 +230,15 @@ function resolveContact(
   return resolveContactToTarget(contact, options);
 }
 
-function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptions): TargetResolutionResult {
-  const urgency = (options.urgency ?? "normal").toLowerCase();
-  const eligible = contact.channels
-    .filter((row) => row.urgencies.length === 0 || row.urgencies.includes(urgency))
-    .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+function resolveContactToTarget(contact: Contact, _options: ResolveAskTargetOptions): TargetResolutionResult {
+  // Channel rows are ordered by card `position` (D10, N-05). Legacy `urgencies`
+  // and `priority` columns stay in SQLite for rollback only and are ignored.
+  // Self-registered rows (`in-app`, `push`) have no conversation binding.
+  const eligible = contact.channels.filter((row) => !row.selfRegistered);
 
-  // Walk the eligible rows in priority order, preferring the first
-  // one with an active session. This means a low-priority "always
-  // available" row (e.g. email) is a Pattern A win even if Telegram
-  // is configured but silent. If we exhaust the list without a hit,
-  // fall through to spawn-fresh — preferring the highest-priority
-  // row's destination as context the spawned subagent can work with.
+  // Walk the contact's rows in card order, preferring the first one with an
+  // active session. If we exhaust the list without a hit, fall through to
+  // spawn-fresh — carrying the first row's destination as context.
   for (const row of eligible) {
     const probe = tryResolveChannelRow(row, contact);
     if (probe) {
@@ -249,11 +246,10 @@ function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptio
     }
   }
 
-  // No live session for any eligible row → spawn-fresh, with the
-  // highest-priority eligible row's destination as context (so the
-  // spawned subagent knows where it could reach this person if it
-  // decides to). If no row is eligible at all, spawn-fresh with no
-  // resolved destination — the subagent works from goal+schema alone.
+  // No live session for any eligible row → spawn-fresh, with the first row's
+  // destination as context (so the spawned subagent knows where it could reach
+  // this person if it decides to). If no row is eligible at all, spawn-fresh
+  // with no resolved destination — the subagent works from goal+schema alone.
   const fallback = eligible[0];
   return {
     ok: true,

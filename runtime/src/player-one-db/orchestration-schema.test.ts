@@ -70,6 +70,7 @@ export const ORCHESTRATION_TABLES = [
   "messages",
   "meta",
   "oauth_sessions",
+  "operator_channel_routing",
   "operator_request_deliveries",
   "operator_requests",
   "pending_asks",
@@ -573,5 +574,60 @@ describe("orchestration schema: repairs at every open", () => {
     expect(db.prepare("SELECT tag FROM tag_order WHERE tag = 'Workers'").get()).toEqual({
       tag: "Workers",
     });
+  });
+
+  it("adds contact_channels position/label/targetMetadata and backfills position idempotently from priority DESC, createdAt ASC", () => {
+    // Seed a pre-N-05 contact_channels table without the new columns.
+    const raw: DatabaseSync = new Sqlite(dbFile);
+    raw.exec(`
+      CREATE TABLE contact_lists (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      INSERT INTO contact_lists VALUES ('list_main', 'Main', 'Main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      CREATE TABLE contacts (
+        id TEXT PRIMARY KEY, workspaceId TEXT NOT NULL, listId TEXT, displayName TEXT NOT NULL,
+        kind TEXT NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 0, metadata TEXT,
+        createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+      );
+      INSERT INTO contacts VALUES ('c1', 'default', 'list_main', 'Op', 'operator', 1, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      CREATE TABLE contact_channels (
+        id TEXT PRIMARY KEY, contactId TEXT NOT NULL, listId TEXT, channel TEXT NOT NULL,
+        account TEXT, address TEXT NOT NULL, urgencies TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+        verified INTEGER NOT NULL DEFAULT 0, notifyVia TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
+        UNIQUE(contactId, channel, address)
+      );
+      INSERT INTO contact_channels VALUES
+        ('ch_low',  'c1', 'list_main', 'telegram', NULL, '100', '[]', 1, 0, NULL, '2026-05-14T10:00:00.000Z', '2026-05-14T10:00:00.000Z'),
+        ('ch_high', 'c1', 'list_main', 'whatsapp', NULL, '+1',  '[]', 4, 0, NULL, '2026-08-01T10:00:00.000Z', '2026-08-01T10:00:00.000Z'),
+        ('ch_tie1', 'c1', 'list_main', 'email',    NULL, 'a@x', '[]', 3, 1, NULL, '2026-05-15T10:00:00.000Z', '2026-05-15T10:00:00.000Z'),
+        ('ch_tie2', 'c1', 'list_main', 'email',    NULL, 'b@x', '[]', 3, 1, NULL, '2026-05-20T10:00:00.000Z', '2026-05-20T10:00:00.000Z');
+    `);
+    raw.close();
+
+    let db = getOrchestrationDb();
+    expect(columns(db, "contact_channels")).toEqual(expect.arrayContaining(["position", "label", "targetMetadata"]));
+    const firstPass = db
+      .prepare("SELECT id, position FROM contact_channels WHERE contactId = 'c1' ORDER BY position ASC")
+      .all();
+    expect(firstPass).toEqual([
+      { id: "ch_high", position: 0 },
+      { id: "ch_tie1", position: 1 },
+      { id: "ch_tie2", position: 2 },
+      { id: "ch_low", position: 3 },
+    ]);
+
+    // Manual reorder must survive a second open (backfill is guarded by WHERE position IS NULL).
+    db.prepare("UPDATE contact_channels SET position = 0 WHERE id = 'ch_low'").run();
+    db.prepare("UPDATE contact_channels SET position = 3 WHERE id = 'ch_high'").run();
+    db = reopen();
+    const secondPass = db
+      .prepare("SELECT id, position FROM contact_channels WHERE contactId = 'c1' ORDER BY position ASC")
+      .all();
+    expect(secondPass).toEqual([
+      { id: "ch_low", position: 0 },
+      { id: "ch_tie1", position: 1 },
+      { id: "ch_tie2", position: 2 },
+      { id: "ch_high", position: 3 },
+    ]);
   });
 });

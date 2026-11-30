@@ -1799,6 +1799,26 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // email. Null or 0 is off, the default: nothing reaches Gravatar.
   migrateAddColumn(db, "contacts", "gravatar", "INTEGER");
 
+  // Contact card channel ordering and target metadata (N-05, D1/D10).
+  // Additive only: existing `urgencies` and `priority` columns stay for
+  // rollback compatibility; routing ignores them.
+  migrateAddColumn(db, "contact_channels", "position", "INTEGER");
+  migrateAddColumn(db, "contact_channels", "label", "TEXT");
+  migrateAddColumn(db, "contact_channels", "targetMetadata", "TEXT");
+  backfillContactChannelPositions(db);
+
+  // Operator channel routing migrated once from operator.json (N-05).
+  // Kept beside contacts until N-06 reads it to seed the Current mode, so
+  // nothing reads operator.json for routing after migration.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS operator_channel_routing (
+      contactId  TEXT PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+      routing    TEXT NOT NULL,
+      migratedAt TEXT NOT NULL,
+      updatedAt  TEXT NOT NULL
+    );
+  `);
+
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
 }
@@ -2052,6 +2072,48 @@ function backfillOperatorRequestTags(db: DatabaseSync): void {
         projectId,
       });
       update.run(JSON.stringify(tags), row.id);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Assign 0-based `position` values per contact for pre-N-05 `contact_channels`
+ * rows (`position IS NULL`), preserving existing `priority DESC, createdAt ASC`
+ * order inside a single `BEGIN IMMEDIATE` transaction. Idempotent on re-open.
+ */
+function backfillContactChannelPositions(db: DatabaseSync): void {
+  const hasUnpositioned = db.prepare("SELECT 1 FROM contact_channels WHERE position IS NULL LIMIT 1").get();
+  if (!hasUnpositioned) {
+    return;
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const contactRows = db
+      .prepare("SELECT DISTINCT contactId FROM contact_channels WHERE position IS NULL")
+      .all() as Array<{ contactId: string }>;
+    const selectForContact = db.prepare(
+      `SELECT id, position FROM contact_channels
+        WHERE contactId = ?
+        ORDER BY (position IS NULL) ASC, position ASC, priority DESC, createdAt ASC, id ASC`,
+    );
+    const updatePosition = db.prepare("UPDATE contact_channels SET position = ? WHERE id = ? AND position IS NULL");
+    for (const { contactId } of contactRows) {
+      const rows = selectForContact.all(contactId) as Array<{ id: string; position: number | null }>;
+      let nextPos = 0;
+      for (const row of rows) {
+        if (row.position !== null && Number.isFinite(Number(row.position))) {
+          const existing = Number(row.position);
+          if (existing >= nextPos) {
+            nextPos = existing + 1;
+          }
+          continue;
+        }
+        updatePosition.run(nextPos++, row.id);
+      }
     }
     db.exec("COMMIT");
   } catch (err) {

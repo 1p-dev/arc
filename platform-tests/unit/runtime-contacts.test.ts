@@ -14,22 +14,15 @@
  * engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
-import {
-  bulkMembership,
-  createProject,
-  setSessionProjectId,
-} from "../../runtime/src/projects/store.js";
-import { createContactListsManageTool } from "../../runtime/src/gateway/player-one-registrations/runtime/contactsAgentTools.js";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   ContactChannelAddressInUseError,
   DEFAULT_CONTACTS_WORKSPACE_ID,
   MAIN_LIST_ID,
+  SelfRegisteredChannelError,
   addChannel,
   countContacts,
   createContact,
@@ -44,13 +37,28 @@ import {
   getContactListByName,
   getPrimaryContact,
   listAllContacts,
+  listContactCardChannelRows,
   listContactLists,
   listContactRefs,
   listContacts,
+  listOperatorCardChannelRows,
+  reorderChannels,
   updateChannel,
   updateContact,
   updateContactList,
 } from "../../runtime/src/flowdown/runtime/contacts.js";
+import { createContactListsManageTool } from "../../runtime/src/gateway/player-one-registrations/runtime/contactsAgentTools.js";
+import {
+  clearNotificationChannelsForTests,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+} from "../../runtime/src/notifications/index.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import {
+  setOrchestrationDbPathForTests as setDbPathForTests,
+  closeOrchestrationDb as closeDb,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+import { bulkMembership, createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
 
 let tmpDb: string;
 
@@ -66,7 +74,11 @@ afterEach(() => {
   setPlayerOneDbPathForTests(null);
   closeDb();
   setDbPathForTests(null);
-  try { nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true }); } catch { /* best effort */ }
+  try {
+    nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
 });
 
 const WS = DEFAULT_CONTACTS_WORKSPACE_ID;
@@ -148,9 +160,7 @@ describe("runtime contacts: project-linked lists", () => {
     });
 
     expect(getContactList(created.id)).toEqual(created);
-    expect(bulkMembership("contact_list")[created.id]).toEqual([
-      "00000000-0000-0000-0000-000000000000",
-    ]);
+    expect(bulkMembership("contact_list")[created.id]).toEqual(["00000000-0000-0000-0000-000000000000"]);
   });
 
   it("removes contact-list memberships when the list is deleted", () => {
@@ -257,20 +267,20 @@ describe("runtime contacts: listing + primary lookup", () => {
 
   it("enforces at-most-one primary per (listId, kind) via the partial unique index", () => {
     createContact({ displayName: "Frank", kind: "operator", isPrimary: true });
-    expect(() => createContact({
-      displayName: "Alice",
-      kind: "operator",
-      isPrimary: true,
-    })).toThrow(); // partial unique idx_contacts_primary_per_list_kind
+    expect(() =>
+      createContact({
+        displayName: "Alice",
+        kind: "operator",
+        isPrimary: true,
+      }),
+    ).toThrow(); // partial unique idx_contacts_primary_per_list_kind
   });
 
   it("allows the same kind to have a primary in DIFFERENT lists", () => {
     // Frank is primary operator in list_main; Alice is primary operator
     // in a separate guest list. Both legal because the unique index is
     // (listId, kind), not just (kind).
-    expect(() =>
-      createContact({ displayName: "Frank", kind: "operator", isPrimary: true }),
-    ).not.toThrow();
+    expect(() => createContact({ displayName: "Frank", kind: "operator", isPrimary: true })).not.toThrow();
     expect(() =>
       createContact({ listId: "list_guest", displayName: "Alice", kind: "operator", isPrimary: true }),
     ).not.toThrow();
@@ -288,7 +298,12 @@ describe("runtime contacts: paged retrieval (countContacts / listAllContacts / p
   function seedTeam(n: number, listId?: string) {
     for (let i = 0; i < n; i++) {
       const idx = String(i).padStart(3, "0");
-      createContact({ id: `m_${idx}${listId ? "_" + listId : ""}`, listId, displayName: `Member ${idx}`, kind: "team" });
+      createContact({
+        id: `m_${idx}${listId ? "_" + listId : ""}`,
+        listId,
+        displayName: `Member ${idx}`,
+        kind: "team",
+      });
     }
   }
 
@@ -343,7 +358,12 @@ describe("runtime contacts: paged retrieval (countContacts / listAllContacts / p
     // 6 tagged 'vip', interleaved with 6 untagged. A naive slice-then-filter
     // would drop tagged rows that fall outside the first page window.
     for (let i = 0; i < 6; i++) {
-      createContact({ id: `vip_${i}`, displayName: `VIP ${String(i).padStart(2, "0")}`, kind: "customer", tags: ["vip"] });
+      createContact({
+        id: `vip_${i}`,
+        displayName: `VIP ${String(i).padStart(2, "0")}`,
+        kind: "customer",
+        tags: ["vip"],
+      });
       createContact({ id: `plain_${i}`, displayName: `Plain ${String(i).padStart(2, "0")}`, kind: "customer" });
     }
     const page1 = listContacts({ kind: "customer", tags: ["vip"], limit: 4, offset: 0 });
@@ -357,18 +377,28 @@ describe("runtime contacts: paged retrieval (countContacts / listAllContacts / p
 });
 
 describe("runtime contacts: channel rows", () => {
-  it("addChannel + getChannel + hydration via getContact.channels", () => {
+  afterEach(() => {
+    clearNotificationChannelsForTests();
+  });
+
+  it("addChannel + getChannel + hydration via getContact.channels stores rollback-only urgencies/priority and assigns sequential position", () => {
     const c = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator" });
     const ch = addChannel({
       contactId: c.id,
       channel: "telegram",
       address: "1234",
+      label: "personal",
+      targetMetadata: { note: "primary" },
       urgencies: ["normal", "critical"],
       priority: 5,
     });
     expect(ch.id).toMatch(/^cch_/);
-    expect(ch.urgencies).toEqual(["normal", "critical"]);
-    expect(ch.priority).toBe(5);
+    // D10 / N-05: rollback-only urgencies/priority stay '[]' / 0 on new rows; position & label/targetMetadata are authoritative.
+    expect(ch.urgencies).toEqual([]);
+    expect(ch.priority).toBe(0);
+    expect(ch.position).toBe(0);
+    expect(ch.label).toBe("personal");
+    expect(ch.targetMetadata).toEqual({ note: "primary" });
     expect(ch.verified).toBe(false);
     expect(ch.notifyVia).toBeNull();
 
@@ -385,13 +415,21 @@ describe("runtime contacts: channel rows", () => {
     expect(() => addChannel({ contactId: c.id, channel: "telegram", address: "5678" })).not.toThrow();
   });
 
-  it("updateChannel patches selected fields", () => {
+  it("updateChannel patches selected fields (label, targetMetadata, verified) while ignoring legacy priority/urgencies", () => {
     const c = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator" });
-    const ch = addChannel({ contactId: c.id, channel: "telegram", address: "1234", priority: 0 });
-    const updated = updateChannel(ch.id, { priority: 9, verified: true, urgencies: ["critical"] })!;
-    expect(updated.priority).toBe(9);
+    const ch = addChannel({ contactId: c.id, channel: "telegram", address: "1234" });
+    const updated = updateChannel(ch.id, {
+      priority: 9,
+      verified: true,
+      urgencies: ["critical"],
+      label: "work",
+      targetMetadata: { thread: "t1" },
+    })!;
+    expect(updated.priority).toBe(0);
+    expect(updated.urgencies).toEqual([]);
     expect(updated.verified).toBe(true);
-    expect(updated.urgencies).toEqual(["critical"]);
+    expect(updated.label).toBe("work");
+    expect(updated.targetMetadata).toEqual({ thread: "t1" });
     expect(updated.address).toBe("1234"); // unchanged
   });
 
@@ -403,17 +441,51 @@ describe("runtime contacts: channel rows", () => {
     expect(getContact(c.id)).not.toBeNull();
   });
 
-  it("hydrated channels sort by priority desc then createdAt asc", () => {
+  it("hydrated channels sort by explicit position and reorderChannels updates row order", () => {
     const c = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator" });
-    addChannel({ contactId: c.id, channel: "telegram", address: "1", priority: 1 });
-    addChannel({ contactId: c.id, channel: "email", address: "frank@example.com", priority: 9 });
-    addChannel({ contactId: c.id, channel: "sms", address: "+1", priority: 5 });
-    const hydrated = getContact(c.id)!;
-    expect(hydrated.channels.map((r) => r.address)).toEqual([
-      "frank@example.com",
-      "+1",
-      "1",
+    const ch1 = addChannel({ contactId: c.id, channel: "telegram", address: "1", priority: 1 });
+    const ch2 = addChannel({ contactId: c.id, channel: "email", address: "frank@example.com", priority: 9 });
+    const ch3 = addChannel({ contactId: c.id, channel: "sms", address: "+1", priority: 5 });
+    expect(getContact(c.id)!.channels.map((r) => r.address)).toEqual(["1", "frank@example.com", "+1"]);
+
+    const reordered = reorderChannels(c.id, [ch2.id, ch3.id, ch1.id])!;
+    expect(reordered.map((r) => r.address)).toEqual(["frank@example.com", "+1", "1"]);
+    expect(reordered.map((r) => r.position)).toEqual([0, 1, 2]);
+    expect(getContact(c.id)!.channels.map((r) => r.address)).toEqual(["frank@example.com", "+1", "1"]);
+  });
+
+  it("synthesises self-registered rows on the operator card, allows reordering them, and refuses manual add/update/delete", () => {
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        listConnections: () => [],
+        broadcast: () => {},
+      }),
+    );
+    const op = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator", isPrimary: true });
+    const tg = addChannel({ contactId: op.id, channel: "telegram", address: "1234" });
+
+    const before = listOperatorCardChannelRows();
+    expect(before.map((r) => ({ id: r.id, channel: r.channel, self: r.selfRegistered }))).toEqual([
+      { id: tg.id, channel: "telegram", self: false },
+      { id: "self:in-app", channel: "in-app", self: true },
     ]);
+
+    // Manual add/update/delete on self-registered channel is refused cleanly.
+    expect(() => addChannel({ contactId: op.id, channel: "in-app", address: "x" })).toThrow(SelfRegisteredChannelError);
+    expect(() => updateChannel("self:in-app", { address: "x" })).toThrow(SelfRegisteredChannelError);
+    expect(() => deleteChannel("self:in-app")).toThrow(SelfRegisteredChannelError);
+
+    // Reordering persists an order marker row for in-app at position 0.
+    const after = reorderChannels(op.id, ["self:in-app", tg.id])!;
+    expect(after.map((r) => ({ channel: r.channel, pos: r.position, self: r.selfRegistered }))).toEqual([
+      { channel: "in-app", pos: 0, self: true },
+      { channel: "telegram", pos: 1, self: false },
+    ]);
+    const persistedMarkerId = after[0].id;
+    expect(persistedMarkerId).toMatch(/^cch_/);
+    expect(() => updateChannel(persistedMarkerId, { label: "nope" })).toThrow(SelfRegisteredChannelError);
+    expect(() => deleteChannel(persistedMarkerId)).toThrow(SelfRegisteredChannelError);
+    expect(listContactCardChannelRows(op.id).map((r) => r.channel)).toEqual(["in-app", "telegram"]);
   });
 });
 
@@ -520,12 +592,7 @@ describe("runtime contacts: the contact-list surface", () => {
     // the id is the stable thing, not the label), then plain name ASC. The
     // ordering is SQLite's default BINARY collation, so it is case-sensitive
     // and a lower-case name sorts after every capitalised one.
-    expect(listContactLists().map((row) => row.name)).toEqual([
-      "Main",
-      "Alpha",
-      "Ops",
-      "finance",
-    ]);
+    expect(listContactLists().map((row) => row.name)).toEqual(["Main", "Alpha", "Ops", "finance"]);
     expect(listContactLists()[0].id).toBe(MAIN_LIST_ID);
   });
 
@@ -557,8 +624,6 @@ describe("runtime contacts: the contact-list surface", () => {
       listId: guests.id,
     });
     addChannel({ contactId: inMain.id, channel: "email", address: "shared@example.com" });
-    expect(() =>
-      addChannel({ contactId: inGuests.id, channel: "email", address: "shared@example.com" }),
-    ).not.toThrow();
+    expect(() => addChannel({ contactId: inGuests.id, channel: "email", address: "shared@example.com" })).not.toThrow();
   });
 });

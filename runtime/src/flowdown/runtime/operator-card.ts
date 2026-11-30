@@ -31,11 +31,14 @@ import {
   createContact,
   getPrimaryContact,
   listContacts,
+  listOperatorCardChannelRows,
   MAIN_LIST_ID,
   readOperatorCardNotes,
   updateContact,
 } from "./contacts.js";
 import type { Contact } from "./types.js";
+
+export { listOperatorCardChannelRows };
 
 /**
  * The name a card starts with before the operator has given one: the default

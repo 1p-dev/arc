@@ -5,6 +5,7 @@
 // pending-state rows. Other v4 modules import from here.
 
 import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
+import type { NotificationChannelDeclaration } from "../../notifications/contract.js";
 
 // ---------------------------------------------------------------------------
 // Events on the bus
@@ -287,8 +288,19 @@ export type ContactChannel = {
   channel: string;
   account: string | null;
   address: string;
-  /** Empty array means "any urgency". */
+  /** Optional human target label (e.g. "work", "personal"). */
+  label: string | null;
+  /** Optional extra addressing fields beyond primary address/account/label (e.g. Discord guild_id). */
+  targetMetadata: Record<string, string> | null;
+  /** Explicit 0-based order on the contact card (N-05, D10). */
+  position: number;
+  /** True for self-registered channels (`in-app`, `push`, etc.) managed by the device/browser. */
+  selfRegistered?: boolean;
+  /** Live notification channel declaration attached when available. */
+  capabilities?: NotificationChannelDeclaration;
+  /** Rollback-only legacy column; ignored by routing (D10). */
   urgencies: string[];
+  /** Rollback-only legacy column; ignored by routing (D10). */
   priority: number;
   verified: boolean;
   /**
