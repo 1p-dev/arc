@@ -2016,6 +2016,8 @@ describe("sign in with Player One", () => {
     revoked: string[];
     endSessions: Array<{ idToken: string; state: string; redirectUri: string }>;
     status: PlayerOneOidcStatus;
+    /** Whether the issuer's discovery lists the token-exchange grant, as `offersTokenExchange` answers. */
+    tokenExchange: boolean;
     exchangeError: Error | null;
     claims: { sub: string; email?: string | null; name?: string | null; appRole?: string | null };
   };
@@ -2028,6 +2030,7 @@ describe("sign in with Player One", () => {
       revoked: [],
       endSessions: [],
       status: { ready: true },
+      tokenExchange: true,
       exchangeError: null,
       claims: { sub: "guid-1", email: "ann@example.com", name: "Ann", appRole: null },
       // The handler draws the state first, then the nonce, then the verifier.
@@ -2071,6 +2074,7 @@ describe("sign in with Player One", () => {
         fake.revoked.push(token);
       },
       verifyPlatformToken: async () => ({ ok: false, reason: "unavailable", detail: "unused" }),
+      offersTokenExchange: async () => fake.tokenExchange,
     };
     return fake;
   }
@@ -2164,8 +2168,8 @@ describe("sign in with Player One", () => {
       signIn: {
         methods: ["platform"],
         platform: { ready: true },
-        // A hosted gateway takes instance tokens on the connect frame; a phone reads this before it sends one. The
-        // password install above says nothing, which is how a phone knows not to.
+        // A hosted gateway on a platform that mints instance tokens takes them on the connect frame; a phone reads this
+        // before it sends one. The password install above says nothing, which is how a phone knows not to.
         platformToken: true,
         deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
       },
@@ -2179,6 +2183,20 @@ describe("sign in with Player One", () => {
         platform: { ready: false, error: "The Player One auth server could not be reached." },
       },
     });
+  });
+
+  it("advertises instance tokens on gateway-status only while the platform's discovery offers token exchange", async () => {
+    // A platform from before the exchange (production on v1.0.385) mints none, so a phone told `true` there would try
+    // an exchange that cannot succeed instead of pairing.
+    oidc.tokenExchange = false;
+    const before = parseJson(await dispatch(handler, { path: "/api/auth/gateway-status" }));
+    expect(before).toMatchObject({
+      signIn: { methods: ["platform"], platform: { ready: true }, platformToken: false },
+    });
+
+    oidc.tokenExchange = true;
+    const after = parseJson(await dispatch(handler, { path: "/api/auth/gateway-status" }));
+    expect(after).toMatchObject({ signIn: { platformToken: true } });
   });
 
   it("starts a flow with the page's challenge and sends the browser to the auth server", async () => {

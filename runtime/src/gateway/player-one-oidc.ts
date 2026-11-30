@@ -132,6 +132,12 @@ export interface PlayerOneOidcClient {
    * `unavailable`.
    */
   verifyPlatformToken(token: string): Promise<PlatformTokenVerdict>;
+  /**
+   * Whether the issuer's discovery lists the token-exchange grant in `grant_types_supported`, which is how a device
+   * signed in to the platform gets the instance tokens `verifyPlatformToken` checks. Never throws: discovery not
+   * answering is false.
+   */
+  offersTokenExchange(): Promise<boolean>;
 }
 
 export type PlayerOneOidcClientOptions = {
@@ -149,6 +155,9 @@ const DEFAULT_MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
 /** When the token endpoint does not say, assume the platform's documented access token lifetime. */
 const DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS = 300;
 const MAX_ERROR_DESCRIPTION_CHARS = 200;
+
+/** RFC 8693's grant, as discovery lists it: the platform mints instance tokens with it. */
+const TOKEN_EXCHANGE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange";
 
 /** The platform's two refusals; anything else from the token endpoint is an outage. */
 const REFUSAL_CODES = new Set(["invalid_grant", "access_denied"]);
@@ -465,6 +474,15 @@ export function createPlayerOneOidcClient(
         keys: platformTokenKeys,
         now,
       });
+    },
+
+    async offersTokenExchange() {
+      try {
+        const grants = (await ensureConfiguration()).serverMetadata().grant_types_supported;
+        return Array.isArray(grants) && grants.includes(TOKEN_EXCHANGE_GRANT_TYPE);
+      } catch {
+        return false;
+      }
     },
   };
 }

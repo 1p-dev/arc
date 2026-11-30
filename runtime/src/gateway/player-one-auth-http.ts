@@ -1137,12 +1137,19 @@ async function handleAuthRoute(params: {
     // a phone app on an instance from before phones were taken offers a
     // password alone and not a button the instance would refuse.
     //
-    // `platformToken` says this gateway takes an instance token on the connect frame (`platform-token.ts`), which it
-    // does exactly when the platform signs people in. A phone reads it before it sends one, because a gateway from
-    // before them refuses the unknown field as invalid connect params.
+    // `platformToken` says a phone signed in to the platform can connect here with an instance token
+    // (`platform-token.ts`). This gateway takes one whenever the platform signs people in, but a phone can only get one
+    // from a platform that mints it, so it is true only while the issuer's discovery lists the token-exchange grant, and
+    // false while discovery is unavailable. A phone reads it before it sends a token, because a gateway from before
+    // them refuses the unknown field as invalid connect params, and on false it keeps to pairing.
     const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS] };
     const signIn = oidc
-      ? { methods: ["platform"], platform: await oidc.probe(), platformToken: true, deviceCode }
+      ? {
+          methods: ["platform"],
+          platform: await oidc.probe(),
+          platformToken: await oidc.offersTokenExchange(),
+          deviceCode,
+        }
       : { methods: ["password"], deviceCode };
     sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn });
     return;

@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPlayerOneOidcClient } from "./player-one-oidc.js";
 
 vi.mock("../logger.js", async (importOriginal) => ({
@@ -17,10 +17,14 @@ vi.mock("../logger.js", async (importOriginal) => ({
 
 const CLIENT_ID = "app-7c1d0a3e-2b35-4a0b-9e35-4f6b3c2d1e00";
 
+const TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
+
 let server: Server;
 let issuer = "";
 let jwksRequests = 0;
 let keys: Awaited<ReturnType<typeof generateKeyPair>>;
+/** What discovery lists in `grant_types_supported`; undefined leaves the field out. */
+let grantTypes: string[] | undefined;
 
 beforeAll(async () => {
   keys = await generateKeyPair("RS256", { extractable: true });
@@ -38,6 +42,7 @@ beforeAll(async () => {
           response_types_supported: ["code"],
           subject_types_supported: ["public"],
           id_token_signing_alg_values_supported: ["RS256"],
+          ...(grantTypes ? { grant_types_supported: grantTypes } : {}),
         }),
       );
       return;
@@ -111,5 +116,34 @@ describe("the sign-in client checks an instance token", () => {
       ok: false,
       reason: "unavailable",
     });
+  });
+});
+
+describe("the sign-in client says the platform mints instance tokens", () => {
+  afterEach(() => {
+    grantTypes = undefined;
+  });
+
+  it("only when its discovery lists the token-exchange grant", async () => {
+    grantTypes = ["authorization_code", "refresh_token", TOKEN_EXCHANGE_GRANT];
+    expect(await client().offersTokenExchange()).toBe(true);
+
+    // A platform from before the exchange, as production on v1.0.385 is.
+    grantTypes = ["authorization_code", "refresh_token"];
+    expect(await client().offersTokenExchange()).toBe(false);
+
+    grantTypes = undefined;
+    expect(await client().offersTokenExchange()).toBe(false);
+  });
+
+  it("and says no, without throwing, while discovery is unavailable", async () => {
+    const offline = createPlayerOneOidcClient({
+      issuer: "http://127.0.0.1:9/",
+      clientId: CLIENT_ID,
+      clientSecret: "fake-issuer-client-secret-for-tests", // secret-scan-ok: inert fixture
+      redirectUris: ["https://instance.example.test/api/auth/oidc/callback"],
+      scopes: "openid",
+    });
+    expect(await offline.offersTokenExchange()).toBe(false);
   });
 });
