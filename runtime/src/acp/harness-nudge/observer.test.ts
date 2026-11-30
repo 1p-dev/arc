@@ -78,7 +78,7 @@ describe("what the observer sees", () => {
     expect(observer.view.calls).toBe(1);
   });
 
-  it("reads a declared compaction call as a new generation, and does not count it as a call", () => {
+  it("reads a declared compaction call as a new generation, forgets the old fill, and does not count it as a call", () => {
     const observer = new HarnessNudgeObserver(HARNESSES.codex);
     observer.heard(usage(240_000, 272_000));
     observer.heard({ sessionUpdate: "tool_call", toolCallId: "c", title: "Compact conversation", kind: "think" });
@@ -89,7 +89,11 @@ describe("what the observer sees", () => {
       status: "completed",
     });
 
-    expect(observer.view).toMatchObject({ generation: 1, calls: 0, used: 240_000, size: 272_000 });
+    // The fill it had was the old generation's: forgotten until the harness reports the new one.
+    expect(observer.view).toMatchObject({ generation: 1, calls: 0, size: 272_000 });
+    expect(observer.view.used).toBeUndefined();
+    observer.heard(usage(30_000, 272_000));
+    expect(observer.view).toMatchObject({ generation: 1, used: 30_000 });
   });
 
   it("reads a fall of used to under half as a compaction where the harness declares no compaction call", () => {

@@ -36,7 +36,7 @@ let next = 0;
 const call = (title: string, kind = "read") => ({ sessionUpdate: "tool_call", toolCallId: `t${++next}`, title, kind });
 const search = () => call(HARNESSES.claude.acp.memorySearchCall!.title, "other");
 
-function engine(outcomes: AcpSteerOutcome[] = [], inFlight = () => 0) {
+function engine(outcomes: AcpSteerOutcome[] = [], inFlight = () => 0, settle = async () => {}) {
   const sent: HarnessNudge[] = [];
   const nudges = new HarnessNudges(KEY, HARNESSES.claude, {
     deliver: async (nudge) => {
@@ -44,6 +44,7 @@ function engine(outcomes: AcpSteerOutcome[] = [], inFlight = () => 0) {
       return outcomes.shift() ?? "injected";
     },
     callsInFlight: inFlight,
+    settle,
   });
   const hunt = () => {
     for (let i = 0; i < HUNT_AFTER_CALLS; i++) {
@@ -85,16 +86,69 @@ describe("the memory nudges at a seam", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("waits for the next seam when a call started before it could send", async () => {
-    let running = 1;
-    const { nudges, sent, hunt } = engine([], () => running);
+  it("waits for the next seam when a call started while it settled after the seam", async () => {
+    let running = 0;
+    // The harness starts a call in the moment after the seam.
+    const { nudges, sent, hunt } = engine(
+      [],
+      () => running,
+      async () => void (running = 1),
+    );
     hunt();
     await nudges.atSeam();
     expect(sent).toEqual([]);
+    expect(hoisted.logs).toEqual([]);
 
-    running = 0;
+    const later = engine([], () => 0);
+    later.hunt();
+    await later.nudges.atSeam();
+    expect(later.sent.map((nudge) => nudge.rule)).toEqual(["R1"]);
+  });
+
+  it("takes a seam only from a call ending, completed or failed, with no other call of the turn running", async () => {
+    for (const status of ["completed", "failed"]) {
+      const { nudges, sent, hunt } = engine();
+      hunt();
+      nudges.turnHeard({ sessionUpdate: "tool_call_update", toolCallId: "x", status }, 0);
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+    }
+    const { nudges, sent, hunt } = engine();
+    hunt();
+    nudges.turnHeard({ sessionUpdate: "tool_call_update", toolCallId: "x", status: "completed" }, 1);
+    nudges.turnHeard({ sessionUpdate: "tool_call_update", toolCallId: "x", status: "in_progress" }, 0);
+    nudges.turnHeard({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x" } }, 0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sent).toEqual([]);
+  });
+
+  it("starts R1's count again for a new job, and keeps its cool-down across jobs", async () => {
+    const { nudges, sent, hunt } = engine();
+    for (let i = 0; i < 3; i++) {
+      hunt();
+      hunt();
+      await nudges.atSeam();
+    }
+    expect(sent).toHaveLength(3);
+    hunt();
+    hunt();
     await nudges.atSeam();
-    expect(sent.map((nudge) => nudge.rule)).toEqual(["R1"]);
+    expect(sent).toHaveLength(3);
+
+    // A new prompt: the cap starts again, but not before the cool-down since the last one has passed.
+    nudges.jobStarted();
+    const fresh = engine();
+    fresh.hunt();
+    await fresh.nudges.atSeam();
+    fresh.nudges.jobStarted();
+    fresh.hunt();
+    await fresh.nudges.atSeam();
+    expect(fresh.sent).toHaveLength(1);
+    fresh.hunt();
+    await fresh.nudges.atSeam();
+    expect(fresh.sent).toHaveLength(2);
+
+    await nudges.atSeam();
+    expect(sent).toHaveLength(4);
   });
 
   it("tries again at the next seam when no turn took it, and counts a failed one as sent", async () => {
@@ -126,11 +180,13 @@ describe("the memory nudges at a seam", () => {
         return await new Promise<AcpSteerOutcome>((resolve) => (release = resolve));
       },
       callsInFlight: () => 0,
+      settle: async () => {},
     });
     for (let i = 0; i <= HUNT_AFTER_CALLS; i++) {
       nudges.heard(call("grep -rn x", "execute"));
     }
     const first = nudges.atSeam();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
     await nudges.atSeam();
     release("injected");
     await first;
@@ -157,7 +213,8 @@ describe("the memory nudges at a seam", () => {
     );
   });
 
-  it("sends R4 near the harness's own compaction once, and again after it compacted", async () => {
+  // The #643 review's P1: the adapters end the compaction call before they send the new fill, and that end is a seam.
+  it("sends R4 near the harness's own compaction once, not on the old fill at the compaction's end, and again near the next", async () => {
     const { nudges, sent } = engine();
     nudges.heard({ sessionUpdate: "usage_update", used: 900_000, size: 1_000_000 });
     await nudges.atSeam();
@@ -165,12 +222,18 @@ describe("the memory nudges at a seam", () => {
     expect(sent.map((nudge) => nudge.rule)).toEqual(["R4"]);
     expect(sent[0]?.harnessText).toMatch(/^\[System notice from Arc \(compaction-near\)\./u);
 
-    nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think" });
+    // In the order claude-agent-acp 0.109.0 sends it: the call starts, ends (a seam), then the new fill comes.
+    const compaction = { toolCallId: "c1", title: "Compact conversation" };
+    nudges.heard({ sessionUpdate: "tool_call", ...compaction, kind: "think", status: "in_progress" });
+    const end = { sessionUpdate: "tool_call_update", ...compaction, status: "completed" };
+    nudges.heard(end);
+    nudges.turnHeard(end, 0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
     nudges.heard({ sessionUpdate: "usage_update", used: 60_000, size: 1_000_000 });
     await nudges.atSeam();
     expect(sent).toHaveLength(1);
 
-    nudges.heard({ sessionUpdate: "usage_update", used: 880_000, size: 1_000_000 });
+    nudges.heard({ sessionUpdate: "usage_update", used: 890_000, size: 1_000_000 });
     await nudges.atSeam();
     expect(sent.map((nudge) => nudge.rule)).toEqual(["R4", "R4"]);
   });

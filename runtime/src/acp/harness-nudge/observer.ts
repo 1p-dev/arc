@@ -98,6 +98,10 @@ export class HarnessNudgeObserver {
     const compactionTitle = this.definition.acp.capabilities?.compaction?.call?.title;
     if (compactionTitle && typeof update.title === "string" && update.title.trim() === compactionTitle) {
       this.generation += 1;
+      // The fill it reported was the old generation's: adapters end the compaction call before they send the new one
+      // (claude-agent-acp 0.109.0 finishes the call, then sends usage; codex-acp 1.13.1 only after the next model
+      // call), so the old figure must not read as close to compacting in the new generation.
+      this.used = undefined;
       return;
     }
     this.calls += 1;

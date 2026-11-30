@@ -32,8 +32,13 @@ export type HarnessNudgeLedger = {
 };
 
 export function freshLedger(previous?: HarnessNudgeLedger): HarnessNudgeLedger {
-  // A new job clears R1's count; R4 belongs to the context's generation, which a job does not end.
-  return previous?.r4Generation !== undefined ? { r1Sent: 0, r4Generation: previous.r4Generation } : { r1Sent: 0 };
+  // A new job clears R1's count only: its cool-down runs on calls, across jobs, so a new prompt is no reason to say it
+  // again at once; R4 belongs to the context's generation, which a job does not end.
+  return {
+    r1Sent: 0,
+    ...(previous?.r1At !== undefined ? { r1At: previous.r1At } : {}),
+    ...(previous?.r4Generation !== undefined ? { r4Generation: previous.r4Generation } : {}),
+  };
 }
 
 type Facts = Pick<HarnessDefinition, "acp">;

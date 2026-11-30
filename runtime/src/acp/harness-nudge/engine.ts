@@ -7,9 +7,10 @@
  * into the running turn (`deliver.ts`). Never stop-and-resume (Frank, 28 Nov 2026): a harness that cannot steer is not
  * nudged mid-turn.
  *
- * One nudge at a time. A nudge the turn took is written in the ledger; one that found no turn waits for the next
- * seam; one the harness cannot steer stops the nudges for the session; a failed one counts as sent, so a broken
- * steer is not retried at every seam. Each attempt logs `evt=harness-nudge rule=… delivered=…`, and a delivered one
+ * One nudge at a time, a short settle after the seam first. A nudge the turn took is written in the ledger; one that
+ * found no turn, or a call running when the steer would have been written, waits for the next seam; one the harness
+ * cannot steer stops the nudges for the session; a failed one counts as sent, so a broken steer is not retried at
+ * every seam. Each attempt logs `evt=harness-nudge rule=… delivered=…`, and a delivered one
  * `evt=harness-nudge-acted rule=… acted=yes|no calls=…` once a memory search follows within `ACTED_WITHIN_CALLS`
  * calls or that many pass. The log carries counts, never the text.
  */
@@ -38,10 +39,32 @@ export type HarnessNudge = {
 export type HarnessNudgeDeliver = (nudge: HarnessNudge) => Promise<AcpSteerOutcome>;
 
 export type HarnessNudgesDeps = {
+  /**
+   * Steers the nudge into the running turn. It must answer `no-turn`, and send nothing, when a tool call of the turn
+   * runs at the moment it would write the steer (the live session holds it to that), so a nudge never cuts a call.
+   */
   deliver: HarnessNudgeDeliver;
   /** How many tool calls of Arc's running turn are still running, read just before sending. */
   callsInFlight: () => number;
+  /** The pause between a seam and the send; `SETTLE_MS` by default, none in a test. */
+  settle?: () => Promise<void>;
 };
+
+/** How long a seam waits for a call the harness may have started right after it. */
+export const SETTLE_MS = 250;
+
+function settleBriefly(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+}
+
+/** A tool call ending (`completed` or `failed`). */
+function endsToolCall(update: unknown): boolean {
+  if (typeof update !== "object" || update === null) {
+    return false;
+  }
+  const fields = update as Record<string, unknown>;
+  return fields.sessionUpdate === "tool_call_update" && (fields.status === "completed" || fields.status === "failed");
+}
 
 export class HarnessNudges {
   private readonly observer: HarnessNudgeObserver;
@@ -70,36 +93,57 @@ export class HarnessNudges {
     this.ledger = freshLedger(this.ledger);
   }
 
+  /**
+   * An update of Arc's running turn, once the turn's own count of running calls has taken it: a call ending
+   * (`completed` or `failed`) with none left running is a seam, and the nudge due then is sent. Errors are logged here,
+   * never thrown into the session's listener.
+   */
+  turnHeard(update: unknown, callsRunning: number): void {
+    if (callsRunning > 0 || !endsToolCall(update)) {
+      return;
+    }
+    this.atSeam().catch((error: unknown) => {
+      log.warn(
+        `evt=harness-nudge-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+      );
+    });
+  }
+
   /** A seam in Arc's running turn: sends the nudge due now, if any. Resolves once it was tried. */
   async atSeam(): Promise<void> {
-    if (this.sending || this.stopped) {
-      return;
-    }
-    const view = this.observer.view;
-    const rule = dueNudge(view, this.ledger, this.definition);
-    if (!rule) {
-      return;
-    }
-    // A call may have started since the seam: the steer would cut it on some harnesses, so wait for the next seam.
-    if (this.deps.callsInFlight() > 0) {
+    if (this.sending || this.stopped || !dueNudge(this.observer.view, this.ledger, this.definition)) {
       return;
     }
     this.sending = true;
+    try {
+      await this.send();
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  private async send(): Promise<void> {
+    // A call the harness started just after the seam may still be on its way: give it a moment to arrive. The steer
+    // itself refuses while one runs (`deliver`'s contract, `live-session.ts`), so a call that arrives later still is
+    // never cut; this only spares that refusal.
+    await (this.deps.settle ?? settleBriefly)();
+    const view = this.observer.view;
+    const rule = dueNudge(view, this.ledger, this.definition);
+    if (!rule || this.deps.callsInFlight() > 0) {
+      return;
+    }
     let outcome: AcpSteerOutcome = "failed";
     try {
-      const chatText = rule.text(view);
       outcome = await this.deps.deliver({
         sessionKey: this.sessionKey,
         rule: rule.id,
         harnessText: harnessNudgeText(rule, view),
-        chatText,
+        chatText: rule.text(view),
       });
     } catch (error) {
       log.warn(
         `evt=harness-nudge-failed rule=${rule.id} session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
       );
-    } finally {
-      this.sending = false;
     }
     log.info(
       `evt=harness-nudge rule=${rule.id} session=${this.sessionKey} harness=${this.definition.id} delivered=${outcome} ` +

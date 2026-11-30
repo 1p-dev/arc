@@ -143,15 +143,6 @@ type Opened = {
   unlisten: () => void;
 };
 
-/** A tool call ending (`completed` or `failed`): with none left running, a seam a nudge may be steered in at. */
-function endsToolCall(update: unknown): boolean {
-  if (typeof update !== "object" || update === null) {
-    return false;
-  }
-  const fields = update as Record<string, unknown>;
-  return fields.sessionUpdate === "tool_call_update" && (fields.status === "completed" || fields.status === "failed");
-}
-
 export class HarnessLiveSession {
   private opened: Opened | undefined;
   private state: HarnessSessionState = { configOptions: [] };
@@ -166,6 +157,8 @@ export class HarnessLiveSession {
   private readonly contextFill: HarnessContextFillRecorder;
   /** Arc's memory nudges, steered in at a seam of its turns (`acp/harness-nudge/engine.ts`). */
   private readonly nudges: HarnessNudges | undefined;
+  /** The text of the nudge being steered now, which the steer refuses while a call runs (`nudgeRefusedNow`). */
+  private nudgeSending: string | undefined;
   /** While it opens (a load replays its history), what it hears is no turn. */
   private opening = false;
   /** The folders its listener holds it to, which its subagents' approval prompts follow too. */
@@ -215,9 +208,17 @@ export class HarnessLiveSession {
     }
     this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
     this.contextFill = new HarnessContextFillRecorder(plan.sessionKey, plan.definition, deps.contextFill);
-    this.nudges = deps.nudge
+    const deliver = deps.nudge;
+    this.nudges = deliver
       ? new HarnessNudges(plan.sessionKey, plan.definition, {
-          deliver: deps.nudge,
+          deliver: async (nudge) => {
+            this.nudgeSending = nudge.harnessText;
+            try {
+              return await deliver(nudge);
+            } finally {
+              this.nudgeSending = undefined;
+            }
+          },
           callsInFlight: () => (this.sink ? this.turnToolCalls.count : 0),
         })
       : undefined;
@@ -333,6 +334,15 @@ export class HarnessLiveSession {
   /** The titles of the tool calls of Arc's running turn that have not finished (`tool-calls-in-flight.ts`). */
   get toolCallsInFlight(): string[] {
     return this.sink ? this.turnToolCalls.titles : [];
+  }
+
+  /**
+   * Whether a steer of `text` must be refused now: it is the memory nudge being sent, and a call of Arc's running turn
+   * runs at the moment the steer would be written (`runtime.ts` `steer`). A nudge never cuts a call; it waits for the
+   * next seam.
+   */
+  nudgeRefusedNow(text: string): boolean {
+    return this.nudgeSending !== undefined && this.nudgeSending === text && this.turnToolCalls.count > 0;
   }
 
   get sessionState(): HarnessSessionState {
@@ -762,9 +772,7 @@ export class HarnessLiveSession {
         if (this.sink) {
           this.turnToolCalls.heard(update);
           this.sink.update(update);
-          if (this.nudges && endsToolCall(update) && this.turnToolCalls.count === 0) {
-            void this.nudges.atSeam();
-          }
+          this.nudges?.turnHeard(update, this.turnToolCalls.count);
         } else if (!this.opening) {
           this.ownTurns.heard(update);
         }

@@ -459,8 +459,19 @@ async function prompt(id, params) {
     if (text.includes("#near-full")) {
       update(params.sessionId, { sessionUpdate: "usage_update", used: 990_000, size: 1_000_000 });
     }
+    // `#hunt`: 41 code searches with no memory search, each ending while t1 still runs (a memory nudge's R1).
+    if (text.includes("#hunt")) {
+      for (let n = 0; n < 41; n++) {
+        const toolCallId = `h${n}`;
+        update(params.sessionId, { sessionUpdate: "tool_call", toolCallId, title: `grep -rn x${n}`, kind: "execute" });
+        update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+      }
+    }
     if (text.includes("#tool-done")) {
       update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
+    }
+    if (text.includes("#tool-failed")) {
+      update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed" });
     }
     update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
     const steered = await new Promise((resolve) => {

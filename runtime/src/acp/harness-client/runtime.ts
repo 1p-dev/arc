@@ -588,6 +588,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (!this.offersSteering(input)) {
       return "unsupported";
     }
+    // Arc's own memory nudge never cuts a call: with one running as it would be written, it waits for the next seam.
+    if (session.nudgeRefusedNow(input.text)) {
+      log.info(`evt=harness-nudge-held session=${input.handle.sessionKey} calls=${session.toolCallsInFlight.length}`);
+      return "no-turn";
+    }
     const text = steerTextWithCutNote({
       definition: session.plan.definition,
       text: input.text,
