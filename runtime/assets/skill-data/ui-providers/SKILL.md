@@ -153,7 +153,7 @@ Common destinations from here, with the routes to build links from -- the route 
 - Image Models -- `/admin/images`
 - Voice Models -- `/admin/voice`
 - Embedding Models -- `/admin/embedding-models`
-- **CLIProxyAPI management panel** — open from a CLIProxyAPI account's window or `/admin/routers/<id>`: Arc mints a one-time link to the dedicated router origin (`PLAYER_ONE_ROUTER_URL`) and injects the Vault management key server-side so the upstream panel stays isolated from Arc's UI origin and never holds the real key in the browser; the link is unavailable until a management key is linked in Vault and a dedicated router origin is configured; the operator links the key here, or an agent links one the owner already holds with `providers` action=link_router_key after a confirm.
+- **CLIProxyAPI management panel** — open from a CLIProxyAPI account's window or `/admin/routers/<id>`: Arc mints a one-time link to the dedicated router origin (`PLAYER_ONE_ROUTER_URL`) and injects the Vault management key server-side so the upstream panel stays isolated from Arc's UI origin and never holds the real key in the browser; the link is unavailable until a management key is linked in Vault and a dedicated router origin is configured; the operator links the key here, or an agent links one the owner already holds with `providers` action=link_router_key after a confirm. The window also has **Open management** and **Priority list**, links to the router's own Management Center and its routing priority list at the router's address, opening in a new tab. The router, not Arc, decides which of its accounts serves a request and in what order, so that order is changed there.
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

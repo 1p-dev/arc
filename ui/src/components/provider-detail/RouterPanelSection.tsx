@@ -202,8 +202,8 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
         {managementHref || priorityHref ? (
           <div className="space-y-1.5 border-t border-border/60 pt-3" data-router-management-links>
             <p className="text-xs text-muted-foreground">
-              CLIProxyAPI&apos;s own panel, at the router&apos;s address. It asks for the management key itself. The
-              router decides which account serves each request, in the order set in its priority list.
+              CLIProxyAPI&apos;s own panel, at the router&apos;s address. The router decides which account serves
+              each request, in the order set in its priority list.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               {managementHref ? (
