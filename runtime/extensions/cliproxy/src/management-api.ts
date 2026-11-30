@@ -88,7 +88,8 @@ export async function requestCliProxyManagement(params: {
     throw new CliProxyManagementError(`Route not allowed: ${String(params.route)}`);
   }
   const url = new URL(params.root.href);
-  url.pathname = `${params.root.pathname}${route.path}`;
+  // A root without a path reads back as "/", so drop the trailing slash before joining.
+  url.pathname = `${params.root.pathname.replace(/\/+$/u, "")}${route.path}`;
   for (const [name, value] of Object.entries(params.query ?? {})) {
     url.searchParams.set(name, value);
   }
