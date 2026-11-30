@@ -7,8 +7,9 @@
  * v4.0.45 were cut on a hotfix line and merged back, so mai stamped
  * `4.0.43-dev.<UTC>.<sha>`, and the catalogue floor dropped every row floored
  * at 4.0.45. The floor now reads that `.<sha>` shape as "runs main". So the
- * deploy gives it only to a commit on main; a hotfix or lane commit off main is
- * stamped `<base>-dev.<UTC>+<sha>`, which the floor compares by number.
+ * deploy gives it only to a commit on main's first-parent line; a hotfix or
+ * lane commit, merged back or not, is stamped `<base>-dev.<UTC>+<sha>`, which
+ * the floor compares by number.
  *
  * These cases run the script's own git-sync check and stamp lines against a
  * fixture repo shaped like the real tags, then hand the stamp to the floor and
@@ -93,6 +94,7 @@ function expectedDate(stamp: string): string {
 //                                      later-hotfix (off-main build)
 let mainBuild = "";
 let offMainBuild = "";
+let mergedHotfix = "";
 
 beforeAll(() => {
   repo = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-dev-stamp-"));
@@ -103,6 +105,7 @@ beforeAll(() => {
   commit("hotfix");
   git("tag", "v4.0.44");
   const micro = commit("micro");
+  mergedHotfix = micro;
   git("tag", "-a", "v4.0.45", "-m", "4.0.45");
   git("switch", "-q", "main");
   for (const n of ["m2", "m3", "m4", "m5"]) {
@@ -165,6 +168,23 @@ describe("a deploy of a hotfix commit off main", () => {
   it("keeps the Settings 'last built' date readable", () => {
     const stamp = deployStamp();
     expect(devDateFromStamp(stamp)).toBe(expectedDate(stamp));
+  });
+});
+
+describe("a deploy of a hotfix commit merged back into main", () => {
+  beforeAll(() => {
+    git("switch", "-q", "--detach", mergedHotfix);
+  });
+
+  it("is an ancestor of main but not on its first-parent line", () => {
+    expect(() => git("merge-base", "--is-ancestor", mergedHotfix, "main")).not.toThrow();
+    expect(git("rev-list", "--first-parent", "main").split("\n")).not.toContain(mergedHotfix);
+  });
+
+  it("is stamped with the `+<sha>` shape and held to its own version", () => {
+    const stamp = deployStamp();
+    expect(stamp).toMatch(new RegExp(`^4\\.0\\.45-dev\\.\\d{12}\\+${shortHead()}$`));
+    expect(runtimeSatisfiesMinimum(stamp, "4.0.46")).toBe(false);
   });
 });
 
