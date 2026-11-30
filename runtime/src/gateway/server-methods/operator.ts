@@ -21,6 +21,12 @@ import {
   type Urgency,
 } from "../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
+import {
+  getNotificationChannel,
+  isNotificationChannelTestable,
+  normalizeNotificationTagFilter,
+  parseFreeFormNotificationTags,
+} from "../../notifications/index.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
@@ -153,6 +159,15 @@ function resolveAnswerer(
 export const operatorHandlers: GatewayRequestHandlers = {
   "operator.ask": async ({ params: raw, respond }) => {
     const params = readParams(raw);
+    const parsedTags =
+      params?.tags === undefined
+        ? { ok: true as const, tags: undefined }
+        : Array.isArray(params.tags)
+          ? parseFreeFormNotificationTags(params.tags)
+          : { ok: false as const, error: "invalid_tag_type" };
+    if (!parsedTags.ok) {
+      return respond(false, { error: "invalid_tags", message: `Invalid tags: ${parsedTags.error}` });
+    }
     try {
       const result = await askOperator({
         question: String(params?.question ?? ""),
@@ -162,6 +177,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
         channels: Array.isArray(params?.channels) ? params.channels : undefined,
         ...(Array.isArray(params?.options) ? { options: params.options } : {}),
+        ...(parsedTags.tags && parsedTags.tags.length > 0 ? { tags: parsedTags.tags } : {}),
       });
       respond(true, result);
     } catch (e: any) {
@@ -273,11 +289,19 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "after must be { createdAt, id } from a request this method returned.",
       });
     }
+    const parsedTagFilter = normalizeNotificationTagFilter(params?.tags ?? params?.tag);
+    if (!parsedTagFilter.ok) {
+      return respond(false, {
+        error: "invalid_tags",
+        message: "tags must be a tag string or { all?, any?, exclude? }.",
+      });
+    }
     try {
       const requests = listOperatorRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
+        ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
@@ -388,6 +412,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
       if (!channel) {
         return respond(false, { error: "missing_param", message: "channel is required" });
       }
+      if (getNotificationChannel(channel) && !isNotificationChannelTestable(channel)) {
+        return respond(true, {
+          ok: false,
+          notified: [],
+          failed: [{ channel, error: "not_testable" }],
+          error: "not_testable",
+        });
+      }
 
       const ts = new Date().toISOString();
       const { notifiedChannels, failedChannels } = await notifyOperator({
@@ -396,6 +428,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         urgency: "fyi",
         channels: [channel],
         reason: "test_send",
+        kind: "test",
         // Testing another channel mirrors to in-app as every send does, and
         // that copy is no news for the bell; testing in-app, the bell is the
         // thing being tested.

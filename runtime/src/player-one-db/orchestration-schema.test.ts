@@ -438,6 +438,36 @@ describe("orchestration schema: upgrading an older store", () => {
       { question: "Ship it?", explainRequestedAt: null },
     ]);
   });
+
+  // Frank, 30 Nov 2026 (A1): one inbox with item tags so UI views can offer separate lists/filters.
+  it("adds operator_requests.tags and backfills fixed tags on pre-existing rows idempotently", () => {
+    const older: DatabaseSync = new Sqlite(dbFile);
+    older.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL, context TEXT, source TEXT NOT NULL,
+        urgency TEXT NOT NULL DEFAULT 'normal', channels TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending', answer TEXT, answeredAt TEXT, answeredVia TEXT, answeredFrom TEXT,
+        createdAt TEXT NOT NULL, deadline TEXT, timedOutAt TEXT, cancelledAt TEXT, cancelReason TEXT,
+        expectsReply INTEGER, options TEXT, remindAt TEXT, escalatedAt TEXT, recommendation TEXT, explainRequestedAt TEXT, pretend INTEGER
+      );
+      INSERT INTO operator_requests (id, token, question, source, channels, createdAt, expectsReply)
+        VALUES ('r-flow', 'k-1', 'Approve?', '{"kind":"flow","runId":"1","dispatchId":"2","stepName":"s"}', '["telegram","in-app"]', '2026-11-25T10:00:00.000Z', 1);
+      INSERT INTO operator_requests (id, token, question, source, channels, createdAt, expectsReply)
+        VALUES ('r-notice', 'k-2', 'Done.', '{"kind":"cron","cronId":"c1"}', '["in-app"]', '2026-11-25T10:01:00.000Z', 0);
+    `);
+    older.close();
+
+    const db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toContain("tags");
+    const rows = db.prepare("SELECT id, tags FROM operator_requests ORDER BY id ASC").all() as Array<{
+      id: string;
+      tags: string;
+    }>;
+    expect(rows.map((r) => [r.id, JSON.parse(r.tags)])).toEqual([
+      ["r-flow", ["source:flow", "kind:question", "recipient:operator", "channel:telegram", "channel:in-app"]],
+      ["r-notice", ["source:cron", "kind:notice", "recipient:operator", "channel:in-app"]],
+    ]);
+  });
 });
 
 describe("orchestration schema: repairs at every open", () => {

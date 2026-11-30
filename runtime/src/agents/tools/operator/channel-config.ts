@@ -30,6 +30,7 @@ import {
   type OperatorChannelTarget,
 } from "../../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../channels/operator/store.js";
+import { readNotificationChannelDeclaration } from "../../../notifications/index.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 
 const OperatorChannelConfigInput = {
@@ -145,8 +146,13 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           if (!channelId) {
             return err("missing_param", "channel is required for action=test");
           }
+          const declaration = readNotificationChannelDeclaration(channelId);
+          if (declaration && !declaration.testable) {
+            return err("not_testable", `Channel '${channelId}' does not support test notifications.`);
+          }
+          const selfRegistered = declaration?.addressing.kind === "self-registered";
           const targets = config.channels[channelId];
-          if (channelId !== "in-app" && (!targets || targets.length === 0)) {
+          if (channelId !== "in-app" && !selfRegistered && (!targets || targets.length === 0)) {
             return err("not_configured", `No targets configured for channel '${channelId}'. Use action=set first.`);
           }
           const ts = new Date().toISOString();
@@ -156,6 +162,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
             urgency: "fyi",
             channels: [channelId],
             expectReply: false,
+            kind: "test",
           });
           // Test sends are not real questions -- close immediately.
           await cancelOperatorRequest({ requestId, reason: "test_send" });
