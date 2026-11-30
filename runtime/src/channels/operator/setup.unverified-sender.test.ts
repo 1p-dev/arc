@@ -17,7 +17,10 @@ vi.mock("./adapters/conversation.js", () => ({
   createConversationReplyAdapter: () => ({ enabled: () => true, onInbound }),
 }));
 vi.mock("./adapters/telegram.js", () => ({ createTelegramAdapter: () => ({ channel: "telegram" }) }));
-vi.mock("../../plugins/interactive.js", () => ({ registerCoreInteractiveHandler: vi.fn() }));
+vi.mock("../../plugins/interactive.js", () => ({
+  registerCoreButtonPressHandler: vi.fn(),
+  registerCoreInteractiveHandler: vi.fn(),
+}));
 vi.mock("../../flowdown/runtime/provider-events.js", () => ({ emitProviderEvent }));
 vi.mock("../flow-conversation-locks.js", () => ({ isConversationLocked: () => null }));
 vi.mock("./store.js", () => ({ readOperatorChannelConfig: () => ({}) }));

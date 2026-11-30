@@ -3,9 +3,9 @@
  *   - sync config reader from the resolved state dir's operator.json
  *   - outbound sender via Player One's session-aware channel runtime
  *   - the per-channel return adapters
- *   - the Telegram, Slack and Discord handlers for question and
- *     exec-approval buttons, which answer a press on a closed one with a notice
- *   - the Telegram handler for card buttons (`crd`, ui-cards/channels)
+ *   - the channel-agnostic handlers for question (`opr`, `opx`) and
+ *     exec-approval (`exa`) buttons, which answer a press on a closed one with a notice
+ *   - the handler for card buttons (`crd`, ui-cards/channels)
  *   - inbound_claim hook -- matching replies update the request registry but
  *     remain normal conversation unless an active flow owns the chat; a button
  *     press is never taken for a reply
@@ -31,13 +31,8 @@
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
-import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
-import type {
-  PlayerOnePluginApi,
-  PluginInteractiveDiscordHandlerContext,
-  PluginInteractiveSlackHandlerContext,
-  PluginInteractiveTelegramHandlerContext,
-} from "../../plugins/types.js";
+import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { claimCardChoiceInbound, registerCardChoiceHandlers } from "../../ui-cards/channels/press-entry.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
@@ -144,90 +139,39 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
     }),
   );
 
-  // -- Telegram, Slack and Discord choice and approval buttons -------------
-  // On Telegram, Slack and Discord a press goes to a handler of its own
-  // rather than arriving as an inbound (Slack makes an unhandled press a
-  // system event, so without these it answered nothing). The press answers
-  // only the question or approval its value names; a press on one that has
-  // closed is told so, to the presser alone, instead of doing nothing in
-  // silence. Every other channel's press comes through inbound_claim below,
-  // as the button's value.
-  registerCoreInteractiveHandler(api.id, {
-    channel: "telegram",
+  // -- Question, explain and exec-approval buttons -------------------------
+  // Channels that deliver button presses through the interactive dispatcher
+  // normalize each press into a `CoreButtonPress` and route by namespace once
+  // for every channel that declares buttons. The press answers only the
+  // question or approval its value names; a press on one that has closed is
+  // told so, to the presser alone, instead of doing nothing in silence. Every
+  // other channel's press arrives through `inbound_claim` below as the
+  // button's value.
+  registerCoreButtonPressHandler(api.id, {
     namespace: OPERATOR_CHOICE_PREFIX,
-    handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
-      await pressOperatorChoice(api, telegramPress(ctx));
-      return { handled: true };
-    },
-  });
-  registerCoreInteractiveHandler(api.id, {
-    channel: "slack",
-    namespace: OPERATOR_CHOICE_PREFIX,
-    handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
-      await pressOperatorChoice(api, slackPress(api, ctx));
-      return { handled: true };
-    },
-  });
-  registerCoreInteractiveHandler(api.id, {
-    channel: "discord",
-    namespace: OPERATOR_CHOICE_PREFIX,
-    handler: async (ctx: PluginInteractiveDiscordHandlerContext) => {
-      await pressOperatorChoice(api, discordPress(api, ctx));
+    handler: async (press) => {
+      await pressOperatorChoice(api, press);
       return { handled: true };
     },
   });
 
-  // The same for a question's "Explain more" (`opx`): a press answers nothing,
-  // and asks the chat that asked to explain the question its value names.
-  registerCoreInteractiveHandler(api.id, {
-    channel: "telegram",
+  // "Explain more" (`opx`): answers nothing, and asks the chat that asked to
+  // explain the question its value names.
+  registerCoreButtonPressHandler(api.id, {
     namespace: OPERATOR_EXPLAIN_PREFIX,
-    handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
-      await pressOperatorExplain(api, telegramPress(ctx));
-      return { handled: true };
-    },
-  });
-  registerCoreInteractiveHandler(api.id, {
-    channel: "slack",
-    namespace: OPERATOR_EXPLAIN_PREFIX,
-    handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
-      await pressOperatorExplain(api, slackPress(api, ctx));
-      return { handled: true };
-    },
-  });
-  registerCoreInteractiveHandler(api.id, {
-    channel: "discord",
-    namespace: OPERATOR_EXPLAIN_PREFIX,
-    handler: async (ctx: PluginInteractiveDiscordHandlerContext) => {
-      await pressOperatorExplain(api, discordPress(api, ctx));
+    handler: async (press) => {
+      await pressOperatorExplain(api, press);
       return { handled: true };
     },
   });
 
-  // The same for an exec approval's Once, Always and No put into the
-  // operator's chat (infra/exec-approval-chat.ts), which checks the presser
-  // is the operator: a press on one no longer waiting gets its `⌛`.
-  registerCoreInteractiveHandler(api.id, {
-    channel: "telegram",
+  // Exec approval Once, Always and No (`exa`) put into the operator's chat
+  // (`infra/exec-approval-chat.ts`), which checks the presser is the operator:
+  // a press on one no longer waiting gets its `⌛`.
+  registerCoreButtonPressHandler(api.id, {
     namespace: EXEC_APPROVAL_CHOICE_PREFIX,
-    handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
-      await pressExecApprovalChoice(telegramPress(ctx));
-      return { handled: true };
-    },
-  });
-  registerCoreInteractiveHandler(api.id, {
-    channel: "slack",
-    namespace: EXEC_APPROVAL_CHOICE_PREFIX,
-    handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
-      await pressExecApprovalChoice(slackPress(api, ctx));
-      return { handled: true };
-    },
-  });
-  registerCoreInteractiveHandler(api.id, {
-    channel: "discord",
-    namespace: EXEC_APPROVAL_CHOICE_PREFIX,
-    handler: async (ctx: PluginInteractiveDiscordHandlerContext) => {
-      await pressExecApprovalChoice(discordPress(api, ctx));
+    handler: async (press) => {
+      await pressExecApprovalChoice(press);
       return { handled: true };
     },
   });
@@ -266,13 +210,24 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
           typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim() ? ctx.sessionKey.trim() : undefined;
         const replyMessageId = typeof event.messageId === "string" ? event.messageId : undefined;
 
+        // Prefer the channel's plain sender-written body when `content`
+        // carries synthetic envelope headers (for example, an email whose
+        // `content` begins with Subject/From/Auth for flow triggers). Flow
+        // bridging below still receives `event.content` untouched.
+        const answerContent =
+          typeof event.plainBody === "string"
+            ? event.plainBody
+            : typeof event.content === "string"
+              ? event.content
+              : undefined;
+
         // A pressed Once, Always or No on an exec approval put into the
         // operator's chat (infra/exec-approval-chat.ts): answered as the web
         // card answers, when the operator pressed it, and claimed either way.
         if (
           !senderUnverified &&
           (await answerExecApprovalChoice({
-            content: typeof event.content === "string" ? event.content : undefined,
+            content: answerContent,
             channel,
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
@@ -290,7 +245,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
           !senderUnverified &&
           (await claimCardChoiceInbound({
             channel,
-            content: typeof event.content === "string" ? event.content : undefined,
+            content: answerContent,
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
@@ -302,13 +257,11 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         }
 
         // A pressed choice button, on a channel whose presses arrive as an
-        // inbound whose text is the button's value (Telegram's, Slack's and
-        // Discord's go to the handlers above). It answers the question it names and is
-        // claimed, because a button press is not something to say to the
+        // inbound whose text is the button's value (channels with interactive
+        // dispatch go to the handlers above). It answers the question it names
+        // and is claimed, because a button press is not something to say to the
         // conversation's agent.
-        const choice = senderUnverified
-          ? null
-          : parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
+        const choice = senderUnverified ? null : parseOperatorChoiceValue(answerContent);
         if (choice) {
           await answerOperatorChoice({
             api,
@@ -322,9 +275,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         }
         // A pressed "Explain more", the same way: it answers nothing, asks the
         // chat that asked to explain the question, and is claimed.
-        const explain = senderUnverified
-          ? null
-          : parseOperatorExplainValue(typeof event.content === "string" ? event.content : undefined);
+        const explain = senderUnverified ? null : parseOperatorExplainValue(answerContent);
         if (explain) {
           await explainFromButton({
             api,
@@ -361,15 +312,22 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
                 },
               }));
         if (adapter?.enabled()) {
+          const rawReplyToIds = Array.isArray(event?.metadata?.replyToMessageIds)
+            ? (event.metadata.replyToMessageIds as unknown[]).filter(
+                (value): value is string => typeof value === "string" && value.trim().length > 0,
+              )
+            : undefined;
           const result = await adapter.onInbound({
             channel,
-            content: typeof event.content === "string" ? event.content : "",
+            content: answerContent ?? "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
             messageId: typeof event.messageId === "string" ? event.messageId : undefined,
             replyToMessageId:
               typeof event?.metadata?.replyToMessageId === "string" ? event.metadata.replyToMessageId : undefined,
+            ...(rawReplyToIds && rawReplyToIds.length > 0 ? { replyToMessageIds: rawReplyToIds } : {}),
+            ...(event?.requireNativeReplyForAnswer === true ? { requireNativeReply: true } : {}),
             isGroup: !!event?.isGroup,
             raw: event,
           });
@@ -648,109 +606,25 @@ async function tryBridgeInboundToFlowDispatcher(
   }
 }
 
-/** Telegram shows at most 200 characters over the chat; the mark and a space take two. */
-const TELEGRAM_NOTICE_ANSWER_LIMIT = 190;
-
-/**
- * A pressed question or approval button, as its channel's handler hands it
- * on, with the channel's own ways of answering the press.
- */
-type ChoicePress = {
-  channel: string;
-  /** The button's value. */
-  data: string;
-  /** The conversation pressed in, named as the channel's inbound messages name it. */
-  conversationId: string;
-  accountId: string | undefined;
-  senderId: string | undefined;
-  isGroup: boolean;
-  /** Tells the presser alone how a closed one ended. */
-  notice?: (text: string) => Promise<void>;
-  /** The longest answer the notice can show. */
-  noticeAnswerLimit?: number;
-  /**
-   * Rewrites the pressed message as settled, buttons gone. Only where the
-   * channel's edit keeps the buttons, so the settling edit leaves them live.
-   */
-  settle?: (text: string) => Promise<void>;
-};
-
-/** A Telegram press: answered by the press itself, with a short notice over the chat. */
-function telegramPress(ctx: PluginInteractiveTelegramHandlerContext): ChoicePress {
-  return {
-    channel: "telegram",
-    data: ctx.callback.data,
-    conversationId: ctx.conversationId,
-    accountId: ctx.accountId,
-    senderId: ctx.senderId,
-    isGroup: ctx.isGroup,
-    ...(ctx.respond.acknowledge ? { notice: async (text: string) => await ctx.respond.acknowledge?.({ text }) } : {}),
-    noticeAnswerLimit: TELEGRAM_NOTICE_ANSWER_LIMIT,
-  };
-}
-
-/**
- * A Slack press. Its conversation is named as Slack's inbound messages name
- * it (the Slack extension's message `prepare` step): a direct message (a `D`
- * channel id) by its user, anything else by its channel. The
- * operator's Slack address is a user id, so only that user's presses in their
- * own direct message count. The notice is an ephemeral reply, and a settled
- * press rewrites its message without its blocks: Slack keeps a message's
- * blocks through the text-only edit that settles it on every channel.
- */
-function slackPress(api: PlayerOnePluginApi, ctx: PluginInteractiveSlackHandlerContext): ChoicePress {
-  const direct = ctx.conversationId.startsWith("D");
-  const feedback = pressFeedback(api, "slack");
-  return {
-    channel: "slack",
-    data: ctx.interaction.data,
-    conversationId: direct && ctx.senderId ? ctx.senderId : ctx.conversationId,
-    accountId: ctx.accountId,
-    senderId: ctx.senderId,
-    isGroup: !direct,
-    notice: (text) => feedback("answer", () => ctx.respond.reply({ text, responseType: "ephemeral" })),
-    settle: (text) => feedback("settle the message of", () => ctx.respond.editMessage({ text, blocks: [] })),
-  };
-}
-
-/**
- * A Discord press. Its conversation is named as Discord's inbound messages
- * name it: a direct message by its user (`user:<id>`), anything else by its
- * channel (`channel:<id>`). The operator's Discord address is their user id,
- * reached as `user:<id>` (`operatorTargetAddress`), so only their presses in
- * their own direct message with the bot count. The press is acknowledged
- * before it reaches here, so the notice is an ephemeral follow-up. A settled
- * press redraws its message without the buttons: the message is drawn as
- * components, which the text-only edit that settles it on every other channel
- * cannot reach.
- */
-function discordPress(api: PlayerOnePluginApi, ctx: PluginInteractiveDiscordHandlerContext): ChoicePress {
-  const feedback = pressFeedback(api, "discord");
-  return {
-    channel: "discord",
-    data: ctx.interaction.data,
-    conversationId: ctx.conversationId,
-    accountId: ctx.accountId,
-    senderId: ctx.senderId,
-    isGroup: !ctx.conversationId.startsWith("user:"),
-    notice: (text) => feedback("answer", () => ctx.respond.followUp({ text, ephemeral: true })),
-    settle: (text) => feedback("settle the message of", () => ctx.respond.clearComponents({ text })),
-  };
-}
-
 /** Answers or settles a press, logging rather than throwing when the channel refuses. */
-function pressFeedback(api: PlayerOnePluginApi, channel: string) {
-  return async (what: string, send: () => Promise<void>): Promise<void> => {
-    try {
-      await send();
-    } catch (err) {
-      api.logger.warn(`[operator-channel] could not ${what} a ${channel} press: ${(err as Error).message}`);
-    }
-  };
+async function safePressFeedback(
+  api: PlayerOnePluginApi,
+  channel: string,
+  what: string,
+  send: (() => Promise<void>) | undefined,
+): Promise<void> {
+  if (!send) {
+    return;
+  }
+  try {
+    await send();
+  } catch (err) {
+    api.logger.warn(`[operator-channel] could not ${what} a ${channel} press: ${(err as Error).message}`);
+  }
 }
 
 /** A pressed choice button: answers exactly the question it names, while it is open. */
-async function pressOperatorChoice(api: PlayerOnePluginApi, press: ChoicePress): Promise<void> {
+async function pressOperatorChoice(api: PlayerOnePluginApi, press: CoreButtonPress): Promise<void> {
   const choice = parseOperatorChoiceValue(press.data);
   if (!choice) {
     return;
@@ -767,10 +641,22 @@ async function pressOperatorChoice(api: PlayerOnePluginApi, press: ChoicePress):
     return;
   }
   if (outcome.kind === "closed") {
-    await press.notice?.(operatorRequestClosedMark(outcome.request, press.noticeAnswerLimit));
+    await safePressFeedback(
+      api,
+      press.channel,
+      "answer",
+      press.notice
+        ? () => press.notice!(operatorRequestClosedMark(outcome.request, press.noticeAnswerLimit))
+        : undefined,
+    );
   }
   if (outcome.request && outcome.request.status !== "pending") {
-    await press.settle?.(settledOperatorRequestMessage(outcome.request, press.channel));
+    await safePressFeedback(
+      api,
+      press.channel,
+      "settle the message of",
+      press.settle ? () => press.settle!(settledOperatorRequestMessage(outcome.request!, press.channel)) : undefined,
+    );
   }
 }
 
@@ -779,7 +665,7 @@ async function pressOperatorChoice(api: PlayerOnePluginApi, press: ChoicePress):
  * its value names, and answers nothing. A press on one that has closed is told
  * so, as a choice's press is.
  */
-async function pressOperatorExplain(api: PlayerOnePluginApi, press: ChoicePress): Promise<void> {
+async function pressOperatorExplain(api: PlayerOnePluginApi, press: CoreButtonPress): Promise<void> {
   const explain = parseOperatorExplainValue(press.data);
   if (!explain) {
     return;
@@ -795,14 +681,24 @@ async function pressOperatorExplain(api: PlayerOnePluginApi, press: ChoicePress)
   if (outcome.kind !== "closed") {
     return;
   }
-  await press.notice?.(operatorRequestClosedMark(outcome.request, press.noticeAnswerLimit));
+  await safePressFeedback(
+    api,
+    press.channel,
+    "answer",
+    press.notice ? () => press.notice!(operatorRequestClosedMark(outcome.request, press.noticeAnswerLimit)) : undefined,
+  );
   if (outcome.request && outcome.request.status !== "pending") {
-    await press.settle?.(settledOperatorRequestMessage(outcome.request, press.channel));
+    await safePressFeedback(
+      api,
+      press.channel,
+      "settle the message of",
+      press.settle ? () => press.settle!(settledOperatorRequestMessage(outcome.request!, press.channel)) : undefined,
+    );
   }
 }
 
 /** A pressed Once, Always or No: answers exactly the approval it names, for the operator. */
-async function pressExecApprovalChoice(press: ChoicePress): Promise<void> {
+async function pressExecApprovalChoice(press: CoreButtonPress): Promise<void> {
   await answerExecApprovalChoice({
     content: press.data,
     channel: press.channel,

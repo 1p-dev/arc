@@ -31,27 +31,47 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         return { matched: false };
       }
 
-      if (event.replyToMessageId) {
-        const target = findOperatorRequestForNativeReply({
-          channel,
-          accountId: event.accountId,
-          conversationId,
-          replyToMessageId: event.replyToMessageId,
-        });
-        if (target && (target.answers || content.trim())) {
-          const kind = target.answers ? "answer" : "reply";
-          cfg.log?.info(`native-reply ${kind} request=${target.request.id} conversation=${conversationId}`);
-          return {
-            matched: true,
-            requestId: target.request.id,
-            kind,
-            answer: content.trim(),
-            senderRef: event.senderId,
-          };
+      const replyCandidates: string[] = [];
+      const seenReplyIds = new Set<string>();
+      const addReplyCandidate = (value: string | undefined) => {
+        const trimmed = value?.trim();
+        if (trimmed && !seenReplyIds.has(trimmed)) {
+          seenReplyIds.add(trimmed);
+          replyCandidates.push(trimmed);
+        }
+      };
+      addReplyCandidate(event.replyToMessageId);
+      for (const candidate of event.replyToMessageIds ?? []) {
+        addReplyCandidate(candidate);
+      }
+
+      if (replyCandidates.length > 0) {
+        for (const replyToMessageId of replyCandidates) {
+          const target = findOperatorRequestForNativeReply({
+            channel,
+            accountId: event.accountId,
+            conversationId,
+            replyToMessageId,
+          });
+          if (target && (target.answers || content.trim())) {
+            const kind = target.answers ? "answer" : "reply";
+            cfg.log?.info(`native-reply ${kind} request=${target.request.id} conversation=${conversationId}`);
+            return {
+              matched: true,
+              requestId: target.request.id,
+              kind,
+              answer: content.trim(),
+              senderRef: event.senderId,
+            };
+          }
         }
         // A reply to some other message is about that message, not about
         // whichever question happens to be open: it stays ordinary chat, where
         // the channel's agent sees the open questions and can ask.
+        return { matched: false };
+      }
+
+      if (event.requireNativeReply) {
         return { matched: false };
       }
 

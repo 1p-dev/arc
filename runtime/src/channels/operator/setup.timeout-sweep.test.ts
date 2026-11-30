@@ -17,7 +17,10 @@ const timeoutPastDeadline = vi.hoisted(() => vi.fn(async () => ({ timedOut: 0 })
 const escalateDueReminders = vi.hoisted(() => vi.fn(async () => ({ escalated: 0 })));
 
 vi.mock("./adapters/telegram.js", () => ({ createTelegramAdapter: () => ({ channel: "telegram" }) }));
-vi.mock("../../plugins/interactive.js", () => ({ registerCoreInteractiveHandler: vi.fn() }));
+vi.mock("../../plugins/interactive.js", () => ({
+  registerCoreButtonPressHandler: vi.fn(),
+  registerCoreInteractiveHandler: vi.fn(),
+}));
 vi.mock("./store.js", () => ({ readOperatorChannelConfig: () => ({}) }));
 vi.mock("./registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./registry.js")>();

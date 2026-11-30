@@ -6,9 +6,15 @@ import type {
   TelegramInteractiveDispatchContext,
 } from "./interactive-dispatch-adapters.js";
 import {
+  clearCoreInteractiveHandlersForTests,
   clearPluginInteractiveHandlers,
   dispatchPluginInteractiveHandler,
+  hasCoreInteractiveHandler,
+  hasPluginInteractiveHandler,
+  registerCoreButtonPressHandler,
+  registerCoreInteractiveHandler,
   registerPluginInteractiveHandler,
+  type CoreButtonPress,
 } from "./interactive.js";
 import type {
   PluginInteractiveDiscordHandlerContext,
@@ -79,6 +85,7 @@ async function expectDedupedInteractiveDispatch(params: {
 
 describe("plugin interactive handlers", () => {
   beforeEach(() => {
+    clearCoreInteractiveHandlersForTests();
     clearPluginInteractiveHandlers();
     requestPluginConversationBindingMock = vi
       .spyOn(conversationBinding, "requestPluginConversationBinding")
@@ -822,5 +829,337 @@ describe("plugin interactive handlers", () => {
       duplicate: false,
     });
     expect(handler).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("core button press handlers (channel-agnostic seam)", () => {
+  beforeEach(() => {
+    clearCoreInteractiveHandlersForTests();
+    clearPluginInteractiveHandlers();
+  });
+
+  afterEach(() => {
+    clearCoreInteractiveHandlersForTests();
+    clearPluginInteractiveHandlers();
+  });
+
+  it("registers once and dispatches normalized presses across Telegram, Slack, and Discord", async () => {
+    const received: CoreButtonPress[] = [];
+    const handler = vi.fn(async (press: CoreButtonPress) => {
+      received.push(press);
+      await press.notice?.("closed");
+      await press.settle?.("settled");
+      return { handled: true };
+    });
+
+    expect(registerCoreButtonPressHandler("operator-channel", { namespace: "opr", handler })).toEqual({ ok: true });
+    expect(hasCoreInteractiveHandler("telegram", "opr:req-1:0")).toBe(true);
+    expect(hasCoreInteractiveHandler("slack", "opr:req-1:0")).toBe(true);
+    expect(hasCoreInteractiveHandler("discord", "opr:req-1:0")).toBe(true);
+    expect(hasCoreInteractiveHandler("whatsapp", "opr:req-1:0")).toBe(false);
+    expect(hasPluginInteractiveHandler("telegram", "opr:req-1:0")).toBe(true);
+    expect(hasPluginInteractiveHandler("whatsapp", "opr:req-1:0")).toBe(false);
+    expect(hasCoreInteractiveHandler("discord", "other:req-1:0")).toBe(false);
+
+    // Telegram
+    const tgAck = vi.fn(async () => {});
+    await expect(
+      dispatchPluginInteractiveHandler({
+        channel: "telegram",
+        data: "opr:req-1:0",
+        callbackId: "tg-1",
+        ctx: {
+          accountId: "bot-1",
+          callbackId: "tg-1",
+          conversationId: "12345",
+          senderId: "12345",
+          isGroup: false,
+          isForum: false,
+          auth: { isAuthorizedSender: true },
+          callbackMessage: { messageId: 10, chatId: "12345" },
+        },
+        respond: {
+          reply: vi.fn(async () => {}),
+          editMessage: vi.fn(async () => {}),
+          editButtons: vi.fn(async () => {}),
+          clearButtons: vi.fn(async () => {}),
+          deleteMessage: vi.fn(async () => {}),
+          acknowledge: tgAck,
+        },
+      }),
+    ).resolves.toEqual({ matched: true, handled: true, duplicate: false });
+    expect(tgAck).toHaveBeenCalledWith({ text: "closed" });
+    expect(received[0]).toMatchObject({
+      channel: "telegram",
+      data: "opr:req-1:0",
+      namespace: "opr",
+      payload: "req-1:0",
+      conversationId: "12345",
+      accountId: "bot-1",
+      senderId: "12345",
+      isGroup: false,
+      noticeAnswerLimit: 190,
+    });
+    expect(received[0]?.settle).toBeUndefined();
+
+    // Slack DM (D... maps conversationId to senderId and isGroup=false)
+    const slackReply = vi.fn(async () => {});
+    const slackEdit = vi.fn(async () => {});
+    await expect(
+      dispatchPluginInteractiveHandler({
+        channel: "slack",
+        data: "opr:req-2:1",
+        interactionId: "sl-dm-1",
+        ctx: {
+          accountId: "ws-1",
+          interactionId: "sl-dm-1",
+          conversationId: "D999",
+          senderId: "U_OWNER",
+          auth: { isAuthorizedSender: true },
+          interaction: { kind: "button", actionId: "opr" },
+        },
+        respond: {
+          acknowledge: vi.fn(async () => {}),
+          reply: slackReply,
+          followUp: vi.fn(async () => {}),
+          editMessage: slackEdit,
+        },
+      }),
+    ).resolves.toEqual({ matched: true, handled: true, duplicate: false });
+    expect(slackReply).toHaveBeenCalledWith({ text: "closed", responseType: "ephemeral" });
+    expect(slackEdit).toHaveBeenCalledWith({ text: "settled", blocks: [] });
+    expect(received[1]).toMatchObject({
+      channel: "slack",
+      conversationId: "U_OWNER",
+      senderId: "U_OWNER",
+      isGroup: false,
+    });
+
+    // Slack non-DM channel (C... keeps channel id and sets isGroup=true)
+    await expect(
+      dispatchPluginInteractiveHandler({
+        channel: "slack",
+        data: "opr:req-2:1",
+        interactionId: "sl-chan-1",
+        ctx: {
+          accountId: "ws-1",
+          interactionId: "sl-chan-1",
+          conversationId: "C777",
+          senderId: "U_OWNER",
+          auth: { isAuthorizedSender: true },
+          interaction: { kind: "button", actionId: "opr" },
+        },
+        respond: {
+          acknowledge: vi.fn(async () => {}),
+          reply: vi.fn(async () => {}),
+          followUp: vi.fn(async () => {}),
+          editMessage: vi.fn(async () => {}),
+        },
+      }),
+    ).resolves.toEqual({ matched: true, handled: true, duplicate: false });
+    expect(received[2]).toMatchObject({
+      channel: "slack",
+      conversationId: "C777",
+      senderId: "U_OWNER",
+      isGroup: true,
+    });
+
+    // Discord DM (`user:...` -> isGroup=false) and guild (`channel:...` -> isGroup=true)
+    const discordFollowUp = vi.fn(async () => {});
+    const discordClear = vi.fn(async () => {});
+    await expect(
+      dispatchPluginInteractiveHandler({
+        channel: "discord",
+        data: "opr:req-3:0",
+        interactionId: "dc-dm-1",
+        ctx: {
+          accountId: "bot-d",
+          interactionId: "dc-dm-1",
+          conversationId: "user:4242",
+          senderId: "4242",
+          auth: { isAuthorizedSender: true },
+          interaction: { kind: "button", messageId: "m-1" },
+        },
+        respond: {
+          acknowledge: vi.fn(async () => {}),
+          reply: vi.fn(async () => {}),
+          followUp: discordFollowUp,
+          editMessage: vi.fn(async () => {}),
+          clearComponents: discordClear,
+        },
+      }),
+    ).resolves.toEqual({ matched: true, handled: true, duplicate: false });
+    expect(discordFollowUp).toHaveBeenCalledWith({ text: "closed", ephemeral: true });
+    expect(discordClear).toHaveBeenCalledWith({ text: "settled" });
+    expect(received[3]).toMatchObject({
+      channel: "discord",
+      conversationId: "user:4242",
+      senderId: "4242",
+      isGroup: false,
+    });
+
+    await expect(
+      dispatchPluginInteractiveHandler({
+        channel: "discord",
+        data: "opr:req-3:0",
+        interactionId: "dc-guild-1",
+        ctx: {
+          accountId: "bot-d",
+          interactionId: "dc-guild-1",
+          conversationId: "channel:8888",
+          senderId: "4242",
+          auth: { isAuthorizedSender: true },
+          interaction: { kind: "button", messageId: "m-2" },
+        },
+        respond: {
+          acknowledge: vi.fn(async () => {}),
+          reply: vi.fn(async () => {}),
+          followUp: vi.fn(async () => {}),
+          editMessage: vi.fn(async () => {}),
+          clearComponents: vi.fn(async () => {}),
+        },
+      }),
+    ).resolves.toEqual({ matched: true, handled: true, duplicate: false });
+    expect(received[4]).toMatchObject({
+      channel: "discord",
+      conversationId: "channel:8888",
+      senderId: "4242",
+      isGroup: true,
+    });
+  });
+
+  it("refuses plugin takeover of core button-press namespaces and survives plugin table clears", async () => {
+    const handler = vi.fn(async () => ({ handled: true }));
+    expect(registerCoreButtonPressHandler("operator-channel", { namespace: "opr", handler })).toEqual({ ok: true });
+
+    for (const channel of ["telegram", "slack", "discord"] as const) {
+      expect(
+        registerPluginInteractiveHandler("third-party", {
+          channel,
+          namespace: "opr",
+          handler: async () => ({ handled: true }),
+        }),
+      ).toEqual({
+        ok: false,
+        error: 'Interactive handler namespace "opr" is the runtime\'s own',
+      });
+    }
+
+    clearPluginInteractiveHandlers();
+    expect(hasCoreInteractiveHandler("discord", "opr:req-1:0")).toBe(true);
+    expect(hasPluginInteractiveHandler("telegram", "opr:req-1:0")).toBe(true);
+  });
+
+  it("validates namespaces, dedupes callback ids, and shares registrations across module instances", async () => {
+    expect(registerCoreButtonPressHandler("op", { namespace: "", handler: () => {} }).ok).toBe(false);
+    expect(registerCoreButtonPressHandler("op", { namespace: "bad:ns", handler: () => {} }).ok).toBe(false);
+
+    const first = await importInteractiveModule(`core-first-${Date.now()}`);
+    const second = await importInteractiveModule(`core-second-${Date.now()}`);
+    const handler = vi.fn(async () => ({ handled: true }));
+
+    expect(first.registerCoreButtonPressHandler("op", { namespace: "sharedbtn", handler })).toEqual({ ok: true });
+    const params = {
+      channel: "slack" as const,
+      data: "sharedbtn:item-1",
+      interactionId: "shared-ix-1",
+      ctx: {
+        accountId: "default",
+        interactionId: "shared-ix-1",
+        conversationId: "D100",
+        senderId: "U100",
+        auth: { isAuthorizedSender: true },
+        interaction: { kind: "button" as const, actionId: "sharedbtn" },
+      },
+      respond: {
+        acknowledge: vi.fn(async () => {}),
+        reply: vi.fn(async () => {}),
+        followUp: vi.fn(async () => {}),
+        editMessage: vi.fn(async () => {}),
+      },
+    };
+
+    await expect(second.dispatchPluginInteractiveHandler(params)).resolves.toEqual({
+      matched: true,
+      handled: true,
+      duplicate: false,
+    });
+    await expect(second.dispatchPluginInteractiveHandler(params)).resolves.toEqual({
+      matched: true,
+      handled: true,
+      duplicate: true,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+    second.clearCoreInteractiveHandlersForTests();
+  });
+
+  it("enforces handler precedence: channel-specific core > core button-press > plugin", async () => {
+    const order: string[] = [];
+
+    // Pre-existing plugin handler registered before core handlers arrive.
+    expect(
+      registerPluginInteractiveHandler("plugin-a", {
+        channel: "telegram",
+        namespace: "prio",
+        handler: async () => {
+          order.push("plugin");
+          return { handled: true };
+        },
+      }),
+    ).toEqual({ ok: true });
+
+    const dispatch = (callbackId: string) =>
+      dispatchPluginInteractiveHandler({
+        channel: "telegram",
+        data: "prio:item-1",
+        callbackId,
+        ctx: {
+          accountId: "default",
+          callbackId,
+          conversationId: "100",
+          senderId: "100",
+          isGroup: false,
+          isForum: false,
+          auth: { isAuthorizedSender: true },
+          callbackMessage: { messageId: 1, chatId: "100" },
+        },
+        respond: {
+          reply: vi.fn(async () => {}),
+          editMessage: vi.fn(async () => {}),
+          editButtons: vi.fn(async () => {}),
+          clearButtons: vi.fn(async () => {}),
+          deleteMessage: vi.fn(async () => {}),
+        },
+      });
+
+    await dispatch("cb-prio-1");
+    expect(order).toEqual(["plugin"]);
+
+    // Channel-agnostic core button-press handler overrides the pre-existing plugin handler.
+    expect(
+      registerCoreButtonPressHandler("core-buttons", {
+        namespace: "prio",
+        handler: async () => {
+          order.push("core-button-press");
+          return { handled: true };
+        },
+      }),
+    ).toEqual({ ok: true });
+    await dispatch("cb-prio-2");
+    expect(order).toEqual(["plugin", "core-button-press"]);
+
+    // Channel-specific core handler takes highest precedence over core button-press handler.
+    expect(
+      registerCoreInteractiveHandler("core-channel", {
+        channel: "telegram",
+        namespace: "prio",
+        handler: async () => {
+          order.push("core-channel");
+          return { handled: true };
+        },
+      }),
+    ).toEqual({ ok: true });
+    await dispatch("cb-prio-3");
+    expect(order).toEqual(["plugin", "core-button-press", "core-channel"]);
   });
 });
