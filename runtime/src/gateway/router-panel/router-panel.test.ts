@@ -985,6 +985,117 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
     }
   });
 
+  it("links an owner-held item from a trusted agent (any provenance, this project only), and reads a linked one", async () => {
+    const agentImport = makeVaultItem({
+      projectId: "project-a",
+      metadata: { provenance: { sourceType: "agent-import", consumers: ["main"] } },
+    });
+    const service = async () => makeMockVaultService(agentImport);
+    // The operator's own link keeps its provenance rule.
+    const byOperator = await validateRouterManagementKeyVaultItem("dummy-vault-item-1", { getService: service });
+    expect(byOperator.ok).toBe(false);
+    // A trusted agent's link, after its confirm, takes the owner's import in the chat's own project...
+    const ownerHeld = await validateRouterManagementKeyVaultItem(
+      "dummy-vault-item-1",
+      { getService: service },
+      { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+    );
+    expect(ownerHeld).toMatchObject({
+      ok: true,
+      item: { id: "dummy-vault-item-1" },
+      facts: {
+        projectId: "project-a",
+        kind: "secret-text",
+        sourceType: "agent-import",
+        version: 1,
+        materialFingerprint: "fp-1",
+      },
+    });
+    // ...but never another project's item.
+    const otherProject = await validateRouterManagementKeyVaultItem(
+      "dummy-vault-item-1",
+      { getService: service },
+      { mode: "owner-held", projectId: "project-b", noProjectId: "project-default" },
+    );
+    expect(otherProject).toMatchObject({ ok: false, code: "unsafe_provenance" });
+    // Once linked, the panel and the usage read take it.
+    const read = await readRouterManagementKeySecret("dummy-vault-item-1", { getService: service });
+    expect(read.ok).toBe(true);
+
+    // What every mode still refuses: a chat-prompt capture, an inference key, an expiring or legacy-exposed item.
+    for (const [label, item] of [
+      [
+        "user-prompt",
+        makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } }),
+      ],
+      [
+        "inference key",
+        makeVaultItem({
+          projectId: "project-a",
+          metadata: { provenance: { sourceType: "agent-import", consumers: ["provider:cliproxy"] } },
+        }),
+      ],
+      ["expiring", makeVaultItem({ projectId: "project-a", expiresAt: 9_999_999 })],
+      ["legacy-exposed", makeVaultItem({ projectId: "project-a", metadata: { exposure: "legacy-exposed" } })],
+      [
+        "named for another provider",
+        makeVaultItem({
+          projectId: "project-a",
+          metadata: { provenance: { sourceType: "agent-import", provider: "openai" } },
+        }),
+      ],
+    ] as const) {
+      for (const check of [
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+        { mode: "linked" },
+      ] as const) {
+        const res = await validateRouterManagementKeyVaultItem(
+          "dummy-vault-item-1",
+          { getService: async () => makeMockVaultService(item) },
+          check,
+        );
+        expect(res.ok, `${label} ${check.mode}`).toBe(false);
+      }
+    }
+  });
+
+  it("checks a linked key as linked for the panel's status, and the operator's new link by operator rules", async () => {
+    const checks: unknown[] = [];
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => "https://router.example",
+      getProvider: (id) =>
+        id === "cliproxy"
+          ? {
+              id: "cliproxy",
+              type: "cliproxy",
+              baseUrl: "http://127.0.0.1:8317/v1",
+              enabled: true,
+              discovery: true,
+              position: 0,
+              meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } },
+            }
+          : undefined,
+      upsertProvider: () => {},
+      validateVaultItem: async (itemId, check) => {
+        checks.push(check);
+        return { ok: true, item: { id: itemId, name: "key" } };
+      },
+    });
+    const respond = () => {};
+    await handlers["routers.panel.status"]({
+      params: { instanceId: "cliproxy" },
+      respond,
+      client: makeOperatorClient(),
+    } as never);
+    await handlers["routers.panel.setManagementKey"]({
+      params: { instanceId: "cliproxy", vaultItemId: "other-item" },
+      respond,
+      client: makeOperatorClient(),
+    } as never);
+    expect(checks[0]).toEqual({ mode: "linked" });
+    expect(checks).toContainEqual({ mode: "operator-link" });
+  });
+
   it("fails closed without throwing when Vault is locked or unavailable across validate, read, RPC, and HTTP proxy", async () => {
     const lockedErr = new Error("Vault is locked");
     lockedErr.name = "VaultLockedError";
