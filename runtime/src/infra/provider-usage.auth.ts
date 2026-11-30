@@ -529,10 +529,8 @@ async function resolveProviderAuthsForState(params: {
 }): Promise<ProviderAuth[]> {
   const auths: ProviderAuth[] = [];
 
-  const withUsageKind = (
-    item: ProviderAuth,
-    usageKind: ProviderUsageSnapshot["usageKind"] | undefined,
-  ): ProviderAuth => (usageKind && !item.usageKind ? { ...item, usageKind } : item);
+  const withUsageKind = (item: ProviderAuth, usageKind: ProviderUsageSnapshot["usageKind"] | undefined): ProviderAuth =>
+    usageKind && !item.usageKind ? { ...item, usageKind } : item;
 
   for (const provider of params.providers) {
     const usageMeta = resolveProviderUsageMetadataFromManifests({

@@ -65,9 +65,7 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
   it("stamps usageKind on the outer Timeout snapshot in load.ts", async () => {
     vi.useFakeTimers();
     try {
-      resolveProviderUsageSnapshotWithPlugin.mockImplementationOnce(
-        () => new Promise(() => undefined),
-      );
+      resolveProviderUsageSnapshotWithPlugin.mockImplementationOnce(() => new Promise(() => undefined));
       const pending = loadProviderUsageSummary({
         now: NOW,
         timeoutMs: 50,
