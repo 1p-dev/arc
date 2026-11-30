@@ -154,6 +154,35 @@ for (const theme of ["light", "dark"]) {
     }
   }
 }
+// A router shared by two accounts, with its management key linked: a new address names what moves with it, and Save
+// waits for the tick.
+for (const theme of ["light", "dark"]) {
+  const tag = `desktop-${theme}`;
+  const { context, page, errors } = await open(theme, SIZES[0], "shared");
+  await openDetail(page);
+  await page.getByRole("button", { name: "Change the router's address" }).click();
+  const input = page.getByLabel("Router address");
+  await input.waitFor();
+  await input.fill("https://other.example.com/v1");
+  await page.getByLabel("API key").fill("gallery-client-key");
+  const terms = page.getByRole("checkbox", { name: /I understand/ });
+  if (!(await terms.isChecked())) await terms.check();
+  await settle(page);
+  const save = page.getByRole("button", { name: "Save provider" });
+  const facts = {
+    shot: `shared-${tag}`,
+    notice: await page.locator("[data-address-also-moves]").textContent(),
+    saveDisabledBeforeTick: await save.isDisabled(),
+  };
+  await page.screenshot({ path: path.join(out, `shared-change-${tag}.png`) });
+  await page.getByRole("checkbox", { name: "Move them to the new address too" }).check();
+  facts.saveDisabledAfterTick = await save.isDisabled();
+  facts.errors = errors;
+  console.log(JSON.stringify(facts));
+  if (!facts.notice?.includes("Work router") || !facts.notice.includes("management key") || !facts.saveDisabledBeforeTick || facts.saveDisabledAfterTick || errors.length)
+    failed = true;
+  await context.close();
+}
 await browser.close();
 await phoneBrowser.close();
 console.log(failed ? "ROUTER-ADDRESS FAIL" : "ROUTER-ADDRESS OK");

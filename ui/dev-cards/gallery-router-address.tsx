@@ -2,7 +2,8 @@
  * A CLIProxyAPI router on the Accounts page (router plan B4, F4). `?state=missing` is a router saved without its
  * address: its row reads "Needs address" with "Set address" under it. `?state=set` is the same router with its
  * address: its window lists the Address with Change, which opens the router's card on the same account. A Claude
- * sign-in sits beside it for comparison. Nothing here ships; it sits outside the app's entry graph and is served by
+ * sign-in sits beside it for comparison. `?state=shared` adds a second account on the router and a linked management key,
+ * which the card names before it saves a new address. Nothing here ships; it sits outside the app's entry graph and is served by
  * `vite` from `ui/` at `/dev-cards/gallery-router-address.html`. `gallery-router-address.shoot.mjs` shoots it.
  * `theme=dark` applies the app's theme class.
  */
@@ -24,6 +25,8 @@ import { createShellGateway } from "./gallery-shell-gateway";
 const params = new URLSearchParams(window.location.search);
 const NOW = Date.now();
 const missing = params.get("state") === "missing";
+// A router with a second account and its management key linked: Change names both before it saves.
+const shared = params.get("state") === "shared";
 
 const ROUTER = {
   id: "cliproxy:providers-1p-dev",
@@ -36,6 +39,7 @@ const ROUTER = {
   routable: true,
   accountKind: "api",
   ...(missing ? { needsAddress: true } : { baseUrl: "https://providers.1p.dev/v1" }),
+  ...(shared ? { routerKeyLinked: true } : {}),
 };
 
 const PROVIDERS: Array<{ id: string } & Record<string, unknown>> = [
@@ -53,6 +57,7 @@ const PROVIDERS: Array<{ id: string } & Record<string, unknown>> = [
     catalogueAccount: { plan: "oauth" },
   },
   ROUTER,
+  ...(shared ? [{ ...ROUTER, id: "cliproxy:work", customName: "Work router" }] : []),
 ];
 
 const CONNECTABLE = [
