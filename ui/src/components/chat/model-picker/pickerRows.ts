@@ -1,4 +1,4 @@
-import type { ModelChoice } from "@/monitors/hooks";
+import type { ModelChoice, ModelRouterDeclaration } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { ACCOUNT_KIND_LABELS } from "@/lib/accountKind";
 import { BILLING_LABELS, billingCanCost, billingPhraseFromWire, billingTitle } from "@/lib/billingPhrase";
@@ -8,20 +8,26 @@ import {
   displayModelName,
   formatReleaseDate,
   groupModelsByFamily,
+  upstreamAccountKind,
   NON_REASONING_AGENTIC_WARNING,
 } from "@/components/modelProviders";
 import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
 import { availabilityPresentation, type AvailabilityPresentation } from "@/lib/modelAvailability";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
 import { matchesModelRef } from "@/hooks/useModelEffortState";
-import { modelUpstreamTag } from "@/lib/modelUpstream";
+import { modelUpstreamTag, ROUTER_PICKS_MARK } from "@/lib/modelUpstream";
 
 /** One provider in the picker's left column: a display family (ChatGPT,
  *  Claude, Gemini...), its models, and the kind of account they share. */
 export interface PickerFamily {
+  /** The group's id, in memory only: a router's groups carry an upstream id, which changes with the router's source. */
   id: string;
   label: string;
   logo?: string;
+  /** Whose mark the logo is (a router group's company); the family id otherwise. */
+  logoId?: string;
+  /** A router's group: the router's name, shown under the group's ("via CLIProxyAPI"). */
+  via?: string;
   models: ModelChoice[];
   /** Shared by every provider in the family; undefined when they differ. */
   accountKind?: AccountKind;
@@ -40,22 +46,30 @@ export function buildPickerFamilies(params: {
   isSubscriptionProvider: (provider: string) => boolean;
   accountKindOf: (provider: string) => AccountKind | undefined;
   everyModel?: boolean;
+  /** models.list's `routers` block: a router's rows group by the service behind them. */
+  routers?: readonly ModelRouterDeclaration[];
 }): PickerFamily[] {
   const fresh = params.everyModel
     ? params.models
     : params.models.filter((m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported");
-  return groupModelsByFamily(fresh, {
-    providerOrder: params.providerOrder,
-    isSubscriptionProvider: params.isSubscriptionProvider,
-  }).map(({ family, models }) => {
+  return groupModelsByFamily(
+    fresh,
+    {
+      providerOrder: params.providerOrder,
+      isSubscriptionProvider: params.isSubscriptionProvider,
+    },
+    params.routers,
+  ).map(({ family, models }) => {
     const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
     const [only] = [...kinds];
     return {
       id: family.id,
       label: family.label,
       logo: family.logo,
+      ...(family.logoId ? { logoId: family.logoId } : {}),
+      ...(family.router ? { via: family.router.label } : {}),
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
-      accountKind: kinds.size === 1 ? only : undefined,
+      accountKind: upstreamAccountKind(family) ?? (kinds.size === 1 ? only : undefined),
     };
   });
 }
@@ -247,11 +261,15 @@ export function modelRowFacts(
 export function capabilityChips(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
+  options: { routerPicks?: boolean } = {},
 ): { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] {
   const chips: { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] = [];
   const upstream = modelUpstreamTag(m);
   if (upstream) {
     chips.push({ key: "upstream", label: upstream.label, title: upstream.title, tone: "neutral" });
+  }
+  if (options.routerPicks) {
+    chips.push({ key: "router-picks", label: ROUTER_PICKS_MARK.label, title: ROUTER_PICKS_MARK.title, tone: "neutral" });
   }
   const billing = billingPhraseFromWire(m.billing);
   if (billing) {
