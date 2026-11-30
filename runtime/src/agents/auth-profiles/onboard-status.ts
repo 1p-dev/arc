@@ -47,6 +47,7 @@ import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isUserAddressProvider } from "../providers/known-providers.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -432,6 +433,13 @@ export type ProviderInfo = {
    * Present only when the account supports owner-set billing.
    */
   ownerBilling?: OwnerBillingView;
+  /**
+   * A provider whose connect card takes a user-set router address (CLIProxyAPI) has no address on its providers.db
+   * row, so nothing can reach the router. Present only then.
+   */
+  needsAddress?: true;
+  /** The router address of such a provider, as scheme, host and path only (`displayableRouterAddress`). */
+  baseUrl?: string;
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -514,6 +522,47 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
   AWS_BEARER_TOKEN_BEDROCK: "amazon-bedrock",
 };
 
+/** One providers.db row as onboard.status reads it: connection facts only, never a credential. */
+type StoreProviderRow = { id: string; type: string; baseUrl?: string; discovery: boolean; enabled: boolean };
+
+/**
+ * A stored router address as the Accounts page may show it: scheme, host, port and path, with any user info, query
+ * and fragment dropped, so nothing that rides in a URL besides the address reaches the page. Undefined when the
+ * stored value is not an http(s) URL.
+ */
+export function displayableRouterAddress(baseUrl: string): string | undefined {
+  try {
+    const url = new URL(baseUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return undefined;
+    }
+    const pathname = url.pathname.replace(/\/+$/u, "");
+    return `${url.protocol}//${url.host}${pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The address facts of each provider whose connect card takes a user-set router address (`isUserAddressProvider`,
+ * CLIProxyAPI today), by provider id: `needsAddress` when its row holds none, so no request can reach the router, and
+ * `baseUrl` (host and path only) when it holds one. Every other provider gets nothing here.
+ */
+function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<string, RouterAddressFacts> {
+  const facts = new Map<string, RouterAddressFacts>();
+  for (const row of rows) {
+    const id = row.id.trim().toLowerCase();
+    if (!isUserAddressProvider(id)) {
+      continue;
+    }
+    const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
+    facts.set(id, row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true });
+  }
+  return facts;
+}
+
+type RouterAddressFacts = { needsAddress?: true; baseUrl?: string };
+
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
  *
@@ -531,16 +580,25 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
  * only -- mirrors the overlay. Fail-open: any error (no db, no table, locked)
  * yields an empty set, so onboarding falls back to the config/profile/env view.
  */
-function readStoreProviderRows(stateDir: string): Array<{ id: string; enabled: boolean }> {
+function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
   try {
     const sqlite = nodeRequire("node:sqlite") as typeof import("node:sqlite");
     const db = new sqlite.DatabaseSync(path.join(stateDir, "providers.db"), { readOnly: true });
     try {
-      const rows = db.prepare(`SELECT id, enabled FROM providers`).all() as Array<{
+      const rows = db.prepare(`SELECT id, type, base_url, discovery, enabled FROM providers`).all() as Array<{
         id: string;
+        type: string | null;
+        base_url: string | null;
+        discovery: number | null;
         enabled: number;
       }>;
-      return rows.map((r) => ({ id: r.id, enabled: r.enabled !== 0 }));
+      return rows.map((r) => ({
+        id: r.id,
+        type: r.type ?? "",
+        ...(typeof r.base_url === "string" && r.base_url.trim() ? { baseUrl: r.base_url.trim() } : {}),
+        discovery: (r.discovery ?? 0) !== 0,
+        enabled: r.enabled !== 0,
+      }));
     } finally {
       db.close();
     }
@@ -549,8 +607,8 @@ function readStoreProviderRows(stateDir: string): Array<{ id: string; enabled: b
   }
 }
 
-function readEnabledStoreProviderIds(stateDir: string): string[] {
-  return readStoreProviderRows(stateDir)
+function enabledStoreProviderIds(rows: readonly StoreProviderRow[]): string[] {
+  return rows
     .filter((row) => row.enabled)
     .map((row) => row.id);
 }
@@ -561,8 +619,8 @@ function readEnabledStoreProviderIds(stateDir: string): string[] {
  * `providerSwitchedOff` agrees with what route compile and run-primary
  * admission enforce. Fail-open like the rows read: no store, no disables.
  */
-function readOperatorDisabledProviders(stateDir: string): ReadonlySet<string> {
-  return resolveOperatorDisabledProviderIds(readStoreProviderRows(stateDir), normalizeProviderIdForAuth);
+function operatorDisabledProviders(rows: readonly StoreProviderRow[]): ReadonlySet<string> {
+  return resolveOperatorDisabledProviderIds(rows, normalizeProviderIdForAuth);
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
@@ -610,7 +668,7 @@ function runsWithoutKey(id: string, entry: Record<string, unknown>): boolean {
  * 1. auth-profiles.json across all agent dirs (tokens, OAuth, API keys)
  * 2. Well-known LLM env vars in the current process environment
  * 3. models.providers in the runtime config + the providers store (the v2
- *    connection home; see readEnabledStoreProviderIds) -- operator-configured
+ *    connection home; see enabledStoreProviderIds) -- operator-configured
  *    providers, whether they still live in the config or have been scrubbed
  *    into the store.
  */
@@ -627,7 +685,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // that actually served the most recent successful request for the provider.
   const lastGood: Record<string, string> = {};
   // The provider arm of operator intent (#488), derived ONCE for every row.
-  const disabledProviders = readOperatorDisabledProviders(stateDir);
+  // providers.db is read once: the provider switch, the router address facts and the store-only connections below.
+  const storeRows = readStoreProviderRows(stateDir);
+  const disabledProviders = operatorDisabledProviders(storeRows);
 
   // 1. Check every provider auth profile. auth-profiles is the model-provider
   // credential store, so a hard-coded provider allowlist goes stale whenever a
@@ -865,7 +925,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // keyless skip below still applies: a scrubbed keyless ollama counts (it is
   // non-curated and genuinely runnable), a keyless curated catalogue id does not.
   const storeOnlyProviderIds = new Set<string>();
-  for (const id of readEnabledStoreProviderIds(stateDir)) {
+  for (const id of enabledStoreProviderIds(storeRows)) {
     if (!Object.prototype.hasOwnProperty.call(configProviders, id)) {
       configProviders[id] = {};
       storeOnlyProviderIds.add(id);
@@ -912,6 +972,19 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       keyless: true as const,
       preview: "configured",
     });
+  }
+
+  // A router saved without its address reads "Needs address" on Accounts rather than looking connected, and one
+  // with an address shows it (host and path) in its window.
+  const addressFacts = readRouterAddressFacts(storeRows);
+  for (const row of providers) {
+    const facts = row.source === "env" ? undefined : addressFacts.get(row.provider.trim().toLowerCase());
+    if (facts?.needsAddress) {
+      row.needsAddress = true;
+    }
+    if (facts?.baseUrl) {
+      row.baseUrl = facts.baseUrl;
+    }
   }
 
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };

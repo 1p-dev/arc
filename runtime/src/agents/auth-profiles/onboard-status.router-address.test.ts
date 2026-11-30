@@ -1,0 +1,105 @@
+/**
+ * A router saved without its address (F4, router plan B4): onboard.status marks a user-address provider's rows
+ * `needsAddress` when its providers.db row holds no base_url, and carries the address (scheme, host and path only)
+ * when it holds one, so Accounts says "Needs address" instead of looking connected, and the account's window shows
+ * the address it uses.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { checkOnboardStatus, displayableRouterAddress } from "./onboard-status.js";
+
+const ROUTER_PROFILE = "cliproxy:providers-1p-dev";
+const CUSTOM_PROFILE = "m5:default";
+const ROUTER_KEY = "inert-router-client-key"; // secret-scan-ok: inert fixture
+const CUSTOM_KEY = "inert-custom-endpoint-key"; // secret-scan-ok: inert fixture
+
+describe("onboard.status: a router's address", () => {
+  let tmpDir: string;
+  let stateDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-router-address-"));
+    stateDir = path.join(tmpDir, "state");
+    fs.mkdirSync(path.join(stateDir, "agents", "default", "agent"), { recursive: true });
+    const configPath = path.join(stateDir, "1p.json");
+    fs.writeFileSync(configPath, "{}\n", "utf-8");
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    vi.stubEnv("PLAYER_ONE_CONFIG_PATH", configPath);
+    vi.stubEnv("HOME", tmpDir);
+    vi.stubEnv("USERPROFILE", tmpDir);
+    const authDir = resolvePlayerOneCanonicalAuthDir();
+    fs.mkdirSync(authDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(authDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          [ROUTER_PROFILE]: { type: "api_key", provider: "cliproxy", key: ROUTER_KEY },
+          [CUSTOM_PROFILE]: { type: "api_key", provider: "m5", key: CUSTOM_KEY },
+        },
+      }),
+      "utf-8",
+    );
+    setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
+  });
+
+  afterEach(() => {
+    closeProvidersStore();
+    setProvidersDbPathForTests(null);
+    vi.unstubAllEnvs();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const rowOf = (id: string) => checkOnboardStatus(stateDir).providers.find((row) => row.id === id);
+
+  it("marks the router's account needsAddress while its row holds no address, and nothing else", () => {
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: true, discovery: true }, "seed");
+    upsertProvider({ id: "m5", type: "openai_compat", enabled: true, discovery: true }, "seed");
+    const router = rowOf(ROUTER_PROFILE);
+    expect(router?.needsAddress).toBe(true);
+    expect(router).not.toHaveProperty("baseUrl");
+    // A custom endpoint is not a user-address router: no mark, whatever its row holds.
+    expect(rowOf(CUSTOM_PROFILE)).not.toHaveProperty("needsAddress");
+  });
+
+  it("carries the address, host and path only, once the row holds one", () => {
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://ops:hunter2@router.example.com:8317/team/v1/?token=abc#frag", // secret-scan-ok: inert fixture
+        enabled: true,
+        discovery: true,
+      },
+      "seed",
+    );
+    const router = rowOf(ROUTER_PROFILE);
+    expect(router).not.toHaveProperty("needsAddress");
+    expect(router?.baseUrl).toBe("https://router.example.com:8317/team/v1");
+    expect(JSON.stringify(router)).not.toMatch(/hunter2|token=abc|frag/);
+  });
+
+  it("says nothing about the address while the providers store has no router row", () => {
+    expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("needsAddress");
+    expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("baseUrl");
+  });
+});
+
+describe("displayableRouterAddress", () => {
+  it("keeps scheme, host, port and path, and drops what else rides in a URL", () => {
+    expect(displayableRouterAddress("https://router.example.com")).toBe("https://router.example.com");
+    expect(displayableRouterAddress("https://router.example.com/v1/")).toBe("https://router.example.com/v1");
+    expect(displayableRouterAddress("http://10.0.0.5:8317/v1")).toBe("http://10.0.0.5:8317/v1");
+    expect(displayableRouterAddress("https://u:p@h.example/x?q=1#f")).toBe("https://h.example/x"); // pii-ok: inert
+  });
+
+  it("shows nothing for a value that is not an http(s) address", () => {
+    expect(displayableRouterAddress("file:///etc/passwd")).toBeUndefined();
+    expect(displayableRouterAddress("javascript:alert(1)")).toBeUndefined();
+    expect(displayableRouterAddress("not a url")).toBeUndefined();
+  });
+});

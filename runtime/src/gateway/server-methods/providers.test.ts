@@ -15,6 +15,7 @@ import {
   getProvider,
   readProviders,
   setProvidersDbPathForTests,
+  upsertProvider,
 } from "../../agents/providers/store.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { providerConnectErrorShape, providersHandlers, resolveUpsertEnabled } from "./providers.js";
@@ -193,6 +194,27 @@ describe("providers.* handlers", () => {
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
     expect(flushModelProviderCaches).toHaveBeenCalledOnce();
+  });
+
+  it("list marks a router saved without its address needsAddress, and only that row (F4)", async () => {
+    // A user-address router row with no base_url (an older row), one with its address, and a
+    // custom endpoint with none: only the first needs its router address.
+    upsertProvider({ id: "cliproxy", type: "cliproxy", enabled: true, discovery: true }, "seed");
+    upsertProvider({ id: "m5", type: "openai_compat", enabled: true, discovery: true }, "seed");
+    const blank = call("providers.list", {});
+    await blank.run();
+    const rows = (ok(blank.respond)?.[1] as { providers: Array<{ id: string; needsAddress?: boolean }> }).providers;
+    expect(rows.find((row) => row.id === "cliproxy")?.needsAddress).toBe(true);
+    expect(rows.find((row) => row.id === "m5")).not.toHaveProperty("needsAddress");
+
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://router.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    const set = call("providers.list", {});
+    await set.run();
+    const after = (ok(set.respond)?.[1] as { providers: Array<{ id: string; needsAddress?: boolean }> }).providers;
+    expect(after.find((row) => row.id === "cliproxy")).not.toHaveProperty("needsAddress");
   });
 
   it("does not hide a provider when durable auth-profile removal fails", async () => {
