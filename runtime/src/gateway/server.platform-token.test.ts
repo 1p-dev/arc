@@ -89,6 +89,24 @@ function connectPhone(
   });
 }
 
+/** A phone paired the old way (a device-code sign-in): its record, and the device token that opens a connection. */
+async function pairOldWay(name: string) {
+  const identity = loadOrCreateDeviceIdentity(identityPath(name));
+  const request = await requestDevicePairing({
+    deviceId: identity.deviceId,
+    publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
+    role: "operator",
+    scopes: PHONE_SCOPES,
+    clientId: PHONE_CLIENT.id,
+    clientMode: PHONE_CLIENT.mode,
+    platform: PHONE_CLIENT.platform,
+    deviceFamily: PHONE_CLIENT.deviceFamily,
+  });
+  await approveDevicePairing(request.request.requestId);
+  const deviceToken = (await getPairedDevice(identity.deviceId))?.tokens?.operator?.token ?? "";
+  return { identity, deviceToken };
+}
+
 function closed(ws: WebSocket): Promise<{ code: number; reason: string }> {
   return new Promise((resolve) => ws.once("close", (code, reason) => resolve({ code, reason: reason.toString() })));
 }
@@ -133,8 +151,11 @@ describe("a phone signed in to the platform", () => {
     const node = await connectPhone(await socket(), "platform-phone", { platformToken: "token-1" }, "node");
     expect(node.ok, node.error?.message).toBe(true);
 
+    // Bound once hello-ok has gone out, so the record is read when that has been written.
+    await expect
+      .poll(async () => (await getPairedDevice(deviceId))?.platformSignIn, { timeout: 10_000 })
+      .toEqual({ deviceId: "platform-device-1", subject: "person-1" });
     const record = await getPairedDevice(deviceId);
-    expect(record?.platformSignIn).toEqual({ deviceId: "platform-device-1", subject: "person-1" });
     expect(record?.roles?.toSorted()).toEqual(["node", "operator"]);
     // The person, the way the web sign-in keys them: on `sub`, with the role from `app_role`.
     expect(peekProcessPlayerOneAuthService()?.getUser("person-1")).toMatchObject({
@@ -170,29 +191,62 @@ describe("a phone signed in to the platform", () => {
   test("cannot come back with its Arc device token alone once it signed in through the platform", async () => {
     hosted();
     // Paired the old way first (a device-code sign-in), with a device token that worked.
-    const identity = loadOrCreateDeviceIdentity(identityPath("moving-phone"));
-    const request = await requestDevicePairing({
-      deviceId: identity.deviceId,
-      publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
-      role: "operator",
-      scopes: PHONE_SCOPES,
-      clientId: PHONE_CLIENT.id,
-      clientMode: PHONE_CLIENT.mode,
-      platform: PHONE_CLIENT.platform,
-      deviceFamily: PHONE_CLIENT.deviceFamily,
-    });
-    await approveDevicePairing(request.request.requestId);
-    const deviceToken = (await getPairedDevice(identity.deviceId))?.tokens?.operator?.token ?? "";
+    const { identity, deviceToken } = await pairOldWay("moving-phone");
     const before = await connectPhone(await socket(), "moving-phone", { deviceToken });
     expect(before.ok, before.error?.message).toBe(true);
 
     verdicts.set("token-2", { ok: true, claims: claims({ deviceId: "platform-device-2" }) });
     const platform = await connectPhone(await socket(), "moving-phone", { platformToken: "token-2" });
     expect(platform.ok, platform.error?.message).toBe(true);
+    await expect
+      .poll(async () => (await getPairedDevice(identity.deviceId))?.platformSignIn, { timeout: 10_000 })
+      .toBeDefined();
 
     const after = await connectPhone(await socket(), "moving-phone", { deviceToken });
     expect(after.ok).toBe(false);
     expect(after.error?.details).toEqual({ code: "PLATFORM_TOKEN_REQUIRED", reason: "platform-token-required" });
+  });
+
+  test("binds its record only once the connect has gone through, so a failed one leaves it paired the old way", async () => {
+    const { identity, deviceToken } = await pairOldWay("half-way-phone");
+    // The check answers only after the handshake has timed out and the gateway closed the socket: the token is good,
+    // the connect is not.
+    let asked = false;
+    let answer: (verdict: PlatformTokenVerdict) => void = () => {};
+    const verdict = new Promise<PlatformTokenVerdict>((resolve) => {
+      answer = resolve;
+    });
+    setProcessPlatformTokenVerifier({
+      verifyPlatformToken: async () => {
+        asked = true;
+        return await verdict;
+      },
+    });
+    const previousTimeout = process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
+    process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = "2000";
+    try {
+      await expect(connectPhone(await socket(), "half-way-phone", { platformToken: "slow" })).rejects.toThrow(
+        /handshake timeout/,
+      );
+    } finally {
+      if (previousTimeout === undefined) {
+        delete process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS;
+      } else {
+        process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS = previousTimeout;
+      }
+    }
+    expect(asked).toBe(true);
+    answer({ ok: true, claims: claims({ deviceId: "platform-device-3" }) });
+    // The handshake runs on past the closed socket and stamps the record as connected just before hello-ok, which is
+    // after the point the binding used to be written.
+    await expect
+      .poll(async () => (await getPairedDevice(identity.deviceId))?.lastConnectedAtMs, { timeout: 10_000 })
+      .toBeDefined();
+    expect((await getPairedDevice(identity.deviceId))?.platformSignIn).toBeUndefined();
+
+    hosted();
+    const again = await connectPhone(await socket(), "half-way-phone", { deviceToken });
+    expect(again.ok, again.error?.message).toBe(true);
   });
 
   test("renews on the same person and device, refuses another device, and is closed at exp without one", async () => {

@@ -120,6 +120,24 @@ describe("binding a record to the platform device it signed in as", () => {
     expect(await listPushRegistrations(baseDir)).toEqual([]);
   });
 
+  it("keeps the push registration the new person made before the change was written, as a phone does after hello-ok", async () => {
+    await pair("arc-key-a");
+    await registerPhone("arc-key-a", "person-1");
+    await bindPairedDeviceToPlatform({
+      deviceId: "arc-key-a",
+      binding: { deviceId: "device-1", subject: "person-1" },
+      baseDir,
+    });
+    // The handshake writes the binding only once hello-ok is out, so the phone's registration can come first.
+    await registerPhone("arc-key-a", "person-2");
+    await bindPairedDeviceToPlatform({
+      deviceId: "arc-key-a",
+      binding: { deviceId: "device-1", subject: "person-2" },
+      baseDir,
+    });
+    expect((await listPushRegistrations(baseDir)).map((entry) => entry.userId)).toEqual(["person-2"]);
+  });
+
   it("survives a role added later, as a phone's node is", async () => {
     await pair("arc-key-a");
     await bindPairedDeviceToPlatform({

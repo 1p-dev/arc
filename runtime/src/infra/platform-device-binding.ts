@@ -22,7 +22,7 @@ import {
   updatePairedDeviceMetadata,
   type PlatformSignInBinding,
 } from "./device-pairing.js";
-import { removePushRegistrationsForDevices } from "./push-registrations.js";
+import { removePushRegistrationsOfOtherUsers } from "./push-registrations.js";
 
 export type PlatformDeviceBindingResult = {
   /** Arc device ids forgotten because they were bound to the same platform device; their sockets are the caller's. */
@@ -51,8 +51,9 @@ export async function bindPairedDeviceToPlatform(params: {
   const previous = current?.platformSignIn ?? null;
   if (current && (previous?.deviceId !== binding.deviceId || previous?.subject !== binding.subject)) {
     await updatePairedDeviceMetadata(deviceId, { platformSignIn: { ...binding } }, baseDir);
+    // The binding is written once hello-ok has gone out, so the phone may already have registered for its new person.
     if (previous && previous.subject !== binding.subject) {
-      await removePushRegistrationsForDevices([deviceId], baseDir);
+      await removePushRegistrationsOfOtherUsers({ deviceId, userId: binding.subject, baseDir });
     }
   }
   return { replaced, previous };

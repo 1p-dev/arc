@@ -878,10 +878,14 @@ export function attachGatewayWsMessageHandler(params: {
           rejectUnauthorized(authResult);
           return;
         }
+        // The record this key paired under, read once for the check below and the pairing checks after it, and only when
+        // one of them asks; nothing between the two writes it.
+        let pairedRecord: ReturnType<typeof getPairedDevice> | undefined;
+        const readPairedRecord = (deviceId: string) => (pairedRecord ??= getPairedDevice(deviceId));
         // No way back to pairing: on a hosted gateway, a device that signed in through the platform comes back only
         // with an instance token, so its device token, a bootstrap from its renewal key or the shared token opens
         // nothing, and ending the device on the platform ends it here.
-        if (device && platformTokenVerifier && !platformSignIn && (await getPairedDevice(device.id))?.platformSignIn) {
+        if (device && platformTokenVerifier && !platformSignIn && (await readPairedRecord(device.id))?.platformSignIn) {
           markHandshakeFailure("platform-token-required", { deviceId: device.id });
           platformTokenLog().info({
             evt: PLATFORM_TOKEN_REFUSED_EVT,
@@ -1129,7 +1133,7 @@ export function attachGatewayWsMessageHandler(params: {
             return true;
           };
 
-          const paired = await getPairedDevice(device.id);
+          const paired = await readPairedRecord(device.id);
           const isPaired = paired?.publicKey === devicePublicKey;
           if (!isPaired) {
             const ok = await requirePairing("not-paired");
@@ -1225,29 +1229,6 @@ export function attachGatewayWsMessageHandler(params: {
         if (appSession) {
           scopes = [...appSession.scopes];
           connectParams.scopes = scopes;
-        }
-        // The record this key paired under is the platform device's now, and the only one it has: another record bound
-        // to the same platform device (the same phone under an older key) is forgotten and its sockets closed. The
-        // first time, the renewal key a device-code sign-in left goes too, since it could only mint a bootstrap this
-        // device may no longer use.
-        if (platformSignIn && device) {
-          const binding = await bindPairedDeviceToPlatform({
-            deviceId: device.id,
-            binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
-          });
-          for (const replacedDeviceId of binding.replaced) {
-            const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
-            buildRequestContext().closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
-            platformTokenLog().info({
-              evt: PLATFORM_DEVICE_REPLACED_EVT,
-              device: replacedDeviceId,
-              by: device.id,
-              companionKeys: companionKeysRemoved,
-            });
-          }
-          if (!binding.previous) {
-            await revokeCompanionKeysForRemovedDevice(device.id);
-          }
         }
         // A device on an instance token is handed one too, for the HTTP routes it uses (uploads, signed file links): it
         // opens no connection on a hosted gateway, and it dies with the device's last operator connection (contract
@@ -1507,6 +1488,37 @@ export function attachGatewayWsMessageHandler(params: {
         void refreshGatewayHealthSnapshot({ probe: true }).catch((err) =>
           logHealth.error(`post-connect health refresh failed: ${formatError(err)}`),
         );
+        // Only now that hello-ok went out on an open socket is the record this key paired under the platform device's,
+        // and the only one it has: a connect that failed or closed before this leaves a record paired the old way as it
+        // was, its device token and renewal key still good. Another record bound to the same platform device (the same
+        // phone under an older key) is forgotten and its sockets closed. The first time, the renewal key a device-code
+        // sign-in left goes too, since it could only mint a bootstrap this device may no longer use. A binding that
+        // cannot be written closes the connection, so none lives on an instance token without one.
+        if (platformSignIn && device && !isClosed()) {
+          try {
+            const binding = await bindPairedDeviceToPlatform({
+              deviceId: device.id,
+              binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
+            });
+            for (const replacedDeviceId of binding.replaced) {
+              const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
+              buildRequestContext().closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
+              platformTokenLog().info({
+                evt: PLATFORM_DEVICE_REPLACED_EVT,
+                device: replacedDeviceId,
+                by: device.id,
+                companionKeys: companionKeysRemoved,
+              });
+            }
+            if (!binding.previous) {
+              await revokeCompanionKeysForRemovedDevice(device.id);
+            }
+          } catch (err) {
+            logGateway.warn(`binding ${device.id} to its platform device failed: ${formatForLog(err)}`);
+            setCloseCause("platform-binding-failed", { deviceId: device.id });
+            close(1011, "platform sign-in not recorded");
+          }
+        }
         return;
       }
 
