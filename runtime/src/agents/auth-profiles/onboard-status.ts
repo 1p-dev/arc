@@ -28,7 +28,6 @@ import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-
 import type { AgentUseState } from "../../canon/agent-use.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
-import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import {
@@ -36,6 +35,7 @@ import {
   machineSignInHarnessOfProvider,
   type MachineSignInStatus,
 } from "../../canon/machine-sign-in.js";
+import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,

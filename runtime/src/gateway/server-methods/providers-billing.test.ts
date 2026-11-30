@@ -16,7 +16,9 @@ const store = vi.hoisted(() => ({
     ok: true as const,
     ownerBilling: {
       configurable: true as const,
-      ...(params.mode ? { default: { mode: params.mode, by: "operator" as const, at: "2026-11-30T08:00:00.000Z" } } : {}),
+      ...(params.mode
+        ? { default: { mode: params.mode, by: "operator" as const, at: "2026-11-30T08:00:00.000Z" } }
+        : {}),
       models: {},
     },
   })),

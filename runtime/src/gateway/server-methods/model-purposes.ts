@@ -2,7 +2,11 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { autoHasRoutableChoice } from "../../agents/auto-model/available.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
-import { accountKindServingKind, ownerBillingPhraseOfProvider, providerDrawsPaidExtra } from "../../agents/model-billing.js";
+import {
+  accountKindServingKind,
+  ownerBillingPhraseOfProvider,
+  providerDrawsPaidExtra,
+} from "../../agents/model-billing.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { connectionReasonOf, providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";

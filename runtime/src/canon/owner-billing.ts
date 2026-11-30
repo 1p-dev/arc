@@ -180,10 +180,7 @@ export function findOwnerBillingModelEntry(
 }
 
 /** Resolve the effective owner billing mode for a connection or a specific model on it. */
-export function resolveOwnerBilling(
-  setting: OwnerBillingSetting | undefined,
-  modelId?: string,
-): ResolvedOwnerBilling {
+export function resolveOwnerBilling(setting: OwnerBillingSetting | undefined, modelId?: string): ResolvedOwnerBilling {
   const modelEntry = findOwnerBillingModelEntry(setting, modelId);
   if (modelEntry) {
     return { mode: modelEntry.mode, source: "model", entry: modelEntry };
@@ -195,10 +192,7 @@ export function resolveOwnerBilling(
 }
 
 /** Map a resolved owner billing mode to one of the five canonical billing phrases. */
-export function ownerBillingToPhrase(
-  mode: OwnerBillingMode | "not_set",
-  opts?: { keyless?: boolean },
-): BillingPhrase {
+export function ownerBillingToPhrase(mode: OwnerBillingMode | "not_set", opts?: { keyless?: boolean }): BillingPhrase {
   switch (mode) {
     case "flat_rate":
       return "in_your_plan";

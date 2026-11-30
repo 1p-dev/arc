@@ -88,10 +88,7 @@ export const providerBillingHandlers: GatewayRequestHandlers = {
     }
     try {
       const agentDir = resolvePlayerOneCodingAgentDir();
-      let result =
-        mode !== undefined
-          ? await setAccountOwnerBilling({ profileId, mode, agentDir })
-          : undefined;
+      let result = mode !== undefined ? await setAccountOwnerBilling({ profileId, mode, agentDir }) : undefined;
       if (result && !result.ok) {
         respond(false, undefined, writeErrorShape(result.error, profileId));
         return;

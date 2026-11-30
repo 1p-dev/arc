@@ -39,11 +39,7 @@ import {
   phraseCanBill,
 } from "../canon/billing-phrase.js";
 import { isFixtureProvider } from "../canon/fixture-providers.js";
-import {
-  type OwnerBillingSetting,
-  parseOwnerBillingSetting,
-  resolveOwnerBilling,
-} from "../canon/owner-billing.js";
+import { type OwnerBillingSetting, parseOwnerBillingSetting, resolveOwnerBilling } from "../canon/owner-billing.js";
 import type { RoutingKind } from "../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
@@ -92,10 +88,7 @@ function readDisplayAuthStore(): ParsedDisplayAuthStore {
   }
 }
 
-function storedProfilesFrom(
-  store: ParsedDisplayAuthStore,
-  provider: string,
-): Array<[string, StoredCredentialShape]> {
+function storedProfilesFrom(store: ParsedDisplayAuthStore, provider: string): Array<[string, StoredCredentialShape]> {
   const target = normalizeProviderKey(provider);
   const profiles = store.profiles;
   if (!target || !profiles || typeof profiles !== "object") {

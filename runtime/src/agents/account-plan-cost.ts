@@ -2,8 +2,8 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ProviderAccount } from "../catalog/catalogue-format.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
-import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
+import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 
 /**
  * The cost seam for an account on a plan.
