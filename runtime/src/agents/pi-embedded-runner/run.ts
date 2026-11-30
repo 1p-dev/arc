@@ -3082,12 +3082,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   lastCallUsage: lastCallUsage ?? undefined,
                   promptTokens,
                   compactionCount: autoCompactionCount > 0 ? autoCompactionCount : undefined,
-                  ...(accountServesOnPlan(
-                    effectiveModel.provider,
-                    apiKeyInfo,
-                    { store: authStore },
-                    lastAssistant?.model ?? effectiveModel.id,
-                  )
+                  ...(accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore }, effectiveModel.id)
                     ? { accountPlan: true as const }
                     : {}),
                 };

@@ -284,4 +284,56 @@ describe("owner-billing routing, billing holds, chain leading, and cost zeroing 
     expect(billingPhraseOfStoredProfile(store, "1p-provider:default", "claude-sonnet-4-6")).toBe("pay_per_use");
     expect(readAccountPlace(store, "1p-provider:default", "chat", "claude-sonnet-4-6")).toBe("not_routable");
   });
+
+  it("leaves unserved custom-router kinds routable when Flat rate is set and matches main when nothing is set (P2 re-review)", () => {
+    const unservedKinds: RoutableKind[] = ["image-description", "pdf-reading", "judgement", "embedding"];
+    const baseChatPlaced = {
+      accountPlace: { "1p-provider:default": "routable" as const },
+      accountYes: {
+        "1p-provider:default": {
+          chat: { by: "operator" as const, at: 1700000001000, via: "page" as const, phrase: "pay_per_use" as const },
+        },
+      },
+    };
+    const unsetStore = makeStore(baseChatPlaced);
+    const flatRateStore = makeStore({
+      ...baseChatPlaced,
+      ownerBilling: {
+        "1p-provider:default": {
+          default: { mode: "flat_rate", by: OWNER_BILLING_BY_OPERATOR, at: AT },
+          models: {
+            "paid-model": { mode: "pay_per_use", by: OWNER_BILLING_BY_OPERATOR, at: AT },
+          },
+        },
+      },
+    });
+    for (const kind of unservedKinds) {
+      expect(providerRoutability({ store: unsetStore, provider: "1p-provider", kind })).toEqual({ routable: true });
+      expect(providerRoutability({ store: flatRateStore, provider: "1p-provider", kind })).toEqual({ routable: true });
+      expect(
+        providerRoutability({ store: flatRateStore, provider: "1p-provider", kind, modelId: "paid-model" }),
+      ).toEqual({ routable: true });
+    }
+
+    // Existing install with nothing set and an explicit not_routable stored place on an unserved kind
+    // stays identical to main (dropped by the serves-the-kind filter).
+    const unservedNotRoutableStore = makeStore({
+      ...baseChatPlaced,
+      accountKindPlaces: {
+        "1p-provider:default": {
+          places: {
+            "image-description": "not_routable",
+            "pdf-reading": "not_routable",
+            judgement: "not_routable",
+            embedding: "not_routable",
+          },
+        },
+      },
+    });
+    for (const kind of unservedKinds) {
+      expect(providerRoutability({ store: unservedNotRoutableStore, provider: "1p-provider", kind })).toEqual({
+        routable: true,
+      });
+    }
+  });
 });

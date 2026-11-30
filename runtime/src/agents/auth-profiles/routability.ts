@@ -396,11 +396,12 @@ export function providerRoutability(params: {
   for (const profileId of verdicts.keys()) {
     const entry = params.store.profiles?.[profileId];
     const servesKind = servedKindsOfStoredProfile(params.store, profileId).includes(use);
-    const hasExplicitPlaceOrOwnerBilling =
-      entry?.type !== "machine" &&
-      (storedAccountPlace(params.store, profileId, use) !== undefined ||
-        accountOwnerBillingSetting(params.store, profileId) !== undefined);
-    if (!servesKind && !hasExplicitPlaceOrOwnerBilling) {
+    // Keep main's "serves the kind" filter: judge an unserved non-machine profile
+    // only when it already has an explicit "routable" place for this kind, never
+    // merely because ownerBilling exists or an unserved not_routable place was recorded.
+    const hasExplicitRoutablePlace =
+      entry?.type !== "machine" && storedAccountPlace(params.store, profileId, use) === "routable";
+    if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
     }
   }
