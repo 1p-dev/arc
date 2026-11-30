@@ -139,7 +139,7 @@ export default definePluginEntry({
       // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
       // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
       // client key is never read for usage.
-      usage: { authMode: "router-management", cooldownMeter: false },
+      usage: { authMode: "router-management", cooldownMeter: false, usageKind: "router-accounts" },
       fetchUsageSnapshot: async (ctx) =>
         await fetchCliProxyUsageSnapshot({
           token: ctx.token,

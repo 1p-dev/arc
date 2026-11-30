@@ -13,10 +13,13 @@ import { ProviderUsageOrchestrator } from "./provider-usage.orchestrator.js";
 const resolveProviderUsageSnapshotWithPlugin = vi.hoisted(() =>
   vi.fn(async (_params?: unknown): Promise<unknown> => null),
 );
+const resolveRouterManagementUsageSnapshotWithPlugin = vi.hoisted(() =>
+  vi.fn(async (_params?: unknown): Promise<unknown> => null),
+);
 
 vi.mock("../plugins/provider-runtime.js", () => ({
   resolveProviderUsageSnapshotWithPlugin,
-  resolveRouterManagementUsageSnapshotWithPlugin: vi.fn(async () => null),
+  resolveRouterManagementUsageSnapshotWithPlugin,
 }));
 
 const NOW = Date.UTC(2026, 10, 30, 22, 0, 0);
@@ -40,6 +43,7 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
   beforeEach(() => {
     resetProviderUsageSummaryCacheForTests();
     resolveProviderUsageSnapshotWithPlugin.mockReset();
+    resolveRouterManagementUsageSnapshotWithPlugin.mockReset();
   });
 
   it("stamps usageKind on the Unsupported provider fallback when no plugin answers", async () => {
@@ -176,7 +180,92 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
       usageLabel: "Player One",
     });
     expect(enriched.providers[2].usageKind).toBeUndefined();
+    // Unlinked cliproxy row carries no usageKind or routerUpstreams.
     expect(enriched.providers[3].usageKind).toBeUndefined();
+    expect(enriched.providers[3].routerUpstreams).toBeUndefined();
+  });
+
+  it("stamps usageKind router-accounts on cliproxy core timeouts and linked onboard.status rows with B-3 upstreams", async () => {
+    vi.useFakeTimers();
+    try {
+      resolveRouterManagementUsageSnapshotWithPlugin.mockImplementationOnce(() => new Promise(() => undefined));
+      const pending = loadProviderUsageSummary({
+        now: NOW,
+        timeoutMs: 50,
+        auth: [
+          {
+            provider: "cliproxy",
+            token: "mgmt-test-key", // secret-scan-ok: inert unit fixture
+            credentialType: "api_key",
+            routerManagement: { pluginId: "cliproxy", routerRoot: "https://providers.1p.dev" },
+          },
+        ],
+        config: cfg,
+      });
+      await vi.advanceTimersByTimeAsync(1_200);
+      const summary = await pending;
+      expect(summary.providers).toHaveLength(1);
+      expect(summary.providers[0]).toMatchObject({
+        provider: "cliproxy",
+        usageKind: "router-accounts",
+        error: "Timeout",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const linkedStatus: OnboardStatus = {
+      hasCredentials: true,
+      sources: ["profile:cliproxy:default"],
+      providers: [
+        {
+          id: "cliproxy:default",
+          provider: "cliproxy",
+          source: "profile",
+          type: "api_key",
+          preview: "Vault key",
+          providerSwitchedOff: false,
+          routerKeyLinked: true,
+        },
+      ],
+    };
+    const enriched = withUsageMetadata(linkedStatus, {
+      getUpstreams: (provider) =>
+        provider === "cliproxy"
+          ? [
+              {
+                id: "claude-code",
+                company: "anthropic",
+                kind: "subscription",
+                label: "Claude Code",
+                accounts: [{ ref: "c1", label: "secret@example.com", status: "active" }],
+                models: ["claude-opus-5-5"],
+                source: "management",
+              },
+              {
+                id: "codex",
+                company: "openai",
+                kind: "subscription",
+                label: "Codex",
+                plan: "plus",
+                accounts: [],
+                models: ["gpt-5-codex"],
+                source: "management",
+              },
+            ]
+          : undefined,
+    });
+    expect(enriched.providers[0]).toMatchObject({
+      id: "cliproxy:default",
+      usageKind: "router-accounts",
+      usageLabel: "CLIProxyAPI",
+      routerUpstreams: [
+        { id: "claude-code", company: "anthropic", kind: "subscription", label: "Claude Code" },
+        { id: "codex", company: "openai", kind: "subscription", label: "Codex", plan: "plus" },
+      ],
+    });
+    // Never leaks account emails onto onboard.status.
+    expect(JSON.stringify(enriched.providers[0])).not.toContain("secret@example.com");
   });
 
   it("preserves providerUsage.usageKind when loading a plugin manifest from disk", () => {

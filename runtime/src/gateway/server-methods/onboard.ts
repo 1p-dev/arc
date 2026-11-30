@@ -10,6 +10,8 @@ import {
 import { recordOAuthConnectResult } from "../../agents/auth-profiles/oauth-connect-trail.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { getRouterUpstreams } from "../../agents/providers/router-upstreams.js";
+import type { RouterUpstream } from "../../agents/providers/router-provider.types.js";
 import { impliedBilling } from "../../canon/account-kind.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import {
@@ -82,20 +84,44 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
  * Each provider row with the static `usageKind` and label declared in its plugin manifest
  * (`providerUsage[id].usageKind`), so the header can show a placeholder tile before `usage.status`
  * first answers without hardcoding provider names in the UI.
+ *
+ * A `"router-management"` router only carries `usageKind` when its management key is linked
+ * (`row.routerKeyLinked`), along with the router's cached B-2/B-3 upstream families (no account
+ * labels or secrets) so each family tile keeps its placeholder before `usage.status` answers.
  */
-export function withUsageMetadata(status: OnboardStatus): OnboardStatus {
+export function withUsageMetadata(
+  status: OnboardStatus,
+  deps: { getUpstreams?: (provider: string) => readonly RouterUpstream[] | undefined } = {},
+): OnboardStatus {
+  const readUpstreams = deps.getUpstreams ?? getRouterUpstreams;
   return {
     ...status,
     providers: status.providers.map((row) => {
       const provider = row.canonicalProvider ?? row.provider;
-      const usageKind = resolveProviderUsageMetadataFromManifests({ provider })?.usageKind;
+      const meta = resolveProviderUsageMetadataFromManifests({ provider });
+      const usageKind = meta?.usageKind;
       if (!usageKind) {
         return row;
       }
+      if (meta.authMode === "router-management" && !row.routerKeyLinked) {
+        return row;
+      }
+      const rawUpstreams = usageKind === "router-accounts" ? readUpstreams(provider) : undefined;
+      const routerUpstreams =
+        rawUpstreams && rawUpstreams.length > 0 && !rawUpstreams.every((u) => u.kind === "included")
+          ? rawUpstreams.map(({ id, company, kind, label, plan }) => ({
+              id,
+              company,
+              kind,
+              label,
+              ...(plan ? { plan } : {}),
+            }))
+          : undefined;
       return {
         ...row,
         usageKind,
         usageLabel: resolveUsageProviderLabel(provider),
+        ...(routerUpstreams ? { routerUpstreams } : {}),
       };
     }),
   };

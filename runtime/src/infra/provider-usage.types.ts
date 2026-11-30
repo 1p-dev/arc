@@ -94,8 +94,12 @@ export type RouterUsageAccount = {
   label: string;
   /** The router's credential type (`claude`, `codex`, `antigravity`, `xai`, ...). */
   type: string;
-  /** The plan the router pools it in, as a person reads it ("Claude Code", "Codex", "Antigravity"). */
+  /** The plan the router pools it in, as a person reads it ("Claude Code", "Codex", "Antigravity", "Grok"). */
   plan: string;
+  /** Canonical upstream family id from the router's upstream declaration (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
+  upstreamId?: string;
+  /** Company behind the upstream family (`"anthropic"`, `"openai"`, `"google"`, `"xai"`), matching the model picker. */
+  company?: string;
   /** The vendor's plan tier, when the router knows it (Codex `plus`). */
   tier?: string;
   status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";

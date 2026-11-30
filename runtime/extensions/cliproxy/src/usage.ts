@@ -19,24 +19,12 @@ import {
 } from "player-one/plugin-sdk/provider-usage";
 import { cliProxyAccountStatus } from "./account-status.js";
 import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
+import { resolveCliProxyCredentialUpstream } from "./upstreams.js";
 import { CLIPROXY_PROVIDER_ID } from "./wires.js";
 
 export const CLIPROXY_USAGE_LABEL = "CLIProxyAPI";
 /** Ten-minute buckets in three hours. */
 const RECENT_BUCKETS = 18;
-
-/** The plan a CLIProxyAPI credential type pools in. An unknown type is its own plan, by its own name. */
-const PLAN_LABELS: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  antigravity: "Antigravity",
-  gemini: "Gemini",
-  "gemini-cli": "Gemini CLI",
-  vertex: "Vertex AI",
-  aistudio: "AI Studio",
-  xai: "Grok",
-  kimi: "Kimi Code",
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,10 +60,6 @@ function resetTime(value: unknown): number | undefined {
 /** A fraction (0.07) as a percentage, rounded to hundredths so float noise (7.000000000000001) never shows. */
 function fractionPercent(fraction: number): number {
   return clampPercent(Math.round(fraction * 10_000) / 100);
-}
-
-function planLabel(type: string): string {
-  return PLAN_LABELS[type] ?? type;
 }
 
 function signal(signals: Record<string, unknown>, name: string): string | undefined {
@@ -258,14 +242,17 @@ export function parseCliProxyCredentials(payload: unknown, now: number): Credent
     if (!ref || !type) {
       continue;
     }
-    const plan = planLabel(type);
     const signIn = text(entry.account_type) === "oauth";
+    const upstream = resolveCliProxyCredentialUpstream(type, signIn);
+    const plan = upstream?.label ?? type;
+    const upstreamId = upstream?.id ?? type;
+    const company = upstream?.company;
     let label: string;
     if (signIn) {
       label = text(entry.label) ?? text(entry.email) ?? plan;
     } else {
-      const count = (keyCounts.get(plan) ?? 0) + 1;
-      keyCounts.set(plan, count);
+      const count = (keyCounts.get(upstreamId) ?? 0) + 1;
+      keyCounts.set(upstreamId, count);
       label = `${plan} key ${count}`;
     }
     const quota = isRecord(entry.quota) ? entry.quota : undefined;
@@ -283,6 +270,8 @@ export function parseCliProxyCredentials(payload: unknown, now: number): Credent
       label,
       type,
       plan,
+      upstreamId,
+      ...(company ? { company } : {}),
       ...(tier ? { tier } : {}),
       ...accountStatus(entry, now),
       windows,
