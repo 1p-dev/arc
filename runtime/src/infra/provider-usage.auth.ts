@@ -529,9 +529,6 @@ async function resolveProviderAuthsForState(params: {
 }): Promise<ProviderAuth[]> {
   const auths: ProviderAuth[] = [];
 
-  const withUsageKind = (item: ProviderAuth, usageKind: ProviderUsageSnapshot["usageKind"] | undefined): ProviderAuth =>
-    usageKind && !item.usageKind ? { ...item, usageKind } : item;
-
   for (const provider of params.providers) {
     const usageMeta = resolveProviderUsageMetadataFromManifests({
       provider,
@@ -548,7 +545,7 @@ async function resolveProviderAuthsForState(params: {
         provider,
         skipScopedKeys: params.skipScopedKeys,
       });
-      auths.push(...oauthAuths.map((item) => withUsageKind(item, usageMeta.usageKind)));
+      auths.push(...oauthAuths);
       continue;
     }
     if (params.skipUnscopedProviders?.has(provider)) {
@@ -557,19 +554,16 @@ async function resolveProviderAuthsForState(params: {
     if (usageMeta?.authMode === "router-management") {
       const routerAuth = await resolveRouterManagementUsageAuth({ state: params.state, provider });
       if (routerAuth) {
-        auths.push(withUsageKind(routerAuth, usageMeta.usageKind));
+        auths.push(routerAuth);
       }
       continue;
     }
     if (usageMeta?.authMode === "api-key") {
       // Manifest declares this provider only meters a stored API key/token: one read per key, none (and no cold
       // plugin load) when the store holds no key.
-      const apiKeyAuths = await resolveApiKeyProfileAuths({
-        state: params.state,
-        provider,
-        skipScopedKeys: params.skipScopedKeys,
-      });
-      auths.push(...apiKeyAuths.map((item) => withUsageKind(item, usageMeta.usageKind)));
+      auths.push(
+        ...(await resolveApiKeyProfileAuths({ state: params.state, provider, skipScopedKeys: params.skipScopedKeys })),
+      );
       continue;
     }
     const pluginAuth = await resolveProviderUsageAuthViaPlugin({
@@ -577,7 +571,7 @@ async function resolveProviderAuthsForState(params: {
       provider,
     });
     if (pluginAuth) {
-      auths.push(withUsageKind(pluginAuth, usageMeta?.usageKind));
+      auths.push(pluginAuth);
     }
   }
 
