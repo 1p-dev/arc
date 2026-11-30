@@ -34,6 +34,8 @@ export type RouterVaultFailureCode =
 /** What the item is, for a confirm step's facts and binding. Never the secret. */
 export interface RouterManagementKeyFacts {
   projectId?: string;
+  /** The item's kind (`api-key`, `secret-text`, `password`), so a confirm shows what was picked. */
+  kind: string;
   /** The item's provenance source type (`agent-import`, `operator-ui`, ...), when it has one. */
   sourceType?: string;
   version: number;
@@ -59,7 +61,8 @@ export type RouterVaultValidationResult =
  */
 export type RouterManagementKeyCheck =
   | { mode: "operator-link" }
-  | { mode: "owner-held"; projectId: string }
+  /** `noProjectId`: the project an item without one counts as (the default project), so it never passes everywhere. */
+  | { mode: "owner-held"; projectId: string; noProjectId: string }
   | { mode: "linked" };
 
 export type RouterVaultReadResult =
@@ -216,7 +219,7 @@ export async function validateRouterManagementKeyVaultItem(
         "Provider inference API keys cannot be linked as a router management key; store a dedicated management key",
     };
   }
-  if (check.mode === "owner-held" && item.projectId && item.projectId !== check.projectId) {
+  if (check.mode === "owner-held" && (item.projectId ?? check.noProjectId) !== check.projectId) {
     return {
       ok: false,
       code: "unsafe_provenance",
@@ -245,6 +248,7 @@ export async function validateRouterManagementKeyVaultItem(
     item: summaryOf(item),
     facts: {
       ...(item.projectId ? { projectId: item.projectId } : {}),
+      kind: item.metadata.kind,
       ...(sourceType ? { sourceType } : {}),
       version: item.currentVersion,
       materialFingerprint: item.materialFingerprint,

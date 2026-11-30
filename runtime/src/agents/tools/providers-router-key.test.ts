@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterManagementKeyCheck, RouterVaultValidationResult } from "../../gateway/router-panel/vault-key.js";
+import type { VaultService } from "../../vault/service.js";
+import type { VaultStoredItem } from "../../vault/types.js";
 import type { ProviderRecord } from "../providers/store.js";
 
 // providers action=link_router_key (T-4c1e8a7d2b90): a trusted agent links an owner-held Vault item as a router's
@@ -15,6 +17,8 @@ vi.mock("../confirm/record.js", () => ({
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { executeLinkRouterKey } = await import("./providers-router-key.js");
+const { validateRouterManagementKeyVaultItem } = await import("../../gateway/router-panel/vault-key.js");
+const { createProvidersTool } = await import("./providers.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = {
@@ -49,7 +53,7 @@ function harness(over: { fingerprint?: string; project?: string; itemProject?: s
       return {
         ok: true,
         item: { id: itemId, name: "1p-provider management key" },
-        facts: { sourceType: "agent-import", version: 1, materialFingerprint: over.fingerprint ?? "fp-1" },
+        facts: { kind: "api-key", sourceType: "agent-import", version: 1, materialFingerprint: over.fingerprint ?? "fp-1" },
       };
     },
     link: (params: { vaultItemId: string; by: string }) => {
@@ -75,7 +79,10 @@ describe("providers link_router_key", () => {
     expect(String(answer.message)).toContain("agent-import");
     expect(links).toEqual([]);
     // An owner-held check in the chat's own project: any provenance, never another project's item.
-    expect(checks).toEqual([{ mode: "owner-held", projectId: "project-a" }]);
+    expect(checks).toEqual([
+      { mode: "owner-held", projectId: "project-a", noProjectId: "00000000-0000-0000-0000-000000000000" },
+    ]);
+    expect(String(answer.message)).toContain("api-key item");
   });
 
   it("links the item once the same call comes back with the token and a reason, and records the confirm", async () => {
@@ -172,5 +179,127 @@ describe("providers link_router_key", () => {
     const fs = await import("node:fs");
     const source = fs.readFileSync(new URL("./providers-router-key.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/readRouterManagementKeySecret|readManagedMaterial|resolveVault|getSecret/u);
+  });
+});
+
+// Against the real validator and a mock Vault: what the token is bound to, and the project rule (review of #683).
+describe("providers link_router_key, bound to the session, the call, the item and the router", () => {
+  type World = { item: VaultStoredItem; record: ProviderRecord; project: string; links: string[] };
+
+  function item(over: Partial<VaultStoredItem> = {}): VaultStoredItem {
+    return {
+      id: "item-1",
+      accessMode: "operator-managed",
+      creator: { principalType: "agent", principalId: "main" },
+      status: "active",
+      currentVersion: 1,
+      materialFingerprint: "fp-1",
+      policyEpoch: 1,
+      createdAt: 1_000,
+      updatedAt: 1_000,
+      projectId: "project-a",
+      ...over,
+      metadata: {
+        kind: "api-key",
+        exposure: "secure-only",
+        title: "Owner router key",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "agent-import", consumers: ["main"] },
+      },
+    } as VaultStoredItem;
+  }
+
+  function world(): { state: World; deps: Parameters<typeof executeLinkRouterKey>[2] } {
+    const state: World = { item: item(), record: { ...ROUTER }, project: "project-a", links: [] };
+    const service = { getManagedItem: async () => state.item } as unknown as VaultService;
+    return {
+      state,
+      deps: {
+        getProvider: (id: string) => (id === state.record.id ? state.record : undefined),
+        projectOf: () => state.project,
+        validate: (id: string, check: RouterManagementKeyCheck) =>
+          validateRouterManagementKeyVaultItem(id, { getService: async () => service }, check),
+        link: (params: { vaultItemId: string }) => {
+          state.links.push(params.vaultItemId);
+        },
+      },
+    };
+  }
+
+  async function tokenFor(deps: Parameters<typeof executeLinkRouterKey>[2], call = CALL, ctx = CTX): Promise<string> {
+    return tokenOf((await executeLinkRouterKey(call, ctx, deps)) as { message?: string });
+  }
+
+  const confirmed = (token: string) => ({ ...CALL, confirm: token, reason: "linking it" });
+
+  beforeEach(() => {
+    clearConfirmTokensForTest();
+  });
+
+  it("links with the real validator when nothing changed (the baseline for the cases below)", async () => {
+    const { state, deps } = world();
+    const done = (await executeLinkRouterKey(confirmed(await tokenFor(deps)), CTX, deps)) as Record<string, unknown>;
+    expect(done.status).toBe("ok");
+    expect(state.links).toEqual(["item-1"]);
+  });
+
+  it("a token from another chat does not confirm here", async () => {
+    const { state, deps } = world();
+    const token = await tokenFor(deps, CALL, { ...CTX, sessionKey: "agent:main:other" });
+    const answer = (await executeLinkRouterKey(confirmed(token), CTX, deps)) as Record<string, unknown>;
+    expect(answer.error).toBe("confirm_required");
+    expect(state.links).toEqual([]);
+  });
+
+  it("a token for another call with the same item does not confirm this one", async () => {
+    const { state, deps } = world();
+    const token = await tokenFor(deps, { ...CALL, provider: "cliproxy" } as typeof CALL);
+    const { provider: _provider, ...withoutProvider } = CALL;
+    const answer = (await executeLinkRouterKey({ ...withoutProvider, confirm: token, reason: "x" }, CTX, deps)) as Record<
+      string,
+      unknown
+    >;
+    expect(answer.error).toBe("confirm_required");
+    expect(state.links).toEqual([]);
+  });
+
+  it("asks again when the item gets a new version, the router's link changes, or its address moves", async () => {
+    for (const change of [
+      (state: World) => {
+        state.item = item({ currentVersion: 2 });
+      },
+      (state: World) => {
+        state.record = { ...state.record, meta: { routerPanel: { managementKeyVaultItemId: "item-0" } } };
+      },
+      (state: World) => {
+        state.record = { ...state.record, baseUrl: "https://elsewhere.example.test/v1" };
+      },
+    ]) {
+      clearConfirmTokensForTest();
+      const { state, deps } = world();
+      const token = await tokenFor(deps);
+      change(state);
+      const answer = (await executeLinkRouterKey(confirmed(token), CTX, deps)) as Record<string, unknown>;
+      expect(answer.error).toBe("confirm_required");
+      expect(state.links).toEqual([]);
+    }
+  });
+
+  it("an item with no project counts as the default project's: refused from another project's chat", async () => {
+    const { state, deps } = world();
+    state.item = item({ projectId: undefined });
+    const answer = (await executeLinkRouterKey(CALL, CTX, deps)) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "refused" });
+    state.project = "00000000-0000-0000-0000-000000000000";
+    expect(((await executeLinkRouterKey(CALL, CTX, deps)) as Record<string, unknown>).error).toBe("confirm_required");
+  });
+
+  it("the providers tool passes a sandboxed session through, so it is refused there too", async () => {
+    const answer = (await createProvidersTool({ agentId: "main", sessionKey: "agent:main:main", sandboxed: true }).execute(
+      "call",
+      CALL,
+    )) as Record<string, unknown>;
+    expect(answer).toMatchObject({ status: "error", error: "sandboxed" });
   });
 });

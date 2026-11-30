@@ -998,18 +998,24 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
     const ownerHeld = await validateRouterManagementKeyVaultItem(
       "dummy-vault-item-1",
       { getService: service },
-      { mode: "owner-held", projectId: "project-a" },
+      { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
     );
     expect(ownerHeld).toMatchObject({
       ok: true,
       item: { id: "dummy-vault-item-1" },
-      facts: { projectId: "project-a", sourceType: "agent-import", version: 1, materialFingerprint: "fp-1" },
+      facts: {
+        projectId: "project-a",
+        kind: "secret-text",
+        sourceType: "agent-import",
+        version: 1,
+        materialFingerprint: "fp-1",
+      },
     });
     // ...but never another project's item.
     const otherProject = await validateRouterManagementKeyVaultItem(
       "dummy-vault-item-1",
       { getService: service },
-      { mode: "owner-held", projectId: "project-b" },
+      { mode: "owner-held", projectId: "project-b", noProjectId: "project-default" },
     );
     expect(otherProject).toMatchObject({ ok: false, code: "unsafe_provenance" });
     // Once linked, the panel and the usage read take it.
@@ -1031,8 +1037,15 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       ],
       ["expiring", makeVaultItem({ projectId: "project-a", expiresAt: 9_999_999 })],
       ["legacy-exposed", makeVaultItem({ projectId: "project-a", metadata: { exposure: "legacy-exposed" } })],
+      [
+        "named for another provider",
+        makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "agent-import", provider: "openai" } } }),
+      ],
     ] as const) {
-      for (const check of [{ mode: "owner-held", projectId: "project-a" }, { mode: "linked" }] as const) {
+      for (const check of [
+        { mode: "owner-held", projectId: "project-a", noProjectId: "project-default" },
+        { mode: "linked" },
+      ] as const) {
         const res = await validateRouterManagementKeyVaultItem(
           "dummy-vault-item-1",
           { getService: async () => makeMockVaultService(item) },

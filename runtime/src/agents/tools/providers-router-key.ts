@@ -24,6 +24,7 @@ import {
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
 import { getSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -94,7 +95,7 @@ export async function executeLinkRouterKey(
   const projectId = (deps.projectOf ?? getSessionProjectId)(ctx.sessionKey);
   const validated = await (deps.validate ?? ((id, check) => validateRouterManagementKeyVaultItem(id, {}, check)))(
     vaultItemId,
-    { mode: "owner-held", projectId },
+    { mode: "owner-held", projectId, noProjectId: DEFAULT_PROJECT_ID },
   );
   if (!validated.ok) {
     return err(
@@ -106,6 +107,8 @@ export async function executeLinkRouterKey(
     return err("vault_unavailable", "The Vault did not say what this item is, so it can't be confirmed.");
   }
   const already = readRouterPanelMeta(record.meta)?.managementKeyVaultItemId;
+  // Where the key would go: a row moved to another address after the token was issued asks again.
+  const root = normalizeRouterUpstreamRootUrl(record.baseUrl) ?? "";
   if (already === validated.item.id) {
     return {
       status: "ok",
@@ -127,7 +130,14 @@ export async function executeLinkRouterKey(
       itemName: validated.item.name,
       sourceType: validated.facts.sourceType,
       replaces: already,
-      fingerprint: `${validated.item.id}:${validated.facts.version}:${validated.facts.materialFingerprint}:${already ?? ""}`,
+      itemKind: validated.facts.kind,
+      fingerprint: [
+        validated.item.id,
+        validated.facts.version,
+        validated.facts.materialFingerprint,
+        already ?? "",
+        root,
+      ].join("\u0000"),
     },
     now: (deps.now ?? Date.now)(),
   });
@@ -158,6 +168,7 @@ type LinkFacts = {
   host: string;
   itemId: string;
   itemName: string;
+  itemKind: string;
   sourceType?: string;
   replaces?: string;
   fingerprint: string;
@@ -183,7 +194,7 @@ function routerKeyConfirm(params: {
     parts: { tool: confirm.tool, call: confirm.call },
     fingerprint: facts.fingerprint,
   };
-  const what = `make the Vault item "${facts.itemName}" (${facts.itemId}) the management key of the router ${facts.instanceId} at ${facts.host}`;
+  const what = `make the Vault ${facts.itemKind} item "${facts.itemName}" (${facts.itemId}) the management key of the router ${facts.instanceId} at ${facts.host}`;
   let refused: ConfirmRefusal | undefined;
   if (confirm.presented) {
     const reason = cleanConfirmReason(confirm.presented.reason);
