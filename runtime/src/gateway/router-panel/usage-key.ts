@@ -35,7 +35,8 @@ export async function resolveRouterManagementUsageKey(
     return { ok: false, linked: false };
   }
   const read = await (
-    deps.readManagementKey ?? ((itemId) => readRouterManagementKeySecret(itemId, { purpose: ROUTER_USAGE_READ_PURPOSE }))
+    deps.readManagementKey ??
+    ((itemId) => readRouterManagementKeySecret(itemId, { purpose: ROUTER_USAGE_READ_PURPOSE }))
   )(target.managementKeyVaultItemId);
   if (!read.ok) {
     return { ok: false, linked: true, message: read.message };

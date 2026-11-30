@@ -435,7 +435,9 @@ async function readCliProxyUsage(params: {
   const now = params.now();
   const root = resolveCliProxyManagementRoot(params.routerRoot);
   if (!root) {
-    return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key"));
+    return routerErrorSnapshot(
+      buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key"),
+    );
   }
   const res = await requestCliProxyManagement({
     root,
