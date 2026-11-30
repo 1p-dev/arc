@@ -27,6 +27,23 @@ describe("capEffortSpec", () => {
     expect(capEffortSpec(gemini, "medium").native).toBe("medium");
   });
 
+  it("drops off for a channel that cannot switch thinking off, with or without a ceiling", () => {
+    const flash: EffortSpec = {
+      levels: ["off", "minimal", "low", "medium", "high", "adaptive"],
+      native: "adaptive",
+      default: "off",
+      adaptive: true,
+    };
+    const noOff = capEffortSpec(flash, undefined, { withoutOff: true });
+    expect(noOff.levels).toEqual(["minimal", "low", "medium", "high", "adaptive"]);
+    expect(noOff.default).toBe("minimal");
+    expect(noOff.adaptive).toBe(true);
+    expect(capEffortSpec(flash, "high", { withoutOff: true }).levels).toEqual(["minimal", "low", "medium", "high"]);
+    expect(capEffortSpec({ levels: ["off"], native: "off", default: "off" }, undefined, { withoutOff: true }).levels).toEqual([
+      "off",
+    ]);
+  });
+
   it("returns the spec unchanged for a ceiling that is not a rung or would leave none", () => {
     expect(capEffortSpec(ADAPTIVE_CLAUDE, "off")).toBe(ADAPTIVE_CLAUDE);
     expect(capEffortSpec(ADAPTIVE_CLAUDE, "adaptive")).toBe(ADAPTIVE_CLAUDE);

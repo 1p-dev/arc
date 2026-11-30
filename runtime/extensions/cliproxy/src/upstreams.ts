@@ -50,6 +50,8 @@ export type CliProxyChannelReading = {
   effortCeiling?: NonNullable<EnrichedRouterModel["effortCeiling"]>;
   /** A variant shown after the maker's name, so it never reads as a copy (`Tiered`). */
   variantName?: string;
+  /** The channel cannot switch thinking off for this id (Antigravity's Gemini ids take no zero budget). */
+  withoutOff?: boolean;
 };
 
 /** What an id's channel suffix says, for Antigravity's own ids; undefined for every other id. */
@@ -72,5 +74,6 @@ export function readCliProxyUpstreamChannel(raw: { id: string; ownedBy?: string 
     ...(maker ? { identityHint: { baseId: base, makerProvider: maker } } : {}),
     ...(effortCeiling ? { effortCeiling } : {}),
     ...(variantName ? { variantName } : {}),
+    ...(maker === "google" ? { withoutOff: true } : {}),
   };
 }

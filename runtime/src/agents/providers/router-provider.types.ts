@@ -82,6 +82,8 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
    * model's, cut at this level.
    */
   effortCeiling?: EffortLevel;
+  /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
+  effortWithoutOff?: boolean;
   /** The service behind the router that serves this id, when it is not the maker. */
   upstream?: RouterModelUpstream;
   /** Latest capability report known for the router serving this model. */

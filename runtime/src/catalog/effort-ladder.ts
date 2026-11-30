@@ -64,19 +64,32 @@ export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLe
 }
 
 /**
- * A row's ladder cut at `ceiling`: the levels above it go, and so does
- * `adaptive` (a channel that tops out at a named level takes no self-calibrated
- * mode). Used where one router id serves a model only up to a level, such as an
- * upstream channel's own `-high` id. The default and native levels snap onto
- * what is left. A ceiling that is not a rung, or that would leave no rung,
- * returns the spec unchanged.
+ * A row's ladder cut to what one router id takes: with a `ceiling`, the levels
+ * above it go, and so does `adaptive` (a channel that tops out at a named level
+ * takes no self-calibrated mode); with `withoutOff`, `off` goes (a channel that
+ * cannot switch thinking off). Used where a router id serves a model only so far,
+ * such as an upstream channel's own `-high` id. The default and native levels
+ * snap onto what is left. A ceiling that is not a rung, or a cut that would leave
+ * no rung, returns the spec unchanged.
  */
-export function capEffortSpec(spec: EffortSpec, ceiling: EffortLevel): EffortSpec {
-  if (!isEffortRung(ceiling)) {
+export function capEffortSpec(
+  spec: EffortSpec,
+  ceiling: EffortLevel | undefined,
+  opts?: { withoutOff?: boolean },
+): EffortSpec {
+  if (ceiling !== undefined && !isEffortRung(ceiling)) {
     return spec;
   }
-  const top = EFFORT_LEVEL_ORDER.indexOf(ceiling);
-  const levels = spec.levels.filter((level) => level !== "adaptive" && EFFORT_LEVEL_ORDER.indexOf(level) <= top);
+  const top = ceiling === undefined ? Number.POSITIVE_INFINITY : EFFORT_LEVEL_ORDER.indexOf(ceiling);
+  const levels = spec.levels.filter((level) => {
+    if (level === "off") {
+      return opts?.withoutOff !== true;
+    }
+    if (level === "adaptive") {
+      return ceiling === undefined;
+    }
+    return EFFORT_LEVEL_ORDER.indexOf(level) <= top;
+  });
   if (!levels.some(isEffortRung)) {
     return spec;
   }
@@ -84,7 +97,9 @@ export function capEffortSpec(spec: EffortSpec, ceiling: EffortLevel): EffortSpe
     return spec;
   }
   const capped: EffortSpec = { ...spec, levels };
-  delete capped.adaptive;
+  if (!levels.includes("adaptive")) {
+    delete capped.adaptive;
+  }
   capped.default = clampEffortLevel(spec.default, capped);
   capped.native = clampEffortLevel(spec.native, capped);
   return capped;

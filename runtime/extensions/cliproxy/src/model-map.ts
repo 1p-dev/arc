@@ -403,6 +403,7 @@ function applyUpstreamChannel(
     ...mapped,
     upstream: channel.upstream,
     ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
+    ...(matched && channel.withoutOff ? { effortWithoutOff: true } : {}),
     ...(matched && channel.variantName ? { name: `${mapped.name} (${channel.variantName})` } : {}),
     ...(mapped.api === "anthropic-messages" ? { api: "openai-completions" as const } : {}),
   };

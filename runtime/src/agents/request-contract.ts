@@ -76,8 +76,13 @@ function resolveContractForModel(model: ModelRef): RequestContract | undefined {
     const contract = curatedRequestContract(identity.effectiveProvider, identity.effectiveModelId, model.api);
     // A router id that serves its model only up to a level (an upstream channel's
     // own id) is held to the canonical ladder cut there, as the picker offers it.
-    const ceiling = getDiscoveredModelMetadata(model.provider, model.id)?.effortCeiling;
-    return contract && ceiling ? { ...contract, effort: capEffortSpec(contract.effort, ceiling) } : contract;
+    const meta = getDiscoveredModelMetadata(model.provider, model.id);
+    return contract && (meta?.effortCeiling || meta?.effortWithoutOff)
+      ? {
+          ...contract,
+          effort: capEffortSpec(contract.effort, meta.effortCeiling, { withoutOff: meta.effortWithoutOff === true }),
+        }
+      : contract;
   }
   if (model.api !== "anthropic-messages") {
     return undefined;

@@ -578,6 +578,7 @@ export function sanitizeEnrichedRouterModels(params: {
       ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
       // A ceiling only means something on a matched row, whose canonical ladder it cuts.
       ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
+      ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
       ...(upstream ? { upstream } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
@@ -661,6 +662,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
             ...(model.billing ? { billing: model.billing } : {}),
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
             ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
+            ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
             ...(model.upstream ? { upstream: model.upstream } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
             ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
