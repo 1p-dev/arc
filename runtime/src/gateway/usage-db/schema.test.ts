@@ -106,7 +106,9 @@ describe("usage.db router trace columns", () => {
       }),
     ).toBe(true);
     expect(
-      getUsageDb().prepare("SELECT router_auth_index, router_request_id FROM usage_events WHERE event_key = 'turn:new'").get(),
+      getUsageDb()
+        .prepare("SELECT router_auth_index, router_request_id FROM usage_events WHERE event_key = 'turn:new'")
+        .get(),
     ).toEqual({ router_auth_index: "3f9a0c4e5b7d1e2a", router_request_id: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" });
   });
 });

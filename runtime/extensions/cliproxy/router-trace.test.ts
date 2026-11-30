@@ -21,7 +21,10 @@ type FakeRouter = { root: string; paths: string[]; close: () => Promise<void> };
 
 function sse(events: Array<{ event?: string; data: unknown }>): string {
   return events
-    .map(({ event, data }) => `${event ? `event: ${event}\n` : ""}data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`)
+    .map(
+      ({ event, data }) =>
+        `${event ? `event: ${event}\n` : ""}data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`,
+    )
     .join("");
 }
 
@@ -45,7 +48,10 @@ const ANTHROPIC_BODY = sse([
     event: "content_block_start",
     data: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
   },
-  { event: "content_block_delta", data: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hi" } } },
+  {
+    event: "content_block_delta",
+    data: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hi" } },
+  },
   { event: "content_block_stop", data: { type: "content_block_stop", index: 0 } },
   {
     event: "message_delta",

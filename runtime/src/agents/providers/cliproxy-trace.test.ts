@@ -140,6 +140,10 @@ function fakeBase(opts: {
 const model = { id: "claude-opus-5-5", api: "anthropic-messages", provider: "cliproxy" } as Parameters<StreamFn>[0];
 const context = { messages: [] } as Parameters<StreamFn>[1];
 
+async function resultOf(stream: unknown): Promise<Record<string, unknown>> {
+  return (await (stream as { result: () => Promise<unknown> }).result()) as Record<string, unknown>;
+}
+
 async function drain(stream: unknown): Promise<FakeEvent[]> {
   const events: FakeEvent[] = [];
   for await (const event of stream as AsyncIterable<FakeEvent>) {
@@ -155,10 +159,7 @@ describe("createCliProxyTraceCaptureWrapper", () => {
     const events = await drain(stream);
     const done = events.find((event) => event.type === "done");
     expect(done?.message?.routerTrace).toEqual({ authIndex: AUTH_INDEX, requestId: REQUEST_ID });
-    const message = (await (stream as { result: () => Promise<Record<string, unknown>> }).result()) as Record<
-      string,
-      unknown
-    >;
+    const message = await resultOf(stream);
     expect(message).toBe(final);
     expect(message.routerTrace).toEqual({ authIndex: AUTH_INDEX, requestId: REQUEST_ID });
     expect(JSON.stringify(message)).not.toContain("20261130215959");
@@ -180,7 +181,7 @@ describe("createCliProxyTraceCaptureWrapper", () => {
       const { streamFn } = fakeBase({ responses: [headers] });
       const stream = await createCliProxyTraceCaptureWrapper(streamFn)(model, context, {});
       await drain(stream);
-      const message = await (stream as { result: () => Promise<Record<string, unknown>> }).result();
+      const message = await resultOf(stream);
       expect(message).not.toHaveProperty("routerTrace");
     }
   });
@@ -189,16 +190,11 @@ describe("createCliProxyTraceCaptureWrapper", () => {
     const other = `20261130220000-00aa11bb22cc33dd-${REQUEST_ID}`;
     const later = fakeBase({ responses: [{ "x-cpa-trace-id": GOOD }, { "x-cpa-trace-id": other }] });
     const laterStream = await createCliProxyTraceCaptureWrapper(later.streamFn)(model, context, {});
-    expect(
-      ((await (laterStream as { result: () => Promise<Record<string, unknown>> }).result()) as Record<string, unknown>)
-        .routerTrace,
-    ).toEqual({ authIndex: "00aa11bb22cc33dd", requestId: REQUEST_ID });
+    expect((await resultOf(laterStream)).routerTrace).toEqual({ authIndex: "00aa11bb22cc33dd", requestId: REQUEST_ID });
 
     const cleared = fakeBase({ responses: [{ "x-cpa-trace-id": GOOD }, {}] });
     const clearedStream = await createCliProxyTraceCaptureWrapper(cleared.streamFn)(model, context, {});
-    expect(await (clearedStream as { result: () => Promise<Record<string, unknown>> }).result()).not.toHaveProperty(
-      "routerTrace",
-    );
+    expect(await resultOf(clearedStream)).not.toHaveProperty("routerTrace");
   });
 
   it("keeps every call's trace to itself", async () => {
@@ -209,8 +205,8 @@ describe("createCliProxyTraceCaptureWrapper", () => {
     const wrapped = createCliProxyTraceCaptureWrapper(base);
     const a = await wrapped(model, context, {});
     const b = await wrapped(model, context, {});
-    expect(((await (a as { result: () => Promise<unknown> }).result()) as Record<string, unknown>).routerTrace).toBeDefined();
-    expect(await (b as { result: () => Promise<unknown> }).result()).not.toHaveProperty("routerTrace");
+    expect((await resultOf(a)).routerTrace).toBeDefined();
+    expect(await resultOf(b)).not.toHaveProperty("routerTrace");
   });
 
   it("still runs an outer onResponse first, with the response unchanged", async () => {
@@ -221,7 +217,7 @@ describe("createCliProxyTraceCaptureWrapper", () => {
         seenOuter.push(response.headers);
       },
     });
-    const message = await (stream as { result: () => Promise<Record<string, unknown>> }).result();
+    const message = await resultOf(stream);
     expect(seenOuter).toEqual([{ "x-cpa-trace-id": GOOD }]);
     expect(message.routerTrace).toEqual({ authIndex: AUTH_INDEX, requestId: REQUEST_ID });
   });
@@ -229,7 +225,7 @@ describe("createCliProxyTraceCaptureWrapper", () => {
   it("does not touch a message that is not an assistant's", async () => {
     const { streamFn, final } = fakeBase({ responses: [{ "x-cpa-trace-id": GOOD }], final: { role: "user" } });
     const stream = await createCliProxyTraceCaptureWrapper(streamFn)(model, context, {});
-    await (stream as { result: () => Promise<unknown> }).result();
+    await resultOf(stream);
     expect(final).not.toHaveProperty("routerTrace");
   });
 

@@ -196,7 +196,11 @@ describe("recordSessionTurn", () => {
 describe("recordSessionTurn with a router trace", () => {
   const trace = { authIndex: "3f9a0c4e5b7d1e2a", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" };
 
-  function traceColumns(): Array<{ event_key: string; router_auth_index: string | null; router_request_id: string | null }> {
+  function traceColumns(): Array<{
+    event_key: string;
+    router_auth_index: string | null;
+    router_request_id: string | null;
+  }> {
     return getUsageDb()
       .prepare("SELECT event_key, router_auth_index, router_request_id FROM usage_events ORDER BY id")
       .all() as Array<{ event_key: string; router_auth_index: string | null; router_request_id: string | null }>;
@@ -240,8 +244,14 @@ describe("recordSessionTurn with a router trace", () => {
       ).toBe(true);
     });
     const rows = traceColumns();
-    expect(rows.slice(0, 4).every((row) => row.router_auth_index === null && row.router_request_id === null)).toBe(true);
+    expect(rows.slice(0, 4).every((row) => row.router_auth_index === null && row.router_request_id === null)).toBe(
+      true,
+    );
     // Extra fields never reach the row: only the two columns exist for it.
-    expect(rows[4]).toEqual({ event_key: "turn:msg-bad-4", router_auth_index: trace.authIndex, router_request_id: trace.requestId });
+    expect(rows[4]).toEqual({
+      event_key: "turn:msg-bad-4",
+      router_auth_index: trace.authIndex,
+      router_request_id: trace.requestId,
+    });
   });
 });
