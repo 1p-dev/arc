@@ -1,7 +1,7 @@
 ---
 name: contacts-system
 tags: [contacts, contact, list, lists, directory, address-book, tags, admins, vips, reach, crud]
-description: "How the contacts directory (address book) is organized: named lists, contacts within each list, channel rows by priority and how the runtime picks which channel to reach someone on, free-form tags such as admins or VIPs, how inbound senders are matched to a contact, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
+description: "How the contacts directory (address book) is organized: named lists, contacts within each list, channel rows in order, and how a contact's mode picks which to reach them on, free-form tags such as admins or VIPs, how inbound senders are matched to a contact, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
 metadata:
   player-one:
     emoji: "📇"
@@ -33,12 +33,7 @@ Three things, in order:
    (list, kind) combination), free-form `metadata`, and a `tags`
    array for ad-hoc grouping.
 
-3. **Channel rows under each contact.** One row per way to reach the
-   person — telegram, email, whatsapp, slack, sms, web. Each row has
-   a `priority` (higher wins), an `urgencies` allowlist, an
-   `address` whose grammar depends on the channel
-   (`<chat_id>` / `<email>` / `session:<id>` / `new`), and an
-   optional `notifyVia` pointer for auto-mint web sessions.
+3. **Channel rows under each contact.** One row per way to reach the person — telegram, email, whatsapp, slack, sms, web. Each row has an `address` whose grammar depends on the channel, and shows what its channel can do. The rows' order is the order a mode tries them. (`<chat_id>` / `<email>` / `session:<id>` / `new`, with an optional `notifyVia` pointer for auto-mint web sessions.)
 
 ## Address uniqueness
 
