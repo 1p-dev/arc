@@ -230,7 +230,9 @@ describe("provider-usage.load", () => {
     const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
     const summary = await loadUsageWithAuth(
       loadProviderUsageSummary,
-      [{ provider: "kimi", token: "kimi-key-one", profileId: "kimi:default", credentialType: "api_key" }] as ProviderAuth[], // secret-scan-ok: inert fixture
+      [
+        { provider: "kimi", token: "kimi-key-one", profileId: "kimi:default", credentialType: "api_key" },
+      ] as ProviderAuth[], // secret-scan-ok: inert fixture
       mockFetch,
     );
 

@@ -288,7 +288,7 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
     expect(byId["anthropic:broken-in-main"]?.token).toBe("");
   });
 
-  it("finds a pure API-key provider stored only in a secondary agent dir and keeps at most one unscoped entry", async () => {
+  it("finds a pure API-key provider stored only in secondary agent dirs, one read per key (B-5b)", async () => {
     mocks.resolveProviderUsageAuthWithPlugin.mockImplementation(async (raw: unknown) => {
       const ctx = (
         raw as {
@@ -317,12 +317,10 @@ describe("resolveProviderAuths across per-agent auth stores", () => {
       env: testEnv(),
     });
 
-    expect(auths).toHaveLength(1);
-    expect(auths[0]).toMatchObject({
-      provider: "zai",
-      token: expect.stringMatching(/^zai-key-[ab]$/), // secret-scan-ok: inert fixture
-    });
-    expect(auths[0]?.profileId).toBeUndefined();
+    expect(auths.map((auth) => [auth.provider, auth.profileId, auth.token]).sort()).toEqual([
+      ["zai", "zai:helper-a", "zai-key-a"],
+      ["zai", "zai:helper-b", "zai-key-b"],
+    ]);
   });
 
   it("reads each stored key of an api-key provider once across agent dirs, first-seen wins on a shared id (B-5b)", async () => {

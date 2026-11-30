@@ -444,7 +444,11 @@ async function resolveApiKeyProfileAuths(params: {
     if (!isApiKeyOrTokenCredential(cred) || params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)) {
       continue;
     }
-    const auth = await resolveProviderUsageAuthViaPlugin({ state: params.state, provider: params.provider, onlyProfileId: profileId });
+    const auth = await resolveProviderUsageAuthViaPlugin({
+      state: params.state,
+      provider: params.provider,
+      onlyProfileId: profileId,
+    });
     if (!auth) {
       continue;
     }
