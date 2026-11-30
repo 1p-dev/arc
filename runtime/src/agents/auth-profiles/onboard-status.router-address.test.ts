@@ -113,7 +113,10 @@ describe("onboard.status: a router's address", () => {
     const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as { profiles: Record<string, unknown> };
     store.profiles["cliproxy-2:default"] = { type: "api_key", provider: "cliproxy-2", key: ROUTER_KEY };
     fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
-    upsertProvider({ id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true }, "seed");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
     upsertProvider({ id: "cliproxy-2", type: "cliproxy", enabled: true, discovery: true }, "seed");
     upsertProvider({ id: "m5", type: "openai_compat", enabled: true, discovery: true }, "seed");
     expect(rowOf(ROUTER_PROFILE)?.routerType).toBe("cliproxy");

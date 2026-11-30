@@ -15,6 +15,7 @@ import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
 import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/types.js";
+import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
   isCliProxyProviderRecord,
@@ -26,7 +27,6 @@ import {
   type RouterManagementLinks,
   withRouterPanelMeta,
 } from "./config.js";
-import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import { linkRouterManagementKey } from "./link.js";
 import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
 import {
@@ -111,7 +111,9 @@ function readInstanceIdParam(params: unknown): string | null {
 
 async function computeRouterPanelStatus(
   instanceId: string,
-  deps: Required<Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">>,
+  deps: Required<
+    Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">
+  >,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
   const base: RouterPanelStatusResponse = {

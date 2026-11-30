@@ -20,7 +20,6 @@ import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
-import { routerAccountsForAgent } from "./providers-router-accounts.js";
 import {
   DECISIONS_API_META_KEY,
   DECISIONS_ENDPOINT_TYPE,
@@ -44,6 +43,7 @@ import { executeDisconnect } from "./providers-disconnect.js";
 import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeRetarget } from "./providers-retarget.js";
+import { routerAccountsForAgent } from "./providers-router-accounts.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";

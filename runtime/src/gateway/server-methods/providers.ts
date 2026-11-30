@@ -651,7 +651,9 @@ export function withNeedsAddress(record: ProviderRecord): ProviderRecord & { nee
  * and "Priority list", B-6), built from its stored address and failing closed on a maskable path. Only links: the
  * accounts behind the router (emails) go to the operator and trusted agents, never to this READ-scoped list.
  */
-export function withRouterManagementLinks<T extends ProviderRecord>(record: T): T & { managementLinks?: RouterManagementLinks } {
+export function withRouterManagementLinks<T extends ProviderRecord>(
+  record: T,
+): T & { managementLinks?: RouterManagementLinks } {
   if (!isCliProxyProviderRecord(record)) {
     return record;
   }
@@ -672,7 +674,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    respond(true, { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(row))) }, undefined);
+    respond(
+      true,
+      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(row))) },
+      undefined,
+    );
   },
 
   "providers.get": async ({ params, respond }) => {

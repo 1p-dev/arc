@@ -101,7 +101,9 @@ describe("readRouterAccounts", () => {
       status: "cooling",
       retryAt: NOW + 60_000,
     });
-    expect(view?.upstreams[1]?.accounts).toEqual([{ ref: "0f0e0d0c0b0a0908", label: "Anthropic API key 1", status: "active" }]);
+    expect(view?.upstreams[1]?.accounts).toEqual([
+      { ref: "0f0e0d0c0b0a0908", label: "Anthropic API key 1", status: "active" },
+    ]);
     // The router's model ids are not repeated here.
     expect(JSON.stringify(view)).not.toContain("claude-haiku-5-5");
   });

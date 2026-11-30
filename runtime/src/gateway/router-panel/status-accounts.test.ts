@@ -110,7 +110,10 @@ describe("routers.panel.status: the accounts behind the router", () => {
   });
 
   it("shows an unlinked router's state with no accounts, and the links still", async () => {
-    const { status } = handlersFor({ cliproxy: ROUTER }, vi.fn((_id: string): RouterAccountsView | undefined => undefined));
+    const { status } = handlersFor(
+      { cliproxy: ROUTER },
+      vi.fn((_id: string): RouterAccountsView | undefined => undefined),
+    );
     const res = await status("cliproxy", client("operator"));
     expect(res.payload?.managementKeyLinked).toBe(false);
     expect(res.payload).not.toHaveProperty("accounts");

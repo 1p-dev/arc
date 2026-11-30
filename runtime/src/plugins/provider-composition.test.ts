@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { listUsageProviders, resolveUsageProviderId, usageProviders } from "../infra/provider-usage.shared.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
@@ -32,7 +33,6 @@ import {
   resolveUsageProvidersFromManifests,
 } from "./providers.js";
 import { resolveAvailableProviders, resolvePluginProviders } from "./providers.runtime.js";
-import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { createPluginRegistry } from "./registry.js";
 
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-provider-composition-"));
@@ -1102,7 +1102,14 @@ export default {
       setProvidersDbPathForTests(path.join(storeDir, "providers.db"));
       for (const row of rows) {
         upsertProvider(
-          { id: row.id, type: row.type, baseUrl: "https://router.example.test/v1", api: "openai-completions", enabled: true, discovery: true },
+          {
+            id: row.id,
+            type: row.type,
+            baseUrl: "https://router.example.test/v1",
+            api: "openai-completions",
+            enabled: true,
+            discovery: true,
+          },
           "operator",
         );
       }
