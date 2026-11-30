@@ -94,8 +94,12 @@ export type RouterUsageAccount = {
   ref: string;
   label: string;
   type: string;
-  /** The plan the router pools it in ("Claude Code", "Codex", "Antigravity"). */
+  /** The plan the router pools it in ("Claude Code", "Codex", "Antigravity", "Grok"). */
   plan: string;
+  /** Canonical upstream family id matching B-2/B-3 (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
+  upstreamId?: string;
+  /** Company behind the upstream family (`"anthropic"`, `"openai"`, `"google"`, `"xai"`). */
+  company?: string;
   tier?: string;
   status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
   retryAt?: number;

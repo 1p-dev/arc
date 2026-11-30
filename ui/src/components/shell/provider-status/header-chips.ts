@@ -14,8 +14,10 @@ import {
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
 import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
+import type { ModelRouterDeclaration } from "@/monitors/hooks";
 import { formatDurationSpan } from "@/lib/duration";
 import { accountDisplayName } from "@/lib/accountName";
+import { buildRouterFamilyChips } from "./router-family-chips";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -158,6 +160,15 @@ export function chipCooldown(
 ): ProviderAccountCooldown | null {
   const own = cooldownForChip(cooldowns, chip.profileId);
   if (own) return own;
+  if (chip.routerFamily?.cooldownUntil !== undefined) {
+    return {
+      profileId: "",
+      provider: headerChipProviderId(chip) ?? "cliproxy",
+      label: chip.routerFamily.label,
+      until: chip.routerFamily.cooldownUntil,
+      reason: "rate_limit",
+    };
+  }
   const resting = chip.provider?.signIn ? chip.provider.resting : undefined;
   return resting
     ? { profileId: "", provider: chip.provider.provider, label: chip.name ?? chip.family, until: resting.until, reason: resting.reason }
@@ -179,6 +190,20 @@ export function formatRemaining(ms: number): string {
   return `${s}s`;
 }
 
+/** Metadata for one per-family tile behind a router (`usageKind: "router-accounts"`). */
+export type RouterFamilyChipMeta = {
+  /** Canonical upstream id matching B-2/B-3 (`"claude-code"`, `"codex"`, `"antigravity"`, `"grok"`). */
+  id: string;
+  /** Operator-facing family label ("Claude Code", "Codex", "Antigravity", "Grok"). */
+  label: string;
+  /** Company behind the family ("anthropic", "openai", "google", "xai"), for its brand glyph. */
+  company?: string;
+  /** Display name of the router serving this family ("CLIProxyAPI"), rendered as "via <routerLabel>". */
+  routerLabel: string;
+  /** Earliest retry time when every account in this family is cooling down. */
+  cooldownUntil?: number;
+};
+
 export type HeaderChip = {
   key: string;
   /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
@@ -187,6 +212,8 @@ export type HeaderChip = {
   providerId?: string;
   /** Usage kind carried onto placeholder tiles before a usage snapshot arrives. */
   usageKind?: ProviderUsageSnapshot["usageKind"];
+  /** Present on a per-family router tile ("Claude Code" via CLIProxyAPI). */
+  routerFamily?: RouterFamilyChipMeta;
   profileId?: string;
   provider: ProviderUsageSnapshot | null;
   percents: number[];
@@ -218,13 +245,15 @@ export type HeaderChip = {
 export function buildHeaderChips(args: {
   providers: ProviderUsageSnapshot[];
   accounts: ProviderAccountsMap | null;
+  /** Optional B-3 router declarations from models.list, for per-family grouping and placeholder tiles. */
+  routers?: readonly ModelRouterDeclaration[];
   ollamaTokens: SessionTokenUsage | null;
   grokTokens: SessionTokenUsage | null;
   /** Injectable clock: a timed operator disable expires by derivation, so the
    *  filter below needs a "now" the tests can pin. */
   now?: number;
 }): HeaderChip[] {
-  const { providers, accounts, ollamaTokens, grokTokens } = args;
+  const { providers, accounts, routers, ollamaTokens, grokTokens } = args;
   const now = args.now ?? Date.now();
 
   const familyChips = (family: "Claude" | "ChatGPT" | "Grok"): HeaderChip[] => {
@@ -523,31 +552,11 @@ export function buildHeaderChips(args: {
         };
       });
 
-  // A router that reports the accounts behind it (CLIProxyAPI with its management key linked): one tile per router,
-  // by its own snapshot, so no router needs a row in the family table. Its windows are one per plan behind it, each at
-  // the plan's best account, so one spent account of a pool never turns the tile red. Hidden once the account
-  // projection says the router is gone or switched off, as the single-card tiles are.
+  // A router that reports the accounts behind it (CLIProxyAPI with its management key linked): one tile per upstream
+  // family (Claude Code, Codex, Antigravity, Grok) built from the single cached `router-accounts` snapshot, reusing
+  // B-3's upstream grouping and carrying over P2-1 placeholder tiles before `usage.status` answers or on timeout.
   const routerChips = (): HeaderChip[] =>
-    providers
-      .filter((snap) => isRouterUsage(snap))
-      .filter((snap) => {
-        const own = (provider: string) => provider.toLowerCase() === snap.provider.toLowerCase();
-        if (accounts && !accounts.providerIds.some(own)) return false;
-        return !allAccountsOperatorDisabled(accounts, own, now);
-      })
-      .map((snap): HeaderChip => {
-        const percents = snap.windows.length ? pickHeaderWindows(snap.windows) : [];
-        return {
-          key: `router:${snap.provider}`,
-          family: "Router",
-          provider: snap,
-          percents,
-          max: percents.length > 0 ? Math.max(...percents) : 0,
-          tokenUsage: null,
-          account: null,
-          name: snap.displayName,
-        };
-      });
+    buildRouterFamilyChips({ providers, accounts, routers, pickHeaderWindows, now });
 
   return [
     ...cpaKeyBillingChips(),
@@ -659,17 +668,25 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     const customName = chip.account?.customName?.trim();
     // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
     // when the family repeats).
-    const label = accountDisplayName({
-      accountName: customName || chip.name,
-      email: chip.account?.email,
-      providerName: repeated ? `${chip.family} ${index}` : chip.family,
-    });
+    const label = chip.routerFamily
+      ? chip.routerFamily.label
+      : accountDisplayName({
+          accountName: customName || chip.name,
+          email: chip.account?.email,
+          providerName: repeated ? `${chip.family} ${index}` : chip.family,
+        });
     const identity =
       chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel ?? chip.name;
     return {
       value: `provider:${chip.key}`,
       label,
-      title: chip.family === "Router" ? (chip.name ?? chip.family) : identity ? `${chip.family}: ${identity}` : chip.family,
+      title: chip.routerFamily
+        ? `${chip.routerFamily.label} (via ${chip.routerFamily.routerLabel})`
+        : chip.family === "Router"
+          ? (chip.name ?? chip.family)
+          : identity
+            ? `${chip.family}: ${identity}`
+            : chip.family,
       chip,
     };
   });

@@ -132,6 +132,41 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     ).toBe(false);
   });
 
+  it("keeps routerUpstreams for enabled linked routers and strips them when switched off", async () => {
+    const gw = fakeGw([
+      {
+        id: "cliproxy:default",
+        provider: "cliproxy",
+        source: "profile",
+        type: "api_key",
+        usageKind: "router-accounts",
+        usageLabel: "CLIProxyAPI",
+        routerUpstreams: [
+          { id: "claude-code", company: "anthropic", kind: "subscription", label: "Claude Code" },
+          { id: "codex", company: "openai", kind: "subscription", label: "Codex", plan: "plus" },
+        ],
+      },
+      {
+        id: "off-router:default",
+        provider: "off-router",
+        source: "profile",
+        type: "api_key",
+        providerSwitchedOff: true,
+        usageKind: "router-accounts",
+        usageLabel: "Off Router",
+        routerUpstreams: [{ id: "grok", company: "xai", kind: "subscription", label: "Grok" }],
+      },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+    expect(data!.routerUpstreams?.cliproxy).toEqual([
+      { id: "claude-code", company: "anthropic", kind: "subscription", label: "Claude Code" },
+      { id: "codex", company: "openai", kind: "subscription", label: "Codex", plan: "plus" },
+    ]);
+    expect(data!.routerUpstreams?.["off-router"]).toBeUndefined();
+    expect(data!.usageKinds?.["off-router"]).toBeUndefined();
+  });
+
   it("captures EVERY configured provider id (incl. keyless/account-less) in providerIds", async () => {
     const gw = fakeGw([
       { id: "anthropic:default", provider: "anthropic", account: account("solo@example.com", "Pro") },
