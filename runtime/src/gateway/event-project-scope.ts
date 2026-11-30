@@ -32,6 +32,7 @@ const AMBIENT_EVENTS = ["tick", "shutdown"] as const;
 const INSTANCE_EVENTS = [
   "connect.challenge",
   "contacts.changed",
+  "contacts.modes.changed",
   "apps.changed",
   "shares.changed",
   "voice.config.changed",

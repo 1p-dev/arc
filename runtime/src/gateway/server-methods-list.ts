@@ -1,5 +1,6 @@
 import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { listChannelPlugins } from "../channels/plugins/index.js";
+import { CONTACTS_MODES_CHANGED_EVENT } from "../notifications/modes-events.js";
 import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
 import { coreGatewayHandlers } from "./server-methods.js";
@@ -318,6 +319,8 @@ export const GATEWAY_EVENTS = [
   "session.participants.changed",
   // Which contacts changed; ids only, to operators who may read contacts.
   "contacts.changed",
+  // A contact's notification modes or active mode changed; metadata only (WRITE_SCOPE).
+  CONTACTS_MODES_CHANGED_EVENT,
   // A card in a chat moved (answered, reopened, closed, updated); its numbers
   // only, to that chat's own subscribers, who read `ui.cards.get` again.
   "ui.cards.changed",

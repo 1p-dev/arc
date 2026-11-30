@@ -1659,6 +1659,40 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_contact_channels_contact ON contact_channels(contactId);
     CREATE INDEX IF NOT EXISTS idx_contact_channels_lookup  ON contact_channels(channel, address);
+
+    -- contact_modes & contact_active_modes (notifications plan Round 2, N-06):
+    -- Named per-contact notification routing modes and the mode currently in force
+    -- (supporting both named modes and one-off overrides with optional timed expiry).
+    -- Composite PK (contactId, id) scopes built-in mode ids ("current", "work", ...)
+    -- per contact so multiple contacts can each hold their own built-in set.
+    CREATE TABLE IF NOT EXISTS contact_modes (
+      id           TEXT NOT NULL,
+      contactId    TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+      name         TEXT NOT NULL,
+      builtIn      INTEGER NOT NULL DEFAULT 0,
+      routing      TEXT NOT NULL,
+      instructions TEXT NOT NULL DEFAULT '',
+      createdAt    TEXT NOT NULL,
+      updatedAt    TEXT NOT NULL,
+      PRIMARY KEY (contactId, id),
+      UNIQUE(contactId, name COLLATE NOCASE)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_contact_modes_contact ON contact_modes(contactId);
+
+    CREATE TABLE IF NOT EXISTS contact_active_modes (
+      contactId            TEXT PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+      modeId               TEXT,
+      modeName             TEXT NOT NULL,
+      overrideRouting      TEXT,
+      overrideInstructions TEXT,
+      setBy                TEXT NOT NULL,
+      setAt                TEXT NOT NULL,
+      endsAt               TEXT,
+      previousModeId       TEXT,
+      previousEndsAt       TEXT,
+      updatedAt            TEXT NOT NULL
+    );
   `);
 
   // The channel conversation a delivered message was copied into, and when a
