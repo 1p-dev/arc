@@ -144,7 +144,9 @@ describe("opening a chat with a harness agent", () => {
       });
       const onDefault = listed("high");
       await open({}, onDefault);
-      expect(onDefault.initialize).toHaveBeenCalledWith(expect.objectContaining({ effort: "high" }));
+      expect(onDefault.initialize).toHaveBeenCalledWith(
+        expect.objectContaining({ effort: "high", effortFromAgentDefault: true }),
+      );
       const onSmall = listed("high");
       await open({ model: small }, onSmall);
       expect(onSmall.initialize).toHaveBeenCalledWith(expect.not.objectContaining({ effort: expect.anything() }));

@@ -137,6 +137,16 @@ describe("a harness chat's models, with their efforts", () => {
     expect(models?.effort).toBe("low");
   });
 
+  it("prefers the live reported effort or landed profile level over a seeded agent default", async () => {
+    const seeded = chat("medium");
+    seeded.acp = { ...seeded.acp!, effortFromAgentDefault: true };
+    const using = deps({
+      reported: async () => ({ available: [], efforts: { available: ["low", "medium", "high"], current: "high" } }),
+    });
+    const models = await harnessChatModels({ cfg: {} as PlayerOneConfig, sessionKey: KEY, entry: seeded }, using);
+    expect(models?.effort).toBe("high");
+  });
+
   it("answers no efforts for a harness that takes none", async () => {
     const using = deps({ row: () => defaultAgentHarnessRow("robin", "gemini") });
     const models = await harnessChatModels({ cfg: {} as PlayerOneConfig, sessionKey: KEY }, using);

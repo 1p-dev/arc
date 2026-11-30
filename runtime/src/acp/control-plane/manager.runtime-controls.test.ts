@@ -606,6 +606,67 @@ describe("applyManagerRuntimeControls Claude Code effort from profile chain entr
     expect(dropped.find((entry) => entry.key === "thought_level")?.value).toBe("high");
   });
 
+  it("enforces precedence: user pick > landed profile [level] > agent harness.effort > harness default", async () => {
+    const { chooseHarnessChatSettings, writeHarnessChatModel } =
+      await import("../../agents/harness-chat-model/write.js");
+    const ref = "1p-provider/claude-sonnet-5-5";
+    const models = {
+      agentId: "claude",
+      harness: "claude",
+      models: [ref],
+      source: "arc" as const,
+      running: ref,
+      agentDefault: ref,
+      efforts: { [ref]: ["low", "medium", "high", "xhigh", "max"] },
+      effortLevels: ["low", "medium", "high", "xhigh", "max"],
+      agentDefaultEffort: "medium",
+    };
+
+    // 1. Start with agent harness.effort=medium seeded as a default + profile entry [high]: starts at high.
+    const startChoice = chooseHarnessChatSettings({ models, effort: null });
+    expect(startChoice).toEqual({ kind: "chosen", effort: "medium", effortFromAgentDefault: true });
+    const seededMeta: SessionAcpMeta = claudeMeta({
+      runtimeOptions: { backendExtras: { thought_level: "medium" } },
+      effortFromAgentDefault: true,
+    });
+    const turn1 = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      meta: seededMeta,
+    });
+    expect(turn1.find((entry) => entry.key === "thought_level")?.value).toBe("high");
+
+    // 2. User then picks low in the session: effortFromAgentDefault is cleared and low holds over [high] and medium.
+    const entry = {
+      sessionId: "s",
+      updatedAt: 1,
+      acp: seededMeta,
+    } as unknown as import("../../config/sessions/types.js").SessionEntry;
+    const pickedLow = writeHarnessChatModel({ next: entry, models, effort: "low" });
+    expect(pickedLow).toMatchObject({ kind: "applied", effort: "low", effortChanged: true });
+    expect(entry.acp?.effortFromAgentDefault).toBeUndefined();
+    const turn2 = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5[high]"],
+      meta: entry.acp,
+    });
+    expect(turn2.find((entry) => entry.key === "thought_level")?.value).toBe("low");
+
+    // 3. No [level] on the landed entry: seeded agent harness.effort=medium wins over harness default.
+    const noSuffix = await applyClaudeRouted({
+      main: "claude-sonnet-5-5",
+      provider: "1p-provider",
+      profile: "claude-code",
+      ruleChain: ["anthropic/claude-opus-5-5[low]", "1p-provider/claude-sonnet-5-5"],
+      meta: seededMeta,
+    });
+    expect(noSuffix.find((entry) => entry.key === "thought_level")?.value).toBe("medium");
+  });
+
   it("does not send a level outside Claude Code's effort option and skips routed effort if backend omits thought_level", async () => {
     const adaptive = await applyClaudeRouted({
       main: "claude-sonnet-5-5",

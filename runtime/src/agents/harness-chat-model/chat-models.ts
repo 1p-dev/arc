@@ -290,7 +290,12 @@ export async function harnessChatModels(
     catalogue: (provider, model) =>
       (deps.catalogueEfforts ?? DEFAULT_HARNESS_CHAT_MODELS_DEPS.catalogueEfforts)?.(provider, model, cfg),
   });
-  const effort = sessionEffortOf(entry?.acp) ?? reported?.efforts?.current;
+  const rawSessionEffort = sessionEffortOf(entry?.acp);
+  const effort = entry?.acp?.effortFromAgentDefault
+    ? (reported?.efforts?.current ??
+      (endpoint?.thinking && levels?.effortLevels.includes(endpoint.thinking) ? endpoint.thinking : undefined) ??
+      rawSessionEffort)
+    : (rawSessionEffort ?? reported?.efforts?.current);
   return {
     agentId,
     harness,

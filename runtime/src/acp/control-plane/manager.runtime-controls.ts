@@ -268,11 +268,13 @@ export async function applyManagerRuntimeControls(params: {
   // changed, or by an older build or `/acp set`, is dropped, and the defaults below apply in its place, so a turn never
   // sends a level its model is not offered (security review of lane I, L-2).
   const storedEffort = normalizeText(options.backendExtras?.[HARNESS_EFFORT_CATEGORY]);
+  let effortFromAgentDefault = params.meta.effortFromAgentDefault === true;
   if (storedEffort && params.offeredEfforts) {
     const offered = await params.offeredEfforts().catch(() => undefined);
     if (offered && !offered.includes(storedEffort)) {
       const { [HARNESS_EFFORT_CATEGORY]: _dropped, ...extras } = options.backendExtras ?? {};
       options = { ...options, backendExtras: extras };
+      effortFromAgentDefault = false;
       log.warn(
         `evt=harness_effort_dropped session=${params.sessionKey} effort=${storedEffort} offered=${offered.join(",") || "none"}`,
       );
@@ -298,17 +300,19 @@ export async function applyManagerRuntimeControls(params: {
     (effortDef.levels.length === 0 || effortDef.levels.includes(routedThinking))
       ? routedThinking
       : undefined;
-  const effectiveEffort = routedEffort ?? effortDefault;
+  const extras = options.backendExtras ?? {};
+  // Precedence: explicit user pick > landed chain entry `[level]` > agent `harness.effort` > harness default.
+  const hasExplicitUserEffort =
+    ["reasoning_effort", "effort"].some((key) => normalizeText(extras[key]) !== undefined) ||
+    (!effortFromAgentDefault && normalizeText(extras[HARNESS_EFFORT_CATEGORY]) !== undefined);
+  const seededAgentEffort = effortFromAgentDefault ? normalizeText(extras[HARNESS_EFFORT_CATEGORY]) : undefined;
+  const effectiveEffort = hasExplicitUserEffort ? undefined : (routedEffort ?? seededAgentEffort ?? effortDefault);
   if (effectiveEffort) {
-    const extras = options.backendExtras ?? {};
-    const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
-      (key) => normalizeText(extras[key]) !== undefined,
-    );
-    if (!hasExplicitEffort) {
-      options = {
-        ...options,
-        backendExtras: { ...extras, [HARNESS_EFFORT_CATEGORY]: effectiveEffort },
-      };
+    options = {
+      ...options,
+      backendExtras: { ...extras, [HARNESS_EFFORT_CATEGORY]: effectiveEffort },
+    };
+    if (effectiveEffort !== seededAgentEffort) {
       defaultedConfigKeys.add(HARNESS_EFFORT_CATEGORY);
     }
   }

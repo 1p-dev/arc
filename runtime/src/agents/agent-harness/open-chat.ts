@@ -53,6 +53,7 @@ export type OpenHarnessChatDeps = {
     cwd?: string;
     model?: string;
     effort?: string;
+    effortFromAgentDefault?: true;
   }) => Promise<void>;
   /** The models the new chat may use; `harnessChatModels` when none is given. */
   models?: typeof harnessChatModels;
@@ -69,6 +70,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
       cwd: params.cwd,
       ...(params.model ? { model: params.model } : {}),
       ...(params.effort ? { effort: params.effort } : {}),
+      ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       backendId: params.cfg.acp?.backend,
     });
   },
@@ -139,6 +141,7 @@ export async function openHarnessAgentChat(
   const pickedEffort = params.effort?.trim();
   let model = target.row.model ?? undefined;
   let effort: string | undefined;
+  let effortFromAgentDefault: true | undefined;
   // The list is read only when something must be checked against it: a pick, or the agent's default effort.
   if (picked || pickedEffort || target.row.effort) {
     const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey: params.sessionKey });
@@ -160,6 +163,7 @@ export async function openHarnessAgentChat(
     }
     model = typeof choice.ref === "string" ? choice.ref : model;
     effort = choice.effort ?? undefined;
+    effortFromAgentDefault = choice.effortFromAgentDefault;
   }
   const key = params.sessionKey.trim().toLowerCase();
   const inFlight = opening.get(key);
@@ -175,6 +179,7 @@ export async function openHarnessAgentChat(
         ...(target.machine === null ? { cwd: target.cwd } : {}),
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
+        ...(effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       });
       log.info(`evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} session=${params.sessionKey}`);
       return { kind: "opened" };
