@@ -47,6 +47,8 @@ export type UsageEventInput = {
    * re-run backfill cannot double-count a turn.
    */
   eventKey?: string;
+  /** Which account behind a CLIProxyAPI router served the call (`X-CPA-TRACE-ID`), validated by the caller. */
+  routerTrace?: { authIndex: string; requestId: string };
   now?: number;
 };
 
@@ -148,8 +150,9 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
          (ts, source, subject_id, session_key, model, channel,
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
-          prompt_chars, prompt_msgs, prompt_sha, preview, event_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
+          router_auth_index, router_request_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -173,6 +176,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       input.prompt?.sha ?? null,
       input.prompt?.preview ?? null,
       nullableText(input.eventKey),
+      nullableText(input.routerTrace?.authIndex),
+      nullableText(input.routerTrace?.requestId),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {
