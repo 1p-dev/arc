@@ -48,6 +48,7 @@ export function ModelRow({
   tabStop,
   onFocusItem,
   providerLogo,
+  routerPicks,
 }: {
   model: ModelChoice;
   facts: ModelRowFacts;
@@ -68,9 +69,11 @@ export function ModelRow({
   onFocusItem: () => void;
   /** Search results span providers: show whose model it is. */
   providerLogo?: { logo?: string; providerId: string; label: string };
+  /** Two of a router's services serve this row: the router picks which account runs it. */
+  routerPicks?: boolean;
 }) {
   const detailsId = useId();
-  const chips = capabilityChips(model, accountKind);
+  const chips = capabilityChips(model, accountKind, { routerPicks });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
   const notRoutable = notRoutablePresentation(model.notRoutable);

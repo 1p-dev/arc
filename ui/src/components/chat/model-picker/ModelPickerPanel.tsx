@@ -11,7 +11,7 @@ import {
   useModelCatalogRevision,
   type ModelEffortState,
 } from "@/hooks/useModelEffortState";
-import { collapseProviderRows, displayModelName, isSubscriptionServed, providerRow } from "@/components/modelProviders";
+import { collapseProviderRows, displayModelName, isSubscriptionServed, providerRow, routerPicksAccount } from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
@@ -192,8 +192,9 @@ export function ModelPickerPanel({
         isSubscriptionProvider: (provider) => isSubscriptionServed(providerRow(providerRows, provider)),
         accountKindOf,
         everyModel: harness !== undefined,
+        routers: connected.routers,
       }),
-    [accountKindOf, harness, models, providerOrder, providerRows],
+    [accountKindOf, connected.routers, harness, models, providerOrder, providerRows],
   );
 
   const [query, setQuery] = useState("");
@@ -235,10 +236,18 @@ export function ModelPickerPanel({
       const rows = family.models.filter((m) => rank !== null || modelMatchesQuery(m, q)).map((m) => ({ family, model: m }));
       return { rank: rank ?? 2, rows };
     });
+    // A row two of a router's services serve is in both their groups: list it once, under the first.
+    const seen = new Set<string>();
     return ranked
       .map((r, i) => ({ ...r, i }))
       .sort((a, b) => a.rank - b.rank || a.i - b.i)
-      .flatMap((r) => r.rows);
+      .flatMap((r) => r.rows)
+      .filter(({ model }) => {
+        const ref = `${model.provider}/${model.id}`;
+        if (seen.has(ref)) return false;
+        seen.add(ref);
+        return true;
+      });
   }, [families, q]);
   const visibleFamilies = matches ? [...new Set(matches.map((r) => r.family))] : families;
 
@@ -475,8 +484,9 @@ export function ModelPickerPanel({
           tabStop={facts.fullId === stopKey}
           onFocusItem={() => setModelStop(facts.fullId)}
           providerLogo={
-            showProvider ? { logo: family.logo, providerId: family.id, label: family.label } : undefined
+            showProvider ? { logo: family.logo, providerId: family.logoId ?? family.id, label: family.label } : undefined
           }
+          routerPicks={routerPicksAccount(model, connected.routers)}
         />
       );
     });
@@ -620,8 +630,15 @@ export function ModelPickerPanel({
         className={cn(ROW_BASE, "gap-[9px]", stacked && PILL, current ? ROW_CURRENT : ROW_HOVER)}
       >
         {stacked && pillReach}
-        <ProviderLogo logo={family.logo} providerId={family.id} label={family.label} />
-        <span className="min-w-0 flex-1 truncate">{family.label}</span>
+        <ProviderLogo logo={family.logo} providerId={family.logoId ?? family.id} label={family.label} />
+        {family.via ? (
+          <span className="flex min-w-0 flex-1 flex-col leading-tight" data-router-group>
+            <span className="truncate">{family.label}</span>
+            <span className={cn("truncate text-muted-foreground", TEXT_11)}>via {family.via}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{family.label}</span>
+        )}
         {!stacked && family.accountKind && (
           <span title={accountKindTitle(family.accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
             {ACCOUNT_SHORT[family.accountKind]}

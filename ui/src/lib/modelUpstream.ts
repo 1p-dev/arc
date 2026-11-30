@@ -14,3 +14,13 @@ export function modelUpstreamTag(model: Pick<ModelChoice, "upstream">): { label:
     title: `Served through ${label} on this router, not the maker's own service`,
   };
 }
+
+/**
+ * The mark on a router row that two of the router's services serve (one id,
+ * listed once): it shows in each service's group, and the router, not the
+ * pick, decides which account runs it (router plan v2, question 3).
+ */
+export const ROUTER_PICKS_MARK = {
+  label: "Router picks",
+  title: "The router picks which account runs it",
+} as const;

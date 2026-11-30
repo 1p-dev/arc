@@ -7,6 +7,7 @@
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";
+import liveRouterAnswer from "../src/test/fixtures/cliproxy-models-list-2026-11-30.json";
 
 const EFFORT_BAR = { levels: ["low", "medium", "high", "xhigh"], native: "high", default: "high", toggles: { fast: true } };
 const EFFORT_ASTRA = { levels: ["low", "medium", "high", "xhigh", "max"], native: "medium", default: "high", toggles: { fast: true } };
@@ -40,26 +41,16 @@ export const MODELS = [
   row("ollama", "nemotron-3-super", "Nemotron 3 Super", { tagline: "Runs on your own server", contextWindow: 262_144, capabilities: { agentic: "limited" }, effort: EFFORT_SWITCH, releasedAt: "2026-06-01" }),
 ];
 
-const EFFORT_CLAUDE_FULL = { levels: ["low", "medium", "high", "xhigh", "max", "adaptive"], native: "adaptive", default: "high", adaptive: true };
-const EFFORT_CLAUDE_TO_HIGH = { levels: ["low", "medium", "high"], native: "high", default: "high" };
-const EFFORT_GEMINI = { levels: ["low", "medium", "high"], native: "high", default: "high" };
-const EFFORT_OFF = { levels: ["off"], native: "off", default: "off" };
-const ANTIGRAVITY = { kind: "antigravity", label: "Antigravity" };
-
 /**
- * `?router=1`: a CLIProxyAPI router's rows as models.list sends them after the router fix, from a sample list: the same model from the
- * maker's own pool and through Antigravity, an older id shown as itself, an Antigravity variant and an unknown id.
+ * `?router=1`: a CLIProxyAPI router as models.list sends it, a sample answer (src/test/fixtures/, with its `routers` block), every row connected, beside
+ * Arc's own direct Antigravity sign-in, so the router's Antigravity group and the direct one show apart.
  */
+const LIVE_ROUTER = liveRouterAnswer as { models: Record<string, unknown>[]; routers: unknown[] };
 export const ROUTER_MODELS = [
-  row("cliproxy", "claude-opus-5-5", "Claude Opus 5.5", { canonicalRef: "anthropic/claude-opus-5-5", effort: EFFORT_CLAUDE_FULL, releasedAt: "2026-06-10" }),
-  row("cliproxy", "claude-opus-5-5-high", "Claude Opus 5.5", { canonicalRef: "anthropic/claude-opus-5-5", upstream: ANTIGRAVITY, effort: EFFORT_CLAUDE_TO_HIGH, releasedAt: "2026-06-10" }),
-  row("cliproxy", "claude-sonnet-5-5", "Claude Sonnet 5.5", { canonicalRef: "anthropic/claude-sonnet-5-5", effort: EFFORT_CLAUDE_FULL, releasedAt: "2026-06-01" }),
-  row("cliproxy", "claude-sonnet-5-5-high", "Claude Sonnet 5.5", { canonicalRef: "anthropic/claude-sonnet-5-5", upstream: ANTIGRAVITY, effort: EFFORT_CLAUDE_TO_HIGH, releasedAt: "2026-06-01" }),
-  row("cliproxy", "gemini-4-neon-xhigh", "Gemini 4 Neon", { canonicalRef: "google/gemini-4-neon", upstream: ANTIGRAVITY, effort: EFFORT_GEMINI, releasedAt: "2026-10-01" }),
-  row("cliproxy", "gemini-3.8-flash-tiered", "Gemini 3.8 Flash (Tiered)", { canonicalRef: "google/gemini-3.8-flash", upstream: ANTIGRAVITY, effort: EFFORT_GEMINI, releasedAt: "2026-09-20" }),
-  row("cliproxy", "claude-opus-4-7", "claude-opus-4-7", { contextWindow: undefined, capabilities: undefined, reasoning: false, effort: EFFORT_OFF, releasedAt: undefined }),
-  row("cliproxy", "gpt-oss-120b-medium", "gpt-oss-120b-medium", { upstream: ANTIGRAVITY, contextWindow: undefined, capabilities: undefined, reasoning: false, effort: EFFORT_OFF, releasedAt: undefined }),
+  ...LIVE_ROUTER.models.map((m) => ({ ...m, connected: true })),
+  row("google-antigravity", "claude-opus-5-5", "Claude Opus 5.5", { tagline: "On your own Antigravity sign-in", releasedAt: "2026-06-10" }),
 ];
+export const ROUTERS = LIVE_ROUTER.routers;
 
 /**
  * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
@@ -89,7 +80,9 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
   const [provider, model] = routed.split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
-    if (method === "models.list") return reply(method, { models: query.get("router") === "1" ? [...MODELS, ...ROUTER_MODELS] : MODELS });
+    if (method === "models.list") {
+      return reply(method, query.get("router") === "1" ? { models: [...MODELS, ...ROUTER_MODELS], routers: ROUTERS } : { models: MODELS });
+    }
     if (method === "models.get") {
       const found = MODELS.find((m) => m.provider === params.provider && m.id === params.id);
       return reply(method, { model: found ?? null });
