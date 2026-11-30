@@ -46,6 +46,7 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 
 /**
@@ -62,14 +63,15 @@ export function readAccountPlace(
   store: AuthProfileStore,
   profileId: string,
   kind: RoutableKind,
+  modelId?: string,
 ): AccountPlace | undefined {
   // A call's lists are read under the account's Live calls use (canon `accountUseOf`).
   const use = accountUseOf(kind);
   return placeWithOperatorYes({
-    place: placeBeforeYes(store, profileId, use),
+    place: placeBeforeYes(store, profileId, use, modelId),
     yesKept: store.accountYesSince !== undefined,
     yes: readAccountYes(store, profileId, use),
-    canBill: () => storedProfileCanBill(store, profileId),
+    canBill: () => storedProfileCanBill(store, profileId, modelId),
   });
 }
 
@@ -79,7 +81,12 @@ export function readAccountYes(store: AuthProfileStore, profileId: string, kind:
 }
 
 /** The place the stored entries give, before the operator's yes is asked: the stored place, or the gained-kind answer. */
-function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: RoutableKind): AccountPlace | undefined {
+function placeBeforeYes(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  modelId?: string,
+): AccountPlace | undefined {
   if (kind === "chat") {
     return store.accountPlace?.[profileId];
   }
@@ -88,7 +95,7 @@ function placeBeforeYes(store: AuthProfileStore, profileId: string, kind: Routab
   if (stored !== undefined || !record) {
     return stored;
   }
-  return placeOfUnstoredKind({ hasStoredPlaces: true, canBill: storedProfileCanBill(store, profileId) });
+  return placeOfUnstoredKind({ hasStoredPlaces: true, canBill: storedProfileCanBill(store, profileId, modelId) });
 }
 
 /**
@@ -130,9 +137,15 @@ export function profileIdsOfProvider(store: AuthProfileStore, provider: string):
 }
 
 /** The kind of one stored account ("api", "subscription" or "included"), or undefined when the rule has no answer. */
-export function accountKindOfStoredProfile(store: AuthProfileStore, profileId: string): AccountKind | undefined {
+export function accountKindOfStoredProfile(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId?: string,
+): AccountKind | undefined {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
-  return credential ? accountKindForCredential(credential.provider, credential) : undefined;
+  return credential
+    ? accountKindForCredential(credential.provider, credential, accountOwnerBillingSetting(store, profileId), modelId)
+    : undefined;
 }
 
 /**
@@ -167,6 +180,7 @@ export function resolveProviderAccountRoutability(params: {
   store: AuthProfileStore;
   provider: string;
   kind: RoutableKind;
+  modelId?: string;
   now?: number;
 }): Map<string, AccountRoutability> {
   const now = params.now ?? Date.now();
@@ -174,7 +188,10 @@ export function resolveProviderAccountRoutability(params: {
   for (const profileId of servingProfileIds(params.store, params.provider, now)) {
     verdicts.set(
       profileId,
-      resolveAccountRoutability({ kind: params.kind, place: readAccountPlace(params.store, profileId, params.kind) }),
+      resolveAccountRoutability({
+        kind: params.kind,
+        place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+      }),
     );
   }
   return verdicts;
@@ -296,13 +313,19 @@ export type ProviderRoutability =
   | { routable: true }
   | { routable: false; reason: NotRoutableReason; keptOut: string[]; canBill: boolean };
 
-/** How one stored account bills: its kind's phrase, free for a local endpoint's stand-in key. */
-export function billingPhraseOfStoredProfile(store: AuthProfileStore, profileId: string): BillingPhrase {
+/** How one stored account (or one model on it) bills: explicit owner billing first, else its kind's phrase. */
+export function billingPhraseOfStoredProfile(
+  store: AuthProfileStore,
+  profileId: string,
+  modelId?: string,
+): BillingPhrase {
+  const resolvedOwner = resolveStoredProfileOwnerBilling(store, profileId, modelId);
   return billingPhraseOfRow({
-    accountKind: accountKindOfStoredProfile(store, profileId),
+    accountKind: accountKindOfStoredProfile(store, profileId, modelId),
     keyless: isKeylessStoredProfile(store, profileId),
     // A plan account whose provider said usage past the plan bills (canon `PAID_EXTRA_METADATA_KEY`).
     chargedApart: credentialDrawsPaidExtra(store.profiles?.[profileId]),
+    ...(resolvedOwner.mode !== "not_set" ? { ownerBilling: resolvedOwner.mode } : {}),
   });
 }
 
@@ -310,13 +333,19 @@ export function billingPhraseOfStoredProfile(store: AuthProfileStore, profileId:
  * The account the operator's OK would allow for a kind, for a provider kept out of it: the first of the accounts that
  * keep it out that can bill, in store order. Undefined when the provider is not kept out or nothing there bills.
  */
-export function needsOkAccountOf(store: AuthProfileStore, answer: ProviderRoutability): string | undefined {
-  return answer.routable ? undefined : answer.keptOut.find((profileId) => storedProfileCanBill(store, profileId));
+export function needsOkAccountOf(
+  store: AuthProfileStore,
+  answer: ProviderRoutability,
+  modelId?: string,
+): string | undefined {
+  return answer.routable
+    ? undefined
+    : answer.keptOut.find((profileId) => storedProfileCanBill(store, profileId, modelId));
 }
 
-/** Whether one stored account can add to a bill. An account the store does not hold is read as one that can. */
-export function storedProfileCanBill(store: AuthProfileStore, profileId: string): boolean {
-  return store.profiles?.[profileId] ? phraseCanBill(billingPhraseOfStoredProfile(store, profileId)) : true;
+/** Whether one stored account (or model on it) can add to a bill. Unknown accounts fail closed as able to bill. */
+export function storedProfileCanBill(store: AuthProfileStore, profileId: string, modelId?: string): boolean {
+  return store.profiles?.[profileId] ? phraseCanBill(billingPhraseOfStoredProfile(store, profileId, modelId)) : true;
 }
 
 /**
@@ -330,6 +359,7 @@ export function providerRoutability(params: {
   store: AuthProfileStore;
   provider: string;
   kind: RoutableKind;
+  modelId?: string;
   now?: number;
 }): ProviderRoutability {
   // A fixture provider has no account to judge and is never used by itself (canon/fixture-providers.ts). It bills
@@ -355,7 +385,7 @@ export function providerRoutability(params: {
       return { routable: true };
     }
     keptOut.push(profileId);
-    canBill ||= storedProfileCanBill(params.store, profileId);
+    canBill ||= storedProfileCanBill(params.store, profileId, params.modelId);
   }
   return { routable: false, reason: "placed_not_routable", keptOut, canBill };
 }
@@ -378,7 +408,7 @@ export function planCoverage(params: {
     if (profileId === params.excludeProfileId) {
       continue;
     }
-    const kind = accountKindForCredential(credential.provider, credential);
+    const kind = accountKindOfStoredProfile(params.store, profileId);
     if (kind !== "subscription" && kind !== "included") {
       continue;
     }
@@ -534,11 +564,12 @@ export function profileRoutabilityOfKind(params: {
   store: AuthProfileStore;
   profileId: string;
   kind: RoutableKind;
+  modelId?: string;
 }): ProfileKindRoutability | undefined {
   if (!params.store.profiles?.[params.profileId]) {
     return undefined;
   }
-  const place = readAccountPlace(params.store, params.profileId, params.kind);
+  const place = readAccountPlace(params.store, params.profileId, params.kind, params.modelId);
   const verdict = resolveAccountRoutability({ kind: params.kind, place });
   return {
     kind: params.kind,

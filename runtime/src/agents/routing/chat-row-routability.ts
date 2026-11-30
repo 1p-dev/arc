@@ -94,12 +94,13 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
   }
   const named = (row: ChatRow): string | undefined =>
     row.profileId && store.profiles?.[row.profileId] ? row.profileId : undefined;
-  const byProvider = new Map<string, ReturnType<typeof providerRoutability>>();
-  const providerAnswer = (provider: string) => {
-    let answer = byProvider.get(provider);
+  const byRow = new Map<string, ReturnType<typeof providerRoutability>>();
+  const providerAnswer = (provider: string, model?: string) => {
+    const cacheKey = `${provider}\u0000${model ?? ""}`;
+    let answer = byRow.get(cacheKey);
     if (!answer) {
-      answer = providerRoutability({ store, provider, kind: "chat", now });
-      byProvider.set(provider, answer);
+      answer = providerRoutability({ store, provider, kind: "chat", ...(model ? { modelId: model } : {}), now });
+      byRow.set(cacheKey, answer);
     }
     return answer;
   };
@@ -107,18 +108,23 @@ export function chatAccountFactsFromStore(store: AuthProfileStore | null, now?: 
     accountReason: (row) => {
       const profileId = named(row);
       if (profileId) {
-        const answer = profileRoutabilityOfKind({ store, profileId, kind: "chat" });
+        const answer = profileRoutabilityOfKind({
+          store,
+          profileId,
+          kind: "chat",
+          ...(row.model ? { modelId: row.model } : {}),
+        });
         return answer && !answer.routable ? answer.reason : undefined;
       }
-      const answer = providerAnswer(row.provider);
+      const answer = providerAnswer(row.provider, row.model);
       return answer.routable ? undefined : answer.reason;
     },
     accountCanBill: (row) => {
       const profileId = named(row);
       if (profileId) {
-        return storedProfileCanBill(store, profileId);
+        return storedProfileCanBill(store, profileId, row.model);
       }
-      const answer = providerAnswer(row.provider);
+      const answer = providerAnswer(row.provider, row.model);
       return answer.routable ? true : answer.canBill;
     },
   };

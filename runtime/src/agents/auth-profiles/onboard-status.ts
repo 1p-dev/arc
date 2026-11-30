@@ -28,6 +28,7 @@ import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-
 import type { AgentUseState } from "../../canon/agent-use.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
+import type { OwnerBillingView } from "../../canon/owner-billing.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import {
@@ -49,6 +50,7 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
+import { accountOwnerBillingView } from "./owner-billing-read.js";
 import {
   accountKindOfStoredProfile,
   billingPhraseOfStoredProfile,
@@ -92,13 +94,17 @@ function machineSignInRowOf(entry: Record<string, unknown>): MachineSignInRow | 
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
-): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen"> {
+): Pick<
+  ProviderInfo,
+  "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen" | "ownerBilling"
+> {
   const core = store as unknown as CoreAuthProfileStore;
   const answer = chatRoutabilityOfProfile({ store: core, profileId });
   if (!answer) {
     return {};
   }
   const accountKind = accountKindOfStoredProfile(core, profileId);
+  const ownerBilling = accountOwnerBillingView(core, profileId);
   return {
     ...(answer.place ? { place: answer.place } : {}),
     routable: answer.routable,
@@ -107,6 +113,7 @@ function routabilityFields(
     // The account's own kind, from its credential and its provider's catalogue facts: the tag the pages draw.
     ...(accountKind ? { accountKind } : {}),
     ...(isPlaceStepOpen(core, profileId) ? { placeStepOpen: true as const } : {}),
+    ...(ownerBilling ? { ownerBilling } : {}),
   };
 }
 
@@ -420,6 +427,11 @@ export type ProviderInfo = {
    * added by `onboard.status` (`gateway/server-methods/onboard-agent-use.ts`), absent on every other row.
    */
   agentUse?: AgentUseState;
+  /**
+   * Operator-set billing configuration on a router or custom connection (A-1129-01, canon `owner-billing.ts`).
+   * Present only when the account supports owner-set billing.
+   */
+  ownerBilling?: OwnerBillingView;
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */

@@ -41,7 +41,7 @@ import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { autoHasRoutableChoice } from "../auto-model/available.js";
 import { HARNESS_PIN_GATE } from "../harness-chat-model/pin-gate.js";
-import { accountKindServed, isSubscriptionServed } from "../model-billing.js";
+import { accountKindServed, billingPhraseServingKind, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { buildModelAliasIndex, parseModelRef, resolveModelRefFromString } from "../model-selection.js";
@@ -747,12 +747,12 @@ async function chainWarnings(models: string[]): Promise<string | undefined> {
       );
     }
 
-    // Billing: a chain that leaves subscription coverage costs real per-token
+    // Billing: a chain that leaves subscription/free coverage costs real per-token
     // dollars on every message. Only warn when the instance actually HAS
     // subscription-served models to use instead.
     const paid = models.filter((ref) => {
       const m = resolve(ref);
-      return m ? !isSubscriptionServed(m.provider.toLowerCase()) : false;
+      return m ? phraseCanBill(billingPhraseServingKind(m.provider.toLowerCase(), "chat", m.id)) : false;
     });
     const subscriptionAvailable = catalog.some((c) => isSubscriptionServed(c.provider.toLowerCase()));
     if (paid.length > 0 && subscriptionAvailable) {

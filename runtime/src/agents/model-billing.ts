@@ -32,116 +32,242 @@
 import * as fs from "node:fs";
 import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../canon/account-kind.js";
 import { credentialPlanFacts } from "../canon/account-plan.js";
-import { credentialDrawsPaidExtra } from "../canon/billing-phrase.js";
+import {
+  type BillingPhrase,
+  billingPhraseOfRow,
+  credentialDrawsPaidExtra,
+  phraseCanBill,
+} from "../canon/billing-phrase.js";
+import { isFixtureProvider } from "../canon/fixture-providers.js";
+import {
+  type OwnerBillingSetting,
+  parseOwnerBillingSetting,
+  resolveOwnerBilling,
+} from "../canon/owner-billing.js";
 import type { RoutingKind } from "../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
+import { accountKindForCredential } from "./account-plan-predicate.js";
+import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
+import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 
-type StoredCredentialShape = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
+type StoredCredentialShape = { type?: unknown; provider?: unknown; key?: unknown; metadata?: Record<string, unknown> };
+type ParsedDisplayAuthStore = {
+  profiles?: Record<string, StoredCredentialShape>;
+  ownerBilling?: Record<string, OwnerBillingSetting>;
+};
 
 function normalizeProviderKey(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-/**
- * Every credential stored for this provider, with its profile id. The
- * credential's own `provider` field decides which provider a row belongs to;
- * the profile-id prefix is only a fallback for legacy rows that carry no
- * provider, because ids are operator-nameable and a renamed row must still
- * resolve. Env and config credentials never appear here and so can neither
- * establish nor deny a subscription: they carry no credential type. Missing or
- * unreadable auth state is no credentials, and leaves the provider
- * unclassified.
- */
-function storedProfilesOf(provider: string): Array<[string, StoredCredentialShape]> {
-  const target = normalizeProviderKey(provider);
-  if (!target) {
-    return [];
-  }
+function readDisplayAuthStore(): ParsedDisplayAuthStore {
   try {
     // turn-path: whole-read allowed because this is the auth-profile store, a
     // few kilobytes of credential metadata, never a transcript or a session
     // store; the fallback walk and the chat-pin check ask it once per candidate
     // provider (openai-api-order), which is the scale it was written for.
-    const parsed = JSON.parse(fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8")) as {
+    const raw = JSON.parse(fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8")) as {
       profiles?: Record<string, StoredCredentialShape>;
+      ownerBilling?: Record<string, unknown>;
     };
-    const profiles = parsed.profiles;
-    if (!profiles || typeof profiles !== "object") {
-      return [];
-    }
-    return Object.entries(profiles).flatMap(([profileId, credential]): Array<[string, StoredCredentialShape]> => {
-      if (!credential || typeof credential !== "object") {
-        return [];
+    const profiles = raw.profiles && typeof raw.profiles === "object" ? raw.profiles : undefined;
+    let ownerBilling: Record<string, OwnerBillingSetting> | undefined;
+    if (raw.ownerBilling && typeof raw.ownerBilling === "object" && !Array.isArray(raw.ownerBilling)) {
+      const parsed: Record<string, OwnerBillingSetting> = {};
+      for (const [profileId, value] of Object.entries(raw.ownerBilling)) {
+        const setting = parseOwnerBillingSetting(value);
+        if (setting) {
+          parsed[profileId] = setting;
+        }
       }
-      const owner = normalizeProviderKey(credential.provider);
-      return (owner ? owner === target : normalizeProviderKey(profileId.split(":")[0]) === target)
-        ? [[profileId, credential]]
-        : [];
-    });
+      if (Object.keys(parsed).length > 0) {
+        ownerBilling = parsed;
+      }
+    }
+    return { profiles, ownerBilling };
   } catch {
-    return [];
+    return {};
   }
 }
 
-function storedCredentialsOf(provider: string): StoredCredentialShape[] {
-  return storedProfilesOf(provider).map(([, credential]) => credential);
+function storedProfilesFrom(
+  store: ParsedDisplayAuthStore,
+  provider: string,
+): Array<[string, StoredCredentialShape]> {
+  const target = normalizeProviderKey(provider);
+  const profiles = store.profiles;
+  if (!target || !profiles || typeof profiles !== "object") {
+    return [];
+  }
+  return Object.entries(profiles).flatMap(([profileId, credential]): Array<[string, StoredCredentialShape]> => {
+    if (!credential || typeof credential !== "object") {
+      return [];
+    }
+    const owner = normalizeProviderKey(credential.provider);
+    return (owner ? owner === target : normalizeProviderKey(profileId.split(":")[0]) === target)
+      ? [[profileId, credential]]
+      : [];
+  });
+}
+
+function storedProfilesOf(provider: string): Array<[string, StoredCredentialShape]> {
+  return storedProfilesFrom(readDisplayAuthStore(), provider);
+}
+
+function aggregateAccountKinds(kinds: readonly (AccountKind | undefined)[]): AccountKind | undefined {
+  let result: AccountKind | undefined;
+  for (const kind of kinds) {
+    result = kind;
+    if (kind === "included" || kind === "subscription") {
+      return kind;
+    }
+  }
+  return result;
+}
+
+function isKeylessEntry(entry: StoredCredentialShape | undefined): boolean {
+  return entry?.type === "api_key" && typeof entry.key === "string" && isNonSecretApiKeyMarker(entry.key);
 }
 
 /**
  * The provider's account kind on this instance ("api", "subscription" or
- * "included", canon/account-kind.ts), from its catalogue file and every
- * credential stored for it: the word the models tool and the admin model lists
- * show beside the provider. With no catalogue file for the provider, only its
- * stored accounts can answer: "api" when they are all API keys, else
- * undefined (canon/account-kind.ts).
+ * "included", canon/account-kind.ts), from its catalogue file, stored accounts,
+ * and any operator-set router/custom billing (`canon/owner-billing.ts`).
  */
-export function accountKindServed(provider: string): AccountKind | undefined {
-  const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
-  if (!facts) {
-    return providerAccountKind(
-      undefined,
-      storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
-    );
+export function accountKindServed(provider: string, modelId?: string): AccountKind | undefined {
+  const normalized = normalizeProviderKey(provider);
+  const facts = curatedProviderBillingFacts(normalized);
+  if (facts?.included === true) {
+    return "included";
   }
-  // The store is read only when the answer depends on the account: a provider
-  // billed one way only, or included, answers the same for every account.
-  const billing = facts.billing ?? impliedBilling(facts.account);
-  if (facts.included === true || !billing.perToken || !billing.plan) {
+  const store = readDisplayAuthStore();
+  const stored = storedProfilesFrom(store, provider);
+  if (stored.length === 0) {
     return providerAccountKind(facts, []);
   }
-  return providerAccountKind(
-    facts,
-    storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
+  if (facts) {
+    const billing = facts.billing ?? impliedBilling(facts.account);
+    const hasOwnerOverride = stored.some(([profileId]) => accountOwnerBillingSetting(store, profileId) !== undefined);
+    if (!hasOwnerOverride && (!billing.perToken || !billing.plan)) {
+      return providerAccountKind(facts, []);
+    }
+  }
+  return aggregateAccountKinds(
+    stored.map(([profileId, credential]) =>
+      accountKindForCredential(provider, credential, accountOwnerBillingSetting(store, profileId), modelId),
+    ),
   );
 }
 
 /**
  * The account kind a use of `kind` bills as: the kind of the stored accounts that SERVE that kind
- * (`kindsServedByAccount`, the answer the rule uses), never the provider's best account. xAI's SuperGrok sign-in serves
- * chat, describing images and reading PDFs and makes no image and no transcription, so those run on the xAI key and
- * bill per use, though `accountKindServed("xai")` says "subscription". With no stored account for the provider it is
- * the provider's own answer; with stored accounts and none serving the kind, the use runs on an API key.
+ * (`kindsServedByAccount`, the answer the rule uses), never the provider's best account.
  */
-export function accountKindServingKind(provider: string, kind: RoutingKind): AccountKind | undefined {
-  const stored = storedProfilesOf(provider).map(([, credential]) => credential);
+export function accountKindServingKind(provider: string, kind: RoutingKind, modelId?: string): AccountKind | undefined {
+  const store = readDisplayAuthStore();
+  const stored = storedProfilesFrom(store, provider);
   if (stored.length === 0) {
-    return accountKindServed(provider);
+    return accountKindServed(provider, modelId);
   }
   const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
-  const serving = stored.filter((credential) =>
+  const serving = stored.filter(([, credential]) =>
     kindsServedByAccount({
       provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
       signIn: credential.type === "oauth" || credential.type === "token",
     }).includes(kind),
   );
   return serving.length > 0
-    ? providerAccountKind(
-        facts,
-        serving.map((credential) => credentialPlanFacts(credential)),
+    ? aggregateAccountKinds(
+        serving.map(([profileId, credential]) =>
+          accountKindForCredential(provider, credential, accountOwnerBillingSetting(store, profileId), modelId),
+        ),
       )
     : accountKindOf(facts, credentialPlanFacts({ type: "api_key" } as StoredCredentialShape));
+}
+
+/**
+ * The canonical billing phrase for `(provider, kind, modelId?)`: honors
+ * explicit owner-set connection and per-model billing (`canon/owner-billing.ts`)
+ * on router/custom connections, falling back to `billingPhraseOfRow` for all
+ * curated and unset connections.
+ */
+export function billingPhraseServingKind(
+  provider: string,
+  kind: RoutingKind,
+  modelId?: string,
+  opts?: { keyless?: boolean },
+): BillingPhrase {
+  if (opts?.keyless === true || isFixtureProvider(provider)) {
+    return "free";
+  }
+  const store = readDisplayAuthStore();
+  const stored = storedProfilesFrom(store, provider);
+  const serving = stored.filter(([, credential]) =>
+    kindsServedByAccount({
+      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
+      signIn: credential.type === "oauth" || credential.type === "token",
+    }).includes(kind),
+  );
+  if (serving.length > 0) {
+    const phrases = serving.map(([profileId, credential]) => {
+      const setting = accountOwnerBillingSetting(store, profileId);
+      const resolved = resolveOwnerBilling(setting, modelId);
+      return billingPhraseOfRow({
+        accountKind: accountKindForCredential(provider, credential, setting, modelId),
+        keyless: isKeylessEntry(credential),
+        chargedApart: credentialDrawsPaidExtra({
+          provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
+          ...(credential.metadata ? { metadata: credential.metadata } : {}),
+        }),
+        ...(resolved.mode !== "not_set" ? { ownerBilling: resolved.mode } : {}),
+      });
+    });
+    // Match providerAccountKind precedence: non-billing (included / in_your_plan / free) leads when any serving account covers it.
+    const nonBilling = phrases.find((p) => !phraseCanBill(p));
+    return nonBilling ?? phrases[0] ?? "pay_per_use";
+  }
+  return billingPhraseOfRow({
+    accountKind: accountKindServingKind(provider, kind, modelId),
+    keyless: opts?.keyless === true,
+    chargedApart: providerDrawsPaidExtra(provider, kind),
+  });
+}
+
+/**
+ * Explicit owner-set billing phrase for `(provider, kind, modelId?)`, or
+ * undefined when no serving stored profile carries an explicit ownerBilling
+ * choice (so keyless/curated/unset rows keep their existing derivation).
+ */
+export function ownerBillingPhraseOfProvider(
+  provider: string,
+  kind: RoutingKind,
+  modelId?: string,
+): BillingPhrase | undefined {
+  const store = readDisplayAuthStore();
+  const stored = storedProfilesFrom(store, provider);
+  const serving = stored.filter(([, credential]) =>
+    kindsServedByAccount({
+      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
+      signIn: credential.type === "oauth" || credential.type === "token",
+    }).includes(kind),
+  );
+  const explicitPhrases: BillingPhrase[] = [];
+  for (const [profileId] of serving) {
+    const setting = accountOwnerBillingSetting(store, profileId);
+    if (!setting) {
+      continue;
+    }
+    const resolved = resolveOwnerBilling(setting, modelId);
+    if (resolved.mode !== "not_set") {
+      explicitPhrases.push(billingPhraseOfRow({ accountKind: undefined, ownerBilling: resolved.mode }));
+    }
+  }
+  if (explicitPhrases.length === 0) {
+    return undefined;
+  }
+  return explicitPhrases.find((p) => !phraseCanBill(p)) ?? explicitPhrases[0];
 }
 
 /**
@@ -165,30 +291,20 @@ export function providerDrawsPaidExtra(provider: string, kind: RoutingKind): boo
 
 /**
  * The kind of ONE stored account of this provider, the one a chain entry pins
- * (`provider/model@profile`, the profile id exactly as stored). An entry pinned
- * to an API key is "api" even where a sign-in of the same provider makes the
- * provider a subscription. Undefined when the store holds no account of the
- * provider with that id, or when the rule has no answer for it (a sign-in on a
- * provider the catalogue has no file for).
+ * (`provider/model@profile`, the profile id exactly as stored).
  */
-export function accountKindOfProfile(provider: string, profileId: string): AccountKind | undefined {
-  const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
-  const stored = storedProfilesOf(provider).find(([id]) => id === profileId.trim());
-  return stored ? accountKindOf(facts, credentialPlanFacts(stored[1])) : undefined;
+export function accountKindOfProfile(provider: string, profileId: string, modelId?: string): AccountKind | undefined {
+  const store = readDisplayAuthStore();
+  const stored = storedProfilesFrom(store, provider).find(([id]) => id === profileId.trim());
+  return stored
+    ? accountKindForCredential(provider, stored[1], accountOwnerBillingSetting(store, stored[0]), modelId)
+    : undefined;
 }
 
 /**
  * True when models of this provider are plan-billed on this instance: its
- * account kind is "subscription". Every account is on the plan (`plan:
- * "always"`, with `planUnlessDeclined` until every stored account declined
- * it); or any stored sign-in, where a sign-in is the plan (`plan: "oauth"`); or
- * any stored account the operator marked on (`accountPlan`).
+ * account kind is "subscription" (curated plan or operator-set Flat rate).
  */
-export function isSubscriptionServed(provider: string): boolean {
-  // Without a catalogue file the rule's only answer is "api" (canon/account-kind.ts),
-  // so the fallback walk asks no store for a custom provider.
-  if (!curatedProviderBillingFacts(normalizeProviderKey(provider))) {
-    return false;
-  }
-  return accountKindServed(provider) === "subscription";
+export function isSubscriptionServed(provider: string, modelId?: string): boolean {
+  return accountKindServed(provider, modelId) === "subscription";
 }
