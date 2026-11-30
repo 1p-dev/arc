@@ -15,11 +15,8 @@
  * - The key never enters the chat: nothing here reads its value.
  */
 
-import { createVaultAgentContext } from "../../vault/access.js";
+import { agentInSessionHoldsUse } from "../../vault/agent-item-use.js";
 import type { ConfirmedKeyLink, KeyLinkConfirmFacts } from "../../vault/provider-credential-destination.js";
-import { getVaultService } from "../../vault/runtime.js";
-import { VaultAccessDeniedError, type VaultService } from "../../vault/service.js";
-import type { VaultAuthorizationContext } from "../../vault/types.js";
 import {
   type ToolCallConfirm,
   confirmReasonRequiredMessage,
@@ -63,7 +60,8 @@ export function keyLinkFactsOf(error: unknown): KeyLinkConfirmFacts | undefined 
     typeof f.itemTitle !== "string" ||
     typeof f.itemVersion !== "number" ||
     typeof f.provider !== "string" ||
-    typeof f.host !== "string"
+    typeof f.host !== "string" ||
+    typeof f.endpoint !== "string"
   ) {
     return undefined;
   }
@@ -74,6 +72,7 @@ export function keyLinkFactsOf(error: unknown): KeyLinkConfirmFacts | undefined 
     itemVersion: f.itemVersion,
     provider: f.provider,
     host: f.host,
+    endpoint: f.endpoint,
     ...(typeof f.originalProvider === "string" ? { originalProvider: f.originalProvider } : {}),
     ...(typeof f.createdBy === "string" ? { createdBy: f.createdBy } : {}),
     ...(f.generated === true ? { generated: true } : {}),
@@ -81,31 +80,7 @@ export function keyLinkFactsOf(error: unknown): KeyLinkConfirmFacts | undefined 
 }
 
 async function holdsUseInVault(itemId: string, ctx: KeyLinkToolContext): Promise<boolean> {
-  let context: VaultAuthorizationContext;
-  try {
-    context = createVaultAgentContext(
-      { agentId: ctx.agentId, sessionKey: ctx.sessionKey },
-      { consumer: "providers", purpose: "connect a stored key to a provider" },
-    );
-  } catch {
-    return false;
-  }
-  return await agentHoldsUse(await getVaultService(), context, itemId);
-}
-
-/** The Vault's own answer: does this agent, in its project, hold use of the item (its grants and the operator's shares). */
-export async function agentHoldsUse(
-  service: Pick<VaultService, "checkItemAccess">,
-  context: VaultAuthorizationContext,
-  itemId: string,
-): Promise<boolean> {
-  const answer = await service.checkItemAccess(context, { itemId, mode: "use" }).catch((error: unknown) => {
-    if (error instanceof VaultAccessDeniedError) {
-      return undefined;
-    }
-    throw error;
-  });
-  return answer?.allowed === true;
+  return await agentInSessionHoldsUse(ctx, itemId, "connect a stored key to a provider");
 }
 
 function stop(error: string, message: string): never {
@@ -117,7 +92,7 @@ function stop(error: string, message: string): never {
  * connect returned; throws `KeyLinkAnswer` for a refusal or the confirm step, and the gateway's own error otherwise.
  */
 export async function connectWithKeyLinkConfirm<T>(params: {
-  request: (extra: { confirmedLink?: ConfirmedKeyLink }) => Promise<T>;
+  request: (extra: { confirmedLink?: ConfirmedKeyLink; requestedFrom?: string }) => Promise<T>;
   toolParams: Record<string, unknown>;
   ctx: KeyLinkToolContext;
   deps?: KeyLinkDeps;
@@ -155,7 +130,11 @@ export async function connectWithKeyLinkConfirm<T>(params: {
   if (!verdict.ok) {
     stop(verdict.error, verdict.message);
   }
-  const result = await params.request({ confirmedLink: { itemId: facts.itemId, host: facts.host } });
+  // The session goes with the confirmed link, so the gateway checks the same session's sandbox and Vault use itself.
+  const result = await params.request({
+    confirmedLink: { itemId: facts.itemId, host: facts.host },
+    requestedFrom: sessionKey,
+  });
   verdict.recordConfirmed();
   return result;
 }
@@ -164,10 +143,10 @@ export async function connectWithKeyLinkConfirm<T>(params: {
 function whatItDoes(facts: KeyLinkConfirmFacts): string {
   const item = `the Vault item "${facts.itemTitle}" (${facts.itemId})`;
   if (facts.reason === "other-provider") {
-    return `connect ${item}, stored for ${facts.originalProvider}, as ${facts.provider}'s key, which sends it to ${facts.host}, the host ${facts.originalProvider} already sends it to`;
+    return `connect ${item}, stored for ${facts.originalProvider}, as ${facts.provider}'s key, which sends it to ${facts.endpoint}, on the host and path ${facts.originalProvider} already sends it to`;
   }
   const made = facts.generated ? "generated in the Vault by this agent" : "put in the Vault by this agent";
-  return `connect ${item}, a key ${made} (${facts.createdBy}) and stored for no provider, as the key of the custom endpoint ${facts.provider}, which sends it to ${facts.host}`;
+  return `connect ${item}, a key ${made} (${facts.createdBy}) and stored for no provider, as the key of the custom endpoint ${facts.provider}, which sends it to ${facts.endpoint}`;
 }
 
 type Verdict =
@@ -188,7 +167,9 @@ function keyLinkConfirm(params: {
     runId: params.runId,
     parts: { tool: confirm.tool, call: confirm.call },
     // A key replaced, or a destination moved, after the token was issued asks again.
-    fingerprint: [facts.reason, facts.itemId, String(facts.itemVersion), facts.provider, facts.host].join("\u0000"),
+    fingerprint: [facts.reason, facts.itemId, String(facts.itemVersion), facts.provider, facts.host, facts.endpoint].join(
+      "\u0000",
+    ),
   };
   const what = whatItDoes(facts);
   let refused: ConfirmRefusal | undefined;
@@ -217,6 +198,7 @@ function keyLinkConfirm(params: {
               provider: facts.provider,
               vaultItemId: facts.itemId,
               host: facts.host,
+              endpoint: facts.endpoint,
               why: facts.reason,
               ...(facts.originalProvider ? { originalProvider: facts.originalProvider } : {}),
               ...(facts.createdBy ? { createdBy: facts.createdBy } : {}),

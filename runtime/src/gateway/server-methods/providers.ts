@@ -106,6 +106,7 @@ import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { forgetProviderOrders } from "./kind-positions.js";
+import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
@@ -215,6 +216,7 @@ const PROVIDER_CONNECT_FIELDS = new Set([
   "provider",
   "requestedBy",
   "confirmedLink",
+  "requestedFrom",
 ]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
@@ -314,6 +316,7 @@ function parseConnectParams(params: Record<string, unknown>):
       holdBillingUses?: boolean;
       requestedBy?: string;
       confirmedLink?: ConfirmedKeyLink;
+      requestedFrom?: string;
     }
   | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
@@ -358,6 +361,13 @@ function parseConnectParams(params: Record<string, unknown>):
   if (!confirmedLink.ok) {
     return confirmedLink;
   }
+  const requestedFrom = params.requestedFrom;
+  if (
+    requestedFrom !== undefined &&
+    (typeof requestedFrom !== "string" || !requestedFrom.trim() || requestedFrom.length > 300)
+  ) {
+    return { ok: false, message: "requestedFrom must be the session key the confirm was given in" };
+  }
   try {
     return {
       ok: true,
@@ -367,6 +377,7 @@ function parseConnectParams(params: Record<string, unknown>):
       ...(holdBillingUses === true ? { holdBillingUses } : {}),
       ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
       ...(confirmedLink.value ? { confirmedLink: confirmedLink.value } : {}),
+      ...(typeof requestedFrom === "string" ? { requestedFrom: requestedFrom.trim() } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -1246,6 +1257,18 @@ export const providersHandlers: GatewayRequestHandlers = {
               `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint.`,
             ),
           );
+          return;
+        }
+      }
+      // A confirmed link from anyone but the operator: the same session's sandbox and Vault use, checked here too.
+      if (credentialInput.confirmedLink && !isOperatorCaller(client)) {
+        const callerProblem = await confirmedLinkCallerProblem({
+          requestedBy: credentialInput.requestedBy,
+          requestedFrom: credentialInput.requestedFrom,
+          itemId: credentialInput.confirmedLink.itemId,
+        });
+        if (callerProblem) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, callerProblem));
           return;
         }
       }

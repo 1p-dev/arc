@@ -52,6 +52,17 @@ vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   },
 }));
 
+const callerCheck = vi.hoisted(() => ({
+  problem: undefined as string | undefined,
+  calls: [] as Array<Record<string, unknown>>,
+}));
+vi.mock("./providers-confirmed-link.js", () => ({
+  confirmedLinkCallerProblem: async (params: Record<string, unknown>) => {
+    callerCheck.calls.push(params);
+    return callerCheck.problem;
+  },
+}));
+
 vi.mock("../../agents/model-provider-cache.js", () => ({
   flushModelProviderCaches: () => ({ cleared: [], failed: [] }),
 }));
@@ -153,6 +164,8 @@ describe("providers.connect: a stored key that links after a confirm", () => {
     await vaultService.initialize();
     mocks.vaultService = vaultService;
     mocks.upserts.length = 0;
+    callerCheck.problem = undefined;
+    callerCheck.calls = [];
     router = await startMockRouter(routerKey);
   });
 
@@ -221,6 +234,7 @@ describe("providers.connect: a stored key that links after a confirm", () => {
         originalProvider: "1p-provider",
         provider: "cliproxy",
         host,
+        endpoint: `${host}/v1`,
       },
     });
     // Nothing linked, nothing stored, nothing sent to the router.
@@ -228,13 +242,32 @@ describe("providers.connect: a stored key that links after a confirm", () => {
     expect(getProvider("cliproxy")).toBeUndefined();
     expect(router.requests).toEqual([]);
 
+    // The gateway checks the confirming session itself: refused there, nothing is linked.
+    callerCheck.problem = "a sandboxed session can't connect a key stored for something else";
+    const [held, , heldErr] = await call("providers.connect", {
+      provider: cliproxyAt(router.baseUrl),
+      credentialRef: item.ref,
+      requestedBy: "main",
+      requestedFrom: "agent:main:main",
+      confirmedLink: { itemId: item.id, host },
+    });
+    expect(held).toBe(false);
+    expect(heldErr?.message).toMatch(/sandboxed/);
+    expect(callerCheck.calls.at(-1)).toEqual({ requestedBy: "main", requestedFrom: "agent:main:main", itemId: item.id });
+    expect(getProvider("cliproxy")).toBeUndefined();
+    // The operator's own call is not asked.
+    const callsBefore = callerCheck.calls.length;
+    callerCheck.problem = undefined;
+
     const [linked, payload] = await call("providers.connect", {
       provider: cliproxyAt(router.baseUrl),
       credentialRef: item.ref,
       requestedBy: "main",
+      requestedFrom: "agent:main:main",
       confirmedLink: { itemId: item.id, host },
     });
     expect(linked).toBe(true);
+    expect(callerCheck.calls.length).toBe(callsBefore + 1);
     expect(payload).toMatchObject({ profileId: "cliproxy:default" });
     expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
     const after = await vaultService.getManagedItem(operatorCtx, item.id);

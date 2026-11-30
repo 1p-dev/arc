@@ -16,8 +16,8 @@ vi.mock("../confirm/record.js", () => ({
 }));
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
-const { agentHoldsUse, connectWithKeyLinkConfirm, KeyLinkAnswer, keyLinkFactsOf } =
-  await import("./providers-key-link.js");
+const { connectWithKeyLinkConfirm, KeyLinkAnswer, keyLinkFactsOf } = await import("./providers-key-link.js");
+const { agentHoldsUse } = await import("../../vault/agent-item-use.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = {
@@ -33,12 +33,13 @@ const FACTS: KeyLinkConfirmFacts = {
   originalProvider: "1p-provider",
   provider: "player-one-provider",
   host: "https://providers.1p.dev",
+  endpoint: "https://providers.1p.dev",
 };
 
 /** A gateway that holds the link until it carries the confirmed item and host, as providers.connect does. */
 function gateway(facts: KeyLinkConfirmFacts | undefined = FACTS) {
-  const sent: Array<{ confirmedLink?: ConfirmedKeyLink }> = [];
-  const request = async (extra: { confirmedLink?: ConfirmedKeyLink }) => {
+  const sent: Array<{ confirmedLink?: ConfirmedKeyLink; requestedFrom?: string }> = [];
+  const request = async (extra: { confirmedLink?: ConfirmedKeyLink; requestedFrom?: string }) => {
     sent.push(extra);
     if (facts && (extra.confirmedLink?.itemId !== facts.itemId || extra.confirmedLink?.host !== facts.host)) {
       throw Object.assign(new Error("held for a confirm"), { details: { keyLinkConfirm: facts } });
@@ -100,7 +101,10 @@ describe("providers connect: a stored key that links after a confirm", () => {
       deps,
     });
     expect(result).toEqual({ profileId: "player-one-provider:default" });
-    expect(sent.at(-1)).toEqual({ confirmedLink: { itemId: "item-1", host: "https://providers.1p.dev" } });
+    expect(sent.at(-1)).toEqual({
+      confirmedLink: { itemId: "item-1", host: "https://providers.1p.dev" },
+      requestedFrom: "agent:main:main",
+    });
     expect(recorded.calls).toHaveLength(1);
     expect(recorded.calls[0]).toMatchObject({
       kind: "providers:link-stored-key",
@@ -159,6 +163,36 @@ describe("providers connect: a stored key that links after a confirm", () => {
     );
     expect(changed.message).toMatch(/changed since that token was issued/);
     expect(replaced.sent.every((extra) => extra.confirmedLink === undefined)).toBe(true);
+
+    // The destination moved under the same call (its row's address changed): asks again.
+    const issued4 = tokenOf(
+      (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
+    );
+    const moved = gateway({ ...FACTS, host: "https://providers.1p.dev:8443", endpoint: "https://providers.1p.dev:8443" });
+    const movedAnswer = await answerOf(
+      connectWithKeyLinkConfirm({
+        request: moved.request,
+        toolParams: { ...CALL, confirm: issued4, reason: "r" },
+        ctx: CTX,
+        deps,
+      }),
+    );
+    expect(movedAnswer.message).toMatch(/changed since that token was issued/);
+    expect(moved.sent.every((extra) => extra.confirmedLink === undefined)).toBe(true);
+
+    // Another run of the same chat.
+    const issued5 = tokenOf(
+      (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
+    );
+    const otherRun = await answerOf(
+      connectWithKeyLinkConfirm({
+        request,
+        toolParams: { ...CALL, confirm: issued5, reason: "r" },
+        ctx: { ...CTX, runId: "run-2" },
+        deps,
+      }),
+    );
+    expect(otherRun.message).toMatch(/another chat or another run/);
   });
 
   it("refuses a sandboxed session before anything else", async () => {
@@ -193,13 +227,14 @@ describe("providers connect: a stored key that links after a confirm", () => {
       generated: true,
       provider: "cliproxy",
       host: "https://router.example.test",
+      endpoint: "https://router.example.test/v1",
     };
     const { request } = gateway(own);
     const answer = await answerOf(
       connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps: { holdsUse: async () => true } }),
     );
     expect(answer.message).toContain("a key generated in the Vault by this agent (main)");
-    expect(answer.message).toContain("https://router.example.test");
+    expect(answer.message).toContain("https://router.example.test/v1");
   });
 
   it("passes on any other refusal from the gateway unchanged", async () => {
