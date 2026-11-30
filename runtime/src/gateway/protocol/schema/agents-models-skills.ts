@@ -684,6 +684,38 @@ export const ProvidersSetAgentUseParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const OwnerBillingModeSchema = Type.Union([
+  Type.Literal("pay_per_use"),
+  Type.Literal("flat_rate"),
+  Type.Literal("free"),
+]);
+
+/**
+ * Sets or clears the connection-wide default billing mode on a router or custom
+ * connection from Admin -> Accounts (A-1129-01, D-1130). Strictly operator-only.
+ */
+export const ProvidersSetBillingParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    mode: Type.Optional(Type.Union([OwnerBillingModeSchema, Type.Null()])),
+    clearModelOverrides: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Sets or clears one per-model billing override on a router or custom
+ * connection from Admin -> Accounts (A-1129-01, D-1130). Strictly operator-only.
+ */
+export const ProvidersSetModelBillingParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    modelId: NonEmptyString,
+    mode: Type.Union([OwnerBillingModeSchema, Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
 /**
  * Confirms the last step of adding an account: the places the person set for
  * the kinds it serves are stored, a held use not switched on stays off, and the
