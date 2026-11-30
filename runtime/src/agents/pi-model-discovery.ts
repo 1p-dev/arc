@@ -393,6 +393,31 @@ export function sanitizeEnrichedModelHeaders(
   return count > 0 ? safe : undefined;
 }
 
+const ROUTER_EFFORT_CEILINGS: ReadonlySet<string> = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function isRouterEffortCeiling(value: unknown): value is NonNullable<EnrichedRouterModel["effortCeiling"]> {
+  return typeof value === "string" && ROUTER_EFFORT_CEILINGS.has(value);
+}
+
+const UPSTREAM_KIND_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const UPSTREAM_LABEL_RE = /^[\p{L}\p{N}][\p{L}\p{N} .()+-]{0,39}$/u;
+
+/** A hook's upstream label reaches the picker: a short plain id and a short plain label, or nothing. */
+function sanitizeRouterUpstream(value: unknown): EnrichedRouterModel["upstream"] | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const { kind, label } = value as { kind?: unknown; label?: unknown };
+  if (typeof kind !== "string" || typeof label !== "string") {
+    return undefined;
+  }
+  const trimmedLabel = label.trim();
+  if (!UPSTREAM_KIND_RE.test(kind) || !UPSTREAM_LABEL_RE.test(trimmedLabel)) {
+    return undefined;
+  }
+  return { kind, label: trimmedLabel };
+}
+
 function lookupVerifiedCuratedRow(
   canonicalRef: string | undefined,
 ): { canonicalRef: string; row: CuratedModel } | undefined {
@@ -524,6 +549,7 @@ export function sanitizeEnrichedRouterModels(params: {
     );
     const name =
       (typeof model.name === "string" && model.name.trim()) || rawModel.displayName || rawModel.name || rawModel.id;
+    const upstream = sanitizeRouterUpstream(model.upstream);
     out.push({
       id: rawModel.id,
       name,
@@ -550,6 +576,9 @@ export function sanitizeEnrichedRouterModels(params: {
       ...(costMode ? { costMode } : {}),
       ...(model.billing ? { billing: model.billing } : {}),
       ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+      // A ceiling only means something on a matched row, whose canonical ladder it cuts.
+      ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
+      ...(upstream ? { upstream } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
       ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
@@ -631,6 +660,8 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
             ...(model.costMode ? { costMode: model.costMode } : {}),
             ...(model.billing ? { billing: model.billing } : {}),
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
+            ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
+            ...(model.upstream ? { upstream: model.upstream } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
             ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
           });

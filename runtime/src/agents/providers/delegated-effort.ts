@@ -1,3 +1,4 @@
+import { capEffortSpec } from "../../catalog/effort-ladder.js";
 import {
   curatedAnthropicAdaptiveThinking,
   curatedEffortDefault,
@@ -111,7 +112,18 @@ export function resolveEffectiveEffortSpec(params: {
   cfg?: PlayerOneConfig;
 }): EffortSpec | undefined {
   const target = resolveEffectiveEffortTarget(params);
-  return target ? curatedEffortSpec(target.provider, target.modelId) : undefined;
+  const spec = target ? curatedEffortSpec(target.provider, target.modelId) : undefined;
+  return spec && target?.delegated ? capByRouterCeiling(spec, params.provider, params.modelId) : spec;
+}
+
+/**
+ * A router id that serves its canonical model only up to a level (an upstream
+ * channel's own id, such as Antigravity's `-high`) offers the canonical ladder
+ * cut there, so the picker never shows a level the router would quietly lower.
+ */
+function capByRouterCeiling(spec: EffortSpec, provider: string, modelId: string): EffortSpec {
+  const ceiling = getDiscoveredModelMetadata(provider.trim(), modelId.trim())?.effortCeiling;
+  return ceiling ? capEffortSpec(spec, ceiling) : spec;
 }
 
 /**
@@ -159,7 +171,13 @@ export function resolveEffectiveEffortDefault(params: {
     return own;
   }
   const target = resolveEffectiveEffortTarget(params);
-  return target ? curatedEffortDefault(target.provider, target.modelId) : undefined;
+  if (!target) {
+    return undefined;
+  }
+  const spec = target.delegated ? curatedEffortSpec(target.provider, target.modelId) : undefined;
+  return spec && getDiscoveredModelMetadata(provider, modelId)?.effortCeiling
+    ? capByRouterCeiling(spec, provider, modelId).default
+    : curatedEffortDefault(target.provider, target.modelId);
 }
 
 /**

@@ -62,3 +62,30 @@ export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLe
   }
   return best;
 }
+
+/**
+ * A row's ladder cut at `ceiling`: the levels above it go, and so does
+ * `adaptive` (a channel that tops out at a named level takes no self-calibrated
+ * mode). Used where one router id serves a model only up to a level, such as an
+ * upstream channel's own `-high` id. The default and native levels snap onto
+ * what is left. A ceiling that is not a rung, or that would leave no rung,
+ * returns the spec unchanged.
+ */
+export function capEffortSpec(spec: EffortSpec, ceiling: EffortLevel): EffortSpec {
+  if (!isEffortRung(ceiling)) {
+    return spec;
+  }
+  const top = EFFORT_LEVEL_ORDER.indexOf(ceiling);
+  const levels = spec.levels.filter((level) => level !== "adaptive" && EFFORT_LEVEL_ORDER.indexOf(level) <= top);
+  if (!levels.some(isEffortRung)) {
+    return spec;
+  }
+  if (levels.length === spec.levels.length) {
+    return spec;
+  }
+  const capped: EffortSpec = { ...spec, levels };
+  delete capped.adaptive;
+  capped.default = clampEffortLevel(spec.default, capped);
+  capped.native = clampEffortLevel(spec.native, capped);
+  return capped;
+}

@@ -20,6 +20,7 @@ export type {
   RouterModelMapEntry,
   RouterModelMapMatchers,
   RouterModelMappingStatus,
+  RouterModelUpstream,
 } from "../agents/providers/router-provider.types.js";
 export {
   exportCliProxyModelAliases,
@@ -31,6 +32,7 @@ export {
   stripRouterThinkingSuffix,
   type RouterCanonicalModelRow,
   type RouterCatalogueLookup,
+  type RouterIdentityHint,
 } from "../agents/providers/router-model-map.js";
 export {
   formatRouterDegradationNotices,

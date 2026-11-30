@@ -23,7 +23,11 @@ import {
   syncConfiguredModelMetadata,
 } from "./providers/router-feature-carry.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
-import type { RouterModelBilling, RouterModelMappingStatus } from "./providers/router-provider.types.js";
+import type {
+  RouterModelBilling,
+  RouterModelMappingStatus,
+  RouterModelUpstream,
+} from "./providers/router-provider.types.js";
 import { testHarnessCatalogEntries } from "./test-harness/catalog.js";
 import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 
@@ -117,6 +121,8 @@ export type ModelCatalogEntry = {
   mappingStatus?: RouterModelMappingStatus;
   /** Billing posture reported directly by a router (never invented). */
   billing?: RouterModelBilling;
+  /** The service behind a router that serves this id, when it is not the maker (for example Antigravity). */
+  upstream?: RouterModelUpstream;
   /** Per-model effort surface. Stamped once at catalog assembly from the
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
@@ -660,6 +666,7 @@ export async function loadModelCatalog(params?: {
           ...(canonicalRef ? { canonicalRef } : {}),
           ...(discoveredMeta?.mappingStatus ? { mappingStatus: discoveredMeta.mappingStatus } : {}),
           ...(discoveredMeta?.billing ? { billing: discoveredMeta.billing } : {}),
+          ...(discoveredMeta?.upstream ? { upstream: discoveredMeta.upstream } : {}),
           tokenizerFamily: curated?.tokenizerFamily ?? canonicalMeta?.tokenizerFamily,
         });
       }

@@ -18,6 +18,7 @@ import {
 } from "player-one/plugin-sdk/router-provider";
 import defaultModelMapJson from "../model-map.json" with { type: "json" };
 import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
+import { readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
 export type CliProxyCostModeInput = RouterCostMode | "plan";
@@ -387,6 +388,26 @@ function resolveEffectiveWire(params: {
   return { api: validatedChosenApi, ...(chosenBase ? { baseUrl: chosenBase } : {}) };
 }
 
+/**
+ * An upstream channel's own id keeps the maker's identity but says which
+ * channel serves it, stops its effort where the channel does, and never takes
+ * Claude's native wire: the channel's handling of Claude-only fields (1 h
+ * cache) is unverified, so it goes on the router's OpenAI wire.
+ */
+function applyUpstreamChannel(
+  mapped: EnrichedRouterModel,
+  channel: NonNullable<ReturnType<typeof readCliProxyUpstreamChannel>>,
+): EnrichedRouterModel {
+  const matched = Boolean(mapped.canonicalRef);
+  return {
+    ...mapped,
+    upstream: channel.upstream,
+    ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
+    ...(matched && channel.variantName ? { name: `${mapped.name} (${channel.variantName})` } : {}),
+    ...(mapped.api === "anthropic-messages" ? { api: "openai-completions" as const } : {}),
+  };
+}
+
 function applyPostureCost(params: {
   enriched: EnrichedRouterModel;
   rawHasCost: boolean;
@@ -507,7 +528,8 @@ export function enrichCliProxyDiscoveredModels(
 
   return ctx.models.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
-    const mapped = resolveRouterModelMapping({
+    const channel = readCliProxyUpstreamChannel(rawModel);
+    const mappedRaw = resolveRouterModelMapping({
       rawModel,
       defaultApi: safeDefaultApi,
       wireBaseUrls,
@@ -515,7 +537,9 @@ export function enrichCliProxyDiscoveredModels(
       operatorOverride: operatorMap?.config,
       catalogLookup,
       routerCapabilities: ctx.routerCapabilities,
+      ...(channel?.identityHint ? { identityHint: channel.identityHint } : {}),
     });
+    const mapped = channel ? applyUpstreamChannel(mappedRaw, channel) : mappedRaw;
 
     const key = rawModel.id.trim().toLowerCase();
     const baseKey = stripRouterThinkingSuffix(rawModel.id).baseId.toLowerCase();
