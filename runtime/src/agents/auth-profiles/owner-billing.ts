@@ -11,7 +11,9 @@
 
 import {
   normalizeOwnerBillingModelId,
+  OWNER_BILLING_BY_AGENT,
   OWNER_BILLING_BY_OPERATOR,
+  parseOwnerBillingEntry,
   OWNER_BILLING_MAX_MODELS_PER_ACCOUNT,
   type OwnerBillingEntry,
   type OwnerBillingMode,
@@ -41,11 +43,38 @@ export type OwnerBillingWriteError =
   | "invalid_mode"
   | "invalid_model_id"
   | "too_many_models"
+  | "invalid_setter"
   | "unwritten";
 
 export type OwnerBillingWriteResult =
   | { ok: true; ownerBilling: OwnerBillingView }
   | { ok: false; error: OwnerBillingWriteError };
+
+/**
+ * Who sets a value: the operator from Accounts (the default), or an agent's call confirmed in `session` with its
+ * `reason` (the `providers` tool's set_billing). Recorded on the entry, so the owner sees who set it.
+ */
+export type OwnerBillingSetBy = { by: "operator" } | { by: "agent"; session: string; reason?: string };
+
+/** The stored entry for `mode` set by `setBy` now, or undefined when the agent's session or why is malformed. */
+function entryFor(
+  mode: OwnerBillingMode,
+  setBy: OwnerBillingSetBy | undefined,
+  now: number,
+): OwnerBillingEntry | undefined {
+  const at = new Date(now).toISOString();
+  if (!setBy || setBy.by === "operator") {
+    return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  }
+  // Through the canon's own parse, so what is written is exactly what is read back.
+  return parseOwnerBillingEntry({
+    mode,
+    by: OWNER_BILLING_BY_AGENT,
+    at,
+    session: setBy.session,
+    ...(setBy.reason ? { reason: setBy.reason } : {}),
+  });
+}
 
 function writeSettingEntry(store: AuthProfileStore, profileId: string, next: OwnerBillingSetting | undefined): void {
   const existing = { ...store.ownerBilling };
@@ -59,20 +88,23 @@ function writeSettingEntry(store: AuthProfileStore, profileId: string, next: Own
 
 /** Set or clear (`mode: null`) the connection-wide default billing mode for one router/custom account. */
 export async function setAccountOwnerBilling(
-  params: { profileId: string; mode: OwnerBillingMode | null; now?: number; agentDir?: string },
+  params: {
+    profileId: string;
+    mode: OwnerBillingMode | null;
+    now?: number;
+    agentDir?: string;
+    setBy?: OwnerBillingSetBy;
+  },
   deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
 ): Promise<OwnerBillingWriteResult> {
   if (params.mode !== null && !isOwnerBillingMode(params.mode)) {
     return { ok: false, error: "invalid_mode" };
   }
   const entry: OwnerBillingEntry | undefined =
-    params.mode === null
-      ? undefined
-      : {
-          mode: params.mode,
-          by: OWNER_BILLING_BY_OPERATOR,
-          at: new Date(params.now ?? Date.now()).toISOString(),
-        };
+    params.mode === null ? undefined : entryFor(params.mode, params.setBy, params.now ?? Date.now());
+  if (params.mode !== null && !entry) {
+    return { ok: false, error: "invalid_setter" };
+  }
 
   let refused: OwnerBillingWriteError | undefined;
   let view: OwnerBillingView | undefined;
@@ -110,7 +142,14 @@ export async function setAccountOwnerBilling(
 
 /** Set or clear (`mode: null`) one per-model billing override on a router/custom account. */
 export async function setModelOwnerBilling(
-  params: { profileId: string; modelId: string; mode: OwnerBillingMode | null; now?: number; agentDir?: string },
+  params: {
+    profileId: string;
+    modelId: string;
+    mode: OwnerBillingMode | null;
+    now?: number;
+    agentDir?: string;
+    setBy?: OwnerBillingSetBy;
+  },
   deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
 ): Promise<OwnerBillingWriteResult> {
   if (params.mode !== null && !isOwnerBillingMode(params.mode)) {
@@ -121,13 +160,10 @@ export async function setModelOwnerBilling(
     return { ok: false, error: "invalid_model_id" };
   }
   const entry: OwnerBillingEntry | undefined =
-    params.mode === null
-      ? undefined
-      : {
-          mode: params.mode,
-          by: OWNER_BILLING_BY_OPERATOR,
-          at: new Date(params.now ?? Date.now()).toISOString(),
-        };
+    params.mode === null ? undefined : entryFor(params.mode, params.setBy, params.now ?? Date.now());
+  if (params.mode !== null && !entry) {
+    return { ok: false, error: "invalid_setter" };
+  }
 
   let refused: OwnerBillingWriteError | undefined;
   let view: OwnerBillingView | undefined;

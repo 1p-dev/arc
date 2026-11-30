@@ -105,7 +105,7 @@ describe("providers.setBilling & providers.setModelBilling (owner-only)", () => 
     expect(okConn).toBe(true);
     expect(resConn).toMatchObject({ ok: true, profileId: "1p-provider:default" });
     expect(store.setAccountOwnerBilling).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "1p-provider:default", mode: "flat_rate" }),
+      expect.objectContaining({ profileId: "1p-provider:default", mode: "flat_rate", setBy: { by: "operator" } }),
     );
     expect(events.emitCatalogChanged).toHaveBeenCalledWith("providers.setBilling");
     expect(picks.clearModelPicksPlanCache).toHaveBeenCalledTimes(1);
@@ -119,7 +119,12 @@ describe("providers.setBilling & providers.setModelBilling (owner-only)", () => 
     expect(okModel).toBe(true);
     expect(resModel).toMatchObject({ ok: true, profileId: "1p-provider:default", modelId: "claude-opus-4-6" });
     expect(store.setModelOwnerBilling).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "1p-provider:default", modelId: "claude-opus-4-6", mode: "pay_per_use" }),
+      expect.objectContaining({
+        profileId: "1p-provider:default",
+        modelId: "claude-opus-4-6",
+        mode: "pay_per_use",
+        setBy: { by: "operator" },
+      }),
     );
     expect(events.emitCatalogChanged).toHaveBeenCalledWith("providers.setModelBilling");
   });

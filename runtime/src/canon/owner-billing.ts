@@ -31,6 +31,15 @@ export type OwnerBillingMode = (typeof OWNER_BILLING_MODES)[number];
 
 /** Stored value on an entry when the operator set it from Accounts. */
 export const OWNER_BILLING_BY_OPERATOR = "operator" as const;
+/**
+ * Stored value on an entry an agent set with the `providers` tool's set_billing, after the confirm step: the entry
+ * also names the confirming session and its why, so the owner sees who set it (Accounts: "by an agent, confirmed").
+ */
+export const OWNER_BILLING_BY_AGENT = "agent" as const;
+export type OwnerBillingBy = typeof OWNER_BILLING_BY_OPERATOR | typeof OWNER_BILLING_BY_AGENT;
+/** Bounds on what an agent-confirmed entry records, so a stored entry stays small. */
+export const OWNER_BILLING_MAX_SESSION_LENGTH = 512;
+export const OWNER_BILLING_MAX_REASON_LENGTH = 500;
 
 /** Labels for the Accounts page selector (not_set is represented by absence in storage). */
 export const OWNER_BILLING_MODE_LABELS: Readonly<Record<OwnerBillingMode | "not_set", string>> = {
@@ -54,11 +63,19 @@ export const OWNER_BILLING_MAX_MODELS_PER_ACCOUNT = 200;
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-/** One recorded operator billing choice (connection default or a single model override). */
+/**
+ * One recorded billing choice (connection default or a single model override): the operator's from Accounts, or an
+ * agent's confirmed call, which also names the confirming `session` and its `reason`. A flat shape, so the UI's copy
+ * (strictNullChecks off) reads it the same way.
+ */
 export type OwnerBillingEntry = {
   mode: OwnerBillingMode;
-  by: typeof OWNER_BILLING_BY_OPERATOR;
+  by: OwnerBillingBy;
   at: string;
+  /** The confirming session's key (`by: "agent"` only). */
+  session?: string;
+  /** The agent's why, as it confirmed (`by: "agent"` only). */
+  reason?: string;
 };
 
 /** Stored operator billing intent for one account profile in auth-profiles.json. */
@@ -107,19 +124,50 @@ export function normalizeOwnerBillingModelId(raw: unknown): string | undefined {
   return trimmed;
 }
 
+function boundedText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > max) {
+    return undefined;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return undefined;
+    }
+  }
+  return trimmed;
+}
+
 /** Parse one stored entry; returns undefined for anything malformed (degrades to Not set). */
 export function parseOwnerBillingEntry(value: unknown): OwnerBillingEntry | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const { mode, by, at } = value as Record<string, unknown>;
-  if (!isOwnerBillingMode(mode) || by !== OWNER_BILLING_BY_OPERATOR || typeof at !== "string") {
+  const { mode, by, at, session, reason } = value as Record<string, unknown>;
+  if (!isOwnerBillingMode(mode) || typeof at !== "string" || !Number.isFinite(Date.parse(at))) {
     return undefined;
   }
-  if (!Number.isFinite(Date.parse(at))) {
+  if (by === OWNER_BILLING_BY_OPERATOR) {
+    return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  }
+  if (by !== OWNER_BILLING_BY_AGENT) {
     return undefined;
   }
-  return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  // An agent's entry is only good with the session that confirmed it: without one nobody can see who set it.
+  const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
+  if (!confirmedIn) {
+    return undefined;
+  }
+  const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
+  return { mode, by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+}
+
+/** Who set an entry, as the owner reads it: "you", or "an agent, confirmed" for an agent's confirmed call. */
+export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by">): string {
+  return entry.by === OWNER_BILLING_BY_AGENT ? "an agent, confirmed" : "you";
 }
 
 /** Parse one account's stored ownerBilling block; malformed pieces degrade to Not set. */

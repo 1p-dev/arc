@@ -11,6 +11,10 @@ export type OwnerBillingMode = (typeof OWNER_BILLING_MODES)[number];
 export type OwnerBillingChoice = OwnerBillingMode | "not_set";
 
 export const OWNER_BILLING_BY_OPERATOR = "operator" as const;
+/** An agent's confirmed call (the `providers` tool's set_billing); the entry names the confirming session. */
+export const OWNER_BILLING_BY_AGENT = "agent" as const;
+export const OWNER_BILLING_MAX_SESSION_LENGTH = 512;
+export const OWNER_BILLING_MAX_REASON_LENGTH = 500;
 
 export const OWNER_BILLING_MODE_LABELS: Readonly<Record<OwnerBillingChoice, string>> = {
   not_set: "Not set",
@@ -28,8 +32,12 @@ export const OWNER_BILLING_MODE_DESCRIPTIONS: Readonly<Record<OwnerBillingChoice
 
 export type OwnerBillingEntry = {
   mode: OwnerBillingMode;
-  by: typeof OWNER_BILLING_BY_OPERATOR;
+  by: typeof OWNER_BILLING_BY_OPERATOR | typeof OWNER_BILLING_BY_AGENT;
   at: string;
+  /** The confirming session's key, on an agent's entry. */
+  session?: string;
+  /** The agent's why, on an agent's entry. */
+  reason?: string;
 };
 
 export type OwnerBillingView = {
@@ -42,12 +50,32 @@ export function isOwnerBillingMode(value: unknown): value is OwnerBillingMode {
   return typeof value === "string" && (OWNER_BILLING_MODES as readonly string[]).includes(value);
 }
 
+function boundedText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > max) return undefined;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return undefined;
+  }
+  return trimmed;
+}
+
 function parseEntry(raw: unknown): OwnerBillingEntry | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const { mode, by, at } = raw as Record<string, unknown>;
-  if (!isOwnerBillingMode(mode) || by !== OWNER_BILLING_BY_OPERATOR || typeof at !== "string") return undefined;
-  if (!Number.isFinite(Date.parse(at))) return undefined;
-  return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  const { mode, by, at, session, reason } = raw as Record<string, unknown>;
+  if (!isOwnerBillingMode(mode) || typeof at !== "string" || !Number.isFinite(Date.parse(at))) return undefined;
+  if (by === OWNER_BILLING_BY_OPERATOR) return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+  if (by !== OWNER_BILLING_BY_AGENT) return undefined;
+  const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
+  if (!confirmedIn) return undefined;
+  const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
+  return { mode, by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+}
+
+/** Who set an entry, as the owner reads it: "you", or "an agent, confirmed". */
+export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by">): string {
+  return entry.by === OWNER_BILLING_BY_AGENT ? "an agent, confirmed" : "you";
 }
 
 /** Parse the `ownerBilling` field from an `onboard.status` account row. */
@@ -96,7 +124,8 @@ export function ownerBillingStatusLine(view: OwnerBillingView, now: number = Dat
   }
   const atMs = Date.parse(view.default.at);
   const when = Number.isFinite(atMs) ? formatRelativeDate(atMs, now) : "";
-  const byLine = when ? `Set to ${OWNER_BILLING_MODE_LABELS[mode]} by you · ${when}` : `Set to ${OWNER_BILLING_MODE_LABELS[mode]} by you`;
+  const setBy = `Set to ${OWNER_BILLING_MODE_LABELS[mode]} by ${ownerBillingSetByWords(view.default)}`;
+  const byLine = when ? `${setBy} · ${when}` : setBy;
   return `${byLine}${overrideSuffix}`;
 }
 

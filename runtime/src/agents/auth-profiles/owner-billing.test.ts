@@ -146,6 +146,67 @@ describe("auth-profiles owner-billing eligibility and persistence", () => {
     }
   });
 
+  it("stores an agent's confirmed choice with its session and why, and reads it back as the agent's", async () => {
+    const prevSingle = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    try {
+      const agentDir = makeAgentDir();
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: { "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "fake-test-key" } }, // secret-scan-ok: fake
+        },
+        agentDir,
+      );
+      const setBy = { by: "agent" as const, session: "agent:main:main", reason: "runs on subscriptions" };
+      expect(
+        (
+          await setAccountOwnerBilling({
+            profileId: "cliproxy:default",
+            mode: "flat_rate",
+            agentDir,
+            now: 1700000000000,
+            setBy,
+          })
+        ).ok,
+      ).toBe(true);
+      expect(
+        (await setModelOwnerBilling({ profileId: "cliproxy:default", modelId: "gpt-x", mode: "free", agentDir, setBy }))
+          .ok,
+      ).toBe(true);
+      clearRuntimeAuthProfileStoreSnapshots();
+      const loaded = loadAuthProfileStoreForAgent(agentDir);
+      const view = accountOwnerBillingView(loaded, "cliproxy:default");
+      expect(view?.default).toEqual({
+        mode: "flat_rate",
+        by: "agent",
+        at: new Date(1700000000000).toISOString(),
+        session: "agent:main:main",
+        reason: "runs on subscriptions",
+      });
+      expect(view?.models["gpt-x"]).toMatchObject({ mode: "free", by: "agent", session: "agent:main:main" });
+
+      // An agent's choice with no confirming session is refused, never stored as the operator's.
+      const noSession = await setAccountOwnerBilling({
+        profileId: "cliproxy:default",
+        mode: "free",
+        agentDir,
+        setBy: { by: "agent", session: " " },
+      });
+      expect(noSession).toEqual({ ok: false, error: "invalid_setter" });
+      clearRuntimeAuthProfileStoreSnapshots();
+      expect(accountOwnerBillingView(loadAuthProfileStoreForAgent(agentDir), "cliproxy:default")?.default?.mode).toBe(
+        "flat_rate",
+      );
+    } finally {
+      if (prevSingle === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingle;
+      }
+    }
+  });
+
   it("rejects invalid model ids and prototype-pollution keys", async () => {
     const agentDir = makeAgentDir();
     const prevSingle = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
