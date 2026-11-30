@@ -158,8 +158,12 @@ export type ProviderUsageSnapshot = {
    * account (the router rotates between a plan's accounts, so a plan is limited only when all of them are), and
    * `routerAccounts` lists every account for the pop-up. Such a snapshot never carries a `profileId`, so the usage
    * cooldown never rests the router's own account on an upstream account's limit.
+   *
+   * `"cpa-key-billing"`: per-key allowance read from a `cpa-key-billing` endpoint (e.g. Player One Provider). The UI
+   * keys its remaining-% meters, "No plan" / "Unlimited" states, per-key plan tag and per-key tile fan-out on this
+   * flag rather than on a hardcoded provider or family name.
    */
-  usageKind?: "router-accounts";
+  usageKind?: "router-accounts" | "cpa-key-billing";
   routerAccounts?: RouterUsageAccount[];
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
