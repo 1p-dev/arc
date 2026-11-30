@@ -37,13 +37,14 @@ import {
   type OperatorChannelConfigPaths,
 } from "../channels/operator/store.js";
 import { createContact, getContact, MAIN_LIST_ID } from "../flowdown/runtime/contacts.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import {
   clearNotificationChannelsForTests,
   createPhoneNotificationChannel,
   registerNotificationChannel,
   type NotificationChannel,
 } from "../notifications/index.js";
-import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -102,10 +103,13 @@ function makeConfiguredStub(id: string, primaryKey: string): NotificationChannel
   };
 }
 
+const ownershipKey = Symbol.for("player-one.gatewayProcessOwnership");
 let root: string;
 let paths: OperatorChannelConfigPaths;
 
 beforeEach(() => {
+  (globalThis as Record<symbol, unknown>)[ownershipKey] = undefined;
+  claimGatewayProcessOwnership();
   root = fs.mkdtempSync(path.join(os.tmpdir(), "n05-migration-parity-"));
   paths = {
     canonical: path.join(root, "state", "operator.json"),
@@ -119,6 +123,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  (globalThis as Record<symbol, unknown>)[ownershipKey] = undefined;
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearNotificationChannelsForTests();
@@ -222,12 +227,17 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
 
     const migration = createOperatorChannelsToContactCardMigration({ paths });
     expect(migration.id).toBe(OPERATOR_CHANNELS_TO_CONTACT_CARD_ID);
-    const report1 = runPlayerOneMigrations(getPlayerOneDb(), [migration]);
-    expect(report1.ran).toEqual([OPERATOR_CHANNELS_TO_CONTACT_CARD_ID]);
+    const report1 = runPlayerOneMigrations({ migrations: [migration] });
+    expect(report1.skippedReason).toBeNull();
+    expect(report1.results).toEqual([
+      expect.objectContaining({ id: OPERATOR_CHANNELS_TO_CONTACT_CARD_ID, outcome: "ran", verified: true }),
+    ]);
 
-    // Second run via runner is skipped; direct re-invocation is also a no-op.
-    const report2 = runPlayerOneMigrations(getPlayerOneDb(), [migration]);
-    expect(report2.ran).toEqual([]);
+    // Second run via runner is skipped (already marked); direct re-invocation is also a no-op.
+    const report2 = runPlayerOneMigrations({ migrations: [migration] });
+    expect(report2.results).toEqual([
+      expect.objectContaining({ id: OPERATOR_CHANNELS_TO_CONTACT_CARD_ID, outcome: "already-marked" }),
+    ]);
     const directSecond = migrateOperatorJsonToContactCard(paths);
     expect(directSecond.alreadyMigrated).toBe(true);
     expect(directSecond.addedChannels).toBe(0);
