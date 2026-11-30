@@ -10,6 +10,7 @@
  * - `canDeliverNow()`: true iff at least one web UI browser is connected
  */
 
+import { appConnectionOf, type AppMarkedClient } from "../apps/permissions/index.js";
 import { GATEWAY_CLIENT_NAMES, isWebchatClient, normalizeGatewayClientName } from "../utils/message-channel.js";
 import type {
   NotificationAction,
@@ -55,11 +56,17 @@ export type WebUiBrowserConnection = {
   };
   readonly internal?: {
     readonly localRuntimeCapability?: unknown;
-    readonly app?: unknown;
-  } | null;
+  } & NonNullable<NonNullable<AppMarkedClient>["internal"]>;
 };
 
 const WEB_UI_WRITE_SCOPES = new Set(["operator.write", "operator.admin"]);
+
+/** Clients that are never web UI browsers, even if they connect with `mode: "webchat"`. */
+const NON_BROWSER_CLIENTS = new Set<string>([
+  GATEWAY_CLIENT_NAMES.IOS_APP,
+  GATEWAY_CLIENT_NAMES.ANDROID_APP,
+  GATEWAY_CLIENT_NAMES.APP,
+]);
 
 /**
  * True when a gateway connection is a connected web UI browser (Control UI or
@@ -67,7 +74,7 @@ const WEB_UI_WRITE_SCOPES = new Set(["operator.write", "operator.admin"]);
  * CLI, nodes, Arc apps, probes, and internal runtime clients.
  */
 export function isConnectedWebUiBrowser(connection: WebUiBrowserConnection): boolean {
-  if (Boolean(connection.internal?.localRuntimeCapability) || Boolean(connection.internal?.app)) {
+  if (Boolean(connection.internal?.localRuntimeCapability) || appConnectionOf(connection) !== undefined) {
     return false;
   }
   const role = connection.connect.role ?? "operator";
@@ -83,6 +90,9 @@ export function isConnectedWebUiBrowser(connection: WebUiBrowserConnection): boo
     return false;
   }
   const name = normalizeGatewayClientName(client.id);
+  if (name && NON_BROWSER_CLIENTS.has(name)) {
+    return false;
+  }
   return isWebchatClient(client) || name === GATEWAY_CLIENT_NAMES.CONTROL_UI;
 }
 
@@ -140,7 +150,13 @@ export function createWebUiNotificationChannel(deps: WebUiNotificationChannelDep
     },
     async deliver(input: NotificationDeliveryInput): Promise<NotificationDeliveryResult> {
       if (!deps.hasConnectedBrowser()) {
-        return { ok: false, error: "no_browser_connected" };
+        // Testing the browser alert requires a live browser connection. Real
+        // inbox items are already durably recorded (D5), so the browser alert
+        // is a best-effort side effect and in-app still counts as delivered.
+        if (input.kind === "test") {
+          return { ok: false, error: "no_browser_connected" };
+        }
+        return { ok: true };
       }
       deps.emitAlert({
         type: "deliver",

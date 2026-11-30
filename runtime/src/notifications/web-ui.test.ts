@@ -98,8 +98,18 @@ describe("web UI browser client detection", () => {
     const iosPhone = browserConn("c-ios", {
       connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-ios", mode: "ui" } },
     });
+    const iosPhoneWebchatMode = browserConn("c-ios-webchat", {
+      connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-ios", mode: "webchat" } },
+    });
     const androidPhone = browserConn("c-android", {
       connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-android", mode: "ui" } },
+    });
+    const androidPhoneWebchatMode = browserConn("c-android-webchat", {
+      connect: {
+        role: "operator",
+        scopes: ["operator.write"],
+        client: { id: "player-one-android", mode: "webchat" },
+      },
     });
     const cli = browserConn("c-cli", {
       connect: { role: "operator", scopes: ["operator.admin"], client: { id: "cli", mode: "cli" } },
@@ -107,8 +117,14 @@ describe("web UI browser client detection", () => {
     const node = browserConn("c-node", {
       connect: { role: "node", scopes: [], client: { id: "node-host", mode: "node" } },
     });
+    const nodeSpoofingWebchat = browserConn("c-node-webchat", {
+      connect: { role: "node", scopes: ["operator.write"], client: { id: "webchat-ui", mode: "webchat" } },
+    });
     const arcApp = browserConn("c-app", {
       connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-app", mode: "app" } },
+    });
+    const arcAppWebchatMode = browserConn("c-app-webchat", {
+      connect: { role: "operator", scopes: ["operator.write"], client: { id: "player-one-app", mode: "webchat" } },
     });
     const readOnlyBrowser = browserConn("c-ro", {
       connect: { role: "operator", scopes: ["operator.read"], client: { id: "player-one-control-ui", mode: "ui" } },
@@ -117,16 +133,26 @@ describe("web UI browser client detection", () => {
       internal: { localRuntimeCapability: { capabilityId: "cap-1" } },
     });
     const internalArcApp = browserConn("c-internal-app", {
-      internal: { app: { appKey: "app-1" } },
+      internal: {
+        app: {
+          source: "built-in",
+          name: "test-app",
+          scopeProjectId: "default",
+        } as unknown as NonNullable<NonNullable<WebUiBrowserConnection["internal"]>["app"]>,
+      },
     });
 
     expect(isConnectedWebUiBrowser(controlUi)).toBe(true);
     expect(isConnectedWebUiBrowser(webchat)).toBe(true);
     expect(isConnectedWebUiBrowser(iosPhone)).toBe(false);
+    expect(isConnectedWebUiBrowser(iosPhoneWebchatMode)).toBe(false);
     expect(isConnectedWebUiBrowser(androidPhone)).toBe(false);
+    expect(isConnectedWebUiBrowser(androidPhoneWebchatMode)).toBe(false);
     expect(isConnectedWebUiBrowser(cli)).toBe(false);
     expect(isConnectedWebUiBrowser(node)).toBe(false);
+    expect(isConnectedWebUiBrowser(nodeSpoofingWebchat)).toBe(false);
     expect(isConnectedWebUiBrowser(arcApp)).toBe(false);
+    expect(isConnectedWebUiBrowser(arcAppWebchatMode)).toBe(false);
     expect(isConnectedWebUiBrowser(readOnlyBrowser)).toBe(false);
     expect(isConnectedWebUiBrowser(internalRuntime)).toBe(false);
     expect(isConnectedWebUiBrowser(internalArcApp)).toBe(false);
@@ -135,17 +161,23 @@ describe("web UI browser client detection", () => {
       controlUi,
       webchat,
       iosPhone,
+      iosPhoneWebchatMode,
       androidPhone,
+      androidPhoneWebchatMode,
       cli,
       node,
+      nodeSpoofingWebchat,
       arcApp,
+      arcAppWebchatMode,
       readOnlyBrowser,
       internalRuntime,
       internalArcApp,
     ];
     expect(hasConnectedWebUiBrowser(all)).toBe(true);
     expect([...connectedWebUiBrowserConnIds(all)]).toEqual(["c-ui", "c-webchat"]);
-    expect(hasConnectedWebUiBrowser([iosPhone, androidPhone, cli, node])).toBe(false);
+    expect(
+      hasConnectedWebUiBrowser([iosPhone, iosPhoneWebchatMode, androidPhone, androidPhoneWebchatMode, cli, node]),
+    ).toBe(false);
   });
 });
 
@@ -252,9 +284,10 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
       question: "Are you at your desk?",
       source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" },
     });
-    expect(asked.notifiedChannels).toEqual([]);
-    expect(asked.failedChannels).toEqual([{ channel: "in-app", error: "no_browser_connected" }]);
-    // The inbox still recorded the item (D5).
+    // Round 1 parity (D5): the inbox recorded the item, so in-app counts as
+    // delivered and the browser alert is a best-effort side effect.
+    expect(asked.notifiedChannels).toEqual(["in-app"]);
+    expect(asked.failedChannels).toEqual([]);
     expect(getOperatorRequest(asked.requestId)).toMatchObject({
       id: asked.requestId,
       status: "pending",
@@ -262,13 +295,21 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
     });
     expect(emitted).toEqual([]);
 
-    // Notices still become unread in the inbox even when no browser is connected at send time.
+    // Notices still count as notified and become unread in the inbox with no browser connected.
     const notice = await notifyOperator({
       message: "Nightly build finished",
       source: { kind: "cron", cronId: "nightly" },
       urgency: "fyi",
     });
+    expect(notice.notifiedChannels).toEqual(["in-app"]);
+    expect(notice.failedChannels).toEqual([]);
     expect(listOperatorRequests({ unreadNotices: true }).map((r) => r.id)).toContain(notice.requestId);
+    expect(emitted).toEqual([]);
+
+    // Testing the browser alert itself still fails cleanly when no browser is connected.
+    const testRes = await callOperatorRpc("operator.testChannel", { channel: "in-app" });
+    expect(testRes.ok).toBe(true);
+    expect(testRes.payload).toMatchObject({ ok: false, error: "no_browser_connected" });
     expect(emitted).toEqual([]);
   });
 
