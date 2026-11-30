@@ -51,7 +51,9 @@ describe("providers.retarget", () => {
     expect(ok).toBe(true);
     expect(dry).toMatchObject({ dryRun: true });
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
-    const fingerprint = (dry?.plan as { fingerprint: string }).fingerprint;
+    const plan = dry?.plan as { fingerprint: string } | undefined;
+    const fingerprint = plan?.fingerprint;
+    expect(fingerprint).toBeTruthy();
     const [applied] = await call(OPERATOR, { from: "1p-provider", to: "player-one-provider", fingerprint });
     expect(applied).toBe(true);
     expect(readRoutingTable().providerOrder).toContain("player-one-provider");
