@@ -4,8 +4,8 @@ import { platformTokenDeadlineMs, verifyPlatformToken, type PlatformTokenVerdict
 
 /**
  * An instance token is refused unless the platform minted it for this instance (contract v1, section 3): the issuer's
- * keys, RS256, `iss`, `aud` this instance's client id, `typ` `at+jwt`, `exp` and `nbf` with 30 seconds of skew, and a
- * person and a device named. Each row below is one way to get that wrong.
+ * keys, RS256, `iss`, `aud` this instance's client id as one string, `client_id` the Sidekick system application,
+ * `typ` `at+jwt`, `exp` and `nbf` with 30 seconds of skew, and a person and a device named. Each row below is one way to get that wrong.
  */
 
 const ISSUER = "https://auth.example.test/";
@@ -90,6 +90,18 @@ describe("an instance token is refused", () => {
       () => sign({ ...goodClaims, aud: "app-another-instance" }),
       "invalid",
     ],
+    [
+      "when its aud is a list, even one that holds this instance",
+      () => sign({ ...goodClaims, aud: [AUDIENCE, "app-another-instance"] }),
+      "invalid",
+    ],
+    ["when its aud is a list of this instance alone", () => sign({ ...goodClaims, aud: [AUDIENCE] }), "invalid"],
+    [
+      "when another client exchanged it (client_id)",
+      () => sign({ ...goodClaims, client_id: "app-another-instance" }),
+      "invalid",
+    ],
+    ["when it names no client (client_id)", () => sign({ ...goodClaims, client_id: undefined }), "invalid"],
     ["when another issuer minted it", () => sign({ ...goodClaims, iss: "https://auth.elsewhere.test/" }), "invalid"],
     [
       "when the issuer differs only by the trailing slash",

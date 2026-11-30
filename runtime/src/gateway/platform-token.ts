@@ -5,8 +5,10 @@
  *
  * The check is `jose`'s, not ours: the signature against the issuer's keys (RS256 only, so `alg: none` and HS256 are
  * refused), `iss` exactly as the auth server states it, `aud` this instance's own client id, `typ` `at+jwt` (RFC 9068),
- * and `exp` and `nbf` with 30 seconds of skew either way. On top of that the token must name a person (`sub`) and a
- * device (`device_id`), which is what the connection and Arc's record of the device are bound to.
+ * and `exp` and `nbf` with 30 seconds of skew either way. On top of that `aud` must be that one string and nothing
+ * else (`jose` takes an array that merely contains it), `client_id` must be the Sidekick system application's (the
+ * only client the auth server exchanges for an instance token), and the token must name a person (`sub`) and a device
+ * (`device_id`), which is what the connection and Arc's record of the device are bound to.
  *
  * Pure apart from the keys: they come in as a function (`createRemoteJWKSet` over the discovered `jwks_uri` on a
  * gateway, a local set in tests), and the clock comes in as `now`.
@@ -21,6 +23,12 @@ export const PLATFORM_TOKEN_CLOCK_SKEW_SECONDS = 30;
 /** The close a connection gets when its token passed `exp` without a renewal; the phone exchanges again and reconnects. */
 export const PLATFORM_TOKEN_EXPIRED_CLOSE_CODE = 4401;
 export const PLATFORM_TOKEN_EXPIRED_CLOSE_REASON = "platform-token-expired";
+
+/**
+ * The client an instance token is exchanged by: the platform's Sidekick system application (D-6c16b3a166bc). The auth
+ * server puts it in `client_id`; a token minted for any other client is not a device's.
+ */
+export const SIDEKICK_SYSTEM_CLIENT_ID = "sidekick";
 
 /** The longest `sub` or `device_id` stored on a pairing record; the platform's ids are far shorter. */
 const MAX_ID_CHARS = 256;
@@ -58,7 +66,6 @@ export const PLATFORM_TOKEN_CONNECTED_EVT = "platform-token-connected";
 export const PLATFORM_TOKEN_REFUSED_EVT = "platform-token-refused";
 export const PLATFORM_TOKEN_EXPIRED_EVT = "platform-token-expired";
 export const PLATFORM_TOKEN_RENEW_REFUSED_EVT = "platform-token-renew-refused";
-export const PLATFORM_DEVICE_REPLACED_EVT = "platform-device-replaced";
 
 export type PlatformTokenLog = Pick<TaggedLogger, "info" | "warn">;
 
@@ -75,6 +82,8 @@ export async function verifyPlatformToken(params: {
   issuer: string;
   /** This instance's own client id, `app-<guid>`. */
   audience: string;
+  /** The client the token must have been exchanged by; the Sidekick system application unless a test says otherwise. */
+  clientId?: string;
   keys: JWTVerifyGetKey;
   now?: () => number;
 }): Promise<PlatformTokenVerdict> {
@@ -86,11 +95,18 @@ export async function verifyPlatformToken(params: {
       algorithms: ["RS256"],
       typ: "at+jwt",
       clockTolerance: PLATFORM_TOKEN_CLOCK_SKEW_SECONDS,
-      requiredClaims: ["exp", "sub", "device_id"],
+      requiredClaims: ["exp", "sub", "device_id", "client_id"],
       ...(params.now ? { currentDate: new Date(params.now()) } : {}),
     }));
   } catch (error) {
     return { ok: false, reason: refusalFor(error), detail: describeRefusal(error) };
+  }
+  // One audience, this instance: a token for several audiences would be good on each of them.
+  if (payload.aud !== params.audience) {
+    return { ok: false, reason: "invalid", detail: "the token's audience is not this instance alone" };
+  }
+  if (payload.client_id !== (params.clientId ?? SIDEKICK_SYSTEM_CLIENT_ID)) {
+    return { ok: false, reason: "invalid", detail: "the token was not exchanged by the Sidekick system application" };
   }
   const subject = boundedId(payload.sub);
   const deviceId = boundedId(payload.device_id);
