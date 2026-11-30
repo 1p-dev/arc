@@ -132,12 +132,14 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
           source: "profile",
           type: "api_key",
           preview: "Vault key",
+          providerSwitchedOff: false,
         },
         {
           id: "env:PLAYER_ONE_API_KEY",
           provider: "player-one-provider",
           source: "env",
           preview: "env...",
+          providerSwitchedOff: false,
         },
         {
           id: "kimi:default",
@@ -145,6 +147,7 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
           source: "profile",
           type: "api_key",
           preview: "Vault key",
+          providerSwitchedOff: false,
         },
         {
           id: "cliproxy:default",
@@ -152,6 +155,7 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
           source: "profile",
           type: "api_key",
           preview: "Vault key",
+          providerSwitchedOff: false,
         },
       ],
     };
