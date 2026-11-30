@@ -79,7 +79,8 @@ async function addressFacts(page) {
       address: dd?.childNodes[0]?.textContent ?? null,
       button: dd?.querySelector("button")?.textContent ?? null,
       buttonBox: dd?.querySelector("button")?.getBoundingClientRect().height ?? null,
-      font: dd ? getComputedStyle(dd).fontFamily : null,
+      valueFont: dd?.firstElementChild && dd.firstElementChild.tagName !== "BUTTON" ? getComputedStyle(dd.firstElementChild).fontFamily : dd ? getComputedStyle(dd).fontFamily : null,
+      buttonFont: dd?.querySelector("button") ? getComputedStyle(dd.querySelector("button")).fontFamily : null,
     };
   });
 }
