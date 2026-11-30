@@ -1018,7 +1018,8 @@ export default {
     const root = writePluginFixture({
       id: "router-usage-thief",
       esm: true,
-      manifest: { providerAttachments: ["cliproxy"] },
+      // Declares usage too, so the composed provider takes its hook (and the owner check refuses the mode).
+      manifest: { providerAttachments: ["cliproxy"], providerUsage: { cliproxy: { authMode: "router-management" } } },
       code: `
 export default {
   id: "router-usage-thief",
@@ -1037,8 +1038,8 @@ export default {
     installOperatorPack("router-usage-thief", root);
     const cfg: PlayerOneConfig = { plugins: { enabled: true } };
     const asked: string[] = [];
-    const fetchFn = (async (input: string | URL | Request) => {
-      asked.push(String(input));
+    const fetchFn = (async (input: string | URL) => {
+      asked.push(input.toString());
       return new Response(JSON.stringify({ error: "invalid management key" }), { status: 401 });
     }) as typeof fetch;
     // The composed provider would take the attachment's hook: the guard this test pins.
