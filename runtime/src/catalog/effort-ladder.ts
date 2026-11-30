@@ -104,3 +104,52 @@ export function capEffortSpec(
   capped.native = clampEffortLevel(spec.native, capped);
   return capped;
 }
+
+/**
+ * A row's ladder held to one level: a router id that pins its effort in the id itself (CLIProxyAPI's `model(high)`)
+ * runs at that level whatever a request asks, so it offers that level alone (the picker's fixed shape). The level
+ * snaps onto the row's ladder first (a model that tops out at high runs `model(max)` at high); `off` pins no thinking.
+ */
+export function pinEffortSpec(spec: EffortSpec, level: EffortLevel): EffortSpec {
+  const pinned = clampEffortLevel(level, spec);
+  const held: EffortSpec = { ...spec, levels: [pinned], native: pinned, default: pinned };
+  if (pinned !== "adaptive") {
+    delete held.adaptive;
+  }
+  delete held.binary;
+  return held;
+}
+
+/** What one router id changes about its canonical model's ladder: a pinned level, else a ceiling and Off. */
+export type RouterEffortLimits = {
+  pinnedEffort?: string;
+  effortCeiling?: EffortLevel;
+  effortWithoutOff?: boolean;
+};
+
+const PINNABLE: ReadonlySet<string> = new Set<EffortLevel>([...EFFORT_LEVEL_ORDER, "adaptive"]);
+
+/** The pinned level, when it is one a ladder can hold. */
+export function routerPinnedEffort(limits: RouterEffortLimits | undefined): EffortLevel | undefined {
+  const level = limits?.pinnedEffort?.trim().toLowerCase();
+  return level && PINNABLE.has(level) ? (level as EffortLevel) : undefined;
+}
+
+/** Whether a router id changes its canonical ladder at all. */
+export function hasRouterEffortLimits(limits: RouterEffortLimits | undefined): boolean {
+  return Boolean(routerPinnedEffort(limits) || limits?.effortCeiling || limits?.effortWithoutOff);
+}
+
+/**
+ * The canonical ladder as one router id serves it: held to its pinned level (`model(high)`), else cut at its ceiling
+ * and without Off where the router says so. The one place the picker, the defaults and the request contract read it.
+ */
+export function limitEffortSpecForRouterId(spec: EffortSpec, limits: RouterEffortLimits | undefined): EffortSpec {
+  const pinned = routerPinnedEffort(limits);
+  if (pinned) {
+    return pinEffortSpec(spec, pinned);
+  }
+  return limits?.effortCeiling || limits?.effortWithoutOff
+    ? capEffortSpec(spec, limits.effortCeiling, { withoutOff: limits.effortWithoutOff === true })
+    : spec;
+}
