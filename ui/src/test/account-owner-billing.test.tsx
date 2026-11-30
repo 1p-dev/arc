@@ -83,9 +83,9 @@ describe("AccountOwnerBilling component", () => {
 
     const view: OwnerBillingView = {
       configurable: true,
-      default: { mode: "flat_rate", setAt: "2026-11-30T08:00:00Z" },
+      default: { mode: "flat_rate", by: "operator", at: "2026-11-30T08:00:00Z" },
       models: {
-        "openai/gpt-5": { mode: "pay_per_use", setAt: "2026-11-30T08:05:00Z" },
+        "openai/gpt-5": { mode: "pay_per_use", by: "operator", at: "2026-11-30T08:05:00Z" },
       },
     };
 
@@ -191,7 +191,9 @@ describe("ProvidersSection ownerBilling wiring", () => {
       if (method === "providers.setBilling") {
         currentOwnerBilling = {
           configurable: true,
-          default: params?.mode ? { mode: params.mode as "flat_rate", setAt: "2026-11-30T08:10:00Z" } : undefined,
+          default: params?.mode
+            ? { mode: params.mode as "flat_rate", by: "operator", at: "2026-11-30T08:10:00Z" }
+            : undefined,
           models: {},
         };
         return { ok: true, payload: { profileId: params?.profileId, ownerBilling: currentOwnerBilling } };

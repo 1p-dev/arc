@@ -36,17 +36,17 @@ const params = new URLSearchParams(window.location.search);
 
 type MutableOwnerBilling = {
   configurable: true;
-  default?: { mode: "pay_per_use" | "flat_rate" | "free"; setAt: string };
-  models: Record<string, { mode: "pay_per_use" | "flat_rate" | "free"; setAt: string }>;
+  default?: { mode: "pay_per_use" | "flat_rate" | "free"; by: "operator"; at: string };
+  models: Record<string, { mode: "pay_per_use" | "flat_rate" | "free"; by: "operator"; at: string }>;
 };
 
 const ownerBillingByProfile: Record<string, MutableOwnerBilling> = {
   "openrouter:default": {
     configurable: true,
-    default: { mode: "flat_rate", setAt: "2026-11-30T08:00:00Z" },
+    default: { mode: "flat_rate", by: "operator", at: "2026-11-30T08:00:00Z" },
     models: {
-      "openai/gpt-5": { mode: "pay_per_use", setAt: "2026-11-30T08:05:00Z" },
-      "qwen/qwen3-coder:free": { mode: "free", setAt: "2026-11-30T08:06:00Z" },
+      "openai/gpt-5": { mode: "pay_per_use", by: "operator", at: "2026-11-30T08:05:00Z" },
+      "qwen/qwen3-coder:free": { mode: "free", by: "operator", at: "2026-11-30T08:06:00Z" },
     },
   },
   "my-gateway:default": {
@@ -140,7 +140,7 @@ function answer(method: string, request: Record<string, unknown>): unknown {
       if (request.mode === null) {
         delete current.default;
       } else if (request.mode === "pay_per_use" || request.mode === "flat_rate" || request.mode === "free") {
-        current.default = { mode: request.mode, setAt: new Date().toISOString() };
+        current.default = { mode: request.mode, by: "operator", at: new Date().toISOString() };
       }
       if (request.clearModelOverrides === true) {
         current.models = {};
@@ -155,7 +155,7 @@ function answer(method: string, request: Record<string, unknown>): unknown {
       if (request.mode === null) {
         delete current.models[modelId];
       } else if (request.mode === "pay_per_use" || request.mode === "flat_rate" || request.mode === "free") {
-        current.models[modelId] = { mode: request.mode, setAt: new Date().toISOString() };
+        current.models[modelId] = { mode: request.mode, by: "operator", at: new Date().toISOString() };
       }
       return { profileId, ownerBilling: current };
     }
