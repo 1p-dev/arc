@@ -581,6 +581,11 @@ function uiAssetsR2Problems(
       const text = JSON.stringify(job);
       if (named.has(key)) {
         seen.add(key);
+        // A hosted job may run on pull_request under the fork rule above; one holding the key never may.
+        const prTriggers = triggers(workflow).filter((t) => t.startsWith("pull_request"));
+        if (prTriggers.length > 0) {
+          problems.push(`${key}: holds the R2 key, so its workflow must not start on ${prTriggers.join(", ")}`);
+        }
         const placement = job.uses ? { kind: "a call", detail: job.uses } : placementOf(job["runs-on"]);
         if (placement.kind !== "hosted") {
           problems.push(`${key}: holds the R2 key, so it must be GitHub-hosted, not ${placement.detail}`);
@@ -623,6 +628,9 @@ describe("only the named GitHub-hosted jobs hold the UI CDN's R2 key", () => {
     expect(backfill.if).toBe("vars.UI_ASSETS_CDN_HOSTED == 'true'");
     for (const key of UI_ASSETS_R2_JOBS) {
       expect(HOSTED_BY_DESIGN.has(key), key).toBe(true);
+    }
+    for (const name of ["ui-build.yml", "ui-assets-backfill.yml"]) {
+      expect(triggers(all.get(name)!), name).not.toContain("pull_request");
     }
   });
 
@@ -690,6 +698,24 @@ jobs:
       "x.yml:other_hosted: names UI_ASSETS_R2_* outside the named hosted jobs",
       "x.yml:call: names UI_ASSETS_R2_* outside the named hosted jobs",
       "top.yml: its workflow-level env reaches every job with the R2 key",
+    ]);
+  });
+
+  it("refuses a named job whose workflow starts on a pull request, however the trigger is written", () => {
+    const named = new Set(["map.yml:cdn", "list.yml:cdn", "word.yml:cdn", "target.yml:cdn", "clean.yml:cdn"]);
+    const job = "jobs:\n  cdn:\n    runs-on: ubuntu-24.04\n";
+    const files: Array<[string, Workflow]> = [
+      ["map.yml", fixture(`on:\n  push:\n    tags: ['v*']\n  pull_request:\n    branches: [main]\n${job}`)],
+      ["list.yml", fixture(`on: [workflow_dispatch, pull_request]\n${job}`)],
+      ["word.yml", fixture(`on: pull_request\n${job}`)],
+      ["target.yml", fixture(`on: [workflow_dispatch, pull_request_target]\n${job}`)],
+      ["clean.yml", fixture(`on: [workflow_dispatch, push]\n${job}`)],
+    ];
+    expect(uiAssetsR2Problems(files, named)).toEqual([
+      "map.yml:cdn: holds the R2 key, so its workflow must not start on pull_request",
+      "list.yml:cdn: holds the R2 key, so its workflow must not start on pull_request",
+      "word.yml:cdn: holds the R2 key, so its workflow must not start on pull_request",
+      "target.yml:cdn: holds the R2 key, so its workflow must not start on pull_request_target",
     ]);
   });
 
