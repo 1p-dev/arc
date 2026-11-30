@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import "../src/index.css";
 import { ProvidersSection } from "../src/components/settings/ProvidersSection";
+import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { ProviderAddTriggerProvider } from "../src/components/settings/provider-add-trigger";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { GatewayClient } from "../src/gateway/client";
@@ -132,13 +133,16 @@ function Page() {
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <GatewayContext.Provider value={gateway}>
-      <SiteAssistProvider>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/admin/accounts"]}>
-            <Page />
-          </MemoryRouter>
-        </TooltipProvider>
-      </SiteAssistProvider>
+      <MemoryRouter initialEntries={["/admin/accounts"]}>
+        {/* The connect step's key goes to a project's Vault, so the card needs a project scope to draw its fields. */}
+        <ProjectProvider>
+          <SiteAssistProvider>
+            <TooltipProvider>
+              <Page />
+            </TooltipProvider>
+          </SiteAssistProvider>
+        </ProjectProvider>
+      </MemoryRouter>
     </GatewayContext.Provider>
   </StrictMode>,
 );

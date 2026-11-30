@@ -119,7 +119,15 @@ for (const theme of ["light", "dark"]) {
       facts.detail = await addressFacts(page);
       await page.getByRole("button", { name: "Change the router's address" }).click();
       const input = page.getByLabel("Router address");
-      await input.waitFor();
+      try {
+        await input.waitFor({ timeout: 15_000 });
+      } catch (error) {
+        await page.screenshot({ path: path.join(out, `set-change-fail-${tag}.png`) });
+        console.log(JSON.stringify({ shot: `set-${tag}`, changeFailed: String(error).split("\n")[0], errors }));
+        failed = true;
+        await context.close();
+        continue;
+      }
       await settle(page);
       await page.screenshot({ path: path.join(out, `set-change-${tag}.png`) });
       facts.change = {
