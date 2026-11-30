@@ -4,7 +4,9 @@ import {
   clearNotificationChannelsForTests,
   contactRowToNotificationTarget,
   extractNotificationTargetFields,
+  isAvailableNotificationChannel,
   isSelfRegisteredCardRowId,
+  listAvailableNotificationChannelDeclarations,
   parseSelfRegisteredCardRowId,
   registerNotificationChannel,
   SELF_REGISTERED_CHANNEL_ADDRESS,
@@ -216,5 +218,89 @@ describe("contact card channel rows (N-05)", () => {
       { id: "cch_push_marker", channel: "push", pos: 0, self: true },
       { id: "self:in-app", channel: "in-app", pos: 1, self: true },
     ]);
+  });
+
+  it("preserves stored/collected field keys (email `to`, WhatsApp `jid`) alongside declared keys in targetMetadata (P3-3)", () => {
+    const emailDecl = makeConfiguredDecl("email", [{ key: "address", label: "Email" }]);
+    const extractedEmail = extractNotificationTargetFields(
+      "email",
+      { to: "operator@example.com", label: "primary", account: "acct_mail" },
+      emailDecl,
+    );
+    expect(extractedEmail).toEqual({
+      address: "operator@example.com",
+      account: "acct_mail",
+      label: "primary",
+      targetMetadata: { to: "operator@example.com" },
+    });
+    expect(contactRowToNotificationTarget(extractedEmail!, emailDecl)).toEqual({
+      to: "operator@example.com",
+      address: "operator@example.com",
+      account: "acct_mail",
+      label: "primary",
+    });
+
+    const whatsappDecl = makeConfiguredDecl("whatsapp", [{ key: "phone", label: "Phone" }]);
+    const extractedWa = extractNotificationTargetFields(
+      "whatsapp",
+      { jid: "15550100001@s.whatsapp.net" },
+      whatsappDecl,
+    );
+    expect(extractedWa).toEqual({
+      address: "15550100001@s.whatsapp.net",
+      account: null,
+      label: null,
+      targetMetadata: { jid: "15550100001@s.whatsapp.net" },
+    });
+    expect(contactRowToNotificationTarget(extractedWa!, whatsappDecl)).toEqual({
+      jid: "15550100001@s.whatsapp.net",
+      phone: "15550100001@s.whatsapp.net",
+    });
+
+    // When stored key matches declared primary key (e.g. Telegram chat_id), no duplicate metadata key is stored.
+    const tgDecl = makeConfiguredDecl("telegram", [{ key: "chat_id", label: "Chat ID" }]);
+    expect(extractNotificationTargetFields("telegram", { chat_id: "100000001" }, tgDecl)).toEqual({
+      address: "100000001",
+      account: null,
+      label: null,
+      targetMetadata: null,
+    });
+  });
+
+  it("filters unconfigured/disabled messaging plugins from available card channel declarations while keeping browser and configured rows (P3-6)", () => {
+    const enabledMessaging: NotificationChannel = {
+      id: "telegram",
+      declare: () => makeConfiguredDecl("telegram", [{ key: "chat_id", label: "Chat ID" }]),
+      canDeliverNow: () => ({ ok: true }),
+      deliver: async () => ({ ok: true }),
+    };
+    const disabledMessaging: NotificationChannel = {
+      id: "slack",
+      declare: () => makeConfiguredDecl("slack", [{ key: "user_id", label: "User ID" }]),
+      canDeliverNow: () => ({ ok: false, reason: "account_disabled" }),
+      deliver: async () => ({ ok: false, error: "account_disabled" }),
+    };
+    const offlineBrowser: NotificationChannel = {
+      id: "in-app",
+      declare: () => makeSelfRegisteredDecl("in-app", "browser", false),
+      canDeliverNow: () => ({ ok: false, reason: "no_browser_connected" }),
+      deliver: async () => ({ ok: true }),
+    };
+    const offlinePhone: NotificationChannel = {
+      id: "push",
+      declare: () => makeSelfRegisteredDecl("push", "device", false),
+      canDeliverNow: () => ({ ok: false, reason: "no_phone_registered" }),
+      deliver: async () => ({ ok: false, error: "no_phone_registered" }),
+    };
+
+    registerNotificationChannel(enabledMessaging);
+    registerNotificationChannel(disabledMessaging);
+    registerNotificationChannel(offlineBrowser);
+    registerNotificationChannel(offlinePhone);
+
+    const available = listAvailableNotificationChannelDeclarations();
+    expect(available.map((d) => d.id)).toEqual(["telegram", "in-app"]);
+    expect(isAvailableNotificationChannel(makeSelfRegisteredDecl("push", "device", false))).toBe(false);
+    expect(isAvailableNotificationChannel(makeSelfRegisteredDecl("push", "device", true))).toBe(true);
   });
 });

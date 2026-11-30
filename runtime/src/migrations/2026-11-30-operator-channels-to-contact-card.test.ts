@@ -220,7 +220,8 @@ function seedMaskedMaiOperatorCard(): void {
 describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", () => {
   it("runs once through the migration runner, merges matching mai rows, preserves non-matching rows, and leaves operator.json untouched", () => {
     registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
-    registerNotificationChannel(makeConfiguredStub("email", "to"));
+    // Match real email plugin from #674: declares primary key `address`, while mai's operator.json stores `to` (P3-3).
+    registerNotificationChannel(makeConfiguredStub("email", "address"));
 
     seedMaskedMaiOperatorCard();
     const rawBefore = writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
@@ -261,12 +262,13 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       label: null,
     });
 
-    // Matching primary email row: label applied, verified upgraded to operator, account kept.
+    // Matching primary email row: label applied, verified upgraded to operator, account kept, stored `to` preserved in targetMetadata (P3-3).
     expect(byId.get("cch_mai_email_primary")).toMatchObject({
       channel: "email",
       address: "operator-primary@example.com",
       account: "acct_mail_primary",
       label: "primary",
+      targetMetadata: { to: "operator-primary@example.com" },
       verified: true,
       verifiedBy: "operator",
     });
@@ -300,6 +302,18 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     expect(postDelete.routing).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
     expect(postDelete.channels).toMatchObject({
       telegram: [{ chat_id: "100000001", account: "acct_tg_main" }],
+      email: [
+        {
+          to: "operator-primary@example.com",
+          address: "operator-primary@example.com",
+          account: "acct_mail_primary",
+          label: "primary",
+        },
+        {
+          address: "operator-secondary@example.com",
+          account: "acct_mail_primary",
+        },
+      ],
     });
   });
 

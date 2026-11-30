@@ -129,8 +129,8 @@ describe("operator channel config store (contact-card backed, N-05)", () => {
   it("writes channel targets and routing to the operator contact card without touching operator.json, preserving row ids and self-registered markers", async () => {
     registerNotificationChannel(
       createWebUiNotificationChannel({
-        listConnections: () => [],
-        broadcast: () => {},
+        hasConnectedBrowser: () => false,
+        emitAlert: () => {},
       }),
     );
 

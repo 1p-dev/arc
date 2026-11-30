@@ -12,6 +12,7 @@ import {
   normalizeNotificationAddress,
   notificationChannelPrimaryAddressKey,
   resolveNotificationTargetAddress,
+  type ListNotificationChannelDeclarationsOptions,
 } from "./declarations.js";
 import { normalizeNotificationChannelId } from "./registry.js";
 
@@ -104,7 +105,7 @@ export function contactRowToNotificationTarget(
   return target;
 }
 
-const LEGACY_PRIMARY_ADDRESS_KEYS = ["chat_id", "user_id", "address", "jid", "phone", "to"] as const;
+export const LEGACY_PRIMARY_ADDRESS_KEYS = ["chat_id", "user_id", "address", "jid", "phone", "to"] as const;
 const RESERVED_TARGET_KEYS = new Set(["account", "accountId", "label"]);
 
 export type ExtractedNotificationTargetFields = {
@@ -117,6 +118,11 @@ export type ExtractedNotificationTargetFields = {
 /**
  * Extract canonical contact-channel columns (`address`, `account`, `label`,
  * `targetMetadata`) from an operator target object without naming any channel.
+ *
+ * When the stored/collected target key (e.g. email `to`, WhatsApp `jid`)
+ * differs from the channel declaration's primary key (e.g. `address`, `phone`),
+ * the stored key is retained in `targetMetadata` so `contactRowToNotificationTarget`
+ * preserves both keys for existing forms and readers (P3-3).
  */
 export function extractNotificationTargetFields(
   channelId: string,
@@ -172,13 +178,14 @@ export function extractNotificationTargetFields(
   const account = typeof accountRaw === "string" && accountRaw.trim() ? accountRaw.trim() : null;
   const label = typeof rawTarget.label === "string" && rawTarget.label.trim() ? rawTarget.label.trim() : null;
 
+  const effectivePrimaryKey = primaryKey ?? "address";
   const extra: Record<string, string> = {};
   for (const [key, value] of Object.entries(rawTarget)) {
-    if (RESERVED_TARGET_KEYS.has(key) || key === primaryKey || key === sourceKey) {
+    if (RESERVED_TARGET_KEYS.has(key) || key === effectivePrimaryKey) {
       continue;
     }
     if (typeof value === "string" && value.trim()) {
-      extra[key] = value;
+      extra[key] = value.trim();
     }
   }
 
@@ -188,6 +195,33 @@ export function extractNotificationTargetFields(
     label,
     targetMetadata: Object.keys(extra).length > 0 ? extra : null,
   };
+}
+
+/**
+ * True when a notification channel declaration should be surfaced as available
+ * for the contact card (P3-6): excludes `hidden` channels and unconfigured or
+ * disabled plugins (`availability.ok === false`), while keeping the browser
+ * (`unit: "browser"`) channel visible even when no tab is currently open.
+ */
+export function isAvailableNotificationChannel(declaration: NotificationChannelDeclaration): boolean {
+  if (declaration.hidden) {
+    return false;
+  }
+  if (declaration.addressing.kind === "self-registered" && declaration.addressing.unit === "browser") {
+    return true;
+  }
+  return declaration.availability.ok;
+}
+
+/**
+ * List registered notification channel declarations that are currently
+ * available for the contact card (excluding hidden, unconfigured, or disabled
+ * channels; P3-6).
+ */
+export function listAvailableNotificationChannelDeclarations(
+  options?: ListNotificationChannelDeclarationsOptions,
+): NotificationChannelDeclaration[] {
+  return listNotificationChannelDeclarations(options).filter(isAvailableNotificationChannel);
 }
 
 /** Clean a persisted metadata JSON object into a flat string-only record, or undefined when empty. */
@@ -258,15 +292,11 @@ export function buildContactCardChannelRows(params: {
   if (params.isOperatorCard) {
     let nextPosition = maxPosition + 1;
     for (const declaration of declarations) {
-      if (declaration.hidden || declaration.addressing.kind !== "self-registered") {
+      if (declaration.addressing.kind !== "self-registered" || !isAvailableNotificationChannel(declaration)) {
         continue;
       }
       const channelId = normalizeNotificationChannelId(declaration.id);
       if (persistedSelfRegisteredChannels.has(channelId)) {
-        continue;
-      }
-      const include = declaration.addressing.unit === "browser" || declaration.availability.ok;
-      if (!include) {
         continue;
       }
       rows.push({

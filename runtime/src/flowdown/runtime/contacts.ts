@@ -31,6 +31,7 @@ import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/tea
 import {
   buildContactCardChannelRows,
   isSelfRegisteredCardRowId,
+  LEGACY_PRIMARY_ADDRESS_KEYS,
   normalizeTargetMetadata,
   parseSelfRegisteredCardRowId,
   readNotificationChannelDeclaration,
@@ -1481,13 +1482,29 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
       : typeof patch.label === "string" && patch.label.trim()
         ? patch.label.trim()
         : null;
-  const nextTargetMetadata =
+  const nextAddress = patch.address ?? current.address;
+  let nextTargetMetadata =
     patch.targetMetadata === undefined
       ? current.targetMetadata
       : (normalizeTargetMetadata(patch.targetMetadata) ?? null);
+  // Keep stored legacy primary-address alias keys in targetMetadata (P3-3, e.g.
+  // email `to` or WhatsApp `jid`) aligned when the row's address is edited.
+  if (patch.targetMetadata === undefined && nextAddress !== current.address && nextTargetMetadata) {
+    const legacyKeys = new Set<string>(LEGACY_PRIMARY_ADDRESS_KEYS);
+    let synced: Record<string, string> | null = null;
+    for (const [k, v] of Object.entries(nextTargetMetadata)) {
+      if (legacyKeys.has(k) && v === current.address) {
+        synced ??= { ...nextTargetMetadata };
+        synced[k] = nextAddress;
+      }
+    }
+    if (synced) {
+      nextTargetMetadata = synced;
+    }
+  }
   const next = {
     account: patch.account === undefined ? current.account : patch.account,
-    address: patch.address ?? current.address,
+    address: nextAddress,
     label: nextLabel,
     targetMetadata: nextTargetMetadata,
     verified: patch.verified === undefined ? current.verified : patch.verified,
@@ -1551,8 +1568,12 @@ export function deleteChannel(id: string): boolean {
   if (held?.channel === AGENT_CARD_CHANNEL) {
     throw new AgentCardProtectedError("link");
   }
-  if (held && isSelfRegisteredChannel(String(held.channel), String(held.address ?? ""))) {
-    throw new SelfRegisteredChannelError("delete", String(held.channel));
+  if (held) {
+    const heldChannel = textFromUnknown(held.channel);
+    const heldAddress = textFromUnknown(held.address ?? "");
+    if (isSelfRegisteredChannel(heldChannel, heldAddress)) {
+      throw new SelfRegisteredChannelError("delete", heldChannel);
+    }
   }
   const result = getDb().prepare("DELETE FROM contact_channels WHERE id = ?").run(id);
   const removed = Number(result.changes) > 0;

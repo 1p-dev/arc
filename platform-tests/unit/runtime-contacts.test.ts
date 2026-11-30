@@ -457,8 +457,8 @@ describe("runtime contacts: channel rows", () => {
   it("synthesises self-registered rows on the operator card, allows reordering them, and refuses manual add/update/delete", () => {
     registerNotificationChannel(
       createWebUiNotificationChannel({
-        listConnections: () => [],
-        broadcast: () => {},
+        hasConnectedBrowser: () => false,
+        emitAlert: () => {},
       }),
     );
     const op = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator", isPrimary: true });

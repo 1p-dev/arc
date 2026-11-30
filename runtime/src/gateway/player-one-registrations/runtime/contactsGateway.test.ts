@@ -479,8 +479,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
   it("adds label/targetMetadata, reorders rows including self-registered channels, and refuses manual self-registered edits/deletes", async () => {
     registerNotificationChannel(
       createWebUiNotificationChannel({
-        listConnections: () => [],
-        broadcast: () => {},
+        hasConnectedBrowser: () => false,
+        emitAlert: () => {},
       }),
     );
     const handlers = registerAndCapture();
