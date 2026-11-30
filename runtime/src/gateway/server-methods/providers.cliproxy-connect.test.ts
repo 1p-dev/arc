@@ -99,11 +99,11 @@ async function startMockRouter(expectedKey: string): Promise<MockRouter> {
     const auth = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
     if (req.method === "GET" && url === "/v1/models") {
       if (auth !== `Bearer ${expectedKey}`) {
-        res.writeHead(401, { "content-type": "application/json" });
+        res.writeHead(401, { "content-type": "application/json", connection: "close" });
         res.end(JSON.stringify({ error: "unauthorized" }));
         return;
       }
-      res.writeHead(200, { "content-type": "application/json" });
+      res.writeHead(200, { "content-type": "application/json", connection: "close" });
       res.end(
         JSON.stringify({
           object: "list",
@@ -115,7 +115,7 @@ async function startMockRouter(expectedKey: string): Promise<MockRouter> {
       );
       return;
     }
-    res.writeHead(401, { "content-type": "application/json" });
+    res.writeHead(401, { "content-type": "application/json", connection: "close" });
     res.end(JSON.stringify({ error: "unauthorized" }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -126,7 +126,10 @@ async function startMockRouter(expectedKey: string): Promise<MockRouter> {
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     requests,
-    close: async () => await new Promise<void>((resolve) => server.close(() => resolve())),
+    close: async () => {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
   };
 }
 
