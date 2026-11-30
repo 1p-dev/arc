@@ -14,6 +14,7 @@ import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-prof
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
+import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
 import {
   credentialCheckFailure,
   providerConnectionProblem,
@@ -28,6 +29,8 @@ import {
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import {
   getKnownProvider,
+  getUserAddressProviderCard,
+  isUserAddressProvider,
   type KnownProviderCard,
   knownProvidersWithoutPlugin,
 } from "../../agents/providers/known-providers.js";
@@ -66,7 +69,7 @@ import {
   parseProviderVaultRef,
   ProviderVaultCredentialInputError,
   validateAndLinkProviderVaultCredential,
-  withProviderVaultCredential,
+  withValidatedProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
 import {
@@ -265,7 +268,7 @@ export function connectCardFields(providerId: string): {
   links?: ProviderPageLinks;
   kinds?: ProviderOfferKind[];
 } {
-  const card = getKnownProvider(providerId)?.card;
+  const card = getKnownProvider(providerId)?.card ?? getUserAddressProviderCard(providerId);
   const account = curatedProviderAccount(providerId);
   const links = curatedProviderPageLinks(providerId);
   // What the provider offers, from its catalogue file: the card lists it.
@@ -275,8 +278,9 @@ export function connectCardFields(providerId: string): {
       ? {
           card: {
             ...card,
-            keyHelp: { ...card.keyHelp, url: links?.keys ?? card.keyHelp.url },
+            ...(card.keyHelp ? { keyHelp: { ...card.keyHelp, url: links?.keys ?? card.keyHelp.url } } : {}),
             ...(card.endpoints ? { endpoints: card.endpoints.map((endpoint) => ({ ...endpoint })) } : {}),
+            ...(card.baseUrlField ? { baseUrlField: { ...card.baseUrlField } } : {}),
           },
         }
       : {}),
@@ -357,6 +361,30 @@ function parseConnectParams(params: Record<string, unknown>):
  */
 const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "").toLowerCase();
 
+function isCliProxyTarget(providerId: string, type?: string): boolean {
+  return normalizeProviderId(providerId) === "cliproxy" || type?.trim().toLowerCase() === "cliproxy";
+}
+
+/**
+ * Normalizes a connection's base URL when its provider uses a canonical base
+ * form (for CLIProxyAPI, `<root>/v1` so `/models` discovery, probes, and
+ * stored-endpoint comparisons treat bare root and `/v1` identically).
+ */
+function normalizeConnectionBaseUrl(
+  providerId: string,
+  type: string | undefined,
+  baseUrl: string | undefined,
+): string | undefined {
+  const trimmed = baseUrl?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (isCliProxyTarget(providerId, type)) {
+    return normalizeCliProxyBaseUrl(trimmed);
+  }
+  return trimmed;
+}
+
 /**
  * Whether the stored key for a target's provider may be sent to the target's
  * endpoint. A stored connection's own endpoint always may. An unsaved payload's
@@ -368,7 +396,11 @@ const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "").toLowe
  * type's (`type: "ollama"` probes 127.0.0.1:11434 over plain http), which is no
  * endpoint of the provider's.
  */
-function storedKeyMayGoTo(resolved: { providerId: string; inline: boolean; target: { baseUrl?: string } }): boolean {
+function storedKeyMayGoTo(resolved: {
+  providerId: string;
+  inline: boolean;
+  target: { type?: string; baseUrl?: string };
+}): boolean {
   const known = getKnownProvider(resolved.providerId);
   if (known?.fixedOrigin) {
     const candidate = fixedOriginUrlKey(resolved.target.baseUrl?.trim());
@@ -388,10 +420,17 @@ function storedKeyMayGoTo(resolved: { providerId: string; inline: boolean; targe
   if (!resolved.target.baseUrl?.trim()) {
     return false;
   }
-  const allowed = [getProvider(resolved.providerId)?.baseUrl, ...officialProviderEndpoints(resolved.providerId)]
+  const stored = getProvider(resolved.providerId);
+  const storedBaseUrl = stored?.baseUrl
+    ? (normalizeConnectionBaseUrl(resolved.providerId, stored.type, stored.baseUrl) ?? stored.baseUrl)
+    : undefined;
+  const targetBaseUrl =
+    normalizeConnectionBaseUrl(resolved.providerId, resolved.target.type, resolved.target.baseUrl) ??
+    resolved.target.baseUrl;
+  const allowed = [storedBaseUrl, ...officialProviderEndpoints(resolved.providerId)]
     .filter((url): url is string => typeof url === "string" && url.length > 0)
     .map(trimSlash);
-  return allowed.includes(trimSlash(resolved.target.baseUrl));
+  return allowed.includes(trimSlash(targetBaseUrl));
 }
 
 /** The endpoints a provider's known entry offers: its default, its per-API bases and its card regions. */
@@ -413,12 +452,17 @@ function officialProviderEndpoints(providerId: string): string[] {
  */
 function providerCredentialDestination(
   providerId: string,
-  params: { baseUrl?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
+  params: { baseUrl?: string; type?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
 ): ProviderCredentialDestination {
   const known = getKnownProvider(providerId);
   const knownProvider = known !== undefined;
-  const baseUrl = params.baseUrl?.trim() ? params.baseUrl : undefined;
-  const storedBaseUrl = getProvider(providerId)?.baseUrl;
+  const baseUrl =
+    normalizeConnectionBaseUrl(providerId, params.type, params.baseUrl) ??
+    (params.baseUrl?.trim() ? params.baseUrl : undefined);
+  const stored = getProvider(providerId);
+  const storedBaseUrl = stored?.baseUrl
+    ? (normalizeConnectionBaseUrl(providerId, stored.type, stored.baseUrl) ?? stored.baseUrl)
+    : undefined;
   return {
     ...(known?.attributedKeysOnly ? { attributedOnly: true } : {}),
     ...(baseUrl ? { baseUrl } : {}),
@@ -916,30 +960,39 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, resolved.message));
       return;
     }
+    const providerId = normalizeProviderId(resolved.providerId);
+    const effectiveBaseUrl =
+      normalizeConnectionBaseUrl(providerId, resolved.target.type, resolved.target.baseUrl) ?? resolved.target.baseUrl;
+    const effectiveTarget = {
+      ...resolved.target,
+      ...(effectiveBaseUrl ? { baseUrl: effectiveBaseUrl } : {}),
+    };
     // A directly captured native ref wins; otherwise resolve the stored native
     // ref from auth-profiles. Material exists only inside this server-owned
     // provider call and is never accepted from, or returned to, the caller.
+    // Discovery stays strictly read-only: no Vault metadata, grants, or store
+    // rows are written.
     try {
       const result = credentialInput.credentialRef
-        ? await withProviderVaultCredential(
+        ? await withValidatedProviderVaultCredential(
             {
-              provider: resolved.providerId,
-              label: "default",
+              provider: providerId,
               ref: credentialInput.credentialRef,
               projectId: credentialInput.projectId,
               // A stored connection's own endpoint, or the payload's: an inline
               // payload naming none is probed at its type's default.
-              destination: providerCredentialDestination(resolved.providerId, {
-                baseUrl: resolved.target.baseUrl,
+              destination: providerCredentialDestination(providerId, {
+                baseUrl: effectiveBaseUrl,
+                type: resolved.target.type,
                 defaultsToOwnEndpoint: false,
                 requestedBy: credentialInput.requestedBy,
               }),
             },
-            async (apiKey) => await discoverProviderModels(resolved.target, { apiKey }),
+            async (apiKey) => await discoverProviderModels(effectiveTarget, { apiKey }),
           )
-        : await discoverProviderModels(resolved.target, {
-            apiKey: storedKeyMayGoTo(resolved) // secret-scan-ok: resolved credential, not a literal
-              ? await resolveProviderApiKeyFromAuthStore(resolved.providerId)
+        : await discoverProviderModels(effectiveTarget, {
+            apiKey: storedKeyMayGoTo({ ...resolved, providerId, target: effectiveTarget }) // secret-scan-ok: resolved credential, not a literal
+              ? await resolveProviderApiKeyFromAuthStore(providerId)
               : undefined,
           });
       respond(true, { result }, undefined);
@@ -1013,7 +1066,23 @@ export const providersHandlers: GatewayRequestHandlers = {
       const known = getKnownProvider(providerId);
       const existing =
         getProvider(parsed.value.id) ?? (providerId !== parsed.value.id ? getProvider(providerId) : undefined);
-      const nextBaseUrl = parsed.value.baseUrl ?? known?.baseUrl;
+      const incomingBaseUrl = normalizeConnectionBaseUrl(providerId, parsed.value.type, parsed.value.baseUrl);
+      const existingBaseUrl =
+        !known && existing?.baseUrl
+          ? (normalizeConnectionBaseUrl(providerId, existing.type, existing.baseUrl) ?? existing.baseUrl)
+          : undefined;
+      const nextBaseUrl = incomingBaseUrl ?? existingBaseUrl ?? known?.baseUrl;
+      if (isUserAddressProvider(providerId) && !nextBaseUrl) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `${providerId} requires a router baseUrl (for example https://router.example.com)`,
+          ),
+        );
+        return;
+      }
       const nextEnabled = resolveUpsertEnabled({
         requested: parsed.value.enabled,
         existing: existing?.enabled,
@@ -1055,7 +1124,8 @@ export const providersHandlers: GatewayRequestHandlers = {
         ref: credentialInput.credentialRef,
         projectId: credentialInput.projectId,
         destination: providerCredentialDestination(providerId, {
-          baseUrl: parsed.value.baseUrl,
+          baseUrl: incomingBaseUrl ?? existingBaseUrl,
+          type: parsed.value.type,
           defaultsToOwnEndpoint: true,
           requestedBy: credentialInput.requestedBy,
         }),
@@ -1066,7 +1136,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       let provenFacts: Record<string, string> = {};
       const storedCredential = proveKey
         ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
-            const proven = await proveKey({ apiKey, baseUrl: parsed.value.baseUrl ?? known?.baseUrl });
+            const proven = await proveKey({ apiKey, baseUrl: incomingBaseUrl ?? known?.baseUrl });
             provenFacts = proven?.metadata ?? {};
           })
         : await linkProviderVaultCredential(vaultInput);
@@ -1110,12 +1180,16 @@ export const providersHandlers: GatewayRequestHandlers = {
       //    catalogue row's own wire at dispatch (agents/providers/row-wire.ts,
       //    #164); an entry with no api (xAI) stores none (#867).
       const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
+      const nextApi =
+        parsed.value.api ??
+        known?.api ??
+        (isCliProxyTarget(providerId, parsed.value.type) ? "openai-completions" : undefined);
       upsertProvider(
         {
           id: parsed.value.id,
           type: parsed.value.type,
           baseUrl: nextBaseUrl,
-          api: parsed.value.api ?? known?.api,
+          api: nextApi,
           // Reconnecting never silently re-enables a switched-off provider.
           enabled: nextEnabled,
           discovery,

@@ -1,5 +1,6 @@
 import { normalizeProviderId } from "../model-selection.js";
 import { amazonBedrockConnectionProblem } from "./bedrock-connection.js";
+import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { validateGitHubCopilotCredential } from "./github-copilot-credential-validation.js";
 import {
   KimiCredentialValidationError,
@@ -59,9 +60,23 @@ function fixedOriginConnectionProblem(write: ProviderConnectionWrite): string | 
   return undefined;
 }
 
+function cliProxyConnectionProblem(write: ProviderConnectionWrite): string | undefined {
+  const id = normalizeProviderId(write.id);
+  const type = write.type?.trim().toLowerCase();
+  if (id !== "cliproxy" && type !== "cliproxy") {
+    return undefined;
+  }
+  if (write.baseUrl !== undefined && !normalizeCliProxyBaseUrl(write.baseUrl)) {
+    return "CLIProxyAPI baseUrl must be an http:// or https:// router address with no embedded credentials";
+  }
+  return undefined;
+}
+
 /** What the provider itself refuses about a write, said for the operator, or undefined when it takes it. */
 export function providerConnectionProblem(write: ProviderConnectionWrite): string | undefined {
-  return amazonBedrockConnectionProblem(write) ?? fixedOriginConnectionProblem(write);
+  return (
+    amazonBedrockConnectionProblem(write) ?? fixedOriginConnectionProblem(write) ?? cliProxyConnectionProblem(write)
+  );
 }
 
 /**

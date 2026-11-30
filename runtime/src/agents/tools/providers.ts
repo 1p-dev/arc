@@ -26,7 +26,8 @@ import {
 } from "../../judge/decisions-endpoints.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
-import { getKnownProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
+import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
+import { getKnownProvider, isUserAddressProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
@@ -149,15 +150,22 @@ function normalizeConnection(params: Record<string, unknown>) {
   const raw = textFromUnknown(params.baseUrl ?? "")
     .trim()
     .replace(/\/+$/, "");
-  const id = slugId(textFromUnknown(params.name ?? params.id ?? ""));
+  const id = slugId(textFromUnknown(params.provider ?? params.name ?? params.id ?? ""));
+  const isCliProxy = !isOllama && id === "cliproxy";
   return {
     isOllama,
     id,
     // Ollama: the native API lives at the host root (strip a trailing /api).
-    baseUrl: isOllama ? raw.replace(/\/api$/i, "") : openaiBaseUrl(raw),
+    // CLIProxyAPI: normalize to `<root>/v1` so bare-root and `/v1` addresses
+    // hit `/v1/models` and match stored connections identically.
+    baseUrl: isOllama
+      ? raw.replace(/\/api$/i, "")
+      : isCliProxy
+        ? (normalizeCliProxyBaseUrl(raw) ?? openaiBaseUrl(raw))
+        : openaiBaseUrl(raw),
     isDecisions: false,
     api: isOllama ? "ollama" : "openai-completions",
-    type: isOllama ? "ollama" : "openai_compat",
+    type: isOllama ? "ollama" : isCliProxy ? "cliproxy" : "openai_compat",
   };
 }
 
@@ -414,7 +422,7 @@ export function createProvidersTool(ctx?: {
         provider: {
           type: "string",
           description:
-            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the Vault key to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). used_for: every account of this provider. set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included). clear_cooldown: the bare provider id, which lifts EVERY account of that provider -- to lift one account, pass profileId instead. test: the provider whose account to test (with no profileId, the account that would serve a call now). sign_in: 'github-copilot', the one provider that signs in from the chat.",
+            "connect (known or plugin provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter', 'player-one-provider', 'cliproxy'). Pass `baseUrl` alongside `provider` only for providers that declare a user-set address (such as 'cliproxy'). Omit for a custom endpoint (use name+baseUrl instead). discover: optional provider id (e.g. 'cliproxy') so credential provenance is checked against that provider. used_for: every account of this provider. set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included). clear_cooldown: the bare provider id, which lifts EVERY account of that provider -- to lift one account, pass profileId instead. test: the provider whose account to test (with no profileId, the account that would serve a call now). sign_in: 'github-copilot', the one provider that signs in from the chat.",
         },
         place: {
           type: "string",
@@ -600,10 +608,17 @@ export function createProvidersTool(ctx?: {
             });
           }
           case "discover": {
-            if (!textFromUnknown(params.baseUrl ?? "").trim()) {
+            const rawDiscoverBaseUrl = textFromUnknown(params.baseUrl ?? "").trim();
+            if (!rawDiscoverBaseUrl) {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
+            if (conn.type === "cliproxy" && !normalizeCliProxyBaseUrl(rawDiscoverBaseUrl)) {
+              return err(
+                "invalid_params",
+                "baseUrl must be an http:// or https:// router address with no embedded credentials.",
+              );
+            }
             if (conn.isDecisions) {
               return err(
                 "invalid_params",
@@ -694,9 +709,40 @@ export function createProvidersTool(ctx?: {
                 }
                 regionBaseUrl = resolved.baseUrl;
               }
+              const rawBaseUrl = typeof params.baseUrl === "string" ? params.baseUrl.trim() : "";
+              const entryCard =
+                entry.card && typeof entry.card === "object" && !Array.isArray(entry.card)
+                  ? (entry.card as Record<string, unknown>)
+                  : undefined;
+              const allowsUserBaseUrl =
+                isUserAddressProvider(knownId) &&
+                Boolean(entryCard?.baseUrlField && typeof entryCard.baseUrlField === "object");
+              if (rawBaseUrl && !allowsUserBaseUrl) {
+                return err(
+                  "invalid_params",
+                  `"${knownId}" does not accept a custom baseUrl. Omit baseUrl (or pass region if offered), or connect a custom endpoint with name+baseUrl.`,
+                );
+              }
+              let userBaseUrl: string | undefined;
+              if (allowsUserBaseUrl && rawBaseUrl) {
+                const normalized = normalizeCliProxyBaseUrl(rawBaseUrl);
+                if (!normalized) {
+                  return err(
+                    "invalid_params",
+                    "baseUrl must be an http:// or https:// router address with no embedded credentials.",
+                  );
+                }
+                userBaseUrl = normalized;
+              }
+              const resolvedBaseUrl = regionBaseUrl ?? userBaseUrl;
               const res = await withLoopbackGateway(async (client) => {
                 const r = await client.request<{ profileId?: string }>("providers.connect", {
-                  provider: { id: knownId, type: knownId, ...(regionBaseUrl ? { baseUrl: regionBaseUrl } : {}) },
+                  provider: {
+                    id: knownId,
+                    type: knownId,
+                    ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+                    ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
+                  },
                   credentialRef: parsedCredentialRef.ref,
                   ...(label ? { profileLabel: label } : {}),
                   ...(projectId ? { projectId } : {}),
@@ -716,8 +762,9 @@ export function createProvidersTool(ctx?: {
               return ok({
                 provider: knownId,
                 profile: res.profileId,
+                ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
                 ...(res.usedFor ? { usedFor: res.usedFor.rows, stepOpen: res.usedFor.stepOpen } : {}),
-                note: `Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue. ${connectedUsesNote(res.usedFor)} Link another Vault key with a different label to add a second account.`,
+                note: `${allowsUserBaseUrl ? "Connected (caches flushed). Models are discovered live from the router." : "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue."} ${connectedUsesNote(res.usedFor)} Link another Vault key with a different label to add a second account.`,
               });
             }
 

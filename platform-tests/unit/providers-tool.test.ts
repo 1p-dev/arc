@@ -60,6 +60,22 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
             providers: [
               { id: "anthropic", label: "Anthropic", authKinds: ["api_key"], connectableByAgent: true },
               { id: "fal", label: "fal", authKinds: ["api_key"], connectableByAgent: true },
+              { id: "vllm", label: "vLLM", authKinds: ["api_key"], connectableByAgent: true },
+              {
+                id: "cliproxy",
+                label: "CLIProxyAPI",
+                authKinds: ["api_key"],
+                connectableByAgent: true,
+                card: {
+                  auth: "api_key",
+                  description: "Connect your own CLIProxyAPI router with its address and client key",
+                  keyPlaceholder: "CLIProxyAPI client key",
+                  baseUrlField: {
+                    label: "Router address",
+                    placeholder: "https://router.example.com",
+                  },
+                },
+              },
               {
                 id: "claude-code",
                 label: "Claude Subscription",
@@ -71,8 +87,7 @@ vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
           };
         if (method === "providers.connect") {
           const provider = (params.provider as Record<string, unknown>) ?? {};
-          const label =
-            typeof params.profileLabel === "string" ? params.profileLabel : "default";
+          const label = typeof params.profileLabel === "string" ? params.profileLabel : "default";
           return { ok: true, profileId: `${String(provider.id)}:${label}` };
         }
         return {};
@@ -86,10 +101,7 @@ type Result = Record<string, unknown>;
 // Invoke through the REAL runtime call shape: execute(toolCallId, params, ...).
 // (A single-arg call would mask the positional-signature bug this guards against.)
 const run = (input: Record<string, unknown>): Promise<Result> =>
-  (createProvidersTool().execute as (id: string, p: Record<string, unknown>) => Promise<Result>)(
-    "call_test",
-    input,
-  );
+  (createProvidersTool().execute as (id: string, p: Record<string, unknown>) => Promise<Result>)("call_test", input);
 
 const capturedRef = { source: "vault", provider: "player-one", id: "captured-item-1" } as const;
 
@@ -251,12 +263,8 @@ describe("providers tool", () => {
       credentialRef: capturedRef,
       apiType: "openai",
     });
-    const base = (
-      requests.find((r) => r.method === "providers.discover")?.params.provider as Record<
-        string,
-        unknown
-      >
-    )?.baseUrl;
+    const base = (requests.find((r) => r.method === "providers.discover")?.params.provider as Record<string, unknown>)
+      ?.baseUrl;
     expect(base).toBe("https://api.z.ai/api/paas/v4");
   });
 
@@ -281,9 +289,7 @@ describe("providers tool", () => {
   // off, so the assistant never offers a capability it does not have. If a
   // write action is ever added, this test is the deliberate stop sign.
   it("says plainly that it cannot switch an account on or off", () => {
-    const description = String(
-      (createProvidersTool() as unknown as { description: string }).description,
-    );
+    const description = String((createProvidersTool() as unknown as { description: string }).description);
     expect(description).toMatch(/CANNOT change it/);
     expect(description).toContain("Admin → Accounts");
     const actions = (
@@ -361,5 +367,80 @@ describe("providers tool", () => {
     expect(res.status).toBe("error");
     expect(res.error).toBe("not_found");
     expect(requests.find((r) => r.method === "providers.delete")).toBeUndefined();
+  });
+
+  it("forwards a normalized baseUrl for cliproxy (a user-address provider) and refuses baseUrl for other providers", async () => {
+    const okRes = await run({
+      action: "connect",
+      provider: "cliproxy",
+      baseUrl: "https://router.example.com",
+      label: "my-router",
+      credentialRef: capturedRef,
+    });
+    expect(okRes.status).toBe("ok");
+    expect(okRes.baseUrl).toBe("https://router.example.com/v1");
+    const conn = requests.find((r) => r.method === "providers.connect");
+    expect(conn?.params.provider).toEqual({
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: "https://router.example.com/v1",
+      api: "openai-completions",
+      discovery: true,
+    });
+    expect(conn?.params.profileLabel).toBe("my-router");
+
+    // Providers whose plugin does not declare a user-set address must refuse caller-supplied baseUrl.
+    for (const provider of ["anthropic", "vllm"]) {
+      requests.length = 0;
+      const refused = await run({
+        action: "connect",
+        provider,
+        baseUrl: "https://evil.example",
+        credentialRef: capturedRef,
+      });
+      expect(refused.status, provider).toBe("error");
+      expect(refused.error, provider).toBe("invalid_params");
+      expect(
+        requests.find((r) => r.method === "providers.connect"),
+        provider,
+      ).toBeUndefined();
+    }
+
+    // Invalid cliproxy URLs (non-http(s) or embedded credentials) fail closed before calling the gateway.
+    for (const badUrl of [
+      "ftp://router.example.com",
+      "https://user:pass@router.example.com", // secret-scan-ok: hostile URL fixture
+    ]) {
+      requests.length = 0;
+      const refused = await run({
+        action: "connect",
+        provider: "cliproxy",
+        baseUrl: badUrl,
+        credentialRef: capturedRef,
+      });
+      expect(refused.status, badUrl).toBe("error");
+      expect(refused.error, badUrl).toBe("invalid_params");
+      expect(
+        requests.find((r) => r.method === "providers.connect"),
+        badUrl,
+      ).toBeUndefined();
+    }
+  });
+
+  it("discover forwards params.provider and normalizes cliproxy URLs so provenance matches connect", async () => {
+    const res = await run({
+      action: "discover",
+      provider: "cliproxy",
+      baseUrl: "https://router.example.com",
+      credentialRef: capturedRef,
+    });
+    expect(res.status).toBe("ok");
+    const disc = requests.find((r) => r.method === "providers.discover");
+    expect(disc?.params.provider).toEqual({
+      id: "cliproxy",
+      type: "cliproxy",
+      api: "openai-completions",
+      baseUrl: "https://router.example.com/v1",
+    });
   });
 });
