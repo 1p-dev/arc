@@ -113,7 +113,7 @@ Five facts worth internalising:
 
 ## Tools you will use
 
-### `operator_ask(question, context?, urgency?, timeoutMs?)`
+### `operator_ask(question, context?, urgency?, reason?, timeoutMs?)`
 
 Two-way. Posts the question to every configured channel and polls for a reply for up to ~60s.
 
@@ -130,28 +130,28 @@ Pass `options` (two to ten short choices) when the answer is one of a few: the o
 ```
 operator_ask({
   question: "The draft is ready. Send it?",
-  urgency: "normal",   // or "critical" / "fyi"
+  urgency: "normal",   // or "urgent" (with reason) / "low"; legacy "critical" / "fyi" accepted for two releases
 })
 ```
 
-Use `urgency: "critical"` for things that should wake the operator (fans out to every urgent-tier channel they configured). Use `"fyi"` for things that just want to be seen eventually.
+Choose the level by how much it matters, never by where you want it to go. **Urgent**: it should reach them now, whatever they are doing; give a one-line reason, which they see. **Normal**: most things. **Low**: for the record; they see it when they look.
 
 ### `questions(action, ...)`
 
-Asks the operator questions and manages your open ones: `ask` (`urgency` `quiet`, `normal` or `urgent`; quiet stays off their channels and is pushed once if still unanswered after `remindAfterMinutes`), `list`, `update`, `replace`, `withdraw`, `answered_here` and `remind`. It returns at once, and the answer arrives in this chat. It acts only on questions this chat asked. `operator_ask` still works.
+Asks the operator questions and manages your open ones: `ask` (`urgency` `normal` or `urgent`). There is no quiet: whether a Normal question waits in the browser first or goes to their phone is their mode's choice. Also `list`, `update`, `replace`, `withdraw`, `answered_here` and `remind`. It returns at once, and the answer arrives in this chat. It acts only on questions this chat asked. `operator_ask` still works, and the old level words (`critical`, `fyi`, `quiet`) stay accepted for two releases.
 
 ### `operator_answer(requestId, answer)`
 
 Only in a channel conversation (Telegram, Slack and the like) that lists open questions from other chats: passes the operator's answer, given here in their words, to the chat that asked. Use it only when you are sure which question the message answers.
 
-### `operator_notify(message, urgency?)`
+### `operator_notify(message, urgency?, reason?)`
 
 One-way. Fire-and-forget. Fans out the same way but does not wait. Returns `{ notified, channels }`. A notice that reaches in-app also shows in the bell, unread until the operator opens the bell.
 
 ```
 operator_notify({
   message: "Daily report uploaded to Drive",
-  urgency: "fyi",
+  urgency: "low",
 })
 ```
 
