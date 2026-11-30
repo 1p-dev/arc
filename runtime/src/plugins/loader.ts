@@ -62,6 +62,7 @@ import type {
   PluginFormat,
   PluginLogger,
 } from "./types.js";
+import { checkVitestSourcePluginLoad } from "./vitest-source-plugin-load.js";
 
 export type PluginLoadResult = PluginRegistry;
 
@@ -1360,6 +1361,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
         }
       } else {
+        if (candidate.origin === "bundled") {
+          checkVitestSourcePluginLoad({ pluginId: record.id, source: safeSource });
+        }
         mod = getJiti(safeSource)(safeSource) as PlayerOnePluginModule;
       }
     } catch (err) {
