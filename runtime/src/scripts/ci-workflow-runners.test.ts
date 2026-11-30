@@ -39,7 +39,16 @@ const WORKFLOWS = [resolve(process.cwd(), ".github/workflows"), resolve(process.
 
 const BOX_LABELS = new Set(["runner-host", "runner-host"]);
 /** Jobs that are GitHub-hosted on purpose: they hold publishing rights the box must never have. */
-const HOSTED_BY_DESIGN = new Set(["player-one-vault-build.yml:build_and_publish", "web-sdk-publish.yml:publish"]);
+const HOSTED_BY_DESIGN = new Set([
+  "player-one-vault-build.yml:build_and_publish",
+  "web-sdk-publish.yml:publish",
+  // The UI CDN's R2 write key, a publishing credential: no runner-host job may hold it (Ops' rule; Mai, under
+  // Frank's word, 30 Nov 2026). These two are the only jobs given it; see UI_ASSETS_R2_JOBS below.
+  "ui-build.yml:ui-assets-cdn",
+  "ui-assets-backfill.yml:copy",
+]);
+/** The only jobs that may name the UI CDN's R2 secrets, each also in HOSTED_BY_DESIGN. */
+const UI_ASSETS_R2_JOBS = new Set(["ui-build.yml:ui-assets-cdn", "ui-assets-backfill.yml:copy"]);
 /** Jobs on another machine of ours, by its own label. */
 const OTHER_SELF_HOSTED = new Map([["models-publish.yml:publish", "runner-host"]]);
 const DISPATCH_HOSTED =
@@ -543,6 +552,164 @@ jobs:
 `);
     expect(injectionProblems("x.yml", workflow)).toEqual([
       'x.yml:build: step "Resolve" pastes an input into its script',
+    ]);
+  });
+});
+
+/**
+ * Where a job could read the UI CDN's R2 key: by its name (expression contexts and property names are
+ * case-insensitive, so any case), or every secret at once (toJSON(secrets), or secrets[...] with a computed name).
+ * A workflow-level env reaches every job of the file. A called workflow's own jobs are checked in its own file.
+ */
+const R2_NAME = /ui_assets_r2_/i;
+const BULK_READ = /tojson\s*\(\s*secrets\s*\)|\bsecrets\s*\[/i;
+
+/** Jobs that could read the R2 key outside the named list, and named jobs that are not GitHub-hosted or are gone. */
+function uiAssetsR2Problems(
+  files: Array<[string, Workflow]>,
+  named: ReadonlySet<string> = UI_ASSETS_R2_JOBS,
+): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const [name, workflow] of files) {
+    const top = JSON.stringify((workflow as { env?: unknown }).env ?? {});
+    if (R2_NAME.test(top) || BULK_READ.test(top)) {
+      problems.push(`${name}: its workflow-level env reaches every job with the R2 key`);
+    }
+    for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+      const key = `${name}:${id}`;
+      const text = JSON.stringify(job);
+      if (named.has(key)) {
+        seen.add(key);
+        const placement = job.uses ? { kind: "a call", detail: job.uses } : placementOf(job["runs-on"]);
+        if (placement.kind !== "hosted") {
+          problems.push(`${key}: holds the R2 key, so it must be GitHub-hosted, not ${placement.detail}`);
+        }
+        continue;
+      }
+      if (R2_NAME.test(text)) {
+        problems.push(`${key}: names UI_ASSETS_R2_* outside the named hosted jobs`);
+      } else if (BULK_READ.test(text)) {
+        problems.push(`${key}: reads every secret, the R2 key with them`);
+      }
+    }
+  }
+  for (const key of named) {
+    if (!seen.has(key)) {
+      problems.push(`${key}: named for the R2 key but not found`);
+    }
+  }
+  return problems;
+}
+
+describe("only the named GitHub-hosted jobs hold the UI CDN's R2 key", () => {
+  it("names it in no other job, and only in hosted ones", () => {
+    expect(uiAssetsR2Problems(workflowFiles())).toEqual([]);
+  });
+
+  it("names it in the CDN copy of ui-build.yml and in the backfill, and nowhere in the box build", () => {
+    const all = new Map(workflowFiles());
+    const build = all.get("ui-build.yml")!;
+    expect(JSON.stringify(build.jobs!["build-and-push"])).not.toMatch(R2_NAME);
+    expect(JSON.stringify(build.jobs!["ui-assets-cdn"])).toMatch(/secrets\.UI_ASSETS_R2_ACCESS_KEY_ID/);
+    expect(build.jobs!["ui-assets-cdn"]).toMatchObject({
+      needs: ["build-and-push"],
+      // Off until Ops sets UI_ASSETS_CDN_HOSTED on Frank's yes to the hosted minutes.
+      if: "needs.build-and-push.outputs.publish == 'true' && vars.UI_ASSETS_CDN_HOSTED == 'true'",
+      "continue-on-error": true,
+    });
+    const backfill = all.get("ui-assets-backfill.yml")!.jobs!.copy;
+    expect(JSON.stringify(backfill)).toMatch(/secrets\.UI_ASSETS_R2_ACCESS_KEY_ID/);
+    expect(backfill.if).toBe("vars.UI_ASSETS_CDN_HOSTED == 'true'");
+    for (const key of UI_ASSETS_R2_JOBS) {
+      expect(HOSTED_BY_DESIGN.has(key), key).toBe(true);
+    }
+  });
+
+  // Each case is its own job, which every other guard here accepts, so each line below is one guard's own proof.
+  it("refuses the key on the box, in any case, by a computed name, through the file's env, and on a call", () => {
+    const named = new Set(["x.yml:cdn"]);
+    const key = "${{ secrets.UI_ASSETS_R2_ACCESS_KEY_ID }}";
+    const files: Array<[string, Workflow]> = [
+      [
+        "x.yml",
+        fixture(`
+on: workflow_dispatch
+jobs:
+  cdn:
+    runs-on: ubuntu-24.04
+    steps:
+      - env: { K: "${key}" }
+        run: true
+  on_box:
+    runs-on: [self-hosted, runner-host]
+    steps:
+      - env: { K: "${key}" }
+        run: true
+  lower_case:
+    runs-on: [self-hosted, runner-host]
+    env: { K: "\${{ secrets.ui_assets_r2_secret_access_key }}" }
+  dispatch_hosted:
+    runs-on: \${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
+    steps:
+      - env: { K: "${key}" }
+        run: true
+  every_secret:
+    runs-on: [self-hosted, runner-host]
+    steps:
+      - env: { ALL: "\${{ toJSON(secrets) }}" }
+        run: true
+  computed_name:
+    runs-on: [self-hosted, runner-host]
+    steps:
+      - env: { K: "\${{ secrets[format('{0}_KEY', 'X')] }}" }
+        run: true
+  other_hosted:
+    runs-on: ubuntu-24.04
+    steps:
+      - env: { K: "${key}" }
+        run: true
+  call:
+    uses: ./.github/workflows/y.yml
+    secrets: { K: "${key}" }
+  clean_box:
+    runs-on: [self-hosted, runner-host]
+    steps:
+      - env: { E: "\${{ vars.UI_ASSETS_BUCKET }} \${{ secrets.GITHUB_TOKEN }}" }
+        run: true
+`),
+      ],
+      ["top.yml", fixture(`on: workflow_dispatch\nenv: { K: "${key}" }\njobs: {}`)],
+    ];
+    expect(uiAssetsR2Problems(files, named)).toEqual([
+      "x.yml:on_box: names UI_ASSETS_R2_* outside the named hosted jobs",
+      "x.yml:lower_case: names UI_ASSETS_R2_* outside the named hosted jobs",
+      "x.yml:dispatch_hosted: names UI_ASSETS_R2_* outside the named hosted jobs",
+      "x.yml:every_secret: reads every secret, the R2 key with them",
+      "x.yml:computed_name: reads every secret, the R2 key with them",
+      "x.yml:other_hosted: names UI_ASSETS_R2_* outside the named hosted jobs",
+      "x.yml:call: names UI_ASSETS_R2_* outside the named hosted jobs",
+      "top.yml: its workflow-level env reaches every job with the R2 key",
+    ]);
+  });
+
+  it("refuses a named job on the box, on the dispatch-only form, as a call, or gone", () => {
+    const named = new Set(["x.yml:box", "x.yml:steerable", "x.yml:call", "x.yml:renamed"]);
+    const workflow = fixture(`
+on: workflow_dispatch
+jobs:
+  box:
+    runs-on: [self-hosted, runner-host]
+  steerable:
+    runs-on: \${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
+  call:
+    uses: ./.github/workflows/y.yml
+`);
+    expect(uiAssetsR2Problems([["x.yml", workflow]], named)).toEqual([
+      "x.yml:box: holds the R2 key, so it must be GitHub-hosted, not runner-host",
+      "x.yml:steerable: holds the R2 key, so it must be GitHub-hosted, not runner-host",
+      "x.yml:call: holds the R2 key, so it must be GitHub-hosted, not ./.github/workflows/y.yml",
+      "x.yml:renamed: named for the R2 key but not found",
     ]);
   });
 });

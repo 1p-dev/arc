@@ -56,6 +56,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # For ui-assets-cdn below: whether this run published, and the image it pushed.
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      digest: ${{ steps.push.outputs.digest }}
 
     steps:
       - name: Checkout repository
@@ -94,9 +98,11 @@ jobs:
             *-*) STABLE=false ;;
             *)   STABLE=true ;;
           esac
-          echo "version=${VERSION:-0.0.0}" >> "$GITHUB_OUTPUT"
-          echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
-          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=${VERSION:-0.0.0}"
+            echo "stable=$STABLE"
+            echo "publish=$PUBLISH"
+          } >> "$GITHUB_OUTPUT"
 
       # Build into the runner's Docker first and prove the image, THEN publish.
       # The verification below is the only thing that runs a real nginx against
@@ -168,19 +174,57 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Player One's CDN for the UI's /assets/ (docs/technical/operate/ui-asset-origin.md,
-      # "Player One's CDN"): the files of the image just published, by its
-      # digest, into the bucket(s) in UI_ASSETS_BUCKET. It only adds. Without its
-      # settings it warns and the build goes on; a failed copy leaves the release
-      # published and green, since the UI serves its own files until the CDN has
-      # them, and ui-assets-backfill.yml copies the tag again.
+  # Player One's CDN for the UI's /assets/ (docs/technical/operate/ui-asset-origin.md,
+  # "Player One's CDN"): the files of the image build-and-push just published,
+  # by its digest, into the bucket(s) in UI_ASSETS_BUCKET. It only adds.
+  # Its own job on GitHub's ubuntu-24.04, never on the build box: the R2 write
+  # key is a publishing credential, and the box carries none (Ops' rule; Mai,
+  # under Frank's word, 30 Nov 2026), the same split as the Vault build. Only
+  # this job is given the R2 secrets; runtime/src/scripts/ci-workflow-runners.test.ts
+  # names it and refuses them on any other job.
+  # continue-on-error: a failed copy leaves the release published and green,
+  # since the UI serves its own files until the CDN has them ("The check" in the
+  # doc above), and ui-assets-backfill.yml copies the tag again. Without its
+  # settings the script warns and exits 0.
+  # Off until the repository variable UI_ASSETS_CDN_HOSTED is 'true': Ops sets it
+  # on Frank's yes to the hosted minutes. Unset, no tag or dispatch runs it.
+  ui-assets-cdn:
+    needs: [build-and-push]
+    if: needs.build-and-push.outputs.publish == 'true' && vars.UI_ASSETS_CDN_HOSTED == 'true'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      # The workflow's own commit, not the dispatch's ref input: the job that
+      # holds the key runs only the script this workflow file came with.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Copy the UI assets to the CDN
-        if: steps.version.outputs.publish == 'true'
-        continue-on-error: true
         env:
           UI_ASSETS_BUCKET: ${{ vars.UI_ASSETS_BUCKET }}
           UI_ASSETS_R2_ENDPOINT: ${{ vars.UI_ASSETS_R2_ENDPOINT }}
           UI_ASSETS_R2_ACCESS_KEY_ID: ${{ secrets.UI_ASSETS_R2_ACCESS_KEY_ID }}
           UI_ASSETS_R2_SECRET_ACCESS_KEY: ${{ secrets.UI_ASSETS_R2_SECRET_ACCESS_KEY }}
-          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
-        run: bash scripts/ci/ui-assets-to-cdn.sh "$IMAGE"
+          DIGEST: ${{ needs.build-and-push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::build-and-push gave no image digest: '$DIGEST'"
+            exit 1
+          fi
+          bash scripts/ci/ui-assets-to-cdn.sh "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
