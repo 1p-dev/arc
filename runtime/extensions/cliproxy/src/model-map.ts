@@ -415,7 +415,8 @@ function applyUpstreamChannel(
     ? undefined
     : channel.variantName
       ? `${mapped.name} (${channel.variantName})`
-      : (routerName ?? (channel.ceilingName && naming.bareListed ? `${mapped.name} (${channel.ceilingName})` : undefined));
+      : (routerName ??
+        (channel.ceilingName && naming.bareListed ? `${mapped.name} (${channel.ceilingName})` : undefined));
   return {
     ...mapped,
     ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),

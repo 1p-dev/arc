@@ -6,11 +6,7 @@ import {
   type EffortSpec,
   effortSpecForModel,
 } from "../../catalog/curated-models.js";
-import {
-  hasRouterEffortLimits,
-  limitEffortSpecForRouterId,
-  routerPinnedEffort,
-} from "../../catalog/effort-ladder.js";
+import { hasRouterEffortLimits, limitEffortSpecForRouterId, routerPinnedEffort } from "../../catalog/effort-ladder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import {
