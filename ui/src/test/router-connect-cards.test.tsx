@@ -315,6 +315,9 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
 
     // A new one moves the router's other account and its management key with it: named, and asked once.
     fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
+    // The data terms are the endpoint's, so a new address asks them again.
+    const newTerms = screen.getByRole("checkbox", { name: /I understand/ }) as HTMLInputElement;
+    if (!newTerms.checked) fireEvent.click(newTerms);
     const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
     expect(notice).toHaveTextContent("Work router");
     expect(notice).toHaveTextContent("the router's management key");
