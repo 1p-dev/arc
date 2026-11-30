@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Plus, Search, X } from "lucide-react";
 import { DialogClose, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
@@ -18,6 +18,9 @@ import {
   isSubscriptionServed,
   providerRow,
   routerPicksAccount,
+  isCataloguedModel,
+  splitUnclassified,
+  UNCLASSIFIED_MODELS,
 } from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
@@ -207,6 +210,8 @@ export function ModelPickerPanel({
   const [query, setQuery] = useState("");
   const [chosenFamily, setChosenFamily] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Groups whose "More models" fold the operator opened, in memory only (group ids are not stable).
+  const [openUnclassified, setOpenUnclassified] = useState<ReadonlySet<string>>(() => new Set());
   const [providerStop, setProviderStop] = useState<string | null>(null);
   const [modelStop, setModelStop] = useState<string | null>(null);
 
@@ -495,6 +500,7 @@ export function ModelPickerPanel({
           }
           routerPicks={routerPicksAccount(model, connected.routers)}
           hideUpstream={!showProvider && groupNamesRowUpstream(family.id, model)}
+          muted={!isCataloguedModel(model)}
         />
       );
     });
@@ -512,8 +518,15 @@ export function ModelPickerPanel({
       </>
     );
   } else if (shownFamily) {
-    const { agentic, nonAgentic } = splitByAgentic(shownFamily.models, routingModel);
+    // The catalogue's models first; the ones it doesn't know behind a "More models" fold, muted (Frank, 30 Nov).
+    // A model in use (this chat's pick or pin, the routed model) is never folded.
+    const inUse = (m: ModelChoice) =>
+      [effectiveModel, activeModel, routingModel].some((ref) => matchesModelRef(`${m.provider}/${m.id}`, ref));
+    const { main, folded } = splitUnclassified(shownFamily.models, inUse);
+    const { agentic, nonAgentic } = splitByAgentic(main, routingModel);
     const kind = shownFamily.accountKind;
+    const foldOpen = openUnclassified.has(shownFamily.id);
+    const foldId = `more-models-${shownFamily.id}`;
     modelsBody = (
       <>
         <div className={GROUP_LABEL}>
@@ -532,6 +545,38 @@ export function ModelPickerPanel({
               false,
             )}
           </>
+        )}
+        {folded.length > 0 && (
+          <button
+            type="button"
+            data-unclassified-toggle
+            aria-expanded={foldOpen}
+            aria-controls={foldId}
+            title={UNCLASSIFIED_MODELS.title}
+            onClick={() =>
+              setOpenUnclassified((cur) => {
+                const next = new Set(cur);
+                if (next.has(shownFamily.id)) next.delete(shownFamily.id);
+                else next.add(shownFamily.id);
+                return next;
+              })
+            }
+            className={cn(GROUP_LABEL, "mt-1 flex w-full items-center gap-1 rounded-[6px] text-left outline-none hover:text-foreground focus-visible:text-foreground")}
+          >
+            <ChevronRight
+              className={cn("h-3 w-3 shrink-0 transition-transform motion-reduce:transition-none", foldOpen && "rotate-90")}
+              aria-hidden
+            />
+            {UNCLASSIFIED_MODELS.label} ({folded.length})
+          </button>
+        )}
+        {folded.length > 0 && foldOpen && (
+          <div id={foldId} role="group" aria-label={UNCLASSIFIED_MODELS.label} data-unclassified-models>
+            {rowsFor(
+              folded.map((model) => ({ family: shownFamily, model })),
+              false,
+            )}
+          </div>
         )}
       </>
     );

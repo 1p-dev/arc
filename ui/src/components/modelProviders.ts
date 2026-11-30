@@ -343,6 +343,47 @@ export function groupModelsByFamily<T extends { provider: string; upstreams?: re
 }
 
 /* -------------------------------------------------------------------------- */
+/* Unclassified models                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Whether a row is in the catalogue: it carries the catalogue's grades. Every
+ * catalogue row has `capabilities` (a router row gets them when it maps to a
+ * catalogue row), and a model a provider or router only listed has none, which
+ * is also why it shows no grades, "?" for its window and the reasoning warning.
+ */
+export function isCataloguedModel(model: { capabilities?: Record<string, unknown> }): boolean {
+  return !!model.capabilities && Object.keys(model.capabilities).length > 0;
+}
+
+/** The words for the fold that holds a group's models the catalogue does not know, shared by both pickers. */
+export const UNCLASSIFIED_MODELS = {
+  label: "More models",
+  title: "Models this provider lists that Arc's catalogue doesn't know yet: no grades, window or effort to go on. They still work.",
+} as const;
+
+/**
+ * A group's rows for the pickers (Frank, 30 Nov): the catalogue's models in the
+ * main list, then a closed "More models (n)" fold holding the ones it does not
+ * know, each part in the order given. A model in use (the chat's pick, its pin,
+ * the routed model) is never folded: it stays in the main list, muted. A group
+ * with no catalogue models shows them all in the main list, muted, with no fold.
+ */
+export function splitUnclassified<T extends { capabilities?: Record<string, unknown> }>(
+  models: readonly T[],
+  inUse: (model: T) => boolean = () => false,
+): { main: T[]; folded: T[] } {
+  if (!models.some(isCataloguedModel)) return { main: [...models], folded: [] };
+  const main: T[] = [];
+  const folded: T[] = [];
+  for (const model of models) {
+    if (isCataloguedModel(model) || inUse(model)) main.push(model);
+    else folded.push(model);
+  }
+  return { main, folded };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Subscription billing                                                       */
 /* -------------------------------------------------------------------------- */
 

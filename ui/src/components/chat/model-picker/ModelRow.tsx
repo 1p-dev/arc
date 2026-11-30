@@ -50,6 +50,7 @@ export function ModelRow({
   providerLogo,
   routerPicks,
   hideUpstream,
+  muted,
 }: {
   model: ModelChoice;
   facts: ModelRowFacts;
@@ -74,6 +75,8 @@ export function ModelRow({
   routerPicks?: boolean;
   /** The row is shown in the group of the service its "via" tag names, so the tag is left out. */
   hideUpstream?: boolean;
+  /** A model the catalogue doesn't know: shown greyer, still selectable (Frank, 30 Nov). */
+  muted?: boolean;
 }) {
   const detailsId = useId();
   const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream });
@@ -105,6 +108,7 @@ export function ModelRow({
   return (
     <div
       data-model-row={facts.fullId}
+      data-unclassified={muted || undefined}
       data-selected={facts.isSelected || undefined}
       data-highlighted={highlighted || undefined}
       className={cn(
@@ -148,7 +152,7 @@ export function ModelRow({
           {providerLogo && (
             <ProviderLogo logo={providerLogo.logo} providerId={providerLogo.providerId} size="sm" title={providerLogo.label} />
           )}
-          <span className={cn("min-w-0 truncate font-medium", unusable && "text-muted-foreground")}>
+          <span className={cn("min-w-0 truncate font-medium", (unusable || muted) && "text-muted-foreground")}>
             {facts.name}
           </span>
           {facts.isSelected && (
@@ -163,7 +167,7 @@ export function ModelRow({
             {facts.spec}
           </span>
         </span>
-        <span className="flex flex-wrap gap-1">
+        <span className={cn("flex flex-wrap gap-1", muted && "opacity-70")}>
           {facts.availability?.chip && (
             <span
               title={facts.availability.chip.title}
