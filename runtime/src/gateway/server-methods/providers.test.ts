@@ -56,6 +56,9 @@ function call(method: string, params: Record<string, unknown>) {
 }
 
 const ok = (respond: ReturnType<typeof vi.fn>) => respond.mock.calls[0] as RespondCall | undefined;
+/** The rows a providers.list call answered with. */
+const listed = (respond: ReturnType<typeof vi.fn>) =>
+  (ok(respond)?.[1] as { providers?: Array<{ id: string; needsAddress?: boolean }> } | undefined)?.providers ?? [];
 
 describe("providers.* handlers", () => {
   let root: string;
@@ -203,7 +206,7 @@ describe("providers.* handlers", () => {
     upsertProvider({ id: "m5", type: "openai_compat", enabled: true, discovery: true }, "seed");
     const blank = call("providers.list", {});
     await blank.run();
-    const rows = (ok(blank.respond)?.[1] as { providers: Array<{ id: string; needsAddress?: boolean }> }).providers;
+    const rows = listed(blank.respond);
     expect(rows.find((row) => row.id === "cliproxy")?.needsAddress).toBe(true);
     expect(rows.find((row) => row.id === "m5")).not.toHaveProperty("needsAddress");
 
@@ -213,7 +216,7 @@ describe("providers.* handlers", () => {
     );
     const set = call("providers.list", {});
     await set.run();
-    const after = (ok(set.respond)?.[1] as { providers: Array<{ id: string; needsAddress?: boolean }> }).providers;
+    const after = listed(set.respond);
     expect(after.find((row) => row.id === "cliproxy")).not.toHaveProperty("needsAddress");
   });
 

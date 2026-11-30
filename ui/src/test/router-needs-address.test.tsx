@@ -7,7 +7,7 @@
  * card on the SAME account: what that card saves keeps the account's label, so no second `cliproxy:default` appears.
  */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 
@@ -139,7 +139,8 @@ describe("the router's window: its Address and Change", () => {
     await openWindow(ROUTER.id);
     expect(state.modal?.address?.value).toBe("https://providers.1p.dev/v1");
 
-    state.modal?.address?.onChange?.();
+    act(() => state.modal?.address?.onChange?.());
+    await waitFor(() => expect(state.openings.length).toBeGreaterThan(0));
     expect(state.openings.at(-1)).toEqual({
       step: "connect",
       providerId: "cliproxy",

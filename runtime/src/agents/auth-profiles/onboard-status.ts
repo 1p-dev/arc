@@ -608,9 +608,7 @@ function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
 }
 
 function enabledStoreProviderIds(rows: readonly StoreProviderRow[]): string[] {
-  return rows
-    .filter((row) => row.enabled)
-    .map((row) => row.id);
+  return rows.filter((row) => row.enabled).map((row) => row.id);
 }
 
 /**
