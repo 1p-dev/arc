@@ -642,9 +642,13 @@ export async function routeNotification(
       if (canAttemptStep(step, options)) {
         stepsToDispatch.push(step);
       } else if (strict) {
+        const error =
+          !step.channel && options?.fallbackSender && step.targets.length === 0
+            ? "no_target_configured"
+            : (step.unavailableReason ?? "channel_not_registered");
         failedChannels.push({
           channel: step.channelId,
-          error: step.unavailableReason ?? "channel_not_registered",
+          error,
         });
       }
     }

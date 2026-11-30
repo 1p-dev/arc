@@ -1055,7 +1055,7 @@ describe("operator.testChannel (A11)", () => {
     const { ok, payload } = await call("operator.testChannel", { channel: "telegram" });
 
     expect(ok).toBe(true);
-    expect(payload).toMatchObject({ ok: true, notified: ["telegram", "in-app"], failed: [] });
+    expect(payload).toMatchObject({ ok: true, notified: ["telegram"], failed: [] });
     expect(mocks.sendRuntimeChannelMessage).toHaveBeenCalledTimes(1);
     const [, sent] = mocks.sendRuntimeChannelMessage.mock.calls[0] as [unknown, Record<string, unknown>];
     expect(sent).toMatchObject({ channel: "telegram", to: "1", sessionKeyPrefix: "operator" });
@@ -1079,7 +1079,7 @@ describe("operator.testChannel (A11)", () => {
     expect(ok).toBe(true);
     expect(payload).toMatchObject({
       ok: false,
-      notified: ["in-app"],
+      notified: [],
       failed: [{ channel: "telegram[personal]", error: "chat not found" }],
       error: "chat not found",
     });

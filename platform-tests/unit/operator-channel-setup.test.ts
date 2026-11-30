@@ -151,7 +151,7 @@ describe("setupOperatorChannel: the config reader (wiring 1)", () => {
       channels: ["telegram"],
     });
 
-    expect(notifiedChannels).toEqual(["telegram", "in-app"]);
+    expect(notifiedChannels).toEqual(["telegram"]);
     const [, sent] = mocks.sendRuntimeChannelMessage.mock.calls[0] as [unknown, Record<string, unknown>];
     // The legacy single-object shape was normalised and the number coerced.
     expect(sent.to).toBe("12345");

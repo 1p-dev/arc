@@ -218,6 +218,7 @@ describe("targetResolver — kind: 'operator'", () => {
       verified: true,
       verifiedBy: "operator",
     });
+    switchContactMode({ contactId: operator.id, modeId: "work" });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(activeBinding("agent:main:tg:1234"));
 
     const res = await resolveAskTarget(
@@ -423,6 +424,7 @@ describe("targetResolver — kind: 'operator'", () => {
       verified: true,
       verifiedBy: "operator",
     });
+    switchContactMode({ contactId: operator.id, modeId: "work" });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(
@@ -465,6 +467,7 @@ describe("targetResolver — kind: 'operator'", () => {
       verifiedBy: "operator",
     });
     reorderChannels(operator.id, [web.id, dummy.id]);
+    switchContactMode({ contactId: operator.id, modeId: "work" });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(

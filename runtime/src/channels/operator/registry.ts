@@ -752,7 +752,7 @@ function createLegacyFallbackSender(params: {
   const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, { explain });
   const text = operatorRequestChannelText(request);
 
-  return async ({ channelId, targets }): Promise<NotificationDeliveryResult> => {
+  return async ({ channelId, targets, step }): Promise<NotificationDeliveryResult> => {
     if (channelId === WEB_UI_NOTIFICATION_CHANNEL_ID && !getNotificationChannel(WEB_UI_NOTIFICATION_CHANNEL_ID)) {
       return { ok: true };
     }
@@ -774,7 +774,25 @@ function createLegacyFallbackSender(params: {
     let anyOk = false;
 
     for (let i = 0; i < targets.length; i += 1) {
-      const target = targets[i];
+      const rawTarget = targets[i];
+      // When no NotificationChannel is registered, `contactRowToNotificationTarget`
+      // synthesizes an `address` key even when `targetMetadata` already holds the
+      // legacy key (e.g. `chat_id`); strip that duplicate so legacy outbound senders
+      // see the exact configured target object.
+      let target = rawTarget;
+      if (
+        !step.declaration &&
+        typeof rawTarget.address === "string" &&
+        (rawTarget.chat_id === rawTarget.address ||
+          rawTarget.user_id === rawTarget.address ||
+          rawTarget.jid === rawTarget.address ||
+          rawTarget.phone === rawTarget.address ||
+          rawTarget.to === rawTarget.address)
+      ) {
+        const rest = { ...rawTarget };
+        delete rest.address;
+        target = rest;
+      }
       const tag = target.label
         ? `${channelId}[${target.label}]`
         : targets.length > 1
