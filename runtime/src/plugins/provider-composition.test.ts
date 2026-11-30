@@ -781,7 +781,9 @@ module.exports = {
     // 2. resolveUsageProvidersFromManifests: disabled-only-meter is excluded.
     expect(resolveUsageProvidersFromManifests({ config: disabledCfg })).not.toContain("disabled-only-meter");
 
-    // 3. resolveAvailableProviders: disabled same-id non-bundled plugin does NOT hide bundled anthropic.
+    // 3. resolveAvailableProviders: a non-bundled same-id copy excluded by
+    // plugins.allow does NOT hide the bundled provider (bundledProviderAllowlistCompat
+    // keeps bundled xai enabled, whereas previously overridden=Set(nonBundledIds) hid it).
     const disabledOtherRoot = writePluginFixture({
       id: "xai",
       manifest: {
@@ -794,7 +796,7 @@ module.exports = {
       plugins: {
         enabled: true,
         load: { paths: [disabledOtherRoot] },
-        entries: { xai: { enabled: false } },
+        allow: ["anthropic"],
       },
     };
     const available = resolveAvailableProviders({ config: xaiDisabledCfg });
