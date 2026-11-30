@@ -210,7 +210,9 @@ export function withAccountKind(row: Record<string, unknown>): Record<string, un
 
 /** An account row's `billing` in the words the pages show ("Pay per use"), plus read-only ownerBilling note. */
 function withBillingWords(row: Record<string, unknown>): Record<string, unknown> {
-  const out = isBillingPhrase(row.billing) ? { ...row, billing: BILLING_PHRASE_LABELS[row.billing] } : { ...row };
+  const out: Record<string, unknown> = isBillingPhrase(row.billing)
+    ? { ...row, billing: BILLING_PHRASE_LABELS[row.billing] }
+    : { ...row };
   const owner = row.ownerBilling as
     | { configurable?: boolean; default?: { mode?: unknown }; models?: Record<string, { mode?: unknown }> }
     | undefined;

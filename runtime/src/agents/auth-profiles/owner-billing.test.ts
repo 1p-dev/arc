@@ -57,7 +57,7 @@ describe("auth-profiles owner-billing eligibility and persistence", () => {
           "anthropic:api": { type: "api_key", provider: "anthropic", key: "sk-ant" },
         },
         accountPlace: { "1p-provider:default": "not_routable" },
-        operatorDisabled: { "1p-provider:default": { setAt: 1000, until: null } },
+        operatorDisabled: { "1p-provider:default": { setAt: 1000 } },
       };
       saveAuthProfileStore(initial, agentDir);
 
@@ -91,7 +91,7 @@ describe("auth-profiles owner-billing eligibility and persistence", () => {
       // Verify D-1130: setting Flat rate never mutated accountPlace or operatorDisabled.
       let loaded = loadAuthProfileStoreForAgent(agentDir);
       expect(loaded.accountPlace?.["1p-provider:default"]).toBe("not_routable");
-      expect(loaded.operatorDisabled?.["1p-provider:default"]).toEqual({ setAt: 1000, until: null });
+      expect(loaded.operatorDisabled?.["1p-provider:default"]).toEqual({ setAt: 1000 });
       expect(resolveStoredProfileOwnerBilling(loaded, "1p-provider:default").mode).toBe("flat_rate");
       expect(resolveStoredProfileOwnerBilling(loaded, "1p-provider:default", "claude-opus-4-6").mode).toBe(
         "pay_per_use",

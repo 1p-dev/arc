@@ -81,12 +81,12 @@ export async function setAccountOwnerBilling(
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
-      const entry = fresh.profiles[params.profileId];
-      if (!entry) {
+      const profile = fresh.profiles[params.profileId];
+      if (!profile) {
         refused = "unknown_account";
         return false;
       }
-      if (!supportsOwnerBillingProvider(entry.provider, entry)) {
+      if (!supportsOwnerBillingProvider(profile.provider, profile)) {
         refused = "not_configurable";
         return false;
       }
@@ -136,12 +136,12 @@ export async function setModelOwnerBilling(
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
-      const entry = fresh.profiles[params.profileId];
-      if (!entry) {
+      const profile = fresh.profiles[params.profileId];
+      if (!profile) {
         refused = "unknown_account";
         return false;
       }
-      if (!supportsOwnerBillingProvider(entry.provider, entry)) {
+      if (!supportsOwnerBillingProvider(profile.provider, profile)) {
         refused = "not_configurable";
         return false;
       }
@@ -192,12 +192,12 @@ export async function clearModelOwnerBillingOverrides(
   const store = await deps.update({
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     updater: (fresh) => {
-      const entry = fresh.profiles[params.profileId];
-      if (!entry) {
+      const profile = fresh.profiles[params.profileId];
+      if (!profile) {
         refused = "unknown_account";
         return false;
       }
-      if (!supportsOwnerBillingProvider(entry.provider, entry)) {
+      if (!supportsOwnerBillingProvider(profile.provider, profile)) {
         refused = "not_configurable";
         return false;
       }
