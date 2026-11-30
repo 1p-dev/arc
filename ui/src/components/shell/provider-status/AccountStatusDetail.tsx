@@ -17,11 +17,12 @@ import { BillingChip } from "@/components/routing-list/BillingChip";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
-import { headerChipProviderId, type HeaderChip, type HeaderStatusTab } from "./header-chips";
+import { headerChipProviderId, isRouterUsage, type HeaderChip, type HeaderStatusTab } from "./header-chips";
 import { accountHasDetails, detailFlag, detailString, planTierLabel } from "./account-plan";
 import { AccountAlertLine } from "./AccountAlertLine";
 import { ProviderUsagePanel, TokenUsagePanel } from "./AccountUsagePanels";
 import { QUIET_ACTION_CLASS } from "./panel-classes";
+import { RouterAccountsPanel } from "./RouterAccountsPanel";
 import type { HeaderTileState } from "./tile-state";
 
 /** The provider id a chip's service status page is published under. */
@@ -277,7 +278,14 @@ export function AccountStatusDetail({
 
       <div className="border-t border-border">
         {chip.provider ? (
-          <ProviderUsagePanel provider={chip.provider} />
+          <>
+            <ProviderUsagePanel provider={chip.provider} />
+            {isRouterUsage(chip.provider) ? (
+              <div className="border-t border-border">
+                <RouterAccountsPanel accounts={chip.provider.routerAccounts ?? []} now={now} />
+              </div>
+            ) : null}
+          </>
         ) : chip.countsTokens ? (
           <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
         ) : (

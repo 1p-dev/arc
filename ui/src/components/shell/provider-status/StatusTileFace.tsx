@@ -9,6 +9,7 @@
  */
 import type { ReactNode } from "react";
 import { VolumeX } from "lucide-react";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AnthropicBurst, OpenAISwirl } from "@/components/icons/ProviderIcons";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
@@ -16,7 +17,11 @@ import { cn } from "@/lib/utils";
 import type { HeaderChip, HeaderStatusTab } from "./header-chips";
 import { tileCaptionText, tileValueIsQuiet, tileValueText, type HeaderTileState } from "./tile-state";
 
-export function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
+export function ProviderStatusGlyph({ family, providerId }: { family: HeaderChip["family"]; providerId?: string }) {
+  if (family === "Router") {
+    // A router's own logo from the shared brand map (CLIProxyAPI's), else its initials.
+    return <ProviderLogo providerId={providerId} name={providerId ?? "Router"} className="h-3.5 w-3.5 rounded-sm text-[7px]" />;
+  }
   if (family === "Player One") {
     return (
       <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm">
@@ -173,7 +178,7 @@ export function ProviderStatusTileFace({
     ) : null;
   return (
     <StatusTileRows
-      glyph={<ProviderStatusGlyph family={tab.chip.family} />}
+      glyph={<ProviderStatusGlyph family={tab.chip.family} providerId={tab.chip.provider?.provider} />}
       name={tab.label}
       selected={selected}
       mark={mark}
