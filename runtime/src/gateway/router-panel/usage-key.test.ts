@@ -1,0 +1,102 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import type { ProviderRecord } from "../../agents/providers/store.js";
+import { resolveRouterManagementUsageKey } from "./usage-key.js";
+
+const MANAGEMENT_KEY = "test-management-key"; // secret-scan-ok: inert fixture
+
+function row(overrides: Partial<ProviderRecord>): ProviderRecord {
+  return {
+    id: "cliproxy",
+    type: "cliproxy",
+    baseUrl: "https://router.example.test/v1",
+    enabled: true,
+    discovery: true,
+    position: 0,
+    meta: { routerPanel: { managementKeyVaultItemId: "vault-item-1" } },
+    ...overrides,
+  };
+}
+
+function deps(record: ProviderRecord | undefined, read = vi.fn(async () => ({ ok: true as const, secret: MANAGEMENT_KEY }))) { // secret-scan-ok: inert fixture
+  return { getProvider: (id: string) => (record && record.id === id ? record : undefined), readManagementKey: read };
+}
+
+describe("the router's management key for its usage read", () => {
+  it("reads the linked item and gives the root of the row it was linked on", async () => {
+    const read = vi.fn(async () => ({ ok: true as const, secret: MANAGEMENT_KEY })); // secret-scan-ok: inert fixture
+    await expect(resolveRouterManagementUsageKey("cliproxy", deps(row({}), read))).resolves.toEqual({
+      ok: true,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: inert fixture
+      routerRoot: "https://router.example.test",
+    });
+    expect(read).toHaveBeenCalledWith("vault-item-1");
+  });
+
+  it("is not linked, and reads nothing, without a key, for a disabled row, another router type or no root", async () => {
+    for (const record of [
+      row({ meta: undefined }),
+      row({ enabled: false }),
+      row({ type: "openai_compat", id: "other" }),
+      row({ baseUrl: undefined }),
+      row({ baseUrl: "https://router.example.test/v1?x=1" }),
+      undefined,
+    ]) {
+      const read = vi.fn(async () => ({ ok: true as const, secret: MANAGEMENT_KEY })); // secret-scan-ok: inert fixture
+      await expect(resolveRouterManagementUsageKey(record?.id ?? "cliproxy", deps(record, read))).resolves.toEqual({
+        ok: false,
+        linked: false,
+      });
+      expect(read).not.toHaveBeenCalled();
+    }
+  });
+
+  it("says why when the linked key can't be read", async () => {
+    const read = vi.fn(async () => ({ ok: false as const, code: "locked" as const, message: "Vault is locked." }));
+    await expect(resolveRouterManagementUsageKey("cliproxy", deps(row({}), read))).resolves.toEqual({
+      ok: false,
+      linked: true,
+      message: "Vault is locked.",
+    });
+  });
+});
+
+describe("the management key leaves core only for the panel proxy and the usage read", () => {
+  const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+  function sourceFiles(dir: string): string[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        return entry.name === "node_modules" ? [] : sourceFiles(full);
+      }
+      return /\.(ts|mts|js|mjs)$/u.test(entry.name) && !/\.test\./u.test(entry.name) ? [full] : [];
+    });
+  }
+
+  it("only vault-key.ts, proxy.ts and usage-key.ts touch readRouterManagementKeySecret", () => {
+    const users = [...sourceFiles(path.join(runtimeRoot, "src")), ...sourceFiles(path.join(runtimeRoot, "extensions"))]
+      .filter((file) => fs.readFileSync(file, "utf8").includes("readRouterManagementKeySecret"))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(users).toEqual([
+      "src/gateway/router-panel/proxy.ts",
+      "src/gateway/router-panel/usage-key.ts",
+      "src/gateway/router-panel/vault-key.ts",
+    ]);
+  });
+
+  it("only the usage auth resolver reads the usage key, and only the usage load hands it on", () => {
+    const users = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /resolveRouterManagementUsageKey\b/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(users).toEqual(["src/gateway/router-panel/usage-key.ts", "src/infra/provider-usage.auth.ts"]);
+    const handers = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /routerRoot: router\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
+    expect(handers).toEqual(["src/infra/provider-usage.load.ts"]);
+  });
+});

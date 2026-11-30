@@ -66,6 +66,16 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
     normalIntervalMs: 2 * MINUTE_MS,
     rateLimitBackoffMs: 5 * MINUTE_MS,
   },
+  // A CLIProxyAPI router: one management read of its accounts, plus a quota fetch per account its quota plugin
+  // covers. Read only when someone asks (usage.status), at most every 2 minutes (router plan v2, question 6).
+  cliproxy: {
+    enabled: true,
+    scheduled: true,
+    concurrency: 1,
+    minimumIntervalMs: 2 * MINUTE_MS,
+    normalIntervalMs: 2 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
   "player-one-provider": {
     enabled: true,
     scheduled: true,

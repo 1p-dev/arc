@@ -744,6 +744,28 @@ export async function resolveProviderUsageSnapshotWithPlugin(params: {
   return await resolveProviderUsagePlugin(params)?.fetchUsageSnapshot?.(params.context);
 }
 
+/**
+ * A `"router-management"` usage read: the named bundled plugin's own `fetchUsageSnapshot`, loaded alone, never the
+ * composed provider an operator attachment could override. `pluginId` comes from `resolveRouterManagementUsageOwner`,
+ * so the management key in `context.token` reaches only that bundled plugin's usage hook.
+ */
+export async function resolveRouterManagementUsageSnapshotWithPlugin(params: {
+  pluginId: string;
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderFetchUsageSnapshotContext;
+}) {
+  const plugin = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: [params.pluginId],
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
+  return await plugin?.fetchUsageSnapshot?.(params.context);
+}
+
 export function formatProviderAuthProfileApiKeyWithPlugin(params: {
   provider: string;
   config?: PlayerOneConfig;

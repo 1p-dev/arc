@@ -144,3 +144,31 @@ export function isLinkedRouterProvider(record: ProviderRecord | undefined): bool
   }
   return Boolean(readRouterPanelMeta(record.meta)?.managementKeyVaultItemId);
 }
+
+/**
+ * The linked router a management-key request may go to: an enabled CLIProxyAPI row with a usable root and a linked
+ * management key. Shared by the panel proxy and the usage read (`usage-key.ts`), so both send the key only to the
+ * root of the row it was linked on.
+ */
+export function resolveEnabledRouterTarget(
+  instanceId: string,
+  getProviderFn: (id: string) => ProviderRecord | undefined,
+): { upstreamRoot: string; managementKeyVaultItemId: string; pinnedSha256?: string } | null {
+  const record = getProviderFn(instanceId);
+  if (!record || !isCliProxyProviderRecord(record) || !record.enabled) {
+    return null;
+  }
+  const upstreamRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  if (!upstreamRoot) {
+    return null;
+  }
+  const meta = readRouterPanelMeta(record.meta);
+  if (!meta?.managementKeyVaultItemId) {
+    return null;
+  }
+  return {
+    upstreamRoot,
+    managementKeyVaultItemId: meta.managementKeyVaultItemId,
+    pinnedSha256: meta.pinnedSha256,
+  };
+}
