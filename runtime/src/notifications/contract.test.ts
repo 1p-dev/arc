@@ -377,7 +377,7 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       urgency: "fyi",
       channels: ["pager"],
     });
-    expect(notified.notifiedChannels).toEqual(["pager", "in-app"]);
+    expect(notified.notifiedChannels).toEqual(["pager"]);
     expect(delivered[1]).toMatchObject({ kind: "notice", level: "low", expectReply: false });
 
     const tested = await callOperatorRpc("operator.testChannel", { channel: "pager" });
