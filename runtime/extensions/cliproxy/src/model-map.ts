@@ -478,7 +478,9 @@ function applyPostureCost(params: {
 
   if (fallbackCostMode === "canonical" && enriched.canonicalRef) {
     const parts = splitCanonicalRef(enriched.canonicalRef);
-    const canonicalRow = parts ? catalogLookup.findRow(parts.provider, parts.modelId) : undefined;
+    const canonicalRow = parts
+      ? catalogLookup.findRow(parts.provider, parts.modelId, { followSupersession: false })
+      : undefined;
     if (canonicalRow?.cost) {
       return {
         ...enriched,
@@ -549,7 +551,11 @@ export function enrichCliProxyDiscoveredModels(
       ? undefined
       : (operatorMap?.unmappedOverrides.get(key) ?? operatorMap?.unmappedOverrides.get(baseKey));
     const operatorPinnedWire = parseCliProxyWire(matchedOpEntry?.wire ?? unmappedOp?.wire);
-    const chosenApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
+    // An upstream channel's own id never takes Claude's native wire, whatever an
+    // operator map pins: the channel's handling of Claude-only fields is
+    // unverified, so the rule is applied last, after the operator's choice.
+    const pickedApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
+    const chosenApi = channel && pickedApi === "anthropic-messages" ? "openai-completions" : pickedApi;
 
     const resolvedWire = resolveEffectiveWire({
       chosenApi,
