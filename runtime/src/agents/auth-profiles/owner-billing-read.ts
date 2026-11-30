@@ -103,5 +103,6 @@ export function accountOwnerBillingView(
     configurable: true,
     ...(setting?.default ? { default: setting.default } : {}),
     models: { ...setting?.models },
+    ...(setting?.cleared && !setting.default ? { cleared: setting.cleared } : {}),
   };
 }

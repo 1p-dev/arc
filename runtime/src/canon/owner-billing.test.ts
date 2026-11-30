@@ -104,6 +104,41 @@ describe("canon owner-billing", () => {
     ).toEqual({ mode: "free", by: "agent", at: AT, session: "s" });
   });
 
+  it("keeps the operator's Allow on an agent's entry, and says so", () => {
+    const allowed = parseOwnerBillingEntry({
+      mode: "flat_rate",
+      by: "agent",
+      at: AT,
+      session: "agent:main:main",
+      allowedBy: "operator",
+    });
+    expect(allowed).toEqual({
+      mode: "flat_rate",
+      by: "agent",
+      at: AT,
+      session: "agent:main:main",
+      allowedBy: "operator",
+    });
+    expect(ownerBillingSetByWords({ by: "agent", allowedBy: "operator" })).toBe("an agent, allowed by you");
+    // Anything else in allowedBy is dropped, never taken as the operator's.
+    expect(parseOwnerBillingEntry({ mode: "free", by: "agent", at: AT, session: "s", allowedBy: "agent" })).toEqual({
+      mode: "free",
+      by: "agent",
+      at: AT,
+      session: "s",
+    });
+  });
+
+  it("keeps an agent's clear trace beside an unset default only", () => {
+    const cleared = { by: "agent", at: AT, session: "agent:main:main", reason: "back to per use" };
+    expect(parseOwnerBillingSetting({ cleared })).toEqual({ cleared });
+    expect(parseOwnerBillingSetting({ default: { mode: "free", by: "operator", at: AT }, cleared })).toEqual({
+      default: { mode: "free", by: "operator", at: AT },
+    });
+    expect(parseOwnerBillingSetting({ cleared: { by: "operator", at: AT, session: "s" } })).toBeUndefined();
+    expect(parseOwnerBillingSetting({ cleared: { by: "agent", at: AT } })).toBeUndefined();
+  });
+
   it("rejects malformed entries, control characters, and prototype pollution keys", () => {
     // An agent's entry is only good with the session that confirmed it.
     expect(parseOwnerBillingEntry({ mode: "flat_rate", by: "agent", at: AT })).toBeUndefined();

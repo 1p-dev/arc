@@ -15,6 +15,8 @@ export type ReferencesLeft = {
   total: number;
   references: Array<{ group: DisconnectGroup; where: string }>;
   more: number;
+  /** Stores the check could not read, so the counts may be short. */
+  unread: string[];
   fingerprint: string;
 };
 
@@ -56,6 +58,9 @@ export function referencesLeftOf(res: { ok: boolean; payload?: unknown }): Refer
     total: DISCONNECT_GROUPS.reduce((sum, group) => sum + counts[group], 0),
     references,
     more: typeof check.more === "number" && check.more > 0 ? Math.floor(check.more) : 0,
+    unread: Array.isArray(check.unread)
+      ? check.unread.filter((line): line is string => typeof line === "string" && line.length > 0).slice(0, 5)
+      : [],
     fingerprint: check.fingerprint,
   };
 }

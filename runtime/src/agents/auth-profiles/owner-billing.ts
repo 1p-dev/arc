@@ -13,6 +13,7 @@ import {
   normalizeOwnerBillingModelId,
   OWNER_BILLING_BY_AGENT,
   OWNER_BILLING_BY_OPERATOR,
+  parseOwnerBillingCleared,
   parseOwnerBillingEntry,
   OWNER_BILLING_MAX_MODELS_PER_ACCOUNT,
   type OwnerBillingEntry,
@@ -54,7 +55,9 @@ export type OwnerBillingWriteResult =
  * Who sets a value: the operator from Accounts (the default), or an agent's call confirmed in `session` with its
  * `reason` (the `providers` tool's set_billing). Recorded on the entry, so the owner sees who set it.
  */
-export type OwnerBillingSetBy = { by: "operator" } | { by: "agent"; session: string; reason?: string };
+export type OwnerBillingSetBy =
+  | { by: "operator" }
+  | { by: "agent"; session: string; reason?: string; allowedBy?: "operator" };
 
 /** The stored entry for `mode` set by `setBy` now, or undefined when the agent's session or why is malformed. */
 function entryFor(
@@ -73,12 +76,13 @@ function entryFor(
     at,
     session: setBy.session,
     ...(setBy.reason ? { reason: setBy.reason } : {}),
+    ...(setBy.allowedBy ? { allowedBy: setBy.allowedBy } : {}),
   });
 }
 
 function writeSettingEntry(store: AuthProfileStore, profileId: string, next: OwnerBillingSetting | undefined): void {
   const existing = { ...store.ownerBilling };
-  if (next && (next.default || (next.models && Object.keys(next.models).length > 0))) {
+  if (next && (next.default || next.cleared || (next.models && Object.keys(next.models).length > 0))) {
     existing[profileId] = next;
   } else {
     delete existing[profileId];
@@ -121,11 +125,22 @@ export async function setAccountOwnerBilling(
         return false;
       }
       const prev = fresh.ownerBilling?.[params.profileId];
+      // An agent's Not set leaves a trace of who cleared it; any other choice drops one.
+      const cleared =
+        !entry && params.setBy?.by === "agent"
+          ? parseOwnerBillingCleared({
+              by: OWNER_BILLING_BY_AGENT,
+              at: new Date(params.now ?? Date.now()).toISOString(),
+              session: params.setBy.session,
+              ...(params.setBy.reason ? { reason: params.setBy.reason } : {}),
+            })
+          : undefined;
       const next: OwnerBillingSetting | undefined =
-        entry || prev?.models
+        entry || prev?.models || cleared
           ? {
               ...(entry ? { default: entry } : {}),
               ...(prev?.models ? { models: { ...prev.models } } : {}),
+              ...(cleared ? { cleared } : {}),
             }
           : undefined;
       writeSettingEntry(fresh, params.profileId, next);
@@ -198,10 +213,11 @@ export async function setModelOwnerBilling(
       }
       const hasModels = Object.keys(nextModels).length > 0;
       const next: OwnerBillingSetting | undefined =
-        prev?.default || hasModels
+        prev?.default || hasModels || prev?.cleared
           ? {
               ...(prev?.default ? { default: prev.default } : {}),
               ...(hasModels ? { models: nextModels } : {}),
+              ...(prev?.cleared ? { cleared: prev.cleared } : {}),
             }
           : undefined;
       writeSettingEntry(fresh, params.profileId, next);
@@ -236,7 +252,10 @@ export async function clearModelOwnerBillingOverrides(
         return false;
       }
       const prev = fresh.ownerBilling?.[params.profileId];
-      const next: OwnerBillingSetting | undefined = prev?.default ? { default: prev.default } : undefined;
+      const next: OwnerBillingSetting | undefined =
+        prev?.default || prev?.cleared
+          ? { ...(prev.default ? { default: prev.default } : {}), ...(prev.cleared ? { cleared: prev.cleared } : {}) }
+          : undefined;
       writeSettingEntry(fresh, params.profileId, next);
       view = accountOwnerBillingView(fresh, params.profileId);
       return true;

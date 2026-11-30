@@ -143,10 +143,12 @@ describe("referencesLeftOf", () => {
           fingerprint: "f",
           counts: { chats: -2, routing: "3", cronJobs: 1, bogus: 9 },
           references: [{ group: "bogus", where: "x" }, { group: "cronJobs", where: "cron job a" }, null],
+          unread: ["the routing store cannot be opened", 5],
         },
       },
     });
     expect(left?.counts).toEqual({ harnessAgents: 0, cronJobs: 1, chats: 0, routing: 0, settings: 0 });
     expect(left?.references).toEqual([{ group: "cronJobs", where: "cron job a" }]);
+    expect(left?.unread).toEqual(["the routing store cannot be opened"]);
   });
 });

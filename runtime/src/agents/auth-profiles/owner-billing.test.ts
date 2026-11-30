@@ -186,6 +186,29 @@ describe("auth-profiles owner-billing eligibility and persistence", () => {
       });
       expect(view?.models["gpt-x"]).toMatchObject({ mode: "free", by: "agent", session: "agent:main:main" });
 
+      // An agent's Not set leaves who cleared it; the operator's next choice drops the trace.
+      expect(
+        (
+          await setAccountOwnerBilling({
+            profileId: "cliproxy:default",
+            mode: null,
+            agentDir,
+            setBy: { by: "agent", session: "agent:main:main", reason: "per use again" },
+          })
+        ).ok,
+      ).toBe(true);
+      clearRuntimeAuthProfileStoreSnapshots();
+      let traced = accountOwnerBillingView(loadAuthProfileStoreForAgent(agentDir), "cliproxy:default");
+      expect(traced?.default).toBeUndefined();
+      expect(traced?.cleared).toMatchObject({ by: "agent", session: "agent:main:main", reason: "per use again" });
+      expect(traced?.models["gpt-x"]?.mode).toBe("free");
+      expect((await setAccountOwnerBilling({ profileId: "cliproxy:default", mode: "flat_rate", agentDir })).ok).toBe(
+        true,
+      );
+      clearRuntimeAuthProfileStoreSnapshots();
+      traced = accountOwnerBillingView(loadAuthProfileStoreForAgent(agentDir), "cliproxy:default");
+      expect(traced?.cleared).toBeUndefined();
+
       // An agent's choice with no confirming session is refused, never stored as the operator's.
       const noSession = await setAccountOwnerBilling({
         profileId: "cliproxy:default",

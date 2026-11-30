@@ -57,6 +57,11 @@ export function DisconnectReferencesDialog({
                   {unnamed > 0 && <li>and {unnamed} more</li>}
                 </ul>
               )}
+              {left && left.unread.length > 0 ? (
+                <p data-disconnect-unread className="text-xs text-foreground">
+                  Not all read, so there may be more: {left.unread.join("; ")}.
+                </p>
+              ) : null}
               <p>
                 After it is disconnected they point at models nothing serves until each is changed. To keep them
                 working, ask your agent to move them onto another connection first.

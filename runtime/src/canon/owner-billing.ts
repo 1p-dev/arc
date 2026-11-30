@@ -76,6 +76,11 @@ export type OwnerBillingEntry = {
   session?: string;
   /** The agent's why, as it confirmed (`by: "agent"` only). */
   reason?: string;
+  /**
+   * The operator allowed it on a card (`by: "agent"` only). An agent's Flat rate or Free is written only with it: those
+   * clear holds and read as costing nothing, which is the operator's yes to give.
+   */
+  allowedBy?: "operator";
 };
 
 /** Stored operator billing intent for one account profile in auth-profiles.json. */
@@ -84,7 +89,33 @@ export type OwnerBillingSetting = {
   default?: OwnerBillingEntry;
   /** Per-model overrides keyed by model id (matched exact, then case-insensitively). */
   models?: Record<string, OwnerBillingEntry>;
+  /**
+   * The trace an agent's Not set leaves: who cleared the connection default, when and why. Billing readers never read
+   * it (Not set is the absence of `default`); Accounts says "Not set · cleared by an agent, confirmed". The operator's
+   * own next choice drops it.
+   */
+  cleared?: OwnerBillingCleared;
 };
+
+/** An agent's clear of the connection default: the confirming session and its why. */
+export type OwnerBillingCleared = { by: typeof OWNER_BILLING_BY_AGENT; at: string; session: string; reason?: string };
+
+/** Parse a stored clear trace; anything malformed is dropped. */
+export function parseOwnerBillingCleared(value: unknown): OwnerBillingCleared | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const { by, at, session, reason } = value as Record<string, unknown>;
+  if (by !== OWNER_BILLING_BY_AGENT || typeof at !== "string" || !Number.isFinite(Date.parse(at))) {
+    return undefined;
+  }
+  const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
+  if (!confirmedIn) {
+    return undefined;
+  }
+  const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
+  return { by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+}
 
 export type OwnerBillingSource = "model" | "connection" | "not_set";
 
@@ -97,6 +128,8 @@ export type OwnerBillingView = {
   configurable: true;
   default?: OwnerBillingEntry;
   models: Record<string, OwnerBillingEntry>;
+  /** An agent's Not set, while the default stays unset. */
+  cleared?: OwnerBillingCleared;
 };
 
 export function isOwnerBillingMode(value: unknown): value is OwnerBillingMode {
@@ -146,7 +179,7 @@ export function parseOwnerBillingEntry(value: unknown): OwnerBillingEntry | unde
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const { mode, by, at, session, reason } = value as Record<string, unknown>;
+  const { mode, by, at, session, reason, allowedBy } = value as Record<string, unknown>;
   if (!isOwnerBillingMode(mode) || typeof at !== "string" || !Number.isFinite(Date.parse(at))) {
     return undefined;
   }
@@ -162,12 +195,25 @@ export function parseOwnerBillingEntry(value: unknown): OwnerBillingEntry | unde
     return undefined;
   }
   const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
-  return { mode, by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+  return {
+    mode,
+    by: OWNER_BILLING_BY_AGENT,
+    at,
+    session: confirmedIn,
+    ...(why ? { reason: why } : {}),
+    ...(allowedBy === OWNER_BILLING_BY_OPERATOR ? { allowedBy: OWNER_BILLING_BY_OPERATOR } : {}),
+  };
 }
 
-/** Who set an entry, as the owner reads it: "you", or "an agent, confirmed" for an agent's confirmed call. */
-export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by">): string {
-  return entry.by === OWNER_BILLING_BY_AGENT ? "an agent, confirmed" : "you";
+/**
+ * Who set an entry, as the owner reads it: "you"; "an agent, allowed by you" for an agent's change the operator
+ * allowed on a card; "an agent, confirmed" for one the agent confirmed itself (Pay per use, Not set).
+ */
+export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by" | "allowedBy">): string {
+  if (entry.by !== OWNER_BILLING_BY_AGENT) {
+    return "you";
+  }
+  return entry.allowedBy === OWNER_BILLING_BY_OPERATOR ? "an agent, allowed by you" : "an agent, confirmed";
 }
 
 /** Parse one account's stored ownerBilling block; malformed pieces degrade to Not set. */
@@ -196,12 +242,15 @@ export function parseOwnerBillingSetting(value: unknown): OwnerBillingSetting | 
       models = out;
     }
   }
-  if (!defaultEntry && !models) {
+  // A clear trace stands only beside an unset default.
+  const cleared = defaultEntry ? undefined : parseOwnerBillingCleared(record.cleared);
+  if (!defaultEntry && !models && !cleared) {
     return undefined;
   }
   return {
     ...(defaultEntry ? { default: defaultEntry } : {}),
     ...(models ? { models } : {}),
+    ...(cleared ? { cleared } : {}),
   };
 }
 

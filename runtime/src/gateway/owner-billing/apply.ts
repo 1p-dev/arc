@@ -6,8 +6,10 @@
  * does too. Who set it is recorded on the entry (`OwnerBillingSetBy`). Billing never changes an account's place.
  */
 
+import { createHash } from "node:crypto";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
+  accountOwnerBillingView,
   clearModelOwnerBillingOverrides,
   type OwnerBillingSetBy,
   type OwnerBillingWriteError,
@@ -15,9 +17,14 @@ import {
   setAccountOwnerBilling,
   setModelOwnerBilling,
 } from "../../agents/auth-profiles/owner-billing.js";
+import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
-import type { OwnerBillingView } from "../../canon/owner-billing.js";
+import {
+  type OwnerBillingMode,
+  type OwnerBillingView,
+  ownerBillingClearsBillingHold,
+} from "../../canon/owner-billing.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -43,7 +50,85 @@ export type OwnerBillingApplyDeps = {
   agentDir?: () => string;
   /** The caches billing feeds (model picks, kind positions, the catalogue). */
   invalidate?: (reason: string) => void;
+  /** The account's billing as it stands, for the agent guard. */
+  readView?: (profileId: string) => OwnerBillingView | undefined;
 };
+
+const OPERATOR_ALLOW_NEEDED =
+  "an agent's Flat rate or Free needs the operator's Allow on a card: it clears billing holds and reads as costing nothing";
+
+/**
+ * An agent's change that would make something stop counting as able to bill is written only with the operator's
+ * Allow (`allowedBy`), whatever path brought it here.
+ */
+function agentNeedsAllow(setBy: OwnerBillingSetBy, change: OwnerBillingChange, deps: OwnerBillingApplyDeps): boolean {
+  if (setBy.by !== "agent" || setBy.allowedBy === "operator") {
+    return false;
+  }
+  const view = (deps.readView ?? ((id: string) => accountOwnerBillingView(loadAuthProfileStore(), id)))(
+    change.profileId,
+  );
+  return view ? ownerBillingChangeNeedsOperator(view, change) : false;
+}
+
+/** One owner-billing change, as the RPCs and the tool take it: a connection's default and/or its overrides, or a model's. */
+export type OwnerBillingChange = {
+  profileId: string;
+  /** Undefined: the default is left as it is. null: cleared (Not set). */
+  mode?: OwnerBillingMode | null;
+  /** A per-model setting instead of the connection's. */
+  modelId?: string;
+  clearModelOverrides?: boolean;
+};
+
+type Effective = OwnerBillingMode | "not_set";
+
+function modelEntryOf(view: OwnerBillingView, modelId: string) {
+  if (Object.hasOwn(view.models, modelId)) {
+    return view.models[modelId];
+  }
+  const lower = modelId.toLowerCase();
+  return Object.entries(view.models).find(([key]) => key.trim().toLowerCase() === lower)?.[1];
+}
+
+/**
+ * Whether a change makes something stop counting as able to bill: a model or the connection that was Pay per use or
+ * Not set comes out Flat rate or Free. That clears its approval cards and billing holds and zeroes its recorded cost,
+ * so from an agent it needs the operator's Allow on a card (`account-billing`), never only the agent's own confirm.
+ * Pay per use and Not set only add holds.
+ */
+export function ownerBillingChangeNeedsOperator(view: OwnerBillingView, change: OwnerBillingChange): boolean {
+  const clears = (mode: Effective) => ownerBillingClearsBillingHold(mode);
+  const oldDefault: Effective = view.default?.mode ?? "not_set";
+  if (change.modelId) {
+    const before: Effective = modelEntryOf(view, change.modelId)?.mode ?? oldDefault;
+    const after: Effective = change.mode === null || change.mode === undefined ? oldDefault : change.mode;
+    return clears(after) && !clears(before);
+  }
+  const newDefault: Effective = change.mode === undefined ? oldDefault : change.mode === null ? "not_set" : change.mode;
+  if (clears(newDefault) && !clears(oldDefault)) {
+    return true;
+  }
+  return (
+    change.clearModelOverrides === true &&
+    clears(newDefault) &&
+    Object.values(view.models).some((entry) => !clears(entry.mode))
+  );
+}
+
+/**
+ * The account's whole billing setting as shown, as one digest: a confirm token or a card binds to it, so a change made
+ * in between (on the page, or by another chat) asks again and writes nothing.
+ */
+export function ownerBillingDigest(profileId: string, view: OwnerBillingView): string {
+  const models = Object.entries(view.models)
+    .map(([key, entry]) => [key, entry.mode, entry.by, entry.at])
+    .toSorted((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const d = view.default;
+  return createHash("sha256")
+    .update(JSON.stringify([profileId, d ? [d.mode, d.by, d.at] : null, models]))
+    .digest("hex");
+}
 
 function writeErrorShape(error: OwnerBillingWriteError, profileId: string): ErrorShape {
   switch (error) {
@@ -74,7 +159,9 @@ function invalidateBillingCaches(reason: string): void {
 }
 
 function byWords(setBy: OwnerBillingSetBy): string {
-  return setBy.by === "agent" ? `agent session=${setBy.session}` : "operator";
+  return setBy.by === "agent"
+    ? `agent session=${setBy.session}${setBy.allowedBy ? ` allowed_by=${setBy.allowedBy}` : ""}`
+    : "operator";
 }
 
 /** `providers.setBilling`'s params: the connection-wide default (`mode`, null clears) and/or clearing every override. */
@@ -98,6 +185,9 @@ export async function applyConnectionBilling(
       ok: false,
       error: errorShape(ErrorCodes.INVALID_REQUEST, "providers.setBilling requires mode or clearModelOverrides=true"),
     };
+  }
+  if (agentNeedsAllow(setBy, { profileId, mode, clearModelOverrides }, deps)) {
+    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ALLOW_NEEDED) };
   }
   const agentDir = (deps.agentDir ?? resolvePlayerOneCodingAgentDir)();
   let result: OwnerBillingWriteResult | undefined =
@@ -139,6 +229,9 @@ export async function applyModelBilling(
     };
   }
   const { profileId, modelId, mode } = params;
+  if (agentNeedsAllow(setBy, { profileId, modelId, mode }, deps)) {
+    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ALLOW_NEEDED) };
+  }
   const written = await (deps.setModel ?? setModelOwnerBilling)({
     profileId,
     modelId,

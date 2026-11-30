@@ -7,6 +7,7 @@ import {
   type OwnerBillingChoice,
   type OwnerBillingMode,
   type OwnerBillingView,
+  ownerBillingModelSetter,
 } from "@/lib/ownerBilling";
 import { cn } from "@/lib/utils";
 
@@ -113,6 +114,16 @@ export function ModelBillingOverrides({
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="truncate text-xs font-medium text-foreground">{model.name}</span>
                   <BillingChip phrase={effective} className="shrink-0" />
+                  {override ? (
+                    // Who set this model's own setting: the operator, or an agent (confirmed, or allowed by them).
+                    <span
+                      data-owner-billing-model-setter={override.by}
+                      title={ownerBillingModelSetter(override).title}
+                      className="basis-full text-[11px] text-muted-foreground"
+                    >
+                      {ownerBillingModelSetter(override).text}
+                    </span>
+                  ) : null}
                 </div>
                 <select
                   aria-label={`Billing for ${model.name}`}

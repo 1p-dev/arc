@@ -1,12 +1,17 @@
 /**
  * `providers` action=set_billing (T-d2857f130598): the agent equivalent of the billing setting on Accounts (A-1129-01,
  * D-1130) for a router or custom connection, connection-wide or for one model. Frank's rule is "don't lock agents
- * down; confirm instead": billing decides what can cost money, so every call asks first (`agents/confirm/call.ts`).
+ * down; confirm instead", and billing decides what can cost money, so every call asks first. Who answers depends on
+ * the money (review-693, fix (a)):
  *
+ * - A change that makes something stop counting as able to bill (Flat rate or Free, for the connection or a model,
+ *   or dropping per-model settings under such a default) clears approval cards and billing holds, so it is the
+ *   operator's yes: it raises the `account-billing` card in the chat, with Allow and Not now, and nothing is written
+ *   before Allow (`gateway/owner-billing/request.ts`). The agent's own confirm token never stands in for it.
+ * - Pay per use and Not set only add holds: the first call answers `confirm_required` with a token bound to this call
+ *   and to the account's whole billing setting as it stands, so a change made in between asks again. The same call
+ *   with `confirm` and `reason` sets it ("by an agent, confirmed").
  * - Refused for a sandboxed session.
- * - The first call answers `confirm_required` with a token bound to this call and to the setting as it stands, so a
- *   change made in between (on the page, or by another chat) asks again. The same call with `confirm` and `reason`
- *   sets it and is recorded; the stored entry names the confirming session and its why ("by an agent, confirmed").
  * - It writes through the page's own server path (`gateway/owner-billing/apply.ts`): the same params check, the
  *   same eligibility and bounds, the same store writer, cache flush and log line.
  * - Billing never changes an account's place: no use is switched on or off by it (D-1130).
@@ -22,11 +27,17 @@ import {
   applyConnectionBilling,
   applyModelBilling,
   type OwnerBillingApplyDeps,
+  type OwnerBillingChange,
+  ownerBillingChangeNeedsOperator,
+  ownerBillingDigest,
 } from "../../gateway/owner-billing/apply.js";
 import { accountOwnerBillingView } from "../auth-profiles/owner-billing.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
 import { factsConfirm } from "../confirm/facts-confirm.js";
+import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { askForAccess } from "./permission-request-tool.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
 export const PROVIDERS_SET_BILLING_CONFIRM_KIND = "providers:set-billing";
 
@@ -34,12 +45,26 @@ const SANDBOXED = "providers action=set_billing is not available to a sandboxed 
 
 const BILLING_CHOICES = ["pay_per_use", "flat_rate", "free", "not_set"] as const;
 
-export type SetBillingToolContext = { sessionKey: string; runId: string; agentId: string; sandboxed?: boolean };
+export type SetBillingToolContext = {
+  sessionKey: string;
+  runId: string;
+  agentId: string;
+  sandboxed?: boolean;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+};
 
 export type SetBillingDeps = OwnerBillingApplyDeps & {
   read?: typeof loadAuthProfileStore;
   now?: () => number;
+  ask?: typeof askForAccess;
 };
+
+/** The account's name as Accounts names an API key: its provider, and the label when it is not the default. */
+function accountName(profileId: string, provider: string): string {
+  const name = resolveProviderDisplay(provider).name;
+  const tag = profileId.slice(profileId.indexOf(":") + 1);
+  return tag && tag !== "default" && tag !== profileId ? `${name} (${tag})` : name;
+}
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
@@ -135,6 +160,29 @@ export async function executeSetBilling(
   }
 
   const scope = modelId ? `${profileId} for the model ${modelId}` : profileId;
+  const mode = wanted === undefined || sameMode ? undefined : wanted === "not_set" ? null : wanted;
+  const change: OwnerBillingChange = {
+    profileId,
+    ...(mode !== undefined ? { mode } : {}),
+    ...(modelId ? { modelId } : {}),
+    ...(clearModelOverrides ? { clearModelOverrides: true } : {}),
+  };
+  // Every read of the setting by the token or the card: the whole account's billing as shown.
+  const digest = ownerBillingDigest(profileId, view);
+  if (ownerBillingChangeNeedsOperator(view, change)) {
+    const effectiveBefore = modeOf(settingNow ?? (modelId ? view.default : undefined));
+    return await askOperator(params, ctx, deps, {
+      profileId,
+      modelId,
+      wanted,
+      sameMode,
+      effectiveBefore,
+      clearModelOverrides,
+      overrides,
+      digest,
+      scope,
+    });
+  }
   const changes: string[] = [];
   if (!sameMode && wanted !== undefined) {
     changes.push(`set how ${scope} bills from ${label(before)} to ${label(wanted)} (${effectOf(wanted)})`);
@@ -152,7 +200,7 @@ export async function executeSetBilling(
       sessionKey: ctx.sessionKey,
       runId: ctx.runId,
       // The setting as the agent was shown it: a change on the page in between asks again.
-      fingerprint: JSON.stringify([profileId, modelId, settingNow ?? null, view.default ?? null, overrides.toSorted()]),
+      fingerprint: digest,
       facts: `${what}. Billing decides what can cost money; it never switches a use on or off`,
       summary: what,
       intent: "set it",
@@ -172,9 +220,9 @@ export async function executeSetBilling(
     return err(verdict.error, verdict.message);
   }
   const setBy = { by: "agent" as const, session: ctx.sessionKey || `agent:${ctx.agentId}`, reason: verdict.reason };
-  const mode = wanted === undefined || sameMode ? undefined : wanted === "not_set" ? null : wanted;
+  const applyDeps = { ...deps, readView: () => view };
   const applied = modelId
-    ? await applyModelBilling({ profileId, modelId, mode: mode ?? null }, setBy, deps)
+    ? await applyModelBilling({ profileId, modelId, mode: mode ?? null }, setBy, applyDeps)
     : await applyConnectionBilling(
         {
           profileId,
@@ -182,7 +230,7 @@ export async function executeSetBilling(
           ...(clearModelOverrides ? { clearModelOverrides: true } : {}),
         },
         setBy,
-        deps,
+        applyDeps,
       );
   if (!applied.ok) {
     return err("not_set", `${scope}'s billing was not changed: ${applied.error.message}`);
@@ -198,5 +246,67 @@ export async function executeSetBilling(
     billing: label(after),
     ownerBilling: applied.ownerBilling,
     note: `${scope} now bills as ${label(after)}${clearModelOverrides && overrides.length > 0 ? ", with no per-model settings" : ""}. Accounts shows it as set by an agent, confirmed. Its uses stay where they were: billing never switches one on or off.`,
+  };
+}
+
+/**
+ * Flat rate or Free from an agent: the operator's yes on a card in this chat (`account-billing`), never the agent's
+ * own token. The card carries the setting's digest; Allow writes nothing if it changed since.
+ */
+async function askOperator(
+  params: Record<string, unknown>,
+  ctx: SetBillingToolContext,
+  deps: SetBillingDeps,
+  facts: {
+    profileId: string;
+    modelId: string;
+    wanted: OwnerBillingMode | "not_set" | undefined;
+    sameMode: boolean;
+    /** How it bills now: the model's setting, else the connection's. */
+    effectiveBefore: OwnerBillingMode | "not_set";
+    clearModelOverrides: boolean;
+    overrides: string[];
+    digest: string;
+    scope: string;
+  },
+) {
+  const provider = facts.profileId.slice(0, Math.max(0, facts.profileId.indexOf(":"))) || facts.profileId;
+  const name = accountName(facts.profileId, provider);
+  const reason =
+    typeof params.reason === "string" && params.reason.trim()
+      ? params.reason.trim()
+      : `Setting how ${name} bills, as you asked.`;
+  const asking = await (deps.ask ?? askForAccess)({
+    requesterId: ctx.agentId,
+    change: {
+      kind: "account-billing",
+      profileId: facts.profileId,
+      provider,
+      label: name,
+      ...(facts.wanted !== undefined && !facts.sameMode ? { mode: facts.wanted } : {}),
+      ...(facts.modelId ? { modelId: facts.modelId } : {}),
+      ...(facts.clearModelOverrides && facts.overrides.length > 0
+        ? { clearModelOverrides: true, overrides: facts.overrides.length }
+        : {}),
+      before: facts.effectiveBefore,
+      digest: facts.digest,
+    },
+    reason,
+    sessionKey: ctx.sessionKey,
+    operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey: ctx.sessionKey, agentId: ctx.agentId },
+  });
+  if (!asking.ok) {
+    return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+  }
+  return {
+    status: "ok",
+    profileId: facts.profileId,
+    ...(facts.modelId ? { modelId: facts.modelId } : {}),
+    asked: true,
+    pending: true,
+    requestId: asking.requestId,
+    question: asking.question,
+    ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+    note: `${asking.message} Flat rate and Free stop ${facts.scope} counting as able to bill, so the operator says yes on the card in this chat, with Allow and Not now; your own confirm does not stand in for it. Nothing changes until they answer, and you are told the answer here.`,
   };
 }

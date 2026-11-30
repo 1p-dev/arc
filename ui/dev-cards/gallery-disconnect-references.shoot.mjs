@@ -1,8 +1,9 @@
 /**
  * Real-Chromium proof for T-d2857f130598 and T-763d03a052cd on `gallery-owner-billing.html`, at desktop (1280px) and
- * phone (390px), light and dark: the router's billing line set by an agent ("by an agent, confirmed"), and the dialog
- * the Accounts page opens when removing a provider's last account while things still name it. Logs the dialog's lines,
- * which removal calls the page sent, sideways scroll and page errors. Meant for a runner (`RUN_ON_IMAGE=browser`):
+ * phone (390px), light and dark: the router's billing line set by an agent the operator allowed, each model's setter,
+ * the custom connection's "cleared by an agent" line, the dialog the Accounts page opens when removing a provider's
+ * last account while things still name it, and the `account-billing` card (`gallery-notices.html`). Logs the lines
+ * drawn, sideways scroll and page errors. Meant for a runner (`RUN_ON_IMAGE=browser`):
  *
  *   node dev-cards/gallery-disconnect-references.shoot.mjs http://127.0.0.1:3434 /path/to/out
  */
@@ -49,7 +50,14 @@ for (const theme of ["light", "dark"]) {
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(400);
     const billingLine = await billing.locator("[data-owner-billing-status]").innerText();
+    const modelSetters = await billing.locator("[data-owner-billing-model-setter]").allInnerTexts();
+    const clearedLine = await page
+      .locator('[data-owner-billing="my-gateway:default"] [data-owner-billing-status]')
+      .innerText();
     await billing.screenshot({ path: path.join(out, `billing-by-agent-${tag}.png`) });
+    await page
+      .locator('[data-owner-billing="my-gateway:default"]')
+      .screenshot({ path: path.join(out, `billing-cleared-by-agent-${tag}.png`) });
 
     // Remove the custom connection's only account: two presses, then the dialog.
     const row = page.locator('[data-routing-row="my-gateway:default"]');
@@ -64,12 +72,50 @@ for (const theme of ["light", "dark"]) {
     const box = await dialog.boundingBox();
     await page.screenshot({ path: path.join(out, `disconnect-dialog-${tag}.png`) });
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    const facts = { shot: tag, billingLine, counts, places: places.length, dialogBox: box, sideways, errors };
+    // The account-billing card, as the chat draws it.
+    const cards = await context.newPage();
+    cards.on("pageerror", (error) => errors.push(String(error)));
+    cards.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await cards.goto(
+      `${base}/dev-cards/gallery-notices.html?theme=${theme}&only=permission-request-account-billing,permission-request-account-billing-model`,
+      { waitUntil: "networkidle" },
+    );
+    await cards.waitForSelector('[data-section="permission-request-account-billing"]');
+    await cards.evaluate(() => document.fonts.ready);
+    await cards.waitForTimeout(300);
+    const cardFacts = [];
+    for (const id of ["permission-request-account-billing", "permission-request-account-billing-model"]) {
+      const section = cards.locator(`[data-section="${id}"]`);
+      await section.screenshot({ path: path.join(out, `card-${id.replace("permission-request-", "")}-${tag}.png`) });
+      cardFacts.push({
+        id,
+        buttons: await section.getByRole("button").allInnerTexts(),
+        note: await section.locator("[data-permission-request-billing-note]").innerText(),
+      });
+    }
+    const cardsSideways = await cards.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const facts = {
+      shot: tag,
+      billingLine,
+      modelSetters,
+      clearedLine,
+      counts,
+      places: places.length,
+      dialogBox: box,
+      sideways,
+      cardFacts,
+      cardsSideways,
+      errors,
+    };
     console.log(JSON.stringify(facts));
     if (
       errors.length > 0 ||
       sideways > 0 ||
-      !billingLine.includes("by an agent, confirmed") ||
+      !billingLine.includes("by an agent, allowed by you") ||
+      !modelSetters.includes("Set by an agent, allowed by you") ||
+      !clearedLine.includes("cleared by an agent, confirmed") ||
+      cardsSideways > 0 ||
+      cardFacts.some((card) => !card.buttons.includes("Allow") || !card.buttons.includes("Not now")) ||
       counts.length !== 5 ||
       !box ||
       box.x < 0 ||

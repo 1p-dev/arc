@@ -46,11 +46,13 @@ type BillingEntry = {
   at: string;
   session?: string;
   reason?: string;
+  allowedBy?: "operator";
 };
 type MutableOwnerBilling = {
   configurable: true;
   default?: BillingEntry;
   models: Record<string, BillingEntry>;
+  cleared?: { by: "agent"; at: string; session: string; reason?: string };
 };
 
 const ownerBillingByProfile: Record<string, MutableOwnerBilling> = {
@@ -62,15 +64,24 @@ const ownerBillingByProfile: Record<string, MutableOwnerBilling> = {
       at: "2026-11-30T08:00:00Z",
       session: "agent:main:main",
       reason: "The router runs on the owner's subscriptions.",
+      allowedBy: "operator",
     },
     models: {
       "openai/gpt-5": { mode: "pay_per_use", by: "operator", at: "2026-11-30T08:05:00Z" },
-      "qwen/qwen3-coder:free": { mode: "free", by: "operator", at: "2026-11-30T08:06:00Z" },
+      "qwen/qwen3-coder:free": {
+        mode: "free",
+        by: "agent",
+        at: "2026-11-30T08:06:00Z",
+        session: "agent:main:main",
+        reason: "OpenRouter lists this model as free.",
+        allowedBy: "operator",
+      },
     },
   },
   "my-gateway:default": {
     configurable: true,
     models: {},
+    cleared: { by: "agent", at: "2026-11-30T09:00:00Z", session: "agent:main:main", reason: "Back to per use." },
   },
 };
 

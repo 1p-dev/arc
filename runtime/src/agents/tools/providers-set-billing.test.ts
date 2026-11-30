@@ -1,6 +1,8 @@
-// `providers` action=set_billing (T-d2857f130598): an agent sets owner billing only through the confirm step, and
-// then through the page's own server path (`gateway/owner-billing/apply.ts`): the same writer, args, refusals, cache
-// flush and log line as `providers.setBilling` / `providers.setModelBilling`, with the confirming session recorded.
+// `providers` action=set_billing (T-d2857f130598, review-693 fix (a)). Pay per use and Not set: the agent's own confirm,
+// then the page's own server path (`gateway/owner-billing/apply.ts`): the same writer, args, refusals, cache flush and
+// log line as `providers.setBilling` / `providers.setModelBilling`, with the confirming session recorded. Flat rate and
+// Free stop an account counting as able to bill, so they raise the operator's `account-billing` card instead, and the
+// agent's own token never writes them.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
@@ -43,6 +45,16 @@ vi.mock("../../gateway/server-methods/kind-positions.js", () => positions);
 vi.mock("../confirm/record.js", () => record);
 
 const { executeSetBilling } = await import("./providers-set-billing.js");
+type SetBillingToolContext = import("./providers-set-billing.js").SetBillingToolContext;
+
+/** The change the n-th card asked for. */
+function askedChange(n: number): Record<string, unknown> {
+  const call = ask.mock.calls[n];
+  if (!call) {
+    throw new Error(`no card number ${n} was raised`);
+  }
+  return (call[0] as { change: Record<string, unknown> }).change;
+}
 const { providerBillingHandlers } = await import("../../gateway/server-methods/providers-billing.js");
 
 type StoreShape = { version: number; profiles: Record<string, unknown>; ownerBilling?: Record<string, unknown> };
@@ -60,19 +72,40 @@ function storeWith(ownerBilling?: Record<string, unknown>): StoreShape {
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 
-function deps(store: StoreShape = storeWith()) {
-  return { read: () => store as never, agentDir: () => "/tmp/agent", now: () => Date.parse(AT) };
+const ask = vi.hoisted(() =>
+  vi.fn(async (_params: Record<string, unknown>) => ({
+    ok: true as const,
+    message: "Asked.",
+    requestId: "req-1",
+    question: "Nova asks to set how Cliproxy bills",
+    alreadyAsked: false,
+  })),
+);
+
+/** An account that bills Flat rate by the operator's own choice, with one model on Pay per use. */
+const FLAT = {
+  "cliproxy:default": {
+    default: { mode: "flat_rate", by: "operator", at: AT },
+    models: { "gpt-x": { mode: "pay_per_use", by: "operator", at: AT } },
+  },
+};
+
+function deps(store: StoreShape = storeWith(FLAT)) {
+  return { read: () => store as never, agentDir: () => "/tmp/agent", now: () => Date.parse(AT), ask: ask as never };
 }
+
+const tokenOf = (answer: Record<string, unknown>) => /confirm: "(confirm-[^"]+)"/.exec(String(answer.message))?.[1];
 
 async function confirmThenSet(params: Record<string, unknown>, d = deps()) {
   const first = (await executeSetBilling(params, CTX, d)) as Record<string, unknown>;
   expect(first.error).toBe("confirm_required");
-  const token = /confirm: "(confirm-[^"]+)"/.exec(String(first.message))?.[1];
-  expect(token).toBeTruthy();
-  return (await executeSetBilling({ ...params, confirm: token, reason: "it runs on subscriptions" }, CTX, d)) as Record<
-    string,
-    unknown
-  >;
+  const ticket = tokenOf(first);
+  expect(ticket).toBeTruthy();
+  return (await executeSetBilling(
+    { ...params, confirm: ticket, reason: "it runs on subscriptions" },
+    CTX,
+    d,
+  )) as Record<string, unknown>;
 }
 
 beforeEach(() => {
@@ -85,32 +118,32 @@ beforeEach(() => {
     picks.clearModelPicksPlanCache,
     positions.forgetProviderOrders,
     record.recordConfirmedCall,
+    ask,
   ]) {
     fn.mockClear();
   }
 });
 
-describe("providers action=set_billing", () => {
+type Answer = Record<string, unknown>;
+const run = async (params: Record<string, unknown>, d = deps(), ctx: SetBillingToolContext = CTX) =>
+  (await executeSetBilling({ action: "set_billing", ...params }, ctx, d)) as Answer;
+
+describe("set_billing: Pay per use and Not set, on the agent's own confirm", () => {
   it("asks to confirm first, naming the change, and writes nothing before the yes", async () => {
-    const answer = (await executeSetBilling(
-      { action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" },
-      CTX,
-      deps(),
-    )) as Record<string, unknown>;
+    const answer = await run({ profileId: "cliproxy:default", billing: "pay_per_use" });
     expect(answer.error).toBe("confirm_required");
-    expect(String(answer.message)).toContain("from Not set to Flat rate");
+    expect(String(answer.message)).toContain("from Flat rate to Pay per use");
     expect(String(answer.message)).toContain("never switches a use on or off");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
-    expect(events.emitCatalogChanged).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it("sets it after the confirm, recording the confirming session and its why, and records the confirm", async () => {
-    const done = await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" });
+    const done = await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "pay_per_use" });
     expect(done.status).toBe("ok");
-    expect(writers.setAccountOwnerBilling).toHaveBeenCalledTimes(1);
     expect(writers.setAccountOwnerBilling).toHaveBeenCalledWith({
       profileId: "cliproxy:default",
-      mode: "flat_rate",
+      mode: "pay_per_use",
       agentDir: "/tmp/agent",
       setBy: { by: "agent", session: "agent:main:main", reason: "it runs on subscriptions" },
     });
@@ -122,108 +155,90 @@ describe("providers action=set_billing", () => {
     );
   });
 
+  it("clears it to Not set on the agent's confirm, which only adds holds", async () => {
+    await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "not_set" });
+    expect(writers.setAccountOwnerBilling).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: null, setBy: expect.objectContaining({ by: "agent" }) }),
+    );
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it("asks for a reason with the token, and spends nothing without one", async () => {
-    const params = { action: "set_billing", profileId: "cliproxy:default", billing: "free" };
-    const first = (await executeSetBilling(params, CTX, deps())) as Record<string, unknown>;
-    const token = /confirm: "(confirm-[^"]+)"/.exec(String(first.message))?.[1];
-    const noReason = (await executeSetBilling({ ...params, confirm: token }, CTX, deps())) as Record<string, unknown>;
+    const params = { profileId: "cliproxy:default", billing: "pay_per_use" };
+    const ticket = tokenOf(await run(params));
+    const noReason = await run({ ...params, confirm: ticket });
     expect(noReason.error).toBe("confirm_reason_required");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
   });
 
-  it("asks again when the setting changed between the ask and the yes", async () => {
-    const params = { action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" };
-    const first = (await executeSetBilling(params, CTX, deps())) as Record<string, unknown>;
-    const token = /confirm: "(confirm-[^"]+)"/.exec(String(first.message))?.[1];
-    // The operator set Free on the page in between.
-    const changed = storeWith({ "cliproxy:default": { default: { mode: "free", by: "operator", at: AT } } });
-    const again = (await executeSetBilling(
-      { ...params, confirm: token, reason: "subscriptions" },
-      CTX,
-      deps(changed),
-    )) as Record<string, unknown>;
+  it("asks again when the connection's setting changed between the ask and the yes", async () => {
+    const params = { profileId: "cliproxy:default", billing: "pay_per_use" };
+    const ticket = tokenOf(await run(params));
+    const changed = storeWith({
+      "cliproxy:default": { ...FLAT["cliproxy:default"], default: { mode: "free", by: "operator", at: AT } },
+    });
+    const again = await run({ ...params, confirm: ticket, reason: "x" }, deps(changed));
     expect(again.error).toBe("confirm_required");
     expect(String(again.message)).toContain("billing setting changed");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
   });
 
+  it("asks again when one model's own setting changed between the ask and the yes", async () => {
+    const params = { profileId: "cliproxy:default", billing: "not_set", modelId: "gpt-y" };
+    const store = storeWith({
+      "cliproxy:default": { models: { "gpt-y": { mode: "free", by: "operator", at: AT } } },
+    });
+    const ticket = tokenOf(await run(params, deps(store)));
+    expect(ticket).toBeTruthy();
+    const changed = storeWith({
+      "cliproxy:default": { models: { "gpt-y": { mode: "flat_rate", by: "operator", at: AT } } },
+    });
+    const again = await run({ ...params, confirm: ticket, reason: "x" }, deps(changed));
+    expect(again.error).toBe("confirm_required");
+    expect(writers.setModelOwnerBilling).not.toHaveBeenCalled();
+  });
+
+  it("asks again for one model when the connection default changed between the ask and the yes", async () => {
+    const params = { profileId: "cliproxy:default", billing: "pay_per_use", modelId: "gpt-y" };
+    const before = storeWith({ "cliproxy:default": { default: { mode: "pay_per_use", by: "operator", at: AT } } });
+    const ticket = tokenOf(await run(params, deps(before)));
+    expect(ticket).toBeTruthy();
+    const after = storeWith({ "cliproxy:default": { default: { mode: "free", by: "operator", at: AT } } });
+    const again = await run({ ...params, confirm: ticket, reason: "x" }, deps(after));
+    expect(again.error).toBe("confirm_required");
+    expect(writers.setModelOwnerBilling).not.toHaveBeenCalled();
+  });
+
   it("a token for one connection or mode does not set another", async () => {
-    const first = (await executeSetBilling(
-      { action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" },
-      CTX,
-      deps(),
-    )) as Record<string, unknown>;
-    const token = /confirm: "(confirm-[^"]+)"/.exec(String(first.message))?.[1];
-    const other = (await executeSetBilling(
-      { action: "set_billing", profileId: "cliproxy:default", billing: "free", confirm: token, reason: "x" },
-      CTX,
-      deps(),
-    )) as Record<string, unknown>;
+    const ticket = tokenOf(await run({ profileId: "cliproxy:default", billing: "pay_per_use" }));
+    const other = await run({ profileId: "cliproxy:default", billing: "not_set", confirm: ticket, reason: "x" });
     expect(other.error).toBe("confirm_required");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
   });
 
-  it("sets one model's billing, and clears it with not_set", async () => {
-    await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "free", modelId: "gpt-x" });
-    expect(writers.setModelOwnerBilling).toHaveBeenCalledWith(
-      expect.objectContaining({
-        profileId: "cliproxy:default",
-        modelId: "gpt-x",
-        mode: "free",
-        setBy: expect.objectContaining({ by: "agent" }),
-      }),
-    );
-    clearConfirmTokensForTest();
-    const set = storeWith({ "cliproxy:default": { models: { "gpt-x": { mode: "free", by: "operator", at: AT } } } });
-    await confirmThenSet(
-      { action: "set_billing", profileId: "cliproxy:default", billing: "not_set", modelId: "gpt-x" },
-      deps(set),
-    );
-    expect(writers.setModelOwnerBilling).toHaveBeenLastCalledWith(
-      expect.objectContaining({ modelId: "gpt-x", mode: null }),
-    );
-  });
-
-  it("refuses a sandboxed session, and a curated or unknown account, before any confirm", async () => {
-    const sandboxed = (await executeSetBilling(
-      { action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" },
-      { ...CTX, sandboxed: true },
-      deps(),
-    )) as Record<string, unknown>;
-    expect(sandboxed.error).toBe("sandboxed");
-    const curated = (await executeSetBilling(
-      { action: "set_billing", profileId: "anthropic:default", billing: "flat_rate" },
-      CTX,
-      deps(),
-    )) as Record<string, unknown>;
-    expect(curated.error).toBe("not_configurable");
-    const unknown = (await executeSetBilling(
-      { action: "set_billing", profileId: "nope:default", billing: "flat_rate" },
-      CTX,
-      deps(),
-    )) as Record<string, unknown>;
-    expect(unknown.error).toBe("unknown_account");
+  it("refuses a sandboxed session, and a curated or unknown account, before any confirm or card", async () => {
+    expect(
+      (await run({ profileId: "cliproxy:default", billing: "pay_per_use" }, deps(), { ...CTX, sandboxed: true })).error,
+    ).toBe("sandboxed");
+    expect((await run({ profileId: "anthropic:default", billing: "flat_rate" })).error).toBe("not_configurable");
+    expect((await run({ profileId: "nope:default", billing: "flat_rate" })).error).toBe("unknown_account");
     expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it("changes nothing and asks nothing when it already bills that way", async () => {
-    const set = storeWith({ "cliproxy:default": { default: { mode: "flat_rate", by: "operator", at: AT } } });
-    const same = (await executeSetBilling(
-      { action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" },
-      CTX,
-      deps(set),
-    )) as Record<string, unknown>;
+    const same = await run({ profileId: "cliproxy:default", billing: "flat_rate" });
     expect(same.status).toBe("ok");
     expect(String(same.note)).toContain("Nothing to change");
-    expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it("writes exactly what the page's RPC writes for the same choice, apart from who set it", async () => {
-    await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" });
+    await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "pay_per_use" });
     const fromTool = writers.setAccountOwnerBilling.mock.calls[0]?.[0] as Record<string, unknown>;
     const respond = vi.fn();
     await providerBillingHandlers["providers.setBilling"]({
-      params: { profileId: "cliproxy:default", mode: "flat_rate" },
+      params: { profileId: "cliproxy:default", mode: "pay_per_use" },
       respond: respond as never,
       context: {} as never,
       client: {
@@ -245,10 +260,84 @@ describe("providers action=set_billing", () => {
 
   it("a refusal from the shared path is the agent's answer, and the confirm is not recorded", async () => {
     writers.setAccountOwnerBilling.mockResolvedValueOnce({ ok: false, error: "unwritten" } as never);
-    const done = await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "flat_rate" });
+    const done = await confirmThenSet({ action: "set_billing", profileId: "cliproxy:default", billing: "pay_per_use" });
     expect(done.error).toBe("not_set");
     expect(String(done.message)).toContain("could not be written");
     expect(record.recordConfirmedCall).not.toHaveBeenCalled();
     expect(events.emitCatalogChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe("set_billing: Flat rate and Free, on the operator's card", () => {
+  const PAYING = storeWith({ "cliproxy:default": { default: { mode: "pay_per_use", by: "operator", at: AT } } });
+
+  it("raises the account-billing card with the setting's digest, and writes nothing", async () => {
+    const answer = await run(
+      { profileId: "cliproxy:default", billing: "flat_rate", reason: "subscriptions only" },
+      deps(PAYING),
+    );
+    expect(answer).toMatchObject({ status: "ok", asked: true, pending: true, requestId: "req-1" });
+    expect(String(answer.note)).toContain("your own confirm does not stand in for it");
+    expect(ask).toHaveBeenCalledTimes(1);
+    const asked = ask.mock.calls[0]?.[0] as { change: Record<string, unknown>; reason: string; sessionKey: string };
+    expect(asked.change).toMatchObject({
+      kind: "account-billing",
+      profileId: "cliproxy:default",
+      provider: "cliproxy",
+      mode: "flat_rate",
+      before: "pay_per_use",
+    });
+    expect(String(asked.change.digest)).toMatch(/^[0-9a-f]{64}$/u);
+    expect(asked.reason).toBe("subscriptions only");
+    expect(asked.sessionKey).toBe("agent:main:main");
+    expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
+    expect(events.emitCatalogChanged).not.toHaveBeenCalled();
+  });
+
+  it("an agent's own token never writes Flat rate or Free: the mode and the holds stay as they were", async () => {
+    // Even a real confirm token for the same call, from a Pay per use ask, does not stand in for the card.
+    const payParams = { profileId: "cliproxy:default", billing: "flat_rate" };
+    const fake = await run({ ...payParams, confirm: "confirm-0000000000000000", reason: "trust me" }, deps(PAYING));
+    expect(fake.asked).toBe(true);
+    const ticket = tokenOf(await run({ profileId: "cliproxy:default", billing: "not_set" }, deps(PAYING)));
+    const reused = await run({ ...payParams, confirm: ticket, reason: "trust me" }, deps(PAYING));
+    expect(reused.asked).toBe(true);
+    expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
+    expect(writers.setModelOwnerBilling).not.toHaveBeenCalled();
+    expect(picks.clearModelPicksPlanCache).not.toHaveBeenCalled();
+    expect(record.recordConfirmedCall).not.toHaveBeenCalled();
+  });
+
+  it("asks the operator for one model put on Free, and for a model cleared under a Flat rate default", async () => {
+    await run({ profileId: "cliproxy:default", billing: "free", modelId: "gpt-z" }, deps(PAYING));
+    expect(askedChange(0)).toMatchObject({
+      modelId: "gpt-z",
+      mode: "free",
+      before: "pay_per_use",
+    });
+    // gpt-x is Pay per use under a Flat rate default: clearing it makes it Flat rate.
+    await run({ profileId: "cliproxy:default", billing: "not_set", modelId: "gpt-x" });
+    expect(askedChange(1)).toMatchObject({
+      modelId: "gpt-x",
+      mode: "not_set",
+      before: "pay_per_use",
+    });
+    expect(writers.setModelOwnerBilling).not.toHaveBeenCalled();
+  });
+
+  it("asks the operator to drop Pay per use overrides under a Flat rate default", async () => {
+    await run({ profileId: "cliproxy:default", clearModelOverrides: true });
+    expect(askedChange(0)).toMatchObject({
+      clearModelOverrides: true,
+      overrides: 1,
+    });
+    expect(writers.clearModelOwnerBillingOverrides).not.toHaveBeenCalled();
+  });
+
+  it("passes the card's refusal on, and writes nothing", async () => {
+    ask.mockResolvedValueOnce({ ok: false, message: "Refused: not from the operator's chat." } as never);
+    const refused = await run({ profileId: "cliproxy:default", billing: "free" }, deps(PAYING));
+    expect(refused.error).toBe("ask_refused");
+    expect(writers.setAccountOwnerBilling).not.toHaveBeenCalled();
   });
 });

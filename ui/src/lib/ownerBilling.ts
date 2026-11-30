@@ -38,13 +38,33 @@ export type OwnerBillingEntry = {
   session?: string;
   /** The agent's why, on an agent's entry. */
   reason?: string;
+  /**
+   * The operator allowed it on a card (`by: "agent"` only). An agent's Flat rate or Free is written only with it: those
+   * clear holds and read as costing nothing, which is the operator's yes to give.
+   */
+  allowedBy?: "operator";
 };
+
+/** An agent's Not set on the connection default: who cleared it, when and why. */
+export type OwnerBillingCleared = { by: typeof OWNER_BILLING_BY_AGENT; at: string; session: string; reason?: string };
 
 export type OwnerBillingView = {
   configurable: true;
   default?: OwnerBillingEntry;
   models: Record<string, OwnerBillingEntry>;
+  /** An agent's Not set, while the default stays unset. */
+  cleared?: OwnerBillingCleared;
 };
+
+function parseCleared(raw: unknown): OwnerBillingCleared | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { by, at, session, reason } = raw as Record<string, unknown>;
+  if (by !== OWNER_BILLING_BY_AGENT || typeof at !== "string" || !Number.isFinite(Date.parse(at))) return undefined;
+  const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
+  if (!confirmedIn) return undefined;
+  const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
+  return { by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+}
 
 export function isOwnerBillingMode(value: unknown): value is OwnerBillingMode {
   return typeof value === "string" && (OWNER_BILLING_MODES as readonly string[]).includes(value);
@@ -63,19 +83,27 @@ function boundedText(value: unknown, max: number): string | undefined {
 
 function parseEntry(raw: unknown): OwnerBillingEntry | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const { mode, by, at, session, reason } = raw as Record<string, unknown>;
+  const { mode, by, at, session, reason, allowedBy } = raw as Record<string, unknown>;
   if (!isOwnerBillingMode(mode) || typeof at !== "string" || !Number.isFinite(Date.parse(at))) return undefined;
   if (by === OWNER_BILLING_BY_OPERATOR) return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
   if (by !== OWNER_BILLING_BY_AGENT) return undefined;
   const confirmedIn = boundedText(session, OWNER_BILLING_MAX_SESSION_LENGTH);
   if (!confirmedIn) return undefined;
   const why = boundedText(reason, OWNER_BILLING_MAX_REASON_LENGTH);
-  return { mode, by: OWNER_BILLING_BY_AGENT, at, session: confirmedIn, ...(why ? { reason: why } : {}) };
+  return {
+    mode,
+    by: OWNER_BILLING_BY_AGENT,
+    at,
+    session: confirmedIn,
+    ...(why ? { reason: why } : {}),
+    ...(allowedBy === OWNER_BILLING_BY_OPERATOR ? { allowedBy: OWNER_BILLING_BY_OPERATOR } : {}),
+  };
 }
 
-/** Who set an entry, as the owner reads it: "you", or "an agent, confirmed". */
-export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by">): string {
-  return entry.by === OWNER_BILLING_BY_AGENT ? "an agent, confirmed" : "you";
+/** Who set an entry, as the owner reads it: "you", "an agent, allowed by you" or "an agent, confirmed". */
+export function ownerBillingSetByWords(entry: Pick<OwnerBillingEntry, "by" | "allowedBy">): string {
+  if (entry.by !== OWNER_BILLING_BY_AGENT) return "you";
+  return entry.allowedBy === OWNER_BILLING_BY_OPERATOR ? "an agent, allowed by you" : "an agent, confirmed";
 }
 
 /** Parse the `ownerBilling` field from an `onboard.status` account row. */
@@ -93,10 +121,12 @@ export function parseOwnerBillingView(raw: unknown): OwnerBillingView | undefine
       }
     }
   }
+  const cleared = defaultEntry ? undefined : parseCleared(record.cleared);
   return {
     configurable: true,
     ...(defaultEntry ? { default: defaultEntry } : {}),
     models,
+    ...(cleared ? { cleared } : {}),
   };
 }
 
@@ -120,7 +150,9 @@ export function ownerBillingStatusLine(view: OwnerBillingView, now: number = Dat
   const overrideSuffix =
     overrideCount === 0 ? "" : overrideCount === 1 ? " · 1 model overridden" : ` · ${overrideCount} models overridden`;
   if (!view.default) {
-    return `Not set (treated as Pay per use)${overrideSuffix}`;
+    return view.cleared
+      ? `Not set (treated as Pay per use) · cleared by an agent, confirmed${overrideSuffix}`
+      : `Not set (treated as Pay per use)${overrideSuffix}`;
   }
   const atMs = Date.parse(view.default.at);
   const when = Number.isFinite(atMs) ? formatRelativeDate(atMs, now) : "";
@@ -138,4 +170,10 @@ function formatRelativeDate(atMs: number, now: number): string {
   if (diffHr < 24) return `${diffHr}h ago`;
   const d = new Date(atMs);
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** Who set one per-model setting, for its row: "Set by you", "Set by an agent, allowed by you", with the agent's why. */
+export function ownerBillingModelSetter(entry: OwnerBillingEntry): { text: string; title?: string } {
+  const text = `Set by ${ownerBillingSetByWords(entry)}`;
+  return entry.by === OWNER_BILLING_BY_AGENT && entry.reason ? { text, title: entry.reason } : { text };
 }
