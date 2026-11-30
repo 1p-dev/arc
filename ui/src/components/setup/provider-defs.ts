@@ -5,6 +5,7 @@ import { providerDataTermsId } from "@/lib/provider-data-terms";
 import type { ProviderPageLinks } from "@/lib/provider-links";
 import {
   type ConnectableProvider,
+  type ConnectBaseUrlField,
   type ConnectEndpoint,
   defaultEndpoint,
   type ProviderAccountNotes,
@@ -94,6 +95,8 @@ export interface ProviderDef {
   /** Regional endpoints to choose between, and the one chosen first. */
   endpoints?: ConnectEndpoint[];
   defaultBaseUrl?: string;
+  /** Free-text router/endpoint address input for providers whose address is user-supplied (e.g. CLIProxyAPI). */
+  baseUrlField?: ConnectBaseUrlField;
 }
 
 /** What a provider has said publicly about a way of connecting: a heading and plain lines, each with its source. */
@@ -390,7 +393,7 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
         color: "bg-muted text-muted-foreground",
         auth: "api-key",
         placeholder: card.keyPlaceholder,
-        apiKeyHelp: card.keyHelp,
+        ...(card.keyHelp ? { apiKeyHelp: card.keyHelp } : {}),
         // The providers store's `type` is a free-form tag the runtime fills in
         // nothing from; like the agent's providers tool, tag it with the id.
         connect: { type: row.id },
@@ -403,6 +406,7 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
         ...(card.endpoints
           ? { endpoints: card.endpoints, defaultBaseUrl: defaultEndpoint(card.endpoints, row.baseUrl) }
           : {}),
+        ...(card.baseUrlField ? { baseUrlField: card.baseUrlField } : {}),
       },
     ];
   });

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft, Globe, X } from "lucide-react";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -453,6 +453,7 @@ function ConnectHeader({ choice, providerId, reconnecting }: { choice?: Provider
         name={name}
         className="mt-0.5 h-11 w-11 rounded-xl"
         fallbackClassName={choice?.logo.colorClass}
+        fallback={choice?.method === "endpoint" ? <Globe className="h-5 w-5" /> : undefined}
       />
       <div className="min-w-0 flex-1">
         <DialogTitle className="text-xl font-semibold leading-8 text-foreground [overflow-wrap:anywhere]">
