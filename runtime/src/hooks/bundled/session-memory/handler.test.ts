@@ -589,4 +589,23 @@ describe("session-memory hook", () => {
     expect(memoryContent).toContain("user: Only message 1");
     expect(memoryContent).toContain("assistant: Only message 2");
   });
+
+  it("redacts run_notice callback URLs and NOTIFY_URL assignments from session memory excerpts", async () => {
+    const syntheticSlug = "rn_MemoryHookSynth01234567"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    const sessionContent = createMockSessionContent([
+      { role: "user", content: "Run the remote suite" },
+      {
+        role: "assistant",
+        content: `Dispatched with RUN_ON_NOTIFY_URL=${syntheticUrl} (${syntheticUrl}); telephony stays ${telephonyUrl}`,
+      },
+    ]);
+    const memoryContent = await readSessionTranscript({ sessionContent });
+
+    expect(memoryContent).not.toContain(syntheticSlug);
+    expect(memoryContent).toContain("RUN_ON_NOTIFY_URL=***");
+    expect(memoryContent).toContain("https://arc.example.com/webhooks/***");
+    expect(memoryContent).toContain(telephonyUrl);
+  });
 });

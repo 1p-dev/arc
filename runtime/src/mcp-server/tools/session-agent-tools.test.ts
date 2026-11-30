@@ -9,9 +9,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { HARNESS_SESSION_MCP_TOOL_DENY } from "../../agents/harness-permissions/index.js";
+import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
+import { scrubHarnessText } from "../../agents/tool-result-mask/harness-text.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
+import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "../../agents/tools/run-notice-tool.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentToolDoorInput } from "../../gateway/agent-tool-door.js";
+import type { WebhookEndpoint } from "../../infra/webhook-endpoints.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { McpToolError } from "../tool-definition.js";
 import { runMcpSessionTool } from "../tool-runner.js";
@@ -380,5 +384,40 @@ describe("a call to one of them", () => {
       sessionKey: HARNESS,
       agentId: "claude",
     });
+  });
+
+  it("returns the full usable URL to a coding harness calling run_notice over MCP while scrubbing later prose", async () => {
+    const syntheticToken = "rn_HarnessMcpSynth01234567"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticToken}`;
+    const actor = actorFor(operatorTurn);
+    const runNotice = createRunNoticeTool(
+      { sessionKey: HARNESS },
+      {
+        now: () => 1_764_000_000_000,
+        publicBaseUrl: () => "https://arc.example.com",
+        create: (input) =>
+          ({ ...(input as object), id: "whk_mcp", name: syntheticToken }) as unknown as WebhookEndpoint,
+      },
+    ) as unknown as AnyAgentTool;
+
+    const tools = buildSessionAgentTools(actor, RESERVED, depsWith([runNotice]).deps);
+    const result = await callTool(tools, RUN_NOTICE_TOOL_NAME, { expires_minutes: 30 }, actor);
+
+    // The harness itself must receive the full usable callback URL so it can pass it to the runner.
+    if ("refusedArguments" in result) {
+      throw new Error(`unexpected refusedArguments: ${result.refusedArguments}`);
+    }
+    expect(result.isError).toBeUndefined();
+    const text = result.content?.[0]?.text ?? "";
+    expect(text).toContain(syntheticUrl);
+    expect(JSON.parse(text)).toMatchObject({ status: "ok", url: syntheticUrl });
+    expect(result.structuredContent).toMatchObject({ status: "ok", url: syntheticUrl });
+
+    // Afterwards, harness transcript/prose scrubbing knows the minted URL and redacts it.
+    const secrets = await harnessSecretValues(HARNESS, { stored: async () => [] });
+    expect(secrets).toContain(syntheticUrl);
+    const scrubbed = scrubHarnessText(`RUN_ON_NOTIFY_URL=${syntheticUrl} bash scripts/runners/run-on.sh`, secrets);
+    expect(scrubbed).not.toContain(syntheticToken);
+    expect(scrubbed).not.toContain(syntheticUrl);
   });
 });

@@ -118,6 +118,24 @@ const REDACTED: Row[] = [
     secret: "c2hha2Vkb3duMDAwNnNpZ25hdHVyZQ",
     expected: "eyJhbG…VyZQ",
   },
+  {
+    name: "run_notice callback URL (/webhooks/rn_...)",
+    input: "callback https://arc.example.com/webhooks/rn_SynthToken0123456789ab ready",
+    secret: "rn_SynthToken0123456789ab", // secret-scan-ok: synthetic fixture
+    expected: "callback https://arc.example.com/webhooks/*** ready",
+  },
+  {
+    name: "RUN_ON_NOTIFY_URL env assignment",
+    input: "RUN_ON_NOTIFY_URL=https://arc.example.com/webhooks/rn_SynthToken0123456789ab bash run-on.sh",
+    secret: "rn_SynthToken0123456789ab", // secret-scan-ok: synthetic fixture
+    expected: "RUN_ON_NOTIFY_URL=*** bash run-on.sh",
+  },
+  {
+    name: "LOCK_NOTIFY_URL quoted env assignment (legacy non-rn_ URL)",
+    input: 'LOCK_NOTIFY_URL="https://arc.example.com/webhooks/LegacySynth0123456789z" bash lock.sh',
+    secret: "LegacySynth0123456789z", // secret-scan-ok: synthetic fixture
+    expected: 'LOCK_NOTIFY_URL="***" bash lock.sh',
+  },
 ];
 
 /** Ordinary text that must survive byte-identical: the dictionary is not a net. */
@@ -128,6 +146,12 @@ const UNTOUCHED = [
   "sk-",
   // Two dots and a base64url look, but no eyJ header: not a JWT.
   "run.the.thing",
+  // Legitimate non-run_notice webhooks and telephony lines must stay intact.
+  "telephony line webhook https://tenant.example.test/webhooks/line_aaaaaaaaaaaa active",
+  "named hook https://gw.example/webhooks/alerts and https://gw.example/webhooks/orders",
+  "flow trigger https://gw.example/webhooks/my-flow-trigger-hook-2026 configured",
+  "documentation: RUN_ON_NOTIFY_URL=<url> before run-on.sh or LOCK_NOTIFY_URL=<url>",
+  'shell variable: RUN_ON_NOTIFY_URL="$NOTIFY_URL" bash scripts/runners/run-on.sh',
 ];
 
 describe("the redaction dictionary", () => {

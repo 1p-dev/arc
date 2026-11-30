@@ -12,6 +12,7 @@
  * the transcript rows have always shown.
  */
 
+import { redactRunNoticeEntry } from "../run-notice/redact.js";
 import { readTranscriptFile } from "./transcript-file.js";
 
 export type TranscriptMessage = {
@@ -105,7 +106,8 @@ export async function readTranscript(
  * typed `playerOneSystem` metadata on system entries (which are stored as
  * user-role messages and would otherwise masquerade as plain user rows).
  */
-export function mapTranscriptEntryForDebug(entry: TranscriptEntry, index: number): Record<string, unknown> {
+export function mapTranscriptEntryForDebug(rawEntry: TranscriptEntry, index: number): Record<string, unknown> {
+  const entry = redactRunNoticeEntry(rawEntry);
   const msg = entry.message;
   if (!msg) {
     // Compaction entries: show the summary -- the prompt the model resumes from.
