@@ -13,7 +13,7 @@
  * from `operator.json` as before.
  *
  * IDEMPOTENT. The underlying `migrateOperatorJsonToContactCard` checks
- * `operator_channel_routing` inside a `BEGIN IMMEDIATE` transaction and merges
+ * `operator_channel_routing` atomically inside a single transaction and merges
  * into any existing `(contactId, channel, normalizedAddress)` row on the
  * operator card without duplicating or modifying unrelated rows.
  */
