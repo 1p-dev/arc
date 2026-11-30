@@ -1113,7 +1113,7 @@ export function resolveRouterManagementOwner(params: {
   const { orderedActive } = selectActiveProviderManifests(params);
   const direct = routerManagementOwnerAmong(normalizedProvider, orderedActive);
   if (direct !== "none") {
-    return direct ? { pluginId: direct, provider: normalizedProvider } : undefined;
+    return direct === "refused" ? undefined : { pluginId: direct.owner, provider: normalizedProvider };
   }
   // A named instance: its own id must belong to nobody (no manifest owns or targets it, not curated).
   const claimed =
@@ -1130,22 +1130,24 @@ export function resolveRouterManagementOwner(params: {
     return undefined;
   }
   const byType = routerManagementOwnerAmong(normalizedType, orderedActive);
-  return byType && byType !== "none" ? { pluginId: byType, provider: normalizedType } : undefined;
+  return typeof byType === "object" ? { pluginId: byType.owner, provider: normalizedType } : undefined;
 }
 
 /**
- * The bundled owner declaring `"router-management"` usage for `normalizedProvider`; undefined when the provider is
- * declared some other way or an operator pack touches it (fail closed); "none" when no manifest declares usage for it.
+ * The bundled owner declaring `"router-management"` usage for `normalizedProvider`; "refused" when the provider is
+ * declared some other way or an operator pack touches it (fail closed); "none" when no manifest owns or targets it.
  */
+type RouterManagementOwnerAnswer = { owner: string } | "refused" | "none";
+
 function routerManagementOwnerAmong(
   normalizedProvider: string,
   orderedActive: readonly PluginManifestRecord[],
-): string | undefined | "none" {
+): RouterManagementOwnerAnswer {
   const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
   // An operator pack that owns, replaces or attaches to the provider could compose its own usage hooks over the
   // bundled ones, so the key is never handed out while one does.
   if (effective.some((plugin) => plugin.operatorExtension === true)) {
-    return undefined;
+    return "refused";
   }
   for (const plugin of effective) {
     const entry = Object.entries(plugin.providerUsage ?? {}).find(
@@ -1155,9 +1157,9 @@ function routerManagementOwnerAmong(
       continue;
     }
     // The first manifest declaring usage is the effective owner (resolveProviderUsageMetadataFromManifests).
-    return plugin.origin === "bundled" && entry[1].authMode === "router-management" ? plugin.id : undefined;
+    return plugin.origin === "bundled" && entry[1].authMode === "router-management" ? { owner: plugin.id } : "refused";
   }
-  return effective.length === 0 ? "none" : undefined;
+  return effective.length === 0 ? "none" : "refused";
 }
 
 export type MessagesForwardPluginScope = {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 import type { ProviderRecord } from "../../agents/providers/store.js";
 import { ADMIN_SCOPE, READ_SCOPE } from "../method-scopes.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
@@ -40,7 +40,10 @@ function client(kind: "operator" | "read-only" | "agent"): GatewayClient {
   } as unknown as GatewayClient;
 }
 
-function handlersFor(rows: Record<string, ProviderRecord>, readAccounts = vi.fn((_id: string) => VIEW)) {
+function handlersFor(
+  rows: Record<string, ProviderRecord>,
+  readAccounts: Mock<(id: string) => RouterAccountsView | undefined> = vi.fn((_id: string) => VIEW),
+) {
   const handlers = createRouterPanelRpcHandlers({
     resolveRouterOrigin: () => undefined,
     getProvider: (id) => rows[id],
@@ -107,7 +110,7 @@ describe("routers.panel.status: the accounts behind the router", () => {
   });
 
   it("shows an unlinked router's state with no accounts, and the links still", async () => {
-    const { status } = handlersFor({ cliproxy: ROUTER }, vi.fn(() => undefined));
+    const { status } = handlersFor({ cliproxy: ROUTER }, vi.fn((_id: string): RouterAccountsView | undefined => undefined));
     const res = await status("cliproxy", client("operator"));
     expect(res.payload?.managementKeyLinked).toBe(false);
     expect(res.payload).not.toHaveProperty("accounts");
