@@ -249,6 +249,7 @@ function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
     accountId: state.auth.accountId,
     accountLabel: state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name,
     plan: state.auth.account?.planLabel ?? state.auth.account?.plan,
+    ...(state.auth.usageKind ? { usageKind: state.auth.usageKind } : {}),
   };
 }
 

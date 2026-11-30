@@ -18,7 +18,9 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
+import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js";
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
+import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -70,6 +72,29 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
         ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
         ...(facts?.included === true ? { catalogueIncluded: true as const } : {}),
         ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * Each provider row with the static `usageKind` and label declared in its plugin manifest
+ * (`providerUsage[id].usageKind`), so the header can show a placeholder tile before `usage.status`
+ * first answers without hardcoding provider names in the UI.
+ */
+export function withUsageMetadata(status: OnboardStatus): OnboardStatus {
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      const provider = row.canonicalProvider ?? row.provider;
+      const usageKind = resolveProviderUsageMetadataFromManifests({ provider })?.usageKind;
+      if (!usageKind) {
+        return row;
+      }
+      return {
+        ...row,
+        usageKind,
+        usageLabel: resolveUsageProviderLabel(provider),
       };
     }),
   };
@@ -337,7 +362,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result))));
+      respond(true, withUsageMetadata(withAgentUse(withLastSignInAttempts(withCatalogueAccounts(result)))));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

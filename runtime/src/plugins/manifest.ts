@@ -206,10 +206,13 @@ function normalizeProviderUsage(value: unknown): Record<string, ProviderUsageMet
     if (!authMode) {
       continue;
     }
+    const usageKind =
+      entry.usageKind === "router-accounts" || entry.usageKind === "cpa-key-billing" ? entry.usageKind : undefined;
     normalized[providerId] = {
       authMode,
       ...(entry.cooldownMeter === false ? { cooldownMeter: false } : {}),
       ...(entry.signInOnlyMeter === true ? { signInOnlyMeter: true } : {}),
+      ...(usageKind ? { usageKind } : {}),
     };
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined;

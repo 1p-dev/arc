@@ -27,7 +27,7 @@ import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.
 import { resolveProviderUsageMetadataFromManifests, resolveRouterManagementUsageOwner } from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
-import type { UsageProviderId } from "./provider-usage.types.js";
+import type { ProviderUsageSnapshot, UsageProviderId } from "./provider-usage.types.js";
 
 /**
  * Identity for a single connected account, sourced from the plugin's foreign
@@ -61,6 +61,11 @@ export type ProviderAuth = {
    * a failure REASON proves one dispatch failed, nothing more.
    */
   refreshFailure?: Pick<OAuthRefreshFailureState, "kind" | "retryAt">;
+  /**
+   * Snapshot usage kind declared in the provider's manifest (`providerUsage[id].usageKind`),
+   * carried so core synthetic snapshots (placeholder, Timeout, thrown read, unsupported) keep it.
+   */
+  usageKind?: ProviderUsageSnapshot["usageKind"];
   /**
    * `"router-management"` reads only: `token` is the router's management key, which goes only to the usage fetch of
    * the bundled plugin named here, and only to `routerRoot`, the root of the provider row the key was linked on.
@@ -524,6 +529,11 @@ async function resolveProviderAuthsForState(params: {
 }): Promise<ProviderAuth[]> {
   const auths: ProviderAuth[] = [];
 
+  const withUsageKind = (
+    item: ProviderAuth,
+    usageKind: ProviderUsageSnapshot["usageKind"] | undefined,
+  ): ProviderAuth => (usageKind && !item.usageKind ? { ...item, usageKind } : item);
+
   for (const provider of params.providers) {
     const usageMeta = resolveProviderUsageMetadataFromManifests({
       provider,
@@ -540,7 +550,7 @@ async function resolveProviderAuthsForState(params: {
         provider,
         skipScopedKeys: params.skipScopedKeys,
       });
-      auths.push(...oauthAuths);
+      auths.push(...oauthAuths.map((item) => withUsageKind(item, usageMeta.usageKind)));
       continue;
     }
     if (params.skipUnscopedProviders?.has(provider)) {
@@ -549,16 +559,19 @@ async function resolveProviderAuthsForState(params: {
     if (usageMeta?.authMode === "router-management") {
       const routerAuth = await resolveRouterManagementUsageAuth({ state: params.state, provider });
       if (routerAuth) {
-        auths.push(routerAuth);
+        auths.push(withUsageKind(routerAuth, usageMeta.usageKind));
       }
       continue;
     }
     if (usageMeta?.authMode === "api-key") {
       // Manifest declares this provider only meters a stored API key/token: one read per key, none (and no cold
       // plugin load) when the store holds no key.
-      auths.push(
-        ...(await resolveApiKeyProfileAuths({ state: params.state, provider, skipScopedKeys: params.skipScopedKeys })),
-      );
+      const apiKeyAuths = await resolveApiKeyProfileAuths({
+        state: params.state,
+        provider,
+        skipScopedKeys: params.skipScopedKeys,
+      });
+      auths.push(...apiKeyAuths.map((item) => withUsageKind(item, usageMeta.usageKind)));
       continue;
     }
     const pluginAuth = await resolveProviderUsageAuthViaPlugin({
@@ -566,7 +579,7 @@ async function resolveProviderAuthsForState(params: {
       provider,
     });
     if (pluginAuth) {
-      auths.push(pluginAuth);
+      auths.push(withUsageKind(pluginAuth, usageMeta?.usageKind));
     }
   }
 
