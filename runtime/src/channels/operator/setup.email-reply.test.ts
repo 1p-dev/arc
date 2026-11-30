@@ -99,7 +99,7 @@ function buildEmailInboundClaimEvent(params: {
   if (params.inReplyTo) {
     replyToIds.push(params.inReplyTo);
   }
-  for (const ref of [...(params.references ?? [])].reverse()) {
+  for (const ref of (params.references ?? []).toReversed()) {
     if (!replyToIds.includes(ref)) {
       replyToIds.push(ref);
     }
