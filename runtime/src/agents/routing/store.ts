@@ -1822,7 +1822,8 @@ export type RoutingReferenceScan = {
 
 const ALWAYS_SWITCH_KEPT =
   "an \"always\" switch is the operator's own yes for that one model: set it again on the new model's row on the kind's page";
-const PIN_GRANT_KEPT = "a one-time yes to pin that model, which lapses by itself; it is not carried to another connection";
+const PIN_GRANT_KEPT =
+  "a one-time yes to pin that model, which lapses by itself; it is not carried to another connection";
 
 /**
  * Every routing reference `rewrite` moves, across the whole store: named
@@ -1967,7 +1968,12 @@ export async function retargetRoutingReferences(
         } else {
           db.prepare(`UPDATE routing_unavailable SET model_key = ? WHERE model_key = ?`).run(next, row.model_key);
         }
-        out.push({ kind: "routing-ignored", where: "ignored model", before: row.model_key, after: taken ? null : next });
+        out.push({
+          kind: "routing-ignored",
+          where: "ignored model",
+          before: row.model_key,
+          after: taken ? null : next,
+        });
       }
       for (const row of db.prepare(`SELECT model_key FROM routing_pin_grants`).all() as Array<{ model_key: string }>) {
         if (rewrite.rowKey(row.model_key)) {

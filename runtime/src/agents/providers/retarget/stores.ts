@@ -14,11 +14,7 @@ import { loadGatewayModelCatalog } from "../../../gateway/server-model-catalog.j
 import { resolveLineageBackfillStorePaths } from "../../../sessions/session-lineage-backfill.js";
 import { listAgentHarnesses, setAgentHarness } from "../../agent-harness/store.js";
 import { listProfilesForProvider } from "../../auth-profiles/profiles.js";
-import {
-  billingPhraseOfStoredProfile,
-  isPlaceStepOpen,
-  readAccountPlace,
-} from "../../auth-profiles/routability.js";
+import { billingPhraseOfStoredProfile, isPlaceStepOpen, readAccountPlace } from "../../auth-profiles/routability.js";
 import { loadAuthProfileStore } from "../../auth-profiles/store.js";
 import { retargetRoutingReferences } from "../../routing/store.js";
 import { readProviders } from "../store.js";

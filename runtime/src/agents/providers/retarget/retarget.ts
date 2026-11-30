@@ -348,7 +348,9 @@ async function write(stores: RetargetStores, plan: RetargetPlan): Promise<Retarg
       );
     }
   } catch (err) {
-    return stop(`the ${step} pass failed (${err instanceof Error ? err.message : String(err)}); the rest is left for a second run`);
+    return stop(
+      `the ${step} pass failed (${err instanceof Error ? err.message : String(err)}); the rest is left for a second run`,
+    );
   }
   if (applied.length !== plan.references.length) {
     return stop("some listed references were no longer there; a new dry run lists what is still left");
