@@ -160,6 +160,11 @@ function guarded(condition: string | undefined): boolean {
     return false;
   }
   const bare = bareExpression(condition);
+  // An if that is not one whole ${{ }} (text after it, or a second one) is a
+  // non-empty string to GitHub, so it is always true.
+  if (!wholeExpression(bare)) {
+    return false;
+  }
   if (bare === OWN_BRANCH_GUARD) {
     return true;
   }
@@ -174,6 +179,11 @@ function bareExpression(condition: string): string {
     .replace(/^\$\{\{\s*/, "")
     .replace(/\s*\}\}$/, "")
     .trim();
+}
+
+/** False when the text left after bareExpression still holds an expression marker. */
+function wholeExpression(bare: string): boolean {
+  return !bare.includes("${{") && !bare.includes("}}");
 }
 
 /** Whether an expression's parentheses balance, and its top-level && and || (outside parentheses and quotes). */
@@ -376,6 +386,12 @@ jobs:
   unbalanced:
     if: (${OWN_BRANCH_GUARD}) && (true
     runs-on: [self-hosted, runner-host]
+  trailing_text:
+    if: \${{ (${OWN_BRANCH_GUARD}) && x }}x
+    runs-on: [self-hosted, runner-host]
+  two_expressions:
+    if: \${{ (${OWN_BRANCH_GUARD}) && x }} && \${{ true }}
+    runs-on: [self-hosted, runner-host]
   grouped_or:
     if: (${OWN_BRANCH_GUARD}) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')
     runs-on: [self-hosted, runner-host]
@@ -393,6 +409,8 @@ jobs:
       "x.yml:widened: reachable from a fork pull request without the own-branch guard",
       "x.yml:widened_after: reachable from a fork pull request without the own-branch guard",
       "x.yml:unbalanced: reachable from a fork pull request without the own-branch guard",
+      "x.yml:trailing_text: reachable from a fork pull request without the own-branch guard",
+      "x.yml:two_expressions: reachable from a fork pull request without the own-branch guard",
       "x.yml:only_named_repo: reachable from a fork pull request without the own-branch guard",
       "x.yml:steerable: reachable from a fork pull request without the own-branch guard",
       "x.yml:called: reachable from a fork pull request without the own-branch guard",
@@ -429,6 +447,10 @@ function gateProblems(name: string, workflow: Workflow): string[] {
     // passed. always(), cancelled(), failure() or success() replaces that, so the
     // job must then require the check's success itself, as a top-level && term.
     const bare = bareExpression(job.if);
+    if (!wholeExpression(bare)) {
+      problems.push(`${name}:${id}: its if is not one expression, so it is always true`);
+      continue;
+    }
     if (!/\b(always|cancelled|failure|success)\(\)/.test(bare)) {
       continue;
     }
@@ -486,11 +508,16 @@ jobs:
     needs: [release_on_main]
     if: \${{ !cancelled() && (needs.release_on_main.result == 'success' || true) }}
     runs-on: [self-hosted, runner-host]
+  split:
+    needs: [release_on_main]
+    if: \${{ needs.release_on_main.result == 'success' }} && \${{ false }}
+    runs-on: [self-hosted, runner-host]
 `);
     expect(gateProblems("x.yml", workflow)).toEqual([
       "x.yml:always: may run after release_on_main failed",
       "x.yml:or_beside: may run after release_on_main failed",
       "x.yml:nested: may run after release_on_main failed",
+      "x.yml:split: its if is not one expression, so it is always true",
     ]);
   });
 });
