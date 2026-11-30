@@ -12,19 +12,28 @@
  * - The key never enters the chat: the item is named by its id and title only, and nothing here reads its value.
  */
 
-import { type ToolCallConfirm, confirmReasonRequiredMessage, confirmRequiredMessage, toolCallConfirmOf } from "../confirm/call.js";
-import { cleanConfirmReason } from "../confirm/reason.js";
-import { recordConfirmedCall } from "../confirm/record.js";
-import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
-import { isCliProxyProviderRecord, normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import {
+  isCliProxyProviderRecord,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+} from "../../gateway/router-panel/config.js";
 import { linkRouterManagementKey } from "../../gateway/router-panel/link.js";
 import {
   type RouterManagementKeyCheck,
   type RouterVaultValidationResult,
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
-import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 import { getSessionProjectId } from "../../projects/store.js";
+import {
+  type ToolCallConfirm,
+  confirmReasonRequiredMessage,
+  confirmRequiredMessage,
+  toolCallConfirmOf,
+} from "../confirm/call.js";
+import { cleanConfirmReason } from "../confirm/reason.js";
+import { recordConfirmedCall } from "../confirm/record.js";
+import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
+import { getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 
 export const ROUTER_KEY_LINK_CONFIRM_KIND = "providers:link-router-key";
 
@@ -66,7 +75,8 @@ export async function executeLinkRouterKey(
   if (ctx.sandboxed) {
     return err("sandboxed", SANDBOXED);
   }
-  const instanceId = typeof params.provider === "string" && params.provider.trim() ? params.provider.trim() : "cliproxy";
+  const instanceId =
+    typeof params.provider === "string" && params.provider.trim() ? params.provider.trim() : "cliproxy";
   const vaultItemId = vaultItemIdOf(params.vaultItem);
   if (!vaultItemId) {
     return err(
@@ -76,7 +86,10 @@ export async function executeLinkRouterKey(
   }
   const record = (deps.getProvider ?? getProviderDefault)(instanceId);
   if (!record || !isCliProxyProviderRecord(record)) {
-    return err("not_router", `"${instanceId}" is not a connected CLIProxyAPI router. Use action=list to see the connections.`);
+    return err(
+      "not_router",
+      `"${instanceId}" is not a connected CLIProxyAPI router. Use action=list to see the connections.`,
+    );
   }
   const projectId = (deps.projectOf ?? getSessionProjectId)(ctx.sessionKey);
   const validated = await (deps.validate ?? ((id, check) => validateRouterManagementKeyVaultItem(id, {}, check)))(
@@ -84,14 +97,22 @@ export async function executeLinkRouterKey(
     { mode: "owner-held", projectId },
   );
   if (!validated.ok) {
-    return err(validated.code === "locked" || validated.code === "unavailable" ? "vault_unavailable" : "refused", validated.message);
+    return err(
+      validated.code === "locked" || validated.code === "unavailable" ? "vault_unavailable" : "refused",
+      validated.message,
+    );
   }
   if (!validated.facts) {
     return err("vault_unavailable", "The Vault did not say what this item is, so it can't be confirmed.");
   }
   const already = readRouterPanelMeta(record.meta)?.managementKeyVaultItemId;
   if (already === validated.item.id) {
-    return { status: "ok", provider: record.id, item: validated.item, note: "That item is already this router's management key." };
+    return {
+      status: "ok",
+      provider: record.id,
+      item: validated.item,
+      note: "That item is already this router's management key.",
+    };
   }
 
   const confirm = toolCallConfirmOf("providers", params);

@@ -500,7 +500,8 @@ export function createProvidersTool(ctx?: {
         to: { type: "string", description: "retarget: the connection to move the references onto." },
         vaultItem: {
           ...NativeVaultRefSchema,
-          description: "link_router_key: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
+          description:
+            "link_router_key: the Vault item holding the router's management key, as oc_vault search returns its `ref`.",
         },
         dryRun: { type: "boolean", description: "retarget: list the references only." },
         confirm: CALL_CONFIRM_PROPERTIES.confirm,

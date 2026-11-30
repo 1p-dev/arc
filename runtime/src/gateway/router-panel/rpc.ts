@@ -24,8 +24,8 @@ import {
   readRouterPanelMeta,
   withRouterPanelMeta,
 } from "./config.js";
-import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
 import { linkRouterManagementKey } from "./link.js";
+import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
 import {
   type RouterManagementKeyCheck,
   type RouterManagementKeySummary,

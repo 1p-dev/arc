@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRecord } from "../providers/store.js";
 import type { RouterManagementKeyCheck, RouterVaultValidationResult } from "../../gateway/router-panel/vault-key.js";
+import type { ProviderRecord } from "../providers/store.js";
 
 // providers action=link_router_key (T-4c1e8a7d2b90): a trusted agent links an owner-held Vault item as a router's
 // management key only through the confirm step; a sandboxed session and another project's item are refused, and the
@@ -17,7 +17,11 @@ const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { executeLinkRouterKey } = await import("./providers-router-key.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
-const CALL = { action: "link_router_key", provider: "cliproxy", vaultItem: { source: "vault", provider: "player-one", id: "item-1" } };
+const CALL = {
+  action: "link_router_key",
+  provider: "cliproxy",
+  vaultItem: { source: "vault", provider: "player-one", id: "item-1" },
+};
 const ROUTER: ProviderRecord = {
   id: "cliproxy",
   type: "cliproxy",
@@ -85,7 +89,10 @@ describe("providers link_router_key", () => {
     expect(done).toMatchObject({ status: "ok", provider: "cliproxy", item: { id: "item-1" } });
     expect(links).toEqual([{ vaultItemId: "item-1", by: "agent:main" }]);
     expect(recorded.calls).toEqual([
-      expect.objectContaining({ kind: "providers:link-router-key", data: expect.objectContaining({ vaultItemId: "item-1" }) }),
+      expect.objectContaining({
+        kind: "providers:link-router-key",
+        data: expect.objectContaining({ vaultItemId: "item-1" }),
+      }),
     ]);
   });
 
@@ -120,7 +127,12 @@ describe("providers link_router_key", () => {
     const { deps, links } = harness();
     const first = (await executeLinkRouterKey(CALL, CTX, deps)) as Record<string, unknown>;
     const other = (await executeLinkRouterKey(
-      { ...CALL, vaultItem: { source: "vault", provider: "player-one", id: "item-2" }, confirm: tokenOf(first), reason: "x" },
+      {
+        ...CALL,
+        vaultItem: { source: "vault", provider: "player-one", id: "item-2" },
+        confirm: tokenOf(first),
+        reason: "x",
+      },
       CTX,
       deps,
     )) as Record<string, unknown>;
@@ -148,7 +160,10 @@ describe("providers link_router_key", () => {
 
   it("refuses a connection that is not a CLIProxyAPI router", async () => {
     const { deps, links } = harness({ record: { ...ROUTER, id: "anthropic", type: "anthropic" } });
-    const answer = (await executeLinkRouterKey({ ...CALL, provider: "anthropic" }, CTX, deps)) as Record<string, unknown>;
+    const answer = (await executeLinkRouterKey({ ...CALL, provider: "anthropic" }, CTX, deps)) as Record<
+      string,
+      unknown
+    >;
     expect(answer).toMatchObject({ status: "error", error: "not_router" });
     expect(links).toEqual([]);
   });

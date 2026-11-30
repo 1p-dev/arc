@@ -1018,7 +1018,10 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
 
     // What every mode still refuses: a chat-prompt capture, an inference key, an expiring or legacy-exposed item.
     for (const [label, item] of [
-      ["user-prompt", makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } })],
+      [
+        "user-prompt",
+        makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "user-prompt" } } }),
+      ],
       [
         "inference key",
         makeVaultItem({
