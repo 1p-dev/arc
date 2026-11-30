@@ -23,7 +23,7 @@ import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { isOperatorVouchedCardRow, type ContactChannelCardRow } from "./card-rows.js";
+import type { ContactChannelCardRow } from "./card-rows.js";
 import {
   BUILT_IN_MODE_IDS,
   buildStartingModesSeed,
