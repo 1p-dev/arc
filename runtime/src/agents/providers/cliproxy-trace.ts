@@ -86,7 +86,9 @@ export function routerTraceOf(message: unknown): { routerTrace?: CliProxyRouterT
     return {};
   }
   const trace = (message as { routerTrace?: unknown }).routerTrace;
-  return isCliProxyRouterTrace(trace) ? { routerTrace: { authIndex: trace.authIndex, requestId: trace.requestId } } : {};
+  return isCliProxyRouterTrace(trace)
+    ? { routerTrace: { authIndex: trace.authIndex, requestId: trace.requestId } }
+    : {};
 }
 
 function attachTrace(message: unknown, trace: CliProxyRouterTrace | undefined): void {

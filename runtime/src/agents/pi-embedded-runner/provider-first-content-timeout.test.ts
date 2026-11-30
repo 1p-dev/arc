@@ -343,7 +343,7 @@ describe("provider first-content timeout keeps the router trace", () => {
       vi.useFakeTimers();
       const harness = createHarness();
       const eventsPromise = collectEvents(harness.output);
-      harness.upstream.push({ type: "start", partial: { ...assistantMessage(), routerTrace } });
+      harness.upstream.push({ type: "start", partial: { ...assistantMessage(), routerTrace } as AssistantMessage });
       await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS);
       const last = (await eventsPromise).at(-1);
       expect(last?.type).toBe("error");
