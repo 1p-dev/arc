@@ -196,6 +196,10 @@ import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { withoutKnownContextWindow, wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { preparePinnedFiles } from "../pinned-files-context.js";
+import {
+  createAttemptRetryBudgetCoordinator,
+  wrapStreamFnPreContentTimeoutRetry,
+} from "../pre-content-timeout-retry.js";
 import { resolvePromptCacheLifetime } from "../prompt-cache-lifetime.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
@@ -3515,6 +3519,36 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction,
         params.sessionKey,
       );
+      if (!params.compactOnly) {
+        const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
+        activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
+          maxRetries: retryBudget.maxFastTimeoutRetries,
+          runAbortSignal: runAbortController.signal,
+          onRetry: ({ provider, model, attempt, maxRetries, delayMs, elapsedMs }) => {
+            retryBudget.onRetry();
+            log.warn(
+              `evt=fast_timeout_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} ` +
+                `delayMs=${delayMs} elapsedMs=${elapsedMs}`,
+            );
+          },
+          onRetryExhausted: ({ provider, model, retriesUsed, maxRetries, elapsedMs }) => {
+            retryBudget.onRetryExhausted();
+            log.warn(
+              `evt=fast_timeout_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries} ` +
+                `elapsedMs=${elapsedMs}`,
+            );
+          },
+          onTimeoutAfterOutput: ({ provider, model, elapsedMs }) => {
+            retryBudget.onTimeoutAfterOutput();
+            log.warn(
+              `evt=fast_timeout_after_output_no_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+                `provider=${provider} model=${model} elapsedMs=${elapsedMs}`,
+            );
+          },
+        });
+      }
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
         onTimeout: ({ provider, model, timeoutMs }) => {

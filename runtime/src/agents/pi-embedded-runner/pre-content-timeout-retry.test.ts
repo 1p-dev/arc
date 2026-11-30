@@ -1,0 +1,780 @@
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import {
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+  type AssistantMessageEvent,
+  type AssistantMessageEventStream,
+  type Model,
+} from "@earendil-works/pi-ai";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent/core/agent-session";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
+import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
+import { Type } from "@sinclair/typebox";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runWithModelFallback } from "../model-fallback.js";
+import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
+import {
+  createAttemptRetryBudgetCoordinator,
+  isFastUpstreamTimeoutError,
+  wrapStreamFnPreContentTimeoutRetry,
+} from "./pre-content-timeout-retry.js";
+import {
+  formatProviderFirstContentStallMessage,
+  formatProviderStreamStallMessage,
+  PROVIDER_STREAM_STALL_TIMEOUT_MS,
+  wrapStreamFnFirstContentTimeout,
+} from "./provider-first-content-timeout.js";
+import { continueAgentRun } from "./run/continue-agent-run.js";
+
+const usage = {
+  input: 1,
+  output: 1,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 2,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+const model: Model<"openai-completions"> = {
+  id: "gemini-4-neon-xhigh",
+  name: "Test primary model",
+  api: "openai-completions",
+  provider: "1p-provider-openai",
+  baseUrl: "https://example.invalid",
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 16_000,
+  maxTokens: 2_048,
+};
+
+function makeAssistantMessage(overrides: Partial<AssistantMessage> = {}): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage,
+    stopReason: "stop",
+    timestamp: 1,
+    ...overrides,
+  };
+}
+
+function makeErrorStream(errorMessage: string, content: AssistantMessage["content"] = []): AssistantMessageEventStream {
+  const stream = createAssistantMessageEventStream();
+  stream.push({
+    type: "error",
+    reason: "error",
+    error: makeAssistantMessage({
+      content,
+      stopReason: "error",
+      errorMessage,
+    }),
+  });
+  stream.end();
+  return stream;
+}
+
+function makeTextStream(text: string): AssistantMessageEventStream {
+  const stream = createAssistantMessageEventStream();
+  const partial = makeAssistantMessage({ content: [{ type: "text", text }] });
+  stream.push({ type: "start", partial: makeAssistantMessage() });
+  stream.push({ type: "text_start", contentIndex: 0, partial: makeAssistantMessage() });
+  stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial });
+  stream.push({ type: "text_end", contentIndex: 0, content: text, partial });
+  stream.push({ type: "done", reason: "stop", message: partial });
+  stream.end();
+  return stream;
+}
+
+function makeToolCallOnlyMessage(toolName = "probe_tool"): AssistantMessage {
+  return makeAssistantMessage({
+    content: [{ type: "toolCall", id: "call-1", name: toolName, arguments: {} }],
+    stopReason: "toolUse",
+  });
+}
+
+async function collectEvents(stream: AssistantMessageEventStream | Promise<AssistantMessageEventStream>) {
+  const events: AssistantMessageEvent[] = [];
+  for await (const event of await stream) {
+    events.push(event);
+  }
+  return events;
+}
+
+async function createRealPiRetrySession(params: {
+  baseStreamFn: StreamFn;
+  retrySettings?: { enabled?: boolean; maxRetries?: number; baseDelayMs?: number };
+  customTools?: ToolDefinition[];
+  firstContentTimeoutMs?: number;
+  computeDelayMs?: (attempt: number) => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}) {
+  const settingsManager = SettingsManager.inMemory({
+    retry: {
+      enabled: params.retrySettings?.enabled ?? true,
+      maxRetries: params.retrySettings?.maxRetries ?? 2,
+      baseDelayMs: params.retrySettings?.baseDelayMs ?? 1,
+    },
+  });
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: process.cwd(),
+    agentDir: process.cwd(),
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noPromptTemplates: true,
+    noThemes: true,
+  });
+  const sessionManager = SessionManager.inMemory("real-pi-fast-timeout-retry");
+  const { session } = await createAgentSession({
+    cwd: process.cwd(),
+    modelRuntime: (await createTestModelRuntime(model)).runtime,
+    model,
+    noTools: "builtin",
+    ...(params.customTools ? { customTools: params.customTools } : {}),
+    resourceLoader,
+    sessionManager,
+    settingsManager,
+  });
+
+  const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
+  const onRetry = vi.fn(() => retryBudget.onRetry());
+  const onRetryExhausted = vi.fn(() => retryBudget.onRetryExhausted());
+  const onTimeoutAfterOutput = vi.fn(() => retryBudget.onTimeoutAfterOutput());
+
+  const retryWrapped = wrapStreamFnPreContentTimeoutRetry(params.baseStreamFn, {
+    maxRetries: retryBudget.maxFastTimeoutRetries,
+    computeDelayMs: params.computeDelayMs ?? (() => 1),
+    ...(params.sleep ? { sleep: params.sleep } : {}),
+    onRetry,
+    onRetryExhausted,
+    onTimeoutAfterOutput,
+  });
+  const onTimeout = vi.fn();
+  const onStall = vi.fn();
+  session.agent.streamFunction = wrapStreamFnFirstContentTimeout(retryWrapped, {
+    timeoutMs: params.firstContentTimeoutMs ?? 60_000,
+    onTimeout,
+    onStall,
+  });
+
+  const retryEvents: AgentSessionEvent[] = [];
+  session.subscribe((event) => {
+    if (event.type === "auto_retry_start" || event.type === "auto_retry_end") {
+      retryEvents.push(event);
+    }
+  });
+
+  return {
+    session,
+    settingsManager,
+    retryEvents,
+    onRetry,
+    onRetryExhausted,
+    onTimeoutAfterOutput,
+    onTimeout,
+    onStall,
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("isFastUpstreamTimeoutError", () => {
+  it("matches HTTP 408 and fast upstream request-timeout wording", () => {
+    for (const message of [
+      "408 Request timed out.",
+      "408: Request timed out.",
+      "OpenAI API error (408): Request timed out.",
+      "HTTP 408 Request Timeout",
+      "408 status code (no body)",
+      "Request timed out.",
+      "Request timed out: deadline exceeded.",
+    ]) {
+      expect(isFastUpstreamTimeoutError({ message, elapsedMs: 10_000 }), message).toBe(true);
+    }
+
+    const structured408 = Object.assign(new Error("Upstream timed out"), { status: 408 });
+    expect(isFastUpstreamTimeoutError({ error: structured408, elapsedMs: 10_000 })).toBe(true);
+
+    const timeoutErr = new Error("Request deadline");
+    timeoutErr.name = "TimeoutError";
+    expect(isFastUpstreamTimeoutError({ error: timeoutErr, elapsedMs: 5_000 })).toBe(true);
+  });
+
+  it("rejects both long stall guards and slow timeouts", () => {
+    expect(
+      isFastUpstreamTimeoutError({
+        message: formatProviderFirstContentStallMessage(180_000),
+        elapsedMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      isFastUpstreamTimeoutError({
+        message: formatProviderStreamStallMessage(PROVIDER_STREAM_STALL_TIMEOUT_MS),
+        elapsedMs: 10_000,
+      }),
+    ).toBe(false);
+    expect(
+      isFastUpstreamTimeoutError({
+        message: "408 Request timed out.",
+        elapsedMs: 61_000,
+      }),
+    ).toBe(false);
+  });
+
+  it("leaves non-timeout errors, transient 5xx, and generic network resets unchanged", () => {
+    for (const message of [
+      "LLM error: service unavailable",
+      "429 Too Many Requests",
+      "429 Request timed out",
+      '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+      "401 Unauthorized",
+      "402 Payment Required",
+      "403 Forbidden",
+      "404 Not Found",
+      "400 Bad Request",
+      "prompt is too long: context length exceeded",
+      "500 Internal Server Error",
+      "502 Bad Gateway",
+      "503 Service Unavailable",
+      "504 Gateway Timeout",
+      "OpenAI API error (504): Gateway Timeout",
+      "524 A Timeout Occurred",
+      "connect ECONNRESET",
+      "connect ECONNREFUSED",
+      "socket hang up",
+      "fetch failed",
+      "Request was aborted.",
+    ]) {
+      expect(isFastUpstreamTimeoutError({ message, elapsedMs: 10_000 }), message).toBe(false);
+    }
+
+    const abortErr = new Error("Request timed out.");
+    abortErr.name = "AbortError";
+    expect(isFastUpstreamTimeoutError({ error: abortErr, elapsedMs: 1_000 })).toBe(false);
+  });
+});
+
+describe("createAttemptRetryBudgetCoordinator", () => {
+  it("caps fast-timeout retries at 2 and never touches settings until a fast-timeout hook fires", () => {
+    const applyOverrides = vi.fn();
+    const coordinator = createAttemptRetryBudgetCoordinator({
+      getRetrySettings: () => ({ enabled: true, maxRetries: 3 }),
+      applyOverrides,
+    });
+
+    expect(coordinator.maxFastTimeoutRetries).toBe(2);
+    expect(applyOverrides).not.toHaveBeenCalled();
+
+    coordinator.onRetry();
+    expect(applyOverrides).toHaveBeenLastCalledWith({ retry: { maxRetries: 2 } });
+    coordinator.onRetry();
+    expect(applyOverrides).toHaveBeenLastCalledWith({ retry: { maxRetries: 1 } });
+    coordinator.onRetryExhausted();
+    expect(applyOverrides).toHaveBeenLastCalledWith({ retry: { maxRetries: 0 } });
+  });
+
+  it("honors explicit disabled or zero retry settings", () => {
+    expect(
+      createAttemptRetryBudgetCoordinator({ getRetrySettings: () => ({ enabled: false, maxRetries: 2 }) })
+        .maxFastTimeoutRetries,
+    ).toBe(0);
+    expect(
+      createAttemptRetryBudgetCoordinator({ getRetrySettings: () => ({ enabled: true, maxRetries: 0 }) })
+        .maxFastTimeoutRetries,
+    ).toBe(0);
+    expect(
+      createAttemptRetryBudgetCoordinator({ getRetrySettings: () => ({ enabled: true, maxRetries: 1 }) })
+        .maxFastTimeoutRetries,
+    ).toBe(1);
+  });
+});
+
+describe("wrapStreamFnPreContentTimeoutRetry", () => {
+  it("recovers on the same candidate after a fast pre-content 408 without duplicating start events", async () => {
+    const delays: number[] = [];
+    const onRetry = vi.fn();
+    let callCount = 0;
+    const baseFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: "start", partial: makeAssistantMessage() });
+        stream.push({ type: "text_delta", contentIndex: 0, delta: "", partial: makeAssistantMessage() });
+        stream.push({
+          type: "error",
+          reason: "error",
+          error: makeAssistantMessage({
+            stopReason: "error",
+            errorMessage: "408 Request timed out.",
+          }),
+        });
+        stream.end();
+        return stream;
+      }
+      return makeTextStream("RECOVERED_OK");
+    });
+
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      computeDelayMs: (attempt) => attempt * 500,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      onRetry,
+    });
+
+    const events = await collectEvents(wrapped(model, { messages: [] }));
+    expect(baseFn).toHaveBeenCalledTimes(2);
+    expect(delays).toEqual([500]);
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(events.filter((event) => event.type === "start")).toHaveLength(1);
+    const done = events.at(-1);
+    expect(done?.type).toBe("done");
+    if (done?.type === "done") {
+      expect(done.message.content).toEqual([{ type: "text", text: "RECOVERED_OK" }]);
+    }
+  });
+
+  it("exhausts its bounded retry budget then triggers one normal model fallback", async () => {
+    const delays: number[] = [];
+    const onRetryExhausted = vi.fn();
+    const baseFn = vi.fn<StreamFn>(() => makeErrorStream("408 Request timed out."));
+    const wrapped = wrapStreamFnFirstContentTimeout(
+      wrapStreamFnPreContentTimeoutRetry(baseFn, {
+        maxRetries: 2,
+        computeDelayMs: (attempt) => attempt * 500,
+        sleep: async (ms) => {
+          delays.push(ms);
+        },
+        onRetryExhausted,
+      }),
+      { timeoutMs: 60_000 },
+    );
+
+    const candidateCalls: string[] = [];
+    const result = await runWithModelFallback({
+      cfg: undefined,
+      provider: model.provider,
+      model: model.id,
+      fallbacksOverride: ["fallback-provider/fallback-model"],
+      run: async (provider, modelId) => {
+        candidateCalls.push(`${provider}/${modelId}`);
+        if (provider === "fallback-provider") {
+          return "FALLBACK_OK";
+        }
+        const events = await collectEvents(wrapped(model, { messages: [] }));
+        const last = events.at(-1);
+        if (last?.type === "error") {
+          throw new Error(last.error.errorMessage);
+        }
+        throw new Error("expected exhausted 408 error");
+      },
+    });
+
+    expect(result.result).toBe("FALLBACK_OK");
+    expect(candidateCalls).toEqual([`${model.provider}/${model.id}`, "fallback-provider/fallback-model"]);
+    expect(baseFn).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([500, 1_000]);
+    expect(onRetryExhausted).toHaveBeenCalledOnce();
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0]).toMatchObject({
+      provider: model.provider,
+      model: model.id,
+      reason: "timeout",
+    });
+  });
+
+  it("adds no retry for the 180s provider-first-content-timeout stall guard", async () => {
+    vi.useFakeTimers();
+    const onTimeout = vi.fn();
+    const onRetry = vi.fn();
+    const baseFn = vi.fn<StreamFn>((_model, _context, options) => {
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "start", partial: makeAssistantMessage() });
+      options?.signal?.addEventListener("abort", () => stream.end(), { once: true });
+      return stream;
+    });
+
+    const wrapped = wrapStreamFnFirstContentTimeout(
+      wrapStreamFnPreContentTimeoutRetry(baseFn, {
+        maxRetries: 2,
+        onRetry,
+      }),
+      { timeoutMs: 180_000, onTimeout },
+    );
+
+    const eventsPromise = collectEvents(wrapped(model, { messages: [] }));
+    await vi.advanceTimersByTimeAsync(180_000);
+    const events = await eventsPromise;
+
+    expect(baseFn).toHaveBeenCalledOnce();
+    expect(onTimeout).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    if (last?.type === "error") {
+      expect(last.error.errorMessage).toBe(formatProviderFirstContentStallMessage(180_000));
+    }
+  });
+
+  it("adds no retry for the 5-minute mid-stream silence stall guard", async () => {
+    vi.useFakeTimers();
+    const onStall = vi.fn();
+    const onRetry = vi.fn();
+    const baseFn = vi.fn<StreamFn>((_model, _context, options) => {
+      const stream = createAssistantMessageEventStream();
+      const partial = makeAssistantMessage({ content: [{ type: "text", text: "Half" }] });
+      stream.push({ type: "start", partial: makeAssistantMessage() });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: "Half", partial });
+      options?.signal?.addEventListener("abort", () => stream.end(), { once: true });
+      return stream;
+    });
+
+    const wrapped = wrapStreamFnFirstContentTimeout(
+      wrapStreamFnPreContentTimeoutRetry(baseFn, {
+        maxRetries: 2,
+        onRetry,
+      }),
+      { timeoutMs: 180_000, onStall },
+    );
+
+    const eventsPromise = collectEvents(wrapped(model, { messages: [] }));
+    await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS);
+    const events = await eventsPromise;
+
+    expect(baseFn).toHaveBeenCalledOnce();
+    expect(onStall).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    if (last?.type === "error") {
+      expect(last.error.errorMessage).toBe(formatProviderStreamStallMessage(PROVIDER_STREAM_STALL_TIMEOUT_MS));
+    }
+  });
+
+  it("never retries after partial text output has been emitted", async () => {
+    const onRetry = vi.fn();
+    const onTimeoutAfterOutput = vi.fn();
+    const baseFn = vi.fn<StreamFn>(() => {
+      const stream = createAssistantMessageEventStream();
+      const partial = makeAssistantMessage({ content: [{ type: "text", text: "Partial " }] });
+      stream.push({ type: "start", partial: makeAssistantMessage() });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: "Partial ", partial });
+      stream.push({
+        type: "error",
+        reason: "error",
+        error: makeAssistantMessage({
+          content: [{ type: "text", text: "Partial " }],
+          stopReason: "error",
+          errorMessage: "408 Request timed out.",
+        }),
+      });
+      stream.end();
+      return stream;
+    });
+
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      maxRetries: 2,
+      onRetry,
+      onTimeoutAfterOutput,
+    });
+
+    const events = await collectEvents(wrapped(model, { messages: [] }));
+    expect(baseFn).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(onTimeoutAfterOutput).toHaveBeenCalledOnce();
+    expect(events.at(-1)?.type).toBe("error");
+  });
+
+  it("never retries after a mid-stream tool call with no text", async () => {
+    const onRetry = vi.fn();
+    const onTimeoutAfterOutput = vi.fn();
+    const toolPartial = makeToolCallOnlyMessage();
+    const baseFn = vi.fn<StreamFn>(() => {
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "start", partial: makeAssistantMessage() });
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial: toolPartial });
+      stream.push({
+        type: "error",
+        reason: "error",
+        error: makeAssistantMessage({
+          content: toolPartial.content,
+          stopReason: "error",
+          errorMessage: "408 Request timed out.",
+        }),
+      });
+      stream.end();
+      return stream;
+    });
+
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      maxRetries: 2,
+      onRetry,
+      onTimeoutAfterOutput,
+    });
+
+    const events = await collectEvents(wrapped(model, { messages: [] }));
+    expect(baseFn).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(onTimeoutAfterOutput).toHaveBeenCalledOnce();
+    expect(events.at(-1)?.type).toBe("error");
+  });
+
+  it("never retries a follow-up subcall after a tool-call-only response in the same turn", async () => {
+    const onRetry = vi.fn();
+    const onTimeoutAfterOutput = vi.fn();
+    let callCount = 0;
+    const baseFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: "done", reason: "toolUse", message: makeToolCallOnlyMessage() });
+        stream.end();
+        return stream;
+      }
+      return makeErrorStream("408 Request timed out.");
+    });
+
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      maxRetries: 2,
+      onRetry,
+      onTimeoutAfterOutput,
+    });
+
+    const firstEvents = await collectEvents(wrapped(model, { messages: [] }));
+    expect(firstEvents.at(-1)?.type).toBe("done");
+
+    const secondEvents = await collectEvents(wrapped(model, { messages: [] }));
+    expect(secondEvents.at(-1)?.type).toBe("error");
+    expect(baseFn).toHaveBeenCalledTimes(2);
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(onTimeoutAfterOutput).toHaveBeenCalledOnce();
+  });
+
+  it("cancels immediately during backoff without retrying or falling over", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const onRetry = vi.fn();
+    const baseFn = vi.fn<StreamFn>(() => makeErrorStream("408 Request timed out."));
+
+    const wrapped = wrapStreamFnFirstContentTimeout(
+      wrapStreamFnPreContentTimeoutRetry(baseFn, {
+        maxRetries: 2,
+        computeDelayMs: () => 5_000,
+        onRetry,
+      }),
+      { timeoutMs: 60_000 },
+    );
+
+    const eventsPromise = collectEvents(wrapped(model, { messages: [] }, { signal: controller.signal }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(baseFn).toHaveBeenCalledOnce();
+
+    controller.abort(new Error("user stopped"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    const events = await eventsPromise;
+
+    expect(baseFn).toHaveBeenCalledOnce();
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    if (last?.type === "error") {
+      expect(last.reason).toBe("aborted");
+      expect(last.error.stopReason).toBe("aborted");
+    }
+  });
+});
+
+describe("bounded retries across layers with real Pi AgentSession", () => {
+  it("bounds fast pre-content 408 retries to 2 across wrapper and Pi AgentSession, then falls over once", async () => {
+    const baseStreamFn = vi.fn<StreamFn>(() => makeErrorStream("408 Request timed out."));
+    const candidateCalls: string[] = [];
+    let observedRetryEvents: AgentSessionEvent[] = [];
+
+    const result = await runWithModelFallback({
+      cfg: undefined,
+      provider: model.provider,
+      model: model.id,
+      fallbacksOverride: ["fallback-provider/fallback-model"],
+      run: async (provider, modelId) => {
+        candidateCalls.push(`${provider}/${modelId}`);
+        if (provider === "fallback-provider") {
+          return "FALLBACK_OK";
+        }
+        const harness = await createRealPiRetrySession({
+          baseStreamFn,
+          retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+        });
+        try {
+          await harness.session.prompt("hello");
+          observedRetryEvents = harness.retryEvents;
+          const lastMessage = harness.session.agent.state.messages.at(-1);
+          if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
+            throw new Error(lastMessage.errorMessage);
+          }
+          throw new Error("expected exhausted 408 error");
+        } finally {
+          harness.session.dispose();
+        }
+      },
+    });
+
+    expect(result.result).toBe("FALLBACK_OK");
+    expect(candidateCalls).toEqual([`${model.provider}/${model.id}`, "fallback-provider/fallback-model"]);
+    // 1 initial + 2 fast-timeout retries = 3 total calls (never multiplied by Pi's auto-retry).
+    expect(baseStreamFn).toHaveBeenCalledTimes(3);
+    expect(observedRetryEvents).toEqual([]);
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0]).toMatchObject({
+      provider: model.provider,
+      model: model.id,
+      reason: "timeout",
+    });
+  });
+
+  it("prevents Pi AgentSession from silently replaying a 408 after partial text output", async () => {
+    const baseStreamFn = vi.fn<StreamFn>(() => {
+      const stream = createAssistantMessageEventStream();
+      const partial = makeAssistantMessage({ content: [{ type: "text", text: "Half answer" }] });
+      stream.push({ type: "start", partial: makeAssistantMessage() });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: "Half answer", partial });
+      stream.push({
+        type: "error",
+        reason: "error",
+        error: makeAssistantMessage({
+          content: [{ type: "text", text: "Half answer" }],
+          stopReason: "error",
+          errorMessage: "408 Request timed out.",
+        }),
+      });
+      stream.end();
+      return stream;
+    });
+
+    const harness = await createRealPiRetrySession({
+      baseStreamFn,
+      retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+    });
+    try {
+      await harness.session.prompt("hello");
+      expect(baseStreamFn).toHaveBeenCalledOnce();
+      expect(harness.onRetry).not.toHaveBeenCalled();
+      expect(harness.onTimeoutAfterOutput).toHaveBeenCalledOnce();
+      expect(harness.retryEvents).toEqual([]);
+    } finally {
+      harness.session.dispose();
+    }
+  });
+
+  it("prevents silent replay after a tool-call-only response when the next call hits 408", async () => {
+    const probeExecute = vi.fn(async () => ({
+      content: [{ type: "text" as const, text: "TOOL_DONE" }],
+      details: {},
+    }));
+    const probeTool = {
+      name: "probe_tool",
+      label: "probe_tool",
+      description: "Deterministic tool call",
+      parameters: Type.Object({}),
+      execute: async () => await probeExecute(),
+    } satisfies ToolDefinition;
+
+    let callCount = 0;
+    const baseStreamFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: "done", reason: "toolUse", message: makeToolCallOnlyMessage("probe_tool") });
+        stream.end();
+        return stream;
+      }
+      return makeErrorStream("408 Request timed out.");
+    });
+
+    const harness = await createRealPiRetrySession({
+      baseStreamFn,
+      customTools: [probeTool],
+      retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+    });
+    try {
+      await harness.session.prompt("run probe");
+      expect(probeExecute).toHaveBeenCalledOnce();
+      expect(baseStreamFn).toHaveBeenCalledTimes(2);
+      expect(harness.onRetry).not.toHaveBeenCalled();
+      expect(harness.onTimeoutAfterOutput).toHaveBeenCalledOnce();
+      expect(harness.retryEvents).toEqual([]);
+    } finally {
+      harness.session.dispose();
+    }
+  });
+
+  it("recovers on the same candidate during continueAgentRun (inputSystemEntry / fallback continuation path)", async () => {
+    let callCount = 0;
+    const baseStreamFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return makeErrorStream("408 Request timed out.");
+      }
+      return makeTextStream("CONTINUED_OK");
+    });
+
+    const harness = await createRealPiRetrySession({
+      baseStreamFn,
+      retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+    });
+    try {
+      harness.session.agent.state.messages = [
+        {
+          role: "user",
+          content: [{ type: "text", text: "system input turn" }],
+          timestamp: 1,
+        },
+      ];
+      await continueAgentRun(harness.session);
+      expect(baseStreamFn).toHaveBeenCalledTimes(2);
+      expect(harness.onRetry).toHaveBeenCalledOnce();
+      const last = harness.session.agent.state.messages.at(-1);
+      expect(last).toMatchObject({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "CONTINUED_OK" }],
+      });
+    } finally {
+      harness.session.dispose();
+    }
+  });
+
+  it("leaves non-timeout retryable errors (e.g. HTTP 500) on Pi's existing auto-retry path", async () => {
+    let callCount = 0;
+    const baseStreamFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return makeErrorStream("500 Internal Server Error");
+      }
+      return makeTextStream("PI_RETRY_OK");
+    });
+
+    const harness = await createRealPiRetrySession({
+      baseStreamFn,
+      retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+    });
+    try {
+      await harness.session.prompt("hello");
+      expect(baseStreamFn).toHaveBeenCalledTimes(2);
+      expect(harness.onRetry).not.toHaveBeenCalled();
+      expect(harness.onRetryExhausted).not.toHaveBeenCalled();
+      expect(harness.onTimeoutAfterOutput).not.toHaveBeenCalled();
+      expect(harness.retryEvents.map((event) => event.type)).toEqual(["auto_retry_start", "auto_retry_end"]);
+    } finally {
+      harness.session.dispose();
+    }
+  });
+});
