@@ -100,7 +100,10 @@ describe("push.register", () => {
       "sams-phone",
     );
 
-    expect(answer).toEqual({ ok: true, payload: { registered: true }, error: undefined });
+    const [stored] = await listPushRegistrations(baseDir);
+    // The phone is handed the key its notifications name their chat under, and it is the row's own.
+    expect(answer).toEqual({ ok: true, payload: { registered: true, refKey: stored?.refKey }, error: undefined });
+    expect(stored?.refKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(await listPushRegistrations(baseDir)).toEqual([
       expect.objectContaining({
         deviceId: "sams-phone",

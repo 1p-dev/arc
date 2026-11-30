@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 
@@ -15,6 +15,14 @@ import { stripMarkdown } from "../shared/text/strip-markdown.js";
  * both, the body is the first line of the reply or the request, cut short.
  * Tool output and cards never reach a preview: a caller hands in the reply's
  * own prose or a request's question, and nothing else.
+ *
+ * NOR DOES THE CHAT'S KEY. A session key can name a contact (a channel chat's
+ * key carries a phone number or a handle), so no field of a notification
+ * carries it, the APNs thread and the collapse ids included. The payload names
+ * the chat by `chatRef`, a keyed digest of the key under the registration's own
+ * `refKey`, which the phone was handed when it registered and Apple, Google and
+ * the relay never see. The phone works out the same digest for the chats it
+ * knows and matches (`pushChatRef`).
  */
 
 export type PushNotificationKind = "reply" | "request" | "notice" | "test";
@@ -23,7 +31,7 @@ export type PushNotification = {
   kind: PushNotificationKind;
   /** Who it is from: the agent's name. */
   title: string;
-  /** The chat a tap opens: its session key. */
+  /** The chat a tap opens: its session key. Never sent as it is: the payload carries `chatRef`. */
   chatId?: string;
   /** The operator request a tap opens. */
   requestId?: string;
@@ -117,17 +125,37 @@ export function pushBodyFor(
   return previewLine(notification.previewSource) || fixed;
 }
 
+/** How many base64url characters of the digest `chatRef` keeps: 132 bits, past any guessing. */
+export const PUSH_CHAT_REF_CHARS = 22;
+
+/**
+ * The chat's name in a notification: HMAC-SHA256 of the session key's UTF-8
+ * bytes under the registration's `refKey` (32 bytes, base64url, as
+ * `push.register` answers it), base64url without padding, its first 22
+ * characters. Stable for a chat and a registration, so the phone can match it
+ * against the chats it knows; it says nothing about the key to anyone without
+ * the phone's `refKey`, a guessable key (a phone number) included.
+ */
+export function pushChatRef(refKey: string, sessionKey: string): string {
+  return createHmac("sha256", Buffer.from(refKey, "base64url"))
+    .update(sessionKey, "utf8")
+    .digest("base64url")
+    .slice(0, PUSH_CHAT_REF_CHARS);
+}
+
 /**
  * The id a later notification replaces an earlier one by: one per chat for
- * replies, one per request. A digest, because a session key can be longer than
- * the 64 bytes `apns-collapse-id` allows and need not be shown to Apple.
+ * replies, one per request. A keyed digest, under the registration's `refKey`
+ * as `chatRef` is: a session key can be longer than the 64 bytes
+ * `apns-collapse-id` allows, and must not be shown to Apple or Google, even as
+ * a plain hash anyone could match a guessed key against.
  */
-export function pushCollapseId(notification: PushNotification): string {
+export function pushCollapseId(notification: PushNotification, refKey: string): string {
   const subject =
     notification.kind === "reply"
       ? `chat:${notification.chatId ?? ""}`
       : `${notification.kind}:${notification.requestId ?? notification.chatId ?? ""}`;
-  return createHash("sha256").update(subject).digest("hex").slice(0, 32);
+  return createHmac("sha256", Buffer.from(refKey, "base64url")).update(subject, "utf8").digest("hex").slice(0, 32);
 }
 
 /**
@@ -169,13 +197,13 @@ function optionsAllowed(
  */
 function customFields(
   notification: PushNotification,
-  registration: Pick<PushRegistration, "preview">,
+  registration: Pick<PushRegistration, "preview" | "refKey">,
   facts: PushInstanceFacts,
 ): Record<string, string> {
   const request = notification.kind === "request" ? notification.request : undefined;
   return {
     ...(facts.instanceOrigin ? { instance: facts.instanceOrigin } : {}),
-    ...(notification.chatId ? { chatId: notification.chatId } : {}),
+    ...(notification.chatId ? { chatRef: pushChatRef(registration.refKey, notification.chatId) } : {}),
     ...(notification.requestId ? { requestId: notification.requestId } : {}),
     kind: notification.kind,
     ...(request ? { requestKind: request.kind } : {}),
@@ -202,10 +230,10 @@ export type BuiltPushMessage = ApnsPushMessage | FcmPushMessage;
 
 export function buildApnsPushMessage(
   notification: PushNotification,
-  registration: Pick<PushRegistration, "preview">,
+  registration: Pick<PushRegistration, "preview" | "refKey">,
   facts: PushInstanceFacts,
 ): ApnsPushMessage {
-  const collapseId = pushCollapseId(notification);
+  const collapseId = pushCollapseId(notification, registration.refKey);
   const category = pushApnsCategory(notification, optionsAllowed(registration, facts));
   return {
     family: "apns",
@@ -215,7 +243,9 @@ export function buildApnsPushMessage(
         sound: "default",
         ...(category ? { category } : {}),
         // The chat groups its notifications; a request from no chat groups with the other requests.
-        "thread-id": notification.chatId ?? ANDROID_CHANNEL_REQUESTS,
+        "thread-id": notification.chatId
+          ? pushChatRef(registration.refKey, notification.chatId)
+          : ANDROID_CHANNEL_REQUESTS,
         ...(typeof notification.badge === "number" ? { badge: notification.badge } : {}),
       },
       ...customFields(notification, registration, facts),
@@ -227,10 +257,10 @@ export function buildApnsPushMessage(
 
 export function buildFcmPushMessage(
   notification: PushNotification,
-  registration: Pick<PushRegistration, "preview" | "token">,
+  registration: Pick<PushRegistration, "preview" | "token" | "refKey">,
   facts: PushInstanceFacts,
 ): FcmPushMessage {
-  const collapseId = pushCollapseId(notification);
+  const collapseId = pushCollapseId(notification, registration.refKey);
   const isRequest = notification.kind === "request" || notification.kind === "notice";
   return {
     family: "fcm",

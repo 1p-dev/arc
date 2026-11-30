@@ -65,7 +65,7 @@ Three operator-role methods, each needing `operator.write` and each acting on th
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview? }` | `{ registered: true }` |
+| `push.register` | `{ token, kind, appId, deviceName?, locale?, preview? }` | `{ registered: true, refKey }` |
 | `push.unregister` | `{ token }` | `{ unregistered: boolean }` |
 | `push.selfTest` | `{}` | `{ results: [{ kind, appId, ok, transport?, status?, reason? }] }` |
 
@@ -79,13 +79,15 @@ The registrations are in `devices/push-registrations.json` under the state direc
 
 ### What is sent
 
-Every notification carries the custom fields a tap needs: `instance`, this instance's public origin (left out when none is configured); `chatId`, the chat's session key; `requestId`, for an operator request; and `kind`, one of `reply`, `request`, `notice` and `test`.
+Every notification carries the custom fields a tap needs: `instance`, this instance's public origin (left out when none is configured); `chatRef`, the chat it is about (below); `requestId`, for an operator request; and `kind`, one of `reply`, `request`, `notice` and `test`.
 
-On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the chat (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
+No field carries the chat's session key, which goes to Apple, Google and the relay otherwise and can name a contact (a channel chat's key carries a phone number or a handle). Each registration holds a `refKey` of its own, 32 random bytes that `push.register` hands the phone in its answer and nobody else sees. `chatRef` is HMAC-SHA256 of the session key's UTF-8 bytes under that key, base64url without padding, its first 22 characters (`pushChatRef` in `runtime/src/push/notification.ts`). It is stable for a chat and a phone, and it means nothing without the key, a guessable session key included. The phone works out the same digest for each chat it knows and opens the one that matches; a chat it does not know yet it finds after reading its chat list again. The key is kept while the row is: a new token for the same device, kind and app keeps it, and a row stored before keys existed is given one when the file is next read, so that phone learns it the next time it registers. Until it does, its notifications open the app without a chat.
+
+On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the `chatRef` (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
 
 On FCM it is an HTTP v1 message with a `notification` (title, body), `data` holding the custom fields as strings, and `android` with `collapse_key`, `priority` `HIGH`, a `ttl` of a day and a `notification` naming the channel and a `tag`. The channel id is `messages` for a reply and a test, `requests` for a request and a notice; the app creates both.
 
-The collapse id (and the Android tag) is a digest: one per chat for replies, so a later reply replaces an earlier one on the phone, and one per request. There is one notification per finished reply; nothing is batched on the server.
+The collapse id (and the Android tag) is a digest under the registration's `refKey` too, 32 hex characters: one per chat for replies, so a later reply replaces an earlier one on the phone, and one per request. There is one notification per finished reply; nothing is batched on the server.
 
 ### Privacy
 
@@ -101,7 +103,7 @@ After that it asks who is looking. A reader is a live connection of a chat clien
 
 ### When a request notifies
 
-The phone is the operator channel's `push` channel; [the channels page](channels.md#the-operator-channel) has the urgency rule. A request goes to every registered phone whoever is reading, with `requestId` and, when a chat asked, `chatId`. The answer comes back through `operator.respondToRequest`, as an in-app answer does; the channel has no reply path of its own.
+The phone is the operator channel's `push` channel; [the channels page](channels.md#the-operator-channel) has the urgency rule. A request goes to every registered phone whoever is reading, with `requestId` and, when a chat asked, `chatRef`. The answer comes back through `operator.respondToRequest`, as an in-app answer does; the channel has no reply path of its own.
 
 ### Never on the chat path
 
@@ -143,7 +145,7 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
   "priority": 10,
   "collapseId": "<32 hex characters>",
   "expiresAtSec": 1700086400,
-  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatId>" }, "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }
+  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatRef>" }, "instance": "https://arc.example.com", "chatRef": "<chatRef>", "kind": "reply" }
 }
 ```
 
@@ -152,7 +154,7 @@ A hosted instance holds neither Apple's key nor Google's, so it sends through a 
 `POST /v1/push/fcm/send`, for FCM:
 
 ```json
-{ "message": { "token": "<registration token>", "notification": { "title": "Ready", "body": "New message" }, "data": { "instance": "https://arc.example.com", "chatId": "<chatId>", "kind": "reply" }, "android": { "collapse_key": "<id>", "priority": "HIGH", "ttl": "86400s", "notification": { "channel_id": "messages", "tag": "<id>" } } } }
+{ "message": { "token": "<registration token>", "notification": { "title": "Ready", "body": "New message" }, "data": { "instance": "https://arc.example.com", "chatRef": "<chatRef>", "kind": "reply" }, "android": { "collapse_key": "<id>", "priority": "HIGH", "ttl": "86400s", "notification": { "channel_id": "messages", "tag": "<id>" } } } }
 ```
 
 `message` is the whole HTTP v1 message; the relay posts `{ "message": ... }` unchanged to `projects/<its project>/messages:send` with its own access token.

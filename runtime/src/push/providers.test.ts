@@ -5,6 +5,9 @@ import type { PushRegistration } from "../infra/push-registrations.js";
 import { buildApnsPushMessage, buildFcmPushMessage, type PushNotification } from "./notification.js";
 import { createPushProviders, type PushSender } from "./providers.js";
 
+/** 32 bytes, base64url, as `push.register` hands a phone its key. */
+const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
+
 const NOW_MS = 1_700_000_000_000;
 const facts = { instanceOrigin: "https://arc.example.com", allowPreviews: false, nowMs: NOW_MS };
 const notification: PushNotification = { kind: "reply", title: "Ready", chatId: "agent:main:main" };
@@ -43,6 +46,7 @@ function iphone(kind: "apns" | "apns-sandbox" = "apns"): PushRegistration {
     kind,
     appId: "playerone.sidekick",
     preview: false,
+    refKey: REF_KEY,
     createdAtMs: 1,
     updatedAtMs: 2,
   };
@@ -55,6 +59,7 @@ const android: PushRegistration = {
   kind: "fcm",
   appId: "playerone.sidekick",
   preview: false,
+  refKey: REF_KEY,
   createdAtMs: 1,
   updatedAtMs: 2,
 };

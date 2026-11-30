@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
@@ -26,6 +27,12 @@ import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-a
  *
  * The token is stored as it is: unlike a session token it has to be sent
  * again, so a digest would be useless. The file is written mode 0600.
+ *
+ * Each row also holds a `refKey`, 32 random bytes the phone is handed when it
+ * registers: a notification names its chat by a digest under that key
+ * (`push/notification.ts`, `pushChatRef`), never by the session key. It is kept
+ * while the row is (a new token for the same slot keeps it, so the phone's
+ * matches stay good), and a row stored before it existed is given one on read.
  */
 
 export type PushRegistration = {
@@ -40,6 +47,8 @@ export type PushRegistration = {
   locale?: string;
   /** The person asked for the reply's first line in the notification. The instance must allow it too. */
   preview: boolean;
+  /** The key a notification's `chatRef` is a digest under: 32 random bytes, base64url. The phone's, and nobody else's. */
+  refKey: string;
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -49,6 +58,17 @@ type PushRegistrationStateFile = { version: 1; registrations: PushRegistration[]
 const STATE_VERSION = 1;
 const MAX_DEVICE_NAME_CHARS = 64;
 const MAX_LOCALE_CHARS = 35;
+const REF_KEY_BYTES = 32;
+const REF_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+function newRefKey(): string {
+  return randomBytes(REF_KEY_BYTES).toString("base64url");
+}
+
+function storedRefKey(entry: unknown): string | undefined {
+  const value = entry && typeof entry === "object" ? (entry as { refKey?: unknown }).refKey : undefined;
+  return typeof value === "string" && REF_KEY_PATTERN.test(value) ? value : undefined;
+}
 
 const withLock = createAsyncLock();
 
@@ -82,7 +102,7 @@ function finiteMs(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0;
 }
 
-/** A stored row as this build reads it, or null for one it cannot use. */
+/** A stored row as this build reads it, or null for one it cannot use. A row with no usable `refKey` is given one. */
 function normalizeRecord(entry: unknown): PushRegistration | null {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
     return null;
@@ -104,6 +124,7 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
     ...(deviceName ? { deviceName } : {}),
     ...(locale ? { locale } : {}),
     preview: record.preview === true,
+    refKey: storedRefKey(record) ?? newRefKey(),
     createdAtMs: finiteMs(record.createdAtMs),
     updatedAtMs: finiteMs(record.updatedAtMs),
   };
@@ -112,10 +133,12 @@ function normalizeRecord(entry: unknown): PushRegistration | null {
 async function loadState(baseDir?: string): Promise<PushRegistration[]> {
   const filePath = resolvePushRegistrationsPath(baseDir);
   const raw = await readJsonFile<PushRegistrationStateFile>(filePath);
-  const registrations =
-    raw && typeof raw === "object" && Array.isArray(raw.registrations)
-      ? raw.registrations.flatMap((entry) => normalizeRecord(entry) ?? [])
-      : [];
+  const stored = raw && typeof raw === "object" && Array.isArray(raw.registrations) ? raw.registrations : [];
+  const registrations = stored.flatMap((entry) => normalizeRecord(entry) ?? []);
+  // A row stored before `refKey` was given one just now: keep it, or the next read would make another.
+  if (registrations.length > 0 && !stored.every((entry) => storedRefKey(entry) !== undefined)) {
+    await persistState(registrations, baseDir);
+  }
   knownCounts.set(filePath, registrations.length);
   return registrations;
 }
@@ -172,6 +195,7 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
       ...(deviceName ? { deviceName } : {}),
       ...(locale ? { locale } : {}),
       preview: params.preview === true,
+      refKey: all.find(sameSlot)?.refKey ?? newRefKey(),
       createdAtMs: previous?.createdAtMs ?? now,
       updatedAtMs: now,
     };

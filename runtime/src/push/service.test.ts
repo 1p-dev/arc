@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PushRegistration } from "../infra/push-registrations.js";
-import type { BuiltPushMessage } from "./notification.js";
+import { type BuiltPushMessage, pushChatRef } from "./notification.js";
 import { createPushOutbox } from "./outbox.js";
 import type { PushProviders, PushSendOutcome } from "./providers.js";
 import type { ChatViewer } from "./reply-decision.js";
 import { createPushService, type PushChatFacts, type PushService } from "./service.js";
+
+/** 32 bytes, base64url, as `push.register` hands a phone its key. */
+const REF_KEY = Buffer.alloc(32, 7).toString("base64url");
 
 const CHAT = "agent:main:webchat:6f0c2d5e";
 
@@ -16,6 +19,7 @@ function phone(deviceId: string, overrides: Partial<PushRegistration> = {}): Pus
     kind: "apns",
     appId: "playerone.sidekick",
     preview: false,
+    refKey: REF_KEY,
     createdAtMs: 1,
     updatedAtMs: 1,
     ...overrides,
@@ -119,12 +123,12 @@ describe("a finished reply", () => {
       aps: {
         alert: { title: "Ready", body: "New message" },
         sound: "default",
-        "thread-id": CHAT,
+        "thread-id": pushChatRef(REF_KEY, CHAT),
         badge: 2,
         category: "messages",
       },
       instance: "https://arc.example.com",
-      chatId: CHAT,
+      chatRef: pushChatRef(REF_KEY, CHAT),
       kind: "reply",
     });
   });
@@ -361,11 +365,11 @@ describe("an operator request", () => {
       aps: {
         alert: { title: "Ready", body: "Needs your answer" },
         sound: "default",
-        "thread-id": CHAT,
+        "thread-id": pushChatRef(REF_KEY, CHAT),
         category: "requests",
       },
       instance: "https://arc.example.com",
-      chatId: CHAT,
+      chatRef: pushChatRef(REF_KEY, CHAT),
       requestId: "op_1",
       kind: "request",
     });

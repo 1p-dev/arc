@@ -112,7 +112,8 @@ export function createPushRegistrationHandlers(
           `push token registered device=${deviceId} kind=${kind} appId=${appId} ` +
             `preview=${registration.preview ? "yes" : "no"} user=${registration.userId ? "known" : "unknown"}`,
         );
-        respond(true, { registered: true }, undefined);
+        // The key the phone works out a notification's `chatRef` with (`push/notification.ts`): its own, over its own socket.
+        respond(true, { registered: true, refKey: registration.refKey }, undefined);
       });
     },
 
