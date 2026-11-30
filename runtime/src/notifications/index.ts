@@ -76,3 +76,15 @@ export {
   type ParseFreeFormTagsResult,
   type ReservedNotificationTagPrefix,
 } from "./tags.js";
+
+export {
+  connectedWebUiBrowserConnIds,
+  createWebUiNotificationChannel,
+  hasConnectedWebUiBrowser,
+  isConnectedWebUiBrowser,
+  WEB_UI_ALERT_EVENT,
+  WEB_UI_NOTIFICATION_CHANNEL_ID,
+  type WebUiAlertPayload,
+  type WebUiBrowserConnection,
+  type WebUiNotificationChannelDeps,
+} from "./web-ui.js";

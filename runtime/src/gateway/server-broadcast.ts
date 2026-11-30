@@ -3,6 +3,7 @@ import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { appConnectionOf, appHearsEvent, appHearsPayload, type AppProjectLookup } from "../apps/permissions/index.js";
 import { recordLoopHolder } from "../infra/loop-holders.js";
 import { countWsFrameOut, recordWsFanout } from "../infra/ws-metrics.js";
+import { WEB_UI_ALERT_EVENT } from "../notifications/web-ui.js";
 import { appProjectLookup } from "./app-project-lookup.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
@@ -55,6 +56,10 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // `instance.overview`); node watchers receive updates via the explicit
   // per-watcher fan-out in `server-maintenance.ts`.
   "instance.overview.changed": [READ_SCOPE],
+  // Web UI notification channel alert (`notifications/web-ui.ts`): metadata
+  // only (itemId, kind, level, tags). Matches `operator.listRequests` (WRITE)
+  // so only operator browsers with write scope hear it.
+  [WEB_UI_ALERT_EVENT]: [WRITE_SCOPE],
   // The control plane's upgrade status for this instance moved. The READ scope
   // matches the method: an operator who may call `platform.upgrade.status` may
   // hear that its answer changed, and the role check keeps it off node-role

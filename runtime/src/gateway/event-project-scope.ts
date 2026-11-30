@@ -57,6 +57,7 @@ const INSTANCE_EVENTS = [
   "ui.prefs.updated",
   "update.available",
   "platform.upgrade.changed",
+  "notification.web.alert",
   "projects.updated",
   "config.changed",
   "cooldowns.changed",
