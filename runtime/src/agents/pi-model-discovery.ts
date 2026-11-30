@@ -643,16 +643,22 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     clearDiscoveredModelMetadata(rec.id);
     // What is behind the router (plan-v2 B0), checked and kept with discovery;
     // each row's upstreams and its tag come from it, never from the row hook.
-    const upstreams =
-      rawModels.length > 0
-        ? sanitizeRouterUpstreams(
-            describeProviderRouterUpstreams({
-              provider: rec.id,
-              context: { provider: rec.id, baseUrl: rec.baseUrl, models: rawModels },
-            }),
-            rawModels.map((raw) => raw.id),
-          )
-        : [];
+    // A declaration that throws costs only this router's declaration.
+    let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
+    try {
+      upstreams =
+        rawModels.length > 0
+          ? sanitizeRouterUpstreams(
+              describeProviderRouterUpstreams({
+                provider: rec.id,
+                context: { provider: rec.id, baseUrl: rec.baseUrl, models: rawModels },
+              }),
+              rawModels.map((raw) => raw.id),
+            )
+          : [];
+    } catch {
+      upstreams = [];
+    }
     setRouterUpstreams(rec.id, upstreams);
     try {
       if (enriched && enriched.length > 0) {
