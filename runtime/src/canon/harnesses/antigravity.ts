@@ -183,6 +183,19 @@ export const ANTIGRAVITY_HARNESS = {
       },
       seen: "agy 1.5.18, Arc's transcript of a live session and agy's own conversation records, 26 Nov 2026",
     },
+    // An MCP tool's call is titled `Run mcp_<server>_<tool>`, kind `other` (Arc's transcripts of agy-pc, 1,701 such
+    // calls up to 30 Nov 2026), and Arc's MCP is listed as `player-one` (`ARC_MCP_SERVER_NAME`).
+    memorySearchCall: {
+      title: "Run mcp_player-one_context_search",
+      seen: "agy 1.5.18, Arc's transcripts, 30 Nov 2026",
+    },
+    // For the memory nudges (`acp/harness-nudge/`): it sends `usage_update { used, size }` (the 27 Nov wire trace),
+    // but no compaction over ACP and no point it compacts at. Its binary has compaction internally
+    // (`compaction_threshold`, `CompactionStep`), yet `cli/acp` holds nothing of it, and no agy-pc transcript has a
+    // compaction step. So no `compaction.at`: it gets no notice before it compacts (agy 1.5.18, 30 Nov 2026).
+    capabilities: {
+      contextFill: { reports: true, source: "usage_update used/size" },
+    },
     verifiedWith: "Antigravity CLI 1.5.18 (initialize and session/new only)",
   },
   home: ".gemini/antigravity-cli",

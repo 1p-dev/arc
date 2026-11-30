@@ -131,6 +131,11 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "Unmasked OpenAI key for exec",
     },
     {
+      name: "harness memory nudge",
+      data: { source: "harness-nudge", rule: "R1" },
+      text: "Arc reminded this coder to search memory: 40 tool calls without a memory search.",
+    },
+    {
       name: "voice error",
       data: { source: "voice", event: "error" },
       text: "Voice call error.",
