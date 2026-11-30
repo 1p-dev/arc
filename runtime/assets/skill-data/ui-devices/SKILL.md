@@ -43,7 +43,7 @@ Above the list of other devices: **Forget stale devices** forgets every stale ro
 - The `oc_nodes` tool's `rename` action is the page's Rename for a Sidekick computer or browser (`node`, `name`): it answers with the name the device now has, refuses a name another device shows with the page's own words, and an empty `name` gives the device its own name back.
 - No tool approves a request, revokes a device, or signs a browser out. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
-- A phone signed in to the Player One platform, rather than paired here, appears in the list like any other device and connects again by itself after Forget. Revoke shuts out that phone's platform sign-in too, so it stays out until the person signs out of the app and in again. Ending it everywhere at once is on the person's own account page on the platform, not here.
+- A phone signed in to the Player One platform, rather than paired here, appears in the list like any other device and connects again by itself after Forget. Revoke shuts out that phone's platform sign-in too, so it stays out until the person signs out of Player One in the app and in again, which makes it a new device on the platform. Ending it everywhere at once is on the person's own account page on the platform, not here.
 
 ## Related places
 
