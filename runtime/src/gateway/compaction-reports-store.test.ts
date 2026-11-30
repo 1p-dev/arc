@@ -575,4 +575,69 @@ describe("compaction reports store", () => {
     fs.writeFileSync(path.join(tempDir, "page-10.jsonl"), "");
     expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({ status: "ready", sessionKey: keys[10] });
   });
+
+  it("redacts run_notice callback URLs before writing rows to compaction_reports (direct, write-through, and repair)", () => {
+    const db = getPlayerOneDb();
+    const syntheticSlug = "rn_SqlReportSynth0123456789"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+    const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+    const rawReport = `Waiting on ${syntheticUrl} with RUN_ON_NOTIFY_URL=${syntheticUrl} beside ${telephonyUrl}`;
+    const expectedReport = `Waiting on https://arc.example.com/webhooks/*** with RUN_ON_NOTIFY_URL=*** beside ${telephonyUrl}`;
+
+    const readRawSqlReport = (sessionKey: string, operationId: string): string | undefined =>
+      (
+        db
+          .prepare("SELECT report FROM compaction_reports WHERE sessionKey = ? AND operationId = ?")
+          .get(sessionKey, operationId) as { report?: string } | undefined
+      )?.report;
+
+    // 1. Direct upsertCompactionReport
+    upsertCompactionReport(
+      reportRecord({
+        sessionKey: SESSION_KEY,
+        operationId: "op-direct-redact",
+        report: rawReport,
+      }),
+    );
+    const directRow = readRawSqlReport(SESSION_KEY, "op-direct-redact");
+    expect(directRow).toBe(expectedReport);
+    expect(directRow).not.toContain(syntheticSlug);
+
+    // 2. Write-through from a native compaction entry
+    expect(
+      upsertCompactionReportFromEntry(
+        SESSION_KEY,
+        nativeCompactionEntry({
+          id: "compaction-wt-redact",
+          operationId: "op-wt-redact",
+          summary: rawReport,
+          coveredRange: { firstEntryId: "e1", lastEntryId: "e2", fromTs: 1_000, toTs: 2_000 },
+        }),
+      ),
+    ).toBe(true);
+    const wtRow = readRawSqlReport(SESSION_KEY, "op-wt-redact");
+    expect(wtRow).toBe(expectedReport);
+    expect(wtRow).not.toContain(syntheticSlug);
+
+    // 3. Repair rebuild from a historical .jsonl transcript holding an unredacted summary
+    const repairSessionKey = "agent:main:reports-repair-redact";
+    const { transcriptPath, ranges } = buildTranscriptFixture([
+      nativeCompactionEntry({
+        id: "compaction-repair-redact",
+        operationId: "op-repair-redact",
+        summary: rawReport,
+        coveredRange: { firstEntryId: "e1", lastEntryId: "e2", fromTs: 1_000, toTs: 2_000 },
+      }),
+    ]);
+    seedOffsetsIndex({
+      sessionKey: repairSessionKey,
+      sessionId: "session-repair-redact",
+      transcriptPath,
+      ranges,
+    });
+    repairSessionReports(repairSessionKey, transcriptPath);
+    const repairedRow = readRawSqlReport(repairSessionKey, "op-repair-redact");
+    expect(repairedRow).toBe(expectedReport);
+    expect(repairedRow).not.toContain(syntheticSlug);
+  });
 });

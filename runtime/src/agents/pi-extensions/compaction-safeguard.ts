@@ -11,6 +11,7 @@ import { extractSections } from "../../auto-reply/reply/post-compaction-context.
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
 import { readStampedTurnNo } from "../../sessions/external-user-input.js";
 import { applyAccountPlanCost } from "../account-plan-cost.js";
@@ -256,7 +257,7 @@ function buildPrecomputedSummaryResult(params: {
     params.summaryEndEntryId !== undefined && params.summaryEndEntryId !== params.preparation.firstKeptEntryId;
   return {
     compaction: {
-      summary: withPrecomputedSummaryNote(params.summary, keptPartRepeatsItsEnd),
+      summary: redactRunNoticeUrlInText(withPrecomputedSummaryNote(params.summary, keptPartRepeatsItsEnd)),
       firstKeptEntryId: params.preparation.firstKeptEntryId,
       tokensBefore: params.preparation.tokensBefore, // secret-scan-ok -- token count
       details: { readFiles, modifiedFiles, operationId: params.operationId, coveredRange },
@@ -1310,7 +1311,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       log.info(
         "Compaction safeguard: no real conversation messages to summarize; writing compaction boundary to suppress re-trigger loop.",
       );
-      const fallbackSummary = buildStructuredFallbackSummary(preparation.previousSummary);
+      const fallbackSummary = redactRunNoticeUrlInText(buildStructuredFallbackSummary(preparation.previousSummary));
       return {
         compaction: {
           summary: fallbackSummary,
@@ -1591,7 +1592,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       }
       return {
         compaction: {
-          summary,
+          summary: redactRunNoticeUrlInText(summary),
           firstKeptEntryId: preparation.firstKeptEntryId,
           tokensBefore: preparation.tokensBefore,
           details: {

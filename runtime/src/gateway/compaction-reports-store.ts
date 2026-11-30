@@ -1,6 +1,7 @@
 import { closeSync, readSync } from "node:fs";
 import path from "node:path";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { redactRunNoticeUrlInText } from "../run-notice/redact.js";
 import { openTranscriptSync } from "../sessions/transcript-file.js";
 
 export const COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES = 240 * 1024;
@@ -224,7 +225,7 @@ function normalizeRecord(record: CompactionReportRecord): CompactionReportRecord
     lastTurnNo: record.coveredRange.lastTurnNo,
     fromTs: record.coveredRange.fromTs,
     toTs: record.coveredRange.toTs,
-    report: record.report,
+    report: redactRunNoticeUrlInText(record.report),
     createdAt: record.createdAt,
   });
   if (!parsed) {
@@ -302,7 +303,8 @@ export function parseCompactionReportEntry(
   }
   const compactionEntryId = requiredBoundedText(entry.id, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES);
   const createdAt = isoTimestamp(entry.timestamp);
-  const report = requiredBoundedText(entry.summary, COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES);
+  const redactedSummary = typeof entry.summary === "string" ? redactRunNoticeUrlInText(entry.summary) : entry.summary;
+  const report = requiredBoundedText(redactedSummary, COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES);
   if (!compactionEntryId || !createdAt || !report) {
     return null;
   }
