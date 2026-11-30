@@ -253,7 +253,11 @@ describe("providers.connect: a stored key that links after a confirm", () => {
     });
     expect(held).toBe(false);
     expect(heldErr?.message).toMatch(/sandboxed/);
-    expect(callerCheck.calls.at(-1)).toEqual({ requestedBy: "main", requestedFrom: "agent:main:main", itemId: item.id });
+    expect(callerCheck.calls.at(-1)).toEqual({
+      requestedBy: "main",
+      requestedFrom: "agent:main:main",
+      itemId: item.id,
+    });
     expect(getProvider("cliproxy")).toBeUndefined();
     // The operator's own call is not asked.
     const callsBefore = callerCheck.calls.length;

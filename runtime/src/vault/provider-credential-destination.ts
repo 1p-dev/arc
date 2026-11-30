@@ -199,7 +199,9 @@ export function endpointOrigin(url: string | undefined): string | undefined {
  * and trailing slashes dropped. Undefined for anything `endpointOrigin` refuses, and for an endpoint with a query or a
  * fragment, which no base address carries.
  */
-export function endpointScope(url: string | undefined): { origin: string; segments: string[]; endpoint: string } | undefined {
+export function endpointScope(
+  url: string | undefined,
+): { origin: string; segments: string[]; endpoint: string } | undefined {
   const origin = endpointOrigin(url);
   if (!origin || !url) {
     return undefined;

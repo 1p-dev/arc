@@ -54,7 +54,12 @@ describe("providers connect: the tool's session in the stored-key confirm", () =
   });
 
   it("refuses a sandboxed session", async () => {
-    const tool = createProvidersTool({ agentId: "main", sessionKey: "agent:main:main", runId: "run-1", sandboxed: true });
+    const tool = createProvidersTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      runId: "run-1",
+      sandboxed: true,
+    });
     const answer = (await tool.execute("call", CALL)) as Record<string, unknown>;
     expect(answer).toMatchObject({ status: "error", error: "sandboxed" });
     expect(requests.filter((r) => r.method === "providers.connect").every((r) => !r.params.confirmedLink)).toBe(true);

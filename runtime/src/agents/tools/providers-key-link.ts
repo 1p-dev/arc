@@ -167,9 +167,14 @@ function keyLinkConfirm(params: {
     runId: params.runId,
     parts: { tool: confirm.tool, call: confirm.call },
     // A key replaced, or a destination moved, after the token was issued asks again.
-    fingerprint: [facts.reason, facts.itemId, String(facts.itemVersion), facts.provider, facts.host, facts.endpoint].join(
-      "\u0000",
-    ),
+    fingerprint: [
+      facts.reason,
+      facts.itemId,
+      String(facts.itemVersion),
+      facts.provider,
+      facts.host,
+      facts.endpoint,
+    ].join("\u0000"),
   };
   const what = whatItDoes(facts);
   let refused: ConfirmRefusal | undefined;

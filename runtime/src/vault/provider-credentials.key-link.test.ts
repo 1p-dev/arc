@@ -224,7 +224,11 @@ describe("provider key links that need a confirm", () => {
     const item = await create("gateway key", { sourceType: "provider-ui-capture", provider: "cf-ours" });
     const usedVia = (provider: string, itemId: string) => (provider === "cf-ours" && itemId === item.id ? [ours] : []);
     const at = (baseUrl: string) =>
-      link(item.id, "cf-new", { baseUrl, itemEndpointsVia: usedVia, confirmedLink: { itemId: item.id, host: gateway } });
+      link(item.id, "cf-new", {
+        baseUrl,
+        itemEndpointsVia: usedVia,
+        confirmedLink: { itemId: item.id, host: gateway },
+      });
 
     // Another tenant's path, reached directly, by dot segments (plain or encoded), or with a query, never takes it.
     for (const baseUrl of [
@@ -375,7 +379,13 @@ describe("provider key links that need a confirm", () => {
     });
     // A creator that is not an agent, under the agent's id.
     const integrationMade = await service.createItem(operator, {
-      metadata: { kind: "api-key", title: "integration's", tags: [], aliases: [], provenance: { sourceType: "agent-import" } },
+      metadata: {
+        kind: "api-key",
+        title: "integration's",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "agent-import" },
+      },
       material: Buffer.from("integration-material", "utf8"),
       creator: { principalType: "integration", principalId: "main" },
     });

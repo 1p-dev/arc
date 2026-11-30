@@ -3,7 +3,9 @@ import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 
 // T-ed83194ae649: the gateway re-checks a confirmed link from anyone but the operator, from the session it names.
 
-const session = (agentId: string, sandboxed = false) => () => ({ agentId, sandboxed });
+const session =
+  (agentId: string, sandboxed = false) =>
+  () => ({ agentId, sandboxed });
 
 describe("confirmedLinkCallerProblem", () => {
   const base = { requestedBy: "main", requestedFrom: "agent:main:main", itemId: "item-1" };
@@ -27,8 +29,8 @@ describe("confirmedLinkCallerProblem", () => {
     expect(
       await confirmedLinkCallerProblem(base, { sessionOf: session("main", true), holdsUse: async () => true }),
     ).toMatch(/sandboxed/);
-    expect(
-      await confirmedLinkCallerProblem(base, { sessionOf: session("main"), holdsUse: async () => false }),
-    ).toMatch(/holds no use of the Vault item item-1/);
+    expect(await confirmedLinkCallerProblem(base, { sessionOf: session("main"), holdsUse: async () => false })).toMatch(
+      /holds no use of the Vault item item-1/,
+    );
   });
 });

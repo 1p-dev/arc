@@ -168,7 +168,11 @@ describe("providers connect: a stored key that links after a confirm", () => {
     const issued4 = tokenOf(
       (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
     );
-    const moved = gateway({ ...FACTS, host: "https://providers.1p.dev:8443", endpoint: "https://providers.1p.dev:8443" });
+    const moved = gateway({
+      ...FACTS,
+      host: "https://providers.1p.dev:8443",
+      endpoint: "https://providers.1p.dev:8443",
+    });
     const movedAnswer = await answerOf(
       connectWithKeyLinkConfirm({
         request: moved.request,
