@@ -96,7 +96,10 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       message: "Payment webhook down",
       urgency: "urgent",
     });
-    expect(missingNotify).toMatchObject({ error: "urgent_reason_required" });
+    expect(missingNotify).toMatchObject({
+      ok: false,
+      payload: { error: "urgent_reason_required" },
+    });
     expect(mockSend).not.toHaveBeenCalled();
 
     const sentNotify = await call("flow.runtime.notifyHuman", {
@@ -123,7 +126,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       schema: { type: "object" },
       urgency: "critical",
     });
-    expect(missingAsk).toMatchObject({ error: "urgent_reason_required" });
+    expect(missingAsk).toMatchObject({ ok: false, payload: { error: "urgent_reason_required" } });
     expect(mockSend).not.toHaveBeenCalled();
 
     const sentAsk = await call("flow.runtime.askHuman", {
