@@ -991,9 +991,10 @@ describe("router-management usage: only the bundled owner may read with the rout
     const root = writePluginFixture({
       id: "router-usage-pack",
       esm: true,
+      // No providerUsage of its own: the bundled manifest still declares the mode, and only the attachment's
+      // fetchUsageSnapshot would take the key.
       manifest: {
         providerAttachments: ["cliproxy"],
-        providerUsage: { cliproxy: { authMode: "router-management" } },
       },
       code: `
 export default {
