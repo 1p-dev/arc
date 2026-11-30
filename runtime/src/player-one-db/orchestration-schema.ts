@@ -1413,6 +1413,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // One-line reason required for Urgent items, shown on inbox items and
   // text-carrying channel notifications (D7, N-08). NULL when not given.
   migrateAddColumnChecked(db, "operator_requests", "reason", "TEXT");
+  // 0-based step index persisted for one-after-another mode escalation (N-07)
+  // so gateway restarts never reset or repeat already-delivered steps.
+  migrateAddColumnChecked(db, "operator_requests", "escalationStep", "INTEGER");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",

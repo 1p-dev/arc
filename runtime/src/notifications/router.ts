@@ -1,0 +1,761 @@
+/**
+ * Unified notification router (D1, D4, D5, D10, D11, A3, A6, N-07).
+ *
+ * One place decides every delivery: given an item, its normalized level, and
+ * its recipient contact id, it reads the contact's card rows and active mode
+ * (defaulting to `{ channels: ["*"], strategy: "best-one" }` for contacts with
+ * no modes), snapshots registered channel declarations and live availability
+ * ONCE per route call, expands mode channel refs with `resolveModeChannelRefs`,
+ * and dispatches using one of the three built-in strategies:
+ *
+ * - `all-at-once`: delivers concurrently to every available resolved step
+ *   (first answer on any channel settles all copies).
+ * - `best-one`: walks resolved steps in order, delivers to the first available
+ *   step, and fails over immediately to the next available step on send error.
+ * - `one-after-another`: delivers starting at `startStepIndex` (default 0),
+ *   skipping unavailable steps and failing over immediately on send error; when
+ *   the item expects a reply and further steps remain, returns `nextStepIndex`
+ *   and `nextStepWaitMs` so the caller persists the step index and schedules
+ *   the next step on `deadline-timer.ts`.
+ *
+ * Zero hardcoded channel names (D11): only imports the web UI channel id
+ * constant for D5's fail-open fallback when config or mode lookup throws.
+ */
+
+import { getContact, getPrimaryContact, listContactCardChannelRows, MAIN_LIST_ID } from "../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import {
+  contactRowToNotificationTarget,
+  isOperatorVouchedCardRow,
+  type ContactChannelCardRow,
+} from "./card-rows.js";
+import {
+  normalizeNotificationLevel,
+  type NotificationChannel,
+  type NotificationChannelDeclaration,
+  type NotificationDeliveryInput,
+  type NotificationDeliveryRecord,
+  type NotificationDeliveryResult,
+  type NotificationLevel,
+  type NotificationTarget,
+} from "./contract.js";
+import { readChannelDeclaration } from "./declarations.js";
+import {
+  DEFAULT_CONTACT_LEVEL_RULE,
+  DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS,
+  parseModeChannelRef,
+  resolveModeChannelRefs,
+  type ActiveContactMode,
+  type ModeChannelRef,
+  type ModeLevelRule,
+} from "./modes-contract.js";
+import { getActiveContactMode, getContactMode } from "./modes-store.js";
+import { listNotificationChannels, normalizeNotificationChannelId } from "./registry.js";
+import { WEB_UI_NOTIFICATION_CHANNEL_ID } from "./web-ui.js";
+
+const log = createSubsystemLogger("notifications-router");
+
+export type NotificationRouteItem = Omit<NotificationDeliveryInput, "targets" | "level" | "idempotencyKey"> & {
+  readonly idempotencyKey?: string;
+};
+
+export type NotificationRouteStep = {
+  readonly index: number;
+  readonly ref: ModeChannelRef;
+  readonly channelId: string;
+  readonly rows: readonly ContactChannelCardRow[];
+  readonly targets: readonly NotificationTarget[];
+  readonly declaration: NotificationChannelDeclaration | null;
+  readonly channel: NotificationChannel | null;
+  readonly available: boolean;
+  readonly unavailableReason?: string;
+};
+
+export type PlannedNotificationRoute = {
+  readonly contactId: string;
+  readonly level: NotificationLevel;
+  readonly activeMode: ActiveContactMode | null;
+  readonly rule: ModeLevelRule;
+  readonly steps: readonly NotificationRouteStep[];
+  readonly fallbackUsed: boolean;
+  readonly fallbackError?: string;
+};
+
+export type PlanNotificationRouteParams = {
+  /** Recipient contact id or handle. Defaults to the primary operator contact when omitted. */
+  readonly recipientContactId?: string;
+  /** Canonical level or legacy alias (`critical` / `urgent`, `normal` / `quiet`, `fyi` / `low`). */
+  readonly level?: string;
+  /** Optional pre-loaded card rows (for unit tests or synthetic config seams). */
+  readonly cardRows?: readonly ContactChannelCardRow[];
+  /** Optional explicit level rule override (e.g. `operator.testChannel`, `notifyOpenChat`). */
+  readonly ruleOverride?: ModeLevelRule;
+  /** Optional active mode override (bypasses DB mode read when provided). */
+  readonly activeModeOverride?: ActiveContactMode | null;
+  /** Optional clock override in ms since epoch. */
+  readonly now?: number;
+};
+
+export type RouteFallbackSenderParams = {
+  readonly channelId: string;
+  readonly targets: readonly NotificationTarget[];
+  readonly step: NotificationRouteStep;
+  readonly input: NotificationDeliveryInput;
+};
+
+export type RouteChannelDeliveredParams = {
+  readonly channelId: string;
+  readonly step: NotificationRouteStep;
+  readonly targets: readonly NotificationTarget[];
+  readonly result: NotificationDeliveryResult;
+};
+
+export type RouteNotificationOptions = {
+  /** Optional pre-loaded card rows (for unit tests or synthetic config seams). */
+  readonly cardRows?: readonly ContactChannelCardRow[];
+  /** Optional explicit level rule override (e.g. `operator.testChannel`, `notifyOpenChat`). */
+  readonly ruleOverride?: ModeLevelRule;
+  /** Optional active mode override. */
+  readonly activeModeOverride?: ActiveContactMode | null;
+  /** Starting step index for `one-after-another` resumption (default 0). */
+  readonly startStepIndex?: number;
+  /** Clock override in ms since epoch. */
+  readonly now?: number;
+  /**
+   * When true (used by `operator.testChannel`), unavailable or missing channels
+   * are reported as explicit failures rather than skipped silently.
+   */
+  readonly strictAvailability?: boolean;
+  /**
+   * Optional fallback sender used only when a channel is not registered in the
+   * notification channel registry (legacy test seams).
+   */
+  readonly fallbackSender?: (params: RouteFallbackSenderParams) => Promise<NotificationDeliveryResult>;
+  /** Optional hook invoked after a channel step delivers successfully. */
+  readonly onChannelDelivered?: (params: RouteChannelDeliveredParams) => Promise<void> | void;
+};
+
+export type RouteNotificationResult = {
+  readonly plan: PlannedNotificationRoute;
+  readonly notifiedChannels: string[];
+  readonly failedChannels: Array<{ channel: string; error: string }>;
+  readonly deliveries: Array<{ channelId: string; record: NotificationDeliveryRecord }>;
+  readonly attemptedStepIndexes: number[];
+  readonly deliveredStepIndex: number | null;
+  readonly nextStepIndex: number | null;
+  readonly nextStepWaitMs: number | null;
+};
+
+type ChannelSnapshotEntry = {
+  readonly channel: NotificationChannel;
+  readonly declaration: NotificationChannelDeclaration;
+};
+
+type ChannelSnapshot = {
+  readonly byId: ReadonlyMap<string, ChannelSnapshotEntry>;
+  readonly declarations: readonly NotificationChannelDeclaration[];
+};
+
+/**
+ * Read every registered channel's declaration and live availability ONCE for a
+ * single route evaluation, preventing per-row `getRuntimeSnapshot()` walks
+ * (#674 P3-5).
+ */
+function snapshotRegisteredChannels(): ChannelSnapshot {
+  const byId = new Map<string, ChannelSnapshotEntry>();
+  const declarations: NotificationChannelDeclaration[] = [];
+  for (const channel of listNotificationChannels()) {
+    const id = normalizeNotificationChannelId(channel.id);
+    if (!id || byId.has(id)) {
+      continue;
+    }
+    const declaration = readChannelDeclaration(channel);
+    if (!declaration) {
+      continue;
+    }
+    byId.set(id, { channel, declaration });
+    declarations.push(declaration);
+  }
+  return { byId, declarations };
+}
+
+function formatFailedTargetLabel(channelId: string, target: string): string {
+  const trimmed = target.trim();
+  if (!trimmed || trimmed === channelId) {
+    return channelId;
+  }
+  if (trimmed.startsWith(`${channelId}[`)) {
+    return trimmed;
+  }
+  return `${channelId}[${trimmed}]`;
+}
+
+function resolveRecipientIdentity(recipientContactId?: string): {
+  readonly contactId: string;
+  readonly isPrimaryOperator: boolean;
+} {
+  const trimmed = typeof recipientContactId === "string" ? recipientContactId.trim() : "";
+  const primaryOperator = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (!trimmed) {
+    const card = primaryOperator ?? ensureOperatorCard();
+    return { contactId: card.id, isPrimaryOperator: true };
+  }
+  if (primaryOperator && (primaryOperator.id === trimmed || primaryOperator.handle === trimmed)) {
+    return { contactId: primaryOperator.id, isPrimaryOperator: true };
+  }
+  const contact = getContact(trimmed);
+  if (contact) {
+    return {
+      contactId: contact.id,
+      isPrimaryOperator: primaryOperator?.id === contact.id,
+    };
+  }
+  return { contactId: trimmed, isPrimaryOperator: false };
+}
+
+function resolveModeRuleForLevel(
+  contactId: string,
+  level: NotificationLevel,
+  nowMs: number,
+  activeModeOverride?: ActiveContactMode | null,
+): {
+  readonly activeMode: ActiveContactMode | null;
+  readonly rule: ModeLevelRule;
+} {
+  const activeMode =
+    activeModeOverride !== undefined ? activeModeOverride : getActiveContactMode(contactId, nowMs);
+  if (!activeMode) {
+    return { activeMode: null, rule: DEFAULT_CONTACT_LEVEL_RULE };
+  }
+  if (activeMode.overrideRouting) {
+    return { activeMode, rule: activeMode.overrideRouting[level] };
+  }
+  if (activeMode.modeId) {
+    const found = getContactMode(contactId, activeMode.modeId, { now: nowMs });
+    if (found.mode) {
+      return { activeMode: found.active ?? activeMode, rule: found.mode.routing[level] };
+    }
+  }
+  return { activeMode, rule: DEFAULT_CONTACT_LEVEL_RULE };
+}
+
+function buildSteps(
+  refs: readonly ModeChannelRef[],
+  cardRows: readonly ContactChannelCardRow[],
+  snapshot: ChannelSnapshot,
+  includeMissingExplicit = false,
+): NotificationRouteStep[] {
+  const resolvedSteps = resolveModeChannelRefs(refs, cardRows);
+  const steps: NotificationRouteStep[] = resolvedSteps.map((step, index) => {
+    const channelId = normalizeNotificationChannelId(step.channel);
+    const entry = snapshot.byId.get(channelId);
+    const declaration = entry?.declaration ?? null;
+    const channel = entry?.channel ?? null;
+    const targets: NotificationTarget[] = [];
+    for (const row of step.rows) {
+      if (!row.selfRegistered) {
+        targets.push(contactRowToNotificationTarget(row, declaration));
+      }
+    }
+
+    let available = true;
+    let unavailableReason: string | undefined;
+    if (!channel || !declaration) {
+      available = false;
+      unavailableReason = "channel_not_registered";
+    } else if (!declaration.availability.ok) {
+      available = false;
+      unavailableReason = declaration.availability.reason || "unavailable";
+    } else if (declaration.addressing.kind === "configured" && targets.length === 0) {
+      available = false;
+      unavailableReason = "no_target_configured";
+    }
+
+    return {
+      index,
+      ref: step.ref,
+      channelId,
+      rows: step.rows,
+      targets,
+      declaration,
+      channel,
+      available,
+      ...(unavailableReason ? { unavailableReason } : {}),
+    };
+  });
+
+  if (includeMissingExplicit) {
+    const presentChannels = new Set(steps.map((step) => step.channelId));
+    for (const rawRef of refs) {
+      const parsed = parseModeChannelRef(rawRef);
+      if (!parsed || parsed.kind !== "channel" || presentChannels.has(parsed.channelId)) {
+        continue;
+      }
+      presentChannels.add(parsed.channelId);
+      const entry = snapshot.byId.get(parsed.channelId);
+      const declaration = entry?.declaration ?? null;
+      const channel = entry?.channel ?? null;
+      const unavailableReason = !channel || !declaration
+        ? "channel_not_registered"
+        : declaration.addressing.kind === "configured"
+          ? "no_target_configured"
+          : declaration.availability.ok
+            ? undefined
+            : declaration.availability.reason || "unavailable";
+      steps.push({
+        index: steps.length,
+        ref: parsed.channelId,
+        channelId: parsed.channelId,
+        rows: [],
+        targets: [],
+        declaration,
+        channel,
+        available: unavailableReason === undefined,
+        ...(unavailableReason ? { unavailableReason } : {}),
+      });
+    }
+  }
+
+  return steps;
+}
+
+function ensureFallbackWebUiRow(
+  contactId: string,
+  cardRows: readonly ContactChannelCardRow[],
+  snapshot: ChannelSnapshot,
+): ContactChannelCardRow[] {
+  if (cardRows.some((row) => normalizeNotificationChannelId(row.channel) === WEB_UI_NOTIFICATION_CHANNEL_ID)) {
+    return [...cardRows];
+  }
+  const webUiDecl = snapshot.byId.get(WEB_UI_NOTIFICATION_CHANNEL_ID)?.declaration;
+  return [
+    ...cardRows,
+    {
+      id: `self:${WEB_UI_NOTIFICATION_CHANNEL_ID}`,
+      contactId,
+      channel: WEB_UI_NOTIFICATION_CHANNEL_ID,
+      account: null,
+      address: "self-registered",
+      label: null,
+      position: cardRows.length,
+      selfRegistered: true,
+      verified: true,
+      ...(webUiDecl ? { capabilities: webUiDecl } : {}),
+    },
+  ];
+}
+
+/**
+ * Plan a notification route without performing any outbound sends.
+ * Reads channel declarations and availability ONCE per call.
+ */
+export function planNotificationRoute(params: PlanNotificationRouteParams): PlannedNotificationRoute {
+  const level = normalizeNotificationLevel(params.level);
+  const nowMs = params.now ?? Date.now();
+  const snapshot = snapshotRegisteredChannels();
+  const { contactId, isPrimaryOperator } = resolveRecipientIdentity(params.recipientContactId);
+
+  const loadCardRows = (): ContactChannelCardRow[] => {
+    const rawRows = params.cardRows
+      ? [...params.cardRows]
+      : listContactCardChannelRows(contactId, { declarations: snapshot.declarations });
+    // Operator trust boundary (#680 P1-1): on the primary operator card, only
+    // self-registered channels and operator-vouched rows (`verified && verifiedBy === "operator"`)
+    // participate in operator routing. Non-operator contacts use all their rows in order.
+    return isPrimaryOperator && !params.cardRows ? rawRows.filter(isOperatorVouchedCardRow) : rawRows;
+  };
+
+  let cardRows: ContactChannelCardRow[];
+  try {
+    cardRows = loadCardRows();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log.error("failed to read contact card channel rows; falling back to web UI channel only", {
+      evt: "notification-route-card-read-failed",
+      contactId,
+      level,
+      error: message,
+    });
+    const fallbackRule: ModeLevelRule = { channels: [WEB_UI_NOTIFICATION_CHANNEL_ID], strategy: "all-at-once" };
+    const fallbackRows = ensureFallbackWebUiRow(contactId, [], snapshot);
+    return {
+      contactId,
+      level,
+      activeMode: null,
+      rule: fallbackRule,
+      steps: buildSteps(fallbackRule.channels, fallbackRows, snapshot),
+      fallbackUsed: true,
+      fallbackError: message,
+    };
+  }
+
+  if (params.ruleOverride) {
+    return {
+      contactId,
+      level,
+      activeMode: params.activeModeOverride ?? null,
+      rule: params.ruleOverride,
+      steps: buildSteps(params.ruleOverride.channels, cardRows, snapshot, true),
+      fallbackUsed: false,
+    };
+  }
+
+  try {
+    const { activeMode, rule } = resolveModeRuleForLevel(contactId, level, nowMs, params.activeModeOverride);
+    return {
+      contactId,
+      level,
+      activeMode,
+      rule,
+      steps: buildSteps(rule.channels, cardRows, snapshot),
+      fallbackUsed: false,
+    };
+  } catch (error) {
+    // D5: mode or legacy operator.json lookup failure must never block inbox
+    // recording or freeze empty modes — log loudly and fall back to web UI.
+    const message = error instanceof Error ? error.message : String(error);
+    log.error("failed to resolve notification mode; falling back to web UI channel only", {
+      evt: "notification-route-mode-lookup-failed",
+      contactId,
+      level,
+      error: message,
+    });
+    const fallbackRule: ModeLevelRule = { channels: [WEB_UI_NOTIFICATION_CHANNEL_ID], strategy: "all-at-once" };
+    const fallbackRows = ensureFallbackWebUiRow(contactId, cardRows, snapshot);
+    return {
+      contactId,
+      level,
+      activeMode: null,
+      rule: fallbackRule,
+      steps: buildSteps(fallbackRule.channels, fallbackRows, snapshot),
+      fallbackUsed: true,
+      fallbackError: message,
+    };
+  }
+}
+
+type StepDispatchOutcome = {
+  readonly ok: boolean;
+  readonly channelId: string;
+  readonly deliveries: Array<{ channelId: string; record: NotificationDeliveryRecord }>;
+  readonly failedChannels: Array<{ channel: string; error: string }>;
+};
+
+async function dispatchStep(
+  step: NotificationRouteStep,
+  item: NotificationRouteItem,
+  level: NotificationLevel,
+  options?: RouteNotificationOptions,
+): Promise<StepDispatchOutcome> {
+  const deliveryInput: NotificationDeliveryInput = {
+    ...item,
+    level,
+    ...(step.targets.length > 0 ? { targets: step.targets } : {}),
+    idempotencyKey: item.idempotencyKey ?? (item.itemId ? `op_${item.itemId}_${step.channelId}` : undefined),
+  };
+
+  let result: NotificationDeliveryResult;
+  try {
+    if (step.channel) {
+      result =
+        item.kind === "test" && step.channel.sendTest
+          ? await step.channel.sendTest(step.targets[0] ? { target: step.targets[0] } : undefined)
+          : await step.channel.deliver(deliveryInput);
+    } else if (options?.fallbackSender) {
+      result = await options.fallbackSender({
+        channelId: step.channelId,
+        targets: step.targets,
+        step,
+        input: deliveryInput,
+      });
+    } else {
+      return {
+        ok: false,
+        channelId: step.channelId,
+        deliveries: [],
+        failedChannels: [{ channel: step.channelId, error: step.unavailableReason ?? "channel_not_registered" }],
+      };
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      channelId: step.channelId,
+      deliveries: [],
+      failedChannels: [{ channel: step.channelId, error: error instanceof Error ? error.message : String(error) }],
+    };
+  }
+
+  const failedTargets = result.failedTargets ?? [];
+  const rawDeliveries = result.ok ? (result.deliveries ?? []) : [];
+  const allTargetsFailed =
+    failedTargets.length > 0 &&
+    rawDeliveries.length === 0 &&
+    (step.targets.length === 0 || failedTargets.length >= step.targets.length);
+
+  if (result.ok && !allTargetsFailed) {
+    if (options?.onChannelDelivered) {
+      try {
+        await options.onChannelDelivered({
+          channelId: step.channelId,
+          step,
+          targets: step.targets,
+          result,
+        });
+      } catch (error) {
+        return {
+          ok: true,
+          channelId: step.channelId,
+          deliveries: rawDeliveries.map((record) => ({ channelId: step.channelId, record })),
+          failedChannels: [
+            ...failedTargets.map((failure) => ({
+              channel: formatFailedTargetLabel(step.channelId, failure.target),
+              error: failure.error,
+            })),
+            {
+              channel: `${step.channelId}[onOutbound]`,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          ],
+        };
+      }
+    }
+    return {
+      ok: true,
+      channelId: step.channelId,
+      deliveries: rawDeliveries.map((record) => ({ channelId: step.channelId, record })),
+      failedChannels: failedTargets.map((failure) => ({
+        channel: formatFailedTargetLabel(step.channelId, failure.target),
+        error: failure.error,
+      })),
+    };
+  }
+
+  if (failedTargets.length > 0) {
+    return {
+      ok: false,
+      channelId: step.channelId,
+      deliveries: [],
+      failedChannels: failedTargets.map((failure) => ({
+        channel: formatFailedTargetLabel(step.channelId, failure.target),
+        error: failure.error,
+      })),
+    };
+  }
+
+  return {
+    ok: false,
+    channelId: step.channelId,
+    deliveries: [],
+    failedChannels: [
+      {
+        channel: step.channelId,
+        error: (!result.ok ? result.error : undefined) || "send_failed",
+      },
+    ],
+  };
+}
+
+function canAttemptStep(step: NotificationRouteStep, options?: RouteNotificationOptions): boolean {
+  if (step.available) {
+    return true;
+  }
+  // Legacy test seams inject a fallback sender without registering messaging plugins.
+  if (!step.channel && options?.fallbackSender) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Route and deliver one notification item for `(item, level, recipientContactId)`
+ * according to the recipient contact's card rows and active mode.
+ */
+export async function routeNotification(
+  item: NotificationRouteItem,
+  level: string | undefined,
+  recipientContactId?: string,
+  options?: RouteNotificationOptions,
+): Promise<RouteNotificationResult> {
+  const plan = planNotificationRoute({
+    recipientContactId,
+    level,
+    cardRows: options?.cardRows,
+    ruleOverride: options?.ruleOverride,
+    activeModeOverride: options?.activeModeOverride,
+    now: options?.now,
+  });
+
+  const notifiedChannels: string[] = [];
+  const failedChannels: Array<{ channel: string; error: string }> = [];
+  const deliveries: Array<{ channelId: string; record: NotificationDeliveryRecord }> = [];
+  const attemptedStepIndexes: number[] = [];
+
+  if (plan.steps.length === 0) {
+    return {
+      plan,
+      notifiedChannels,
+      failedChannels,
+      deliveries,
+      attemptedStepIndexes,
+      deliveredStepIndex: null,
+      nextStepIndex: null,
+      nextStepWaitMs: null,
+    };
+  }
+
+  if (plan.rule.strategy === "all-at-once") {
+    const strict = options?.strictAvailability === true;
+    const stepsToDispatch: NotificationRouteStep[] = [];
+    for (const step of plan.steps) {
+      if (canAttemptStep(step, options)) {
+        stepsToDispatch.push(step);
+      } else if (strict) {
+        if (step.channel) {
+          stepsToDispatch.push(step);
+        } else {
+          failedChannels.push({
+            channel: step.channelId,
+            error: step.unavailableReason ?? "channel_not_registered",
+          });
+        }
+      }
+    }
+
+    const outcomes = await Promise.all(
+      stepsToDispatch.map(async (step) => {
+        attemptedStepIndexes.push(step.index);
+        return await dispatchStep(step, item, plan.level, options);
+      }),
+    );
+
+    let deliveredStepIndex: number | null = null;
+    for (let i = 0; i < outcomes.length; i += 1) {
+      const outcome = outcomes[i];
+      if (outcome.ok) {
+        if (!notifiedChannels.includes(outcome.channelId)) {
+          notifiedChannels.push(outcome.channelId);
+        }
+        if (deliveredStepIndex === null) {
+          deliveredStepIndex = stepsToDispatch[i].index;
+        }
+        deliveries.push(...outcome.deliveries);
+      }
+      failedChannels.push(...outcome.failedChannels);
+    }
+
+    return {
+      plan,
+      notifiedChannels,
+      failedChannels,
+      deliveries,
+      attemptedStepIndexes,
+      deliveredStepIndex,
+      nextStepIndex: null,
+      nextStepWaitMs: null,
+    };
+  }
+
+  if (plan.rule.strategy === "best-one") {
+    let deliveredStepIndex: number | null = null;
+    for (const step of plan.steps) {
+      if (!canAttemptStep(step, options)) {
+        continue;
+      }
+      attemptedStepIndexes.push(step.index);
+      const outcome = await dispatchStep(step, item, plan.level, options);
+      if (outcome.ok) {
+        notifiedChannels.push(outcome.channelId);
+        deliveries.push(...outcome.deliveries);
+        failedChannels.push(...outcome.failedChannels);
+        deliveredStepIndex = step.index;
+        break;
+      }
+      failedChannels.push(...outcome.failedChannels);
+    }
+    return {
+      plan,
+      notifiedChannels,
+      failedChannels,
+      deliveries,
+      attemptedStepIndexes,
+      deliveredStepIndex,
+      nextStepIndex: null,
+      nextStepWaitMs: null,
+    };
+  }
+
+  // Strategy: `one-after-another` (A3).
+  const startIdx = Math.max(0, Math.floor(options?.startStepIndex ?? 0));
+  let deliveredStepIndex: number | null = null;
+  for (let i = startIdx; i < plan.steps.length; i += 1) {
+    const step = plan.steps[i];
+    if (!canAttemptStep(step, options)) {
+      continue;
+    }
+    attemptedStepIndexes.push(step.index);
+    const outcome = await dispatchStep(step, item, plan.level, options);
+    if (outcome.ok) {
+      notifiedChannels.push(outcome.channelId);
+      deliveries.push(...outcome.deliveries);
+      failedChannels.push(...outcome.failedChannels);
+      deliveredStepIndex = step.index;
+      break;
+    }
+    failedChannels.push(...outcome.failedChannels);
+  }
+
+  const hasRemainingStep = deliveredStepIndex !== null && deliveredStepIndex + 1 < plan.steps.length;
+  const nextStepIndex = item.expectReply && hasRemainingStep ? deliveredStepIndex + 1 : null;
+  const nextStepWaitMs =
+    nextStepIndex !== null ? (plan.rule.stepWaitMs ?? DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS) : null;
+
+  return {
+    plan,
+    notifiedChannels,
+    failedChannels,
+    deliveries,
+    attemptedStepIndexes,
+    deliveredStepIndex,
+    nextStepIndex,
+    nextStepWaitMs,
+  };
+}
+
+/**
+ * Resolve the ordered physical contact channel rows selected by the router for
+ * a contact at a given level (used by flow `targetResolver` to replace legacy
+ * per-row `urgencies`/`priority` selection; D10, A6, #680 P2-3).
+ *
+ * Skips self-registered rows (which have no physical conversation address) and
+ * skips registered channels whose live availability reports `ok: false`.
+ */
+export function resolveContactRouteRows(params: {
+  readonly contactId: string;
+  readonly level?: string;
+  readonly now?: number;
+}): {
+  readonly plan: PlannedNotificationRoute;
+  readonly rows: readonly ContactChannelCardRow[];
+} {
+  const plan = planNotificationRoute({
+    recipientContactId: params.contactId,
+    level: params.level,
+    now: params.now,
+  });
+  const rows: ContactChannelCardRow[] = [];
+  for (const step of plan.steps) {
+    // If the channel is registered in the notification registry and reports
+    // unavailable (disabled/unconfigured plugin), skip it cleanly (P3-6).
+    if (step.declaration && !step.declaration.availability.ok) {
+      continue;
+    }
+    for (const row of step.rows) {
+      if (row.selfRegistered) {
+        continue;
+      }
+      rows.push(row);
+    }
+  }
+  return { plan, rows };
+}

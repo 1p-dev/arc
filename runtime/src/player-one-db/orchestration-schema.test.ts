@@ -462,6 +462,7 @@ describe("orchestration schema: upgrading an older store", () => {
 
     let db = getOrchestrationDb();
     expect(columns(db, "operator_requests")).toContain("tags");
+    expect(columns(db, "operator_requests")).toContain("escalationStep");
     const rows = db.prepare("SELECT id, tags FROM operator_requests ORDER BY id ASC").all() as Array<{
       id: string;
       tags: string;
