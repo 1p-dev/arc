@@ -225,6 +225,21 @@ export function resolveModelFamily(
   });
 }
 
+/**
+ * Whether a group is the very service a row's "via" tag names (the router's
+ * Antigravity group, for a row Antigravity serves): the tag would only repeat
+ * the group's heading there. `upstream.kind` carries the upstream's id since
+ * B-1, and a provider family's id never holds a slash, so only that router
+ * group matches.
+ */
+export function groupNamesRowUpstream(
+  groupId: string,
+  row: { provider: string; upstream?: { kind?: string } },
+): boolean {
+  const upstreamId = row.upstream?.kind;
+  return !!upstreamId && groupId === routerGroupId(row.provider, upstreamId);
+}
+
 /** Whether the router picks which of its accounts runs this row: more than one upstream it declares serves it. */
 export function routerPicksAccount(
   row: { provider: string; upstreams?: readonly string[] },

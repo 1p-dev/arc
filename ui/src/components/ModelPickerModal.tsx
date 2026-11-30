@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info } from "lucide-react";
 import { useConnectedModels, type ModelChoice, type ModelRouterDeclaration, type ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveModelFamily, routerPicksAccount, upstreamAccountKind, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import { groupModelsByFamily, groupNamesRowUpstream, resolveModelFamily, routerPicksAccount, upstreamAccountKind, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
@@ -656,6 +656,8 @@ export function ModelPickerModal({
                       <div className="flex items-center gap-1.5 min-w-0">
                         <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                           {family.label}
+                          {/* The router's own xAI and a direct xAI key are two groups: a heading names its router. */}
+                          {family.router && <span className="sr-only">{` via ${family.router.label}`}</span>}
                         </h3>
                         <AccountKindLabel kind={familyAccountKind} />
                         {/* Every account of this provider is switched off by
@@ -677,7 +679,7 @@ export function ModelPickerModal({
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
                         {family.router && (
-                          <span className="text-[11px] text-muted-foreground font-semibold" data-router-via>
+                          <span aria-hidden className="text-[11px] text-muted-foreground font-semibold" data-router-via>
                             via {family.router.label}
                           </span>
                         )}
@@ -700,8 +702,11 @@ export function ModelPickerModal({
                         currentModel === qualifiedId ||
                         currentModel === m.id;
                       const recommendation = getRecommendation(m);
-                      const upstreamTag = modelUpstreamTag(m);
+                      // The "via" tag is left out inside the group of the very service it names: the heading says it.
+                      const upstreamTag = groupNamesRowUpstream(family.id, m) ? undefined : modelUpstreamTag(m);
                       const routerPicks = routerPicksAccount(m, routers);
+                      // The row's name replaces its content for a screen reader, so it carries what the chips say.
+                      const spokenMarks = `${upstreamTag ? `, ${upstreamTag.label}` : ""}${routerPicks ? `, ${ROUTER_PICKS_MARK.title.toLowerCase()}` : ""}`;
                       const fit = getModelFitStatus(
                         m,
                         currentSessionTokens,
@@ -792,7 +797,7 @@ export function ModelPickerModal({
                                       : "Currently selected"
                                     : `Use ${displayModelName(m)}`
                             }
-                            aria-label={selected && !tooSmall ? `Clear ${displayModelName(m)}` : `Use ${displayModelName(m)}`}
+                            aria-label={`${selected && !tooSmall ? "Clear" : "Use"} ${displayModelName(m)}${spokenMarks}`}
                             aria-pressed={selected}
                             className={`w-full h-full flex flex-col justify-start text-left rounded-xl border px-3.5 py-3 transition-all ${
                               showCompactCta

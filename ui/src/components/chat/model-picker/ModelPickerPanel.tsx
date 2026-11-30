@@ -11,7 +11,14 @@ import {
   useModelCatalogRevision,
   type ModelEffortState,
 } from "@/hooks/useModelEffortState";
-import { collapseProviderRows, displayModelName, isSubscriptionServed, providerRow, routerPicksAccount } from "@/components/modelProviders";
+import {
+  collapseProviderRows,
+  displayModelName,
+  groupNamesRowUpstream,
+  isSubscriptionServed,
+  providerRow,
+  routerPicksAccount,
+} from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
@@ -487,6 +494,7 @@ export function ModelPickerPanel({
             showProvider ? { logo: family.logo, providerId: family.logoId ?? family.id, label: family.label } : undefined
           }
           routerPicks={routerPicksAccount(model, connected.routers)}
+          hideUpstream={!showProvider && groupNamesRowUpstream(family.id, model)}
         />
       );
     });
