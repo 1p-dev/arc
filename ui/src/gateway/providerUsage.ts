@@ -89,6 +89,21 @@ export type ProviderUsageExtraUsage = {
   decimalPlaces?: number;
 };
 
+/** One account behind a router (CLIProxyAPI), as the router reports it (runtime `RouterUsageAccount`). */
+export type RouterUsageAccount = {
+  ref: string;
+  label: string;
+  type: string;
+  /** The plan the router pools it in ("Claude Code", "Codex", "Antigravity"). */
+  plan: string;
+  tier?: string;
+  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+  retryAt?: number;
+  windows: ProviderUsageWindow[];
+  /** Requests answered in the last three hours. */
+  recentRequests?: { success: number; failed: number };
+};
+
 export type ProviderUsageSnapshot = {
   provider: string;
   displayName: string;
@@ -126,6 +141,10 @@ export type ProviderUsageSnapshot = {
   signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
   /** The sign-in is at its limit until `until` (its own resting state, not Arc's cooldown). */
   resting?: { until: number; reason: string };
+  /** A router's one tile: `windows` holds one window per plan behind it, at that plan's best account (the router
+   *  rotates between a plan's accounts), and `routerAccounts` lists every account (runtime, router plan v2 B-5a). */
+  usageKind?: "router-accounts";
+  routerAccounts?: RouterUsageAccount[];
 };
 
 /** One ACCOUNT currently on cooldown, from the per-account `cooldowns.list` RPC.

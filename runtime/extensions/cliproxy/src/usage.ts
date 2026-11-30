@@ -1,0 +1,573 @@
+/**
+ * CLIProxyAPI usage from its own management API (router plan v2, B-5a): the accounts behind the router, their health
+ * and windows, and one header tile that follows the router's pools.
+ *
+ * Read with the router's management key, which core resolves from the router panel's link and hands only to this
+ * module's `fetchCliProxyUsageSnapshot` (usage `authMode: "router-management"`). The chat client key has no usage
+ * route and is never used here. Shapes are CLIProxyAPI v8.0.52's (`6e6afab`): `auth_files.go` ListAuthFiles,
+ * `sdk/cliproxy/auth/quota_signals.go`, `plugin_quota.go` FetchCredentialQuota and `sdk/pluginapi/types.go`
+ * QuotaFetchResponse, checked against a live answer.
+ */
+import {
+  buildUsageErrorSnapshot,
+  buildUsageHttpErrorSnapshot,
+  clampPercent,
+  withTimeout,
+  type ProviderUsageSnapshot,
+  type RouterUsageAccount,
+  type UsageWindow,
+} from "player-one/plugin-sdk/provider-usage";
+import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
+import { CLIPROXY_PROVIDER_ID } from "./wires.js";
+
+export const CLIPROXY_USAGE_LABEL = "CLIProxyAPI";
+/** Ten-minute buckets in three hours. */
+const RECENT_BUCKETS = 18;
+
+/** The plan a CLIProxyAPI credential type pools in. An unknown type is its own plan, by its own name. */
+const PLAN_LABELS: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  gemini: "Gemini",
+  "gemini-cli": "Gemini CLI",
+  vertex: "Vertex AI",
+  aistudio: "AI Studio",
+  xai: "Grok",
+  kimi: "Kimi Code",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function finite(value: unknown): number | undefined {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function isoTime(value: unknown): number | undefined {
+  const raw = text(value);
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** A reset given as Unix seconds (Anthropic) or an ISO time (the quota plugin). */
+function resetTime(value: unknown): number | undefined {
+  const numeric = finite(value);
+  if (numeric !== undefined && numeric > 0) {
+    return numeric < 10_000_000_000 ? numeric * 1000 : numeric;
+  }
+  return isoTime(value);
+}
+
+/** A fraction (0.07) as a percentage, rounded to hundredths so float noise (7.000000000000001) never shows. */
+function fractionPercent(fraction: number): number {
+  return clampPercent(Math.round(fraction * 10_000) / 100);
+}
+
+function planLabel(type: string): string {
+  return PLAN_LABELS[type] ?? type;
+}
+
+function signal(signals: Record<string, unknown>, name: string): string | undefined {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(signals)) {
+    if (key.toLowerCase() === wanted) {
+      return text(value);
+    }
+  }
+  return undefined;
+}
+
+/** Claude's unified 5-hour and 7-day windows, from the `Anthropic-Ratelimit-Unified-*` headers the router kept. */
+function claudeSignalWindows(signals: Record<string, unknown>): UsageWindow[] {
+  const windows: UsageWindow[] = [];
+  for (const [key, label] of [
+    ["5h", "5h"],
+    ["7d", "Week"],
+  ] as const) {
+    const utilization = finite(signal(signals, `Anthropic-Ratelimit-Unified-${key}-Utilization`));
+    if (utilization === undefined) {
+      continue;
+    }
+    const status = signal(signals, `Anthropic-Ratelimit-Unified-${key}-Status`)?.toLowerCase();
+    const resetAt = resetTime(signal(signals, `Anthropic-Ratelimit-Unified-${key}-Reset`));
+    const blocked = status === "rejected";
+    windows.push({
+      label,
+      usedPercent: blocked ? 100 : fractionPercent(utilization),
+      ...(resetAt !== undefined ? { resetAt } : {}),
+      ...(blocked ? { blocked: true, ...(resetAt !== undefined ? { retryAt: resetAt } : {}) } : {}),
+    });
+  }
+  return windows;
+}
+
+function minutesLabel(minutes: number | undefined, fallback: string): string {
+  if (minutes === undefined || minutes <= 0) {
+    return fallback;
+  }
+  if (minutes === 10_080) {
+    return "Week";
+  }
+  if (minutes % 1440 === 0) {
+    return minutes === 1440 ? "Day" : `${minutes / 1440}d`;
+  }
+  return minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
+}
+
+/** Codex's primary and secondary windows, from the `X-Codex-Primary-*` / `-Secondary-*` headers the router kept. */
+function codexSignalWindows(signals: Record<string, unknown>, observedAt: number | undefined): UsageWindow[] {
+  const windows: UsageWindow[] = [];
+  for (const [key, fallback] of [
+    ["Primary", "5h"],
+    ["Secondary", "Week"],
+  ] as const) {
+    const used = finite(signal(signals, `X-Codex-${key}-Used-Percent`));
+    if (used === undefined) {
+      continue;
+    }
+    const label = minutesLabel(finite(signal(signals, `X-Codex-${key}-Window-Minutes`)), fallback);
+    const resetAfter = finite(signal(signals, `X-Codex-${key}-Reset-After-Seconds`));
+    const resetAt =
+      resetTime(signal(signals, `X-Codex-${key}-Reset-At`)) ??
+      (resetAfter !== undefined && observedAt !== undefined ? observedAt + resetAfter * 1000 : undefined);
+    windows.push({ label, usedPercent: clampPercent(used), ...(resetAt !== undefined ? { resetAt } : {}) });
+  }
+  return windows;
+}
+
+function bucketLabel(group: string | undefined, window: string | undefined): string {
+  const raw = (window ?? "").toLowerCase();
+  const short = /^(5h|five)/u.test(raw)
+    ? "5h"
+    : /^(7d|week)/u.test(raw)
+      ? "Week"
+      : /^(1d|24h|day|daily)/u.test(raw)
+        ? "Day"
+        : (window ?? "Limit");
+  return group ? `${group} · ${short}` : short;
+}
+
+/** Windows from the router's quota plugin (`QuotaFetchResponse.groups[].buckets[]`, a fraction remaining). */
+export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
+  if (!isRecord(payload) || !Array.isArray(payload.groups)) {
+    return [];
+  }
+  const windows: UsageWindow[] = [];
+  const several = payload.groups.length > 1;
+  for (const group of payload.groups) {
+    if (!isRecord(group) || !Array.isArray(group.buckets)) {
+      continue;
+    }
+    const groupName = several ? (text(group.displayName) ?? text(group.display_name)) : undefined;
+    for (const bucket of group.buckets) {
+      if (!isRecord(bucket)) {
+        continue;
+      }
+      const remaining = finite(bucket.remainingFraction ?? bucket.remaining_fraction);
+      if (remaining === undefined) {
+        continue;
+      }
+      const resetAt = resetTime(bucket.resetTime ?? bucket.reset_time);
+      const usedPercent = fractionPercent(1 - remaining);
+      const blocked = remaining <= 0;
+      windows.push({
+        label: bucketLabel(groupName, text(bucket.window)),
+        usedPercent,
+        ...(resetAt !== undefined ? { resetAt } : {}),
+        ...(blocked ? { blocked: true, ...(resetAt !== undefined ? { retryAt: resetAt } : {}) } : {}),
+      });
+    }
+  }
+  return windows;
+}
+
+type CredentialAccount = RouterUsageAccount & {
+  /** The router's quota plugin covers this account (`supports_quota`). */
+  supportsQuota: boolean;
+};
+
+function accountStatus(entry: Record<string, unknown>, now: number): Pick<RouterUsageAccount, "status" | "retryAt"> {
+  const nextRetry = isoTime(entry.next_retry_after);
+  const cooldowns = Array.isArray(entry.cooldowns) ? entry.cooldowns.filter(isRecord) : [];
+  const credentialCooldown = cooldowns
+    .filter((cooldown) => cooldown.scope === "credential")
+    .map((cooldown) => isoTime(cooldown.retry_at))
+    .filter((at): at is number => at !== undefined && at > now);
+  if (entry.disabled === true) {
+    return { status: "disabled" };
+  }
+  if (entry.requires_sign_in === true) {
+    return { status: "needs-sign-in" };
+  }
+  if (entry.quota_blocked === true) {
+    return { status: "blocked", ...(nextRetry !== undefined ? { retryAt: nextRetry } : {}) };
+  }
+  if (credentialCooldown.length > 0 || (entry.unavailable === true && nextRetry !== undefined && nextRetry > now)) {
+    const retryAt = credentialCooldown.length > 0 ? Math.max(...credentialCooldown) : nextRetry;
+    return { status: "cooling", ...(retryAt !== undefined ? { retryAt } : {}) };
+  }
+  if (text(entry.status) === "error" || entry.unavailable === true) {
+    return { status: "error" };
+  }
+  return { status: "active" };
+}
+
+function recentRequests(entry: Record<string, unknown>): RouterUsageAccount["recentRequests"] {
+  if (!Array.isArray(entry.recent_requests)) {
+    return undefined;
+  }
+  let success = 0;
+  let failed = 0;
+  for (const bucket of entry.recent_requests.slice(-RECENT_BUCKETS)) {
+    if (isRecord(bucket)) {
+      success += finite(bucket.success) ?? 0;
+      failed += finite(bucket.failed) ?? 0;
+    }
+  }
+  return { success, failed };
+}
+
+/** Codex's plan tier from its `id_token` claims (`plus`, `pro`); a short word or nothing. */
+function codexTier(entry: Record<string, unknown>): string | undefined {
+  const claims = isRecord(entry.id_token) ? entry.id_token : undefined;
+  const tier = text(claims?.plan_type);
+  return tier && /^[a-z][a-z0-9_-]{0,23}$/u.test(tier) ? tier : undefined;
+}
+
+/**
+ * The accounts in `GET /v8/management/credentials`. Labels come from the router's `label` or `email` for a sign-in;
+ * an API-key account is named by its plan and number, because its `account` (and possibly its label) is the key.
+ * Nothing else from an entry is kept: no `account`, `id_token` (beyond Codex's tier), path or project id.
+ */
+export function parseCliProxyCredentials(payload: unknown, now: number): CredentialAccount[] | null {
+  if (!isRecord(payload) || !Array.isArray(payload.files)) {
+    return null;
+  }
+  const keyCounts = new Map<string, number>();
+  const accounts: CredentialAccount[] = [];
+  for (const entry of payload.files) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const ref = text(entry.auth_index);
+    const type = (text(entry.provider) ?? text(entry.type))?.toLowerCase();
+    if (!ref || !type) {
+      continue;
+    }
+    const plan = planLabel(type);
+    const signIn = text(entry.account_type) === "oauth";
+    let label: string;
+    if (signIn) {
+      label = text(entry.label) ?? text(entry.email) ?? plan;
+    } else {
+      const count = (keyCounts.get(plan) ?? 0) + 1;
+      keyCounts.set(plan, count);
+      label = `${plan} key ${count}`;
+    }
+    const quota = isRecord(entry.quota) ? entry.quota : undefined;
+    const signals = isRecord(quota?.signals) ? quota.signals : {};
+    const windows =
+      type === "claude"
+        ? claudeSignalWindows(signals)
+        : type === "codex"
+          ? codexSignalWindows(signals, isoTime(quota?.observed_at))
+          : [];
+    const tier = type === "codex" ? codexTier(entry) : undefined;
+    const requests = recentRequests(entry);
+    accounts.push({
+      ref,
+      label,
+      type,
+      plan,
+      ...(tier ? { tier } : {}),
+      ...accountStatus(entry, now),
+      windows,
+      ...(requests ? { recentRequests: requests } : {}),
+      supportsQuota: entry.supports_quota === true,
+    });
+  }
+  return accounts;
+}
+
+function tightest(windows: readonly UsageWindow[]): UsageWindow | undefined {
+  let worst: UsageWindow | undefined;
+  for (const window of windows) {
+    const score = window.blocked ? 101 : window.usedPercent;
+    const worstScore = worst ? (worst.blocked ? 101 : worst.usedPercent) : -1;
+    if (score > worstScore) {
+      worst = window;
+    }
+  }
+  return worst;
+}
+
+/**
+ * The tile's windows: one per plan. CLIProxyAPI rotates between the accounts of one plan, so a plan is limited only
+ * when every account in it is: its window is its best serving account's tightest window. A plan whose accounts are all
+ * blocked or cooling is blocked until the first comes back. A plan with no serving account that has a reading shows
+ * nothing, never 0%. The tightest plan comes first, so the tile reads it.
+ *
+ * The tile says what the router can still serve (the lead's call, router plan v2 B-5a): a blocked plan's window is
+ * left out while any other plan still serves, so one spent plan never turns the router's tile red; the detail's
+ * accounts list shows that plan blocked. Only when every plan is blocked does the tile read blocked.
+ */
+export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): UsageWindow[] {
+  const plans = new Map<string, RouterUsageAccount[]>();
+  for (const account of accounts) {
+    if (account.status === "disabled") {
+      continue;
+    }
+    plans.set(account.plan, [...(plans.get(account.plan) ?? []), account]);
+  }
+  const windows: UsageWindow[] = [];
+  for (const [plan, members] of plans) {
+    const serving = members.filter((account) => account.status === "active");
+    if (serving.length === 0) {
+      const retries = members.map((account) => account.retryAt).filter((at): at is number => at !== undefined);
+      const retryAt = retries.length > 0 ? Math.min(...retries) : undefined;
+      windows.push({
+        label: plan,
+        usedPercent: 100,
+        blocked: true,
+        ...(retryAt !== undefined ? { retryAt, resetAt: retryAt } : {}),
+      });
+      continue;
+    }
+    let best: UsageWindow | undefined;
+    for (const account of serving) {
+      const own = tightest(account.windows);
+      if (own && (!best || (own.blocked ? 101 : own.usedPercent) < (best.blocked ? 101 : best.usedPercent))) {
+        best = own;
+      }
+    }
+    if (best) {
+      windows.push({
+        label: plan,
+        usedPercent: best.usedPercent,
+        ...(best.resetAt !== undefined ? { resetAt: best.resetAt } : {}),
+        ...(best.blocked ? { blocked: true, ...(best.retryAt !== undefined ? { retryAt: best.retryAt } : {}) } : {}),
+      });
+    }
+  }
+  const blockedPlans = windows.filter((window) => window.blocked).length;
+  const shown = blockedPlans < plans.size ? windows.filter((window) => !window.blocked) : windows;
+  return shown.toSorted((a, b) => (b.blocked ? 101 : b.usedPercent) - (a.blocked ? 101 : a.usedPercent));
+}
+
+/**
+ * How often one account's windows are fetched through the router's quota plugin. That plugin calls the vendor's own usage endpoint on every fetch, with no cache. So a fetched
+ * window is kept this long, as Arc's own Claude meter reads that endpoint (10-minute normal interval), while the cheap
+ * credentials read still runs every 2 minutes. At most 6 vendor reads an hour per account.
+ */
+export const CLIPROXY_QUOTA_FETCH_FLOOR_MS = 10 * 60 * 1000;
+const quotaFetched = new Map<string, { at: number; windows: UsageWindow[] }>();
+
+/** Test isolation only. */
+export function resetCliProxyQuotaCacheForTests(): void {
+  quotaFetched.clear();
+}
+
+async function fetchQuotaWindowsAtFloor(params: {
+  root: URL;
+  managementKey: string;
+  fetchFn: typeof fetch;
+  signal: AbortSignal;
+  ref: string;
+  now: number;
+}): Promise<UsageWindow[]> {
+  const key = `${params.root.href}\u0000${params.ref}`;
+  const held = quotaFetched.get(key);
+  if (held && params.now - held.at < CLIPROXY_QUOTA_FETCH_FLOOR_MS) {
+    return held.windows;
+  }
+  const windows = await fetchQuotaWindows(params);
+  quotaFetched.set(key, { at: params.now, windows });
+  return windows;
+}
+
+async function fetchQuotaWindows(params: {
+  root: URL;
+  managementKey: string;
+  fetchFn: typeof fetch;
+  signal: AbortSignal;
+  ref: string;
+}): Promise<UsageWindow[]> {
+  try {
+    const res = await requestCliProxyManagement({
+      root: params.root,
+      route: "quotaFetch",
+      managementKey: params.managementKey,
+      fetchFn: params.fetchFn,
+      signal: params.signal,
+      body: { auth_index: params.ref },
+    });
+    // 501: no quota plugin covers this account on this router (a plain CLIProxyAPI). Any other failure leaves the
+    // account with its signals only; one account's quota never fails the tile.
+    if (!res.ok) {
+      return [];
+    }
+    return parseCliProxyQuotaFetch((await res.json().catch(() => null)) as unknown);
+  } catch (error) {
+    if (params.signal.aborted) {
+      throw error;
+    }
+    return [];
+  }
+}
+
+async function readCliProxyUsage(params: {
+  routerRoot: string | undefined;
+  managementKey: string;
+  fetchFn: typeof fetch;
+  signal: AbortSignal;
+  now: () => number;
+}): Promise<ProviderUsageSnapshot> {
+  const now = params.now();
+  const root = resolveCliProxyManagementRoot(params.routerRoot);
+  if (!root) {
+    return routerErrorSnapshot(
+      buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key"),
+    );
+  }
+  const res = await requestCliProxyManagement({
+    root,
+    route: "credentials",
+    managementKey: params.managementKey,
+    fetchFn: params.fetchFn,
+    signal: params.signal,
+  });
+  if (res.status === 401 || res.status === 403) {
+    return managementKeyRejectedSnapshot(res.status, (await res.text().catch(() => "")).slice(0, 400), now);
+  }
+  if (!res.ok) {
+    return routerErrorSnapshot(
+      buildUsageHttpErrorSnapshot({ provider: CLIPROXY_PROVIDER_ID, status: res.status, response: res, now }),
+    );
+  }
+  const parsed = parseCliProxyCredentials((await res.json().catch(() => null)) as unknown, now);
+  if (!parsed) {
+    return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));
+  }
+  // The quota plugin is asked only for an account it covers, and only for windows the vendor's own signals lack.
+  const accounts: RouterUsageAccount[] = await Promise.all(
+    parsed.map(async ({ supportsQuota, ...account }) => {
+      if (!supportsQuota || account.windows.length > 0 || account.status === "disabled") {
+        return account;
+      }
+      const fetched = await fetchQuotaWindowsAtFloor({
+        root,
+        managementKey: params.managementKey,
+        fetchFn: params.fetchFn,
+        signal: params.signal,
+        ref: account.ref,
+        now,
+      });
+      return fetched.length > 0 ? { ...account, windows: fetched } : account;
+    }),
+  );
+  return {
+    provider: CLIPROXY_PROVIDER_ID,
+    displayName: CLIPROXY_USAGE_LABEL,
+    windows: cliProxyPoolWindows(accounts),
+    usageKind: "router-accounts",
+    routerAccounts: accounts,
+  };
+}
+
+/** A failed read keeps the router's tile, with no accounts, so its problem shows in the header. */
+function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnapshot {
+  return { ...snapshot, displayName: CLIPROXY_USAGE_LABEL, usageKind: "router-accounts", routerAccounts: [] };
+}
+
+/**
+ * How long a rejected management key is left alone. CLIProxyAPI bans a client address from its whole management API
+ * (the operator's own panel included) for 30 minutes after 5 wrong keys (`handler.go` AuthenticateManagementKey).
+ * Core reads again at once when the linked key changes (the usage coordinator compares the key it holds); with the
+ * same key it waits this long, so a wrong key costs the address one failure a day, never a ban loop.
+ */
+export const CLIPROXY_REJECTED_KEY_HOLD_MS = 24 * 60 * 60 * 1000;
+/** Never sooner than this after the router refuses, whatever it says. */
+export const CLIPROXY_REJECTED_KEY_MIN_BACKOFF_MS = 30 * 60 * 1000;
+
+/** "Try again in 29m12s" from CLIProxyAPI's ban answer, in ms. */
+function banRemainingMs(body: string): number | undefined {
+  const match = /try again in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/iu.exec(body);
+  if (!match?.[1]) {
+    return undefined;
+  }
+  const part = (unit: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)${unit}`, "u").exec(match[1])?.[1] ?? 0);
+  const ms = (part("h") * 3600 + part("m") * 60 + part("s")) * 1000;
+  return ms > 0 ? ms : undefined;
+}
+
+/**
+ * The router refused the management key (401), or refuses this address (403: banned after wrong keys, or remote
+ * management off). Its own state, never "Update API key" (that names the chat client key): the tile stays and says
+ * the management key was rejected, and the read is held so Arc never walks the address into a ban.
+ */
+function managementKeyRejectedSnapshot(status: 401 | 403, body: string, now: number): ProviderUsageSnapshot {
+  const banned = status === 403 && /banned/iu.test(body);
+  const hold = banned
+    ? Math.max(CLIPROXY_REJECTED_KEY_MIN_BACKOFF_MS, (banRemainingMs(body) ?? 0) + 60_000)
+    : CLIPROXY_REJECTED_KEY_HOLD_MS;
+  const message = banned
+    ? "CLIProxyAPI has locked this address out of its management API after wrong management keys. Link the right key in the router's panel on Accounts; Arc waits for the lock to lift before it reads usage again."
+    : "CLIProxyAPI refused the management key linked in its router panel. Link the right key on Accounts; Arc reads usage again as soon as the key changes, and won't retry this one so the router doesn't lock this address out.";
+  const issue = {
+    reason: "auth" as const,
+    severity: "error" as const,
+    title: "Management key rejected",
+    message,
+    action: "review_setup" as const,
+    actionLabel: "Open Accounts",
+    detail: `HTTP ${status}`,
+    attention: true,
+  };
+  return routerErrorSnapshot({
+    provider: CLIPROXY_PROVIDER_ID,
+    displayName: CLIPROXY_USAGE_LABEL,
+    windows: [],
+    error: "Management key rejected",
+    issue,
+    refreshIssue: { message: "Management key rejected", observedAt: now, retryAt: now + hold, issue },
+  });
+}
+
+/** The `fetchUsageSnapshot` hook: `token` is the management key, `routerRoot` the root it was linked on. */
+export async function fetchCliProxyUsageSnapshot(ctx: {
+  token: string;
+  routerRoot?: string;
+  timeoutMs: number;
+  fetchFn: typeof fetch;
+  now?: () => number;
+}): Promise<ProviderUsageSnapshot> {
+  try {
+    // The deadline covers every read, reply bodies included.
+    return await withTimeout(
+      (signal) =>
+        readCliProxyUsage({
+          routerRoot: ctx.routerRoot,
+          managementKey: ctx.token,
+          fetchFn: ctx.fetchFn,
+          signal,
+          now: ctx.now ?? Date.now,
+        }),
+      { timeoutMs: ctx.timeoutMs, label: "CLIProxyAPI usage" },
+    );
+  } catch (error) {
+    // A redirect, a timeout or a network failure: the message only (it names the URL, never a header).
+    return routerErrorSnapshot(
+      buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, error instanceof Error ? error.message : String(error)),
+    );
+  }
+}

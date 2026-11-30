@@ -181,7 +181,11 @@ function normalizeStringRecord(value: unknown): Record<string, string> | undefin
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
-const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>(["oauth-accounts", "api-key"]);
+const PROVIDER_USAGE_AUTH_MODES: ReadonlySet<string> = new Set<ProviderUsageAuthMode>([
+  "oauth-accounts",
+  "api-key",
+  "router-management",
+]);
 
 function isProviderUsageAuthMode(value: string): value is ProviderUsageAuthMode {
   return PROVIDER_USAGE_AUTH_MODES.has(value);

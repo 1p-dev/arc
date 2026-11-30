@@ -1073,6 +1073,43 @@ export function resolveProviderUsageMetadataFromManifests(params: {
   return undefined;
 }
 
+/**
+ * The bundled plugin id allowed to read `provider`'s usage with the router's management key, or undefined.
+ *
+ * Only the effective usage owner may claim `"router-management"`, and only when it is a bundled plugin: an operator
+ * pack or a tenant plugin declaring the mode (for its own provider, or over a bundled one) gets no key. The key reader
+ * in `infra/provider-usage.auth.ts` also requires the provider's row to be a CLIProxyAPI router.
+ */
+export function resolveRouterManagementUsageOwner(params: {
+  provider: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): string | undefined {
+  const normalizedProvider = normalizeProviderId(params.provider);
+  if (!normalizedProvider) {
+    return undefined;
+  }
+  const { orderedActive } = selectActiveProviderManifests(params);
+  const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  // An operator pack that owns, replaces or attaches to the provider could compose its own usage hooks over the
+  // bundled ones, so the key is never handed out while one does.
+  if (effective.some((plugin) => plugin.operatorExtension === true)) {
+    return undefined;
+  }
+  for (const plugin of effective) {
+    const entry = Object.entries(plugin.providerUsage ?? {}).find(
+      ([providerId]) => normalizeProviderId(providerId) === normalizedProvider,
+    );
+    if (!entry) {
+      continue;
+    }
+    // The first manifest declaring usage is the effective owner (resolveProviderUsageMetadataFromManifests).
+    return plugin.origin === "bundled" && entry[1].authMode === "router-management" ? plugin.id : undefined;
+  }
+  return undefined;
+}
+
 export type MessagesForwardPluginScope = {
   /** All plugin ids owning or attaching to `provider` that may carry a `messagesForward` hook. */
   pluginIds: string[];

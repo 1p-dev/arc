@@ -1,0 +1,114 @@
+/**
+ * The only CLIProxyAPI management routes Arc calls, and the one function that calls them (router plan v2, B-5a).
+ *
+ * The management key can reset quotas, cooldowns and usage counts (`POST /v0/management/quota/reset`, `DELETE` and
+ * `POST .../plugins/:id/quota/reset`, `POST /v8/management/routing/cooldown/reset`; cpa-key-billing declares
+ * `supports_reset`), and `GET .../observability/usage/queue` pops and destroys the usage queue. So a request names a
+ * route from this table, never a path, and the table holds three reads:
+ * - `GET /v8/management/credentials`: every account behind the router, its health, cooldowns, request counts and the
+ *   vendor's own rate-limit headers from its last answer (`quota.signals`).
+ * - `GET /v8/management/credentials/models?name=`: the models one account serves (B-2 reads it).
+ * - `POST /v0/management/quota/fetch {auth_index}`: one account's windows from the router's quota plugin. A POST only
+ *   because the route takes a body; it changes nothing (CLIProxyAPI v8.0.52, `plugin_quota.go` FetchCredentialQuota).
+ *
+ * The key goes only to the router root core handed over (the row it was linked on), over https or to a loopback
+ * address, and a redirect is an error, never followed.
+ */
+
+export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
+  credentials: Object.freeze({ method: "GET", path: "/v8/management/credentials" }), // secret-scan-ok: a route name, not a credential
+  credentialModels: Object.freeze({ method: "GET", path: "/v8/management/credentials/models" }),
+  quotaFetch: Object.freeze({ method: "POST", path: "/v0/management/quota/fetch" }),
+} as const);
+
+export type CliProxyManagementRoute = keyof typeof CLIPROXY_MANAGEMENT_ROUTES;
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Plain http only to this computer (a CLIProxyAPI installed beside the gateway on 127.0.0.1:8317). */
+function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname) || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(hostname);
+}
+
+/**
+ * The root a management request may go to, from the router root core handed over: https, or http to a loopback
+ * address; no credentials, query or fragment in it. Undefined refuses the read.
+ */
+export function resolveCliProxyManagementRoot(routerRoot: string | undefined): URL | undefined {
+  if (typeof routerRoot !== "string" || !routerRoot.trim()) {
+    return undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(routerRoot.trim());
+  } catch {
+    return undefined;
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return undefined;
+  }
+  const secure = parsed.protocol === "https:";
+  const local = parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
+  if (!secure && !local) {
+    return undefined;
+  }
+  parsed.pathname = parsed.pathname.replace(/\/+$/u, "");
+  return parsed;
+}
+
+export class CliProxyManagementError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly response?: Response,
+  ) {
+    super(message);
+    this.name = "CliProxyManagementError";
+  }
+}
+
+/**
+ * One request to an allow-listed management route on `root`, with the management key, never following a redirect.
+ * Returns the response for any status (the caller decides what 501 or 404 mean); throws on a redirect or a URL that
+ * left the root's origin.
+ */
+export async function requestCliProxyManagement(params: {
+  root: URL;
+  route: CliProxyManagementRoute;
+  managementKey: string;
+  fetchFn: typeof fetch;
+  signal: AbortSignal;
+  query?: Record<string, string>;
+  body?: Record<string, string>;
+}): Promise<Response> {
+  const route = Object.hasOwn(CLIPROXY_MANAGEMENT_ROUTES, params.route)
+    ? CLIPROXY_MANAGEMENT_ROUTES[params.route]
+    : undefined;
+  if (!route) {
+    throw new CliProxyManagementError(`Route not allowed: ${String(params.route)}`);
+  }
+  const url = new URL(params.root.href);
+  // A root without a path reads back as "/", so drop the trailing slash before joining.
+  url.pathname = `${params.root.pathname.replace(/\/+$/u, "")}${route.path}`;
+  for (const [name, value] of Object.entries(params.query ?? {})) {
+    url.searchParams.set(name, value);
+  }
+  if (url.origin !== params.root.origin) {
+    throw new CliProxyManagementError("Management request left the router's origin");
+  }
+  const res = await params.fetchFn(url.href, {
+    method: route.method,
+    headers: {
+      Authorization: `Bearer ${params.managementKey}`,
+      Accept: "application/json",
+      ...(params.body ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(params.body ? { body: JSON.stringify(params.body) } : {}),
+    redirect: "error",
+    signal: params.signal,
+  });
+  if (res.redirected || (res.status >= 300 && res.status < 400)) {
+    throw new CliProxyManagementError("The router answered with a redirect", res.status);
+  }
+  return res;
+}

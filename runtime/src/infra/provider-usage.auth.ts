@@ -22,8 +22,9 @@ import { describeProviderIssue } from "../agents/providers/provider-issue.js";
 import { hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { resolveRouterManagementUsageKey } from "../gateway/router-panel/usage-key.js";
 import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.js";
-import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
+import { resolveProviderUsageMetadataFromManifests, resolveRouterManagementUsageOwner } from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import type { UsageProviderId } from "./provider-usage.types.js";
@@ -56,6 +57,11 @@ export type ProviderAuth = {
    * a failure REASON proves one dispatch failed, nothing more.
    */
   refreshFailure?: Pick<OAuthRefreshFailureState, "kind" | "retryAt">;
+  /**
+   * `"router-management"` reads only: `token` is the router's management key, which goes only to the usage fetch of
+   * the bundled plugin named here, and only to `routerRoot`, the root of the provider row the key was linked on.
+   */
+  routerManagement?: { pluginId: string; routerRoot: string };
 };
 
 type AuthStore = ReturnType<typeof ensureAuthProfileStore>;
@@ -370,6 +376,51 @@ async function resolveProviderUsageAuthViaPlugin(params: {
 }
 
 /**
+ * A router whose usage only its management API reports (CLIProxyAPI): the management key the router panel linked on
+ * the provider's row, never the chat client key in the auth store (no client-key route reports usage). Nothing when
+ * the router has no linked key, so it shows no usage tile; an account that explains itself when the key can't be read.
+ * The key goes only to the bundled owner's usage fetch (`resolveRouterManagementUsageOwner`).
+ */
+async function resolveRouterManagementUsageAuth(params: {
+  state: UsageAuthState;
+  provider: UsageProviderId;
+}): Promise<ProviderAuth | null> {
+  const pluginId = resolveRouterManagementUsageOwner({
+    provider: params.provider,
+    config: params.state.cfg,
+    env: params.state.env,
+  });
+  if (!pluginId) {
+    return null;
+  }
+  const key = await resolveRouterManagementUsageKey(params.provider);
+  if (key.ok) {
+    return {
+      provider: params.provider,
+      token: key.secret,
+      routerManagement: { pluginId, routerRoot: key.routerRoot },
+    };
+  }
+  if (!key.linked) {
+    return null;
+  }
+  return {
+    provider: params.provider,
+    token: "",
+    resolutionIssue: {
+      reason: "auth",
+      severity: "warning",
+      title: "Management key unavailable",
+      message: `The router's management key can't be read: ${key.message}`,
+      action: "retry",
+      actionLabel: "Retry",
+      detail: "Management key unavailable",
+      attention: true,
+    },
+  };
+}
+
+/**
  * Primary/single-store usage reads keep the default store mode so CLI-only
  * accounts remain visible when no runtime snapshot exists, with keychain
  * prompting disabled.
@@ -455,6 +506,13 @@ async function resolveProviderAuthsForState(params: {
       continue;
     }
     if (params.skipUnscopedProviders?.has(provider)) {
+      continue;
+    }
+    if (usageMeta?.authMode === "router-management") {
+      const routerAuth = await resolveRouterManagementUsageAuth({ state: params.state, provider });
+      if (routerAuth) {
+        auths.push(routerAuth);
+      }
       continue;
     }
     if (usageMeta?.authMode === "api-key" && !hasStoredApiKeyOrTokenProfile(params.state.store, provider)) {

@@ -86,6 +86,27 @@ export type ProviderUsageRefreshIssue = {
   issue?: ProviderIssue;
 };
 
+/** One account behind a router, as the router reports it (CLIProxyAPI's management API). Never a secret. */
+export type RouterUsageAccount = {
+  /** The router's own handle for the account (CLIProxyAPI `auth_index`). */
+  ref: string;
+  /** The router's label for it (an email for a sign-in). */
+  label: string;
+  /** The router's credential type (`claude`, `codex`, `antigravity`, `xai`, ...). */
+  type: string;
+  /** The plan the router pools it in, as a person reads it ("Claude Code", "Codex", "Antigravity"). */
+  plan: string;
+  /** The vendor's plan tier, when the router knows it (Codex `plus`). */
+  tier?: string;
+  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+  /** When a cooling or blocked account serves again, when the router says. */
+  retryAt?: number;
+  /** The account's windows: the vendor's own rate-limit signals, or the router's quota plugin. */
+  windows: UsageWindow[];
+  /** Requests it answered in the last three hours (the router's own ten-minute buckets). */
+  recentRequests?: { success: number; failed: number };
+};
+
 export type ProviderUsageSnapshot = {
   provider: UsageProviderId;
   displayName: string;
@@ -132,6 +153,14 @@ export type ProviderUsageSnapshot = {
    * Absent when the provider reports no such flag.
    */
   limitsReached?: ProviderUsageLimitReached[];
+  /**
+   * `"router-accounts"`: a router's one tile. `windows` holds one window per plan behind it, each at that plan's best
+   * account (the router rotates between a plan's accounts, so a plan is limited only when all of them are), and
+   * `routerAccounts` lists every account for the pop-up. Such a snapshot never carries a `profileId`, so the usage
+   * cooldown never rests the router's own account on an upstream account's limit.
+   */
+  usageKind?: "router-accounts";
+  routerAccounts?: RouterUsageAccount[];
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.
@@ -144,6 +173,7 @@ export type UsageSummary = {
 
 export type KnownUsageProviderId =
   | "anthropic"
+  | "cliproxy"
   | "github-copilot"
   | "google-gemini-cli"
   | "kimi"

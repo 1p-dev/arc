@@ -4,6 +4,12 @@
   "providerLabels": {
     "cliproxy": "CLIProxyAPI"
   },
+  "providerUsage": {
+    "cliproxy": {
+      "authMode": "router-management",
+      "cooldownMeter": false
+    }
+  },
   "providerRouter": {
     "cliproxy": {
       "wireBaseUrls": true,

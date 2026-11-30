@@ -81,7 +81,9 @@ type HeaderProviderFamily =
   | "Kimi API"
   | "Ollama"
   | "Grok"
-  | "Google";
+  | "Google"
+  /** A router reporting the accounts behind it (CLIProxyAPI): one tile per router, named by the router. */
+  | "Router";
 
 /** Provider ids (runtime provider strings) that back each header meter chip. */
 const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
@@ -103,7 +105,12 @@ const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
  * session index instead: Ollama always, and Grok while no xAI sign-in has a usage reading.
  */
 export function headerChipSuppliesUsage(chip: Pick<HeaderChip, "family" | "countsTokens">): boolean {
-  return !chip.countsTokens && CHIP_PROVIDER_IDS[chip.family] !== undefined;
+  return !chip.countsTokens && (chip.family === "Router" || CHIP_PROVIDER_IDS[chip.family] !== undefined);
+}
+
+/** A router's usage snapshot: its tile follows its pools, and its detail lists the accounts behind it. */
+export function isRouterUsage(snapshot: ProviderUsageSnapshot | null | undefined): boolean {
+  return snapshot?.usageKind === "router-accounts";
 }
 
 /** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
@@ -368,8 +375,35 @@ export function buildHeaderChips(args: {
         };
       });
 
+  // A router that reports the accounts behind it (CLIProxyAPI with its management key linked): one tile per router,
+  // by its own snapshot, so no router needs a row in the family table. Its windows are one per plan behind it, each at
+  // the plan's best account, so one spent account of a pool never turns the tile red. Hidden once the account
+  // projection says the router is gone or switched off, as the single-card tiles are.
+  const routerChips = (): HeaderChip[] =>
+    providers
+      .filter((snap) => isRouterUsage(snap))
+      .filter((snap) => {
+        const own = (provider: string) => provider.toLowerCase() === snap.provider.toLowerCase();
+        if (accounts && !accounts.providerIds.some(own)) return false;
+        return !allAccountsOperatorDisabled(accounts, own, now);
+      })
+      .map((snap): HeaderChip => {
+        const percents = snap.windows.length ? pickHeaderWindows(snap.windows) : [];
+        return {
+          key: `router:${snap.provider}`,
+          family: "Router",
+          provider: snap,
+          percents,
+          max: percents.length > 0 ? Math.max(...percents) : 0,
+          tokenUsage: null,
+          account: null,
+          name: snap.displayName,
+        };
+      });
+
   return [
     ...singleCardChip("Player One"),
+    ...routerChips(),
     ...familyChips("Claude"),
     ...familyChips("ChatGPT"),
     ...singleCardChip("Kimi Code"),
@@ -487,7 +521,7 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     return {
       value: `provider:${chip.key}`,
       label,
-      title: identity ? `${chip.family}: ${identity}` : chip.family,
+      title: chip.family === "Router" ? (chip.name ?? chip.family) : identity ? `${chip.family}: ${identity}` : chip.family,
       chip,
     };
   });

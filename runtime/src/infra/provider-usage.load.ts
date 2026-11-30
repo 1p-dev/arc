@@ -1,7 +1,10 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
-import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
+import {
+  resolveProviderUsageSnapshotWithPlugin,
+  resolveRouterManagementUsageSnapshotWithPlugin,
+} from "../plugins/provider-runtime.js";
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
 import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
@@ -110,23 +113,35 @@ async function resolveProviderUsageSnapshotRaw(params: {
       ...(issue ? { issue } : {}),
     };
   }
-  const pluginSnapshot = await resolveProviderUsageSnapshotWithPlugin({
-    provider: params.auth.provider,
+  const context = {
     config: params.config,
+    agentDir: params.agentDir,
     workspaceDir: params.workspaceDir,
     env: params.env,
-    context: {
-      config: params.config,
-      agentDir: params.agentDir,
-      workspaceDir: params.workspaceDir,
-      env: params.env,
-      provider: params.auth.provider,
-      token: params.auth.token,
-      accountId: params.auth.accountId,
-      timeoutMs: params.timeoutMs,
-      fetchFn: params.fetchFn,
-    },
-  });
+    provider: params.auth.provider,
+    token: params.auth.token, // secret-scan-ok: usage credential passed to the plugin hook
+    accountId: params.auth.accountId,
+    timeoutMs: params.timeoutMs,
+    fetchFn: params.fetchFn,
+  };
+  const router = params.auth.routerManagement;
+  // A router's management key goes only to its bundled owner's own usage hook, never through the composed provider.
+  const pluginSnapshot = router
+    ? await resolveRouterManagementUsageSnapshotWithPlugin({
+        pluginId: router.pluginId,
+        provider: params.auth.provider,
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+        context: { ...context, routerRoot: router.routerRoot },
+      })
+    : await resolveProviderUsageSnapshotWithPlugin({
+        provider: params.auth.provider,
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+        context,
+      });
   if (pluginSnapshot) {
     return pluginSnapshot;
   }

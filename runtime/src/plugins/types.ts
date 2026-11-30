@@ -442,7 +442,7 @@ export type ProviderResolveUsageAuthContext = {
   resolveOAuthToken: () => Promise<ProviderResolvedUsageAuth | null>;
 };
 
-export type ProviderUsageAuthMode = "oauth-accounts" | "api-key";
+export type ProviderUsageAuthMode = "oauth-accounts" | "api-key" | "router-management";
 
 /**
  * Static usage-meter metadata declared on both the plugin manifest
@@ -454,6 +454,10 @@ export type ProviderUsageMetadata = {
    * How usage credentials are collected for this provider:
    * - `"oauth-accounts"`: per-account OAuth/token fan-out (one chip per connected sign-in profile).
    * - `"api-key"`: single-account API-key/token read via `resolveUsageAuth` (skipped when no profile is stored).
+   * - `"router-management"`: a router whose usage only its management API reports (CLIProxyAPI). Core reads the
+   *   management key the router panel linked on the provider's row (never the chat client key), and hands it, with
+   *   the row's own root, only to the bundled owner's `fetchUsageSnapshot`. `resolveUsageAuth` is never called, an
+   *   operator attachment's usage hooks are never composed, and a non-bundled manifest declaring it is ignored.
    */
   authMode: ProviderUsageAuthMode;
   /**
@@ -495,6 +499,11 @@ export type ProviderFetchUsageSnapshotContext = {
   provider: string;
   token: string;
   accountId?: string;
+  /**
+   * `"router-management"` usage only: the router root (`https://host[/prefix]`) of the provider row the management
+   * key in `token` was linked on. The key may be sent to this origin only.
+   */
+  routerRoot?: string;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
