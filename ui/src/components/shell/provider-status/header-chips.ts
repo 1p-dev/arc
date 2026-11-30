@@ -113,11 +113,16 @@ function chipProviderIds(family: HeaderProviderFamily): string[] | undefined {
  * usage reading.
  */
 export function headerChipSuppliesUsage(
-  chip: Pick<HeaderChip, "family" | "countsTokens"> & { provider?: ProviderUsageSnapshot | null },
+  chip: Pick<HeaderChip, "family" | "countsTokens"> & {
+    provider?: ProviderUsageSnapshot | null;
+    usageKind?: ProviderUsageSnapshot["usageKind"];
+  },
 ): boolean {
   return (
     !chip.countsTokens &&
     (chip.family === "Router" ||
+      chip.usageKind === "router-accounts" ||
+      chip.usageKind === "cpa-key-billing" ||
       isRouterUsage(chip.provider) ||
       isCpaKeyBillingUsage(chip.provider) ||
       chipProviderIds(chip.family) !== undefined)
@@ -178,6 +183,10 @@ export type HeaderChip = {
   key: string;
   /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
   family: HeaderProviderFamily;
+  /** Provider id for usageKind-driven placeholder tiles before a usage snapshot arrives. */
+  providerId?: string;
+  /** Usage kind carried onto placeholder tiles before a usage snapshot arrives. */
+  usageKind?: ProviderUsageSnapshot["usageKind"];
   profileId?: string;
   provider: ProviderUsageSnapshot | null;
   percents: number[];
@@ -294,19 +303,20 @@ export function buildHeaderChips(args: {
     return chips;
   };
 
-  // Filter per-key snapshots against onboard.status when account rows exist for the provider:
-  // drop operator-disabled keys and stale snapshots for removed keys, while leaving accounts-less
-  // test/loading inputs untouched.
+  // Filter per-key snapshots against the real onboard.status profile list (`accounts.profiles`, falling back to
+  // `accounts.byProfile` for hand-built test fixtures that omit `profiles`): drop operator-disabled keys (named or
+  // unnamed) and stale snapshots for removed keys, without hiding an unnamed live key just because a sibling is named.
   const filterVisibleKeySnapshots = (
     snaps: ProviderUsageSnapshot[],
     matchesProvider: (provider: string) => boolean,
   ): ProviderUsageSnapshot[] => {
     if (!accounts) return snaps;
-    const hasProviderProfiles = Object.values(accounts.byProfile).some((acc) => matchesProvider(acc.provider));
+    const profileMap = accounts.profiles ?? accounts.byProfile;
+    const hasProviderProfiles = Object.values(profileMap).some((entry) => matchesProvider(entry.provider));
     return snaps.filter((snap) => {
       if (!snap.profileId) return true;
-      const acc = accounts.byProfile[snap.profileId];
-      if (acc) return !isDisableStanding(acc.disabled, now);
+      const entry = profileMap[snap.profileId];
+      if (entry) return !isDisableStanding(entry.disabled, now);
       return !hasProviderProfiles;
     });
   };
@@ -323,6 +333,8 @@ export function buildHeaderChips(args: {
       return {
         key: single ? family : (snap.profileId ?? `${snap.provider}:${index}`),
         family,
+        providerId: snap.provider,
+        ...(snap.usageKind ? { usageKind: snap.usageKind } : {}),
         ...(snap.profileId ? { profileId: snap.profileId } : {}),
         provider: snap,
         percents,
@@ -335,7 +347,8 @@ export function buildHeaderChips(args: {
   };
 
   // A provider billed per key via cpa-key-billing (e.g. Player One Provider): keyed on
-  // `snapshot.usageKind === "cpa-key-billing"`, never on a hardcoded family name or provider id.
+  // `snapshot.usageKind === "cpa-key-billing"` (and, before `usage.status` answers, on the
+  // manifest-declared `usageKind` carried on `onboard.status`), never on a hardcoded family name or provider id.
   const cpaKeyBillingChips = (): HeaderChip[] => {
     const byProvider = new Map<string, ProviderUsageSnapshot[]>();
     for (const snap of providers) {
@@ -346,6 +359,7 @@ export function buildHeaderChips(args: {
       byProvider.set(id, group);
     }
     const chips: HeaderChip[] = [];
+    const emittedProviders = new Set<string>();
     for (const [providerId, snaps] of byProvider) {
       const own = (provider: string) => provider.toLowerCase() === providerId;
       if (accounts && !accounts.providerIds.some(own)) continue;
@@ -353,7 +367,51 @@ export function buildHeaderChips(args: {
       if (allAccountsOperatorDisabled(accounts, own, now)) continue;
       const visible = filterVisibleKeySnapshots(snaps, own);
       if (visible.length === 0) continue;
+      emittedProviders.add(providerId);
       chips.push(...makeKeyChips(visible[0].displayName, visible));
+    }
+    // Before `usage.status` first answers (or when it fails), keep a placeholder tile for any configured,
+    // enabled provider whose manifest declared `usageKind: "cpa-key-billing"` on `onboard.status`, as Kimi has.
+    for (const [providerId, meta] of Object.entries(accounts?.usageKinds ?? {})) {
+      if (meta.usageKind !== "cpa-key-billing" || emittedProviders.has(providerId)) continue;
+      const own = (provider: string) => provider.toLowerCase() === providerId;
+      if (!accounts?.providerIds.some(own)) continue;
+      if (providerFamilySwitchedOff(accounts, own)) continue;
+      if (allAccountsOperatorDisabled(accounts, own, now)) continue;
+      const profileMap = accounts.profiles ?? accounts.byProfile;
+      const liveProfiles = Object.entries(profileMap).filter(
+        ([, entry]) => own(entry.provider) && !isDisableStanding(entry.disabled, now),
+      );
+      if (liveProfiles.length > 1) {
+        for (const [profileId] of liveProfiles) {
+          chips.push({
+            key: profileId,
+            family: meta.displayName,
+            providerId,
+            usageKind: "cpa-key-billing",
+            profileId,
+            provider: null,
+            percents: [],
+            max: 0,
+            tokenUsage: null,
+            account: accounts.byProfile[profileId] ?? null,
+          });
+        }
+      } else {
+        const singleProfileId = liveProfiles.length === 1 ? liveProfiles[0][0] : undefined;
+        chips.push({
+          key: meta.displayName,
+          family: meta.displayName,
+          providerId,
+          usageKind: "cpa-key-billing",
+          ...(singleProfileId ? { profileId: singleProfileId } : {}),
+          provider: null,
+          percents: [],
+          max: 0,
+          tokenUsage: null,
+          account: singleProfileId ? (accounts.byProfile[singleProfileId] ?? null) : null,
+        });
+      }
     }
     return chips;
   };
@@ -512,7 +570,7 @@ export function buildHeaderChips(args: {
  * for Ollama if this were folded into it.
  */
 export function headerChipProviderId(chip: HeaderChip): string | undefined {
-  const direct = chip.provider?.provider ?? chip.account?.provider;
+  const direct = chip.provider?.provider ?? chip.account?.provider ?? chip.providerId;
   if (direct) return direct.toLowerCase();
   const ids = chipProviderIds(chip.family);
   if (ids?.length) return ids[0];

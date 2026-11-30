@@ -26,7 +26,7 @@ import {
 } from "@/lib/provider-alert-mutes";
 import { cn } from "@/lib/utils";
 import { ShellTouchReach } from "../corner-segments";
-import { BACKGROUND_STATUS_TAB_VALUE, chipCooldown } from "./header-chips";
+import { BACKGROUND_STATUS_TAB_VALUE, chipCooldown, headerChipProviderId } from "./header-chips";
 import { tileStateWords, tileValueText } from "./tile-state";
 import { ProviderStatusGlyph, ProviderStatusTileFace } from "./StatusTileFace";
 import { AccountStatusDetail } from "./AccountStatusDetail";
@@ -236,8 +236,8 @@ export function ProviderStatusPanel({ status, onDismiss }: { status: ProviderSta
                     >
                       <ProviderStatusGlyph
                         family={tab.chip.family}
-                        providerId={tab.chip.provider?.provider}
-                        usageKind={tab.chip.provider?.usageKind}
+                        providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
+                        usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
                       />
                       <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                       <span

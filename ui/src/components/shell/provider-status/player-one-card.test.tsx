@@ -4,7 +4,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { GatewayClient } from "@/gateway/client";
 import type { ProviderAccountsMap } from "@/gateway/jobsApi";
+import { invalidateProviderAccounts, loadProviderAccounts } from "@/gateway/providerAccounts";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import {
   PROVIDER_ALERT_MUTE_FOREVER,
@@ -18,6 +20,7 @@ import {
   buildHeaderChips,
   buildHeaderStatusTabs,
   headerChipAlertStateKey,
+  headerChipProviderId,
   headerChipSuppliesUsage,
   isCpaKeyBillingUsage,
   sortHeaderChipsByProviderOrder,
@@ -42,6 +45,44 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
 }));
 
 const NOW = Date.parse("2026-11-28T14:00:00Z");
+
+/** Build a real ProviderAccountsMap via loadProviderAccounts from onboard.status-shaped rows. */
+async function accountsFromOnboard(
+  rows: Array<Record<string, unknown>>,
+  accountOrder: Record<string, string[]> = {},
+): Promise<ProviderAccountsMap> {
+  invalidateProviderAccounts();
+  const gw = {
+    status: "connected",
+    request: async () => ({ ok: true, payload: { providers: rows, accountOrder } }),
+  } as unknown as GatewayClient;
+  const loaded = await loadProviderAccounts(gw, { force: true });
+  return loaded!;
+}
+
+/** Real onboard.status shape for a stored Player One API key (no store.accounts entry; usageKind from manifest). */
+const p1OnboardRow = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  provider: "player-one-provider",
+  providerSwitchedOff: false,
+  source: "profile",
+  type: "api_key",
+  preview: "Vault key",
+  usageKind: "cpa-key-billing",
+  usageLabel: "Player One",
+  ...extra,
+});
+
+/** Real onboard.status shape for a stored Kimi Code API key (no store.accounts entry). */
+const kimiOnboardRow = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  provider: "kimi",
+  providerSwitchedOff: false,
+  source: "profile",
+  type: "api_key",
+  preview: "Vault key",
+  ...extra,
+});
 
 const ACTIVE_MULTI_DIM_SNAPSHOT: ProviderUsageSnapshot = {
   provider: "player-one-provider",
@@ -136,6 +177,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
+    invalidateProviderAccounts();
     mockProviderStatusUrl.mockReset();
     mockProviderStatusUrl.mockReturnValue(undefined);
   });
@@ -144,18 +186,8 @@ describe("Player One usage card (cpa-key-billing)", () => {
     vi.useRealTimers();
   });
 
-  it("builds the identical single Player One tile (key, label, state) even when B-5b stamps profileId", () => {
-    const accounts: ProviderAccountsMap = {
-      providerIds: ["player-one-provider"],
-      byProvider: {},
-      byProfile: {
-        "player-one-provider:default": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          fetchedAt: NOW,
-        },
-      },
-    };
+  it("builds the identical single Player One tile (key, label, state) from real onboard rows when B-5b stamps profileId", async () => {
+    const accounts = await accountsFromOnboard([p1OnboardRow("player-one-provider:default")]);
     const snap: ProviderUsageSnapshot = {
       ...ACTIVE_MULTI_DIM_SNAPSHOT,
       profileId: "player-one-provider:default",
@@ -166,6 +198,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(chips[0].key).toBe("Player One");
     expect(chips[0].family).toBe("Player One");
     expect(chips[0].profileId).toBe("player-one-provider:default");
+    expect(chips[0].account).toBeNull();
     expect(headerChipSuppliesUsage(chips[0])).toBe(true);
     expect(isCpaKeyBillingUsage(chips[0].provider)).toBe(true);
 
@@ -180,30 +213,26 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(tileStateWords(state, NOW)).toBe("28% of 5-hour left");
   });
 
-  it("emits two tiles keyed by profileId when two Player One keys are stored (Q5)", () => {
-    const accounts: ProviderAccountsMap = {
-      providerIds: ["player-one-provider"],
-      byProvider: {},
-      byProfile: {
-        "player-one-provider:default": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          fetchedAt: NOW,
-        },
-        "player-one-provider:work": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          customName: "Work key",
-          fetchedAt: NOW,
-        },
-      },
-    };
+  it("emits two tiles keyed by profileId with real onboard rows when one key is unnamed and one is named (P2-2, kills R14 & R15)", async () => {
+    // Real onboard.status rows: default key is unnamed (absent from byProfile!), work key has customName.
+    const accounts = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:default"),
+      p1OnboardRow("player-one-provider:work", { customName: "Work key" }),
+    ]);
+    expect(accounts.byProfile["player-one-provider:default"]).toBeUndefined();
+    expect(accounts.byProfile["player-one-provider:work"]?.customName).toBe("Work key");
+
+    // Deliberately omit accountLabel on the second snapshot so its name must come from its own joined account (kills R15),
+    // and give key 1 a >=85% alert while key 2 is low (kills R14).
     const snaps: ProviderUsageSnapshot[] = [
-      { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:default" },
+      {
+        ...ACTIVE_MULTI_DIM_SNAPSHOT,
+        profileId: "player-one-provider:default",
+        windows: [{ label: "5-hour", usedPercent: 90 }],
+      },
       {
         ...ACTIVE_MULTI_DIM_SNAPSHOT,
         profileId: "player-one-provider:work",
-        accountLabel: "Work key",
         plan: "Pro",
         windows: [{ label: "5-hour", usedPercent: 18 }],
       },
@@ -214,6 +243,16 @@ describe("Player One usage card (cpa-key-billing)", () => {
       ["player-one-provider:default", "player-one-provider:default", "Player One"],
       ["player-one-provider:work", "player-one-provider:work", "Player One"],
     ]);
+    // Kills R14: each key carries its own percents, max, and alert state.
+    expect(chips[0].percents).toEqual([90]);
+    expect(chips[0].max).toBe(90);
+    expect(headerChipAlertStateKey(chips[0], null)).toBe("usage:red");
+    expect(chips[1].percents).toEqual([18]);
+    expect(chips[1].max).toBe(18);
+    expect(headerChipAlertStateKey(chips[1], null)).toBeNull();
+    // Kills R15: each key joins its own account (null for unnamed key 1, named row for key 2).
+    expect(chips[0].account).toBeNull();
+    expect(chips[1].account?.customName).toBe("Work key");
 
     const tabs = buildHeaderStatusTabs(chips);
     expect(tabs.map((t) => [t.value, t.label, t.title])).toEqual([
@@ -221,7 +260,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
       ["provider:player-one-provider:work", "Work key", "Player One: Work key"],
     ]);
 
-    expect(tileValueText(headerChipTileState(chips[0], null))).toBe("28% left");
+    expect(tileValueText(headerChipTileState(chips[0], null))).toBe("10% left");
     expect(tileValueText(headerChipTileState(chips[1], null))).toBe("82% left");
 
     // Respects accountOrder for multi-key providers.
@@ -229,6 +268,152 @@ describe("Player One usage card (cpa-key-billing)", () => {
       "player-one-provider": ["player-one-provider:work", "player-one-provider:default"],
     });
     expect(sorted.map((c) => c.key)).toEqual(["player-one-provider:work", "player-one-provider:default"]);
+  });
+
+  it("keeps a placeholder tile before usage.status answers and renders core Timeout/Unsupported/placeholder snapshots (P2-1)", async () => {
+    const one = await accountsFromOnboard([p1OnboardRow("player-one-provider:default")]);
+
+    // Before usage.status first answers (providers: []): placeholder tile matches base ("Player One", Idle).
+    const loadingChips = chipsFor([], one);
+    expect(loadingChips).toHaveLength(1);
+    expect(loadingChips[0]).toMatchObject({
+      key: "Player One",
+      family: "Player One",
+      providerId: "player-one-provider",
+      usageKind: "cpa-key-billing",
+      provider: null,
+    });
+    expect(headerChipSuppliesUsage(loadingChips[0])).toBe(true);
+    expect(headerChipProviderId(loadingChips[0])).toBe("player-one-provider");
+    expect(tileValueText(headerChipTileState(loadingChips[0], null))).toBe("Idle");
+    const loadingGlyph = renderToStaticMarkup(
+      <ProviderStatusGlyph
+        family={loadingChips[0].family}
+        providerId={headerChipProviderId(loadingChips[0])}
+        usageKind={loadingChips[0].usageKind}
+      />,
+    );
+    expect(loadingGlyph).toContain("/icon-192.png");
+    expect(loadingGlyph).not.toContain("bg-white");
+
+    // Core outer Timeout snapshot (stamped with usageKind by core): stays visible with Error state.
+    const timeoutSnap: ProviderUsageSnapshot = {
+      provider: "player-one-provider",
+      displayName: "Player One",
+      usageKind: "cpa-key-billing",
+      profileId: "player-one-provider:default",
+      windows: [],
+      error: "Timeout",
+      observedAt: NOW,
+    };
+    const [timeoutChip] = chipsFor([timeoutSnap], one);
+    expect(timeoutChip?.key).toBe("Player One");
+    expect(tileValueText(headerChipTileState(timeoutChip, null))).toBe("Error");
+
+    // Core Unsupported provider snapshot (stamped with usageKind by core): stays visible with Error state.
+    const unsupportedSnap: ProviderUsageSnapshot = {
+      provider: "player-one-provider",
+      displayName: "Player One",
+      usageKind: "cpa-key-billing",
+      profileId: "player-one-provider:default",
+      windows: [],
+      error: "Unsupported provider",
+      observedAt: NOW,
+    };
+    const [unsupportedChip] = chipsFor([unsupportedSnap], one);
+    expect(unsupportedChip?.key).toBe("Player One");
+    expect(tileValueText(headerChipTileState(unsupportedChip, null))).toBe("Error");
+
+    // Core orchestrator placeholder snapshot (in flight, stamped with usageKind): "Not read yet".
+    const placeholderSnap: ProviderUsageSnapshot = {
+      provider: "player-one-provider",
+      displayName: "Player One",
+      usageKind: "cpa-key-billing",
+      profileId: "player-one-provider:default",
+      windows: [],
+      refreshing: true,
+    };
+    const [placeholderChip] = chipsFor([placeholderSnap], one);
+    expect(placeholderChip?.key).toBe("Player One");
+    expect(tileValueText(headerChipTileState(placeholderChip, null))).toBe("Not read yet");
+
+    // Two keys where key b is still pending (core placeholder snapshot): key a keeps its profileId key, never steals "Player One".
+    const two = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:a"),
+      p1OnboardRow("player-one-provider:b"),
+    ]);
+    const twoPendingChips = chipsFor(
+      [
+        { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
+        { ...placeholderSnap, profileId: "player-one-provider:b" },
+      ],
+      two,
+    );
+    expect(twoPendingChips.map((c) => [c.key, tileValueText(headerChipTileState(c, null))])).toEqual([
+      ["player-one-provider:a", "28% left"],
+      ["player-one-provider:b", "Not read yet"],
+    ]);
+  });
+
+  it("hides disabled unnamed keys, disabled named keys, switched-off providers, and removed keys using real onboard rows (P2-2)", async () => {
+    const removedProvider = await accountsFromOnboard([
+      { id: "anthropic:default", provider: "anthropic", source: "profile", type: "oauth" },
+    ]);
+    expect(chipsFor([ACTIVE_MULTI_DIM_SNAPSHOT], removedProvider)).toEqual([]);
+
+    // Provider switched off entirely: hides both live snapshots and pre-read placeholder.
+    const switchedOff = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:default", { providerSwitchedOff: true }),
+    ]);
+    expect(chipsFor([ACTIVE_MULTI_DIM_SNAPSHOT], switchedOff)).toEqual([]);
+    expect(chipsFor([], switchedOff)).toEqual([]);
+
+    // Two unnamed keys, b switched off: b is dropped and live key a keeps family key "Player One".
+    const unnamedBDisabled = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:a"),
+      p1OnboardRow("player-one-provider:b", { disabled: { until: null, setAt: NOW - 1000 } }),
+    ]);
+    expect(
+      chipsFor(
+        [
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:b" },
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:stale" },
+        ],
+        unnamedBDisabled,
+      ).map((c) => [c.key, c.profileId]),
+    ).toEqual([["Player One", "player-one-provider:a"]]);
+
+    // Unnamed key a live, named key b disabled: a survives with key "Player One" (not treated as all-disabled).
+    const namedBDisabled = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:a"),
+      p1OnboardRow("player-one-provider:b", { customName: "Work key", disabled: { until: null, setAt: NOW - 1000 } }),
+    ]);
+    expect(
+      chipsFor(
+        [
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:b" },
+        ],
+        namedBDisabled,
+      ).map((c) => [c.key, c.profileId]),
+    ).toEqual([["Player One", "player-one-provider:a"]]);
+
+    // Both keys disabled: no tile and no placeholder.
+    const allDisabled = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:a", { disabled: { until: null, setAt: NOW - 1000 } }),
+      p1OnboardRow("player-one-provider:b", { disabled: { until: null, setAt: NOW - 1000 } }),
+    ]);
+    expect(
+      chipsFor(
+        [
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:a" },
+          { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:b" },
+        ],
+        allDisabled,
+      ),
+    ).toEqual([]);
+    expect(chipsFor([], allDisabled)).toEqual([]);
   });
 
   it("keys on snapshot.usageKind cpa-key-billing rather than the Player One name or provider id", () => {
@@ -326,43 +511,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(tileValueText(headerChipTileState(routerChip, null))).toBe("35%");
   });
 
-  it("hides unconfigured, switched-off, disabled, or removed cpa-key-billing keys", () => {
-    const removedProvider: ProviderAccountsMap = {
-      providerIds: ["anthropic"],
-      byProvider: {},
-      byProfile: {},
-    };
-    expect(chipsFor([ACTIVE_MULTI_DIM_SNAPSHOT], removedProvider)).toEqual([]);
-
-    const oneDisabledOfTwo: ProviderAccountsMap = {
-      providerIds: ["player-one-provider"],
-      byProvider: {},
-      byProfile: {
-        "player-one-provider:default": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          fetchedAt: NOW,
-        },
-        "player-one-provider:off": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          disabled: { until: null, setAt: NOW },
-          fetchedAt: NOW,
-        },
-      },
-    };
-    const visible = chipsFor(
-      [
-        { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:default" },
-        { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:off" },
-        { ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:stale" },
-      ],
-      oneDisabledOfTwo,
-    );
-    expect(visible.map((c) => [c.key, c.profileId])).toEqual([["Player One", "player-one-provider:default"]]);
-  });
-
-  it("applies the same Q5 tile-key rule to multi-key Kimi Code snapshots", () => {
+  it("applies the same Q5 tile-key and real-profile filtering rules to Kimi Code snapshots", async () => {
     const kimiOne: ProviderUsageSnapshot = {
       provider: "kimi",
       displayName: "Kimi Code",
@@ -373,11 +522,19 @@ describe("Player One usage card (cpa-key-billing)", () => {
       provider: "kimi",
       displayName: "Kimi Code",
       profileId: "kimi:work",
-      accountLabel: "Work",
       windows: [{ label: "5h", usedPercent: 60 }],
     };
-    expect(chipsFor([kimiOne]).map((c) => c.key)).toEqual(["Kimi Code"]);
-    expect(chipsFor([kimiOne, kimiTwo]).map((c) => c.key)).toEqual(["kimi:default", "kimi:work"]);
+    const oneAcc = await accountsFromOnboard([kimiOnboardRow("kimi:default")]);
+    expect(chipsFor([kimiOne], oneAcc).map((c) => c.key)).toEqual(["Kimi Code"]);
+
+    // One unnamed + one named Kimi key: both survive, second joins its customName.
+    const twoAcc = await accountsFromOnboard([
+      kimiOnboardRow("kimi:default"),
+      kimiOnboardRow("kimi:work", { customName: "Work Kimi" }),
+    ]);
+    const twoChips = chipsFor([kimiOne, kimiTwo], twoAcc);
+    expect(twoChips.map((c) => c.key)).toEqual(["kimi:default", "kimi:work"]);
+    expect(twoChips[1].account?.customName).toBe("Work Kimi");
   });
 
   it("shows 100% left (not Idle) when a window has 0% used", () => {
@@ -457,11 +614,13 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(html).toContain("160 / 200 left");
   });
 
-  it("draws the provider glyph from ProviderLogo for cpa-key-billing (never falling back to Grok)", () => {
+  it("draws the bare brand glyph for cpa-key-billing (no white plate/ring, never Grok fallback)", () => {
     const p1Html = renderToStaticMarkup(
       <ProviderStatusGlyph family="Player One" providerId="player-one-provider" usageKind="cpa-key-billing" />,
     );
     expect(p1Html).toContain("/icon-192.png");
+    expect(p1Html).not.toContain("bg-white");
+    expect(p1Html).not.toContain("ring-1");
     expect(p1Html).not.toContain("/grok-logo.png");
 
     const customHtml = renderToStaticMarkup(
@@ -470,24 +629,22 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(customHtml).toContain(">AC<");
     expect(customHtml).not.toContain("/grok-logo.png");
 
+    const routerFallbackHtml = renderToStaticMarkup(
+      <ProviderStatusGlyph family="Router" providerId="acme-router" usageKind="router-accounts" />,
+    );
+    expect(routerFallbackHtml).toContain(">AC<");
+
     const grokHtml = renderToStaticMarkup(<ProviderStatusGlyph family="Grok" providerId="xai" />);
     expect(grokHtml).toContain("/grok-logo.png");
   });
 
-  it("shows the cpa-key-billing plan tag and status link in AccountStatusDetail even when account is attached", () => {
+  it("shows the cpa-key-billing plan tag and status link in AccountStatusDetail even when named account is attached", async () => {
     mockProviderStatusUrl.mockImplementation((id) => (id === "player-one-provider" ? "https://status.1p.dev/" : undefined));
-    const accounts: ProviderAccountsMap = {
-      providerIds: ["player-one-provider"],
-      byProvider: {},
-      byProfile: {
-        "player-one-provider:default": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          fetchedAt: NOW,
-        },
-      },
-    };
-    const [chip] = chipsFor([{ ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:default" }], accounts);
+    const accounts = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:work", { customName: "Work key" }),
+    ]);
+    const [chip] = chipsFor([{ ...ACTIVE_MULTI_DIM_SNAPSHOT, profileId: "player-one-provider:work" }], accounts);
+    expect(chip.account?.customName).toBe("Work key");
     const [tab] = buildHeaderStatusTabs([chip]);
     const state = headerChipTileState(chip, null);
 
@@ -514,24 +671,18 @@ describe("Player One usage card (cpa-key-billing)", () => {
     expect(mockProviderStatusUrl).toHaveBeenCalledWith("player-one-provider");
   });
 
-  it("preserves held tile order (useHeldTileOrder) and saved alert mutes for a single Player One key", () => {
-    const accounts: ProviderAccountsMap = {
-      providerIds: ["player-one-provider", "anthropic"],
-      byProvider: {},
-      byProfile: {
-        "player-one-provider:default": {
-          provider: "player-one-provider",
-          profileSource: "api_key",
-          fetchedAt: NOW,
-        },
-        "anthropic:work": {
-          provider: "anthropic",
-          profileSource: "oauth",
-          customName: "Work",
-          fetchedAt: NOW,
-        },
+  it("preserves held tile order (useHeldTileOrder) and saved alert mutes for a single Player One key", async () => {
+    const accounts = await accountsFromOnboard([
+      p1OnboardRow("player-one-provider:default"),
+      {
+        id: "anthropic:work",
+        provider: "anthropic",
+        source: "profile",
+        type: "oauth",
+        customName: "Work",
+        account: { provider: "anthropic", profileSource: "oauth", email: "w@example.com", fetchedAt: NOW },
       },
-    };
+    ]);
     const claudeSnap: ProviderUsageSnapshot = {
       provider: "anthropic",
       displayName: "Claude",
