@@ -31,6 +31,7 @@ Agents who never saw your conversation will read and change this code, so write 
 Small pieces are what the next agent can read whole and change safely. The numbers are soft guidance: past one, ask whether the code still reads easily, and split when it does not.
 
 - **Look before you write:** reuse what exists, since two versions of one thing drift apart.
+- **The real world counts, unless you're asked otherwise:** plan from the real thing (a live API's answer, a real install's data, the real file), not only the code and docs, and when it's done, use it live on a test install the way a person would, within the operator's rules for live checks. Say what you looked at and used, and what you couldn't.
 - **Choose the simplest thing that fully meets today's need:** every abstraction, option or indirection is one more thing to understand.
 - **One concept per file,** about 200 lines; past about 300, split by responsibility (parse, decide, save, wire), not by line count.
 - **One job per function,** about 40 lines, split past about 60; nest about three levels at most (return early) and take about four parameters at most (then an options object).
