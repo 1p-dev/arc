@@ -2,6 +2,7 @@ import http from "node:http";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRouterAccountTraceCheckWrapper } from "../../src/agents/providers/router-account-route.js";
+import { clearProviderRuntimeHookCache, wrapProviderStreamFn } from "../../src/plugins/provider-runtime.js";
 import { createCliProxyStreamWrapper } from "./src/stream-wrappers.js";
 
 // Full-integration S5 over a fake CLIProxyAPI and pi-ai's own wire code: a derived account's turn names
@@ -176,3 +177,56 @@ describe("the router's trace is checked against the derived account", () => {
     },
   );
 });
+
+describe("the prefix rewrite", () => {
+  const route = { profileId: "cliproxy:a1", prefix: PREFIX };
+  const model = { id: "claude-opus-5-5", api: "anthropic-messages", provider: "cliproxy" } as Parameters<StreamFn>[0];
+  const capture = (seen: Array<Record<string, unknown>>): StreamFn => (m, _c, options) => {
+    const body: Record<string, unknown> = { model: m.id };
+    void Promise.resolve(options?.onPayload?.(body, m)).then(() => seen.push(body));
+    return {
+      result: async () => ({}),
+      [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true as const, value: undefined }) }),
+    } as unknown as ReturnType<StreamFn>;
+  };
+
+  it("names only the turn's own id, never a model an outer hook chose, and never twice", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const wrapped = createCliProxyStreamWrapper(capture(seen), route);
+    await wrapped(model, context, {
+      onPayload: (body: unknown) => {
+        (body as Record<string, unknown>).model = "claude-haiku-5-5";
+        return undefined;
+      },
+    });
+    await wrapped(model, context, {
+      onPayload: (body: unknown) => {
+        (body as Record<string, unknown>).model = `${PREFIX}/claude-opus-5-5`;
+        return undefined;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen.map((body) => body.model)).toEqual(["claude-haiku-5-5", `${PREFIX}/claude-opus-5-5`]);
+  });
+
+  it("is what the bundled plugin's registered wrapper does with the context's route", async () => {
+    clearProviderRuntimeHookCache();
+    const seen: Array<Record<string, unknown>> = [];
+    const wrap = (routerAccount?: typeof route) =>
+      wrapProviderStreamFn({
+        provider: "cliproxy",
+        config: {},
+        context: {
+          provider: "cliproxy",
+          modelId: "claude-opus-5-5",
+          streamFn: capture(seen),
+          ...(routerAccount ? { routerAccount } : {}),
+        },
+      });
+    await wrap(route)?.(model, context, {});
+    await wrap()?.(model, context, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen.map((body) => body.model)).toEqual([`${PREFIX}/claude-opus-5-5`, "claude-opus-5-5"]);
+  });
+});
+
