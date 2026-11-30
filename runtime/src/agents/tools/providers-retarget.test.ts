@@ -57,7 +57,9 @@ describe("providers retarget", () => {
     // The confirm says what the move costs: how the target's account bills and where it stands for chat.
     expect(String(answer.message)).toContain("player-one-provider:default bills as Included");
     // And what it leaves for other tools: the harness agent and the cron job that still name the old connection.
-    expect(String(answer.message)).toContain("2 kept: harness agent coder (1p-provider/claude-opus-5-5), cron job Morning summary");
+    expect(String(answer.message)).toContain(
+      "2 kept: harness agent coder (1p-provider/claude-opus-5-5), cron job Morning summary",
+    );
     expect(install.writes).toEqual({ config: 0, sessions: 0 });
     expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });

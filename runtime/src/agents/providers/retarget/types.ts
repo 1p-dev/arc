@@ -102,7 +102,7 @@ export function planFingerprint(
         [...plan.targetProfiles].toSorted(),
         plan.targetAccounts,
         refs,
-        plan.kept.map((entry) => [entry.where, entry.why]).toSorted(),
+        plan.kept.map((entry) => `${entry.where}\n${entry.why}`).toSorted((a, b) => a.localeCompare(b)),
       ]),
     )
     .digest("hex")
