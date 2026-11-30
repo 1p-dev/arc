@@ -1163,10 +1163,15 @@ describe("steering a message into a running turn", () => {
   it("steers a due memory nudge into the running turn at a seam, and none while a call runs", async () => {
     const nudges: HarnessNudge[] = [];
     let nudgeHandle: AcpRuntimeHandle | undefined;
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") }, 400, () => {}, async (nudge) => {
-      nudges.push(nudge);
-      return await runtime.steer({ handle: nudgeHandle!, text: nudge.harnessText });
-    });
+    runtime = makeRuntime(
+      { claude: withFakeCommand(CLAUDE_HARNESS, "--steering") },
+      400,
+      () => {},
+      async (nudge) => {
+        nudges.push(nudge);
+        return await runtime.steer({ handle: nudgeHandle!, text: nudge.harnessText });
+      },
+    );
     nudgeHandle = await ensureOpen({
       sessionKey: "agent:claude:acp:nudge",
       agent: "claude",

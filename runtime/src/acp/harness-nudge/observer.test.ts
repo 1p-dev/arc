@@ -82,7 +82,12 @@ describe("what the observer sees", () => {
     const observer = new HarnessNudgeObserver(HARNESSES.codex);
     observer.heard(usage(240_000, 272_000));
     observer.heard({ sessionUpdate: "tool_call", toolCallId: "c", title: "Compact conversation", kind: "think" });
-    observer.heard({ sessionUpdate: "tool_call_update", toolCallId: "c", title: "Compact conversation", status: "completed" });
+    observer.heard({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c",
+      title: "Compact conversation",
+      status: "completed",
+    });
 
     expect(observer.view).toMatchObject({ generation: 1, calls: 0, used: 240_000, size: 272_000 });
   });

@@ -18,13 +18,7 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AcpSteerOutcome } from "../runtime/types.js";
 import { HarnessNudgeObserver } from "./observer.js";
-import {
-  dueNudge,
-  freshLedger,
-  harnessNudgeText,
-  type HarnessNudgeLedger,
-  type HarnessNudgeRuleId,
-} from "./rules.js";
+import { dueNudge, freshLedger, harnessNudgeText, type HarnessNudgeLedger, type HarnessNudgeRuleId } from "./rules.js";
 
 const log = createSubsystemLogger("harness-nudge");
 

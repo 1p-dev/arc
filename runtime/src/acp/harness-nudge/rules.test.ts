@@ -86,8 +86,6 @@ describe("R4, close to the harness's own compaction", () => {
   });
 
   it("never applies to Antigravity, which declares no point it compacts at", () => {
-    expect(
-      dueNudge(view({ used: 1_040_000, size: 1_048_576 }), freshLedger(), HARNESSES.antigravity),
-    ).toBeUndefined();
+    expect(dueNudge(view({ used: 1_040_000, size: 1_048_576 }), freshLedger(), HARNESSES.antigravity)).toBeUndefined();
   });
 });

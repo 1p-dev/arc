@@ -32,6 +32,7 @@ import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harn
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
@@ -45,7 +46,6 @@ import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
-import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { type HarnessContextFillDeps, HarnessContextFillRecorder } from "./context-fill.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
