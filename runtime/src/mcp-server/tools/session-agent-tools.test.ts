@@ -6,6 +6,7 @@
  * will not convert, and a refusal or fault inside the tool.
  */
 
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { HARNESS_SESSION_MCP_TOOL_DENY } from "../../agents/harness-permissions/index.js";
@@ -408,10 +409,13 @@ describe("a call to one of them", () => {
       throw new Error(`unexpected refusedArguments: ${result.refusedArguments}`);
     }
     expect(result.isError).toBeUndefined();
-    const text = result.content?.[0]?.text ?? "";
+    const validated = CallToolResultSchema.parse(result);
+    const first = validated.content.find((part) => part.type === "text");
+    const text = first?.type === "text" ? first.text : "";
     expect(text).toContain(syntheticUrl);
     expect(JSON.parse(text)).toMatchObject({ status: "ok", url: syntheticUrl });
-    expect(result.structuredContent).toMatchObject({ status: "ok", url: syntheticUrl });
+    expect(validated.structuredContent).toMatchObject({ status: "ok", url: syntheticUrl });
+    expect(Object.getOwnPropertySymbols(validated.structuredContent ?? {})).toEqual([]);
 
     // Afterwards, harness transcript/prose scrubbing knows the minted URL and redacts it.
     const secrets = await harnessSecretValues(HARNESS, { stored: async () => [] });

@@ -1,5 +1,11 @@
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
+import {
+  createSensitiveToolResultDetails,
+  hasSensitiveMarker,
+  redactSensitiveToolResult,
+} from "../../agents/sensitive-tool-result.js";
 import { McpToolError } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
@@ -47,5 +53,37 @@ describe("an agent tool's answer as the session MCP's result", () => {
     })).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(McpToolError);
     expect((refused as McpToolError).message).toBe("No such space.");
+  });
+
+  it("strips Symbol-keyed markers from structured details without mutating the source tool result", async () => {
+    const nestedSym = Symbol("nested-marker");
+    const nested = Object.assign({ ok: true }, { [nestedSym]: "hidden" });
+    const rawResult = {
+      content: [{ type: "text", text: "secret-live-value" }],
+      details: createSensitiveToolResultDetails(
+        { status: "ok", nested },
+        { text: "[redacted]", details: { status: "ok" } },
+      ),
+    };
+
+    const answer = await answerOf(async () => rawResult, "run_notice");
+
+    expect(answer.text).toBe("secret-live-value");
+    expect(answer.structured).toEqual({ status: "ok", nested: { ok: true } });
+    expect(Object.getOwnPropertySymbols(answer.structured ?? {})).toEqual([]);
+    expect(Object.getOwnPropertySymbols((answer.structured?.nested as object) ?? {})).toEqual([]);
+    expect(
+      CallToolResultSchema.parse({
+        content: [{ type: "text", text: answer.text }],
+        structuredContent: answer.structured,
+      }).structuredContent,
+    ).toEqual({ status: "ok", nested: { ok: true } });
+
+    // In-process embedded persistence redaction still sees the marker on the original result.
+    expect(hasSensitiveMarker(rawResult)).toBe(true);
+    expect(redactSensitiveToolResult(rawResult)).toMatchObject({
+      content: [{ type: "text", text: "[redacted]" }],
+      details: { status: "ok", sensitive: true, redacted: true },
+    });
   });
 });
