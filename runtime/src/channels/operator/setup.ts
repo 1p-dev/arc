@@ -371,7 +371,11 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             // The answer went to the chat that asked: tell this conversation,
             // ahead of the turn the reply starts, so it does not redo the work.
             if (outcome.ok && outcome.sourceHandled && outcome.request) {
-              markOperatorReplyRouted({ request: outcome.request, replySessionKey, replyMessageId });
+              markOperatorReplyRouted({
+                request: outcome.request,
+                replySessionKey,
+                replyMessageId,
+              });
             }
             api.logger.info(
               `[operator-channel] observed reply for request=${result.requestId}; continuing normal ${channel} conversation`,
@@ -447,7 +451,9 @@ const OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS = 60_000;
 const TIMEOUT_SWEEP_KEY = Symbol.for("player-one.operator-channel.timeout-sweep");
 
 function timeoutSweepSlot(): { unregister: (() => void) | null } {
-  return resolveGlobalSingleton(TIMEOUT_SWEEP_KEY, () => ({ unregister: null as (() => void) | null }));
+  return resolveGlobalSingleton(TIMEOUT_SWEEP_KEY, () => ({
+    unregister: null as (() => void) | null,
+  }));
 }
 
 /**

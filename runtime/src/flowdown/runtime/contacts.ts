@@ -37,6 +37,7 @@ import {
   parseSelfRegisteredCardRowId,
   SELF_REGISTERED_CHANNEL_ADDRESS,
   type ContactChannelCardRow,
+  type NotificationChannelDeclaration,
 } from "../../notifications/index.js";
 import {
   getOrchestrationDb as getDb,

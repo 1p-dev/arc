@@ -378,7 +378,10 @@ export function planNotificationRoute(params: PlanNotificationRouteParams): Plan
       level,
       error: message,
     });
-    const fallbackRule: ModeLevelRule = { channels: [WEB_UI_NOTIFICATION_CHANNEL_ID], strategy: "all-at-once" };
+    const fallbackRule: ModeLevelRule = {
+      channels: [WEB_UI_NOTIFICATION_CHANNEL_ID],
+      strategy: "all-at-once",
+    };
     const fallbackRows = ensureFallbackWebUiRow(contactId, [], snapshot);
     return {
       contactId,
@@ -422,7 +425,10 @@ export function planNotificationRoute(params: PlanNotificationRouteParams): Plan
       level,
       error: message,
     });
-    const fallbackRule: ModeLevelRule = { channels: [WEB_UI_NOTIFICATION_CHANNEL_ID], strategy: "all-at-once" };
+    const fallbackRule: ModeLevelRule = {
+      channels: [WEB_UI_NOTIFICATION_CHANNEL_ID],
+      strategy: "all-at-once",
+    };
     const fallbackRows = ensureFallbackWebUiRow(contactId, cardRows, snapshot);
     return {
       contactId,
@@ -709,8 +715,10 @@ export async function routeNotification(
     failedChannels.push(...outcome.failedChannels);
   }
 
-  const hasRemainingStep = deliveredStepIndex !== null && deliveredStepIndex + 1 < plan.steps.length;
-  const nextStepIndex = item.expectReply && hasRemainingStep ? deliveredStepIndex + 1 : null;
+  const nextStepIndex =
+    item.expectReply && deliveredStepIndex !== null && deliveredStepIndex + 1 < plan.steps.length
+      ? deliveredStepIndex + 1
+      : null;
   const nextStepWaitMs = nextStepIndex !== null ? (plan.rule.stepWaitMs ?? DEFAULT_ONE_AFTER_ANOTHER_WAIT_MS) : null;
 
   return {
