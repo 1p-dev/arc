@@ -541,7 +541,9 @@ jobs:
           INPUT_TAG: \${{ github.event.inputs.tag }}
         run: TAG="$INPUT_TAG"
 `);
-    expect(injectionProblems("x.yml", workflow)).toEqual(['x.yml:build: step "Resolve" pastes an input into its script']);
+    expect(injectionProblems("x.yml", workflow)).toEqual([
+      'x.yml:build: step "Resolve" pastes an input into its script',
+    ]);
   });
 });
 
