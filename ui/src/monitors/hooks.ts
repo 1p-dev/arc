@@ -675,6 +675,27 @@ export interface ModelChoice {
    * it is not the maker (Antigravity serving Claude). Shown as a "via" tag
    * through `@/lib/modelUpstream`. */
   upstream?: { kind: string; label: string };
+  /** From models.list: ids of the router's upstreams that serve this row, into the reply's `routers` block. More
+   * than one when the router picks which account runs it. Grouping reads them through `resolveModelFamily`. */
+  upstreams?: string[];
+}
+
+/** One company and plan behind a router, as models.list's `routers` block carries it (runtime RouterUpstream). Its
+ *  id is stable within one source only: never key anything saved on it. */
+export interface RouterUpstreamInfo {
+  id: string;
+  company: string;
+  kind: "subscription" | "api" | "included" | "unknown";
+  label: string;
+  plan?: string;
+  models?: string[];
+  source?: "management" | "model-list" | "declared";
+}
+
+/** What is behind one router the list has rows from (models.list's `routers` block). */
+export interface ModelRouterDeclaration {
+  provider: string;
+  upstreams: RouterUpstreamInfo[];
 }
 
 /** A row's list price as models.list carries it, USD per million tokens. */
@@ -742,6 +763,7 @@ export interface ModelEffortSpec {
 
 interface ModelsListPayload {
   models: ModelChoice[];
+  routers?: ModelRouterDeclaration[];
 }
 
 export function useModelList(): { models: ModelChoice[]; loading: boolean; error: string | null } {
@@ -823,6 +845,8 @@ export interface ConnectedModelsResult {
   /** Every catalogue row `models.list` sent, connected or not: a coding harness reaches models through accounts of
    *  its own, so its chat's picker finds its rows here (lib/harness-chat-models.ts). */
   allModels?: ModelChoice[];
+  /** What is behind each router `models.list` has rows from: the pickers group a router's rows by it. */
+  routers?: ModelRouterDeclaration[];
   providers: ProviderMeta[];
   loading: boolean;
   error: string | null;
@@ -836,7 +860,7 @@ export interface ConnectedModelsResult {
 // the other stayed stale ("two separate lists"). Now they all read the same
 // cached result; a refetch (first mount, runtime reconnect, or explicit refresh)
 // updates everyone via the subscriber set.
-let connectedState: ConnectedModelsResult = { models: [], allModels: [], providers: [], loading: true, error: null };
+let connectedState: ConnectedModelsResult = { models: [], allModels: [], routers: [], providers: [], loading: true, error: null };
 let connectedInflight: Promise<void> | null = null;
 let connectedInflightRevision = -1;
 let connectedSnapshotRevision = -1;
@@ -854,7 +878,7 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
     return connectedInflight;
   }
   if (gw.status !== "connected") {
-    publishConnected({ models: [], allModels: [], providers: [], loading: false });
+    publishConnected({ models: [], allModels: [], routers: [], providers: [], loading: false });
     return Promise.resolve();
   }
   const gen = ++connectedGen;
@@ -876,12 +900,13 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       }
 
       const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
+      const routers = (modelsRes.payload as ModelsListPayload).routers ?? [];
       const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
 
       // Connection truth is projected by the runtime for every model.
       const filtered = allModels.filter((model) => model.connected === true);
       connectedSnapshotRevision = catalogRevision;
-      publishConnected({ models: filtered, allModels, providers: providerInfos, loading: false, error: null });
+      publishConnected({ models: filtered, allModels, routers, providers: providerInfos, loading: false, error: null });
     })
     .catch((err) => {
       if (gen !== connectedGen) return;
