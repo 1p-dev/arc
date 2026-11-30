@@ -43,6 +43,9 @@ vi.mock("../canon/paths.js", async (importOriginal) => {
 });
 
 import { createOperatorChannelConfigTool } from "../agents/tools/operator/channel-config.js";
+import { contactListApplier } from "../backup/apply-knowledge.js";
+import type { ManifestEntity } from "../backup/manifest.js";
+import { flowArchiveSegment } from "../backup/pack-flows.js";
 import {
   askOperator,
   getOperatorRequest,
@@ -1009,5 +1012,111 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         },
       ],
     });
+  });
+
+  it("re-keys operator_channel_routing when a selective Main-list import restores a primary operator with a new id (N6)", async () => {
+    seedMaskedMaiOperatorCard();
+    writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
+    migrateOperatorJsonToContactCard(paths);
+    expect(hasMigratedOperatorRouting()).toBe(true);
+
+    // Mutate operator.json to stale values so any accidental re-migration is caught immediately.
+    writeOperatorJson(paths.canonical, { channels: {}, routing: { critical: ["email"] } });
+
+    const db = getOrchestrationDb();
+    const listRow = db.prepare("SELECT * FROM contact_lists WHERE id = ?").get(MAIN_LIST_ID) as Record<string, unknown>;
+    const frankRow = db.prepare("SELECT * FROM contacts WHERE id = 'frank'").get() as Record<string, unknown>;
+    const restoredOperatorId = "contact_restored_operator";
+
+    const stagingDir = path.join(root, "staging");
+    const bundleDir = path.join(stagingDir, "contactLists", flowArchiveSegment(MAIN_LIST_ID));
+    fs.mkdirSync(bundleDir, { recursive: true });
+    const bundleRelPath = `contactLists/${flowArchiveSegment(MAIN_LIST_ID)}/bundle.json`;
+    const bundleBody = JSON.stringify({
+      list: listRow,
+      contacts: [
+        {
+          ...frankRow,
+          id: restoredOperatorId,
+          handle: null,
+        },
+      ],
+      channels: [],
+    });
+    fs.writeFileSync(path.join(stagingDir, bundleRelPath), bundleBody, "utf8");
+
+    const entity: ManifestEntity = {
+      type: "contactList",
+      id: MAIN_LIST_ID,
+      name: "Main",
+      path: bundleRelPath,
+      sha256: "0".repeat(64),
+      bytes: Buffer.byteLength(bundleBody),
+      deps: [],
+      partNumber: 1,
+    };
+    await contactListApplier.apply(entity, {
+      stagingDir,
+      resolution: "overwrite",
+      includeSecrets: false,
+    });
+
+    // operator_channel_routing was re-keyed from 'frank' to the restored primary operator's id.
+    const routingRows = db.prepare("SELECT contactId FROM operator_channel_routing").all() as Array<{
+      contactId: string;
+    }>;
+    expect(routingRows).toEqual([{ contactId: restoredOperatorId }]);
+    expect(hasMigratedOperatorRouting()).toBe(true);
+    expect(readMigratedOperatorRouting(paths)).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
+  });
+
+  it("promotes an existing non-owned card row to verifiedBy='operator' when set matches all other fields (N7)", async () => {
+    registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
+    registerNotificationChannel(makeConfiguredStub("email", "address"));
+
+    seedMaskedMaiOperatorCard();
+    writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
+    migrateOperatorJsonToContactCard(paths);
+
+    // Secondary email starts with verified=true, verifiedBy=null, account='acct_mail_primary', label=null, targetMetadata=null.
+    // It is NOT owned by operator config yet, so readOperatorChannelConfig / operator_channel_config get omits it.
+    const beforeChannels = normaliseChannelTargets(readOperatorChannelConfig(paths).channels);
+    expect(beforeChannels.email?.some((t) => t.address === "operator-secondary@example.com")).toBe(false);
+
+    // Calling operator_channel_config set with the exact same address/account (and null label/targetMetadata)
+    // must STILL promote that existing row to verifiedBy="operator" instead of treating it as unchanged.
+    const tool = createOperatorChannelConfigTool("main", "sess:test");
+    await tool.execute("call-promote", {
+      action: "set",
+      channels: {
+        email: [{ address: "operator-secondary@example.com", account: "acct_mail_primary" }],
+      },
+    });
+
+    const card = getContact("frank")!;
+    expect(card.channels.find((c) => c.id === "cch_mai_email_secondary")).toMatchObject({
+      address: "operator-secondary@example.com",
+      account: "acct_mail_primary",
+      verified: true,
+      verifiedBy: "operator",
+    });
+
+    const got = JSON.parse((await tool.execute("call-get", { action: "get" })).content[0].text) as {
+      channels: Record<string, Array<Record<string, string>>>;
+    };
+    expect(got.channels.email).toEqual([
+      {
+        address: "operator-secondary@example.com",
+        account: "acct_mail_primary",
+      },
+    ]);
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "email",
+        accountId: "acct_mail_primary",
+        senderId: "operator-secondary@example.com",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(true);
   });
 });
