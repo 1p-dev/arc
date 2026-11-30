@@ -114,15 +114,35 @@ const RAW_FS_MUTATION_NAMES = new Set([
 
 const RAW_FS_MUTATION_NAME_IN_TEXT = new RegExp(`\\b(?:${[...RAW_FS_MUTATION_NAMES].join("|")})\\b`, "u");
 
+// The escapes through which source text spells a name the parser reads as that name: `\u{...}` and `\uXXXX` in
+// identifiers and strings, and `\xHH`, legacy octal and a line continuation in strings (callName reads
+// `fs["\x77riteFile"]` as writeFile).
+const SOURCE_ESCAPE = /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-7]{1,3})|(\r\n|[\n\r\u2028\u2029]))/gu;
+
+function decodeSourceEscapes(source: string): string {
+  return source.replace(SOURCE_ESCAPE, (escape: string, ...groups: Array<string | undefined>): string => {
+    const [braced, unicode, hex, octal, lineBreak] = groups;
+    if (lineBreak !== undefined) {
+      return "";
+    }
+    const codePoint = Number.parseInt(braced ?? unicode ?? hex ?? octal ?? "", octal === undefined ? 16 : 8);
+    return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : escape;
+  });
+}
+
 /**
  * Whether findRawCanonicalConfigWrites (without additionalRawWriterNames) could
  * report anything for `source`. It reports only calls to a raw writer name, and
  * every such name is one of RAW_FS_MUTATION_NAMES, an import that names one, or
- * a local function whose body calls one: each puts a raw name in the text. So a
- * file that names none is skipped without parsing it, which is most files.
+ * a local function whose body calls one: each puts a raw name in the text, as
+ * written or behind an escape. So a file that names none, either way, is skipped
+ * without parsing it, which is most files.
  */
 function mayHoldRawWriter(source: string): boolean {
-  return RAW_FS_MUTATION_NAME_IN_TEXT.test(source);
+  return (
+    RAW_FS_MUTATION_NAME_IN_TEXT.test(source) ||
+    (source.includes("\\") && RAW_FS_MUTATION_NAME_IN_TEXT.test(decodeSourceEscapes(source)))
+  );
 }
 
 function identifierLooksCanonicalConfig(name: string): boolean {
@@ -753,6 +773,18 @@ describe("production config writer boundary", () => {
     `;
     expect(mayHoldRawWriter(importedAlias)).toBe(true);
     expect(mayHoldRawWriter(localWrapper)).toBe(true);
+    // A name spelled through an escape is the name to the parser, so the shortcut must not skip it either.
+    const escaped = {
+      unicodeIdentifier: 'import fs from "node:fs";\nfs.wr\\u0069teFileSync(getConfigPath(), "{}");',
+      bracedIdentifier: 'import fs from "node:fs";\nfs.wr\\u{69}teFileSync(getConfigPath(), "{}");',
+      hexString: 'import fs from "node:fs";\nfs["\\x77riteFileSync"](getConfigPath(), "{}");',
+      octalString: 'import fs from "node:fs";\nfs["\\167riteFileSync"](getConfigPath(), "{}");',
+      lineContinuation: 'import fs from "node:fs";\nfs["write\\\nFileSync"](getConfigPath(), "{}");',
+    };
+    for (const [form, source] of Object.entries(escaped)) {
+      expect(findRawCanonicalConfigWrites(source), form).toEqual(["2:writeFileSync"]);
+      expect(mayHoldRawWriter(source), form).toBe(true);
+    }
     for (const central of ["src/config/io.ts", "src/config/io-recovery.ts", "src/config/legacy-config-copy.ts"]) {
       expect(mayHoldRawWriter(await readRuntimeSource(central)), central).toBe(true);
     }
