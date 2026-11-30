@@ -3,8 +3,9 @@
  *
  * CLIProxyAPI reports the accounts behind it only on its management API; its chat client key has no usage route. So a
  * `"router-management"` usage read takes the management key the router panel linked on the provider's row, read here
- * on the server, with that row's own root. The caller (`infra/provider-usage.auth.ts`) hands both to the bundled
- * owner's usage fetch and nowhere else.
+ * on the server, with that row's own root. The callers (`infra/provider-usage.auth.ts` for the usage read,
+ * `agents/providers/router-management-read.ts` for the declaration read, B-2) hand both to the bundled owner's own hook
+ * and nowhere else.
  */
 
 import { getProvider, type ProviderRecord } from "../../agents/providers/store.js";
@@ -21,7 +22,12 @@ export type RouterManagementUsageKey =
   /** Linked, but the key can't be read now (Vault locked, item disabled or refused). */
   | { ok: false; linked: true; message: string };
 
+/** How the Vault's audit names the declaration read (router plan v2, B-2): which accounts and models are behind it. */
+export const ROUTER_DECLARATION_READ_PURPOSE = "read which accounts and models are behind the router";
+
 export type RouterManagementUsageKeyDeps = {
+  /** What the Vault's audit records the read as; the usage read by default. */
+  purpose?: string;
   getProvider?: (id: string) => ProviderRecord | undefined;
   readManagementKey?: (itemId: string) => Promise<RouterVaultReadResult>;
 };
@@ -36,7 +42,7 @@ export async function resolveRouterManagementUsageKey(
   }
   const read = await (
     deps.readManagementKey ??
-    ((itemId) => readRouterManagementKeySecret(itemId, { purpose: ROUTER_USAGE_READ_PURPOSE }))
+    ((itemId) => readRouterManagementKeySecret(itemId, { purpose: deps.purpose ?? ROUTER_USAGE_READ_PURPOSE }))
   )(target.managementKeyVaultItemId);
   if (!read.ok) {
     return { ok: false, linked: true, message: read.message };

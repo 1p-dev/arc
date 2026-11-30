@@ -347,10 +347,12 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       "compat:local",
       "antigravity",
     ]);
+    // Antigravity is Google's, so a Gemini id it serves carries no "via" tag (router plan v2, B-2): its picker group
+    // already names it.
     expect(getDiscoveredModelMetadata("cliproxy", "gemini-4-neon-xhigh")).toMatchObject({
       upstreams: ["antigravity"],
-      upstream: { kind: "antigravity", label: "Antigravity" },
     });
+    expect(getDiscoveredModelMetadata("cliproxy", "gemini-4-neon-xhigh")?.upstream).toBeUndefined();
     expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-5-5")?.upstreams).toEqual(["anthropic"]);
     expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-5-5")?.upstream).toBeUndefined();
     expect(getRouterUpstreams("cliproxy-remote")?.map((upstream) => upstream.id)).toEqual(["anthropic", "google"]);

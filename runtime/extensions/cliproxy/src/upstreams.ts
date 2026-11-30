@@ -2,9 +2,14 @@ import type {
   EnrichedRouterModel,
   ProviderDescribeUpstreamsContext,
   RouterIdentityHint,
+  RouterManagementAccount,
+  RouterManagementView,
   RouterModelUpstream,
   RouterUpstream,
+  RouterUpstreamAccount,
+  RouterUpstreamKind,
 } from "player-one/plugin-sdk/router-provider";
+import { cliProxyAccountStatus } from "./account-status.js";
 
 /**
  * Upstream channels behind CLIProxyAPI that publish model ids of their own.
@@ -110,7 +115,9 @@ const SLUG_RE = /[^a-z0-9]+/g;
  * maker's company instead, for the reason above. An `owned_by` that names no
  * company (an openai-compatibility entry) gets an upstream of its own.
  */
-export function describeCliProxyUpstreams(ctx: ProviderDescribeUpstreamsContext): RouterUpstream[] {
+export function describeCliProxyUpstreamsFromModelList(
+  ctx: Pick<ProviderDescribeUpstreamsContext, "models">,
+): RouterUpstream[] {
   const byId = new Map<string, RouterUpstream>();
   const add = (seed: Omit<RouterUpstream, "models" | "accounts" | "source">, modelId: string) => {
     const existing = byId.get(seed.id);
@@ -150,4 +157,174 @@ export function describeCliProxyUpstreams(ctx: ProviderDescribeUpstreamsContext)
     add({ id: `compat:${slug}`, company: slug, kind: "unknown", label: raw.ownedBy?.trim().slice(0, 40) ?? slug }, id);
   }
   return [...byId.values()];
+}
+
+type UpstreamSeed = { id: string; label: string; kind: RouterUpstreamKind };
+
+/**
+ * CLIProxyAPI's credential types as upstreams (plan-v2 B0's table): a sign-in is its plan (`claude` is Claude Code), a
+ * key is the company's API (a `claude` key is the Anthropic API). An API upstream keeps the model-list source's
+ * company id (`anthropic`, `openai`, `xai`), and Antigravity keeps `antigravity`, so ids stay stable across sources
+ * where they mean the same thing; a sign-in plan the model list can't see gets its own id (`claude-code`, `codex`).
+ */
+const CREDENTIAL_TYPES: Readonly<Record<string, { company: string; signIn: UpstreamSeed; key: UpstreamSeed }>> = {
+  claude: {
+    company: "anthropic",
+    signIn: { id: "claude-code", label: "Claude Code", kind: "subscription" },
+    key: { id: "anthropic", label: "Anthropic API", kind: "api" },
+  },
+  codex: {
+    company: "openai",
+    signIn: { id: "codex", label: "Codex", kind: "subscription" },
+    key: { id: "openai", label: "OpenAI API", kind: "api" },
+  },
+  antigravity: {
+    company: "google",
+    signIn: { id: "antigravity", label: "Antigravity", kind: "subscription" },
+    key: { id: "antigravity", label: "Antigravity", kind: "subscription" },
+  },
+  xai: {
+    company: "xai",
+    signIn: { id: "grok", label: "Grok", kind: "subscription" },
+    key: { id: "xai", label: "xAI API", kind: "api" },
+  },
+  kimi: {
+    company: "moonshot",
+    signIn: { id: "kimi-code", label: "Kimi Code", kind: "subscription" },
+    key: { id: "moonshot", label: "Kimi API", kind: "api" },
+  },
+  gemini: {
+    company: "google",
+    signIn: { id: "gemini", label: "Gemini", kind: "subscription" },
+    key: { id: "gemini-api", label: "Gemini API", kind: "api" },
+  },
+  "gemini-cli": {
+    company: "google",
+    signIn: { id: "gemini-cli", label: "Gemini CLI", kind: "subscription" },
+    key: { id: "gemini-cli", label: "Gemini CLI", kind: "subscription" },
+  },
+  vertex: {
+    company: "google",
+    signIn: { id: "vertex", label: "Vertex AI", kind: "api" },
+    key: { id: "vertex", label: "Vertex AI", kind: "api" },
+  },
+  aistudio: {
+    company: "google",
+    signIn: { id: "aistudio", label: "AI Studio", kind: "api" },
+    key: { id: "aistudio", label: "AI Studio", kind: "api" },
+  },
+};
+
+/** An openai-compatibility entry's credential type: `openai-compatibility` or `openai-compatibility-<name>`. */
+const COMPAT_TYPE_RE = /^openai-compatibility(?:-(?<name>.+))?$/u;
+
+function slug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(SLUG_RE, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 31);
+}
+
+/** The upstream one account belongs to, by its credential type; an unknown type is its own, kind unknown. */
+function upstreamSeedFor(account: RouterManagementAccount): (UpstreamSeed & { company: string }) | undefined {
+  const known = CREDENTIAL_TYPES[account.type];
+  if (known) {
+    return { ...(account.signIn ? known.signIn : known.key), company: known.company };
+  }
+  const compat = COMPAT_TYPE_RE.exec(account.type);
+  if (compat) {
+    const name = slug(compat.groups?.name ?? "openai-compatibility");
+    return name
+      ? { id: `compat:${name}`, label: compat.groups?.name ?? "OpenAI-compatible", kind: "api", company: name }
+      : undefined;
+  }
+  const name = slug(account.type);
+  return name ? { id: name, label: account.type.slice(0, 40), kind: "unknown", company: name } : undefined;
+}
+
+/** What a person reads for one account: a sign-in's label or email; a key by its plan and number, never itself. */
+function accountLabel(account: RouterManagementAccount, planLabel: string, keyNumber: number): string {
+  return account.signIn ? (account.label ?? account.email ?? planLabel) : `${planLabel} key ${keyNumber}`;
+}
+
+/**
+ * What is behind a CLIProxyAPI router from its management API (source `management`): one upstream per plan, with its
+ * accounts and the models those accounts serve. A model two plans serve (Claude Opus on Claude Code and Antigravity)
+ * is in both. A listed id no account claims falls back to the model-list reading, unless that would land it in a plan
+ * the router didn't name for it.
+ */
+export function describeCliProxyUpstreamsFromManagement(
+  management: RouterManagementView,
+  listed: ProviderDescribeUpstreamsContext["models"],
+): RouterUpstream[] {
+  const byId = new Map<string, RouterUpstream>();
+  const keyNumbers = new Map<string, number>();
+  const plans = new Map<string, Set<string | undefined>>();
+  for (const account of management.accounts) {
+    const seed = upstreamSeedFor(account);
+    if (!seed) {
+      continue;
+    }
+    let upstream = byId.get(seed.id);
+    if (!upstream) {
+      upstream = {
+        id: seed.id,
+        company: seed.company,
+        kind: seed.kind,
+        label: seed.label,
+        accounts: [],
+        models: [],
+        source: "management",
+      };
+      byId.set(seed.id, upstream);
+    }
+    const keyNumber = account.signIn ? 0 : (keyNumbers.get(seed.id) ?? 0) + 1;
+    keyNumbers.set(seed.id, keyNumber);
+    const { status, retryAt } = cliProxyAccountStatus(account, management.observedAt);
+    const entry: RouterUpstreamAccount = {
+      ref: account.ref,
+      label: accountLabel(account, seed.label, keyNumber),
+      status,
+      ...(retryAt !== undefined ? { retryAt } : {}),
+    };
+    upstream.accounts.push(entry);
+    plans.set(seed.id, (plans.get(seed.id) ?? new Set()).add(account.plan));
+    for (const model of account.models) {
+      if (!upstream.models.includes(model.id)) {
+        upstream.models.push(model.id);
+      }
+    }
+  }
+  // The plan's own name (Codex `plus`) only when every account on it says the same.
+  for (const [id, named] of plans) {
+    const [only] = [...named];
+    const upstream = byId.get(id);
+    if (upstream && named.size === 1 && only) {
+      upstream.plan = only;
+    }
+  }
+  const claimed = new Set([...byId.values()].flatMap((upstream) => upstream.models));
+  const leftover = listed.filter((raw) => !claimed.has(raw.id.trim()));
+  for (const fallback of describeCliProxyUpstreamsFromModelList({ models: leftover })) {
+    const existing = byId.get(fallback.id);
+    if (!existing) {
+      byId.set(fallback.id, fallback);
+    } else if (fallback.kind !== "unknown" && existing.kind === fallback.kind) {
+      // The list itself names the plan (Antigravity's own ids): the router says this plan serves them.
+      existing.models.push(...fallback.models.filter((id) => !existing.models.includes(id)));
+    }
+    // Otherwise the id would claim a plan the router didn't name for it: those rows go under "Other".
+  }
+  return [...byId.values()];
+}
+
+/**
+ * What is behind a CLIProxyAPI router: from its management API when core read it (a management key is linked), else
+ * from its own model list.
+ */
+export function describeCliProxyUpstreams(ctx: ProviderDescribeUpstreamsContext): RouterUpstream[] {
+  return ctx.management
+    ? describeCliProxyUpstreamsFromManagement(ctx.management, ctx.models)
+    : describeCliProxyUpstreamsFromModelList(ctx);
 }

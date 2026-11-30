@@ -26,11 +26,13 @@ export type RouterModelBilling = {
 };
 
 /**
- * The service behind a router that serves one of its models, when that is not
- * the model's maker (for example Antigravity serving Claude). `kind` is a short
- * stable id, `label` what a person reads.
+ * The "via" tag on a router row: the one upstream that serves it, when the
+ * router says which plan that is and it is not the model's maker's own company
+ * (Antigravity serving Claude). A row in a picker group already reads its plan
+ * from the group, so the tag is kept only where it still tells something.
  */
 export type RouterModelUpstream = {
+  /** The upstream's id in the router's declaration (`antigravity`, `compat:my-lan-box`), not a kind. */
   kind: string;
   label: string;
 };
@@ -199,4 +201,74 @@ export type ProviderDescribeUpstreamsContext = {
   baseUrl: string;
   /** The router's own `/models` answer, as discovery parsed it. */
   models: readonly DiscoveredRouterModelRaw[];
+  /**
+   * What the router's management API reports about the accounts behind it, read by core with the management key the
+   * router panel linked (plan-v2 B-2), already stripped of every key and token. Absent when no key is linked or the
+   * read failed: the hook then declares from `models` alone.
+   */
+  management?: RouterManagementView;
+};
+
+/** One model an account serves, as the router's management API names it. */
+export type RouterManagementModel = {
+  id: string;
+  displayName?: string;
+  ownedBy?: string;
+};
+
+/**
+ * One account behind a router, as core hands it to `describeUpstreams`. Never a key or a token: no `account` field
+ * (the raw key on an API-key account), no `id_token` beyond Codex's plan, no file name or path, and no label or email
+ * on an account that isn't a sign-in (a key account's label can be its key).
+ */
+export type RouterManagementAccount = {
+  /** The router's own handle (CLIProxyAPI's `auth_index`). */
+  ref: string;
+  /** The router's credential type, lower case (`claude`, `codex`, `antigravity`, `openai-compatibility-<name>`). */
+  type: string;
+  /** A sign-in (OAuth) account, not a key. */
+  signIn: boolean;
+  /** Sign-ins only: the router's label for the account. */
+  label?: string;
+  /** Sign-ins only: the account's email. */
+  email?: string;
+  /** The plan the account is on, when the router says (Codex's `plus`). */
+  plan?: string;
+  status?: string;
+  disabled: boolean;
+  unavailable: boolean;
+  requiresSignIn: boolean;
+  quotaBlocked: boolean;
+  /** When the router will try the account again (epoch ms). */
+  nextRetryAt?: number;
+  /** The account's cooldowns: `credential` scope covers the whole account, `model` one model. */
+  cooldowns: Array<{ scope: string; retryAt?: number }>;
+  /** The models this account serves. */
+  models: RouterManagementModel[];
+};
+
+/** Everything core read from a router's management API, stripped (see `RouterManagementAccount`). */
+export type RouterManagementView = {
+  observedAt: number;
+  accounts: RouterManagementAccount[];
+};
+
+/**
+ * What a router's bundled plugin read from its management API, raw, for core to strip: the account list and, per
+ * account ref, that account's models. Core never hands this on as it is.
+ */
+export type RouterManagementRead =
+  | { ok: true; credentials: unknown; modelsByRef: Record<string, unknown> }
+  | { ok: false; error: string };
+
+/**
+ * `readRouterManagement` context: the management key the router panel linked, the root it was linked on, and a
+ * fetch core guards (a key the router refused is not sent again while its hold lasts).
+ */
+export type ProviderReadRouterManagementContext = {
+  provider: string;
+  token: string;
+  routerRoot: string;
+  timeoutMs: number;
+  fetchFn: typeof fetch;
 };

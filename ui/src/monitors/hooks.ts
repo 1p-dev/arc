@@ -690,6 +690,10 @@ export interface RouterUpstreamInfo {
   plan?: string;
   models?: string[];
   source?: "management" | "model-list" | "declared";
+  /** How many accounts the router has on this plan (0 when it doesn't say); the accounts themselves aren't sent here. */
+  accountCount?: number;
+  /** The worst state among those accounts. */
+  worstStatus?: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
 }
 
 /** What is behind one router the list has rows from (models.list's `routers` block). */

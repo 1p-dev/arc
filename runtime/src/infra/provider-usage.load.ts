@@ -1,6 +1,7 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";
 import {
   resolveProviderUsageSnapshotWithPlugin,
   resolveRouterManagementUsageSnapshotWithPlugin,
@@ -126,23 +127,37 @@ async function resolveProviderUsageSnapshotRaw(params: {
     fetchFn: params.fetchFn,
   };
   const router = params.auth.routerManagement;
-  // A router's management key goes only to its bundled owner's own usage hook, never through the composed provider.
-  const pluginSnapshot = router
-    ? await resolveRouterManagementUsageSnapshotWithPlugin({
-        pluginId: router.pluginId,
+  // A router's management key goes only to its bundled owner's own usage hook, never through the composed provider,
+  // and through a fetch that holds a refused key (shared with the declaration read, `management-hold.ts`).
+  const guard = router
+    ? guardRouterManagementFetch({
         provider: params.auth.provider,
-        config: params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-        context: { ...context, routerRoot: router.routerRoot },
+        managementKey: params.auth.token,
+        fetchFn: params.fetchFn,
       })
-    : await resolveProviderUsageSnapshotWithPlugin({
-        provider: params.auth.provider,
-        config: params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-        context,
-      });
+    : undefined;
+  const pluginSnapshot =
+    router && guard
+      ? await resolveRouterManagementUsageSnapshotWithPlugin({
+          pluginId: router.pluginId,
+          provider: params.auth.provider,
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          context: {
+            ...context,
+            fetchFn: guard.fetchFn,
+            routerRoot: router.routerRoot,
+            routerManagementHeldUntil: guard.heldUntil,
+          },
+        })
+      : await resolveProviderUsageSnapshotWithPlugin({
+          provider: params.auth.provider,
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          context,
+        });
   if (pluginSnapshot) {
     return pluginSnapshot;
   }

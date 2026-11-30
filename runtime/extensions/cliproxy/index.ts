@@ -2,6 +2,7 @@ import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
+import { readCliProxyManagement } from "./src/management-read.js";
 import {
   enrichCliProxyDiscoveredModels,
   generateCliProxyModelAliasesYaml,
@@ -125,6 +126,9 @@ export default definePluginEntry({
           pluginConfig,
         }),
       describeUpstreams: (ctx) => describeCliProxyUpstreams(ctx),
+      // What is behind the router from its management API (router plan v2, B-2): core calls this only on the bundled
+      // owner of the `"router-management"` usage below, with the key it resolved and a fetch it guards.
+      readRouterManagement: async (ctx) => await readCliProxyManagement(ctx),
       probeRouterCapabilities: (ctx) =>
         probeRouterCapabilitiesDefault({
           ...ctx,
@@ -139,6 +143,7 @@ export default definePluginEntry({
         await fetchCliProxyUsageSnapshot({
           token: ctx.token,
           routerRoot: ctx.routerRoot,
+          routerManagementHeldUntil: ctx.routerManagementHeldUntil,
           timeoutMs: ctx.timeoutMs,
           fetchFn: ctx.fetchFn,
         }),

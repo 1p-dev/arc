@@ -121,7 +121,10 @@ export type ModelCatalogEntry = {
   mappingStatus?: RouterModelMappingStatus;
   /** Billing posture reported directly by a router (never invented). */
   billing?: RouterModelBilling;
-  /** The service behind a router that serves this id, when it is not the maker (for example Antigravity). */
+  /**
+   * The "via" tag: the one upstream serving this router id, when the router names its plan and it is not the maker's
+   * own company (Antigravity serving Claude). `kind` carries the upstream's id in the router's declaration.
+   */
   upstream?: RouterModelUpstream;
   /** Ids of the router's upstreams that serve this id (`models.list` sends the declarations in `routers`). */
   upstreams?: string[];

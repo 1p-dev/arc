@@ -17,6 +17,7 @@ import {
   type RouterUsageAccount,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
+import { cliProxyAccountStatus } from "./account-status.js";
 import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 import { CLIPROXY_PROVIDER_ID } from "./wires.js";
 
@@ -197,29 +198,22 @@ type CredentialAccount = RouterUsageAccount & {
 };
 
 function accountStatus(entry: Record<string, unknown>, now: number): Pick<RouterUsageAccount, "status" | "retryAt"> {
-  const nextRetry = isoTime(entry.next_retry_after);
-  const cooldowns = Array.isArray(entry.cooldowns) ? entry.cooldowns.filter(isRecord) : [];
-  const credentialCooldown = cooldowns
-    .filter((cooldown) => cooldown.scope === "credential")
-    .map((cooldown) => isoTime(cooldown.retry_at))
-    .filter((at): at is number => at !== undefined && at > now);
-  if (entry.disabled === true) {
-    return { status: "disabled" };
-  }
-  if (entry.requires_sign_in === true) {
-    return { status: "needs-sign-in" };
-  }
-  if (entry.quota_blocked === true) {
-    return { status: "blocked", ...(nextRetry !== undefined ? { retryAt: nextRetry } : {}) };
-  }
-  if (credentialCooldown.length > 0 || (entry.unavailable === true && nextRetry !== undefined && nextRetry > now)) {
-    const retryAt = credentialCooldown.length > 0 ? Math.max(...credentialCooldown) : nextRetry;
-    return { status: "cooling", ...(retryAt !== undefined ? { retryAt } : {}) };
-  }
-  if (text(entry.status) === "error" || entry.unavailable === true) {
-    return { status: "error" };
-  }
-  return { status: "active" };
+  const nextRetryAt = isoTime(entry.next_retry_after);
+  return cliProxyAccountStatus(
+    {
+      status: text(entry.status),
+      disabled: entry.disabled === true,
+      unavailable: entry.unavailable === true,
+      requiresSignIn: entry.requires_sign_in === true,
+      quotaBlocked: entry.quota_blocked === true,
+      ...(nextRetryAt !== undefined ? { nextRetryAt } : {}),
+      cooldowns: (Array.isArray(entry.cooldowns) ? entry.cooldowns.filter(isRecord) : []).map((cooldown) => {
+        const retryAt = isoTime(cooldown.retry_at);
+        return { scope: text(cooldown.scope) ?? "", ...(retryAt !== undefined ? { retryAt } : {}) };
+      }),
+    },
+    now,
+  );
 }
 
 function recentRequests(entry: Record<string, unknown>): RouterUsageAccount["recentRequests"] {
@@ -431,6 +425,7 @@ async function readCliProxyUsage(params: {
   fetchFn: typeof fetch;
   signal: AbortSignal;
   now: () => number;
+  heldUntil?: () => number | undefined;
 }): Promise<ProviderUsageSnapshot> {
   const now = params.now();
   const root = resolveCliProxyManagementRoot(params.routerRoot);
@@ -447,7 +442,12 @@ async function readCliProxyUsage(params: {
     signal: params.signal,
   });
   if (res.status === 401 || res.status === 403) {
-    return managementKeyRejectedSnapshot(res.status, (await res.text().catch(() => "")).slice(0, 400), now);
+    return managementKeyRejectedSnapshot(
+      res.status,
+      (await res.text().catch(() => "")).slice(0, 400),
+      now,
+      params.heldUntil?.(),
+    );
   }
   if (!res.ok) {
     return routerErrorSnapshot(
@@ -490,36 +490,18 @@ function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnap
 }
 
 /**
- * How long a rejected management key is left alone. CLIProxyAPI bans a client address from its whole management API
- * (the operator's own panel included) for 30 minutes after 5 wrong keys (`handler.go` AuthenticateManagementKey).
- * Core reads again at once when the linked key changes (the usage coordinator compares the key it holds); with the
- * same key it waits this long, so a wrong key costs the address one failure a day, never a ban loop.
- */
-export const CLIPROXY_REJECTED_KEY_HOLD_MS = 24 * 60 * 60 * 1000;
-/** Never sooner than this after the router refuses, whatever it says. */
-export const CLIPROXY_REJECTED_KEY_MIN_BACKOFF_MS = 30 * 60 * 1000;
-
-/** "Try again in 29m12s" from CLIProxyAPI's ban answer, in ms. */
-function banRemainingMs(body: string): number | undefined {
-  const match = /try again in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/iu.exec(body);
-  if (!match?.[1]) {
-    return undefined;
-  }
-  const part = (unit: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)${unit}`, "u").exec(match[1])?.[1] ?? 0);
-  const ms = (part("h") * 3600 + part("m") * 60 + part("s")) * 1000;
-  return ms > 0 ? ms : undefined;
-}
-
-/**
  * The router refused the management key (401), or refuses this address (403: banned after wrong keys, or remote
  * management off). Its own state, never "Update API key" (that names the chat client key): the tile stays and says
- * the management key was rejected, and the read is held so Arc never walks the address into a ban.
+ * the management key was rejected. Core holds the key (`gateway/router-panel/management-hold.ts`, shared with the
+ * declaration read) so Arc never walks the address into a ban; the snapshot's `retryAt` is that hold.
  */
-function managementKeyRejectedSnapshot(status: 401 | 403, body: string, now: number): ProviderUsageSnapshot {
+function managementKeyRejectedSnapshot(
+  status: 401 | 403,
+  body: string,
+  now: number,
+  heldUntil: number | undefined,
+): ProviderUsageSnapshot {
   const banned = status === 403 && /banned/iu.test(body);
-  const hold = banned
-    ? Math.max(CLIPROXY_REJECTED_KEY_MIN_BACKOFF_MS, (banRemainingMs(body) ?? 0) + 60_000)
-    : CLIPROXY_REJECTED_KEY_HOLD_MS;
   const message = banned
     ? "CLIProxyAPI has locked this address out of its management API after wrong management keys. Link the right key in the router's panel on Accounts; Arc waits for the lock to lift before it reads usage again."
     : "CLIProxyAPI refused the management key linked in its router panel. Link the right key on Accounts; Arc reads usage again as soon as the key changes, and won't retry this one so the router doesn't lock this address out.";
@@ -539,7 +521,12 @@ function managementKeyRejectedSnapshot(status: 401 | 403, body: string, now: num
     windows: [],
     error: "Management key rejected",
     issue,
-    refreshIssue: { message: "Management key rejected", observedAt: now, retryAt: now + hold, issue },
+    refreshIssue: {
+      message: "Management key rejected",
+      observedAt: now,
+      ...(heldUntil !== undefined ? { retryAt: heldUntil } : {}),
+      issue,
+    },
   });
 }
 
@@ -547,6 +534,7 @@ function managementKeyRejectedSnapshot(status: 401 | 403, body: string, now: num
 export async function fetchCliProxyUsageSnapshot(ctx: {
   token: string;
   routerRoot?: string;
+  routerManagementHeldUntil?: () => number | undefined;
   timeoutMs: number;
   fetchFn: typeof fetch;
   now?: () => number;
@@ -561,6 +549,7 @@ export async function fetchCliProxyUsageSnapshot(ctx: {
           fetchFn: ctx.fetchFn,
           signal,
           now: ctx.now ?? Date.now,
+          heldUntil: ctx.routerManagementHeldUntil,
         }),
       { timeoutMs: ctx.timeoutMs, label: "CLIProxyAPI usage" },
     );

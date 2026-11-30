@@ -37,6 +37,7 @@ import {
 } from "./discovery-cache.js";
 import { setProviderCredentialRefusedSink, type ProviderCredentialRefusedEvent } from "./events.js";
 import { KNOWN_PROVIDERS } from "./known-providers.js";
+import { getRouterManagementView, setRouterManagementView } from "./router-management-view.js";
 import type { ProviderRecord } from "./store.js";
 
 const model = (id: string): ModelDefinitionConfig => ({
@@ -439,5 +440,71 @@ describe("provider discovery skips curated providers", () => {
     expect(openaiCompat).toHaveBeenCalledWith(expect.objectContaining({ label: "vllm-box" }));
     expect(getDiscoveredModels(CURATED_ID)).toEqual([]);
     expect(getDiscoveredModels("vllm-box").map((m) => m.id)).toEqual(["listed"]);
+  });
+});
+
+describe("the router's management view rides the discovery pass (router plan v2, B-2)", () => {
+  const VIEW = { observedAt: 1, accounts: [] };
+  const discover: DiscoverFns = { ollama: async () => [], openaiCompat: async () => [model("claude-haiku-5-5")] };
+
+  it("reads it for a CLIProxyAPI router whose models landed, and for no other provider", async () => {
+    const readManagement = vi.fn(async (_id: string) => VIEW);
+    await refreshProviderDiscovery({
+      discover,
+      providers: [
+        rec({ id: "cliproxy", type: "cliproxy" }),
+        rec({ id: "router-b", type: "cliproxy" }),
+        rec({ id: "vllm-box" }),
+      ],
+      readManagement,
+      now: 1,
+    });
+    expect(readManagement.mock.calls.map(([id]) => id)).toEqual(["cliproxy", "router-b"]);
+    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
+    expect(getRouterManagementView("vllm-box")).toBeUndefined();
+  });
+
+  it("drops it when the read fails or throws, for that router only", async () => {
+    setRouterManagementView("cliproxy", VIEW);
+    setRouterManagementView("router-b", VIEW);
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "cliproxy", type: "cliproxy" }), rec({ id: "router-b", type: "cliproxy" })],
+      readManagement: async (id) => {
+        if (id === "router-b") {
+          throw new Error("boom");
+        }
+        return undefined;
+      },
+      now: 1,
+    });
+    expect(getRouterManagementView("cliproxy")).toBeUndefined();
+    expect(getRouterManagementView("router-b")).toBeUndefined();
+    expect(getDiscoveredModels("router-b").map((m) => m.id)).toEqual(["claude-haiku-5-5"]);
+  });
+
+  it("never lets one router's failed read blank another's view", async () => {
+    const other = { observedAt: 2, accounts: [] };
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "router-b", type: "cliproxy" }), rec({ id: "cliproxy", type: "cliproxy" })],
+      readManagement: async (id) => (id === "router-b" ? other : undefined),
+      now: 1,
+    });
+    expect(getRouterManagementView("router-b")).toBe(other);
+    expect(getRouterManagementView("cliproxy")).toBeUndefined();
+  });
+
+  it("keeps it, and reads nothing, when the router's model list didn't land", async () => {
+    setRouterManagementView("cliproxy", VIEW);
+    const readManagement = vi.fn(async (_id: string) => undefined);
+    await refreshProviderDiscovery({
+      discover: { ollama: async () => [], openaiCompat: async () => [] },
+      providers: [rec({ id: "cliproxy", type: "cliproxy" })],
+      readManagement,
+      now: 1,
+    });
+    expect(readManagement).not.toHaveBeenCalled();
+    expect(getRouterManagementView("cliproxy")).toBe(VIEW);
   });
 });

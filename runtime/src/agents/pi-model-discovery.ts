@@ -37,6 +37,7 @@ import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { getRouterManagementView } from "./providers/router-management-view.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 import {
   filterSameOriginWireBaseUrls,
@@ -47,6 +48,8 @@ import {
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
 import {
   clearRouterUpstreams,
+  makerCompanyOfCanonicalRef,
+  makerCompanyOfOwnedBy,
   sanitizeRouterUpstreams,
   setRouterUpstreams,
   upstreamIdsForModel,
@@ -645,13 +648,20 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     // each row's upstreams and its tag come from it, never from the row hook.
     // A declaration that throws costs only this router's declaration.
     let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
+    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
+    const management = getRouterManagementView(rec.id);
     try {
       upstreams =
         rawModels.length > 0
           ? sanitizeRouterUpstreams(
               describeProviderRouterUpstreams({
                 provider: rec.id,
-                context: { provider: rec.id, baseUrl: rec.baseUrl, models: rawModels },
+                context: {
+                  provider: rec.id,
+                  baseUrl: rec.baseUrl,
+                  models: rawModels,
+                  ...(management ? { management } : {}),
+                },
               }),
               rawModels.map((raw) => raw.id),
             )
@@ -660,11 +670,17 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
       upstreams = [];
     }
     setRouterUpstreams(rec.id, upstreams);
+    const ownedByById = new Map(rawModels.map((raw) => [raw.id, raw.ownedBy] as const));
     try {
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
           const servedBy = upstreamIdsForModel(upstreams, model.id);
-          const upstreamTag = upstreamTagForModel(upstreams, model.id);
+          // The maker from the catalogue, else from the router's own `owned_by` for a row the catalogue doesn't know.
+          const upstreamTag = upstreamTagForModel(
+            upstreams,
+            model.id,
+            makerCompanyOfCanonicalRef(model.canonicalRef) ?? makerCompanyOfOwnedBy(ownedByById.get(model.id)),
+          );
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
