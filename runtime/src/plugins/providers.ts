@@ -188,8 +188,7 @@ function resolveEffectiveManifestPluginsForProvider(params: {
     (plugin) => plugin.origin === "bundled" && pluginOwnsProvider(plugin, normalizedProvider),
   );
   const bundledOwnerIds = new Set(bundledOwners.map((plugin) => plugin.id));
-  const isBundledOrCurated =
-    bundledOwners.length > 0 || curatedProviderFileId(normalizedProvider) !== undefined;
+  const isBundledOrCurated = bundledOwners.length > 0 || curatedProviderFileId(normalizedProvider) !== undefined;
 
   return orderedActive.filter((plugin) => {
     if (plugin.operatorExtension === true) {
@@ -681,7 +680,9 @@ export function resolveAllHarnessSignInPluginScope(
   const { orderedActive } = selectActiveProviderManifests(params);
   const matched = orderedActive.filter((plugin) => {
     if (plugin.origin === "bundled" || plugin.operatorExtension === true) {
-      return Object.values(plugin.providerSignIn ?? {}).some((caps) => Boolean(normalizeHarnessKey(caps?.harnessSignIn)));
+      return Object.values(plugin.providerSignIn ?? {}).some((caps) =>
+        Boolean(normalizeHarnessKey(caps?.harnessSignIn)),
+      );
     }
     return plugin.providers.length > 0;
   });
@@ -1039,7 +1040,8 @@ export function resolveNonBundledProviderPluginIds(params: {
     .filter(
       (plugin) =>
         plugin.origin !== "bundled" &&
-        (plugin.providers.length > 0 || (plugin.operatorExtension === true && (plugin.providerAttachments?.length ?? 0) > 0)),
+        (plugin.providers.length > 0 ||
+          (plugin.operatorExtension === true && (plugin.providerAttachments?.length ?? 0) > 0)),
     )
     .map((plugin) => plugin.id)
     .toSorted((left, right) => left.localeCompare(right));

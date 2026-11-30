@@ -52,10 +52,7 @@ export type UsageProviderResolverParams = {
  */
 export type UsageProviderResolver = (params?: UsageProviderResolverParams) => readonly string[] | undefined;
 
-export type UsageProviderLabelResolver = (
-  provider: string,
-  params?: UsageProviderResolverParams,
-) => string | undefined;
+export type UsageProviderLabelResolver = (provider: string, params?: UsageProviderResolverParams) => string | undefined;
 
 let usageProviderResolver: UsageProviderResolver | undefined;
 let usageProviderLabelResolver: UsageProviderLabelResolver | undefined;

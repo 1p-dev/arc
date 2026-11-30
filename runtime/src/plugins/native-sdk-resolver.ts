@@ -128,10 +128,10 @@ function ensureHookInstalled(): boolean {
  * it can resolve `player-one/plugin-sdk/*` natively against the gateway's
  * compiled `dist/` modules without going through Jiti.
  */
-export function registerNativeOperatorSdkRoot(params: {
-  rootDir: string;
-  modulePath?: string;
-}): { hooksInstalled: boolean; hasCompiledSdk: boolean } {
+export function registerNativeOperatorSdkRoot(params: { rootDir: string; modulePath?: string }): {
+  hooksInstalled: boolean;
+  hasCompiledSdk: boolean;
+} {
   const resolvedRoot = safeRealpathSync(params.rootDir) ?? path.resolve(params.rootDir);
   state.trustedRoots.add(resolvedRoot);
 

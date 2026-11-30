@@ -137,8 +137,7 @@ export function resolveAvailableProviders(params: {
   // non-bundled copy must never hide a bundled provider from `providers.available`.
   const activeNonBundled = registry.plugins.filter(
     (plugin) =>
-      plugin.origin !== "bundled" &&
-      isPluginIncludedForManifestRead(plugin, effectiveRawConfig, rawPluginsConfig),
+      plugin.origin !== "bundled" && isPluginIncludedForManifestRead(plugin, effectiveRawConfig, rawPluginsConfig),
   );
   const nonBundledIds = [...new Set(activeNonBundled.map((plugin) => plugin.id))];
   const operatorReplacedProviders = new Set(

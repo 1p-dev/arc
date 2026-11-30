@@ -142,12 +142,12 @@ describe("customers' view unchanged when no operator pack is installed", () => {
       authMode: "oauth-accounts",
       signInOnlyMeter: true,
     });
-    expect(resolveSignInPluginScopeForCapability({ provider: "anthropic", capability: "webOAuth", config: cfg })).toEqual(
-      {
-        pluginIds: ["anthropic"],
-        bundledIds: ["anthropic"],
-      },
-    );
+    expect(
+      resolveSignInPluginScopeForCapability({ provider: "anthropic", capability: "webOAuth", config: cfg }),
+    ).toEqual({
+      pluginIds: ["anthropic"],
+      bundledIds: ["anthropic"],
+    });
     expect(resolveMessagesForwardPluginScope({ provider: "anthropic", config: cfg })).toEqual({
       pluginIds: ["anthropic"],
       bundledIds: ["anthropic"],

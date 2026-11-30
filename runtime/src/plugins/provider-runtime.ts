@@ -939,7 +939,11 @@ export function warmProviderBootPlugins(
     (id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id),
   );
   const activeIds = [
-    ...new Set([...activeBundledIds, ...(disabledGlobally && blockedBundledIds.length > 0 ? [] : allOperatorIds), ...enabledNonBundledIds]),
+    ...new Set([
+      ...activeBundledIds,
+      ...(disabledGlobally && blockedBundledIds.length > 0 ? [] : allOperatorIds),
+      ...enabledNonBundledIds,
+    ]),
   ].toSorted((a, b) => a.localeCompare(b));
 
   const loadedActive =

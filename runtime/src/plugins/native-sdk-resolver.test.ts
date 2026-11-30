@@ -4,10 +4,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
 import { clearPluginManifestRegistryCache } from "./manifest-registry.js";
-import {
-  registerNativeOperatorSdkRoot,
-  resetNativeOperatorSdkResolverForTest,
-} from "./native-sdk-resolver.js";
+import { registerNativeOperatorSdkRoot, resetNativeOperatorSdkResolverForTest } from "./native-sdk-resolver.js";
 import type { OperatorExtension } from "./operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "./operator-extensions/state.js";
 import { clearProviderRuntimeHookCache, resolveProviderWebOAuthWithPlugin } from "./provider-runtime.js";

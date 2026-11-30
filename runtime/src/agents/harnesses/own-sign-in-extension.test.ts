@@ -28,8 +28,8 @@ import {
   provisionCliFromCanonical,
   resolveCanonicalCliHarness,
 } from "../claude-cli-provision.js";
-import { machineSignInLine } from "../tools/providers-machine-sign-in.js";
 import { deleteProvider, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { machineSignInLine } from "../tools/providers-machine-sign-in.js";
 import { harnessSignIn, harnessSignInForProvider } from "./sign-in.js";
 
 const tmpDirs: string[] = [];
