@@ -46,6 +46,33 @@ export interface RouterPanelStatus {
   ready: boolean;
   reason?: RouterPanelUnavailableReason;
   reasonDetail?: string;
+  /** Links to the router's own Management Center and its priority list, built server-side from the stored address. */
+  links?: RouterManagementLinks;
+}
+
+export interface RouterManagementLinks {
+  management: string;
+  priorityList: string;
+}
+
+/** A link from the server is shown only when it is http(s) and ends at the router's own Management Center page. */
+export function isRouterManagementLink(url: string | undefined, hash: "" | "#/routing"): url is string {
+  if (typeof url !== "string") {
+    return false;
+  }
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      parsed.pathname.endsWith("/management.html") &&
+      parsed.hash === hash
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface RouterPanelSigninResult {

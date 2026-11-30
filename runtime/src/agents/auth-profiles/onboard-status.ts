@@ -453,6 +453,11 @@ export type ProviderInfo = {
   usageKind?: "router-accounts" | "cpa-key-billing";
   /** Display label for that usage tile (`resolveUsageProviderLabel`), attached beside `usageKind`. */
   usageLabel?: string;
+  /**
+   * The account is a CLIProxyAPI router's, by its provider id or, for a named instance (`cliproxy-2`), its stored
+   * type: Accounts shows the router's own controls (`routers.panel.status`) in its window.
+   */
+  routerType?: "cliproxy";
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -577,12 +582,20 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
   const facts = new Map<string, RouterAddressFacts>();
   for (const row of rows) {
     const id = row.id.trim().toLowerCase();
+    // A named router instance (old F8: `cliproxy-2`, type `cliproxy`) is a router by its stored type.
+    const namedRouter = row.type.trim().toLowerCase() === "cliproxy";
     if (!isUserAddressProvider(id)) {
+      // Its address facts (Needs address, Change) stay with the connect card's own provider; the window still gets
+      // the router's controls.
+      if (namedRouter) {
+        facts.set(id, { routerType: "cliproxy" });
+      }
       continue;
     }
     const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
     const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId ? { routerKeyLinked: true as const } : {};
     facts.set(id, {
+      ...(id === "cliproxy" || namedRouter ? { routerType: "cliproxy" as const } : {}),
       ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }),
       ...linked,
     });
@@ -590,7 +603,7 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
   return facts;
 }
 
-type RouterAddressFacts = { needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
+type RouterAddressFacts = { routerType?: "cliproxy"; needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
 
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
@@ -1036,6 +1049,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
     if (facts?.routerKeyLinked) {
       row.routerKeyLinked = true;
+    }
+    if (facts?.routerType) {
+      row.routerType = facts.routerType;
     }
   }
 

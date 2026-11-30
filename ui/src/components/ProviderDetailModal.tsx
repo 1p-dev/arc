@@ -142,6 +142,7 @@ export function ProviderDetailModal({
   settingOwnerBilling,
   settingOwnerBillingModel,
   showRouterPanelControls,
+  routerType,
   address,
 }: {
   open: boolean;
@@ -193,6 +194,8 @@ export function ProviderDetailModal({
   settingOwnerBillingModel?: string | null;
   /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
   showRouterPanelControls?: boolean;
+  /** The account is a CLIProxyAPI router's under another id (a named instance, `cliproxy-2`), by its stored type. */
+  routerType?: "cliproxy";
   /** A router's address (CLIProxyAPI), shown as the Address fact; `onChange` adds its Change (Accounts only). */
   address?: AddressFact;
 }) {
@@ -224,7 +227,8 @@ export function ProviderDetailModal({
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
     const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId) || Boolean(ownerBilling && profileId);
     const noDetails = nothingToSay && !twoColumns;
-    const routerPanelEligible = Boolean(showRouterPanelControls) && isCliProxyRouterProviderId(providerId);
+    const routerPanelEligible =
+      Boolean(showRouterPanelControls) && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
     const factsColumn =
       facts.groups.length > 0 || noDetails || routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">

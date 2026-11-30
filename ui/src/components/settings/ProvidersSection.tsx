@@ -166,6 +166,8 @@ type ProviderInfo = {
   baseUrl?: string;
   /** That router has its management key linked, which an address change moves too (onboard.status). */
   routerKeyLinked?: true;
+  /** A CLIProxyAPI router's account, by id or, for a named instance, its stored type (onboard.status). */
+  routerType?: "cliproxy";
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -2369,7 +2371,11 @@ export function ProvidersSection({
           settingOwnerBilling={settingOwnerBilling === detailProvider.id}
           settingOwnerBillingModel={settingOwnerBillingModel}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
-          showRouterPanelControls={isCliProxyRouterProviderId(detailProvider.canonicalProvider ?? detailProvider.provider)}
+          showRouterPanelControls={
+            detailProvider.routerType === "cliproxy" ||
+            isCliProxyRouterProviderId(detailProvider.canonicalProvider ?? detailProvider.provider)
+          }
+          routerType={detailProvider.routerType}
           address={
             detailProvider.needsAddress || detailProvider.baseUrl
               ? {
