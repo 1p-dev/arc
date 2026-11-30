@@ -22,7 +22,10 @@ import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
 import { DETAIL_CARD, FactSection } from "@/components/provider-detail/DetailSection";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
+import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
+import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
 import type { AgentUseView } from "@/lib/agentUse";
+import type { OwnerBillingMode, OwnerBillingView } from "@/lib/ownerBilling";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
@@ -108,6 +111,13 @@ export function ProviderDetailModal({
   agentUse,
   onSetAgentUse,
   settingAgentUse,
+  ownerBilling,
+  providerModels,
+  onSetOwnerBilling,
+  onSetModelOwnerBilling,
+  onClearModelOwnerBilling,
+  settingOwnerBilling,
+  settingOwnerBillingModel,
   showRouterPanelControls,
 }: {
   open: boolean;
@@ -149,6 +159,14 @@ export function ProviderDetailModal({
   agentUse?: AgentUseView;
   onSetAgentUse?: (allowed: boolean) => void;
   settingAgentUse?: boolean;
+  /** Operator-only billing setting on a router or custom connection (A-1129-01). */
+  ownerBilling?: OwnerBillingView;
+  providerModels?: readonly OwnerBillingModelItem[];
+  onSetOwnerBilling?: (mode: OwnerBillingMode | null) => void;
+  onSetModelOwnerBilling?: (modelId: string, mode: OwnerBillingMode | null) => void;
+  onClearModelOwnerBilling?: () => void;
+  settingOwnerBilling?: boolean;
+  settingOwnerBillingModel?: string | null;
   /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
   showRouterPanelControls?: boolean;
 }) {
@@ -178,7 +196,7 @@ export function ProviderDetailModal({
   const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId);
+    const twoColumns = Boolean(usage) || hasBilling || Boolean(agentUse && profileId) || Boolean(ownerBilling && profileId);
     const noDetails = nothingToSay && !twoColumns;
     const routerPanelEligible = Boolean(showRouterPanelControls) && isCliProxyRouterProviderId(providerId);
     const factsColumn =
@@ -264,6 +282,21 @@ export function ProviderDetailModal({
                   onPlan={planAnswer}
                   facts={facts.billing}
                 />
+                {ownerBilling && profileId ? (
+                  <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-owner-billing>
+                    <AccountOwnerBilling
+                      profileId={profileId}
+                      accountName={resolvedCustomName ?? defaultName ?? title}
+                      ownerBilling={ownerBilling}
+                      models={providerModels}
+                      busy={settingOwnerBilling}
+                      busyModel={settingOwnerBillingModel}
+                      {...(onSetOwnerBilling ? { onSetConnection: onSetOwnerBilling } : {})}
+                      {...(onSetModelOwnerBilling ? { onSetModel: onSetModelOwnerBilling } : {})}
+                      {...(onClearModelOwnerBilling ? { onClearModelOverrides: onClearModelOwnerBilling } : {})}
+                    />
+                  </div>
+                ) : null}
                 <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />
                 {agentUse && profileId ? (
                   <div className={cn(DETAIL_CARD, "px-4 py-2")} data-provider-detail-agent-use>

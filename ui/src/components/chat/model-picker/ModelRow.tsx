@@ -183,7 +183,10 @@ export function ModelRow({
             <span
               key={chip.key}
               title={chip.title}
-              className={cn(CHIP_BASE, chip.tone === "agentic" ? CHIP_AGENTIC : CHIP_NEUTRAL)}
+              className={cn(
+                CHIP_BASE,
+                chip.tone === "agentic" ? CHIP_AGENTIC : chip.tone === "warn" ? CHIP_WARN : CHIP_NEUTRAL,
+              )}
             >
               {chip.tone === "fast" && <Zap className="mr-[3px] h-[11px] w-[11px]" aria-hidden />}
               {chip.label}
