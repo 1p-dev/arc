@@ -274,6 +274,18 @@ describe("providers.connect: a stored key that links after a confirm", () => {
     expect(ok).toBe(false);
     expect(err?.message).toMatch(/key of no 1p-provider account/);
     expect(err?.details).toBeUndefined();
+
+    // Another item naming 1p-provider, beside the connection's own key: the row's address is not where it goes.
+    await connectOldConnection();
+    const [again, , againErr] = await call("providers.connect", {
+      provider: cliproxyAt(router.baseUrl),
+      credentialRef: item.ref,
+      requestedBy: "main",
+      confirmedLink: { itemId: item.id, host: new URL(router.baseUrl).origin },
+    });
+    expect(again).toBe(false);
+    expect(againErr?.message).toMatch(/key of no 1p-provider account/);
+    expect(getProvider("cliproxy")).toBeUndefined();
   });
 
   it("asks for a confirm before connecting the old connection's key as Player One Provider", async () => {

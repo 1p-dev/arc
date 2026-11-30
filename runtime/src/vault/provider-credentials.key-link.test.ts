@@ -315,7 +315,19 @@ describe("provider key links that need a confirm", () => {
       material: Buffer.from("named-material", "utf8"),
       creator: { principalType: "agent", principalId: "main", projectId: "project-a" },
     });
-    for (const item of [operatorKey, envImport, othersImport, namedImport]) {
+    // A form card's capture the agent asked for is the operator's typing, not the agent's own value, once not fresh.
+    const capturedForMain = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        title: "captured for main",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "user-prompt", consumers: ["main"] },
+      },
+      material: Buffer.from("captured-material", "utf8"),
+      creator: { principalType: "agent", principalId: "main", projectId: "project-a" },
+    });
+    for (const item of [operatorKey, envImport, othersImport, namedImport, capturedForMain]) {
       const error = await linkProviderVaultCredential(
         {
           provider: "cliproxy",
