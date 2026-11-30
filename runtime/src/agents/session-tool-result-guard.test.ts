@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -791,6 +791,73 @@ describe("session turn stamping", () => {
     } finally {
       setPlayerOneDbPathForTests(null);
       rmSync(blockedPath, { recursive: true, force: true });
+    }
+  });
+
+  it("redacts run_notice callback URLs from compaction summaries before writing .jsonl to disk", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "player-one-compaction-redact-"));
+    const sessionFile = path.join(dir, "session.jsonl");
+    try {
+      const sm = SessionManager.open(sessionFile);
+      installSessionToolResultGuard(sm, { sessionKey: "agent:main:compaction-redact" });
+      // Re-installing the guard must not double-wrap appendCompaction.
+      installSessionToolResultGuard(sm, { sessionKey: "agent:main:compaction-redact" });
+
+      const firstId = sm.appendMessage(
+        asAppendMessage({
+          role: "user",
+          content: "start build",
+          timestamp: Date.now(),
+        }),
+      );
+      // Pi's SessionManager flushes the JSONL file once an assistant message arrives.
+      sm.appendMessage(
+        asAppendMessage({
+          role: "assistant",
+          content: [{ type: "text", text: "running build" }],
+          timestamp: Date.now(),
+        }),
+      );
+      const syntheticSlug = "rn_CompactDiskSynth01234567"; // secret-scan-ok: synthetic fixture
+      const syntheticUrl = `https://arc.example.com/webhooks/${syntheticSlug}`;
+      const telephonyUrl = "https://tenant.example.test/webhooks/line_aaaaaaaaaaaa";
+      const usage = {
+        input: 100,
+        output: 40,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 140,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      };
+
+      const compactionId = sm.appendCompaction(
+        `Waiting on ${syntheticUrl} with RUN_ON_NOTIFY_URL=${syntheticUrl} and LOCK_NOTIFY_URL=${syntheticUrl} beside ${telephonyUrl}`,
+        firstId,
+        2_000,
+        { operationId: "op-disk-redact" },
+        true,
+        usage,
+      );
+
+      expect(compactionId).toBeTruthy();
+      const rawJsonl = readFileSync(sessionFile, "utf8");
+      expect(rawJsonl).not.toContain(syntheticSlug);
+      expect(rawJsonl).toContain("https://arc.example.com/webhooks/***");
+      expect(rawJsonl).toContain("RUN_ON_NOTIFY_URL=***");
+      expect(rawJsonl).toContain("LOCK_NOTIFY_URL=***");
+      expect(rawJsonl).toContain(telephonyUrl);
+
+      const persistedCompaction = sm.getEntries().find((entry) => entry.type === "compaction");
+      expect(persistedCompaction).toMatchObject({
+        type: "compaction",
+        firstKeptEntryId: firstId,
+        tokensBefore: 2_000,
+        details: { operationId: "op-disk-redact" },
+        fromHook: true,
+        usage,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
