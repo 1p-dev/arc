@@ -53,11 +53,19 @@ export interface ConnectedAccount {
 export function providerChoices(rows: readonly ConnectableProvider[]): ProviderChoice[] {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
   const cards = [...ALL_PROVIDER_DEFS, ...genericProviderDefs(rows)].map((def): ProviderChoice => {
-    const method: ConnectMethod = def.auth === "api-key" ? "key" : def.auth === "assistant-setup" ? "assistant" : "sign-in";
-    const preview = byId.get(catalogueIdOf(def))?.newAccount?.[method === "key" ? "key" : "signIn"];
+    const method: ConnectMethod =
+      def.auth === "api-key"
+        ? def.baseUrlField
+          ? "endpoint"
+          : "key"
+        : def.auth === "assistant-setup"
+          ? "assistant"
+          : "sign-in";
+    const preview = byId.get(catalogueIdOf(def))?.newAccount?.[def.auth === "api-key" ? "key" : "signIn"];
     const serves = preview?.serves ?? [];
+    // A self-hosted router (baseUrlField) may be free, plan-covered, or pay-per-use, like a custom endpoint.
     // A card the catalogue has no row for says how it bills itself (Google Antigravity: in the plan).
-    const phrase = preview?.phrase ?? def.phrase;
+    const phrase = def.baseUrlField ? undefined : (preview?.phrase ?? def.phrase);
     return {
       id: def.id,
       name: def.name,

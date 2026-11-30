@@ -338,6 +338,38 @@ export async function withProviderVaultCredential<T>(
   }
 }
 
+/**
+ * Inspect a Vault reference with the same provenance and destination guards as
+ * `linkProviderVaultCredential` and pass its material to `use` without mutating
+ * item metadata or adding grants. Used by read-only discovery probes so
+ * `providers.discover` enforces the exact same guards as `providers.connect`
+ * while staying side-effect-free.
+ */
+export async function withValidatedProviderVaultCredential<T>(
+  input: Omit<ProviderVaultCredentialInput, "label" | "credentialType">,
+  use: (credential: string, inspected: { ref: VaultRef; item: VaultStoredItem }) => Promise<T>,
+  dependencies: ProviderVaultCredentialDependencies = {},
+): Promise<T> {
+  const provider = normalizeProvider(input.provider);
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  const service = dependencies.service ?? (await getVaultService());
+  const inspected = await inspectProviderVaultCredential({
+    provider,
+    ref: input.ref,
+    projectId: input.projectId,
+    destination: input.destination,
+    service,
+    context,
+    now: dependencies.now?.() ?? Date.now(),
+  });
+  const material = await service.readManagedMaterialForValidation(context, inspected.item.id);
+  try {
+    return await use(material.toString("utf8"), inspected);
+  } finally {
+    material.fill(0);
+  }
+}
+
 export async function deleteProviderVaultCredentials(
   input: {
     provider: string;

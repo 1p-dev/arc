@@ -10,6 +10,7 @@ import {
   discoverOpenAICompatibleLocalModels,
   type ProviderDiscoveryFailure,
 } from "../models-config.providers.discovery.js";
+import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
 import type { DiscoveredRouterModelRaw } from "./router-provider.types.js";
@@ -357,6 +358,10 @@ type DiscoveryAttempt = {
   credentialSent: boolean;
 };
 
+function isCliProxyRecord(rec: Pick<ProviderRecord, "id" | "type">): boolean {
+  return rec.id.trim().toLowerCase() === "cliproxy" || rec.type.trim().toLowerCase() === "cliproxy";
+}
+
 async function discoverForProvider(
   rec: ProviderRecord,
   discover: DiscoverFns,
@@ -370,9 +375,10 @@ async function discoverForProvider(
   if (!rec.baseUrl) {
     return { models: [], credentialSent: false };
   }
+  const discoveryBaseUrl = isCliProxyRecord(rec) ? (normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl) : rec.baseUrl;
   let rawModels: DiscoveredRouterModelRaw[] | undefined;
   const models = await discover.openaiCompat({
-    baseUrl: rec.baseUrl,
+    baseUrl: discoveryBaseUrl,
     label: rec.id,
     apiKey,
     onFailure,
