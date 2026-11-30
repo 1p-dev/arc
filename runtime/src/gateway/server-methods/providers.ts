@@ -68,10 +68,7 @@ import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-provider
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
-import type {
-  ConfirmedKeyLink,
-  ProviderCredentialDestination,
-} from "../../vault/provider-credential-destination.js";
+import type { ConfirmedKeyLink, ProviderCredentialDestination } from "../../vault/provider-credential-destination.js";
 import {
   deleteProviderVaultCredentials,
   linkProviderVaultCredential,
@@ -552,7 +549,8 @@ function itemEndpointsVia(provider: string, itemId: string): string[] {
   const store = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
   const bound = listProfilesForProvider(store, provider).some((profileId) => {
     const profile = store.profiles[profileId];
-    const vaultRef = profile?.type === "api_key" ? profile.keyRef : profile?.type === "token" ? profile.tokenRef : undefined;
+    const vaultRef =
+      profile?.type === "api_key" ? profile.keyRef : profile?.type === "token" ? profile.tokenRef : undefined;
     return vaultRef?.source === "vault" && vaultRef.id === itemId;
   });
   if (!bound) {

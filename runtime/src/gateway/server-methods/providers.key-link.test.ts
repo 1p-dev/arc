@@ -171,7 +171,13 @@ describe("providers.connect: a stored key that links after a confirm", () => {
 
   async function createItem(provenance: Record<string, unknown>, creator?: Record<string, unknown>) {
     const item = await vaultService.createItem(operatorCtx, {
-      metadata: { kind: "api-key", title: "1p-provider credential", tags: [], aliases: [], provenance: provenance as never },
+      metadata: {
+        kind: "api-key",
+        title: "1p-provider credential",
+        tags: [],
+        aliases: [],
+        provenance: provenance as never,
+      },
       material: Buffer.from(routerKey, "utf8"),
       ...(creator ? { creator: creator as never } : {}),
     });
@@ -210,7 +216,8 @@ describe("providers.connect: a stored key that links after a confirm", () => {
         reason: "other-provider",
         itemId: item.id,
         itemTitle: "1p-provider credential",
-        itemVersion: 1,
+        // Linking to 1p-provider rewrote its metadata, a new version of the item.
+        itemVersion: (await vaultService.getManagedItem(operatorCtx, item.id)).currentVersion,
         originalProvider: "1p-provider",
         provider: "cliproxy",
         host,
@@ -277,7 +284,13 @@ describe("providers.connect: a stored key that links after a confirm", () => {
       credential: { type: "api_key", provider: "1p-provider", keyRef: item.ref }, // secret-scan-ok: a Vault ref
     });
     upsertProvider(
-      { id: "1p-provider", type: "openai_compat", baseUrl: "https://providers.1p.dev", enabled: true, discovery: false },
+      {
+        id: "1p-provider",
+        type: "openai_compat",
+        baseUrl: "https://providers.1p.dev",
+        enabled: true,
+        discovery: false,
+      },
       "connect",
     );
     const [ok, , err] = await call("providers.connect", {

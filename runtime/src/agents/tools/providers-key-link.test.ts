@@ -16,9 +16,8 @@ vi.mock("../confirm/record.js", () => ({
 }));
 
 const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
-const { agentHoldsUse, connectWithKeyLinkConfirm, KeyLinkAnswer, keyLinkFactsOf } = await import(
-  "./providers-key-link.js"
-);
+const { agentHoldsUse, connectWithKeyLinkConfirm, KeyLinkAnswer, keyLinkFactsOf } =
+  await import("./providers-key-link.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = {
@@ -41,10 +40,7 @@ function gateway(facts: KeyLinkConfirmFacts | undefined = FACTS) {
   const sent: Array<{ confirmedLink?: ConfirmedKeyLink }> = [];
   const request = async (extra: { confirmedLink?: ConfirmedKeyLink }) => {
     sent.push(extra);
-    if (
-      facts &&
-      (extra.confirmedLink?.itemId !== facts.itemId || extra.confirmedLink?.host !== facts.host)
-    ) {
+    if (facts && (extra.confirmedLink?.itemId !== facts.itemId || extra.confirmedLink?.host !== facts.host)) {
       throw Object.assign(new Error("held for a confirm"), { details: { keyLinkConfirm: facts } });
     }
     return { profileId: "player-one-provider:default" };
@@ -123,7 +119,9 @@ describe("providers connect: a stored key that links after a confirm", () => {
   it("does not take a token for another call, another chat, or an item replaced since", async () => {
     const deps = { holdsUse: async () => true };
     const { request } = gateway();
-    const issued = tokenOf((await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message);
+    const issued = tokenOf(
+      (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
+    );
     const otherCall = await answerOf(
       connectWithKeyLinkConfirm({
         request,
@@ -134,7 +132,9 @@ describe("providers connect: a stored key that links after a confirm", () => {
     );
     expect(otherCall.message).toMatch(/different call/);
 
-    const issued2 = tokenOf((await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message);
+    const issued2 = tokenOf(
+      (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
+    );
     const otherChat = await answerOf(
       connectWithKeyLinkConfirm({
         request,
@@ -145,7 +145,9 @@ describe("providers connect: a stored key that links after a confirm", () => {
     );
     expect(otherChat.message).toMatch(/another chat/);
 
-    const issued3 = tokenOf((await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message);
+    const issued3 = tokenOf(
+      (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
+    );
     const replaced = gateway({ ...FACTS, itemVersion: 2 });
     const changed = await answerOf(
       connectWithKeyLinkConfirm({

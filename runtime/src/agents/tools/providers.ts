@@ -34,9 +34,9 @@ import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeAgentUse } from "./providers-agent-use.js";
+import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeRetarget } from "./providers-retarget.js";
-import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
@@ -386,23 +386,23 @@ async function connectDecisionsEndpoint(
       request: (extra) =>
         client.request<{ profileId?: string }>("providers.connect", {
           ...extra,
-      provider: {
-        id: conn.id,
-        type: DECISIONS_ENDPOINT_TYPE,
-        baseUrl: conn.baseUrl,
-        enabled: true,
-        discovery: false,
-        meta: {
-          [DECISIONS_MODELS_META_KEY]: models.value,
-          [DECISIONS_API_META_KEY]: wire,
-          ...(rank !== undefined ? { [DECISIONS_RANK_META_KEY]: rank } : {}),
-        },
-      },
-      credentialRef: link.credentialRef,
-      ...(link.label ? { profileLabel: link.label } : {}),
-      ...(link.projectId ? { projectId: link.projectId } : {}),
-      ...(link.requestedBy ? { requestedBy: link.requestedBy } : {}),
-      holdBillingUses: true,
+          provider: {
+            id: conn.id,
+            type: DECISIONS_ENDPOINT_TYPE,
+            baseUrl: conn.baseUrl,
+            enabled: true,
+            discovery: false,
+            meta: {
+              [DECISIONS_MODELS_META_KEY]: models.value,
+              [DECISIONS_API_META_KEY]: wire,
+              ...(rank !== undefined ? { [DECISIONS_RANK_META_KEY]: rank } : {}),
+            },
+          },
+          credentialRef: link.credentialRef,
+          ...(link.label ? { profileLabel: link.label } : {}),
+          ...(link.projectId ? { projectId: link.projectId } : {}),
+          ...(link.requestedBy ? { requestedBy: link.requestedBy } : {}),
+          holdBillingUses: true,
         }),
     });
     const profileId = connected?.profileId ?? `${conn.id}:${link.label || "default"}`;
@@ -808,19 +808,19 @@ export function createProvidersTool(ctx?: {
                   request: (extra) =>
                     client.request<{ profileId?: string }>("providers.connect", {
                       ...extra,
-                  provider: {
-                    id: knownId,
-                    type: knownId,
-                    ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
-                    ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
-                  },
-                  credentialRef: parsedCredentialRef.ref,
-                  ...(label ? { profileLabel: label } : {}),
-                  ...(projectId ? { projectId } : {}),
-                  ...(requestedBy ? { requestedBy } : {}),
-                  // Every use that can bill stays off until the operator confirms the last step of adding it. The
-                  // runtime holds an agent's connect whatever it asks; this says so in the call too.
-                  holdBillingUses: true,
+                      provider: {
+                        id: knownId,
+                        type: knownId,
+                        ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+                        ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
+                      },
+                      credentialRef: parsedCredentialRef.ref,
+                      ...(label ? { profileLabel: label } : {}),
+                      ...(projectId ? { projectId } : {}),
+                      ...(requestedBy ? { requestedBy } : {}),
+                      // Every use that can bill stays off until the operator confirms the last step of adding it. The
+                      // runtime holds an agent's connect whatever it asks; this says so in the call too.
+                      holdBillingUses: true,
                     }),
                 });
                 // Flush so the new provider's models surface in the catalogue +
@@ -874,19 +874,19 @@ export function createProvidersTool(ctx?: {
                 request: (extra) =>
                   client.request<{ profileId?: string }>("providers.connect", {
                     ...extra,
-                provider: {
-                  id: conn.id,
-                  type: conn.type,
-                  api: conn.api,
-                  baseUrl: conn.baseUrl,
-                  enabled: true,
-                  discovery: true,
-                },
-                credentialRef: parsedCredentialRef.ref,
-                ...(label ? { profileLabel: label } : {}),
-                ...(projectId ? { projectId } : {}),
-                ...(requestedBy ? { requestedBy } : {}),
-                holdBillingUses: true,
+                    provider: {
+                      id: conn.id,
+                      type: conn.type,
+                      api: conn.api,
+                      baseUrl: conn.baseUrl,
+                      enabled: true,
+                      discovery: true,
+                    },
+                    credentialRef: parsedCredentialRef.ref,
+                    ...(label ? { profileLabel: label } : {}),
+                    ...(projectId ? { projectId } : {}),
+                    ...(requestedBy ? { requestedBy } : {}),
+                    holdBillingUses: true,
                   }),
               });
               // Flush so the live-discovered model list surfaces in the catalogue

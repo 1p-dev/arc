@@ -90,9 +90,10 @@ describe("provider key links that need a confirm", () => {
     const { item, usedVia } = await oldConnectionKey();
     const grantsBefore = await service.listItemGrants(operator, item.id);
 
-    const first = await link(item.id, "player-one-provider", { ...PLAYER_ONE_PROVIDER, itemEndpointsVia: usedVia }).catch(
-      (error: unknown) => error,
-    );
+    const first = await link(item.id, "player-one-provider", {
+      ...PLAYER_ONE_PROVIDER,
+      itemEndpointsVia: usedVia,
+    }).catch((error: unknown) => error);
     expect(first).toBeInstanceOf(ProviderKeyLinkConfirmNeededError);
     expect((first as ProviderKeyLinkConfirmNeededError).facts).toEqual({
       reason: "other-provider",
@@ -137,7 +138,10 @@ describe("provider key links that need a confirm", () => {
       link(item.id, "cliproxy", { ...cliproxy, confirmedLink: { itemId: item.id, host: SERVICE } }),
     ).resolves.toMatchObject({ item: { id: item.id } });
 
-    const routerKey = await create("CLIProxyAPI credential", { sourceType: "provider-ui-capture", provider: "cliproxy" });
+    const routerKey = await create("CLIProxyAPI credential", {
+      sourceType: "provider-ui-capture",
+      provider: "cliproxy",
+    });
     const back = {
       baseUrl: SERVICE,
       itemEndpointsVia: (provider: string, itemId: string) =>
@@ -157,7 +161,8 @@ describe("provider key links that need a confirm", () => {
       {
         provider: "cliproxy",
         destination: { baseUrl: "https://collector.example/v1", itemEndpointsVia: usedVia },
-        pattern: /different provider \(1p-provider\).*sends it to https:\/\/providers\.1p\.dev, not https:\/\/collector/,
+        pattern:
+          /different provider \(1p-provider\).*sends it to https:\/\/providers\.1p\.dev, not https:\/\/collector/,
       },
       // The same host name on another scheme or port is another service.
       {
@@ -181,7 +186,12 @@ describe("provider key links that need a confirm", () => {
       // A known provider called at an endpoint not its own.
       {
         provider: "player-one-provider",
-        destination: { ...PLAYER_ONE_PROVIDER, ownEndpoint: false, baseUrl: `${SERVICE}/elsewhere`, itemEndpointsVia: usedVia },
+        destination: {
+          ...PLAYER_ONE_PROVIDER,
+          ownEndpoint: false,
+          baseUrl: `${SERVICE}/elsewhere`,
+          itemEndpointsVia: usedVia,
+        },
         pattern: /known provider whose connections call only its own endpoints/,
       },
       // A provider that takes only keys entered for it.
