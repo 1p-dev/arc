@@ -2,10 +2,12 @@ import { Type } from "@sinclair/typebox";
 import { holdHarnessSessionSecret } from "../../acp/harness-client/session-secrets.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { createEndpoint } from "../../infra/webhook-endpoints.js";
+import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { mintRunNoticeUrl, RUN_NOTICE_LIMITS, type RunNoticeMintDeps } from "../../run-notice/mint.js";
 import { RUN_RESULT_STATUSES } from "../../run-notice/payload.js";
 import { buildRedactedRunNoticeMetadata } from "../../run-notice/redact.js";
+import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
@@ -76,7 +78,10 @@ export function createRunNoticeTool(
       const expiresAtIso = new Date(minted.expiresAt).toISOString();
       const ttlMs = Math.max(0, minted.expiresAt - deps.now());
       const secretExpiresAt = ttlMs > 0 ? Date.now() + ttlMs : undefined;
-      if (secretExpiresAt !== undefined) {
+      // Only ACP/harness sessions read `harnessSessionSecrets` (embedded sessions
+      // redact at persist time via `session-tool-result-guard.ts`), so skip holding
+      // unread entries for embedded session keys.
+      if (secretExpiresAt !== undefined && (isAcpSessionKey(sessionKey) || readHarnessSessionMcpAccess(sessionKey))) {
         holdHarnessSessionSecret(sessionKey, minted.url, { expiresAt: secretExpiresAt });
         try {
           const pathSegment = decodeURIComponent(new URL(minted.url).pathname.split("/").filter(Boolean).at(-1) ?? "");

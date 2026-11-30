@@ -36,6 +36,45 @@ describe("the values a harness session's chat is masked of", () => {
     expect(harnessSessionSecrets(SESSION, now + 60_001)).not.toContain(ephemeral);
   });
 
+  it("never evicts no-TTL secrets across 130 notices and evicts finite-TTL entries soonest-expiry first", async () => {
+    const sessionKey = "agent:opencode:acp:eviction-130-notices";
+    const adapterPass = "opencode-permanent-fixture-val"; // secret-scan-ok: synthetic fixture
+    const now = Date.now();
+    const releasePermanent = holdHarnessSessionSecret(sessionKey, adapterPass, { now });
+    try {
+      // Insert 130 notices (260 finite-TTL entries: URL + path segment) with
+      // staggered expiries: the first notice expires soonest and the last latest.
+      for (let i = 0; i < 130; i += 1) {
+        const slug = `rn_EvictSynth${String(i).padStart(4, "0")}abcdef12`; // secret-scan-ok: synthetic fixture
+        const url = `https://arc.example.com/webhooks/${slug}`;
+        const expiresAt = now + (i + 1) * 60_000;
+        holdHarnessSessionSecret(sessionKey, url, { expiresAt, now });
+        holdHarnessSessionSecret(sessionKey, slug, { expiresAt, now });
+      }
+      const active = harnessSessionSecrets(sessionKey, now);
+      // Permanent adapter server password must never be evicted.
+      expect(active).toContain(adapterPass);
+      expect(await harnessSecretValues(sessionKey, { stored: async () => [] })).toContain(adapterPass);
+      // Total active entries = 1 permanent + 128 finite-TTL entries.
+      expect(active.length).toBe(129);
+      // Soonest-expiry notices were evicted; latest-expiry notices remain.
+      expect(active).not.toContain("https://arc.example.com/webhooks/rn_EvictSynth0000abcdef12");
+      expect(active).toContain("https://arc.example.com/webhooks/rn_EvictSynth0129abcdef12");
+      // Out-of-order insertion: a newly inserted entry expiring sooner than all
+      // remaining entries is evicted rather than later-expiring entries or the permanent secret.
+      const shortSlug = "rn_ShortLivedSoonest0123456"; // secret-scan-ok: synthetic fixture
+      holdHarnessSessionSecret(sessionKey, shortSlug, { expiresAt: now + 10_000, now });
+      const afterShort = harnessSessionSecrets(sessionKey, now);
+      expect(afterShort).toContain(adapterPass);
+      expect(afterShort).not.toContain(shortSlug);
+      expect(afterShort).toContain("https://arc.example.com/webhooks/rn_EvictSynth0129abcdef12");
+    } finally {
+      releasePermanent();
+      // Expire remaining finite-TTL entries on read for clean test state.
+      harnessSessionSecrets(sessionKey, now + 1_000 * 60_000);
+    }
+  });
+
   it("go on with the session's own when the stored list cannot be read", async () => {
     const values = await harnessSecretValues(SESSION, {
       stored: async () => {
