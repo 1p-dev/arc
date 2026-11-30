@@ -18,7 +18,9 @@ import { emitContactsChanged } from "../../flowdown/runtime/contact-events.js";
 import { getPrimaryContact, MAIN_LIST_ID, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import {
+  buildCurrentModeRouting,
   contactRowToNotificationTarget,
+  emitContactModesChanged,
   extractNotificationTargetFields,
   getNotificationChannel,
   normalizeNotificationAddress,
@@ -548,18 +550,73 @@ export function readMigratedOperatorRouting(
   return normaliseRoutingMap(parsed);
 }
 
-/** Persist the operator routing map to `orchestration.db` (never writing `operator.json`). */
+/**
+ * Rewrite the operator's seeded `current` mode routing table inside the caller's
+ * SQLite transaction whenever legacy routing is updated (contract §2.3 / #676 P2-4).
+ * Returns true when an existing `current` mode row was updated.
+ */
+function syncCurrentModeRoutingInTx(
+  db: ReturnType<typeof getDb>,
+  contactId: string,
+  normalizedRouting: Record<string, string[]>,
+  now: string,
+): boolean {
+  const currentRouting = buildCurrentModeRouting(normalizedRouting);
+  const result = db
+    .prepare(
+      `UPDATE contact_modes
+          SET routing = ?, updatedAt = ?
+        WHERE contactId = ? AND id = 'current'`,
+    )
+    .run(...sqlParams(JSON.stringify(currentRouting), now, contactId));
+  return Number(result.changes) > 0;
+}
+
+function emitCurrentModeSynced(db: ReturnType<typeof getDb>, contactId: string, fallbackSetAt: string): void {
+  const active = db
+    .prepare("SELECT modeId, modeName, setAt, endsAt FROM contact_active_modes WHERE contactId = ? LIMIT 1")
+    .get(...sqlParams(contactId)) as
+    | { modeId?: unknown; modeName?: unknown; setAt?: unknown; endsAt?: unknown }
+    | undefined;
+  const endsAt = active?.endsAt != null && textFromUnknown(active.endsAt) ? textFromUnknown(active.endsAt) : undefined;
+  emitContactModesChanged({
+    contactId,
+    activeModeId: active?.modeId == null ? null : textFromUnknown(active.modeId),
+    modeName: active?.modeName == null ? "" : textFromUnknown(active.modeName),
+    setAt: active?.setAt != null && textFromUnknown(active.setAt) ? textFromUnknown(active.setAt) : fallbackSetAt,
+    ...(endsAt ? { endsAt } : {}),
+  });
+}
+
+/**
+ * Persist the operator routing map to `orchestration.db` (never writing `operator.json`),
+ * and rewrite the operator's `current` mode in the same transaction when it exists (P2-4).
+ */
 export function writeMigratedOperatorRouting(routing: Record<string, string[]>): void {
   const card = ensureOperatorCard();
+  const db = getDb();
   const now = new Date().toISOString();
   const normalized = normaliseRoutingMap(routing);
-  getDb()
-    .prepare(
+  let currentModeUpdated = false;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
       `INSERT INTO operator_channel_routing (contactId, routing, migratedAt, updatedAt)
        VALUES (?, ?, ?, ?)
        ON CONFLICT(contactId) DO UPDATE SET routing = excluded.routing, updatedAt = excluded.updatedAt`,
-    )
-    .run(...sqlParams(card.id, JSON.stringify(normalized), now, now));
+    ).run(...sqlParams(card.id, JSON.stringify(normalized), now, now));
+    currentModeUpdated = syncCurrentModeRoutingInTx(db, card.id, normalized, now);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  if (currentModeUpdated) {
+    emitCurrentModeSynced(db, card.id, now);
+    emitContactsChanged([card.id]);
+  }
 }
 
 /**
@@ -640,6 +697,7 @@ export async function writeOperatorChannelConfig(
   const db = getDb();
   const now = new Date().toISOString();
   let channelsChanged = false;
+  let currentModeUpdated = false;
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -781,6 +839,7 @@ export async function writeOperatorChannelConfig(
          VALUES (?, ?, ?, ?)
          ON CONFLICT(contactId) DO UPDATE SET routing = excluded.routing, updatedAt = excluded.updatedAt`,
       ).run(...sqlParams(contactId, JSON.stringify(normalized), now, now));
+      currentModeUpdated = syncCurrentModeRoutingInTx(db, contactId, normalized, now);
     }
 
     db.exec("COMMIT");
@@ -789,7 +848,10 @@ export async function writeOperatorChannelConfig(
     throw err;
   }
 
-  if (channelsChanged) {
+  if (currentModeUpdated) {
+    emitCurrentModeSynced(db, contactId, now);
+  }
+  if (channelsChanged || currentModeUpdated) {
     emitContactsChanged([contactId]);
   }
 }

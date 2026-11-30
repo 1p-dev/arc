@@ -4,9 +4,20 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contactListApplier } from "../backup/apply-knowledge.js";
 import { flowArchiveSegment } from "../backup/pack.js";
-import { ensureOperatorChannelConfigMigrated, OperatorConfigMigrationReadError } from "../channels/operator/store.js";
+import {
+  ensureOperatorChannelConfigMigrated,
+  OperatorConfigMigrationReadError,
+  writeMigratedOperatorRouting,
+  writeOperatorChannelConfig,
+} from "../channels/operator/store.js";
 import { onContactsChanged } from "../flowdown/runtime/contact-events.js";
-import { addChannel, createContact, MAIN_LIST_ID, reorderChannels } from "../flowdown/runtime/contacts.js";
+import {
+  addChannel,
+  createContact,
+  MAIN_LIST_ID,
+  OPERATOR_VERIFIER,
+  reorderChannels,
+} from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import {
   closeOrchestrationDb,
@@ -313,6 +324,7 @@ describe("contact modes store (N-06)", () => {
       urgencies: [],
       priority: 0,
       verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
     });
 
     const modeEvents: ContactModesChangedPayload[] = [];
@@ -907,6 +919,7 @@ describe("contact modes store (N-06)", () => {
       urgencies: [],
       priority: 0,
       verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
     });
     addChannel({
       contactId: operator.id,
@@ -915,6 +928,7 @@ describe("contact modes store (N-06)", () => {
       urgencies: [],
       priority: 0,
       verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
     });
 
     const saved = createContactMode({
@@ -925,5 +939,186 @@ describe("contact modes store (N-06)", () => {
     expect(saved.warnings[0]?.code).toBe("urgent_goes_nowhere");
     // Availability was queried once for "slack", not once per contact_channels row.
     expect(canDeliverNowSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("rewrites seeded Current mode atomically when writeOperatorChannelConfig or writeMigratedOperatorRouting updates routing (P2-4, Probe B)", async () => {
+    fs.writeFileSync(path.join(tmpDir, "operator.json"), JSON.stringify(OPERATOR_JSON_FIXTURE), "utf8");
+    registerFakeSelfRegisteredChannels({ phoneAvailable: true });
+
+    const operator = ensureOperatorCard();
+
+    // Step 1: Seed Current from operator.json (telegram + in-app + push at Urgent/Normal; telegram + in-app at Low).
+    const initial = listContactModes(operator.id);
+    expect(initial.modes.find((m) => m.id === "current")?.routing).toEqual({
+      urgent: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
+      low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+    });
+
+    const modeEvents: ContactModesChangedPayload[] = [];
+    const contactEvents: string[][] = [];
+    const unsubModes = onContactModesChanged((payload) => modeEvents.push(payload));
+    const unsubContacts = onContactsChanged(({ ids }) => contactEvents.push([...ids]));
+
+    try {
+      // Step 2: Update routing through writeOperatorChannelConfig (used by set_routing and Alerts page).
+      await writeOperatorChannelConfig({
+        routing: {
+          critical: ["email", "in-app"],
+          normal: ["in-app"],
+          fyi: [],
+        },
+      });
+
+      // Step 3: Current immediately follows the new routing.
+      expect(getContactMode(operator.id, "current").mode?.routing).toEqual({
+        urgent: { channels: ["email", "in-app", "push"], strategy: "all-at-once" },
+        normal: { channels: ["in-app", "push"], strategy: "all-at-once" },
+        low: { channels: ["in-app"], strategy: "all-at-once" },
+      });
+      expect(modeEvents).toHaveLength(1);
+      expect(modeEvents[0]?.contactId).toBe(operator.id);
+      expect(modeEvents[0]?.activeModeId).toBe("current");
+      expect(contactEvents.some((ids) => ids.includes(operator.id))).toBe(true);
+
+      // Direct writeMigratedOperatorRouting with canonical keys also rewrites Current in the same transaction.
+      writeMigratedOperatorRouting({
+        urgent: ["telegram"],
+        normal: ["email"],
+        low: ["telegram"],
+      });
+      expect(getContactMode(operator.id, "current").mode?.routing).toEqual({
+        urgent: { channels: ["telegram", "push", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["email", "push", "in-app"], strategy: "all-at-once" },
+        low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      });
+
+      // Channel-only write (routing omitted) leaves Current untouched.
+      await writeOperatorChannelConfig({
+        channels: OPERATOR_JSON_FIXTURE.channels,
+      });
+      expect(getContactMode(operator.id, "current").mode?.routing).toEqual({
+        urgent: { channels: ["telegram", "push", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["email", "push", "in-app"], strategy: "all-at-once" },
+        low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+      });
+    } finally {
+      unsubModes();
+      unsubContacts();
+    }
+  });
+
+  it("restricts primary operator card mode resolution to operator-vouched and self-registered rows while non-operator contacts keep all rows (P2-5, Probe A)", () => {
+    registerFakeSelfRegisteredChannels({ phoneAvailable: true });
+
+    const operator = ensureOperatorCard();
+    const unverifiedWhatsapp = addChannel({
+      contactId: operator.id,
+      channel: "whatsapp",
+      address: "+15550100001",
+      urgencies: [],
+      priority: 0,
+      verified: false,
+    });
+    const primaryEmail = addChannel({
+      contactId: operator.id,
+      channel: "email",
+      account: "masked-email-account",
+      address: "primary-operator@example.test", // pii-ok: synthetic masked test fixture
+      urgencies: [],
+      priority: 0,
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    const secondEmail = addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "secondary-unvouched@example.test", // pii-ok: synthetic masked test fixture
+      urgencies: [],
+      priority: 0,
+      verified: true,
+    });
+    const agentEmail = addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "agent-vouched@example.test", // pii-ok: synthetic masked test fixture
+      urgencies: [],
+      priority: 0,
+      verified: true,
+      verifiedBy: "agent",
+    });
+    const primaryTelegram = addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "masked-telegram-chat-1",
+      urgencies: [],
+      priority: 0,
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+
+    const listed = listContactModes(operator.id);
+    const workMode = listed.modes.find((m) => m.id === "work")!;
+
+    // Probe A: Work's Urgent rule ("*") resolves ONLY to operator-vouched email (primary),
+    // operator-vouched telegram, and self-registered in-app & push.
+    const operatorRows = listModeCardRowsForContact(operator.id);
+    expect(operatorRows.map((row) => row.id)).toEqual([
+      primaryEmail.id,
+      primaryTelegram.id,
+      "self:in-app",
+      "self:push",
+    ]);
+    expect(operatorRows.find((row) => row.id === primaryEmail.id)?.verifiedBy).toBe(OPERATOR_VERIFIER);
+
+    const workUrgentSteps = resolveModeChannelRefs(workMode.routing.urgent.channels, operatorRows);
+    expect(workUrgentSteps.map((step) => ({ channel: step.channel, rowIds: step.rows.map((r) => r.id) }))).toEqual([
+      { channel: "email", rowIds: [primaryEmail.id] },
+      { channel: "telegram", rowIds: [primaryTelegram.id] },
+      { channel: "in-app", rowIds: ["self:in-app"] },
+      { channel: "push", rowIds: ["self:push"] },
+    ]);
+
+    // Channel refs and row:<id> refs never reach unverified or non-operator-vouched rows on the operator card.
+    expect(resolveModeChannelRefs(["email"], operatorRows).flatMap((s) => s.rows.map((r) => r.id))).toEqual([
+      primaryEmail.id,
+    ]);
+    expect(resolveModeChannelRefs(["whatsapp", `row:${unverifiedWhatsapp.id}`], operatorRows)).toEqual([]);
+    expect(resolveModeChannelRefs([`row:${secondEmail.id}`, `row:${agentEmail.id}`], operatorRows)).toEqual([]);
+
+    // Unverified operator rows never silence urgent_goes_nowhere warnings.
+    const whatsappOnly = createContactMode({
+      contactId: operator.id,
+      name: "WhatsApp Only",
+      routing: makeRouting(["whatsapp"]),
+    });
+    expect(whatsappOnly.warnings).toHaveLength(1);
+    expect(whatsappOnly.warnings[0]?.code).toBe("urgent_goes_nowhere");
+
+    // Non-operator contacts have no operator vouching and keep all their card rows.
+    const teammate = createContact({
+      listId: MAIN_LIST_ID,
+      displayName: "Teammate",
+      kind: "team",
+    });
+    const teammateWhatsapp = addChannel({
+      contactId: teammate.id,
+      channel: "whatsapp",
+      address: "+15550100002",
+      urgencies: [],
+      priority: 0,
+      verified: false,
+    });
+    const teammateEmail = addChannel({
+      contactId: teammate.id,
+      channel: "email",
+      address: "teammate@example.test", // pii-ok: synthetic masked test fixture
+      urgencies: [],
+      priority: 0,
+      verified: true,
+    });
+    const teammateRows = listModeCardRowsForContact(teammate.id);
+    expect(teammateRows.map((row) => row.id)).toEqual([teammateWhatsapp.id, teammateEmail.id]);
+    expect(resolveModeChannelRefs(["*"], teammateRows).map((s) => s.channel)).toEqual(["whatsapp", "email"]);
   });
 });

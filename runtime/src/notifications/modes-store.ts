@@ -17,6 +17,7 @@ import {
   getPrimaryContact,
   listContactCardChannelRows,
   MAIN_LIST_ID,
+  OPERATOR_VERIFIER,
 } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../player-one-db/orchestration-store.js";
@@ -340,13 +341,25 @@ export function resolveModeContactId(contactId?: string): string {
 }
 
 /**
- * Return the channel rows visible on a contact's card in card order (persisted
- * `contact_channels` plus live self-registered channels on the primary operator
- * card, via N-05's `listContactCardChannelRows`) for mode ref resolution and
- * `urgent_goes_nowhere` warning evaluation.
+ * Return the channel rows eligible for mode ref resolution and
+ * `urgent_goes_nowhere` warning evaluation on a contact's card, in card order
+ * (via N-05's `listContactCardChannelRows`).
+ *
+ * On the primary operator contact card, only operator-vouched persisted rows
+ * (`verified && verifiedBy === "operator"`) plus self-registered rows are
+ * included (contract §3 / #680 P1-1 / #676 P2-5). Non-operator contacts keep
+ * all their card rows.
  */
 export function listModeCardRowsForContact(contactId: string): ContactChannelCardRow[] {
-  return listContactCardChannelRows(contactId);
+  const rows = listContactCardChannelRows(contactId);
+  if (rows.length === 0) {
+    return rows;
+  }
+  const resolvedId = rows[0].contactId;
+  if (!isPrimaryOperatorContact(resolvedId)) {
+    return rows;
+  }
+  return rows.filter((row) => row.selfRegistered || (row.verified && row.verifiedBy === OPERATOR_VERIFIER));
 }
 
 function readModeRow(contactId: string, modeId: string): ContactNotificationMode | null {
