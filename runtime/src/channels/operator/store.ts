@@ -320,9 +320,7 @@ export function migrateOperatorJsonToContactCard(
         if (existing) {
           const existingMeta = safeParseJsonObject(existing.targetMetadata);
           const mergedMeta =
-            existingMeta || extracted.targetMetadata
-              ? { ...(existingMeta ?? {}), ...(extracted.targetMetadata ?? {}) }
-              : null;
+            existingMeta || extracted.targetMetadata ? { ...existingMeta, ...extracted.targetMetadata } : null;
           const nextAccount = extracted.account ?? existing.account;
           const nextLabel = extracted.label ?? existing.label;
           db.prepare(

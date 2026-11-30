@@ -81,7 +81,9 @@ export type PersistedContactChannelRow = {
  *   3. Sets `account` when `row.account` is non-empty, and `label` when `row.label` is non-empty.
  */
 export function contactRowToNotificationTarget(
-  row: Pick<ContactChannelCardRow, "address" | "account" | "label" | "targetMetadata">,
+  row: Pick<ContactChannelCardRow, "address" | "account" | "label"> & {
+    readonly targetMetadata?: Readonly<Record<string, string>> | null;
+  },
   declaration?: Pick<NotificationChannelDeclaration, "addressing"> | null,
 ): NotificationTarget {
   const target: NotificationTarget = {};
