@@ -3,7 +3,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import type { ProviderRecord } from "../../agents/providers/store.js";
-import { resolveRouterManagementUsageKey } from "./usage-key.js";
+const vaultRead = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ ok: false as const, code: "locked" as const, message: "x" })));
+vi.mock("./vault-key.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./vault-key.js")>()),
+  readRouterManagementKeySecret: vaultRead,
+}));
+
+import { resolveRouterManagementUsageKey, ROUTER_USAGE_READ_PURPOSE } from "./usage-key.js";
 import type { RouterVaultReadResult } from "./vault-key.js";
 
 const MANAGEMENT_KEY = "test-management-key"; // secret-scan-ok: inert fixture
@@ -58,6 +64,14 @@ describe("the router's management key for its usage read", () => {
       });
       expect(read).not.toHaveBeenCalled();
     }
+  });
+
+  it("tells the Vault's audit it's a usage read, not a panel request", async () => {
+    vaultRead.mockClear();
+    await resolveRouterManagementUsageKey("cliproxy", { getProvider: (id) => (id === "cliproxy" ? row({}) : undefined) });
+    expect(vaultRead).toHaveBeenCalledWith("vault-item-1", { purpose: ROUTER_USAGE_READ_PURPOSE });
+    expect(ROUTER_USAGE_READ_PURPOSE).toMatch(/usage/u);
+    expect(ROUTER_USAGE_READ_PURPOSE).not.toMatch(/UI request/u);
   });
 
   it("says why when the linked key can't be read", async () => {

@@ -364,6 +364,37 @@ export function cliProxyPoolWindows(accounts: readonly RouterUsageAccount[]): Us
   return shown.toSorted((a, b) => (b.blocked ? 101 : b.usedPercent) - (a.blocked ? 101 : a.usedPercent));
 }
 
+/**
+ * How often one account's windows are fetched through the router's quota plugin. That plugin calls the vendor's own usage endpoint on every fetch, with no cache. So a fetched
+ * window is kept this long, as Arc's own Claude meter reads that endpoint (10-minute normal interval), while the cheap
+ * credentials read still runs every 2 minutes. At most 6 vendor reads an hour per account.
+ */
+export const CLIPROXY_QUOTA_FETCH_FLOOR_MS = 10 * 60 * 1000;
+const quotaFetched = new Map<string, { at: number; windows: UsageWindow[] }>();
+
+/** Test isolation only. */
+export function resetCliProxyQuotaCacheForTests(): void {
+  quotaFetched.clear();
+}
+
+async function fetchQuotaWindowsAtFloor(params: {
+  root: URL;
+  managementKey: string;
+  fetchFn: typeof fetch;
+  signal: AbortSignal;
+  ref: string;
+  now: number;
+}): Promise<UsageWindow[]> {
+  const key = `${params.root.href}\u0000${params.ref}`;
+  const held = quotaFetched.get(key);
+  if (held && params.now - held.at < CLIPROXY_QUOTA_FETCH_FLOOR_MS) {
+    return held.windows;
+  }
+  const windows = await fetchQuotaWindows(params);
+  quotaFetched.set(key, { at: params.now, windows });
+  return windows;
+}
+
 async function fetchQuotaWindows(params: {
   root: URL;
   managementKey: string;
@@ -401,9 +432,10 @@ async function readCliProxyUsage(params: {
   signal: AbortSignal;
   now: () => number;
 }): Promise<ProviderUsageSnapshot> {
+  const now = params.now();
   const root = resolveCliProxyManagementRoot(params.routerRoot);
   if (!root) {
-    return buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key");
+    return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Router address refused for the management key"));
   }
   const res = await requestCliProxyManagement({
     root,
@@ -412,12 +444,17 @@ async function readCliProxyUsage(params: {
     fetchFn: params.fetchFn,
     signal: params.signal,
   });
-  if (!res.ok) {
-    return buildUsageHttpErrorSnapshot({ provider: CLIPROXY_PROVIDER_ID, status: res.status, response: res });
+  if (res.status === 401 || res.status === 403) {
+    return managementKeyRejectedSnapshot(res.status, (await res.text().catch(() => "")).slice(0, 400), now);
   }
-  const parsed = parseCliProxyCredentials((await res.json().catch(() => null)) as unknown, params.now());
+  if (!res.ok) {
+    return routerErrorSnapshot(
+      buildUsageHttpErrorSnapshot({ provider: CLIPROXY_PROVIDER_ID, status: res.status, response: res, now }),
+    );
+  }
+  const parsed = parseCliProxyCredentials((await res.json().catch(() => null)) as unknown, now);
   if (!parsed) {
-    return buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape");
+    return routerErrorSnapshot(buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, "Unsupported response shape"));
   }
   // The quota plugin is asked only for an account it covers, and only for windows the vendor's own signals lack.
   const accounts: RouterUsageAccount[] = await Promise.all(
@@ -425,12 +462,13 @@ async function readCliProxyUsage(params: {
       if (!supportsQuota || account.windows.length > 0 || account.status === "disabled") {
         return account;
       }
-      const fetched = await fetchQuotaWindows({
+      const fetched = await fetchQuotaWindowsAtFloor({
         root,
         managementKey: params.managementKey,
         fetchFn: params.fetchFn,
         signal: params.signal,
         ref: account.ref,
+        now,
       });
       return fetched.length > 0 ? { ...account, windows: fetched } : account;
     }),
@@ -444,6 +482,65 @@ async function readCliProxyUsage(params: {
   };
 }
 
+/** A failed read keeps the router's tile, with no accounts, so its problem shows in the header. */
+function routerErrorSnapshot(snapshot: ProviderUsageSnapshot): ProviderUsageSnapshot {
+  return { ...snapshot, displayName: CLIPROXY_USAGE_LABEL, usageKind: "router-accounts", routerAccounts: [] };
+}
+
+/**
+ * How long a rejected management key is left alone. CLIProxyAPI bans a client address from its whole management API
+ * (the operator's own panel included) for 30 minutes after 5 wrong keys (`handler.go` AuthenticateManagementKey).
+ * Core reads again at once when the linked key changes (the usage coordinator compares the key it holds); with the
+ * same key it waits this long, so a wrong key costs the address one failure a day, never a ban loop.
+ */
+export const CLIPROXY_REJECTED_KEY_HOLD_MS = 24 * 60 * 60 * 1000;
+/** Never sooner than this after the router refuses, whatever it says. */
+export const CLIPROXY_REJECTED_KEY_MIN_BACKOFF_MS = 30 * 60 * 1000;
+
+/** "Try again in 29m12s" from CLIProxyAPI's ban answer, in ms. */
+function banRemainingMs(body: string): number | undefined {
+  const match = /try again in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/iu.exec(body);
+  if (!match?.[1]) {
+    return undefined;
+  }
+  const part = (unit: string) => Number(new RegExp(`(\\d+(?:\\.\\d+)?)${unit}`, "u").exec(match[1])?.[1] ?? 0);
+  const ms = (part("h") * 3600 + part("m") * 60 + part("s")) * 1000;
+  return ms > 0 ? ms : undefined;
+}
+
+/**
+ * The router refused the management key (401), or refuses this address (403: banned after wrong keys, or remote
+ * management off). Its own state, never "Update API key" (that names the chat client key): the tile stays and says
+ * the management key was rejected, and the read is held so Arc never walks the address into a ban.
+ */
+function managementKeyRejectedSnapshot(status: 401 | 403, body: string, now: number): ProviderUsageSnapshot {
+  const banned = status === 403 && /banned/iu.test(body);
+  const hold = banned
+    ? Math.max(CLIPROXY_REJECTED_KEY_MIN_BACKOFF_MS, (banRemainingMs(body) ?? 0) + 60_000)
+    : CLIPROXY_REJECTED_KEY_HOLD_MS;
+  const message = banned
+    ? "CLIProxyAPI has locked this address out of its management API after wrong management keys. Link the right key in the router's panel on Accounts; Arc waits for the lock to lift before it reads usage again."
+    : "CLIProxyAPI refused the management key linked in its router panel. Link the right key on Accounts; Arc reads usage again as soon as the key changes, and won't retry this one so the router doesn't lock this address out.";
+  const issue = {
+    reason: "auth" as const,
+    severity: "error" as const,
+    title: "Management key rejected",
+    message,
+    action: "review_setup" as const,
+    actionLabel: "Open Accounts",
+    detail: `HTTP ${status}`,
+    attention: true,
+  };
+  return routerErrorSnapshot({
+    provider: CLIPROXY_PROVIDER_ID,
+    displayName: CLIPROXY_USAGE_LABEL,
+    windows: [],
+    error: "Management key rejected",
+    issue,
+    refreshIssue: { message: "Management key rejected", observedAt: now, retryAt: now + hold, issue },
+  });
+}
+
 /** The `fetchUsageSnapshot` hook: `token` is the management key, `routerRoot` the root it was linked on. */
 export async function fetchCliProxyUsageSnapshot(ctx: {
   token: string;
@@ -452,16 +549,23 @@ export async function fetchCliProxyUsageSnapshot(ctx: {
   fetchFn: typeof fetch;
   now?: () => number;
 }): Promise<ProviderUsageSnapshot> {
-  // The deadline covers every read, reply bodies included.
-  return await withTimeout(
-    (signal) =>
-      readCliProxyUsage({
-        routerRoot: ctx.routerRoot,
-        managementKey: ctx.token,
-        fetchFn: ctx.fetchFn,
-        signal,
-        now: ctx.now ?? Date.now,
-      }),
-    { timeoutMs: ctx.timeoutMs, label: "CLIProxyAPI usage" },
-  );
+  try {
+    // The deadline covers every read, reply bodies included.
+    return await withTimeout(
+      (signal) =>
+        readCliProxyUsage({
+          routerRoot: ctx.routerRoot,
+          managementKey: ctx.token,
+          fetchFn: ctx.fetchFn,
+          signal,
+          now: ctx.now ?? Date.now,
+        }),
+      { timeoutMs: ctx.timeoutMs, label: "CLIProxyAPI usage" },
+    );
+  } catch (error) {
+    // A redirect, a timeout or a network failure: the message only (it names the URL, never a header).
+    return routerErrorSnapshot(
+      buildUsageErrorSnapshot(CLIPROXY_PROVIDER_ID, error instanceof Error ? error.message : String(error)),
+    );
+  }
 }

@@ -214,7 +214,11 @@ export async function validateRouterManagementKeyVaultItem(
  */
 export async function readRouterManagementKeySecret(
   itemId: string,
-  deps: { getService?: () => Promise<VaultService> } = {},
+  deps: {
+    getService?: () => Promise<VaultService>;
+    /** What the read is for, as the Vault's audit records it. Defaults to the panel proxy's request. */
+    purpose?: string;
+  } = {},
 ): Promise<RouterVaultReadResult> {
   const validation = await validateRouterManagementKeyVaultItem(itemId, deps);
   if (!validation.ok) {
@@ -229,7 +233,7 @@ export async function readRouterManagementKeySecret(
   let material: Buffer;
   try {
     material = await service.readManagedMaterialForValidation(
-      routerPanelOperatorContext("proxy router management UI request"),
+      routerPanelOperatorContext(deps.purpose ?? "proxy router management UI request"),
       validation.item.id,
     );
   } catch (err) {

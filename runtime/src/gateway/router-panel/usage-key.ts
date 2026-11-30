@@ -11,6 +11,9 @@ import { getProvider, type ProviderRecord } from "../../agents/providers/store.j
 import { resolveEnabledRouterTarget } from "./config.js";
 import { readRouterManagementKeySecret, type RouterVaultReadResult } from "./vault-key.js";
 
+/** How the Vault's audit names this read: a usage read, never a panel request. */
+export const ROUTER_USAGE_READ_PURPOSE = "read router usage for the header";
+
 export type RouterManagementUsageKey =
   | { ok: true; secret: string; routerRoot: string }
   /** No enabled CLIProxyAPI row with a root and a linked key: the router shows no usage tile. */
@@ -31,9 +34,9 @@ export async function resolveRouterManagementUsageKey(
   if (!target) {
     return { ok: false, linked: false };
   }
-  const read = await (deps.readManagementKey ?? ((itemId) => readRouterManagementKeySecret(itemId)))(
-    target.managementKeyVaultItemId,
-  );
+  const read = await (
+    deps.readManagementKey ?? ((itemId) => readRouterManagementKeySecret(itemId, { purpose: ROUTER_USAGE_READ_PURPOSE }))
+  )(target.managementKeyVaultItemId);
   if (!read.ok) {
     return { ok: false, linked: true, message: read.message };
   }
