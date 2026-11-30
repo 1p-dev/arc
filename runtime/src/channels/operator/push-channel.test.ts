@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { operatorHandlers } from "../../gateway/server-methods/operator.js";
+import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
+import {
+  clearNotificationChannelsForTests,
+  createPhoneNotificationChannel,
+  PHONE_NOTIFICATION_CHANNEL_ID,
+  readNotificationChannelDeclaration,
+  registerNotificationChannel,
+  type PhoneNotificationPort,
+} from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
-import { createPushAdapter, type OperatorPushPort } from "./adapters/push.js";
 import { OPERATOR_PUSH_CHANNEL, operatorPushApplies } from "./push-routing.js";
 import {
   askOperator,
@@ -8,7 +17,6 @@ import {
   escalateDueReminders,
   getOperatorRequest,
   notifyOperator,
-  registerOperatorChannelAdapter,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
@@ -17,25 +25,39 @@ import {
 } from "./registry.js";
 
 /**
- * The Sidekick phone apps as one more channel of the operator channel: the
- * real registry over an in-memory database, the real fan-out, and the phone
- * adapter with a recorded port where the notification service would be. Which
- * requests reach a phone is the urgency rule in `push-routing.ts`.
+ * The Sidekick phone apps as a first-class notification channel: the real
+ * registry over an in-memory database, the real fan-out, and the phone
+ * `NotificationChannel` with a recorded port where the push service would be.
+ * Which requests reach a phone stays on the urgency rule in `push-routing.ts`
+ * until N-07 replaces it with contact modes.
  */
 
 const CHAT = "agent:main:aa:chat-1";
 const SOURCE = { kind: "agent", agentId: "main", sessionKey: CHAT } as const;
 const START = Date.parse("2026-11-26T10:00:00.000Z");
 
-type Notified = Parameters<OperatorPushPort["notify"]>[0];
+type Notified = Parameters<PhoneNotificationPort["notify"]>[0];
 
 let telegramSends: Array<Parameters<OperatorOutboundSender>[0]>;
 let notified: Notified[];
 let phoneRegistered: boolean;
-let notifyImpl: OperatorPushPort["notify"];
+let notifyImpl: PhoneNotificationPort["notify"];
 
 function configure(routing: OperatorRouting = { normal: ["telegram"], critical: ["telegram"], fyi: [] }): void {
   setOperatorConfigReader(() => ({ channels: { telegram: [{ chat_id: "c-1" }] }, routing }));
+}
+
+function invokeHandler(
+  name: keyof typeof operatorHandlers,
+  params: Record<string, unknown>,
+): Promise<{ ok: boolean; payload: unknown }> {
+  return new Promise((resolve) => {
+    const handler = operatorHandlers[name];
+    void handler({
+      params,
+      respond: (ok, payload) => resolve({ ok, payload }),
+    } as GatewayRequestHandlerOptions);
+  });
 }
 
 beforeEach(() => {
@@ -43,6 +65,7 @@ beforeEach(() => {
   vi.setSystemTime(START);
   setOrchestrationDbPathForTests(":memory:");
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
   telegramSends = [];
   notified = [];
   phoneRegistered = true;
@@ -55,8 +78,11 @@ beforeEach(() => {
     return { ok: true, messageId: `m-${telegramSends.length}`, conversationId: "c-1" };
   });
   configure();
-  registerOperatorChannelAdapter(
-    createPushAdapter({ hasPhone: () => phoneRegistered, notify: async (params) => await notifyImpl(params) }),
+  registerNotificationChannel(
+    createPhoneNotificationChannel({
+      hasPhone: () => phoneRegistered,
+      notify: async (params) => await notifyImpl(params),
+    }),
   );
 });
 
@@ -68,6 +94,7 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
 });
 
 describe("which urgency reaches the phones", () => {
@@ -85,7 +112,12 @@ describe("which urgency reaches the phones", () => {
 
 describe("a question", () => {
   it("goes to the phones beside the configured channel and the bell, through the one fan-out", async () => {
-    const asked = await askOperator({ question: "Ship it?", source: SOURCE });
+    const asked = await askOperator({
+      question: "Ship it?",
+      source: SOURCE,
+      options: ["No", "Yes"],
+      recommendation: "Yes",
+    });
 
     expect(asked.notifiedChannels).toEqual(["telegram", OPERATOR_PUSH_CHANNEL, "in-app"]);
     expect(asked.failedChannels).toEqual([]);
@@ -93,9 +125,19 @@ describe("a question", () => {
     expect(telegramSends).toHaveLength(1);
     expect(notified).toHaveLength(1);
     expect(notified[0]).toMatchObject({
+      itemId: asked.requestId,
+      kind: "question",
+      level: "normal",
       expectReply: true,
-      request: { id: asked.requestId, question: "Ship it?", source: SOURCE, urgency: "normal" },
+      text: "Ship it?",
+      chatId: CHAT,
+      senderAgentId: "main",
+      options: ["No", "Yes"],
+      recommendation: "Yes",
     });
+    expect(notified[0]?.tags).toEqual(
+      expect.arrayContaining(["source:agent", "kind:question", "recipient:operator", "channel:push"]),
+    );
   });
 
   it("reaches the phones on an instance with no other channel configured", async () => {
@@ -116,6 +158,7 @@ describe("a question", () => {
     const asked = await askOperator({ question: "Any thoughts on the logo?", source: SOURCE, urgency: "fyi" });
     expect(asked.notifiedChannels).toEqual([OPERATOR_PUSH_CHANNEL, "in-app"]);
     expect(notified).toHaveLength(1);
+    expect(notified[0]).toMatchObject({ level: "low", expectReply: true });
   });
 
   it("the routing naming the phones itself does not send to them twice", async () => {
@@ -147,7 +190,7 @@ describe("a question", () => {
     expect(await escalateDueReminders()).toEqual({ escalated: 1 });
 
     expect(notified).toHaveLength(1);
-    expect(notified[0]).toMatchObject({ expectReply: true, request: { id: asked.requestId } });
+    expect(notified[0]).toMatchObject({ expectReply: true, itemId: asked.requestId });
     expect(getOperatorRequest(asked.requestId)?.channels).toEqual(["telegram", OPERATOR_PUSH_CHANNEL, "in-app"]);
   });
 });
@@ -157,7 +200,13 @@ describe("a notice", () => {
     const sent = await notifyOperator({ message: "The disk is full", source: SOURCE, urgency: "critical" });
     expect(sent.notifiedChannels).toEqual(["telegram", OPERATOR_PUSH_CHANNEL, "in-app"]);
     expect(notified).toHaveLength(1);
-    expect(notified[0]).toMatchObject({ expectReply: false, request: { question: "The disk is full" } });
+    expect(notified[0]).toMatchObject({
+      itemId: sent.requestId,
+      kind: "notice",
+      level: "urgent",
+      expectReply: false,
+      text: "The disk is full",
+    });
   });
 
   it.each(["normal", "fyi"] as const)("at %s urgency stays off the phones", async (urgency) => {
@@ -176,7 +225,7 @@ describe("a phone channel that cannot deliver", () => {
     expect(getOperatorRequest(asked.requestId)?.status).toBe("pending");
   });
 
-  it("an adapter that throws fails its own channel and no other", async () => {
+  it("a channel that throws fails its own channel and no other", async () => {
     notifyImpl = async () => {
       throw new Error("push store unreadable");
     };
@@ -187,17 +236,54 @@ describe("a phone channel that cannot deliver", () => {
   });
 
   it("is not there at all before the gateway starts the notifications: nothing changes for the other channels", async () => {
-    clearOperatorChannelAdapters();
+    clearNotificationChannelsForTests();
     const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     expect(asked.notifiedChannels).toEqual(["telegram", "in-app"]);
     expect(asked.failedChannels).toEqual([]);
   });
 });
 
-describe("the phone adapter", () => {
-  it("has no return path: an answer comes back through the gateway, never as a channel reply", async () => {
-    const adapter = createPushAdapter({ hasPhone: () => true, notify: async () => true });
-    expect(adapter.id).toBe("push");
-    expect(await adapter.onInbound({ channel: "push", content: "yes" })).toEqual({ matched: false });
+describe("the phone notification channel (D11)", () => {
+  it("declares all seven capabilities and reflects live registration availability", () => {
+    expect(PHONE_NOTIFICATION_CHANNEL_ID).toBe(OPERATOR_PUSH_CHANNEL);
+    expect(readNotificationChannelDeclaration(OPERATOR_PUSH_CHANNEL)).toEqual({
+      id: "push",
+      label: "Phone",
+      description: "Push notifications on paired Sidekick iOS and Android phones.",
+      addressing: { kind: "self-registered", unit: "device" },
+      payload: { content: "pointer-or-preview", markdown: false },
+      answering: {
+        modes: ["open-item", "buttons"],
+        maxOptionButtons: 3,
+        buttonDispatch: "gateway-rpc",
+      },
+      canUpdate: false,
+      navigation: { openItem: true, openChat: true, openFreshChat: false },
+      testable: true,
+      availability: { ok: true },
+    });
+
+    phoneRegistered = false;
+    expect(readNotificationChannelDeclaration(OPERATOR_PUSH_CHANNEL)?.availability).toEqual({
+      ok: false,
+      reason: "no_phone_registered",
+    });
+  });
+
+  it("supports operator.testChannel through the unified contract", async () => {
+    const okRes = await invokeHandler("operator.testChannel", { channel: OPERATOR_PUSH_CHANNEL });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.payload).toMatchObject({ ok: true, notified: [OPERATOR_PUSH_CHANNEL, "in-app"], failed: [] });
+    expect(notified).toHaveLength(1);
+    expect(notified[0]).toMatchObject({ kind: "test", expectReply: false });
+
+    notifyImpl = async () => false;
+    const failRes = await invokeHandler("operator.testChannel", { channel: OPERATOR_PUSH_CHANNEL });
+    expect(failRes.ok).toBe(true);
+    expect(failRes.payload).toMatchObject({
+      ok: false,
+      failed: [{ channel: OPERATOR_PUSH_CHANNEL, error: "no_phone_registered" }],
+      error: "no_phone_registered",
+    });
   });
 });

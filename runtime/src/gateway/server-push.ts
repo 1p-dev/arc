@@ -1,17 +1,19 @@
 import { resolveOwnAgentName } from "../agents/agent-name.js";
 import { PRODUCT_NAME } from "../canon/product-name.js";
-import { createPushAdapter } from "../channels/operator/adapters/push.js";
-import { registerOperatorChannelAdapter } from "../channels/operator/registry.js";
-import { operatorRequestSourceChat } from "../channels/operator/request-entries.js";
 import { sessionIndexCount, sessionIndexGet } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
 import { listPushRegistrations, peekPushRegistrationCount, prunePushToken } from "../infra/push-registrations.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import {
+  createPhoneNotificationChannel,
+  registerNotificationChannel,
+  type NotificationDeliveryInput,
+} from "../notifications/index.js";
 import { createPushOutbox } from "../push/outbox.js";
 import { setProcessPushService } from "../push/process.js";
 import { createPushProviders } from "../push/providers.js";
 import type { ChatViewer } from "../push/reply-decision.js";
-import { createPushService, type PushChatFacts, type PushService } from "../push/service.js";
+import { createPushService, type OperatorPushRequest, type PushChatFacts, type PushService } from "../push/service.js";
 import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
@@ -96,9 +98,53 @@ function unreadChatCount(): number | undefined {
 }
 
 /**
+ * Map a unified `NotificationDeliveryInput` into the push service's request.
+ *
+ * The push title is always the agent's own name or `PRODUCT_NAME` — never a
+ * chat title or free-form `senderName`. Today's wire `kind` (`request` /
+ * `notice` / `test`) is kept while newer apps read additive `itemId`, `level`,
+ * and privacy-gated `reason`.
+ */
+export function buildPhoneOperatorPushRequest(
+  input: NotificationDeliveryInput,
+  resolveAgentName: (agentId: string) => string | undefined,
+): OperatorPushRequest {
+  if (input.kind === "test") {
+    return {
+      kind: "test",
+      level: "normal",
+      title: PRODUCT_NAME,
+    };
+  }
+  const agentId =
+    input.senderAgentId ??
+    (input.tags.includes("source:agent") && input.chatId ? resolveAgentIdFromSessionKey(input.chatId) : undefined);
+  const title = (agentId && resolveAgentName(agentId)) || PRODUCT_NAME;
+  return {
+    ...(input.itemId ? { requestId: input.itemId, itemId: input.itemId } : {}),
+    // Keep today's wire kind ("request" / "notice") until phone apps ship new categories.
+    kind: input.expectReply ? "request" : "notice",
+    level: input.level,
+    ...(input.reason ? { reason: input.reason } : {}),
+    title,
+    ...(input.chatId ? { chatId: input.chatId } : {}),
+    // The question alone: a request's context can run to paragraphs and is not a first line.
+    previewSource: input.text,
+    // What the phone needs to answer from the banner: the options, or that it wants words.
+    ...(input.expectReply
+      ? {
+          request: input.options?.length
+            ? { kind: "choice" as const, options: [...input.options] }
+            : { kind: "text" as const },
+        }
+      : {}),
+  };
+}
+
+/**
  * Start the phone notifications for this gateway: build the service, put it
- * where the `push.*` handlers find it, and give the operator channel its phone
- * adapter. Starting again replaces both, so an in-process restart is safe.
+ * where the `push.*` handlers find it, and register the phone notification
+ * channel. Starting again replaces both, so an in-process restart is safe.
  */
 export function startGatewayPush(params: GatewayPushParams): PushService {
   const service = createPushService({
@@ -115,28 +161,13 @@ export function startGatewayPush(params: GatewayPushParams): PushService {
     log,
   });
   setProcessPushService(service);
-  registerOperatorChannelAdapter(
-    createPushAdapter({
+  registerNotificationChannel(
+    createPhoneNotificationChannel({
       hasPhone: () => (peekPushRegistrationCount() ?? 0) > 0,
-      notify: async ({ request, expectReply }) => {
-        const agentId = request.source.kind === "agent" ? request.source.agentId : undefined;
-        return await service.operatorRequest({
-          requestId: request.id,
-          kind: expectReply ? "request" : "notice",
-          title: (agentId && resolveOwnAgentName(loadConfig(), agentId)) || PRODUCT_NAME,
-          chatId: operatorRequestSourceChat(request.source),
-          // The question alone: a request's context can run to paragraphs and is not a first line.
-          previewSource: request.question,
-          // What the phone needs to answer from the banner: the options, or that it wants words.
-          ...(expectReply
-            ? {
-                request: request.options?.length
-                  ? { kind: "choice" as const, options: request.options }
-                  : { kind: "text" as const },
-              }
-            : {}),
-        });
-      },
+      notify: async (input) =>
+        await service.operatorRequest(
+          buildPhoneOperatorPushRequest(input, (agentId) => resolveOwnAgentName(loadConfig(), agentId)),
+        ),
     }),
   );
   // One line per start saying what can be sent and why not; it also reads the

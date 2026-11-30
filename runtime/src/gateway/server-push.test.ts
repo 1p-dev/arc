@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { PRODUCT_NAME } from "../canon/product-name.js";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
-import { listChatViewers, type PushGatewayConnection, readPushChatFacts } from "./server-push.js";
+import {
+  buildPhoneOperatorPushRequest,
+  listChatViewers,
+  type PushGatewayConnection,
+  readPushChatFacts,
+} from "./server-push.js";
 
 /**
  * Who is looking at a chat, as the phone notifications read it from the live
@@ -109,5 +115,87 @@ describe("what kind of chat a reply finished in", () => {
 
   it("always has a name to put in the title", () => {
     expect(readPushChatFacts("agent:main:webchat:6f0c2d5e").agentName.length).toBeGreaterThan(0);
+  });
+});
+
+describe("mapping a notification delivery to a phone push request", () => {
+  const resolveName = (agentId: string) => (agentId === "ready" ? "Ready" : undefined);
+
+  it("uses the agent name as title — never senderName or a chat title — and preserves additive fields", () => {
+    const mapped = buildPhoneOperatorPushRequest(
+      {
+        itemId: "op_42",
+        kind: "question",
+        level: "urgent",
+        reason: "Deploy stalled",
+        tags: ["source:agent", "kind:question", "recipient:operator"],
+        senderName: "Chat titled 'Secret Salary Discussion'",
+        senderAgentId: "ready",
+        text: "Approve the release?",
+        chatId: "agent:ready:webchat:abc",
+        expectReply: true,
+        options: ["Approve", "Cancel"],
+      },
+      resolveName,
+    );
+
+    expect(mapped).toEqual({
+      requestId: "op_42",
+      itemId: "op_42",
+      kind: "request",
+      level: "urgent",
+      reason: "Deploy stalled",
+      title: "Ready",
+      chatId: "agent:ready:webchat:abc",
+      previewSource: "Approve the release?",
+      request: { kind: "choice", options: ["Approve", "Cancel"] },
+    });
+  });
+
+  it("falls back to PRODUCT_NAME for non-agent sources even when a session chatId is present", () => {
+    const mapped = buildPhoneOperatorPushRequest(
+      {
+        itemId: "op_43",
+        kind: "notice",
+        level: "urgent",
+        tags: ["source:flow", "kind:notice", "recipient:operator"],
+        senderName: "flow invoice-bot",
+        text: "Invoice failed",
+        chatId: "agent:ready:flowdown:invoice:run-1",
+        expectReply: false,
+      },
+      resolveName,
+    );
+
+    expect(mapped).toEqual({
+      requestId: "op_43",
+      itemId: "op_43",
+      kind: "notice",
+      level: "urgent",
+      title: PRODUCT_NAME,
+      chatId: "agent:ready:flowdown:invoice:run-1",
+      previewSource: "Invoice failed",
+    });
+  });
+
+  it("maps kind: test to a clean test push without a requestId", () => {
+    const mapped = buildPhoneOperatorPushRequest(
+      {
+        itemId: "op_test",
+        kind: "test",
+        level: "low",
+        tags: ["source:agent", "kind:test"],
+        senderName: "ui",
+        text: "Test notification",
+        expectReply: false,
+      },
+      resolveName,
+    );
+
+    expect(mapped).toEqual({
+      kind: "test",
+      level: "normal",
+      title: PRODUCT_NAME,
+    });
   });
 });

@@ -108,15 +108,6 @@ export interface OperatorChannelReturnAdapter {
   }): Promise<void>;
 
   /**
-   * For a channel that makes its own send to targets of its own (the phone
-   * apps' notifications, whose targets are the phones that registered). When
-   * present, the fan-out calls this in place of the outbound sender and needs
-   * no configured target; `onOutbound` is not called for such a channel.
-   * It must not wait on the delivery itself: queue it and answer.
-   */
-  deliver?(params: { request: OperatorRequest; expectReply: boolean }): Promise<{ ok: boolean; error?: string }>;
-
-  /**
    * Inbound matcher. Given a raw inbound event on this adapter's channel,
    * decide whether the event is a reply to one of OUR pending requests.
    *

@@ -77,6 +77,8 @@ export {
   type ReservedNotificationTagPrefix,
 } from "./tags.js";
 
+export { createPhoneNotificationChannel, PHONE_NOTIFICATION_CHANNEL_ID, type PhoneNotificationPort } from "./phone.js";
+
 export {
   connectedWebUiBrowserConnIds,
   createWebUiNotificationChannel,

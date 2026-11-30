@@ -29,6 +29,7 @@ import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   buildNotificationTags,
+  canNotificationChannelDeliverNow,
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
   getNotificationChannel,
@@ -678,12 +679,15 @@ function resolveChannelList(urgency: Urgency, override?: string[], expectReply =
  * The phone apps join the list when a phone is registered and the urgency
  * calls for one (`push-routing.ts`). A list that already names `push` is the
  * operator's own routing and is left as it is.
+ *
+ * The built-in urgency rule stays until N-07 replaces it with contact modes;
+ * readiness now comes from the phone channel's declaration (`canDeliverNow`).
  */
 function withPhonePush(list: string[], request: { urgency: Urgency; expectReply: boolean }): string[] {
   if (list.includes(OPERATOR_PUSH_CHANNEL) || !operatorPushApplies(request)) {
     return list;
   }
-  return state.channelAdapters.get(OPERATOR_PUSH_CHANNEL)?.enabled() ? [...list, OPERATOR_PUSH_CHANNEL] : list;
+  return canNotificationChannelDeliverNow(OPERATOR_PUSH_CHANNEL).ok ? [...list, OPERATOR_PUSH_CHANNEL] : list;
 }
 
 /** In-app is always included (audit + fallback). */
@@ -1214,6 +1218,7 @@ async function deliverToChannels(params: {
             projectId: deriveRequestProjectId(request.source, request.action),
           }),
         senderName,
+        ...(request.source.kind === "agent" ? { senderAgentId: request.source.agentId } : {}),
         text: request.question,
         ...(request.context ? { context: request.context } : {}),
         ...(operatorRequestSourceChat(request.source) ? { chatId: operatorRequestSourceChat(request.source) } : {}),
@@ -1286,22 +1291,6 @@ async function deliverToChannels(params: {
 
     if (channelId === "in-app") {
       notified.push(channelId);
-      continue;
-    }
-    // A channel that makes its own send (the phones): no configured target,
-    // no reply plumbing, and nothing here waits on the delivery itself.
-    const selfDelivering = state.channelAdapters.get(channelId);
-    if (selfDelivering?.deliver) {
-      try {
-        const result = await selfDelivering.deliver({ request, expectReply });
-        if (result.ok) {
-          notified.push(channelId);
-        } else {
-          failed.push({ channel: channelId, error: result.error ?? "send_failed" });
-        }
-      } catch (err) {
-        failed.push({ channel: channelId, error: err instanceof Error ? err.message : String(err) });
-      }
       continue;
     }
     const targets = config.channels[channelId];
