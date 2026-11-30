@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdHarnessSessionSecret } from "../../acp/harness-client/session-secrets.js";
+import { harnessSessionSecrets, holdHarnessSessionSecret } from "../../acp/harness-client/session-secrets.js";
 import { harnessSecretValues } from "./harness-secrets.js";
 
 /**
@@ -26,6 +26,14 @@ describe("the values a harness session's chat is masked of", () => {
     expect(await harnessSecretValues("agent:opencode:acp:other", { stored: async () => [] })).not.toContain(password);
     release();
     expect(await harnessSecretValues(SESSION, { stored: async () => [] })).not.toContain(password);
+  });
+
+  it("drops a TTL-bounded secret once its expiry passes", () => {
+    const ephemeral = "https://arc.example.com/webhooks/rn_TtlSynth0123456789ab";
+    const now = 1_764_000_000_000;
+    holdHarnessSessionSecret(SESSION, ephemeral, { expiresAt: now + 60_000, now });
+    expect(harnessSessionSecrets(SESSION, now + 10_000)).toContain(ephemeral);
+    expect(harnessSessionSecrets(SESSION, now + 60_001)).not.toContain(ephemeral);
   });
 
   it("go on with the session's own when the stored list cannot be read", async () => {

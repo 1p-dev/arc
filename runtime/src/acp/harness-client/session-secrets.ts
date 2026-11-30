@@ -6,25 +6,68 @@
 
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 
-const held = resolveGlobalMap<string, Set<string>>(Symbol.for("player-one.harness-session-secrets"));
+/** Maps value -> expiry epoch ms (`Infinity` while held without a TTL). */
+const held = resolveGlobalMap<string, Map<string, number>>(Symbol.for("player-one.harness-session-secrets.v2"));
 
-/** Holds `value` as one of `sessionKey`'s secrets; the release forgets it again. No value holds nothing. */
-export function holdHarnessSessionSecret(sessionKey: string, value: string | undefined): () => void {
+const MAX_SECRETS_PER_SESSION = 128;
+
+function pruneExpired(entries: Map<string, number>, now: number): void {
+  for (const [value, expiresAt] of entries) {
+    if (expiresAt <= now) {
+      entries.delete(value);
+    }
+  }
+}
+
+/**
+ * Holds `value` as one of `sessionKey`'s secrets; the release forgets it again.
+ * Optional `expiresAt` (epoch ms) lets short-lived per-turn secrets (such as
+ * minted `run_notice` callback URLs) expire automatically without leaking memory.
+ */
+export function holdHarnessSessionSecret(
+  sessionKey: string,
+  value: string | undefined,
+  opts?: { expiresAt?: number; now?: number },
+): () => void {
   if (!value) {
     return () => {};
   }
-  const values = held.get(sessionKey) ?? new Set<string>();
-  values.add(value);
-  held.set(sessionKey, values);
+  const now = opts?.now ?? Date.now();
+  const expiresAt =
+    typeof opts?.expiresAt === "number" && Number.isFinite(opts.expiresAt) ? opts.expiresAt : Number.POSITIVE_INFINITY;
+  if (expiresAt <= now) {
+    return () => {};
+  }
+  const entries = held.get(sessionKey) ?? new Map<string, number>();
+  pruneExpired(entries, now);
+  const existing = entries.get(value);
+  entries.set(value, existing !== undefined ? Math.max(existing, expiresAt) : expiresAt);
+  while (entries.size > MAX_SECRETS_PER_SESSION) {
+    const oldest = entries.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    entries.delete(oldest);
+  }
+  held.set(sessionKey, entries);
   return () => {
-    const now = held.get(sessionKey);
-    now?.delete(value);
-    if (now?.size === 0) {
+    const current = held.get(sessionKey);
+    current?.delete(value);
+    if (current?.size === 0) {
       held.delete(sessionKey);
     }
   };
 }
 
-export function harnessSessionSecrets(sessionKey: string): string[] {
-  return [...(held.get(sessionKey) ?? [])];
+export function harnessSessionSecrets(sessionKey: string, now: number = Date.now()): string[] {
+  const entries = held.get(sessionKey);
+  if (!entries) {
+    return [];
+  }
+  pruneExpired(entries, now);
+  if (entries.size === 0) {
+    held.delete(sessionKey);
+    return [];
+  }
+  return [...entries.keys()];
 }

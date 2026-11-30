@@ -39,6 +39,7 @@ import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { redactRunNoticeMessage } from "../run-notice/redact.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { readHarnessTurnUsage } from "../sessions/harness-turn-usage.js";
@@ -4387,7 +4388,8 @@ export function readHistoryPage(sessionId: string, transcriptPath: string, opts:
     let lastError: unknown;
     for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
       try {
-        return readHistoryPageOnce(sessionId, transcriptPath, opts);
+        const page = readHistoryPageOnce(sessionId, transcriptPath, opts);
+        return page.messages.length > 0 ? { ...page, messages: page.messages.map(redactRunNoticeMessage) } : page;
       } catch (error) {
         if (!isRetryableSnapshotError(error)) {
           throw error;

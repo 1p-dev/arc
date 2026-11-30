@@ -1,6 +1,12 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
+import { harnessSessionSecrets } from "../../acp/harness-client/session-secrets.js";
 import type { WebhookEndpoint } from "../../infra/webhook-endpoints.js";
 import type { RunNoticeMintDeps } from "../../run-notice/mint.js";
+import { RUN_NOTICE_URL_REDACTED } from "../../run-notice/redact.js";
+import { hasSensitiveMarker, redactSensitiveToolResult } from "../sensitive-tool-result.js";
+import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { createRunNoticeTool, RUN_NOTICE_TOOL_NAME } from "./run-notice-tool.js";
 
 /**
@@ -62,5 +68,69 @@ describe("the run_notice tool", () => {
       {},
     );
     expect(details(result)).toMatchObject({ status: "error", error: "no_public_address" });
+  });
+
+  it("delivers the full URL to the creating turn, persists redacted metadata only, and holds the secret for harness scrubbing", async () => {
+    const sessionKey = "agent:arc-coder:acp:run-notice-persist-test";
+    const syntheticToken = "rn_SynthPersistToken0123456"; // secret-scan-ok: synthetic fixture
+    const syntheticUrl = `https://arc.example.com/webhooks/${syntheticToken}`;
+    const create = vi.fn(
+      (input: Parameters<RunNoticeMintDeps["create"]>[0]) =>
+        ({ ...(input as object), id: "whk_persist", name: syntheticToken }) as unknown as WebhookEndpoint,
+    );
+    const result = await createRunNoticeTool(
+      { sessionKey },
+      { now: () => 1_764_000_000_000, publicBaseUrl: () => "https://arc.example.com", create },
+    ).execute("call-rn", { expires_minutes: 30 });
+
+    // Live creating-turn result keeps the full usable URL and skips tool-result-mask.
+    expect(hasSensitiveMarker(result)).toBe(true);
+    expect(result.content[0]?.text).toContain(syntheticUrl);
+    expect(details(result)).toMatchObject({ status: "ok", url: syntheticUrl });
+    expect(harnessSessionSecrets(sessionKey)).toContain(syntheticUrl);
+    expect(harnessSessionSecrets(sessionKey)).toContain(syntheticToken);
+
+    // Observer / UI projection strips the URL and keeps redacted metadata only.
+    const observed = redactSensitiveToolResult(result);
+    expect(JSON.stringify(observed)).not.toContain(syntheticToken);
+    expect(JSON.stringify(observed)).toContain(RUN_NOTICE_URL_REDACTED);
+    expect((observed as { details?: Record<string, unknown> }).details).toMatchObject({
+      status: "ok",
+      id: "whk_persist",
+      url: RUN_NOTICE_URL_REDACTED,
+      sensitive: true,
+      redacted: true,
+    });
+
+    // Transcript persistence through guardSessionManager stores redacted metadata only
+    // while leaving the live in-memory result untouched for the creating turn.
+    const manager = guardSessionManager(SessionManager.inMemory(), {
+      agentId: "arc-coder",
+      sessionKey,
+    });
+    const append = manager.appendMessage.bind(manager) as unknown as (message: AgentMessage) => void;
+    append({
+      role: "assistant",
+      content: [{ type: "toolCall", id: "call-rn", name: RUN_NOTICE_TOOL_NAME, arguments: {} }],
+    } as AgentMessage);
+    const liveMessage = {
+      role: "toolResult",
+      toolCallId: "call-rn",
+      toolName: RUN_NOTICE_TOOL_NAME,
+      isError: false,
+      content: result.content,
+      details: result.details,
+    } as unknown as AgentMessage;
+    append(liveMessage);
+
+    expect(JSON.stringify(liveMessage)).toContain(syntheticUrl);
+    const persisted = manager
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => (entry as { message: AgentMessage }).message)
+      .find((message) => (message as { role?: string }).role === "toolResult");
+    expect(JSON.stringify(persisted)).not.toContain(syntheticToken);
+    expect(JSON.stringify(persisted)).toContain(RUN_NOTICE_URL_REDACTED);
+    expect(JSON.stringify(persisted)).toContain("whk_persist");
   });
 });

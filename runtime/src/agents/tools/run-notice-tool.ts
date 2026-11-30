@@ -1,10 +1,12 @@
 import { Type } from "@sinclair/typebox";
+import { holdHarnessSessionSecret } from "../../acp/harness-client/session-secrets.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { createEndpoint } from "../../infra/webhook-endpoints.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { mintRunNoticeUrl, RUN_NOTICE_LIMITS, type RunNoticeMintDeps } from "../../run-notice/mint.js";
 import { RUN_RESULT_STATUSES } from "../../run-notice/payload.js";
-import { jsonResult } from "./common.js";
+import { buildRedactedRunNoticeMetadata } from "../../run-notice/redact.js";
+import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
 /**
@@ -71,13 +73,38 @@ export function createRunNoticeTool(
           ? toolErrorResult("no_public_address", minted.message)
           : toolErrorResult("invalid_params", minted.message);
       }
-      return jsonResult({
+      const expiresAtIso = new Date(minted.expiresAt).toISOString();
+      const ttlMs = Math.max(0, minted.expiresAt - deps.now());
+      const secretExpiresAt = ttlMs > 0 ? Date.now() + ttlMs : undefined;
+      if (secretExpiresAt !== undefined) {
+        holdHarnessSessionSecret(sessionKey, minted.url, { expiresAt: secretExpiresAt });
+        try {
+          const pathSegment = decodeURIComponent(new URL(minted.url).pathname.split("/").filter(Boolean).at(-1) ?? "");
+          if (pathSegment.length >= 8) {
+            holdHarnessSessionSecret(sessionKey, pathSegment, { expiresAt: secretExpiresAt });
+          }
+        } catch {
+          // Malformed URL fallback: the full URL above is already held.
+        }
+      }
+      const livePayload = {
         status: "ok",
         url: minted.url,
-        expiresAt: new Date(minted.expiresAt).toISOString(),
+        expiresAt: expiresAtIso,
         message:
           "Give the URL to the run in its environment only. When it posts, its result reaches this chat as a notice: you need not wait for the run inside your turn.",
+      };
+      const redactedMetadata = buildRedactedRunNoticeMetadata({
+        id: minted.id,
+        expiresAt: expiresAtIso,
       });
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(livePayload, null, 2) }],
+        details: createSensitiveToolResultDetails(livePayload, {
+          text: JSON.stringify(redactedMetadata, null, 2),
+          details: redactedMetadata,
+        }),
+      };
     },
   };
 }
