@@ -218,13 +218,20 @@ export async function listProtocolProxyModels(
   for (const [id, model] of unique) {
     const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model, cfg) ? "any" : "key"}`;
     let pendingAuth = authByWire.get(wireKey);
+    let freshWire = false;
     if (!pendingAuth) {
       pendingAuth = resolveForwardableAuth({ model, cfg, agentDir }).then(async (found) =>
         found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,
       );
       authByWire.set(wireKey, pendingAuth);
+      freshWire = true;
     }
     const auth = await pendingAuth;
+    if (freshWire) {
+      // A new wire's resolution awaited I/O, during which the store may have changed: read it again on next need
+      // (review of #699).
+      planStore = undefined;
+    }
     const provider = getBuiltInApiProvider(model.api);
     if (!auth?.apiKey || !provider) {
       continue;

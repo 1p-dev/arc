@@ -598,7 +598,11 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
     if (cached !== undefined) {
       return cached;
     }
+    // A caller counts only from a file other than the frame below it: a module's own layers (the accounts store's
+    // clone <- resolve <- ensure, all in store.js) would otherwise use up the depth before the loop that called them
+    // (review of #699). Still bounded: at most CALLER_DEPTH callers, each from a new file.
     const labels: string[] = [];
+    let lastFile = "";
     const guard = new Set<number>();
     let cursor: number | undefined = leafId;
     while (cursor !== undefined && !guard.has(cursor) && labels.length < CALLER_DEPTH + 1) {
@@ -606,9 +610,10 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
       const node = byId.get(cursor);
       const frame = node?.callFrame;
       if (frame && (labels.length === 0 ? isApplicationFrame(frame) : isRepositoryFrame(frame))) {
-        const label = describeCallFrame(frame);
-        if (labels[labels.length - 1] !== label) {
-          labels.push(label);
+        const file = shortenScriptUrl(frame.url);
+        if (labels.length === 0 || file !== lastFile) {
+          labels.push(describeCallFrame(frame));
+          lastFile = file;
         }
       }
       cursor = parentOf.get(cursor);

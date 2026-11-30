@@ -85,7 +85,8 @@ describe("the steady-state block profiler", () => {
 });
 
 describe("the report's caller chains", () => {
-  // root -> loop (dist/usage.js) -> ensureStore (dist/store.js) -> clone (dist/store.js), sampled throughout.
+  // root -> outer (dist/server.js) -> loop (dist/usage.js) -> ensure -> resolve -> clone (all dist/store.js): the
+  // accounts store's real stack on mai has three layers in one file (review of #699).
   const frame = (id: number, functionName: string, url: string, children: number[] = []) => ({
     id,
     callFrame: { functionName, url, lineNumber: 0, columnNumber: 0 },
@@ -96,7 +97,8 @@ describe("the report's caller chains", () => {
       frame(1, "(root)", "", [2]),
       frame(2, "outer", "file:///app/dist/server.js", [3]),
       frame(3, "loopOverRows", "file:///app/dist/usage-Ab12Cd34.js", [4]),
-      frame(4, "ensureStore", "file:///app/dist/store-Ab12Cd34.js", [5]),
+      frame(4, "ensureStore", "file:///app/dist/store-Ab12Cd34.js", [6]),
+      frame(6, "resolveRuntimeStore", "file:///app/dist/store-Ab12Cd34.js", [5]),
       frame(5, "cloneStore", "file:///app/dist/store-Ab12Cd34.js"),
     ],
     startTime: 0,
@@ -126,8 +128,7 @@ describe("the report's caller chains", () => {
         expect(chain.split(" <- ").length).toBeLessThanOrEqual(CALLER_DEPTH + 1);
       }
     }
-    expect(report).toContain(
-      "cloneStore dist/store.js:1 <- ensureStore dist/store.js:1 <- loopOverRows dist/usage.js:1",
-    );
+    // The store's own layers (one file) do not use up the depth: the chain reaches the loop and its caller.
+    expect(report).toContain("cloneStore dist/store.js:1 <- loopOverRows dist/usage.js:1 <- outer dist/server.js:1");
   });
 });
