@@ -177,7 +177,8 @@ describe("createCliProxyTraceCaptureWrapper", () => {
   });
 
   it("leaves the message alone when the router sent no trace or a bad one", async () => {
-    for (const headers of [{}, { "x-cpa-trace-id": "junk" }]) {
+    const cases: Array<Record<string, string>> = [{}, { "x-cpa-trace-id": "junk" }];
+    for (const headers of cases) {
       const { streamFn } = fakeBase({ responses: [headers] });
       const stream = await createCliProxyTraceCaptureWrapper(streamFn)(model, context, {});
       await drain(stream);

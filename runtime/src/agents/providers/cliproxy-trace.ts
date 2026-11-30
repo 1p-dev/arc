@@ -141,8 +141,9 @@ function decorateStream<TStream>(stream: TStream, readTrace: () => CliProxyRoute
     };
   }
 
-  if (typeof target[Symbol.asyncIterator] === "function") {
-    const originalIterator = target[Symbol.asyncIterator].bind(target);
+  const iterate = target[Symbol.asyncIterator];
+  if (typeof iterate === "function") {
+    const originalIterator = iterate.bind(target);
     target[Symbol.asyncIterator] = function () {
       const iterator = originalIterator();
       return {
