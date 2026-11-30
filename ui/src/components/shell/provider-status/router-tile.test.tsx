@@ -61,6 +61,21 @@ describe("a router's tile", () => {
     expect(tileValueText(headerChipTileState(chip, null))).toBe("Blocked");
   });
 
+  it("stays when the router refuses its management key, and says so, never Update API key", () => {
+    const issue = {
+      reason: "auth" as const,
+      severity: "error" as const,
+      title: "Management key rejected",
+      message: "CLIProxyAPI refused the management key linked in its router panel.",
+      action: "review_setup" as const,
+      actionLabel: "Open Accounts",
+      attention: true,
+    };
+    const [chip] = chipsFor([router({ windows: [], routerAccounts: [], error: "Management key rejected", issue })]);
+    expect(chip?.family).toBe("Router");
+    expect(tileValueText(headerChipTileState(chip, null))).toBe("Management key rejected");
+  });
+
   it("needs a router's snapshot: a plain usage snapshot of the same provider makes no router tile", () => {
     expect(chipsFor([{ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }])).toEqual([]);
   });

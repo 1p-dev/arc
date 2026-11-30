@@ -280,7 +280,7 @@ export function AccountStatusDetail({
         {chip.provider ? (
           <>
             <ProviderUsagePanel provider={chip.provider} />
-            {isRouterUsage(chip.provider) ? (
+            {isRouterUsage(chip.provider) && ((chip.provider.routerAccounts?.length ?? 0) > 0 || !chip.provider.error) ? (
               <div className="border-t border-border">
                 <RouterAccountsPanel accounts={chip.provider.routerAccounts ?? []} now={now} />
               </div>
