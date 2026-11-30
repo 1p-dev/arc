@@ -36,6 +36,7 @@ import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeRetarget } from "./providers-retarget.js";
+import { connectWithKeyLinkConfirm, KeyLinkAnswer, type KeyLinkToolContext } from "./providers-key-link.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
@@ -344,6 +345,7 @@ async function connectDecisionsEndpoint(
   conn: { id: string; baseUrl: string },
   raw: { models: unknown; judgementApi: unknown; rank: unknown },
   link: { credentialRef: VaultRef; label: string; projectId: string; requestedBy?: string },
+  keyLink: { toolParams: Record<string, unknown>; ctx: KeyLinkToolContext },
 ) {
   const models = readDecisionsModels(raw.models);
   if (!models.ok) {
@@ -379,7 +381,11 @@ async function connectDecisionsEndpoint(
         `"${conn.id}" is already connected as another kind of provider. Give the decisions endpoint a name of its own.`,
       );
     }
-    const connected = await client.request<{ profileId?: string }>("providers.connect", {
+    const connected = await connectWithKeyLinkConfirm({
+      ...keyLink,
+      request: (extra) =>
+        client.request<{ profileId?: string }>("providers.connect", {
+          ...extra,
       provider: {
         id: conn.id,
         type: DECISIONS_ENDPOINT_TYPE,
@@ -397,6 +403,7 @@ async function connectDecisionsEndpoint(
       ...(link.projectId ? { projectId: link.projectId } : {}),
       ...(link.requestedBy ? { requestedBy: link.requestedBy } : {}),
       holdBillingUses: true,
+        }),
     });
     const profileId = connected?.profileId ?? `${conn.id}:${link.label || "default"}`;
     const usedFor = await readUsedFor(client, profileId);
@@ -426,6 +433,12 @@ export function createProvidersTool(ctx?: {
   operatorDeviceTurn?: OperatorDeviceTurn;
 }) {
   const requestedBy = typeof ctx?.agentId === "string" && ctx.agentId.trim() ? ctx.agentId.trim() : undefined;
+  const keyLinkCtx: KeyLinkToolContext = {
+    ...(requestedBy ? { agentId: requestedBy } : {}),
+    ...(typeof ctx?.sessionKey === "string" ? { sessionKey: ctx.sessionKey } : {}),
+    runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+    sandboxed: ctx?.sandboxed === true,
+  };
   return {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
@@ -727,6 +740,8 @@ export function createProvidersTool(ctx?: {
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
             const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
+            // A stored key that links only after a confirm (providers-key-link.ts).
+            const keyLink = { toolParams: params, ctx: keyLinkCtx };
 
             // (a) KNOWN provider: connect the brand by id; its models come from
             // the curated catalogue. The canonical id keeps the real extension's
@@ -788,7 +803,11 @@ export function createProvidersTool(ctx?: {
               }
               const resolvedBaseUrl = regionBaseUrl ?? userBaseUrl;
               const res = await withLoopbackGateway(async (client) => {
-                const r = await client.request<{ profileId?: string }>("providers.connect", {
+                const r = await connectWithKeyLinkConfirm({
+                  ...keyLink,
+                  request: (extra) =>
+                    client.request<{ profileId?: string }>("providers.connect", {
+                      ...extra,
                   provider: {
                     id: knownId,
                     type: knownId,
@@ -802,6 +821,7 @@ export function createProvidersTool(ctx?: {
                   // Every use that can bill stays off until the operator confirms the last step of adding it. The
                   // runtime holds an agent's connect whatever it asks; this says so in the call too.
                   holdBillingUses: true,
+                    }),
                 });
                 // Flush so the new provider's models surface in the catalogue +
                 // pickers (incl. the image-model list) immediately, exactly like
@@ -845,10 +865,15 @@ export function createProvidersTool(ctx?: {
                   projectId,
                   requestedBy,
                 },
+                keyLink,
               );
             }
             const custom = await withLoopbackGateway(async (client) => {
-              const r = await client.request<{ profileId?: string }>("providers.connect", {
+              const r = await connectWithKeyLinkConfirm({
+                ...keyLink,
+                request: (extra) =>
+                  client.request<{ profileId?: string }>("providers.connect", {
+                    ...extra,
                 provider: {
                   id: conn.id,
                   type: conn.type,
@@ -862,6 +887,7 @@ export function createProvidersTool(ctx?: {
                 ...(projectId ? { projectId } : {}),
                 ...(requestedBy ? { requestedBy } : {}),
                 holdBillingUses: true,
+                  }),
               });
               // Flush so the live-discovered model list surfaces in the catalogue
               // + pickers immediately, like the Settings UI connect path.
@@ -1206,6 +1232,9 @@ export function createProvidersTool(ctx?: {
             return err("invalid_action", `Unknown action: ${action}`);
         }
       } catch (e) {
+        if (e instanceof KeyLinkAnswer) {
+          return e.result;
+        }
         return err("providers_failed", e instanceof Error ? e.message : String(e));
       }
     },
