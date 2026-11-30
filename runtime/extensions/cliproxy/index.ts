@@ -2,6 +2,7 @@ import { definePluginEntry } from "player-one/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth-api-key";
 import { applyProviderConfigWithDefaultModels, type PlayerOneConfig } from "player-one/plugin-sdk/provider-onboard";
 import { probeRouterCapabilitiesDefault } from "player-one/plugin-sdk/router-provider";
+import { readCliProxyManagement } from "./src/management-read.js";
 import {
   enrichCliProxyDiscoveredModels,
   generateCliProxyModelAliasesYaml,
@@ -19,7 +20,6 @@ import {
   createCliProxyStreamWrapper,
   resolveCliProxyAffinityKey,
 } from "./src/stream-wrappers.js";
-import { readCliProxyManagement } from "./src/management-read.js";
 import { describeCliProxyUpstreams } from "./src/upstreams.js";
 import { fetchCliProxyUsageSnapshot } from "./src/usage.js";
 import {

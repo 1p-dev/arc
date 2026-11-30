@@ -115,7 +115,9 @@ const SLUG_RE = /[^a-z0-9]+/g;
  * maker's company instead, for the reason above. An `owned_by` that names no
  * company (an openai-compatibility entry) gets an upstream of its own.
  */
-export function describeCliProxyUpstreamsFromModelList(ctx: Pick<ProviderDescribeUpstreamsContext, "models">): RouterUpstream[] {
+export function describeCliProxyUpstreamsFromModelList(
+  ctx: Pick<ProviderDescribeUpstreamsContext, "models">,
+): RouterUpstream[] {
   const byId = new Map<string, RouterUpstream>();
   const add = (seed: Omit<RouterUpstream, "models" | "accounts" | "source">, modelId: string) => {
     const existing = byId.get(seed.id);
@@ -233,7 +235,9 @@ function upstreamSeedFor(account: RouterManagementAccount): (UpstreamSeed & { co
   const compat = COMPAT_TYPE_RE.exec(account.type);
   if (compat) {
     const name = slug(compat.groups?.name ?? "openai-compatibility");
-    return name ? { id: `compat:${name}`, label: compat.groups?.name ?? "OpenAI-compatible", kind: "api", company: name } : undefined;
+    return name
+      ? { id: `compat:${name}`, label: compat.groups?.name ?? "OpenAI-compatible", kind: "api", company: name }
+      : undefined;
   }
   const name = slug(account.type);
   return name ? { id: name, label: account.type.slice(0, 40), kind: "unknown", company: name } : undefined;

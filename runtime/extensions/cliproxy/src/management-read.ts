@@ -7,11 +7,8 @@
  * core strips them (no `account`, no `id_token` beyond Codex's plan, no names or paths) before `describeUpstreams`
  * sees anything, so nothing here keeps or logs them.
  */
-import type {
-  ProviderReadRouterManagementContext,
-  RouterManagementRead,
-} from "player-one/plugin-sdk/router-provider";
 import { withTimeout } from "player-one/plugin-sdk/provider-usage";
+import type { ProviderReadRouterManagementContext, RouterManagementRead } from "player-one/plugin-sdk/router-provider";
 import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./management-api.js";
 
 /** No router has more accounts worth listing; a longer list is cut, never read in full. */

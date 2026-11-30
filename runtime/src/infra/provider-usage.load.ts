@@ -150,13 +150,13 @@ async function resolveProviderUsageSnapshotRaw(params: {
             routerManagementHeldUntil: guard.heldUntil,
           },
         })
-    : await resolveProviderUsageSnapshotWithPlugin({
-        provider: params.auth.provider,
-        config: params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-        context,
-      });
+      : await resolveProviderUsageSnapshotWithPlugin({
+          provider: params.auth.provider,
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          context,
+        });
   if (pluginSnapshot) {
     return pluginSnapshot;
   }

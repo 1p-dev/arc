@@ -58,7 +58,11 @@ export function routerManagementHoldMs(status: number, body: string): number | u
 }
 
 /** Until when the key is held for this router (epoch ms), or undefined. */
-export function routerManagementHeldUntil(provider: string, managementKey: string, now = Date.now()): number | undefined {
+export function routerManagementHeldUntil(
+  provider: string,
+  managementKey: string,
+  now = Date.now(),
+): number | undefined {
   const hold = holds.get(holdKey(provider, managementKey));
   if (!hold) {
     return undefined;
@@ -90,7 +94,12 @@ export function guardRouterManagementFetch(params: {
     }
     const res = await params.fetchFn(input, init);
     if (res.status === 401 || res.status === 403) {
-      const body = (await res.clone().text().catch(() => "")).slice(0, KEPT_BODY_CHARS);
+      const body = (
+        await res
+          .clone()
+          .text()
+          .catch(() => "")
+      ).slice(0, KEPT_BODY_CHARS);
       const ms = routerManagementHoldMs(res.status, body);
       if (ms !== undefined) {
         holds.set(key, { until: now() + ms, status: res.status, body });

@@ -37,6 +37,7 @@ import { copilotServedModels } from "./providers/github-copilot-models.js";
 import { isCuratedKnownProvider, KNOWN_PROVIDERS } from "./providers/known-providers.js";
 import { getCachedRouterCapabilities } from "./providers/router-capabilities.js";
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { getRouterManagementView } from "./providers/router-management-view.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 import {
   filterSameOriginWireBaseUrls,
@@ -44,7 +45,6 @@ import {
   isSupportedModelApi,
   resolveSameOriginUrl,
 } from "./providers/router-origin-guard.js";
-import { getRouterManagementView } from "./providers/router-management-view.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
 import {
   clearRouterUpstreams,
@@ -673,11 +673,7 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
           const servedBy = upstreamIdsForModel(upstreams, model.id);
-          const upstreamTag = upstreamTagForModel(
-            upstreams,
-            model.id,
-            makerCompanyOfCanonicalRef(model.canonicalRef),
-          );
+          const upstreamTag = upstreamTagForModel(upstreams, model.id, makerCompanyOfCanonicalRef(model.canonicalRef));
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
