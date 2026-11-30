@@ -1,4 +1,5 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
+import { getRouterDerivedAccounts } from "../agents/providers/router-management-view.js";
 import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { guardRouterManagementFetch } from "../gateway/router-panel/management-hold.js";
@@ -17,6 +18,7 @@ import {
   resolveUsageProviderLabel,
 } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
+import { projectRouterDerivedUsage } from "./router-derived-usage.js";
 import { withTimeout } from "./timeout.js";
 
 type UsageSummaryOptions = {
@@ -304,7 +306,9 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   const keyProfiles = new Set(
     auths.filter((auth) => auth.credentialType === "api_key" && auth.profileId).map((auth) => auth.profileId),
   );
-  const providers = summary.providers.filter((entry) => {
+  // Each account derived from an account behind a router gets its own snapshot from the router's one read (S2).
+  const withDerived = withRouterDerivedUsage(summary.providers);
+  const providers = withDerived.filter((entry) => {
     // Account-scoped chips (those carrying a profileId) always render, even with
     // no live usage / an ignored error, so a connected but cooled or signed-out
     // account stays visible to the operator.
@@ -323,6 +327,13 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   return { updatedAt: summary.updatedAt, providers };
 }
 
+function withRouterDerivedUsage(snapshots: ProviderUsageSnapshot[]): ProviderUsageSnapshot[] {
+  return snapshots.flatMap((entry) => [
+    entry,
+    ...projectRouterDerivedUsage(entry, entry.usageKind === "router-accounts" ? getRouterDerivedAccounts(entry.provider) : []),
+  ]);
+}
+
 /**
  * The usage held now, with no read and no wait: for a caller that must not
  * block on a first read (a cold read compiles provider plugins synchronously).
@@ -332,7 +343,8 @@ export function peekProviderUsageSummary(now = Date.now()): {
   warmProviders: UsageProviderId[];
   providers: ProviderUsageSnapshot[];
 } {
-  return providerUsageOrchestrator.peek(now);
+  const held = providerUsageOrchestrator.peek(now);
+  return { ...held, providers: withRouterDerivedUsage(held.providers) };
 }
 
 /** Mark matching usage state stale without bypassing its request floor or backoff. */
@@ -342,7 +354,7 @@ export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvali
 
 /** The latest held snapshot of every account read so far, starting no read (`ProviderUsageOrchestrator.peekSnapshots`). */
 export function peekProviderUsageSnapshots(now = Date.now()): ProviderUsageSnapshot[] {
-  return providerUsageOrchestrator.peekSnapshots(now);
+  return withRouterDerivedUsage(providerUsageOrchestrator.peekSnapshots(now));
 }
 
 /** Test isolation only. Production invalidation deliberately retains request deadlines. */
