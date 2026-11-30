@@ -138,8 +138,8 @@ const SCHEDULED_TASKS = 3;
 /**
  * Layout.tsx's page column as it is today: the search pill's zero-height row (wide screens; the landing only, B6),
  * the corner's zero-height layer against the column's top with its anchor 10px down on a chat route without tabs and
- * centred on the pages' header band elsewhere (B49), then `<main>`. The page's own wash (`page-backdrop`, as Index.tsx
- * paints it) is inside.
+ * centred on the pages' header band elsewhere (B49), then `<main>`. Chat surfaces sit flat on `bg-background`, as
+ * Index.tsx paints them.
  */
 function PageColumn({ children }: { children: ReactNode }) {
   const shellSearch = useShellSearch();
@@ -166,7 +166,7 @@ function PageColumn({ children }: { children: ReactNode }) {
         </div>
       </div>
       <main data-sidebar-page-surface className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none">
-        <div className="page-backdrop flex h-full w-full flex-col bg-background">{children}</div>
+        <div className="flex h-full w-full flex-col bg-background">{children}</div>
       </main>
     </div>
   );
