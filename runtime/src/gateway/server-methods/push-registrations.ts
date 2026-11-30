@@ -99,7 +99,8 @@ export function createPushRegistrationHandlers(
         }
         const registration = await deps.register({
           deviceId,
-          userId: await deps.userIdOf(deviceId),
+          // A phone signed in to the platform names its person on the connection itself: the instance token's `sub`.
+          userId: client?.internal?.platformToken?.subject ?? (await deps.userIdOf(deviceId)),
           token: token.token,
           kind,
           appId,

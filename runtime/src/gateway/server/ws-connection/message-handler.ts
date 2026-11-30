@@ -18,11 +18,13 @@ import {
   getPairedDevice,
   isDeviceRevoked,
   markDevicePairingConnected,
+  platformDeviceRevocationId,
   requestDevicePairing,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
+import { bindPairedDeviceToPlatform } from "../../../infra/platform-device-binding.js";
 import { readSidekickModeFromCaps } from "../../../infra/sidekick-mode.js";
 import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
@@ -43,6 +45,7 @@ import {
   CANVAS_CAPABILITY_TTL_MS,
   mintCanvasCapabilityToken,
 } from "../../canvas-capability.js";
+import { signInPlatformTokenUser } from "../../connection-user.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
 import { revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
 import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
@@ -53,6 +56,17 @@ import {
 import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
+import { openPlatformTokenConnection, type PlatformTokenConnection } from "../../platform-token-connection.js";
+import { peekProcessPlatformTokenVerifier } from "../../platform-token-process.js";
+import {
+  PLATFORM_DEVICE_REPLACED_EVT,
+  PLATFORM_TOKEN_CONNECTED_EVT,
+  PLATFORM_TOKEN_EXPIRED_CLOSE_CODE,
+  PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
+  PLATFORM_TOKEN_EXPIRED_EVT,
+  PLATFORM_TOKEN_REFUSED_EVT,
+  platformTokenLog,
+} from "../../platform-token.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, isControlUiClientId } from "../../protocol/client-info.js";
 import {
   ConnectErrorDetailCodes,
@@ -109,6 +123,11 @@ import {
   shouldAllowSilentLocalPairing,
   shouldSkipBackendSelfPairing,
 } from "./handshake-auth-helpers.js";
+import {
+  platformTokenAuthState,
+  platformTokenRefusalResponse,
+  resolvePlatformTokenConnect,
+} from "./platform-token-connect.js";
 import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-flood-guard.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
@@ -582,6 +601,37 @@ export function attachGatewayWsMessageHandler(params: {
         });
         const device = controlUiAuthPolicy.device;
 
+        // A device signed in to the platform (`platform-token-connect.ts`): its instance token is the whole of its
+        // auth, checked against the issuer's keys here and refused outright when it is not good, never tried as
+        // another kind of auth. Only a hosted gateway holds a check to take one with.
+        const platformTokenVerifier = peekProcessPlatformTokenVerifier();
+        const platformConnect = await resolvePlatformTokenConnect({
+          auth: connectParams.auth,
+          hasDevice: Boolean(device),
+          role,
+          scopes,
+          verifier: platformTokenVerifier,
+          isPlatformDeviceRevoked: (platformDeviceId) => isDeviceRevoked(platformDeviceRevocationId(platformDeviceId)),
+          signIn: (claims) => signInPlatformTokenUser(claims) !== null,
+        });
+        if (platformConnect.kind === "refused") {
+          const refusal = platformTokenRefusalResponse(platformConnect.reason);
+          markHandshakeFailure("platform-token-refused", { reason: platformConnect.reason });
+          platformTokenLog().info({
+            evt: PLATFORM_TOKEN_REFUSED_EVT,
+            conn: connId,
+            reason: platformConnect.reason,
+            ...(platformConnect.detail ? { detail: platformConnect.detail } : {}),
+          });
+          sendHandshakeErrorResponse(refusal.errorCode, refusal.message, {
+            details: { code: refusal.detailCode, reason: platformConnect.reason },
+            retryable: refusal.retryable,
+          });
+          close(1008, refusal.message);
+          return;
+        }
+        const platformSignIn = platformConnect.kind === "authenticated" ? platformConnect.claims : undefined;
+
         const connectAuthState: ConnectAuthState = appSession
           ? {
               authResult: { ok: true, method: "app-credential" },
@@ -590,32 +640,34 @@ export function attachGatewayWsMessageHandler(params: {
               sharedAuthOk: false,
               sharedAuthProvided: false,
             }
-          : localRuntimeCapability
-            ? {
-                authResult: { ok: true, method: "token" },
-                authOk: true,
-                authMethod: "token",
-                sharedAuthOk: true,
-                sharedAuthProvided: true,
-              }
-            : localRuntimeCapabilityAuth.kind === "denied"
+          : platformSignIn
+            ? platformTokenAuthState()
+            : localRuntimeCapability
               ? {
-                  authResult: { ok: false, reason: "token_mismatch" },
-                  authOk: false,
+                  authResult: { ok: true, method: "token" },
+                  authOk: true,
                   authMethod: "token",
-                  sharedAuthOk: false,
+                  sharedAuthOk: true,
                   sharedAuthProvided: true,
                 }
-              : await resolveConnectAuthState({
-                  resolvedAuth,
-                  connectAuth: connectParams.auth,
-                  hasDeviceIdentity: Boolean(device),
-                  req: upgradeReq,
-                  trustedProxies,
-                  allowRealIpFallback,
-                  rateLimiter: authRateLimiter,
-                  clientIp: browserRateLimitClientIp,
-                });
+              : localRuntimeCapabilityAuth.kind === "denied"
+                ? {
+                    authResult: { ok: false, reason: "token_mismatch" },
+                    authOk: false,
+                    authMethod: "token",
+                    sharedAuthOk: false,
+                    sharedAuthProvided: true,
+                  }
+                : await resolveConnectAuthState({
+                    resolvedAuth,
+                    connectAuth: connectParams.auth,
+                    hasDeviceIdentity: Boolean(device),
+                    req: upgradeReq,
+                    trustedProxies,
+                    allowRealIpFallback,
+                    rateLimiter: authRateLimiter,
+                    clientIp: browserRateLimitClientIp,
+                  });
         let {
           authResult,
           authOk,
@@ -792,7 +844,7 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
-        if (!appSession) {
+        if (!appSession && !platformSignIn) {
           ({ authResult, authOk, authMethod } = await resolveConnectAuthDecision({
             state: {
               authResult,
@@ -826,7 +878,26 @@ export function attachGatewayWsMessageHandler(params: {
           rejectUnauthorized(authResult);
           return;
         }
-        if (localRuntimeCapability) {
+        // No way back to pairing: on a hosted gateway, a device that signed in through the platform comes back only
+        // with an instance token, so its device token, a bootstrap from its renewal key or the shared token opens
+        // nothing, and ending the device on the platform ends it here.
+        if (device && platformTokenVerifier && !platformSignIn && (await getPairedDevice(device.id))?.platformSignIn) {
+          markHandshakeFailure("platform-token-required", { deviceId: device.id });
+          platformTokenLog().info({
+            evt: PLATFORM_TOKEN_REFUSED_EVT,
+            conn: connId,
+            device: device.id,
+            reason: "platform-token-required",
+            auth: authMethod,
+          });
+          sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, "platform sign-in required", {
+            details: { code: ConnectErrorDetailCodes.PLATFORM_TOKEN_REQUIRED, reason: "platform-token-required" },
+          });
+          close(1008, "platform sign-in required");
+          return;
+        }
+        // The token is a bearer credential for five minutes; the connection keeps what it named, never the token.
+        if (localRuntimeCapability || platformSignIn) {
           connectParams.auth = undefined;
         }
 
@@ -956,8 +1027,12 @@ export function attachGatewayWsMessageHandler(params: {
             // "not-paired" so it can never widen pairing for shared-token or
             // device-token-less connections. See private-repo/1p/plans/auth-and-connections/sections/01-per-device-gateway-tokens.md.
             const allowBootstrapAutoPair = authMethod === "bootstrap-token" && reason === "not-paired";
+            // An instance token is the platform's word for the person and the device, and the scopes it may ask for
+            // were held to its role's bootstrap profile before it got here: no approval for any reason (contract v1).
+            const allowPlatformTokenAutoPair = authMethod === "platform-token";
             const allowSilentLocalPairing =
               allowBootstrapAutoPair ||
+              allowPlatformTokenAutoPair ||
               shouldAllowSilentLocalPairing({
                 isLocalClient,
                 hasBrowserOriginHeader,
@@ -985,7 +1060,11 @@ export function attachGatewayWsMessageHandler(params: {
             // adds the node role without a second approval: one device, two
             // roles (Sidekick Mobile phase 8). Only the node role, only for a
             // phone app's client id, only with the device's own node token.
-            const autoApprove = pairing.request.silent === true || allowBootstrapAutoPair || opts?.phoneNode === true;
+            const autoApprove =
+              pairing.request.silent === true ||
+              allowBootstrapAutoPair ||
+              allowPlatformTokenAutoPair ||
+              opts?.phoneNode === true;
             if (autoApprove) {
               // A device connected right now with the same machine id is a
               // clone of one image, not a reinstall, so its row is kept. One
@@ -1147,6 +1226,32 @@ export function attachGatewayWsMessageHandler(params: {
           scopes = [...appSession.scopes];
           connectParams.scopes = scopes;
         }
+        // The record this key paired under is the platform device's now, and the only one it has: another record bound
+        // to the same platform device (the same phone under an older key) is forgotten and its sockets closed. The
+        // first time, the renewal key a device-code sign-in left goes too, since it could only mint a bootstrap this
+        // device may no longer use.
+        if (platformSignIn && device) {
+          const binding = await bindPairedDeviceToPlatform({
+            deviceId: device.id,
+            binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
+          });
+          for (const replacedDeviceId of binding.replaced) {
+            const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
+            buildRequestContext().closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
+            platformTokenLog().info({
+              evt: PLATFORM_DEVICE_REPLACED_EVT,
+              device: replacedDeviceId,
+              by: device.id,
+              companionKeys: companionKeysRemoved,
+            });
+          }
+          if (!binding.previous) {
+            await revokeCompanionKeysForRemovedDevice(device.id);
+          }
+        }
+        // A device on an instance token is handed one too, for the HTTP routes it uses (uploads, signed file links): it
+        // opens no connection on a hosted gateway, and it dies with the device's last operator connection (contract
+        // v1.1, `ws-connection.ts` and `platform-device-binding.ts`).
         const deviceToken = device ? await ensureDeviceToken({ deviceId: device.id, role, scopes }) : null;
         // The handshake has been decided by here, so this stamps only devices
         // that actually got in. It answers the question a Devices row cannot
@@ -1285,6 +1390,26 @@ export function attachGatewayWsMessageHandler(params: {
           !hasBrowserOriginHeader &&
           connectParams.client.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
           connectParams.client.mode === GATEWAY_CLIENT_MODES.BACKEND;
+        // The clock this connection's instance token runs on: `auth.renew` moves it, and when it runs out the
+        // connection is closed with 4401 for the phone to exchange again and reconnect.
+        const platformToken: PlatformTokenConnection | undefined = platformSignIn // secret-scan-ok: a clock, no credential
+          ? openPlatformTokenConnection({
+              claims: platformSignIn,
+              onExpired: () => {
+                // A socket that closed before its close listener below was attached leaves the clock running.
+                if (isClosed()) {
+                  return;
+                }
+                platformTokenLog().info({ evt: PLATFORM_TOKEN_EXPIRED_EVT, conn: connId, device: device?.id });
+                setCloseCause(PLATFORM_TOKEN_EXPIRED_CLOSE_REASON);
+                close(PLATFORM_TOKEN_EXPIRED_CLOSE_CODE, PLATFORM_TOKEN_EXPIRED_CLOSE_REASON);
+              },
+            })
+          : undefined;
+        if (platformToken) {
+          socket.once("close", () => platformToken.end());
+          platformTokenLog().info({ evt: PLATFORM_TOKEN_CONNECTED_EVT, conn: connId, device: device?.id, role });
+        }
         const nextClient: GatewayWsClient = {
           socket,
           connect: connectParams,
@@ -1295,10 +1420,11 @@ export function attachGatewayWsMessageHandler(params: {
           canvasCapability,
           canvasCapabilityExpiresAtMs,
           internal:
-            localRuntimeCapability || allowGatewayRuntimeSessionMutation || appSession
+            localRuntimeCapability || allowGatewayRuntimeSessionMutation || appSession || platformToken
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
                   ...(appSession ? { app: appConnectionMark(appSession) } : {}),
+                  ...(platformToken ? { platformToken } : {}),
                   ...(allowGatewayRuntimeSessionMutation
                     ? {
                         allowEphemeralSessionDelete: true,

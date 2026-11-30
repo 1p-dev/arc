@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { WebSocket, WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
+import { retirePlatformDeviceToken } from "../../infra/platform-device-binding.js";
 import { upsertPresence } from "../../infra/system-presence.js";
 import {
   closeWsConnectionStats,
@@ -17,6 +18,7 @@ import type { AuthRateLimiter } from "../auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "../auth.js";
 import { isLoopbackAddress } from "../net.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
+import { closeRetiresPlatformDeviceToken } from "../platform-token-connection.js";
 import { getHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";
 import { formatError } from "../server-utils.js";
@@ -285,6 +287,13 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
             logWsControl.warn(`failed to record last disconnect for ${closingDeviceId}: ${formatError(err)}`);
           });
         }
+      }
+      // A device signed in to the platform holds its operator token for the HTTP routes only while it is here on an
+      // instance token: the token dies with its last operator connection (contract v1.1, `platform-device-binding.ts`).
+      if (client && closingDeviceId && closeRetiresPlatformDeviceToken(client, clients)) {
+        void retirePlatformDeviceToken(closingDeviceId).catch((err) => {
+          logWsControl.warn(`failed to retire the device token of ${closingDeviceId}: ${formatError(err)}`);
+        });
       }
       const context = buildRequestContext();
       context.unsubscribeAllSessionEvents(connId);

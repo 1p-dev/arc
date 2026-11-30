@@ -195,7 +195,34 @@ export type PairedDevice = {
    * now.
    */
   lastDisconnectedAtMs?: number;
+  /**
+   * The device signed in to the Player One platform and reaches this instance with instance tokens
+   * (`gateway/platform-token.ts`): its id on the platform's auth server and the person (`sub`). The connect handshake
+   * sets it (`platform-device-binding.ts`, which keeps one record per platform device). While it is here a hosted
+   * gateway takes nothing but an instance token from this device, so ending the device on the platform ends it here
+   * too, and revoking this record denylists the platform device as well as the key (`platformDeviceRevocationId`).
+   */
+  platformSignIn?: PlatformSignInBinding;
 };
+
+export type PlatformSignInBinding = { deviceId: string; subject: string };
+
+/**
+ * The denylist entry for a device on the platform. It sits in `devices/revoked.json` beside Arc's own device ids,
+ * which are 64 hex characters and so never begin with this prefix.
+ */
+export function platformDeviceRevocationId(platformDeviceId: string): string {
+  return `platform:${platformDeviceId.trim()}`;
+}
+
+/** Every denylist entry a revocation of this record adds: the key, and the platform device it is bound to. */
+function revocationIdsFor(deviceId: string, device: PairedDevice | undefined): string[] {
+  const ids = [normalizeDeviceId(deviceId)];
+  if (device?.platformSignIn?.deviceId) {
+    ids.push(platformDeviceRevocationId(device.platformSignIn.deviceId));
+  }
+  return ids;
+}
 
 /**
  * How long a paired device may go unseen before the list calls it stale.
@@ -1118,6 +1145,8 @@ export async function approveDevicePairing(
       labelNumbered: existing?.labelNumbered,
       lastConnectedAtMs: existing?.lastConnectedAtMs,
       lastDisconnectedAtMs: existing?.lastDisconnectedAtMs,
+      // A role or scope added to a device signed in to the platform keeps it signed in that way.
+      platformSignIn: existing?.platformSignIn,
       createdAtMs: existing?.createdAtMs ?? now,
       approvedAtMs: now,
     };
@@ -1195,13 +1224,17 @@ export async function removePairedDevice(
   return await withLock(async () => {
     const state = await loadState(baseDir);
     const normalized = normalizeDeviceId(deviceId);
-    if (!normalized || !state.pairedByDeviceId[normalized]) {
+    const removed = normalized ? state.pairedByDeviceId[normalized] : undefined;
+    if (!normalized || !removed) {
       return null;
     }
     delete state.pairedByDeviceId[normalized];
     if (revoke) {
-      // [patch:g1] Denylist so a still-open browser cannot silently re-pair.
-      state.revokedDeviceIds.add(normalized);
+      // [patch:g1] Denylist so a still-open browser cannot silently re-pair. A device signed in to the platform would
+      // otherwise come straight back under a new key with its next instance token, so its platform id goes too.
+      for (const id of revocationIdsFor(normalized, removed)) {
+        state.revokedDeviceIds.add(id);
+      }
     }
     await persistState(state, baseDir);
     // Here, in the store, so every path that takes a device away (the Devices
@@ -1711,8 +1744,10 @@ export async function revokeDeviceToken(params: {
     tokens[role] = entry;
     device.tokens = tokens;
     state.pairedByDeviceId[device.deviceId] = device;
-    // [patch:g1] Denylist the revoked device so it cannot silently re-pair.
-    state.revokedDeviceIds.add(normalizeDeviceId(params.deviceId));
+    // [patch:g1] Denylist the revoked device so it cannot silently re-pair, and the platform device it is bound to.
+    for (const id of revocationIdsFor(params.deviceId, device)) {
+      state.revokedDeviceIds.add(id);
+    }
     await persistState(state, params.baseDir);
     // A revoke of either role denylists the whole device, so it is told nothing more.
     await removePushRegistrationsForDevices([device.deviceId], params.baseDir);

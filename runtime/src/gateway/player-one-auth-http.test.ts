@@ -2070,6 +2070,7 @@ describe("sign in with Player One", () => {
       revoke: async (token) => {
         fake.revoked.push(token);
       },
+      verifyPlatformToken: async () => ({ ok: false, reason: "unavailable", detail: "unused" }),
     };
     return fake;
   }
@@ -2163,6 +2164,9 @@ describe("sign in with Player One", () => {
       signIn: {
         methods: ["platform"],
         platform: { ready: true },
+        // A hosted gateway takes instance tokens on the connect frame; a phone reads this before it sends one. The
+        // password install above says nothing, which is how a phone knows not to.
+        platformToken: true,
         deviceCode: { platforms: ["windows", "macos", "linux", "browser", "ios", "android"] },
       },
     });

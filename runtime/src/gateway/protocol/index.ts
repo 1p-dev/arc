@@ -7,6 +7,8 @@ import {
   AgentIdentityParamsSchema,
   type AgentIdentityResult,
   AgentIdentityResultSchema,
+  type AuthRenewParams,
+  AuthRenewParamsSchema,
   AgentParamsSchema,
   type SessionOverrides,
   SessionOverridesSchema,
@@ -446,6 +448,7 @@ export const validateNodePendingDrainParams = compileLazily<NodePendingDrainPara
 export const validateNodePendingEnqueueParams = compileLazily<NodePendingEnqueueParams>(NodePendingEnqueueParamsSchema);
 export const validatePushTestParams = compileLazily<PushTestParams>(PushTestParamsSchema);
 export const validatePushRegisterParams = compileLazily<PushRegisterParams>(PushRegisterParamsSchema);
+export const validateAuthRenewParams = compileLazily<AuthRenewParams>(AuthRenewParamsSchema);
 export const validatePushUnregisterParams = compileLazily<PushUnregisterParams>(PushUnregisterParamsSchema);
 export const validatePushSelfTestParams = compileLazily<PushSelfTestParams>(PushSelfTestParamsSchema);
 export const validateSecretsResolveParams = compileLazily<SecretsResolveParams>(SecretsResolveParamsSchema);

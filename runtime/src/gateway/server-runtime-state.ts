@@ -5,6 +5,7 @@ import { type CanvasHostHandler, createCanvasHostHandler } from "../canvas-host/
 import { CANVAS_HOST_PATH } from "../canvas-host/surface.js";
 import type { CliDeps } from "../cli/deps.js";
 import { rotateDeviceToken } from "../infra/device-pairing.js";
+import { retireAllPlatformDeviceTokens } from "../infra/platform-device-binding.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginRegistry } from "../plugins/registry.js";
 import {
@@ -22,6 +23,7 @@ import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
+import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
 import { createPlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
 import {
   LOGIN_THROTTLE_MODE_ENV,
@@ -187,6 +189,21 @@ export async function createGatewayRuntimeState(params: {
     // the password form; the service made the same reading of the environment
     // when it decided whether to create the seed user.
     const playerOneOidc = createPlayerOneOidcClientFromEnv();
+    // The same client checks the instance tokens devices signed in to the platform connect with; none on a
+    // self-hosted gateway, which refuses them.
+    setProcessPlatformTokenVerifier(playerOneOidc);
+    // No connection is live yet, so no such device's operator token may still open an HTTP route (contract v1.1).
+    // Before the listeners open, so a device connecting at once is handed a token this does not then rotate away.
+    if (playerOneOidc) {
+      try {
+        const retired = await retireAllPlatformDeviceTokens();
+        if (retired > 0) {
+          params.log.info(`gateway: retired the operator tokens of ${retired} devices signed in to the platform`);
+        }
+      } catch (err) {
+        params.log.warn(`gateway: retiring platform devices' operator tokens failed: ${String(err)}`);
+      }
+    }
     // A platform-backed session that ended without a sign-out leaves the
     // browser holding a device token that still carries its connection. Rotate
     // that token, so a reconnect with it fails without denylisting the
@@ -309,6 +326,7 @@ export async function createGatewayRuntimeState(params: {
     // stops with it, and the ended hook stops cutting sockets nobody holds.
     httpServer.once("close", () => {
       platformSessionRefresh?.stop();
+      setProcessPlatformTokenVerifier(null);
       unsubscribePlatformSessionEnded();
       // App credentials live in memory for this gateway's life only; an in-process restart ends them too.
       getAppCredentialStore().revokeAll();

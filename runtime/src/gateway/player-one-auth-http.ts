@@ -1136,9 +1136,13 @@ async function handleAuthRoute(params: {
     // (`/connect-device`). A companion reads it before it offers that path, so
     // a phone app on an instance from before phones were taken offers a
     // password alone and not a button the instance would refuse.
+    //
+    // `platformToken` says this gateway takes an instance token on the connect frame (`platform-token.ts`), which it
+    // does exactly when the platform signs people in. A phone reads it before it sends one, because a gateway from
+    // before them refuses the unknown field as invalid connect params.
     const deviceCode = { platforms: [...DEVICE_CODE_PLATFORMS] };
     const signIn = oidc
-      ? { methods: ["platform"], platform: await oidc.probe(), deviceCode }
+      ? { methods: ["platform"], platform: await oidc.probe(), platformToken: true, deviceCode }
       : { methods: ["password"], deviceCode };
     sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn });
     return;

@@ -1,0 +1,224 @@
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { WebSocket } from "ws";
+import { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
+import { approveDevicePairing, getPairedDevice, requestDevicePairing } from "../infra/device-pairing.js";
+import { GATEWAY_CLIENT_MODES } from "../utils/message-channel.js";
+import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
+import {
+  PLATFORM_TOKEN_EXPIRED_CLOSE_CODE,
+  PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
+  type PlatformTokenClaims,
+  type PlatformTokenVerdict,
+} from "./platform-token.js";
+import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
+import {
+  connectReq,
+  installGatewayTestHooks,
+  rpcReq,
+  startServerWithClient,
+  trackConnectChallengeNonce,
+} from "./test-helpers.js";
+
+installGatewayTestHooks({ scope: "suite" });
+
+/**
+ * A phone signed in to the platform connects with an instance token (contract v1, section 3), through the real
+ * handshake. The token's own check (keys, `iss`, `aud`, `typ`, `exp`) is `platform-token.test.ts`'s; here a stand-in
+ * check answers per token, so these pin what the gateway does with its answer.
+ */
+
+const PHONE_SCOPES = ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"];
+const PHONE_CLIENT = {
+  id: "player-one-ios",
+  version: "1.0.0",
+  platform: "ios",
+  deviceFamily: "iPhone",
+  mode: GATEWAY_CLIENT_MODES.UI,
+};
+
+function claims(change: Partial<PlatformTokenClaims> = {}): PlatformTokenClaims {
+  return {
+    subject: "person-1",
+    deviceId: "platform-device-1",
+    appRole: "admin",
+    email: "sam@example.com",
+    name: "Sam",
+    expiresAtMs: Date.now() + 300_000,
+    ...change,
+  };
+}
+
+let verdicts = new Map<string, PlatformTokenVerdict>();
+function hosted(): void {
+  setProcessPlatformTokenVerifier({
+    verifyPlatformToken: async (token) =>
+      verdicts.get(token) ?? { ok: false, reason: "invalid", detail: "not a token this test minted" },
+  });
+}
+
+function identityPath(name: string): string {
+  const root = process.env.PLAYER_ONE_STATE_DIR ?? process.env.HOME ?? os.tmpdir();
+  return path.join(root, "test-device-identities", `${name}.json`);
+}
+
+async function openWs(port: number): Promise<WebSocket> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  trackConnectChallengeNonce(ws);
+  await new Promise<void>((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("error", reject);
+  });
+  return ws;
+}
+
+function connectPhone(
+  ws: WebSocket,
+  name: string,
+  auth: { platformToken?: string; deviceToken?: string },
+  role = "operator",
+) {
+  return connectReq(ws, {
+    skipDefaultAuth: true,
+    ...auth,
+    deviceIdentityPath: identityPath(name),
+    role,
+    scopes: role === "operator" ? PHONE_SCOPES : [],
+    client: role === "operator" ? PHONE_CLIENT : { ...PHONE_CLIENT, mode: GATEWAY_CLIENT_MODES.NODE },
+  });
+}
+
+function closed(ws: WebSocket): Promise<{ code: number; reason: string }> {
+  return new Promise((resolve) => ws.once("close", (code, reason) => resolve({ code, reason: reason.toString() })));
+}
+
+describe("a phone signed in to the platform", () => {
+  let started: Awaited<ReturnType<typeof startServerWithClient>>;
+  const sockets: WebSocket[] = [];
+  async function socket(): Promise<WebSocket> {
+    const ws = await openWs(started.port);
+    sockets.push(ws);
+    return ws;
+  }
+
+  beforeEach(async () => {
+    started = await startServerWithClient("secret");
+    verdicts = new Map();
+  });
+  afterEach(async () => {
+    for (const ws of sockets.splice(0)) {
+      ws.close();
+    }
+    setProcessPlatformTokenVerifier(null);
+    started.ws.close();
+    await started.server.close();
+    started.envSnapshot.restore();
+  });
+
+  test("connects as a chat client and as a node with no pairing approval, bound to its platform device", async () => {
+    hosted();
+    verdicts.set("token-1", { ok: true, claims: claims() });
+    const deviceId = loadOrCreateDeviceIdentity(identityPath("platform-phone")).deviceId;
+
+    const chatWs = await socket();
+    const chat = await connectPhone(chatWs, "platform-phone", { platformToken: "token-1" });
+    expect(chat.ok, chat.error?.message).toBe(true);
+    const hello = chat.payload as { auth?: { deviceToken?: string }; features: { methods: string[] } };
+    // An operator token for the HTTP routes the phone uses; it opens no connection here (below).
+    const operatorToken = hello.auth?.deviceToken; // secret-scan-ok: read off the test's own hello
+    expect(operatorToken).toBeTruthy();
+    expect(hello.features.methods).toContain("auth.renew");
+
+    const node = await connectPhone(await socket(), "platform-phone", { platformToken: "token-1" }, "node");
+    expect(node.ok, node.error?.message).toBe(true);
+
+    const record = await getPairedDevice(deviceId);
+    expect(record?.platformSignIn).toEqual({ deviceId: "platform-device-1", subject: "person-1" });
+    expect(record?.roles?.toSorted()).toEqual(["node", "operator"]);
+    // The person, the way the web sign-in keys them: on `sub`, with the role from `app_role`.
+    expect(peekProcessPlayerOneAuthService()?.getUser("person-1")).toMatchObject({
+      id: "person-1",
+      username: "sam@example.com",
+      role: "admin",
+    });
+
+    // The operator token dies with the phone's last operator connection (contract v1.1).
+    const chatClosed = closed(chatWs);
+    chatWs.close();
+    await chatClosed;
+    await expect
+      .poll(async () => (await getPairedDevice(deviceId))?.tokens?.operator?.token, { timeout: 10_000 })
+      .not.toBe(operatorToken);
+  });
+
+  test("is refused on a self-hosted gateway, which takes no instance tokens", async () => {
+    setProcessPlatformTokenVerifier(null);
+    const res = await connectPhone(await socket(), "self-hosted-phone", { platformToken: "token-1" });
+    expect(res.ok).toBe(false);
+    expect(res.error?.details).toEqual({ code: "PLATFORM_TOKEN_INVALID", reason: "not-hosted" });
+  });
+
+  test("is refused with a token the check refuses", async () => {
+    hosted();
+    verdicts.set("stale", { ok: false, reason: "expired", detail: "ERR_JWT_EXPIRED" });
+    const res = await connectPhone(await socket(), "stale-phone", { platformToken: "stale" });
+    expect(res.ok).toBe(false);
+    expect(res.error?.details).toEqual({ code: "PLATFORM_TOKEN_INVALID", reason: "expired" });
+  });
+
+  test("cannot come back with its Arc device token alone once it signed in through the platform", async () => {
+    hosted();
+    // Paired the old way first (a device-code sign-in), with a device token that worked.
+    const identity = loadOrCreateDeviceIdentity(identityPath("moving-phone"));
+    const request = await requestDevicePairing({
+      deviceId: identity.deviceId,
+      publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
+      role: "operator",
+      scopes: PHONE_SCOPES,
+      clientId: PHONE_CLIENT.id,
+      clientMode: PHONE_CLIENT.mode,
+      platform: PHONE_CLIENT.platform,
+      deviceFamily: PHONE_CLIENT.deviceFamily,
+    });
+    await approveDevicePairing(request.request.requestId);
+    const deviceToken = (await getPairedDevice(identity.deviceId))?.tokens?.operator?.token ?? "";
+    const before = await connectPhone(await socket(), "moving-phone", { deviceToken });
+    expect(before.ok, before.error?.message).toBe(true);
+
+    verdicts.set("token-2", { ok: true, claims: claims({ deviceId: "platform-device-2" }) });
+    const platform = await connectPhone(await socket(), "moving-phone", { platformToken: "token-2" });
+    expect(platform.ok, platform.error?.message).toBe(true);
+
+    const after = await connectPhone(await socket(), "moving-phone", { deviceToken });
+    expect(after.ok).toBe(false);
+    expect(after.error?.details).toEqual({ code: "PLATFORM_TOKEN_REQUIRED", reason: "platform-token-required" });
+  });
+
+  test("renews on the same person and device, refuses another device, and is closed at exp without one", async () => {
+    hosted();
+    // Tokens already inside the 30 s of skew, so a connection's clock runs out a second or two after it opens.
+    verdicts.set("lapses-soon", { ok: true, claims: claims({ expiresAtMs: Date.now() - 28_500 }) });
+    verdicts.set("lapses-later", { ok: true, claims: claims({ expiresAtMs: Date.now() - 27_000 }) });
+    verdicts.set("next", { ok: true, claims: claims({ expiresAtMs: Date.now() + 600_000 }) });
+    verdicts.set("other-device", { ok: true, claims: claims({ deviceId: "platform-device-9" }) });
+
+    const renewed = await socket();
+    expect((await connectPhone(renewed, "renewing-phone", { platformToken: "lapses-soon" })).ok).toBe(true);
+    const refused = await rpcReq(renewed, "auth.renew", { platformToken: "other-device" }); // secret-scan-ok: a stand-in name
+    expect(refused.ok).toBe(false);
+    const answer = await rpcReq<{ expiresAtMs: number }>(renewed, "auth.renew", { platformToken: "next" });
+    expect(answer.ok, answer.error?.message).toBe(true);
+    expect(answer.payload?.expiresAtMs).toBeGreaterThan(Date.now() + 500_000);
+
+    const lapsing = await socket();
+    const lapsed = closed(lapsing);
+    expect((await connectPhone(lapsing, "lapsing-phone", { platformToken: "lapses-later" })).ok).toBe(true);
+    expect(await lapsed).toEqual({
+      code: PLATFORM_TOKEN_EXPIRED_CLOSE_CODE,
+      reason: PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
+    });
+    // By now the token the renewed connection opened with has run out too: the renewal is what kept it.
+    expect(renewed.readyState).toBe(WebSocket.OPEN);
+  });
+});

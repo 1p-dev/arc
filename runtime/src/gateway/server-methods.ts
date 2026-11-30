@@ -45,6 +45,7 @@ import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
+import { authRenewHandlers } from "./server-methods/auth-renew.js";
 import { browserHandlers } from "./server-methods/browser.js";
 import { channelAllowHandlers } from "./server-methods/channel-allow.js";
 import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
@@ -335,6 +336,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...nodeUnpairHandlers,
   ...pushHandlers,
   ...pushRegistrationHandlers,
+  ...authRenewHandlers,
   ...sendHandlers,
   ...sidebarHandlers,
   ...usageHandlers,

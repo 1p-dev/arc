@@ -66,6 +66,15 @@ describe("who is looking at a chat", () => {
     ]);
   });
 
+  it("names the person a phone signed in to the platform showed in its instance token", () => {
+    signedIn({});
+    const phone = {
+      ...connection("c1", GATEWAY_CLIENT_IDS.IOS_APP, "sams-phone"),
+      internal: { platformToken: { subject: "platform-person" } },
+    };
+    expect(viewers([phone], ["c1"])).toEqual([{ deviceId: "sams-phone", userId: "platform-person" }]);
+  });
+
   it("leaves out a connection that is open but showing another chat", () => {
     signedIn({ "sams-laptop": "sam" });
     const connections = [connection("c1", GATEWAY_CLIENT_IDS.WEBCHAT_UI, "sams-laptop")];
