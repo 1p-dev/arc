@@ -39,7 +39,6 @@ import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
 import { inAppAdapter } from "./adapters/in-app.js";
-import { createTelegramAdapter } from "./adapters/telegram.js";
 import {
   OPERATOR_CHOICE_PREFIX,
   OPERATOR_EXPLAIN_PREFIX,
@@ -119,25 +118,12 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
     };
   });
 
-  // -- per-channel return adapters ----------------------------------------
-  // Each adapter owns its platform's reply correlation (native Reply or the
-  // sole pending delivered request). Registered before the inbound_claim hook
-  // so the router can find them.
+  // -- return adapters ----------------------------------------------------
+  // Register the in-app return adapter before installing `inbound_claim`.
+  // Every messaging channel correlates replies through the shared
+  // `createConversationReplyAdapter` fallback below without per-channel
+  // registration.
   opRegisterAdapter(inAppAdapter);
-  api.logger.info(
-    `[operator-channel] registering telegram adapter with pluginId='${api.id}' pluginName='${api.name}' pluginRoot='${api.rootDir ?? api.source}'`,
-  );
-  opRegisterAdapter(
-    createTelegramAdapter({
-      pluginId: api.id,
-      pluginName: api.name,
-      pluginRoot: api.rootDir ?? api.source,
-      log: {
-        info: (msg: string) => api.logger.info(`[operator-channel/telegram] ${msg}`),
-        warn: (msg: string) => api.logger.warn(`[operator-channel/telegram] ${msg}`),
-      },
-    }),
-  );
 
   // -- Question, explain and exec-approval buttons -------------------------
   // Channels that deliver button presses through the interactive dispatcher

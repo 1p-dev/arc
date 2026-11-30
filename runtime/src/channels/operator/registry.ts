@@ -230,24 +230,18 @@ export type OperatorChannelTarget = Record<string, string>;
 export type OperatorChannelTargets = Record<string, OperatorChannelTarget[]>;
 
 /**
- * The address Player One reaches a configured operator target at, which is also the
- * name the channel's inbound messages give that conversation: the target's
+ * The address Player One reaches a configured operator target at, which is also
+ * the name the channel's inbound messages give that conversation. Delegates to
+ * the registered notification channel's `resolveTargetAddress` hook when present
+ * (e.g. plugins that rewrite bare user ids), then falls back to the target's
  * first address field.
- *
- * A Discord `user_id` is the one rewritten. A Discord id does not say whether
- * it names a person or a channel, and the Discord plugin reads a bare one as a
- * channel, so an alert to the operator's bare user id went to a channel that
- * does not exist, and its copy was filed in a channel session apart from the
- * direct one the operator writes in. Discord's inbound names a direct message
- * `user:<id>` (`hooks/message-hook-mappers.ts`), and the field already says
- * the id is a person's, so that is the address.
  */
 export function operatorTargetAddress(channel: string, target: OperatorChannelTarget): string | undefined {
   const fromChannel = resolveNotificationTargetAddress(channel, target);
   if (fromChannel) {
     return fromChannel;
   }
-  const address =
+  return (
     target.chat_id ??
     target.user_id ??
     target.address ??
@@ -256,12 +250,8 @@ export function operatorTargetAddress(channel: string, target: OperatorChannelTa
     target.to ??
     Object.entries(target).find(
       ([key, value]) => key !== "label" && key !== "account" && key !== "accountId" && typeof value === "string",
-    )?.[1];
-  const userId = target.user_id?.trim();
-  if (channel === "discord" && address === target.user_id && userId && /^\d+$/.test(userId)) {
-    return `user:${userId}`;
-  }
-  return address;
+    )?.[1]
+  );
 }
 
 export type OperatorRouting = Partial<Record<"default" | Urgency, string[]>>;

@@ -39,6 +39,7 @@ vi.mock("../../infra/exec-approval-chat.js", async (importOriginal) => {
 });
 
 import { EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
+import { clearNotificationChannelsForTests, registerMessagingNotificationChannels } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
   clearCoreInteractiveHandlersForTests,
@@ -138,17 +139,49 @@ beforeEach(() => {
   }));
   logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
   clearCoreInteractiveHandlersForTests();
   clearPluginInteractiveHandlers();
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   stopOperatorTimeoutSweep();
+  registerMessagingNotificationChannels({
+    getConfig: () => ({}) as never,
+    listPlugins: () => [
+      {
+        id: "discord",
+        meta: { id: "discord", label: "Discord" },
+        capabilities: { chatTypes: ["direct", "channel"], reply: true },
+        config: { listAccountIds: () => ["dc-main"], resolveAccount: () => ({}) },
+        outbound: { deliveryMode: "direct", sendText: async () => ({ channel: "discord", messageId: "m" }) },
+        messaging: {
+          resolveNotificationTarget: (target: Record<string, string>) => {
+            if (target.chat_id) {
+              return target.chat_id;
+            }
+            const userId = target.user_id?.trim();
+            if (userId) {
+              return /^\d+$/.test(userId) ? `user:${userId}` : userId;
+            }
+            return undefined;
+          },
+        },
+      } as never,
+    ],
+    send: async (params) => ({
+      ok: true,
+      accountId: params.accountId,
+      conversationId: params.to,
+      messageId: `msg-${params.channel}`,
+    }),
+  });
   installOperatorChannel();
 });
 
 afterEach(() => {
   stopOperatorTimeoutSweep();
   stopOperatorDeadlineTimer();
+  clearNotificationChannelsForTests();
   clearCoreInteractiveHandlersForTests();
   clearPluginInteractiveHandlers();
   closeOrchestrationDb();

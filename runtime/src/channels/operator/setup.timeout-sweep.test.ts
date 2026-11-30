@@ -16,7 +16,6 @@ import { __resetPeriodicTasksForTest } from "../../infra/periodic-tasks.js";
 const timeoutPastDeadline = vi.hoisted(() => vi.fn(async () => ({ timedOut: 0 })));
 const escalateDueReminders = vi.hoisted(() => vi.fn(async () => ({ escalated: 0 })));
 
-vi.mock("./adapters/telegram.js", () => ({ createTelegramAdapter: () => ({ channel: "telegram" }) }));
 vi.mock("../../plugins/interactive.js", () => ({
   registerCoreButtonPressHandler: vi.fn(),
   registerCoreInteractiveHandler: vi.fn(),

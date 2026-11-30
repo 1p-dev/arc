@@ -16,7 +16,6 @@ vi.mock("../../infra/exec-approval-chat.js", () => ({
 vi.mock("./adapters/conversation.js", () => ({
   createConversationReplyAdapter: () => ({ enabled: () => true, onInbound }),
 }));
-vi.mock("./adapters/telegram.js", () => ({ createTelegramAdapter: () => ({ channel: "telegram" }) }));
 vi.mock("../../plugins/interactive.js", () => ({
   registerCoreButtonPressHandler: vi.fn(),
   registerCoreInteractiveHandler: vi.fn(),

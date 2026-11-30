@@ -54,6 +54,16 @@ export {
 } from "./registry.js";
 
 export {
+  createMessagingNotificationChannel,
+  MESSAGING_NOTIFICATION_PROVIDER_ID,
+  registerMessagingNotificationChannels,
+  type MessagingNotificationEditParams,
+  type MessagingNotificationHost,
+  type MessagingNotificationSendParams,
+  type MessagingNotificationSendResult,
+} from "./messaging-adapter.js";
+
+export {
   buildNotificationTags,
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
