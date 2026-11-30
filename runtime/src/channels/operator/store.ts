@@ -1,24 +1,38 @@
 /**
- * The operator channel's configuration document: which channels the operator
- * wants to be reached on, and the per-urgency routing between them.
+ * Operator channel configuration backed by the primary operator contact card
+ * (`contacts` + `contact_channels` + `operator_channel_routing` in
+ * `orchestration.db`, D1 / N-05).
  *
- * It lives in the resolved state directory as `operator.json` and NOT in
- * `1p.json`: the root config schema is strict, and an unknown key there
- * crash-loops the runtime.
- *
- * Moved from the plugin in plugin-migration chunk 16
- * (`src/operator-channel-store.ts`); the bodies are the plugin's, and both
- * imports resolve to the module the seam behind them re-exports rather than to
- * a lookalike: `statePath`/`configHomePath` were the `player-one-paths` seam's names
- * for `playerOneStatePath`/`playerOneConfigHomePath` in the canon, and
- * `writeJsonFileAtomic` is chunk 11's `migrations/filesystem-migrations.ts`,
- * reached directly here because a runtime module must never import through a
- * plugin seam.
+ * Legacy `operator.json` is read AT MOST ONCE by `migrateOperatorJsonToContactCard`
+ * (never written, moved, or deleted, so a rollback to an older image still
+ * routes from `operator.json`). After migration, nothing reads `operator.json`
+ * for routing or targets: `readOperatorChannelConfig` and
+ * `writeOperatorChannelConfig` read and write the primary operator contact card
+ * and `operator_channel_routing` (which N-06 reads to seed the `Current` mode).
  */
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { playerOneConfigHomePath, playerOneStatePath } from "../../canon/paths.js";
-import { writeJsonFileAtomic } from "../../migrations/filesystem-migrations.js";
+import { AGENT_CARD_CHANNEL } from "../../flowdown/runtime/agent-card-names.js";
+import { emitContactsChanged } from "../../flowdown/runtime/contact-events.js";
+import {
+  getPrimaryContact,
+  listOperatorCardChannelRows,
+  MAIN_LIST_ID,
+  OPERATOR_VERIFIER,
+} from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import {
+  contactRowToNotificationTarget,
+  extractNotificationTargetFields,
+  normalizeNotificationAddress,
+  normalizeNotificationChannelId,
+  normalizeTargetMetadata,
+  readNotificationChannelDeclaration,
+  SELF_REGISTERED_CHANNEL_ADDRESS,
+} from "../../notifications/index.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 
 export type OperatorChannelConfigDocument = {
   channels?: unknown;
@@ -29,6 +43,17 @@ export type OperatorChannelConfigPaths = {
   canonical: string;
   legacy: string;
 };
+
+export type OperatorJsonMigrationResult = {
+  readonly contactId: string;
+  readonly alreadyMigrated: boolean;
+  readonly addedChannels: number;
+  readonly updatedChannels: number;
+  readonly skippedCollisions: number;
+  readonly routingTiers: number;
+};
+
+const SELF_REGISTERED_LEGACY_CHANNELS = new Set(["in-app", "push"]);
 
 export function resolveOperatorChannelConfigPaths(): OperatorChannelConfigPaths {
   return {
@@ -56,68 +81,580 @@ function parseDocument(file: string): ParsedDocument {
   }
 }
 
-function writeDocumentAtomic(file: string, document: OperatorChannelConfigDocument): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  let target = file;
-  try {
-    target = fs.realpathSync(file);
-  } catch {
-    // Missing path: write the requested canonical or compatibility path.
-  }
-  writeJsonFileAtomic(target, document);
-}
-
 /**
- * Read the resolved state copy. If only the historical HOME copy is usable,
- * copy it atomically into state and continue from the legacy value even when
- * that recovery copy fails. The source is never removed.
+ * Read the legacy `operator.json` document strictly read-only. Checks the
+ * canonical state copy first, falling back to the historical config-home copy
+ * when canonical is missing or malformed. Never writes, moves, or deletes
+ * either file.
  */
-export function readOperatorChannelConfig(
+export function readLegacyOperatorJsonDocument(
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
 ): OperatorChannelConfigDocument {
   const canonical = parseDocument(paths.canonical);
   if (canonical.status === "valid") {
     return canonical.document;
   }
-
   const legacy = parseDocument(paths.legacy);
-  if (legacy.status !== "valid") {
+  if (legacy.status === "valid") {
+    return legacy.document;
+  }
+  return {};
+}
+
+function normaliseRawChannels(raw: unknown): Record<string, Array<Record<string, string>>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
   }
-  if (canonical.status === "missing" && path.resolve(paths.canonical) !== path.resolve(paths.legacy)) {
-    try {
-      writeDocumentAtomic(paths.canonical, legacy.document);
-      console.info("[operator-config] recovered the historical config into the resolved state dir");
-    } catch (error) {
-      console.warn(
-        `[operator-config] historical config remains in use because state recovery failed: ${String(error)}`,
-      );
+  const out: Record<string, Array<Record<string, string>>> = {};
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    const items = Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
+    const targets: Array<Record<string, string>> = [];
+    for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        continue;
+      }
+      const target: Record<string, string> = {};
+      for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
+        if (typeof v === "string") {
+          target[k] = v;
+        } else if (v != null) {
+          target[k] = textFromUnknown(v);
+        }
+      }
+      targets.push(target);
     }
-  } else if (canonical.status === "invalid") {
-    console.warn(
-      "[operator-config] the resolved state config is invalid; using the historical copy without overwriting either file",
-    );
+    if (targets.length > 0) {
+      out[id] = targets;
+    }
   }
-  return legacy.document;
+  return out;
+}
+
+function normaliseRoutingMap(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, string[]> = {};
+  for (const [tier, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const item of value) {
+      if (typeof item !== "string") {
+        continue;
+      }
+      const normalized = normalizeNotificationChannelId(item);
+      if (normalized && !seen.has(normalized)) {
+        seen.add(normalized);
+        list.push(normalized);
+      }
+    }
+    out[tier] = list;
+  }
+  return out;
+}
+
+function isSelfRegisteredChannelId(channelId: string): boolean {
+  if (SELF_REGISTERED_LEGACY_CHANNELS.has(channelId)) {
+    return true;
+  }
+  return readNotificationChannelDeclaration(channelId)?.addressing.kind === "self-registered";
+}
+
+function safeParseJsonObject(raw: unknown): Record<string, string> | null {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return null;
+  }
+  try {
+    return normalizeTargetMetadata(JSON.parse(raw)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function serializeMetadata(meta: Record<string, string> | null): string | null {
+  const cleaned = normalizeTargetMetadata(meta);
+  return cleaned ? JSON.stringify(cleaned) : null;
+}
+
+function shallowEqualRecord(a: Record<string, string> | null, b: Record<string, string> | null): boolean {
+  if (!a && !b) {
+    return true;
+  }
+  if (!a || !b) {
+    return false;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+  return keysA.every((k) => a[k] === b[k]);
+}
+
+type PersistedRow = {
+  id: string;
+  channel: string;
+  account: string | null;
+  address: string;
+  label: string | null;
+  targetMetadata: string | null;
+  position: number | null;
+  verified: number;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+};
+
+/** True when `operator_channel_routing` already holds the migrated record for the primary operator card. */
+export function hasMigratedOperatorRouting(): boolean {
+  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (!card) {
+    return false;
+  }
+  const row = getDb().prepare("SELECT 1 FROM operator_channel_routing WHERE contactId = ? LIMIT 1").get(card.id);
+  return Boolean(row);
 }
 
 /**
- * Persist the canonical state copy atomically. An existing historical HOME
- * copy is mirrored best-effort so rolling back to an older image does not lose
- * later operator-channel edits.
+ * One-time, idempotent migration of `operator.json` onto the primary operator
+ * contact card (`contact_channels` + `operator_channel_routing`).
+ *
+ * - Safe to call multiple times: once `operator_channel_routing` has a row for
+ *   the primary operator card, returns immediately without reading `operator.json`.
+ * - Strictly read-only on `operator.json`: never writes, moves, or deletes it.
+ * - Merges matching `(contactId, channel, normalizedAddress)` rows in place:
+ *   upgrades `verified = 1`, `verifiedBy = "operator"`, preserves existing
+ *   `account` when `operator.json` omits it, and applies `label`/`targetMetadata`.
+ * - Leaves non-matching pre-existing rows on the card untouched (preserving
+ *   their verification state and position).
+ */
+export function migrateOperatorJsonToContactCard(
+  paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
+): OperatorJsonMigrationResult {
+  const card = ensureOperatorCard();
+  const db = getDb();
+  const already = db.prepare("SELECT 1 FROM operator_channel_routing WHERE contactId = ? LIMIT 1").get(card.id);
+  if (already) {
+    return {
+      contactId: card.id,
+      alreadyMigrated: true,
+      addedChannels: 0,
+      updatedChannels: 0,
+      skippedCollisions: 0,
+      routingTiers: 0,
+    };
+  }
+
+  const doc = readLegacyOperatorJsonDocument(paths);
+  const rawChannels = normaliseRawChannels(doc.channels);
+  const routing = normaliseRoutingMap(doc.routing);
+  const now = new Date().toISOString();
+
+  let addedChannels = 0;
+  let updatedChannels = 0;
+  let skippedCollisions = 0;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const raced = db.prepare("SELECT 1 FROM operator_channel_routing WHERE contactId = ? LIMIT 1").get(card.id);
+    if (raced) {
+      db.exec("COMMIT");
+      return {
+        contactId: card.id,
+        alreadyMigrated: true,
+        addedChannels: 0,
+        updatedChannels: 0,
+        skippedCollisions: 0,
+        routingTiers: 0,
+      };
+    }
+
+    const existingRows = db
+      .prepare(
+        `SELECT id, channel, account, address, label, targetMetadata, position, verified, verifiedBy, verifiedAt
+           FROM contact_channels
+          WHERE contactId = ?
+          ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC`,
+      )
+      .all(card.id) as PersistedRow[];
+
+    let nextPosition = 0;
+    for (const row of existingRows) {
+      if (row.position != null && Number.isFinite(Number(row.position)) && Number(row.position) >= nextPosition) {
+        nextPosition = Number(row.position) + 1;
+      }
+    }
+
+    const byKey = new Map<string, PersistedRow>();
+    for (const row of existingRows) {
+      const ch = normalizeNotificationChannelId(row.channel);
+      const addr = normalizeNotificationAddress(ch, row.address);
+      byKey.set(`${ch}\0${addr}`, row);
+    }
+
+    const listRows = db
+      .prepare("SELECT contactId, channel, address FROM contact_channels WHERE listId = ? AND contactId != ?")
+      .all(...sqlParams(card.listId, card.id)) as Array<{ contactId: string; channel: string; address: string }>;
+    const foreignAddressKeys = new Set<string>();
+    for (const row of listRows) {
+      const ch = normalizeNotificationChannelId(row.channel);
+      foreignAddressKeys.add(`${ch}\0${normalizeNotificationAddress(ch, row.address)}`);
+      foreignAddressKeys.add(`${ch}\0${row.address}`);
+    }
+
+    for (const [rawChannel, targets] of Object.entries(rawChannels)) {
+      const channel = normalizeNotificationChannelId(rawChannel);
+      if (!channel || channel === AGENT_CARD_CHANNEL || isSelfRegisteredChannelId(channel)) {
+        continue;
+      }
+      const declaration = readNotificationChannelDeclaration(channel);
+      for (const target of targets) {
+        const extracted = extractNotificationTargetFields(channel, target, declaration);
+        if (!extracted) {
+          continue;
+        }
+        const key = `${channel}\0${extracted.address}`;
+        const existing = byKey.get(key);
+        if (existing) {
+          const existingMeta = safeParseJsonObject(existing.targetMetadata);
+          const mergedMeta =
+            existingMeta || extracted.targetMetadata
+              ? { ...(existingMeta ?? {}), ...(extracted.targetMetadata ?? {}) }
+              : null;
+          const nextAccount = extracted.account ?? existing.account;
+          const nextLabel = extracted.label ?? existing.label;
+          db.prepare(
+            `UPDATE contact_channels
+                SET account = ?, label = ?, targetMetadata = ?, verified = 1, verifiedBy = ?, verifiedAt = ?, updatedAt = ?
+              WHERE id = ?`,
+          ).run(
+            ...sqlParams(
+              nextAccount,
+              nextLabel,
+              serializeMetadata(mergedMeta),
+              OPERATOR_VERIFIER,
+              now,
+              now,
+              existing.id,
+            ),
+          );
+          existing.account = nextAccount;
+          existing.label = nextLabel;
+          existing.targetMetadata = serializeMetadata(mergedMeta);
+          existing.verified = 1;
+          existing.verifiedBy = OPERATOR_VERIFIER;
+          existing.verifiedAt = now;
+          updatedChannels += 1;
+          continue;
+        }
+
+        if (foreignAddressKeys.has(key)) {
+          console.warn(
+            `[operator-config] skipped migrating channel '${channel}' because another contact in list '${card.listId}' already holds that address`,
+          );
+          skippedCollisions += 1;
+          continue;
+        }
+
+        const id = `cch_${randomUUID().replace(/-/g, "")}`;
+        const metaJson = serializeMetadata(extracted.targetMetadata);
+        const position = nextPosition++;
+        db.prepare(
+          `INSERT INTO contact_channels
+             (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
+             VALUES (?, ?, ?, ?, ?, ?, '[]', 0, 1, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+        ).run(
+          ...sqlParams(
+            id,
+            card.id,
+            card.listId,
+            channel,
+            extracted.account,
+            extracted.address,
+            OPERATOR_VERIFIER,
+            now,
+            position,
+            extracted.label,
+            metaJson,
+            now,
+            now,
+          ),
+        );
+        byKey.set(key, {
+          id,
+          channel,
+          account: extracted.account,
+          address: extracted.address,
+          label: extracted.label,
+          targetMetadata: metaJson,
+          position,
+          verified: 1,
+          verifiedBy: OPERATOR_VERIFIER,
+          verifiedAt: now,
+        });
+        addedChannels += 1;
+      }
+    }
+
+    db.prepare(
+      `INSERT INTO operator_channel_routing (contactId, routing, migratedAt, updatedAt)
+       VALUES (?, ?, ?, ?)`,
+    ).run(...sqlParams(card.id, JSON.stringify(routing), now, now));
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  if (addedChannels > 0 || updatedChannels > 0) {
+    emitContactsChanged([card.id]);
+  }
+
+  return {
+    contactId: card.id,
+    alreadyMigrated: false,
+    addedChannels,
+    updatedChannels,
+    skippedCollisions,
+    routingTiers: Object.keys(routing).length,
+  };
+}
+
+/** Ensure the one-time `operator.json` -> contact card migration has run (fast no-op after first run). */
+export function ensureOperatorChannelConfigMigrated(
+  paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
+): OperatorJsonMigrationResult {
+  return migrateOperatorJsonToContactCard(paths);
+}
+
+/**
+ * Read the migrated operator routing map from `orchestration.db` (never from
+ * `operator.json` after migration). Consumed by N-06 to seed `Current` mode.
+ */
+export function readMigratedOperatorRouting(
+  paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
+): Record<string, string[]> | null {
+  const { contactId } = ensureOperatorChannelConfigMigrated(paths);
+  const row = getDb()
+    .prepare("SELECT routing FROM operator_channel_routing WHERE contactId = ? LIMIT 1")
+    .get(contactId) as { routing?: string } | undefined;
+  if (!row || typeof row.routing !== "string") {
+    return null;
+  }
+  try {
+    return normaliseRoutingMap(JSON.parse(row.routing));
+  } catch {
+    return {};
+  }
+}
+
+/** Persist the operator routing map to `orchestration.db` (never writing `operator.json`). */
+export function writeMigratedOperatorRouting(routing: Record<string, string[]>): void {
+  const card = ensureOperatorCard();
+  const now = new Date().toISOString();
+  const normalized = normaliseRoutingMap(routing);
+  getDb()
+    .prepare(
+      `INSERT INTO operator_channel_routing (contactId, routing, migratedAt, updatedAt)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(contactId) DO UPDATE SET routing = excluded.routing, updatedAt = excluded.updatedAt`,
+    )
+    .run(...sqlParams(card.id, JSON.stringify(normalized), now, now));
+}
+
+/**
+ * Read the operator's channel targets and routing from the primary operator
+ * contact card (`contact_channels` + `operator_channel_routing`). Runs the
+ * one-time migration from `operator.json` on first read; after migration,
+ * `operator.json` is never read again.
+ */
+export function readOperatorChannelConfig(
+  paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
+): OperatorChannelConfigDocument {
+  ensureOperatorChannelConfigMigrated(paths);
+  const cardRows = listOperatorCardChannelRows();
+  const channels: Record<string, Array<Record<string, string>>> = {};
+  for (const row of cardRows) {
+    if (row.selfRegistered || row.channel === AGENT_CARD_CHANNEL) {
+      continue;
+    }
+    const target = contactRowToNotificationTarget(row, row.capabilities);
+    const list = channels[row.channel] ?? [];
+    list.push(target);
+    channels[row.channel] = list;
+  }
+  const routing = readMigratedOperatorRouting(paths) ?? {};
+  return { channels, routing };
+}
+
+/**
+ * Persist operator channel targets and routing onto the primary operator
+ * contact card (`contact_channels` + `operator_channel_routing`).
+ *
+ * Preserves existing row ids and verification state for unchanged rows (so
+ * mode `row:<id>` references stay stable) and preserves self-registered order
+ * marker rows. Never writes, moves, or deletes `operator.json`.
  */
 export async function writeOperatorChannelConfig(
   document: OperatorChannelConfigDocument,
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
 ): Promise<void> {
-  writeDocumentAtomic(paths.canonical, document);
-  if (path.resolve(paths.canonical) !== path.resolve(paths.legacy) && fs.existsSync(paths.legacy)) {
-    try {
-      writeDocumentAtomic(paths.legacy, document);
-    } catch (error) {
-      console.warn(
-        `[operator-config] canonical update succeeded but the rollback-compatible mirror failed: ${String(error)}`,
-      );
+  const { contactId } = ensureOperatorChannelConfigMigrated(paths);
+  const card = ensureOperatorCard();
+  const db = getDb();
+  const now = new Date().toISOString();
+  let channelsChanged = false;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (document.channels !== undefined) {
+      const desiredChannels = normaliseRawChannels(document.channels);
+      const existingRows = db
+        .prepare(
+          `SELECT id, channel, account, address, label, targetMetadata, position, verified, verifiedBy, verifiedAt
+             FROM contact_channels
+            WHERE contactId = ?
+            ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC`,
+        )
+        .all(contactId) as PersistedRow[];
+
+      const preservedSpecialRows: PersistedRow[] = [];
+      const existingConfiguredByKey = new Map<string, PersistedRow>();
+      for (const row of existingRows) {
+        const ch = normalizeNotificationChannelId(row.channel);
+        if (
+          ch === AGENT_CARD_CHANNEL ||
+          row.address === SELF_REGISTERED_CHANNEL_ADDRESS ||
+          isSelfRegisteredChannelId(ch)
+        ) {
+          preservedSpecialRows.push(row);
+          continue;
+        }
+        existingConfiguredByKey.set(`${ch}\0${normalizeNotificationAddress(ch, row.address)}`, row);
+      }
+
+      const keptIds = new Set<string>(preservedSpecialRows.map((r) => r.id));
+      const seenDesiredIds = new Set<string>();
+      const orderedDesiredIds: string[] = [];
+
+      for (const [rawChannel, targets] of Object.entries(desiredChannels)) {
+        const channel = normalizeNotificationChannelId(rawChannel);
+        if (!channel || channel === AGENT_CARD_CHANNEL || isSelfRegisteredChannelId(channel)) {
+          continue;
+        }
+        const declaration = readNotificationChannelDeclaration(channel);
+        for (const target of targets) {
+          const extracted = extractNotificationTargetFields(channel, target, declaration);
+          if (!extracted) {
+            continue;
+          }
+          const key = `${channel}\0${extracted.address}`;
+          const existing = existingConfiguredByKey.get(key);
+          if (existing) {
+            keptIds.add(existing.id);
+            if (!seenDesiredIds.has(existing.id)) {
+              seenDesiredIds.add(existing.id);
+              orderedDesiredIds.push(existing.id);
+            }
+            const existingMeta = safeParseJsonObject(existing.targetMetadata);
+            const unchanged =
+              existing.account === extracted.account &&
+              existing.label === extracted.label &&
+              shallowEqualRecord(existingMeta, extracted.targetMetadata);
+            if (!unchanged) {
+              db.prepare(
+                `UPDATE contact_channels
+                    SET account = ?, label = ?, targetMetadata = ?, verified = 1, verifiedBy = ?, verifiedAt = ?, updatedAt = ?
+                  WHERE id = ?`,
+              ).run(
+                ...sqlParams(
+                  extracted.account,
+                  extracted.label,
+                  serializeMetadata(extracted.targetMetadata),
+                  OPERATOR_VERIFIER,
+                  now,
+                  now,
+                  existing.id,
+                ),
+              );
+              channelsChanged = true;
+            }
+          } else {
+            const id = `cch_${randomUUID().replace(/-/g, "")}`;
+            const metaJson = serializeMetadata(extracted.targetMetadata);
+            db.prepare(
+              `INSERT INTO contact_channels
+                 (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
+                 VALUES (?, ?, ?, ?, ?, ?, '[]', 0, 1, ?, ?, NULL, 0, ?, ?, ?, ?)`,
+            ).run(
+              ...sqlParams(
+                id,
+                contactId,
+                card.listId,
+                channel,
+                extracted.account,
+                extracted.address,
+                OPERATOR_VERIFIER,
+                now,
+                extracted.label,
+                metaJson,
+                now,
+                now,
+              ),
+            );
+            keptIds.add(id);
+            seenDesiredIds.add(id);
+            orderedDesiredIds.push(id);
+            existingConfiguredByKey.set(key, {
+              id,
+              channel,
+              account: extracted.account,
+              address: extracted.address,
+              label: extracted.label,
+              targetMetadata: metaJson,
+              position: 0,
+              verified: 1,
+              verifiedBy: OPERATOR_VERIFIER,
+              verifiedAt: now,
+            });
+            channelsChanged = true;
+          }
+        }
+      }
+
+      for (const row of existingRows) {
+        if (!keptIds.has(row.id)) {
+          db.prepare("DELETE FROM contact_channels WHERE id = ?").run(row.id);
+          channelsChanged = true;
+        }
+      }
+
+      const finalOrder = [...orderedDesiredIds, ...preservedSpecialRows.map((r) => r.id)];
+      const updatePos = db.prepare("UPDATE contact_channels SET position = ? WHERE id = ?");
+      for (let position = 0; position < finalOrder.length; position += 1) {
+        updatePos.run(position, finalOrder[position]);
+      }
     }
+
+    if (document.routing !== undefined) {
+      const normalized = normaliseRoutingMap(document.routing);
+      db.prepare(
+        `INSERT INTO operator_channel_routing (contactId, routing, migratedAt, updatedAt)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(contactId) DO UPDATE SET routing = excluded.routing, updatedAt = excluded.updatedAt`,
+      ).run(...sqlParams(contactId, JSON.stringify(normalized), now, now));
+    }
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  if (channelsChanged) {
+    emitContactsChanged([contactId]);
   }
 }

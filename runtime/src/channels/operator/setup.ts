@@ -1,6 +1,6 @@
 /**
  * Wires the operator-channel module into Player One:
- *   - sync config reader from the resolved state dir's operator.json
+ *   - sync config reader from the operator's contact card (`store.ts`)
  *   - outbound sender via Player One's session-aware channel runtime
  *   - the per-channel return adapters
  *   - the channel-agnostic handlers for question (`opr`, `opx`) and
