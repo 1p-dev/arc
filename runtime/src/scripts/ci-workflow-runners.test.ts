@@ -625,7 +625,9 @@ describe("only the named GitHub-hosted jobs hold the UI CDN's R2 key", () => {
     });
     const backfill = all.get("ui-assets-backfill.yml")!.jobs!.copy;
     expect(JSON.stringify(backfill)).toMatch(/secrets\.UI_ASSETS_R2_ACCESS_KEY_ID/);
-    expect(backfill.if).toBe("vars.UI_ASSETS_CDN_HOSTED == 'true'");
+    // Its own switch, unset until the R2 key is replaced: turning on the release copy must not arm it.
+    expect(backfill.if).toBe("vars.UI_ASSETS_BACKFILL_HOSTED == 'true'");
+    expect(JSON.stringify(backfill)).not.toMatch(/UI_ASSETS_CDN_HOSTED/);
     for (const key of UI_ASSETS_R2_JOBS) {
       expect(HOSTED_BY_DESIGN.has(key), key).toBe(true);
     }
