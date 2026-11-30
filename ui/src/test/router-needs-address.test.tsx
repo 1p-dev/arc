@@ -167,6 +167,27 @@ describe("the router's window: its Address and Change", () => {
     });
   });
 
+  it("hands Change the linked management key even when the router has no other account", async () => {
+    // Once its key is linked: one account, so only the key moves with a new address.
+    await renderPage({ ...ROUTER, baseUrl: "https://providers.1p.dev/v1", routerKeyLinked: true });
+    await openWindow(ROUTER.id);
+    act(() => state.modal?.address?.onChange?.());
+    await waitFor(() => expect(state.openings.length).toBeGreaterThan(0));
+    expect(state.openings.at(-1)).toMatchObject({
+      profileId: ROUTER.id,
+      address: { current: "https://providers.1p.dev/v1", alsoMoves: { accounts: [], managementKey: true } },
+    });
+  });
+
+  it("asks nothing when the router has one account and no linked key", async () => {
+    await renderPage({ ...ROUTER, baseUrl: "https://providers.1p.dev/v1" });
+    await openWindow(ROUTER.id);
+    act(() => state.modal?.address?.onChange?.());
+    await waitFor(() => expect(state.openings.length).toBeGreaterThan(0));
+    const opening = state.openings.at(-1) as { address?: { alsoMoves?: unknown } };
+    expect(opening.address?.alsoMoves).toBeUndefined();
+  });
+
   it("gives a provider with no router address no Address fact", async () => {
     await renderPage({ id: "openai:work", provider: "openai", source: "profile", type: "api_key", routable: true });
     await openWindow("openai:work");
