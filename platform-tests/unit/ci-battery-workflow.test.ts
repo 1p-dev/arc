@@ -137,7 +137,6 @@ type MatrixEntry = {
   shards: number;
   id: string;
   name: string;
-  pool: "hosted" | "nas";
 };
 const matrixEntries =(filter?: string, env?: Record<string, string>): MatrixEntry[] =>
   JSON.parse(sh(join(ROOT, "scripts/ci/battery-matrix.sh"), filter ? [filter] : [], ROOT, env)) as MatrixEntry[];
@@ -264,10 +263,10 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
   it("runs every job on the build box, with no other fleet and no hosted lane", () => {
     // Frank, 27 Nov: "as much CI as possible should run on the build server".
     // The NAS's slots are retired, and the `runners: nas` input that chose
-    // them also sent the matrix's light lanes (`pool: hosted`) to GitHub-hosted
-    // runners, so it was removed (A-1130-01, 30 Nov 2026). A lane's pool no
-    // longer picks a runner: every job names the box's labels, with no
-    // expression a dispatch input could steer.
+    // them also sent the matrix's light lanes to GitHub-hosted runners, so it
+    // was removed with the matrix's `pool` field (A-1130-01, 30 Nov 2026):
+    // every job names the box's labels, with no expression a dispatch input
+    // could steer.
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).not.toMatch(/\n {6}runners:\n/);
     expect(yaml).not.toContain("inputs.runners");
@@ -1874,7 +1873,7 @@ describe("a changed-files battery", () => {
 
   it("leaves a full battery's entries exactly as they were", () => {
     for (const entry of matrixEntries()) {
-      expect(Object.keys(entry).sort(), entry.id).toEqual(["id", "lane", "name", "pool", "scale", "shard", "shards", "timeout"]);
+      expect(Object.keys(entry).sort(), entry.id).toEqual(["id", "lane", "name", "scale", "shard", "shards", "timeout"]);
     }
   });
 

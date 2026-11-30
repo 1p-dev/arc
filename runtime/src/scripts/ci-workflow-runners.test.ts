@@ -159,11 +159,51 @@ function guarded(condition: string | undefined): boolean {
   if (!condition) {
     return false;
   }
-  const bare = condition
+  const bare = bareExpression(condition);
+  if (bare === OWN_BRANCH_GUARD) {
+    return true;
+  }
+  const head = `(${OWN_BRANCH_GUARD}) && `;
+  // The rest is joined by && only: a top-level || would let it pass without the guard.
+  return bare.startsWith(head) && topLevel(bare.slice(head.length)).balanced && !topLevel(bare.slice(head.length)).or;
+}
+
+/** The expression inside ${{ }}, or the bare text `if:` takes as one. */
+function bareExpression(condition: string): string {
+  return condition
     .replace(/^\$\{\{\s*/, "")
     .replace(/\s*\}\}$/, "")
     .trim();
-  return bare === OWN_BRANCH_GUARD || bare.startsWith(`(${OWN_BRANCH_GUARD}) && `);
+}
+
+/** Whether an expression's parentheses balance, and its top-level && and || (outside parentheses and quotes). */
+function topLevel(expression: string): { balanced: boolean; or: boolean; and: string[] } {
+  let depth = 0;
+  let quote = false;
+  let or = false;
+  let start = 0;
+  const and: string[] = [];
+  for (let i = 0; i < expression.length; i++) {
+    const c = expression[i];
+    if (c === "'") {
+      quote = !quote;
+    } else if (!quote && c === "(") {
+      depth++;
+    } else if (!quote && c === ")") {
+      depth--;
+      if (depth < 0) {
+        return { balanced: false, or, and };
+      }
+    } else if (!quote && depth === 0 && expression.startsWith("||", i)) {
+      or = true;
+    } else if (!quote && depth === 0 && expression.startsWith("&&", i)) {
+      and.push(expression.slice(start, i).trim());
+      start = i + 2;
+      i++;
+    }
+  }
+  and.push(expression.slice(start).trim());
+  return { balanced: depth === 0 && !quote, or, and };
 }
 
 /** Triggers an outsider can cause, and jobs a fork pull request could put on our runners. */
@@ -330,6 +370,15 @@ jobs:
   widened:
     if: ${OWN_BRANCH_GUARD} || github.actor == 'someone'
     runs-on: [self-hosted, runner-host]
+  widened_after:
+    if: (${OWN_BRANCH_GUARD}) && false || true
+    runs-on: [self-hosted, runner-host]
+  unbalanced:
+    if: (${OWN_BRANCH_GUARD}) && (true
+    runs-on: [self-hosted, runner-host]
+  grouped_or:
+    if: (${OWN_BRANCH_GUARD}) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')
+    runs-on: [self-hosted, runner-host]
   only_named_repo:
     if: github.repository == '1p-dev/arc'
     runs-on: [self-hosted, runner-host]
@@ -342,6 +391,8 @@ jobs:
     expect(forkTrustProblems("x.yml", workflow)).toEqual([
       "x.yml:unguarded: reachable from a fork pull request without the own-branch guard",
       "x.yml:widened: reachable from a fork pull request without the own-branch guard",
+      "x.yml:widened_after: reachable from a fork pull request without the own-branch guard",
+      "x.yml:unbalanced: reachable from a fork pull request without the own-branch guard",
       "x.yml:only_named_repo: reachable from a fork pull request without the own-branch guard",
       "x.yml:steerable: reachable from a fork pull request without the own-branch guard",
       "x.yml:called: reachable from a fork pull request without the own-branch guard",
@@ -363,6 +414,110 @@ jobs:
   });
 });
 
+/** Jobs of a tag-triggered workflow that could run after the release check failed. */
+function gateProblems(name: string, workflow: Workflow): string[] {
+  const on = workflow.on as Record<string, { tags?: unknown } | null> | undefined;
+  if (!on || typeof on !== "object" || Array.isArray(on) || !on.push?.tags) {
+    return [];
+  }
+  const problems: string[] = [];
+  for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    if (id === "release_on_main" || !job.if) {
+      continue;
+    }
+    // Without a status function GitHub runs a job only when everything it needs
+    // passed. always(), cancelled(), failure() or success() replaces that, so the
+    // job must then require the check's success itself, as a top-level && term.
+    const bare = bareExpression(job.if);
+    if (!/\b(always|cancelled|failure|success)\(\)/.test(bare)) {
+      continue;
+    }
+    const parts = topLevel(bare);
+    if (!parts.balanced || parts.or || !parts.and.includes("needs.release_on_main.result == 'success'")) {
+      problems.push(`${name}:${id}: may run after release_on_main failed`);
+    }
+  }
+  return problems;
+}
+
+/** run: scripts with an expression a dispatcher or a pull request author writes, pasted in as code. */
+function injectionProblems(name: string, workflow: Workflow): string[] {
+  const problems: string[] = [];
+  for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    for (const step of (job as { steps?: Array<{ name?: string; run?: string }> }).steps ?? []) {
+      if (step.run && /\$\{\{\s*(github\.event\.|inputs\.|github\.head_ref)/.test(step.run)) {
+        problems.push(`${name}:${id}: step "${step.name ?? "(unnamed)"}" pastes an input into its script`);
+      }
+    }
+  }
+  return problems;
+}
+
+describe("every tag build waits for the release check to pass", () => {
+  it("has no job that a status function lets run past a failed release_on_main", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => gateProblems(name, workflow))).toEqual([]);
+  });
+
+  it("refuses always(), and an || beside the check, and accepts the check as a top-level term", () => {
+    const workflow = fixture(`
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release_on_main:
+    uses: ./.github/workflows/release-on-main.yml
+  plain:
+    needs: [release_on_main]
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: [self-hosted, runner-host]
+  checked:
+    needs: [release_on_main, other]
+    if: \${{ !cancelled() && needs.release_on_main.result == 'success' && needs.other.result != 'failure' }}
+    runs-on: [self-hosted, runner-host]
+  always:
+    needs: [release_on_main]
+    if: always()
+    runs-on: [self-hosted, runner-host]
+  or_beside:
+    needs: [release_on_main]
+    if: \${{ always() && needs.release_on_main.result == 'success' || true }}
+    runs-on: [self-hosted, runner-host]
+  nested:
+    needs: [release_on_main]
+    if: \${{ !cancelled() && (needs.release_on_main.result == 'success' || true) }}
+    runs-on: [self-hosted, runner-host]
+`);
+    expect(gateProblems("x.yml", workflow)).toEqual([
+      "x.yml:always: may run after release_on_main failed",
+      "x.yml:or_beside: may run after release_on_main failed",
+      "x.yml:nested: may run after release_on_main failed",
+    ]);
+  });
+});
+
+describe("no workflow pastes an input into a script", () => {
+  it("passes every input and event field to run: scripts through env", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => injectionProblems(name, workflow))).toEqual([]);
+  });
+
+  it("finds one pasted in", () => {
+    const workflow = fixture(`
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: [self-hosted, runner-host]
+    steps:
+      - name: Resolve
+        run: TAG="\${{ github.event.inputs.tag }}"
+      - name: Safe
+        env:
+          INPUT_TAG: \${{ github.event.inputs.tag }}
+        run: TAG="$INPUT_TAG"
+`);
+    expect(injectionProblems("x.yml", workflow)).toEqual(['x.yml:build: step "Resolve" pastes an input into its script']);
+  });
+});
+
 describe("the workflow and runner files have a code owner", () => {
   it("names an owner for the workflows, the scripts they run and the runners' own code", () => {
     const owners = new Map(
@@ -372,7 +527,14 @@ describe("the workflow and runner files have a code owner", () => {
         .map((line) => line.trim().split(/\s+/))
         .map(([path, ...who]) => [path, who] as const),
     );
-    for (const path of ["/.github/", "/scripts/ci/", "/scripts/runners/", "/ops/ci-runner/"]) {
+    for (const path of [
+      "/.github/",
+      "/scripts/ci/",
+      "/scripts/runners/",
+      "/ops/ci-runner/",
+      "/runtime/src/scripts/ci-workflow-runners.test.ts",
+      "/platform-tests/unit/ci-*.test.ts",
+    ]) {
       expect(owners.get(path)?.length, path).toBeGreaterThan(0);
       for (const owner of owners.get(path) ?? []) {
         expect(owner, path).toMatch(/^@[\w-]+(\/[\w-]+)?$/);

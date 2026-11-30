@@ -57,10 +57,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The tag input through the environment, never pasted into the script:
+      # a dispatch's input is text a script would otherwise run.
       - name: Resolve version tag
         id: version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
+          TAG="$INPUT_TAG"
           if [[ -z "$TAG" ]]; then
             TAG="$GITHUB_REF_NAME"
           fi

@@ -70,11 +70,15 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # The tag input through the environment, never pasted into the script:
+      # a dispatch's input is text a script would otherwise run.
       - name: Resolve version tag
         id: version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
-          if [[ -z "$TAG" && "${{ github.event_name }}" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
+          TAG="$INPUT_TAG"
+          if [[ -z "$TAG" && "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
           fi
           # Publish only for a real release tag. A push to main, or a dispatch

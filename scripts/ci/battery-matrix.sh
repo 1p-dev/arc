@@ -324,29 +324,6 @@ while read -r lane; do
     runtime-e2e) t=180 ;;
     *) t=$DEFAULT_TIMEOUT ;;
   esac
-  # WHICH POOL (operator, 2026-10-31: "use the NAS for 3 heavy lanes, and run
-  # the light stuff on gh"). Light is short and small: these lanes were 1.25 h
-  # of a full battery's 8.75 h of runner time (run 41116359801), so on GitHub's
-  # hosted runners, side by side, they cost about a dollar and take the NAS's
-  # three lane slots for none of it. They include the files broken out because
-  # they measure time (runtime-agents-timing, runtime-concurrency,
-  # runtime-turn-path, ui-motion), which run steadier on a runner with no
-  # neighbours.
-  # Everything else, and any lane added later until it is named here, runs on
-  # the NAS: the e2e and mesh slices that boot gateways, the big runtime and
-  # tests-unit slices, and the type-checks that need 6 GB.
-  #
-  # runtime-lint is the one exception, and it is hosted for now (Frank, 16 Nov:
-  # "yes for now"): the type-aware lint was SIGKILLed when the NAS ran out of
-  # memory (the 4.0.32 release battery), so it runs on a hosted runner like the
-  # other lanes that install only the runtime tree. Move it back when the NAS
-  # has the memory.
-  case "$lane" in
-    ui | ui-motion | ui-build | ui-dev-boot | web-sdk | tc-web-sdk | tc-ui | search-indexer | tc-searchidx | \
-      runtime-lint | runtime-boundaries | runtime-line | runtime-browser | runtime-commands | runtime-auto-reply | \
-      runtime-agents-timing | runtime-concurrency | runtime-turn-path) pool=hosted ;;
-    *) pool=nas ;;
-  esac
   # Every lane whose tests run through runtime/vitest.config.ts. The other
   # packages' configs do not read the scale, so setting it for them would be a
   # number with no reader -- worse than none, because it reads as coverage.
@@ -396,7 +373,7 @@ while read -r lane; do
       id="$lane"
       title="$lane"
     fi
-    json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${st},\"scale\":${s},\"shard\":${i},\"shards\":${n},\"id\":\"${id}\",\"name\":\"${title}\",\"pool\":\"${pool}\"${extra}}"
+    json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${st},\"scale\":${s},\"shard\":${i},\"shards\":${n},\"id\":\"${id}\",\"name\":\"${title}\"${extra}}"
     sep=","
     i=$(( i + 1 ))
   done

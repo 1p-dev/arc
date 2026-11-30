@@ -8,3 +8,5 @@
 /scripts/ci/         @operator
 /scripts/runners/    @operator
 /ops/ci-runner/      @operator
+/runtime/src/scripts/ci-workflow-runners.test.ts  @operator
+/platform-tests/unit/ci-*.test.ts                 @operator
