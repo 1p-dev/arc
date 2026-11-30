@@ -46,7 +46,6 @@ import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
 import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
-import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown; key?: unknown; metadata?: Record<string, unknown> };
 type ParsedDisplayAuthStore = {
@@ -124,10 +123,6 @@ function isSignInEntry(entry: StoredCredentialShape): boolean {
   return entry.type === "oauth" || entry.type === "token";
 }
 
-function isKeylessEntry(entry: StoredCredentialShape | undefined): boolean {
-  return entry?.type === "api_key" && typeof entry.key === "string" && isNonSecretApiKeyMarker(entry.key);
-}
-
 /**
  * The provider's account kind on this instance ("api", "subscription" or
  * "included", canon/account-kind.ts), from its catalogue file, stored accounts,
@@ -186,8 +181,8 @@ export function accountKindServingKind(provider: string, kind: RoutingKind, mode
 /**
  * The canonical billing phrase for `(provider, kind, modelId?)`: honors
  * explicit owner-set connection and per-model billing (`canon/owner-billing.ts`)
- * on router/custom connections, falling back to `billingPhraseOfRow` for all
- * curated and unset connections.
+ * on configurable router/custom connections; for all curated and unset
+ * connections, runs the existing `billingPhraseOfRow` path unchanged.
  */
 export function billingPhraseServingKind(
   provider: string,
@@ -198,31 +193,9 @@ export function billingPhraseServingKind(
   if (opts?.keyless === true || isFixtureProvider(provider)) {
     return "free";
   }
-  const store = readDisplayAuthStore();
-  const stored = storedProfilesFrom(store, provider);
-  const serving = stored.filter(([, credential]) =>
-    kindsServedByAccount({
-      provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: isSignInEntry(credential),
-    }).includes(kind),
-  );
-  if (serving.length > 0) {
-    const phrases = serving.map(([profileId, credential]) => {
-      const setting = accountOwnerBillingSetting(store, profileId);
-      const resolved = resolveOwnerBilling(setting, modelId);
-      return billingPhraseOfRow({
-        accountKind: accountKindForCredential(provider, credential, setting, modelId),
-        keyless: isKeylessEntry(credential),
-        chargedApart: credentialDrawsPaidExtra({
-          provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-          ...(credential.metadata ? { metadata: credential.metadata } : {}),
-        }),
-        ...(resolved.mode !== "not_set" ? { ownerBilling: resolved.mode } : {}),
-      });
-    });
-    // Match providerAccountKind precedence: non-billing (included / in_your_plan / free) leads when any serving account covers it.
-    const nonBilling = phrases.find((p) => !phraseCanBill(p));
-    return nonBilling ?? phrases[0] ?? "pay_per_use";
+  const explicitOwner = ownerBillingPhraseOfProvider(provider, kind, modelId);
+  if (explicitOwner !== undefined) {
+    return explicitOwner;
   }
   return billingPhraseOfRow({
     accountKind: accountKindServingKind(provider, kind, modelId),
@@ -233,14 +206,18 @@ export function billingPhraseServingKind(
 
 /**
  * Explicit owner-set billing phrase for `(provider, kind, modelId?)`, or
- * undefined when no serving stored profile carries an explicit ownerBilling
- * choice (so keyless/curated/unset rows keep their existing derivation).
+ * undefined when the provider is not configurable or no serving stored profile
+ * carries an explicit ownerBilling choice (so curated, marker-key, and unset
+ * rows keep their existing derivation byte for byte).
  */
 export function ownerBillingPhraseOfProvider(
   provider: string,
   kind: RoutingKind,
   modelId?: string,
 ): BillingPhrase | undefined {
+  if (!supportsOwnerBillingProvider(provider)) {
+    return undefined;
+  }
   const store = readDisplayAuthStore();
   const stored = storedProfilesFrom(store, provider);
   const serving = stored.filter(([, credential]) =>

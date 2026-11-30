@@ -6,11 +6,13 @@ import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import {
   accountOwnerBillingView,
   clearModelOwnerBillingOverrides,
+  clearProviderOwnerBilling,
   resolveStoredProfileOwnerBilling,
   setAccountOwnerBilling,
   setModelOwnerBilling,
   supportsOwnerBillingProvider,
 } from "./owner-billing.js";
+import { upsertAuthProfileWithLock as upsertAuthProfileWithLockFull } from "./profiles.js";
 import { clearRuntimeAuthProfileStoreSnapshots, loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 import { upsertAuthProfileWithLock } from "./upsert-with-lock.js";
@@ -31,12 +33,14 @@ afterEach(() => {
 });
 
 describe("auth-profiles owner-billing eligibility and persistence", () => {
-  it("allows custom and router providers, refuses curated non-router, machine, fixture, and included providers", () => {
+  it("allows custom and uncurated router providers, refuses curated (incl. player-one-provider), machine, fixture, and included providers", () => {
     expect(supportsOwnerBillingProvider("1p-provider", { type: "api_key" })).toBe(true);
     expect(supportsOwnerBillingProvider("my-custom-router", { type: "api_key" })).toBe(true);
     expect(supportsOwnerBillingProvider("cliproxy", { type: "api_key" })).toBe(true);
-    expect(supportsOwnerBillingProvider("player-one-provider", { type: "api_key" })).toBe(true);
 
+    // P2-5: curated providers (including player-one-provider, which bills through 1p-platform, and openrouter) are excluded.
+    expect(supportsOwnerBillingProvider("player-one-provider", { type: "api_key" })).toBe(false);
+    expect(supportsOwnerBillingProvider("openrouter", { type: "api_key" })).toBe(false);
     expect(supportsOwnerBillingProvider("anthropic", { type: "api_key" })).toBe(false);
     expect(supportsOwnerBillingProvider("openai", { type: "api_key" })).toBe(false);
     expect(supportsOwnerBillingProvider("openai-codex", { type: "oauth" })).toBe(false);
@@ -160,6 +164,57 @@ describe("auth-profiles owner-billing eligibility and persistence", () => {
       expect(
         await setModelOwnerBilling({ profileId: "cliproxy:default", modelId: "bad\u0000id", mode: "free", agentDir }),
       ).toEqual({ ok: false, error: "invalid_model_id" });
+    } finally {
+      if (prevSingle === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingle;
+      }
+    }
+  });
+
+  it("clears ownerBilling on non-operator key replacement (clearOwnerBilling) and endpoint changes (P2-3)", async () => {
+    const agentDir = makeAgentDir();
+    const prevSingle = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    try {
+      saveAuthProfileStore(
+        {
+          version: 1,
+          profiles: {
+            "1p-provider:default": { type: "api_key", provider: "1p-provider", key: "sk-v1" },
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "sk-cpa" },
+          },
+        },
+        agentDir,
+      );
+      await setAccountOwnerBilling({
+        profileId: "1p-provider:default",
+        mode: "flat_rate",
+        agentDir,
+        now: 1700000000000,
+      });
+      await setAccountOwnerBilling({ profileId: "cliproxy:default", mode: "free", agentDir, now: 1700000000000 });
+
+      // Non-operator key replace passes clearOwnerBilling: true -> clears 1p-provider:default only.
+      await upsertAuthProfileWithLockFull({
+        profileId: "1p-provider:default",
+        credential: { type: "api_key", provider: "1p-provider", key: "sk-v2" },
+        agentDir,
+        clearOwnerBilling: true,
+      });
+      clearRuntimeAuthProfileStoreSnapshots();
+      let loaded = loadAuthProfileStoreForAgent(agentDir);
+      expect(resolveStoredProfileOwnerBilling(loaded, "1p-provider:default").mode).toBe("not_set");
+      expect(resolveStoredProfileOwnerBilling(loaded, "cliproxy:default").mode).toBe("free");
+
+      // Non-operator endpoint change clears all profiles of cliproxy via clearProviderOwnerBilling.
+      const cleared = await clearProviderOwnerBilling({ providerId: "cliproxy", agentDir });
+      expect(cleared).toEqual(["cliproxy:default"]);
+      clearRuntimeAuthProfileStoreSnapshots();
+      loaded = loadAuthProfileStoreForAgent(agentDir);
+      expect(resolveStoredProfileOwnerBilling(loaded, "cliproxy:default").mode).toBe("not_set");
+      expect(loaded.ownerBilling).toBeUndefined();
     } finally {
       if (prevSingle === undefined) {
         delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;

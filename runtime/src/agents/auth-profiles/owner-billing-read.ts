@@ -2,9 +2,10 @@
  * Pure leaf reader and eligibility check for operator-set router/custom
  * connection billing (`canon/owner-billing.ts`, A-1129-01, D-1130).
  *
- * Deliberately imports neither `store.ts`, nor `providers/store.ts`, nor the
- * config module so turn-path leaves (`routability.ts`, `subscription-served.ts`,
- * `account-plan-predicate.ts`) can read it without widening the import graph.
+ * Deliberately imports neither `store.ts`, nor `providers/store.ts`, nor
+ * generated plugin metadata, nor the config module so turn-path leaves
+ * (`routability.ts`, `subscription-served.ts`, `account-plan-predicate.ts`)
+ * can read it without widening the import graph.
  */
 
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
@@ -16,7 +17,6 @@ import {
 } from "../../canon/owner-billing.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
-import { GENERATED_BUNDLED_PLUGIN_METADATA } from "../../plugins/bundled-plugin-metadata.generated.js";
 
 type StoredProfileLike = { type?: unknown; provider?: unknown };
 
@@ -25,43 +25,14 @@ export type OwnerBillingStoreView = {
   ownerBilling?: Readonly<Record<string, OwnerBillingSetting>>;
 };
 
-let cachedRouterProviders: ReadonlySet<string> | undefined;
-
-function bundledRouterProviderIds(): ReadonlySet<string> {
-  if (cachedRouterProviders) {
-    return cachedRouterProviders;
-  }
-  const ids = new Set<string>();
-  for (const entry of GENERATED_BUNDLED_PLUGIN_METADATA) {
-    const map = (entry.manifest as { providerRouter?: Record<string, unknown> }).providerRouter;
-    if (!map || typeof map !== "object") {
-      continue;
-    }
-    for (const providerId of Object.keys(map)) {
-      const normalized = providerId.trim().toLowerCase();
-      if (normalized) {
-        ids.add(normalized);
-      }
-    }
-  }
-  cachedRouterProviders = ids;
-  return ids;
-}
-
-/** True when a bundled plugin declares router hooks (`providerRouter`) for this provider id. */
-export function isBundledRouterProvider(provider: string): boolean {
-  const normalized = provider.trim().toLowerCase();
-  return normalized.length > 0 && bundledRouterProviderIds().has(normalized);
-}
-
 /**
  * Provider-name-free eligibility rule for the operator billing setting:
- * - Machine sign-ins, fixture providers, voice-only providers, and `included: true`
- *   catalogue providers are never configurable here.
- * - Custom connections (no signed catalogue billing entry) and router-capable
- *   plugin providers ARE configurable.
- * - Curated non-router providers (Anthropic, OpenAI, Google, xAI, ...) keep
- *   their catalogue billing rules and are not configurable here.
+ * - Machine sign-ins, fixture providers, voice-only providers, and every
+ *   curated catalogue provider (including `player-one-provider`, which bills
+ *   through `1p-platform`) are not configurable here.
+ * - Custom and self-hosted router connections with no signed catalogue billing
+ *   entry (e.g., CLIProxyAPI, custom OpenAI-compatible/Anthropic endpoints)
+ *   ARE configurable.
  */
 export function supportsOwnerBillingProvider(provider: string, entry?: StoredProfileLike): boolean {
   const normalized = typeof provider === "string" ? provider.trim().toLowerCase() : "";
@@ -71,14 +42,7 @@ export function supportsOwnerBillingProvider(provider: string, entry?: StoredPro
   if (entry?.type === "machine" || isFixtureProvider(normalized) || isVoiceOnlyProvider(normalized)) {
     return false;
   }
-  const facts = curatedProviderBillingFacts(normalized);
-  if (facts?.included === true) {
-    return false;
-  }
-  if (!facts) {
-    return true;
-  }
-  return isBundledRouterProvider(normalized);
+  return curatedProviderBillingFacts(normalized) === undefined;
 }
 
 function profileProviderOf(entry: StoredProfileLike | undefined, profileId: string): string {

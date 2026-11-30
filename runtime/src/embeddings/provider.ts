@@ -130,7 +130,7 @@ export async function createEmbeddingProvider(options: EmbeddingProviderOptions)
       const result = await attempt(
         target.provider,
         using,
-        rowUse("embedding", { named: false, allowed: state.decidedBy === "allowed" }),
+        rowUse("embedding", { named: false, allowed: state.decidedBy === "allowed", modelId: target.model }),
       );
       if (result.ok) {
         return { ...result.created, requestedProvider };

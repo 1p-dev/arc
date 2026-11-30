@@ -22,7 +22,6 @@ import {
 import {
   accountOwnerBillingSetting,
   accountOwnerBillingView,
-  isBundledRouterProvider,
   resolveStoredProfileOwnerBilling,
   supportsOwnerBillingProvider,
 } from "./owner-billing-read.js";
@@ -32,7 +31,6 @@ import type { AuthProfileStore } from "./types.js";
 export {
   accountOwnerBillingSetting,
   accountOwnerBillingView,
-  isBundledRouterProvider,
   resolveStoredProfileOwnerBilling,
   supportsOwnerBillingProvider,
 };
@@ -213,4 +211,50 @@ export async function clearModelOwnerBillingOverrides(
     return { ok: false, error: refused };
   }
   return store && view ? { ok: true, ownerBilling: view } : { ok: false, error: "unwritten" };
+}
+
+/**
+ * Clear stored ownerBilling for every profile of `providerId` (called when a
+ * non-operator changes a connection's endpoint or replaces its credentials so a
+ * different target never inherits Flat rate or Free). Returns the cleared ids.
+ */
+export async function clearProviderOwnerBilling(
+  params: { providerId: string; agentDir?: string },
+  deps: { update: typeof updateAuthProfileStoreWithLock } = { update: updateAuthProfileStoreWithLock },
+): Promise<string[]> {
+  const target = params.providerId.trim().toLowerCase();
+  if (!target) {
+    return [];
+  }
+  const cleared: string[] = [];
+  await deps.update({
+    ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+    updater: (fresh) => {
+      if (!fresh.ownerBilling || Object.keys(fresh.ownerBilling).length === 0) {
+        return false;
+      }
+      const next = { ...fresh.ownerBilling };
+      for (const profileId of Object.keys(next)) {
+        const profile = fresh.profiles[profileId];
+        const owner =
+          typeof profile?.provider === "string" && profile.provider.trim()
+            ? profile.provider.trim().toLowerCase()
+            : profileId.split(":")[0]?.trim().toLowerCase();
+        if (owner === target) {
+          delete next[profileId];
+          cleared.push(profileId);
+        }
+      }
+      if (cleared.length === 0) {
+        return false;
+      }
+      if (Object.keys(next).length > 0) {
+        fresh.ownerBilling = next;
+      } else {
+        delete fresh.ownerBilling;
+      }
+      return true;
+    },
+  });
+  return cleared;
 }

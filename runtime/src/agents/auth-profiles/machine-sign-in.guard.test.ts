@@ -55,8 +55,8 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/model-auth-label.ts": { branches: 2, machine: "its own label" },
   "src/agents/model-auth.ts": { branches: 1, machine: "not an API key; resolves to nothing" },
   "src/agents/model-billing.ts": {
-    branches: 3,
-    machine: "its provider serves no kind; machine is neither sign-in nor keyless api_key",
+    branches: 2,
+    machine: "its provider serves no kind; machine is not a sign-in",
   },
   "src/agents/models-config.providers.ts": { branches: 3, machine: "skipped as a provider's auth" },
   "src/agents/pi-auth-credentials.ts": { branches: 7, machine: "converts to nothing" },
