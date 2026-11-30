@@ -82,7 +82,11 @@ describe("models.list and models.get display fields", () => {
       company: "openai",
       kind: "subscription" as const,
       label: "Codex",
-      accounts: [],
+      plan: "plus",
+      accounts: [
+        { ref: "2910a1b2c3d4e5f6", label: "codex-owner@example.test", status: "active" as const }, // pii-ok: fake address
+        { ref: "39c28a174fb2990e", label: "codex-two@example.test", status: "cooling" as const, retryAt: 1 }, // pii-ok: fake address
+      ],
       models: ["test-a"],
       source: "management" as const,
     };
@@ -91,7 +95,12 @@ describe("models.list and models.get display fields", () => {
       { ...declared, id: "claude-code", company: "anthropic", label: "Claude Code" },
     ]);
     const reply = (await call("models.list", {})) as { routers?: Array<{ provider: string; upstreams: unknown[] }> };
-    expect(reply.routers).toEqual([{ provider: "openai", upstreams: [declared] }]);
+    // Ids, labels, kinds, plan, the account count and the worst state: never an account, its label or its handle.
+    const { accounts: _accounts, ...shown } = declared;
+    expect(reply.routers).toEqual([
+      { provider: "openai", upstreams: [{ ...shown, accountCount: 2, worstStatus: "cooling" }] },
+    ]);
+    expect(JSON.stringify(reply)).not.toMatch(/example\.test|2910a1b2c3d4e5f6/u);
 
     clearRouterUpstreams();
     expect(((await call("models.list", {})) as { routers?: unknown }).routers).toBeUndefined();

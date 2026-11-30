@@ -11,7 +11,11 @@ vi.mock("./vault-key.js", async (importOriginal) => ({
   readRouterManagementKeySecret: vaultRead,
 }));
 
-import { resolveRouterManagementUsageKey, ROUTER_USAGE_READ_PURPOSE } from "./usage-key.js";
+import {
+  ROUTER_DECLARATION_READ_PURPOSE,
+  resolveRouterManagementUsageKey,
+  ROUTER_USAGE_READ_PURPOSE,
+} from "./usage-key.js";
 import type { RouterVaultReadResult } from "./vault-key.js";
 
 const MANAGEMENT_KEY = "test-management-key"; // secret-scan-ok: inert fixture
@@ -78,6 +82,16 @@ describe("the router's management key for its usage read", () => {
     expect(ROUTER_USAGE_READ_PURPOSE).not.toMatch(/UI request/u);
   });
 
+  it("tells the Vault's audit when it's the declaration read instead", async () => {
+    vaultRead.mockClear();
+    await resolveRouterManagementUsageKey("cliproxy", {
+      purpose: ROUTER_DECLARATION_READ_PURPOSE,
+      getProvider: (id) => (id === "cliproxy" ? row({}) : undefined),
+    });
+    expect(vaultRead).toHaveBeenCalledWith("vault-item-1", { purpose: ROUTER_DECLARATION_READ_PURPOSE });
+    expect(ROUTER_DECLARATION_READ_PURPOSE).not.toMatch(/UI request|usage/u);
+  });
+
   it("says why when the linked key can't be read", async () => {
     const read = vi.fn(async () => ({ ok: false as const, code: "locked" as const, message: "Vault is locked." }));
     await expect(resolveRouterManagementUsageKey("cliproxy", deps(row({}), read))).resolves.toEqual({
@@ -88,7 +102,7 @@ describe("the router's management key for its usage read", () => {
   });
 });
 
-describe("the management key leaves core only for the panel proxy and the usage read", () => {
+describe("the management key leaves core only for the panel proxy and the two management reads", () => {
   const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
   function sourceFiles(dir: string): string[] {
@@ -113,15 +127,30 @@ describe("the management key leaves core only for the panel proxy and the usage 
     ]);
   });
 
-  it("only the usage auth resolver reads the usage key, and only the usage load hands it on", () => {
+  it("only the usage auth resolver and the declaration read read the key, and only they hand it on", () => {
     const users = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /resolveRouterManagementUsageKey\b/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
-    expect(users).toEqual(["src/gateway/router-panel/usage-key.ts", "src/infra/provider-usage.auth.ts"]);
+    expect(users).toEqual([
+      "src/agents/providers/router-management-read.ts",
+      "src/gateway/router-panel/usage-key.ts",
+      "src/infra/provider-usage.auth.ts",
+    ]);
     const handers = sourceFiles(path.join(runtimeRoot, "src"))
       .filter((file) => /routerRoot: router\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
     expect(handers).toEqual(["src/infra/provider-usage.load.ts"]);
+    // The usage auth and the declaration read pass the key's root on; the declaration read only to the bundled
+    // owner's own read hook.
+    const rootHanders = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /routerRoot: key\.routerRoot/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
+      .toSorted();
+    expect(rootHanders).toEqual(["src/agents/providers/router-management-read.ts", "src/infra/provider-usage.auth.ts"]);
+    const readHookCallers = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => /\.readRouterManagement\?\.\(/u.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"));
+    expect(readHookCallers).toEqual(["src/plugins/provider-runtime.ts"]);
   });
 });
