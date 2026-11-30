@@ -212,7 +212,23 @@ export function endpointScope(
   }
   const path = parsed.pathname.replace(/\/+$/u, "");
   const segments = path ? path.split("/").slice(1) : [];
+  // A segment that a server could decode into a separator or a dot segment (`..%2F..%2Facct`, `%5C`) hides a path
+  // the prefix rule cannot see.
+  if (segments.some(hidesPath)) {
+    return undefined;
+  }
   return { origin, segments, endpoint: `${origin}${path}` };
+}
+
+/** Whether a path segment decodes to a separator or a dot segment, or does not decode at all. */
+function hidesPath(segment: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    return true;
+  }
+  return decoded.includes("/") || decoded.includes("\\") || decoded === "." || decoded === "..";
 }
 
 /** One path is the other's start, on whole segments: `/` and `/v1` share a service, `/v1/a` and `/v1/b` do not. */

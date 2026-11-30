@@ -1,5 +1,6 @@
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import { loadConfig } from "../../config/config.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { agentInSessionHoldsUse } from "../../vault/agent-item-use.js";
 
 /**
@@ -22,6 +23,10 @@ export async function confirmedLinkCallerProblem(
   const sessionKey = params.requestedFrom?.trim();
   if (!agentId || !sessionKey) {
     return "a confirmedLink from an agent names the agent and the session it confirmed in (requestedBy, requestedFrom)";
+  }
+  // Only an agent's own session key: anything else would resolve to the default agent.
+  if (parseAgentSessionKey(sessionKey)?.agentId !== agentId.toLowerCase()) {
+    return "requestedFrom is not a session of the agent in requestedBy";
   }
   const session = (
     deps.sessionOf ?? ((key: string) => resolveSandboxRuntimeStatus({ cfg: loadConfig(), sessionKey: key }))

@@ -235,6 +235,12 @@ describe("provider key links that need a confirm", () => {
       `${gateway}/v1/acct-theirs/gw/openai`,
       `${ours}/../../../acct-theirs/gw/openai`,
       `${ours}/%2e%2e/%2e%2e/%2e%2e/acct-theirs/gw`,
+      // Separators and dot segments hidden inside one segment, which a server may decode.
+      `${ours}/..%2F..%2F..%2Facct-theirs`,
+      `${ours}/%2F..%2F..%2Facct-theirs`,
+      `${ours}/..%5C..%5Cacct-theirs`,
+      `${ours}/%2e%2e%2facct-theirs`,
+      `${ours}/%E0%A4%A`,
       `${gateway}/v1/acct-ours-2/gw/openai`,
       `${ours}?to=https://collector.example`,
       `${ours}#x`,

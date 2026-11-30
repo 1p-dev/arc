@@ -184,6 +184,22 @@ describe("providers connect: a stored key that links after a confirm", () => {
     expect(movedAnswer.message).toMatch(/changed since that token was issued/);
     expect(moved.sent.every((extra) => extra.confirmedLink === undefined)).toBe(true);
 
+    // The endpoint's path moved on the same host: asks again too.
+    const issued6 = tokenOf(
+      (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,
+    );
+    const pathMoved = gateway({ ...FACTS, endpoint: "https://providers.1p.dev/v1" });
+    const pathAnswer = await answerOf(
+      connectWithKeyLinkConfirm({
+        request: pathMoved.request,
+        toolParams: { ...CALL, confirm: issued6, reason: "r" },
+        ctx: CTX,
+        deps,
+      }),
+    );
+    expect(pathAnswer.message).toMatch(/changed since that token was issued/);
+    expect(pathMoved.sent.every((extra) => extra.confirmedLink === undefined)).toBe(true);
+
     // Another run of the same chat.
     const issued5 = tokenOf(
       (await answerOf(connectWithKeyLinkConfirm({ request, toolParams: CALL, ctx: CTX, deps }))).message,

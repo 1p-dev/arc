@@ -22,6 +22,17 @@ describe("confirmedLinkCallerProblem", () => {
     expect(await confirmedLinkCallerProblem({ ...base, requestedFrom: " " }, deps)).toMatch(/requestedFrom/);
   });
 
+  it("refuses a requestedFrom that is not the agent's own session key, even one that resolves to it", async () => {
+    // Any non-agent key resolves to the default agent, main.
+    const deps = { sessionOf: session("main"), holdsUse: async () => true };
+    for (const requestedFrom of ["garbage", "main", "agent:worker:main", "agent::main:x", "cron:main"]) {
+      expect(await confirmedLinkCallerProblem({ ...base, requestedFrom }, deps), requestedFrom).toMatch(
+        /not a session of/,
+      );
+    }
+    expect(await confirmedLinkCallerProblem({ ...base, requestedFrom: "Agent:Main:telegram:1" }, deps)).toBeUndefined();
+  });
+
   it("refuses another agent's session, a sandboxed session and an agent without use", async () => {
     expect(
       await confirmedLinkCallerProblem(base, { sessionOf: session("worker"), holdsUse: async () => true }),
