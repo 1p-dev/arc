@@ -1,5 +1,12 @@
 import * as fs from "fs/promises";
 import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../../chat-catalog/session-index.js";
+import {
+  recordFinishedCapture,
+  startCpuProfileCapture,
+  stopCpuProfileCapture,
+  writePrivateDiagnosticFile,
+  type EndedCapture,
+} from "../../infra/cpu-profile-capture.js";
 import { captureHeapSnapshot, readHeapSnapshotStatus } from "../../infra/heap-snapshot.js";
 import {
   findDeletedTranscriptById,
@@ -37,7 +44,10 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  *   - debug.forge_search — exercises the Forge template search (used to
  *     verify a fresh install indexed the bundled packs)
  *   - debug.profile.start / .stop — on-demand CPU profiling via the
- *     Node inspector protocol; writes a .cpuprofile to /tmp for kubectl cp
+ *     Node inspector protocol (`infra/cpu-profile-capture.ts`): start returns a
+ *     capture id, stop ends that capture only, the server ends it on its own
+ *     after `maxDurationMs`, and the .cpuprofile is written 0600 under
+ *     `<stateDir>/diagnostics/cpu-profiles`
  *   - debug.session.list — list session transcripts for an agent, with
  *     filter + pagination, returns label / model / token counts
  *   - debug.session.read — read a transcript by sessionKey, sessionId, or
@@ -50,10 +60,8 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  * live tokens and secrets from the gateway's memory. `api.logger.info` became
  * `context.logGateway.info`, which is the same sink.
  *
- * The profiler stores its inspector Session on `globalThis.__cpuProfileSession`
- * so a start/stop pair survives the Player One double-eval of the plugin
- * module (same pattern as the other guards documented in the
- * modularisation engram note).
+ * The capture slot lives on a global singleton in `infra/cpu-profile-capture.ts`,
+ * so a start/stop pair survives a module evaluated twice.
  */
 export const debugHandlers: GatewayRequestHandlers = {
   // --- Event loop health probe ---
@@ -98,63 +106,51 @@ export const debugHandlers: GatewayRequestHandlers = {
 
   // --- CPU profiler (on-demand via inspector protocol) ---
 
-  "debug.profile.start": async ({ respond }) => {
-    // One profile at a time. The session lives only in this slot, so a second
-    // start used to replace it and leave the first profiling, unreachable,
-    // until the process exited (it happened on mai, 2026-10-03).
-    if ((globalThis as any).__cpuProfileSession) {
-      const startedAt = (globalThis as any).__cpuProfileStartedAt;
+  "debug.profile.start": async ({ params, respond, context }) => {
+    const requested = (params as { maxDurationMs?: unknown } | undefined)?.maxDurationMs;
+    const started = startCpuProfileCapture({
+      owner: "operator",
+      ...(typeof requested === "number" ? { maxDurationMs: requested } : {}),
+      onEnd: (ended) => writeOperatorProfile(ended, context.logGateway),
+    });
+    if (!started.ok) {
       respond(false, {
-        code: "profile_already_running",
-        message: `A CPU profile is already running${typeof startedAt === "number" ? ` (started ${Date.now() - startedAt} ms ago)` : ""}; stop it with debug.profile.stop first.`,
+        code: started.code,
+        message:
+          started.code === "profile_already_running"
+            ? `${started.message} Stop your own capture with debug.profile.stop and its captureId.`
+            : started.message,
       });
       return;
     }
-    let session: import("node:inspector/promises").Session | null = null;
-    try {
-      const inspector = await import("node:inspector/promises");
-      session = new inspector.Session();
-      session.connect();
-      await session.post("Profiler.enable");
-      await session.post("Profiler.start");
-      (globalThis as any).__cpuProfileSession = session;
-      (globalThis as any).__cpuProfileStartedAt = Date.now();
-      respond(true, { status: "profiling started" });
-    } catch (err: any) {
-      // A session that connected but never became the slot's is closed here,
-      // or nothing could ever stop it.
-      try {
-        session?.disconnect();
-      } catch {
-        // already closed
-      }
-      respond(false, { message: err?.message ?? "Failed to start profiler" });
-    }
+    respond(true, {
+      status: "profiling started",
+      captureId: started.id,
+      maxDurationMs: started.maxDurationMs,
+      endsAt: new Date(started.endsAtMs).toISOString(),
+    });
   },
 
-  "debug.profile.stop": async ({ respond, context }) => {
-    try {
-      const session = (globalThis as any).__cpuProfileSession;
-      if (!session) {
-        respond(false, { message: "No active profiling session" });
-        return;
-      }
-      const { profile } = (await session.post("Profiler.stop")) as { profile: unknown };
-      await session.post("Profiler.disable");
-      session.disconnect();
-      delete (globalThis as any).__cpuProfileSession;
-      const elapsed = Date.now() - ((globalThis as any).__cpuProfileStartedAt ?? 0);
-      delete (globalThis as any).__cpuProfileStartedAt;
-
-      // Write to /tmp so we can kubectl cp it out
-      const outPath = `/tmp/cpu-profile-${Date.now()}.cpuprofile`;
-      const fsSync = await import("node:fs");
-      fsSync.writeFileSync(outPath, JSON.stringify(profile));
-      context.logGateway.info(`[debug] CPU profile saved: ${outPath} (${elapsed}ms)`);
-      respond(true, { path: outPath, elapsed });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to stop profiler" });
+  "debug.profile.stop": async ({ params, respond }) => {
+    const captureId = (params as { captureId?: unknown } | undefined)?.captureId;
+    if (typeof captureId !== "string" || captureId.trim() === "") {
+      respond(false, {
+        code: "capture_id_required",
+        message: "Name the capture to stop: debug.profile.stop { captureId } with the id debug.profile.start returned.",
+      });
+      return;
     }
+    const stopped = stopCpuProfileCapture(captureId.trim());
+    if (!stopped.ok) {
+      respond(false, { code: stopped.code, message: stopped.message });
+      return;
+    }
+    const { path, elapsedMs, reason, error } = stopped.capture;
+    if (!path) {
+      respond(false, { code: "profile_not_written", captureId, reason, message: error ?? "No profile was written." });
+      return;
+    }
+    respond(true, { captureId, path, elapsed: elapsedMs, reason });
   },
 
   // --- Memory breakdown (cheap; tells us where RSS lives) ---
@@ -435,3 +431,24 @@ export const debugHandlers: GatewayRequestHandlers = {
     }
   },
 };
+
+/** The operator's capture, written to the private directory; how it ended is kept for a later stop. */
+function writeOperatorProfile(ended: EndedCapture, log: { info: (message: string) => void }): void {
+  if (!ended.profile) {
+    recordFinishedCapture({ id: ended.id, reason: ended.reason, elapsedMs: ended.elapsedMs, error: "The inspector returned no profile." });
+    return;
+  }
+  try {
+    const stamp = new Date(ended.stoppedAtMs).toISOString().replace(/[:.]/g, "-");
+    const written = writePrivateDiagnosticFile(`cpu-profile-${stamp}-${ended.id.slice(0, 8)}.cpuprofile`, JSON.stringify(ended.profile));
+    recordFinishedCapture({ id: ended.id, reason: ended.reason, elapsedMs: ended.elapsedMs, path: written });
+    log.info(`[debug] CPU profile saved privately (${ended.reason}, ${ended.elapsedMs}ms): ${written}`);
+  } catch (error) {
+    recordFinishedCapture({
+      id: ended.id,
+      reason: ended.reason,
+      elapsedMs: ended.elapsedMs,
+      error: `The profile could not be written: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
+}

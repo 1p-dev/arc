@@ -32,6 +32,16 @@ vi.mock("./boot-profiler.js", async (importOriginal) => ({
   openLateBootStepNames: () => [...lateSteps.names],
 }));
 
+// The steady-state profiler (#T-1480b818ebe6) is scripted too: its clause is pinned below, and a real one would start
+// an inspector capture on every scripted long block.
+const steady = vi.hoisted(() => ({ clause: "", calls: [] as Array<{ lagMs: number; blocked: boolean }> }));
+vi.mock("./steady-block-profiler.js", () => ({
+  observeSteadyLoopLag: (lagMs: number, blocked: boolean) => {
+    steady.calls.push({ lagMs, blocked });
+    return steady.clause;
+  },
+}));
+
 type Tick = () => void;
 
 let ticks: Tick[];
@@ -466,6 +476,30 @@ describe("the late boot steps on a blocked line (#64)", () => {
 
     expect(log.warn).toHaveBeenCalledWith(
       blockedLine({ lagMs: 700, suspect: "; late boot steps open: workspace-watch:initial-scan" }),
+    );
+  });
+});
+
+describe("the steady-state profiler's clause (T-1480b818ebe6)", () => {
+  it("is told every tick and carries only its own clause, last, on the blocked line", () => {
+    steady.calls = [];
+    steady.clause = "; steady cpu capture started for 30s (report to the private diagnostics directory)";
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 3200;
+    ticks[0]?.();
+    steady.clause = "";
+
+    expect(steady.calls).toEqual([
+      { lagMs: 0, blocked: false },
+      { lagMs: 3200, blocked: true },
+    ]);
+    expect(log.warn).toHaveBeenCalledWith(
+      blockedLine({
+        lagMs: 3200,
+        suspect: "; steady cpu capture started for 30s (report to the private diagnostics directory)",
+      }),
     );
   });
 });

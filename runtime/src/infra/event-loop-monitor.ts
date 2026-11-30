@@ -30,6 +30,7 @@ import { openLateBootStepNames } from "./boot-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 import { maybeRollQueueReport, recordLoopBlock } from "./queue-metrics-report.js";
+import { observeSteadyLoopLag } from "./steady-block-profiler.js";
 import { deepestQueue } from "./queue-metrics.js";
 
 /** How often the monitor samples the loop. */
@@ -292,6 +293,9 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
     // costs a `Profiler.start` afterwards, measured at 210-296 ms on a real
     // boot on the dev box, so paying it per block would manufacture blocks.
     const boot = observeBootLoopLag(lag, blocked);
+    // After boot, a long block arms one private, bounded capture (`steady-block-profiler.ts`). Its clause is a
+    // pointer at most: the frames go to the private diagnostics directory, never to this line.
+    const steady = guardQueueMetrics(log, now, () => observeSteadyLoopLag(lag, blocked, log), "");
     if (blocked) {
       pruneRecentBlocks(now).push({ endedAtMs: now, lagMs: lag });
       // Naming a suspect is the whole point. `[event-loop] blocked for 11023ms`
@@ -316,7 +320,7 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
       // for the window to record. Where the window records one, its clause
       // already names every open step, late ones included.
       const late = boot === "" ? describeLateSteps(openLateBootStepNames()) : "";
-      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${describeDeepestQueue(guardQueueMetrics(log, now, deepestQueue, null))}${boot}${late}`;
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${describeDeepestQueue(guardQueueMetrics(log, now, deepestQueue, null))}${boot}${late}${steady}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
       guardQueueMetrics(
         log,
