@@ -424,6 +424,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
             askOperator({
               question: "Urgent question",
               urgency: "critical",
+              reason: "Immediate decision required for parity check.",
               source: { kind: "agent", agentId: "main" },
             }),
         },
@@ -451,6 +452,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
             notifyOperator({
               message: "Urgent notice",
               urgency: "critical",
+              reason: "Immediate outage alert for parity check.",
               source: { kind: "agent", agentId: "main" },
             }),
         },
@@ -878,6 +880,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       message: "Critical alert during corrupt operator.json",
       source: { kind: "agent", agentId: "main" },
       urgency: "critical",
+      reason: "Config file unreadable during urgent alert.",
     });
     expect(notified.notifiedChannels).toContain("in-app");
     expect(getOperatorRequest(notified.requestId)).not.toBeNull();
@@ -886,6 +889,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       question: "Should we proceed?",
       source: { kind: "agent", agentId: "main" },
       urgency: "critical",
+      reason: "Operator decision required despite corrupt config.",
       expectReply: true,
     });
     expect(asked.notifiedChannels).toContain("in-app");
