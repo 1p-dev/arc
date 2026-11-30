@@ -2,8 +2,10 @@
  * The declaration read (router plan v2, B-2): which accounts are behind the router and which models each serves, from
  * CLIProxyAPI's management API, with the management key core resolved from the router panel's link.
  *
- * Two allow-listed GETs only: `credentials` once, then `credentialModels?name=` per account (a registry lookup in the
- * router, no vendor call; CLIProxyAPI v8.0.52 `auth_files.go` GetAuthFileModels). The answers go back to core raw:
+ * Allow-listed GETs only: `credentials` once, then `credentialModels?name=` per account (a registry lookup in the
+ * router, no vendor call; CLIProxyAPI v8.0.52 `auth_files.go` GetAuthFileModels), then, when an Antigravity account is
+ * behind the router, Antigravity's model definitions once (B-4: the effort levels its own ids take). All of it is one
+ * read, so core's single flight, floor and hold on a refused key cover every request. The answers go back to core raw:
  * core strips them (no `account`, no `id_token` beyond Codex's plan, no names or paths) before `describeUpstreams`
  * sees anything, so nothing here keeps or logs them.
  */
@@ -13,6 +15,9 @@ import { requestCliProxyManagement, resolveCliProxyManagementRoot } from "./mana
 
 /** No router has more accounts worth listing; a longer list is cut, never read in full. */
 const MAX_ACCOUNTS = 64;
+
+/** The one channel whose model definitions are read: its ids carry effort in their own names (`-high`, `-xhigh`). */
+const ANTIGRAVITY_CHANNEL = "antigravity";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -27,7 +32,10 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
   if (!root) {
     return { ok: false, error: "Router address refused for the management key" };
   }
-  const request = (route: "credentials" | "credentialModels", query?: Record<string, string>) =>
+  const request = (
+    route: "credentials" | "credentialModels" | "antigravityModelDefinitions",
+    query?: Record<string, string>,
+  ) =>
     requestCliProxyManagement({
       root,
       route,
@@ -45,9 +53,8 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
     return { ok: false, error: "Unsupported credentials shape" };
   }
   // The models query takes the account's file name (or its id); the answer is filed under the account's ref.
-  const accounts = credentials.files
-    .filter(isRecord)
-    .slice(0, MAX_ACCOUNTS)
+  const listedAccounts = credentials.files.filter(isRecord).slice(0, MAX_ACCOUNTS);
+  const accounts = listedAccounts
     .map((entry) => ({ ref: text(entry.auth_index), name: text(entry.name) ?? text(entry.id) }))
     .filter((account): account is { ref: string; name: string } => Boolean(account.ref && account.name));
   const modelsByRef: Record<string, unknown> = {};
@@ -59,7 +66,25 @@ async function readAll(ctx: ProviderReadRouterManagementContext, signal: AbortSi
     }
     modelsByRef[account.ref] = (await res.json().catch(() => null)) as unknown;
   }
-  return { ok: true, credentials, modelsByRef };
+  const antigravity = listedAccounts.some(
+    (entry) => (text(entry.provider) ?? text(entry.type))?.toLowerCase() === ANTIGRAVITY_CHANNEL,
+  );
+  if (!antigravity) {
+    return { ok: true, credentials, modelsByRef };
+  }
+  const definitions = await request("antigravityModelDefinitions");
+  if (definitions.status === 401 || definitions.status === 403) {
+    return { ok: false, error: `Model definitions read answered HTTP ${definitions.status}` };
+  }
+  // An older router without the route (or any other answer) only means no definitions: each id keeps the effort its
+  // channel suffix gives it.
+  const answer = definitions.ok ? ((await definitions.json().catch(() => null)) as unknown) : undefined;
+  return {
+    ok: true,
+    credentials,
+    modelsByRef,
+    ...(answer !== undefined && answer !== null ? { modelDefinitions: { [ANTIGRAVITY_CHANNEL]: answer } } : {}),
+  };
 }
 
 /** The `readRouterManagement` hook. Any failure (a refusal, a redirect, a timeout) is a failed read, never a throw. */
