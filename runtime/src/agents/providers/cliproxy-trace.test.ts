@@ -5,6 +5,7 @@ import {
   isCliProxyRouterTrace,
   parseCliProxyTraceId,
   readCliProxyTraceFromHeaders,
+  routerTraceOf,
 } from "./cliproxy-trace.js";
 
 // Router plan B-5c: which account behind a CLIProxyAPI router served a turn.
@@ -91,7 +92,12 @@ describe("readCliProxyTraceFromHeaders", () => {
   });
 });
 
-type FakeEvent = { type: string; message?: Record<string, unknown>; error?: Record<string, unknown> };
+type FakeEvent = {
+  type: string;
+  partial?: Record<string, unknown>;
+  message?: Record<string, unknown>;
+  error?: Record<string, unknown>;
+};
 
 /** A stand-in for pi-ai's stream: it answers each response in turn, then ends with one message. */
 function fakeBase(opts: {
@@ -111,7 +117,7 @@ function fakeBase(opts: {
       }
     })();
     const events: FakeEvent[] = [
-      { type: "start" },
+      { type: "start", partial: final },
       opts.endWith === "error" ? { type: "error", error: final } : { type: "done", message: final },
     ];
     const stream = {
@@ -235,5 +241,34 @@ describe("createCliProxyTraceCaptureWrapper", () => {
   it("passes a thin stream double through untouched", () => {
     const base: StreamFn = () => ({}) as ReturnType<StreamFn>;
     expect(createCliProxyTraceCaptureWrapper(base)(model, context, {})).toEqual({});
+  });
+});
+
+describe("the start partial", () => {
+  it("carries the trace from the start event on, so a turn ended early from its partial keeps it", async () => {
+    const { streamFn } = fakeBase({ responses: [{ "x-cpa-trace-id": GOOD }] });
+    const stream = await createCliProxyTraceCaptureWrapper(streamFn)(model, context, {});
+    let atStart: unknown;
+    for await (const event of stream as AsyncIterable<FakeEvent>) {
+      if (event.type === "start") {
+        atStart = structuredClone(event.partial?.routerTrace);
+      }
+    }
+    expect(atStart).toEqual({ authIndex: AUTH_INDEX, requestId: REQUEST_ID });
+  });
+});
+
+describe("routerTraceOf", () => {
+  it("copies a good trace and nothing else", () => {
+    const trace = { authIndex: AUTH_INDEX, requestId: REQUEST_ID };
+    const copied = routerTraceOf({ role: "assistant", routerTrace: { ...trace, extra: "x" } });
+    expect(copied).toEqual({ routerTrace: trace });
+  });
+
+  it("gives nothing for a missing or wrong-shaped trace", () => {
+    expect(routerTraceOf(undefined)).toEqual({});
+    expect(routerTraceOf({ role: "assistant" })).toEqual({});
+    expect(routerTraceOf({ routerTrace: { authIndex: "NOT-HEX", requestId: REQUEST_ID } })).toEqual({});
+    expect(routerTraceOf({ routerTrace: GOOD })).toEqual({});
   });
 });

@@ -233,6 +233,10 @@ describe("recordSessionTurn with a router trace", () => {
       { authIndex: trace.authIndex, requestId: "has space" },
       { authIndex: trace.authIndex },
       { ...trace, extra: "kept?" },
+      // Strings nullableText would keep, so only the shape check stops them.
+      { authIndex: trace.authIndex.toUpperCase(), requestId: trace.requestId },
+      { authIndex: trace.authIndex, requestId: "someone@example.invalid" }, // pii-ok: a made-up address
+      { authIndex: "acct_1", requestId: trace.requestId },
     ];
     bad.forEach((routerTrace, index) => {
       expect(
@@ -247,6 +251,11 @@ describe("recordSessionTurn with a router trace", () => {
     expect(rows.slice(0, 4).every((row) => row.router_auth_index === null && row.router_request_id === null)).toBe(
       true,
     );
+    expect(rows.slice(5).map((row) => [row.router_auth_index, row.router_request_id])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
     // Extra fields never reach the row: only the two columns exist for it.
     expect(rows[4]).toEqual({
       event_key: "turn:msg-bad-4",
