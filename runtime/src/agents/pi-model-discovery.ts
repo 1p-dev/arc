@@ -44,9 +44,11 @@ import {
   isSupportedModelApi,
   resolveSameOriginUrl,
 } from "./providers/router-origin-guard.js";
+import { getRouterManagementView } from "./providers/router-management-view.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
 import {
   clearRouterUpstreams,
+  makerCompanyOfCanonicalRef,
   sanitizeRouterUpstreams,
   setRouterUpstreams,
   upstreamIdsForModel,
@@ -645,13 +647,20 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     // each row's upstreams and its tag come from it, never from the row hook.
     // A declaration that throws costs only this router's declaration.
     let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
+    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
+    const management = getRouterManagementView(rec.id);
     try {
       upstreams =
         rawModels.length > 0
           ? sanitizeRouterUpstreams(
               describeProviderRouterUpstreams({
                 provider: rec.id,
-                context: { provider: rec.id, baseUrl: rec.baseUrl, models: rawModels },
+                context: {
+                  provider: rec.id,
+                  baseUrl: rec.baseUrl,
+                  models: rawModels,
+                  ...(management ? { management } : {}),
+                },
               }),
               rawModels.map((raw) => raw.id),
             )
@@ -664,7 +673,11 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
           const servedBy = upstreamIdsForModel(upstreams, model.id);
-          const upstreamTag = upstreamTagForModel(upstreams, model.id);
+          const upstreamTag = upstreamTagForModel(
+            upstreams,
+            model.id,
+            makerCompanyOfCanonicalRef(model.canonicalRef),
+          );
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),

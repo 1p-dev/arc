@@ -21,8 +21,10 @@ import type {
   ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
+  ProviderReadRouterManagementContext,
   ProviderRouterWireBaseUrlsFn,
   RouterCapabilityReport,
+  RouterManagementRead,
   RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
@@ -504,6 +506,11 @@ export type ProviderFetchUsageSnapshotContext = {
    * key in `token` was linked on. The key may be sent to this origin only.
    */
   routerRoot?: string;
+  /**
+   * `"router-management"` usage only: until when core holds the management key after the router refused it (epoch ms),
+   * or undefined. While it holds, `fetchFn` answers the router's last refusal without sending the key.
+   */
+  routerManagementHeldUntil?: () => number | undefined;
   timeoutMs: number;
   fetchFn: typeof fetch;
 };
@@ -1577,6 +1584,13 @@ export type ProviderPlugin = {
    * answer per provider with discovery; the picker, usage and Accounts read it.
    */
   describeUpstreams?: (ctx: ProviderDescribeUpstreamsContext) => RouterUpstream[] | null | undefined;
+  /**
+   * Reads what a router's management API reports about the accounts behind it (plan-v2 B-2), with the management key
+   * core resolved from the router panel's link. Called only on the bundled plugin that owns the provider's
+   * `"router-management"` usage, never through an operator attachment. Return the answers raw: core strips them
+   * before `describeUpstreams` sees them.
+   */
+  readRouterManagement?: (ctx: ProviderReadRouterManagementContext) => Promise<RouterManagementRead>;
   /**
    * Provider-owned binary thinking toggle.
    *

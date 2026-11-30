@@ -147,8 +147,8 @@ export const ModelChoiceSchema = Type.Object(
     /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
     canonicalRef: Type.Optional(NonEmptyString),
     /**
-     * The service behind a router that serves this row, when it is not the model's maker
-     * (for example Antigravity serving Claude): a short id and the label a person reads.
+     * The "via" tag: the one service behind a router that serves this row, when the router names its plan and it
+     * is not the maker's own company (Antigravity serving Claude). `kind` carries the upstream's id in `routers`.
      */
     upstream: Type.Optional(
       Type.Object({ kind: NonEmptyString, label: NonEmptyString }, { additionalProperties: false }),
@@ -837,25 +837,19 @@ export const ProvidersConnectParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-/** One account behind a router, as the router names it: never a key or a token. */
-const RouterUpstreamAccountSchema = Type.Object(
-  {
-    ref: NonEmptyString,
-    label: NonEmptyString,
-    status: Type.Union([
-      Type.Literal("active"),
-      Type.Literal("cooling"),
-      Type.Literal("blocked"),
-      Type.Literal("needs-sign-in"),
-      Type.Literal("disabled"),
-      Type.Literal("error"),
-    ]),
-    retryAt: Type.Optional(Type.Number()),
-  },
-  { additionalProperties: false },
-);
+const RouterUpstreamAccountStatusSchema = Type.Union([
+  Type.Literal("active"),
+  Type.Literal("cooling"),
+  Type.Literal("blocked"),
+  Type.Literal("needs-sign-in"),
+  Type.Literal("disabled"),
+  Type.Literal("error"),
+]);
 
-/** One company and plan behind a router, with the router model ids it serves (plan-v2 B0). */
+/**
+ * One company and plan behind a router, with the router model ids it serves (plan-v2 B0), as `models.list` carries
+ * it: how many accounts it has and the worst state among them, never the accounts (their labels are emails).
+ */
 export const RouterUpstreamSchema = Type.Object(
   {
     id: NonEmptyString,
@@ -868,7 +862,8 @@ export const RouterUpstreamSchema = Type.Object(
     ]),
     label: NonEmptyString,
     plan: Type.Optional(NonEmptyString),
-    accounts: Type.Array(RouterUpstreamAccountSchema),
+    accountCount: Type.Integer({ minimum: 0 }),
+    worstStatus: Type.Optional(RouterUpstreamAccountStatusSchema),
     models: Type.Array(NonEmptyString),
     source: Type.Union([Type.Literal("management"), Type.Literal("model-list"), Type.Literal("declared")]),
   },

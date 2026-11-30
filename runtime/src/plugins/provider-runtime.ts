@@ -6,7 +6,9 @@ import type {
   ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
+  ProviderReadRouterManagementContext,
   RouterCapabilityReport,
+  RouterManagementRead,
   RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
@@ -764,6 +766,28 @@ export async function resolveRouterManagementUsageSnapshotWithPlugin(params: {
     env: params.env,
   }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
   return await plugin?.fetchUsageSnapshot?.(params.context);
+}
+
+/**
+ * The declaration read (router plan v2, B-2): the named bundled plugin's own `readRouterManagement`, loaded alone like
+ * the `"router-management"` usage read above, so the management key in `context.token` reaches only that bundled
+ * plugin, never an operator attachment's hooks. `pluginId` comes from `resolveRouterManagementUsageOwner`.
+ */
+export async function readRouterManagementWithPlugin(params: {
+  pluginId: string;
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderReadRouterManagementContext;
+}): Promise<RouterManagementRead | undefined> {
+  const plugin = resolveBundledProviderPluginsForceEnabled({
+    bundledPluginIds: [params.pluginId],
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  }).find((candidate) => candidate.pluginId === params.pluginId && matchesProviderId(candidate, params.provider));
+  return await plugin?.readRouterManagement?.(params.context);
 }
 
 export function formatProviderAuthProfileApiKeyWithPlugin(params: {

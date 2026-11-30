@@ -13,7 +13,8 @@ import {
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
-import type { DiscoveredRouterModelRaw } from "./router-provider.types.js";
+import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
+import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -393,6 +394,23 @@ async function discoverForProvider(
   };
 }
 
+/** The router's management view, or undefined; never throws (a failure is the model-list fallback). */
+async function readManagementView(
+  providerId: string,
+  read?: (providerId: string) => Promise<RouterManagementView | undefined>,
+): Promise<RouterManagementView | undefined> {
+  try {
+    if (read) {
+      return await read(providerId);
+    }
+    const { readRouterManagementView } = await import("./router-management-read.runtime.js");
+    return await readRouterManagementView(providerId);
+  } catch (err) {
+    log.warn(`router management read failed for ${providerId}: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
 /**
  * Refresh the discovery cache for all discoverable providers. One refresh at a
  * time (concurrent callers await the same promise). A provider that returns no
@@ -403,6 +421,7 @@ export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
   resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
+  readManagement?: (providerId: string) => Promise<RouterManagementView | undefined>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -436,6 +455,11 @@ export function refreshProviderDiscovery(opts?: {
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           backoff.delete(rec.id);
           changed = true;
+          if (isCliProxyRecord(rec)) {
+            // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
+            // failed read drops the view, so this router alone declares from its model list until the next pass.
+            setRouterManagementView(rec.id, await readManagementView(rec.id, opts?.readManagement));
+          }
         } else if (failure) {
           recordDiscoveryFailure({
             providerId: rec.id,
@@ -534,4 +558,5 @@ export function resetDiscoveryCacheForTests(): void {
   backoff.clear();
   refreshInFlight = null;
   lastRefreshAt = 0;
+  clearRouterManagementViews();
 }
