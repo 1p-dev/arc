@@ -39,9 +39,8 @@ describe("capEffortSpec", () => {
     expect(noOff.default).toBe("minimal");
     expect(noOff.adaptive).toBe(true);
     expect(capEffortSpec(flash, "high", { withoutOff: true }).levels).toEqual(["minimal", "low", "medium", "high"]);
-    expect(capEffortSpec({ levels: ["off"], native: "off", default: "off" }, undefined, { withoutOff: true }).levels).toEqual([
-      "off",
-    ]);
+    const offOnly: EffortSpec = { levels: ["off"], native: "off", default: "off" };
+    expect(capEffortSpec(offOnly, undefined, { withoutOff: true })).toBe(offOnly);
   });
 
   it("returns the spec unchanged for a ceiling that is not a rung or would leave none", () => {
