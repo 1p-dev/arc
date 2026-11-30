@@ -13,7 +13,9 @@ import {
 import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
+import { discoverRouterClaudeModelNames } from "./router-claude-names.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
+import type { RouterClaudeListedName } from "./router-model-names.js";
 import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
@@ -84,6 +86,8 @@ const DISCOVERY_BACKOFF_MAX_MS = 30 * 60_000;
 interface CacheEntry {
   models: ModelDefinitionConfig[];
   rawModels?: DiscoveredRouterModelRaw[];
+  /** A CLIProxyAPI router's Claude-shaped list, read for names when no management key is linked (B-4). */
+  claudeListed?: RouterClaudeListedName[];
   fetchedAt: number;
 }
 
@@ -197,11 +201,14 @@ export function clearProviderDiscoveryBackoff(providerId?: string): void {
 export interface DiscoverFns {
   ollama: typeof discoverOllamaModels;
   openaiCompat: typeof discoverOpenAICompatibleLocalModels;
+  /** A CLIProxyAPI router's Claude-shaped list, for names (B-4); left out, no names are read. */
+  claudeNames?: typeof discoverRouterClaudeModelNames;
 }
 
 const realDiscover: DiscoverFns = {
   ollama: discoverOllamaModels,
   openaiCompat: discoverOpenAICompatibleLocalModels,
+  claudeNames: discoverRouterClaudeModelNames,
 };
 
 /** Resolve provider -> api key from the canonical auth-profiles store (the
@@ -287,6 +294,11 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
 /** The discovered models for a provider, or [] if none are cached yet. Sync. */
 export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
   return cache.get(providerId)?.models ?? [];
+}
+
+/** A CLIProxyAPI router's Claude-shaped list from the last pass, or undefined (a management key is linked, or none). */
+export function getDiscoveredClaudeListedNames(providerId: string): RouterClaudeListedName[] | undefined {
+  return cache.get(providerId)?.claudeListed;
 }
 
 /**
@@ -461,7 +473,19 @@ export function refreshProviderDiscovery(opts?: {
           if (isCliProxyRecord(rec)) {
             // What is behind the router, from its management API when a key is linked (router plan v2, B-2); a
             // failed read drops the view, so this router alone declares from its model list until the next pass.
-            setRouterManagementView(rec.id, await readManagementView(rec.id, opts?.readManagement));
+            const view = await readManagementView(rec.id, opts?.readManagement);
+            setRouterManagementView(rec.id, view);
+            // Without it, the router's names for its Claude ids come from its Claude-shaped list (B-4).
+            const claudeListed =
+              view || !discover.claudeNames || !rec.baseUrl
+                ? undefined
+                : await discover.claudeNames({
+                    baseUrl: normalizeCliProxyBaseUrl(rec.baseUrl) ?? rec.baseUrl,
+                    apiKey: resolved?.apiKey, // secret-scan-ok: the resolved client key, passed on, not a literal
+                  });
+            if (claudeListed) {
+              cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), claudeListed, fetchedAt: stamp });
+            }
           }
         } else if (failure) {
           recordDiscoveryFailure({

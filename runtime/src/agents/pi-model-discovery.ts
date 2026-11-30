@@ -28,6 +28,7 @@ import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth
 import { loadPiNativeRuntimeProviders, loadPiRadiusProviderFactory } from "./pi-native-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import {
+  getDiscoveredClaudeListedNames,
   getDiscoveredModels,
   getDiscoveredRawModels,
   maybeRefreshProviderDiscovery,
@@ -39,6 +40,11 @@ import { getCachedRouterCapabilities } from "./providers/router-capabilities.js"
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
 import { getRouterManagementView } from "./providers/router-management-view.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
+import {
+  buildRouterEffortDefinitions,
+  buildRouterModelNames,
+  uniqueRouterRowNames,
+} from "./providers/router-model-names.js";
 import {
   filterSameOriginWireBaseUrls,
   getOwnWireBaseUrl,
@@ -617,6 +623,16 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
       }),
     );
     const rawModels = getDiscoveredRawModels(rec.id);
+    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
+    const management = getRouterManagementView(rec.id);
+    // What the router says about its own ids, checked here before the hook sees it (B-4): names that fit their ids,
+    // and the effort a channel defines for ids only it serves.
+    const routerNames = buildRouterModelNames({
+      listed: rawModels,
+      ...(management ? { management } : {}),
+      ...(management ? {} : { claudeListed: getDiscoveredClaudeListedNames(rec.id) }),
+    });
+    const routerEffort = buildRouterEffortDefinitions(management);
     const rawEnriched =
       rawModels.length > 0
         ? enrichProviderDiscoveredModels({
@@ -630,10 +646,12 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
               ...(getCachedRouterCapabilities(rec.id)
                 ? { routerCapabilities: getCachedRouterCapabilities(rec.id) }
                 : {}),
+              ...(Object.keys(routerNames).length > 0 ? { routerNames } : {}),
+              ...(Object.keys(routerEffort).length > 0 ? { routerEffort } : {}),
             },
           })
         : undefined;
-    const enriched =
+    const sanitized =
       rawEnriched && rawEnriched.length > 0
         ? sanitizeEnrichedRouterModels({
             anchorBaseUrl: rec.baseUrl,
@@ -648,8 +666,6 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
     // each row's upstreams and its tag come from it, never from the row hook.
     // A declaration that throws costs only this router's declaration.
     let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
-    // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
-    const management = getRouterManagementView(rec.id);
     try {
       upstreams =
         rawModels.length > 0
@@ -670,6 +686,10 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
       upstreams = [];
     }
     setRouterUpstreams(rec.id, upstreams);
+    // No two rows of one group read the same (B-4): the pickers group a router's rows by upstream.
+    const enriched = sanitized
+      ? uniqueRouterRowNames(sanitized, (id) => upstreamIdsForModel(upstreams, id))
+      : undefined;
     const ownedByById = new Map(rawModels.map((raw) => [raw.id, raw.ownedBy] as const));
     try {
       if (enriched && enriched.length > 0) {

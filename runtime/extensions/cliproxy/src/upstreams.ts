@@ -43,6 +43,15 @@ const CEILING_SUFFIXES: Readonly<Record<string, NonNullable<EnrichedRouterModel[
   xhigh: "xhigh",
 };
 
+/**
+ * What a ceiling suffix reads as after the maker's name, when a variant needs telling apart from the bare id beside it
+ * (`claude-opus-5-5-high` next to `claude-opus-5-5`): the router's own form, "Claude Opus 5.5 (High)".
+ */
+const CEILING_NAMES: Readonly<Record<string, string>> = {
+  high: "High",
+  xhigh: "XHigh",
+};
+
 const VARIANT_NAMES: Readonly<Record<string, string>> = {
   medium: "Medium",
   tiered: "Tiered",
@@ -51,6 +60,10 @@ const VARIANT_NAMES: Readonly<Record<string, string>> = {
 
 export type CliProxyChannelReading = {
   upstream: RouterModelUpstream;
+  /** The id without its channel suffix (`claude-opus-5-5` for `claude-opus-5-5-high`). */
+  baseId: string;
+  /** For a ceiling suffix, what it reads as after the maker's name (`High`), when the bare id is listed too. */
+  ceilingName?: string;
   /** Which maker row the id stands for, when its prefix names a maker. */
   identityHint?: RouterIdentityHint;
   /** The level the id's ladder stops at (`-high`, `-xhigh`). */
@@ -76,13 +89,34 @@ export function readCliProxyUpstreamChannel(raw: { id: string; ownedBy?: string 
   const maker = MAKER_BY_PREFIX.find(([prefix]) => lowerBase.startsWith(prefix))?.[1];
   const effortCeiling = CEILING_SUFFIXES[suffix];
   const variantName = VARIANT_NAMES[suffix];
+  const ceilingName = CEILING_NAMES[suffix];
   return {
     upstream: ANTIGRAVITY,
+    baseId: base,
+    ...(ceilingName ? { ceilingName } : {}),
     ...(maker ? { identityHint: { baseId: base, makerProvider: maker } } : {}),
     ...(effortCeiling ? { effortCeiling } : {}),
     ...(variantName ? { variantName } : {}),
     ...(maker === "google" ? { withoutOff: true } : {}),
   };
+}
+
+/** An operator's model prefix (CLIProxyAPI `auth.Prefix`): a short plain word, nothing a key could hide in. */
+const PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,22}$/u;
+
+/**
+ * A prefixed id (`team-a/claude-opus-5-5`): CLIProxyAPI lists an account's models again under the prefix its operator
+ * set on it (`service_models.go` applyModelPrefixes), so a pick can name that account. Undefined for any other id.
+ */
+export function readCliProxyModelPrefix(id: string): { prefix: string; baseId: string } | undefined {
+  const trimmed = id.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash <= 0) {
+    return undefined;
+  }
+  const prefix = trimmed.slice(0, slash);
+  const baseId = trimmed.slice(slash + 1).trim();
+  return PREFIX_RE.test(prefix) && baseId && !baseId.includes("/") ? { prefix, baseId } : undefined;
 }
 
 /** `owned_by` values that name a company, with what a person reads for it. */

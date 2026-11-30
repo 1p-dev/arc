@@ -18,7 +18,7 @@ import {
 } from "player-one/plugin-sdk/router-provider";
 import defaultModelMapJson from "../model-map.json" with { type: "json" };
 import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
-import { readCliProxyUpstreamChannel } from "./upstreams.js";
+import { readCliProxyModelPrefix, readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
 export type CliProxyCostModeInput = RouterCostMode | "plan";
@@ -393,18 +393,60 @@ function resolveEffectiveWire(params: {
  * channel serves it, stops its effort where the channel does, and never takes
  * Claude's native wire: the channel's handling of Claude-only fields (1 h
  * cache) is unverified, so it goes on the router's OpenAI wire.
+ *
+ * Its name (B-4): a variant (`-tiered`) always says so after the maker's name.
+ * A ceiling id (`-high`) takes the router's own name when the router gives one
+ * that extends the maker's ("Claude Opus 5.5 (High)"); else, when the bare id is
+ * listed too, the suffix's ("(High)"), so the two never read the same. A ceiling
+ * id with no bare id beside it keeps the maker's name ("Gemini 4 Argon"), as the
+ * router itself names it.
  */
 function applyUpstreamChannel(
   mapped: EnrichedRouterModel,
   channel: NonNullable<ReturnType<typeof readCliProxyUpstreamChannel>>,
+  naming: { routerName?: string; bareListed: boolean },
 ): EnrichedRouterModel {
   const matched = Boolean(mapped.canonicalRef);
+  const routerName =
+    naming.routerName && naming.routerName !== mapped.name && naming.routerName.startsWith(`${mapped.name} `)
+      ? naming.routerName
+      : undefined;
+  const name = !matched
+    ? undefined
+    : channel.variantName
+      ? `${mapped.name} (${channel.variantName})`
+      : (routerName ?? (channel.ceilingName && naming.bareListed ? `${mapped.name} (${channel.ceilingName})` : undefined));
   return {
     ...mapped,
     ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
     ...(matched && channel.withoutOff ? { effortWithoutOff: true } : {}),
-    ...(matched && channel.variantName ? { name: `${mapped.name} (${channel.variantName})` } : {}),
+    ...(name ? { name } : {}),
     ...(mapped.api === "anthropic-messages" ? { api: "openai-completions" as const } : {}),
+  };
+}
+
+const EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * The router's own effort definition for an id only one channel serves (B-4, read with the management key): its top
+ * level is the ceiling and Off goes where a zero budget doesn't run. It replaces what the channel suffix suggested,
+ * and only cuts a matched row's canonical ladder.
+ */
+function applyRouterEffort(
+  mapped: EnrichedRouterModel,
+  definition: NonNullable<ProviderEnrichDiscoveredModelsContext["routerEffort"]>[string] | undefined,
+): EnrichedRouterModel {
+  if (!definition || !mapped.canonicalRef) {
+    return mapped;
+  }
+  const top = EFFORT_ORDER.filter((level) => definition.levels.includes(level)).at(-1);
+  const rest: EnrichedRouterModel = { ...mapped };
+  delete rest.effortCeiling;
+  delete rest.effortWithoutOff;
+  return {
+    ...rest,
+    ...(top ? { effortCeiling: top } : {}),
+    ...(definition.zeroAllowed ? {} : { effortWithoutOff: true }),
   };
 }
 
@@ -528,20 +570,50 @@ export function enrichCliProxyDiscoveredModels(
     operatorEntriesById.set(entry.routerId.trim().toLowerCase(), entry);
   }
 
+  const listedIds = new Set(ctx.models.map((raw) => raw.id.trim().toLowerCase()));
+
   return ctx.models.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
-    const channel = readCliProxyUpstreamChannel(rawModel);
-    const mappedRaw = resolveRouterModelMapping({
-      rawModel,
-      defaultApi: safeDefaultApi,
-      wireBaseUrls,
-      defaultMap,
-      operatorOverride: operatorMap?.config,
-      catalogLookup,
-      routerCapabilities: ctx.routerCapabilities,
-      ...(channel?.identityHint ? { identityHint: channel.identityHint } : {}),
-    });
-    const mapped = channel ? applyUpstreamChannel(mappedRaw, channel) : mappedRaw;
+    const mapOne = (raw: typeof rawModel) => {
+      const reading = readCliProxyUpstreamChannel(raw);
+      return {
+        reading,
+        mapped: resolveRouterModelMapping({
+          rawModel: raw,
+          defaultApi: safeDefaultApi,
+          wireBaseUrls,
+          defaultMap,
+          operatorOverride: operatorMap?.config,
+          catalogLookup,
+          routerCapabilities: ctx.routerCapabilities,
+          ...(reading?.identityHint ? { identityHint: reading.identityHint } : {}),
+        }),
+      };
+    };
+    // A prefixed id (`team-a/claude-opus-5-5`) is its own ref, sent as listed; it is matched by the id after its
+    // prefix, and its name says the prefix, so it never reads as the unprefixed row in the same plan's group.
+    const prefixed = readCliProxyModelPrefix(rawModel.id);
+    let { reading: channel, mapped: mappedRaw } = mapOne(rawModel);
+    if (prefixed && !mappedRaw.canonicalRef) {
+      const viaBase = mapOne({ ...rawModel, id: prefixed.baseId });
+      if (viaBase.mapped.canonicalRef) {
+        channel = viaBase.reading;
+        mappedRaw = { ...viaBase.mapped, id: mappedRaw.id };
+      }
+    }
+    const routerName = ctx.routerNames?.[rawModel.id];
+    const bareId = readCliProxyUpstreamChannel(rawModel)?.baseId;
+    const withChannel = channel
+      ? applyUpstreamChannel(mappedRaw, channel, {
+          ...(routerName ? { routerName } : {}),
+          bareListed: Boolean(bareId && listedIds.has(bareId.toLowerCase())),
+        })
+      : mappedRaw;
+    const withEffort = applyRouterEffort(withChannel, ctx.routerEffort?.[rawModel.id]);
+    // A row the catalogue doesn't know takes the router's own name for it (core checked it fits the id), else its id.
+    const named = !withEffort.canonicalRef && routerName ? { ...withEffort, name: routerName } : withEffort;
+    const mapped =
+      prefixed && named.name !== rawModel.id ? { ...named, name: `${named.name} (${prefixed.prefix})` } : named;
 
     const key = rawModel.id.trim().toLowerCase();
     const baseKey = stripRouterThinkingSuffix(rawModel.id).baseId.toLowerCase();
