@@ -65,6 +65,12 @@ function ensureRouterTraceColumns(db: DatabaseSync): void {
   if (!events.has("router_request_id")) {
     db.exec("ALTER TABLE usage_events ADD COLUMN router_request_id TEXT");
   }
+  // The per-account read on a router's window (B-6) filters by auth index over a
+  // time range. Partial, so only turns a router served pay for it on insert.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_usage_events_router_account
+       ON usage_events(router_auth_index, ts) WHERE router_auth_index IS NOT NULL`,
+  );
 }
 
 /**

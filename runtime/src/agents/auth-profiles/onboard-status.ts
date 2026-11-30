@@ -44,7 +44,7 @@ import {
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
-import { readRouterPanelMeta } from "../../gateway/router-panel/config.js";
+import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -545,13 +545,10 @@ type StoreProviderRow = {
   meta?: Record<string, unknown>;
 };
 
-/** A path segment shown as typed: a word or a version (`v1`, `team`, `api-v2`), never anything that could be a token. */
-const PLAIN_PATH_SEGMENT = /^(?:v\d{1,3}|[a-z]{1,24}(?:[-_.][a-z]{1,24}){0,3}(?:-v\d{1,3})?)$/iu;
-
 /**
  * A stored router address as the Accounts page may show it: scheme, host, port and path, with any user info, query
- * and fragment dropped, and every path segment that is not a plain word or version (`PLAIN_PATH_SEGMENT`) shown as
- * `***`, so nothing that rides in a URL besides the address (a key in a path, `;token=`) reaches the page. Undefined
+ * and fragment dropped, and every path segment that is not a plain word or version shown as
+ * `***` (`isPlainRouterPathSegment`), so nothing that rides in a URL besides the address (a key in a path, `;token=`) reaches the page. Undefined
  * when the stored value is not an http(s) URL.
  */
 export function displayableRouterAddress(baseUrl: string): string | undefined {
@@ -563,7 +560,7 @@ export function displayableRouterAddress(baseUrl: string): string | undefined {
     const segments = url.pathname
       .split("/")
       .filter((segment) => segment.length > 0)
-      .map((segment) => (PLAIN_PATH_SEGMENT.test(segment) ? segment : "***"));
+      .map((segment) => (isPlainRouterPathSegment(segment) ? segment : "***"));
     const pathname = segments.length > 0 ? `/${segments.join("/")}` : "";
     return `${url.protocol}//${url.host}${pathname}`;
   } catch {

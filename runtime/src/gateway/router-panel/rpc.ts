@@ -22,8 +22,11 @@ import {
   normalizePinnedSha256,
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
+  routerManagementLinks,
+  type RouterManagementLinks,
   withRouterPanelMeta,
 } from "./config.js";
+import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import { linkRouterManagementKey } from "./link.js";
 import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
 import {
@@ -83,6 +86,10 @@ export interface RouterPanelStatusResponse {
   ready: boolean;
   reason?: RouterPanelUnavailableReason;
   reasonDetail?: string;
+  /** Links to the router's own Management Center and its priority list, from the stored address (B-6). */
+  links?: RouterManagementLinks;
+  /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
+  accounts?: RouterAccountsView;
 }
 
 export interface RouterPanelRpcDeps {
@@ -90,6 +97,7 @@ export interface RouterPanelRpcDeps {
   getProvider?: (id: string) => ProviderRecord | undefined;
   upsertProvider?: typeof upsertProvider;
   validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
+  readAccounts?: (provider: string) => RouterAccountsView | undefined;
   now?: () => number;
 }
 
@@ -103,7 +111,7 @@ function readInstanceIdParam(params: unknown): string | null {
 
 async function computeRouterPanelStatus(
   instanceId: string,
-  deps: Required<Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem">>,
+  deps: Required<Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">>,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
   const base: RouterPanelStatusResponse = {
@@ -140,6 +148,14 @@ async function computeRouterPanelStatus(
     hasBaseUrl: Boolean(upstreamRoot),
     ...(meta?.pinnedSha256 ? { pinnedSha256: meta.pinnedSha256 } : {}),
   };
+  const links = routerManagementLinks(record.baseUrl);
+  if (links) {
+    status.links = links;
+  }
+  const accounts = deps.readAccounts(instanceId);
+  if (accounts) {
+    status.accounts = accounts;
+  }
 
   if (meta?.managementKeyVaultItemId) {
     // Already linked: its provenance was checked when it was (an agent may have linked an owner-held item).
@@ -201,6 +217,7 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     resolveRouterOrigin: deps.resolveRouterOrigin ?? (() => resolveRouterOrigin()),
     getProvider: deps.getProvider ?? getProvider,
     upsertProvider: deps.upsertProvider ?? upsertProvider,
+    readAccounts: deps.readAccounts ?? ((provider: string) => readRouterAccounts(provider)),
     validateVaultItem:
       deps.validateVaultItem ??
       ((itemId: string, check?: RouterManagementKeyCheck) => validateRouterManagementKeyVaultItem(itemId, {}, check)),

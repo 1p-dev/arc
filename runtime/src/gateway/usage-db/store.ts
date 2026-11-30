@@ -419,6 +419,61 @@ type RollupDbRow = {
 };
 
 /** Rollup rows whose UTC day falls in the inclusive range covering both timestamps. */
+/** What the turns one router account served add up to (router plan B-6). */
+export type RouterAccountUsage = {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  costUsd: number;
+};
+
+/**
+ * Billed turns and tokens per router account (`router_auth_index`, B-5c) since `sinceMs`, for the accounts named.
+ * Only billed events count, as in spend; accounts with none are absent. The event window is the bound: rows past
+ * `USAGE_EVENT_RETENTION_DAYS` are pruned, and no rollup keeps the account.
+ */
+export function readRouterAccountUsage(params: {
+  refs: readonly string[];
+  sinceMs: number;
+}): Map<string, RouterAccountUsage> {
+  const refs = [...new Set(params.refs.map((ref) => ref.trim()).filter((ref) => ref.length > 0))];
+  const out = new Map<string, RouterAccountUsage>();
+  if (refs.length === 0) {
+    return out;
+  }
+  const rows = getUsageDb()
+    .prepare(
+      `SELECT router_auth_index AS ref, COUNT(*) AS turns,
+              SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+              SUM(cache_read_tokens) AS cache_read, SUM(cache_write_tokens) AS cache_write,
+              SUM(cost_usd) AS cost
+         FROM usage_events
+        WHERE router_auth_index IN (${refs.map(() => "?").join(", ")})
+          AND ts >= ? AND outcome = 'ok'
+        GROUP BY router_auth_index`,
+    )
+    .all(...refs, params.sinceMs) as Array<Record<string, unknown>>;
+  for (const row of rows) {
+    const input = Number(row.input ?? 0);
+    const output = Number(row.output ?? 0);
+    const cacheRead = Number(row.cache_read ?? 0);
+    const cacheWrite = Number(row.cache_write ?? 0);
+    out.set(String(row.ref), {
+      turns: Number(row.turns ?? 0),
+      inputTokens: input,
+      outputTokens: output,
+      cacheReadTokens: cacheRead,
+      cacheWriteTokens: cacheWrite,
+      totalTokens: input + output + cacheRead + cacheWrite,
+      costUsd: Number(row.cost ?? 0),
+    });
+  }
+  return out;
+}
+
 export function listUsageRollups(params: {
   startMs: number;
   endMs: number;
