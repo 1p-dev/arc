@@ -146,19 +146,28 @@ describe("the full-screen picker", () => {
     // Matches one catalogue row (Opus 4.6) and unknown ones (4.7, 4.8, ...) in the same group, so the group has a fold.
     fireEvent.change(screen.getByPlaceholderText("Search models..."), { target: { value: "claude-opus-4" } });
     const anthropic = section("cliproxy/anthropic");
-    expect(within(anthropic).getByRole("button", { name: /^More models/ })).toHaveAttribute("aria-expanded", "true");
     expect(within(anthropic).getByRole("button", { name: "Use Claude Opus 4.7" })).toBeInTheDocument();
     expect(within(anthropic).getByRole("button", { name: "Use Claude Opus 4.6" })).toBeInTheDocument();
+    // The fold is open for the search, and its toggle, which could change nothing meanwhile, is hidden.
+    expect(within(anthropic).queryByRole("button", { name: /^More models/ })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("Search models..."), { target: { value: "" } });
+    expect(within(section("cliproxy/anthropic")).getByRole("button", { name: "More models (14)" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 });
 
 describe("the chat picker", () => {
-  async function openPicker(effective = ref(liveRow("claude-opus-5-5"))) {
+  async function openPicker(
+    effective = ref(liveRow("claude-opus-5-5")),
+    over: { active?: string; routing?: string } = {},
+  ) {
     mocks.ctx = {
-      activeModel: null,
+      activeModel: over.active ?? null,
       confirmedModel: null,
       effectiveModel: effective,
-      routingModel: ref(liveRow("claude-opus-5-5")),
+      routingModel: over.routing ?? ref(liveRow("claude-opus-5-5")),
       defaultModel: ref(liveRow("claude-opus-5-5")),
       routedModel: ref(liveRow("claude-opus-5-5")),
       modelReady: true,
@@ -204,6 +213,7 @@ describe("the chat picker", () => {
     const toggle = screen.getByRole("button", { name: "More models (14)" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(rowRefs()).toHaveLength(20);
     const fold = screen.getByRole("group", { name: "More models" });
     const opus47 = fold.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]')!;
@@ -235,5 +245,40 @@ describe("the chat picker", () => {
     const row = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]');
     expect(row).not.toBeNull();
     expect(row).toHaveAttribute("data-unclassified", "true");
+  });
+
+  // The in-use rule covers the chat's pin and the routed model too, not only the model the chat runs.
+  it("keeps a pinned unknown model out of the fold and its count", async () => {
+    await openPicker(ref(liveRow("claude-opus-5-5")), { active: "cliproxy/claude-opus-4-7" });
+    await showGroup("cliproxy/anthropic");
+    expect(screen.getByRole("button", { name: "More models (13)" })).toBeInTheDocument();
+    const row = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-opus-4-7"]')!;
+    expect(row).not.toBeNull();
+    expect(row.closest("[data-unclassified-models]")).toBeNull();
+  });
+
+  it("keeps a routed unknown model out of the fold and its count", async () => {
+    await openPicker(ref(liveRow("claude-opus-5-5")), { routing: "cliproxy/claude-sonnet-4-6" });
+    await showGroup("cliproxy/anthropic");
+    expect(screen.getByRole("button", { name: "More models (13)" })).toBeInTheDocument();
+    const row = document.querySelector<HTMLElement>('[data-model-row="cliproxy/claude-sonnet-4-6"]')!;
+    expect(row).not.toBeNull();
+    expect(row.closest("[data-unclassified-models]")).toBeNull();
+  });
+
+  it("puts the toggle in the arrow-key path between the last main row and the folded rows", async () => {
+    await openPicker();
+    await showGroup("cliproxy/anthropic");
+    const toggle = screen.getByRole("button", { name: "More models (14)" });
+    const mainItems = [...document.querySelectorAll<HTMLElement>("[data-model-row] [data-picker-item]")];
+    const last = mainItems[mainItems.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    fireEvent.keyDown(toggle, { key: "ArrowDown" });
+    expect(document.activeElement?.closest("[data-unclassified-models]")).not.toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(toggle);
   });
 });
