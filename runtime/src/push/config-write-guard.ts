@@ -26,7 +26,7 @@ function ownKeys(value: unknown): string[] {
 export function changedOperatorOnlyPushPaths(before: unknown, after: unknown): string[] {
   const was = pushSection(before);
   const will = pushSection(after);
-  const keys = [...new Set([...ownKeys(was), ...ownKeys(will)])].sort();
+  const keys = [...new Set([...ownKeys(was), ...ownKeys(will)])].toSorted();
   return keys
     .filter((key) => !isDeepStrictEqual(ownField(was, key) ?? null, ownField(will, key) ?? null))
     .map((key) => `gateway.push.${key}`);
