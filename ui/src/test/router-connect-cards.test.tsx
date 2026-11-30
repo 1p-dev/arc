@@ -295,6 +295,55 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     });
   });
 
+  it("names what else a new address moves (other accounts, the management key) and saves only once that is ticked", async () => {
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:providers-1p-dev",
+      address: { current: "https://providers.1p.dev/v1", alsoMoves: { accounts: ["Work router"], managementKey: true } },
+    });
+    const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText("API key"), { target: { value: "cpa-client-key" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
+    const saveButton = screen.getByRole("button", { name: "Save provider" });
+
+    // The same address moves nothing: no question, Save is ready.
+    expect(document.querySelector("[data-address-also-moves]")).toBeNull();
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+
+    // A new one moves the router's other account and its management key with it: named, and asked once.
+    fireEvent.change(addressInput, { target: { value: "https://other.example.com/v1" } });
+    const notice = document.querySelector("[data-address-also-moves]") as HTMLElement;
+    expect(notice).toHaveTextContent("Work router");
+    expect(notice).toHaveTextContent("the router's management key");
+    expect(saveButton).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Move them to the new address too" }));
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.connect", expect.anything()));
+    const connects = mocks.request.mock.calls.filter(([method]) => method === "providers.connect");
+    expect(connects).toHaveLength(1);
+    expect(connects[0][1]).toMatchObject({
+      provider: { baseUrl: "https://other.example.com/v1" },
+      profileLabel: "providers-1p-dev",
+    });
+  });
+
+  it("does not start the field from a shown address with a hidden segment", async () => {
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:providers-1p-dev",
+      address: { current: "https://router.example.com/***/v1", alsoMoves: { accounts: [], managementKey: true } },
+    });
+    const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
+    expect(addressInput.value).toBe("");
+    fireEvent.change(addressInput, { target: { value: "https://router.example.com/team/v1" } });
+    // Whatever is typed, the stored address is unknown here, so the question stands.
+    expect(document.querySelector("[data-address-also-moves]")).not.toBeNull();
+  });
+
   it("titles an address-less router's card Set, starting from an empty field", async () => {
     renderAddAccount({ step: "connect", providerId: "cliproxy", profileId: "cliproxy:providers-1p-dev", address: {} });
     const dialog = await screen.findByRole("dialog");

@@ -10,6 +10,7 @@ import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
+import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
@@ -46,9 +47,14 @@ export type AddAccountOpening =
 
 /**
  * The connect step opened to set or change a router's address (CLIProxyAPI) on the account it names: `current` is the
- * address it has, to start the field from, absent when it was saved without one.
+ * address it has, to start the field from, absent when it was saved without one. The address belongs to the router,
+ * so `alsoMoves` names what goes to the new address with it: the router's other accounts and its linked management
+ * key, which the card states and asks about once before it saves.
  */
-export type AddressChange = { current?: string };
+export type AddressChange = {
+  current?: string;
+  alsoMoves?: AddressAlsoMoves;
+};
 
 export interface AddAccountDialogProps {
   open: boolean;
@@ -428,6 +434,7 @@ function AddAccountSteps({
           initialProviderId={step.providerId}
           initialProfileId={step.profileId}
           {...(step.address?.current ? { initialBaseUrl: step.address.current } : {})}
+          {...(step.address?.alsoMoves ? { addressAlsoMoves: step.address.alsoMoves } : {})}
           notice={step.notice}
           onBusyChange={onBusyChange}
           onBack={toChooser}

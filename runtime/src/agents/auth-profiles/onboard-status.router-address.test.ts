@@ -83,6 +83,29 @@ describe("onboard.status: a router's address", () => {
     expect(JSON.stringify(router)).not.toMatch(/hunter2|token=abc|frag/);
   });
 
+  it("says when the router has its management key linked, and never the key's Vault id", () => {
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://router.example.com/v1",
+        enabled: true,
+        discovery: true,
+        meta: { routerPanel: { managementKeyVaultItemId: "linked-item-42" } },
+      },
+      "seed",
+    );
+    const router = rowOf(ROUTER_PROFILE);
+    expect(router?.routerKeyLinked).toBe(true);
+    expect(JSON.stringify(router)).not.toContain("linked-item-42");
+
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://router.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("routerKeyLinked");
+  });
+
   it("says nothing about the address while the providers store has no router row", () => {
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("needsAddress");
     expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("baseUrl");
@@ -95,6 +118,15 @@ describe("displayableRouterAddress", () => {
     expect(displayableRouterAddress("https://router.example.com/v1/")).toBe("https://router.example.com/v1");
     expect(displayableRouterAddress("http://10.0.0.5:8317/v1")).toBe("http://10.0.0.5:8317/v1");
     expect(displayableRouterAddress("https://u:p@h.example/x?q=1#f")).toBe("https://h.example/x"); // pii-ok: inert
+  });
+
+  it("shows a path segment that could be a token as ***, and words and versions as typed", () => {
+    expect(displayableRouterAddress("https://router.example.com/team-a/api/v1")).toBe("https://router.example.com/team-a/api/v1");
+    expect(displayableRouterAddress("https://router.example.com/sk-live-123/v1")).toBe("https://router.example.com/***/v1");
+    expect(displayableRouterAddress("https://router.example.com/v1;token=abc")).toBe("https://router.example.com/***");
+    expect(displayableRouterAddress("https://router.example.com/0f3c9a7e5b1d4c2a8e6f/v1")).toBe(
+      "https://router.example.com/***/v1",
+    );
   });
 
   it("shows nothing for a value that is not an http(s) address", () => {

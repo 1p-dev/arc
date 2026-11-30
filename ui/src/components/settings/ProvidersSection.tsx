@@ -162,6 +162,8 @@ type ProviderInfo = {
   needsAddress?: true;
   /** That router's address, as scheme, host and path only (onboard.status); absent on every other provider. */
   baseUrl?: string;
+  /** That router has its management key linked, which an address change moves too (onboard.status). */
+  routerKeyLinked?: true;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -1045,17 +1047,28 @@ export function ProvidersSection({
   }, []);
 
   // A router's address, set or changed: its own connect card on the same account, so the account keeps its id and
-  // no second one is made. The card asks for the key again, so a key reaches a new address only when retyped.
-  const openAddress = useCallback((p: ProviderInfo) => {
-    setDetailProvider(null);
-    setAddOpening({
-      step: "connect",
-      providerId: p.provider,
-      profileId: p.id,
-      address: p.baseUrl ? { current: p.baseUrl } : {},
-    });
-    setAddOpen(true);
-  }, []);
+  // no second one is made. The card asks for this account's key again, but the address is the router's, not the
+  // account's: every other account on it, and its linked management key, move with it. The card names them and
+  // asks once before it saves.
+  const openAddress = useCallback(
+    (p: ProviderInfo) => {
+      const others = providers
+        .filter((other) => other.provider === p.provider && other.id !== p.id && other.source === "profile")
+        .map((other) => accountName(other));
+      setDetailProvider(null);
+      setAddOpening({
+        step: "connect",
+        providerId: p.provider,
+        profileId: p.id,
+        address: {
+          ...(p.baseUrl ? { current: p.baseUrl } : {}),
+          ...(others.length > 0 || p.routerKeyLinked ? { alsoMoves: { accounts: others, managementKey: p.routerKeyLinked === true } } : {}),
+        },
+      });
+      setAddOpen(true);
+    },
+    [providers],
+  );
 
   // The page title's own "Add an account" button (Settings.tsx's PageHeader
   // actions) opens this same dialog; hidden while the list is empty, since
@@ -1629,7 +1642,7 @@ export function ProvidersSection({
                       {machine && !operatorDisabled ? (
                         <MachineSignInStatusChip status={machine.status} computer={machineComputer} />
                       ) : null}
-                      {!operatorDisabled && signedOutAccounts[p.id] && (
+                      {!operatorDisabled && !p.needsAddress && signedOutAccounts[p.id] && (
                         <span
                           className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
                           title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."

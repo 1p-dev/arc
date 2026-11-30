@@ -48,6 +48,7 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
+import { readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -440,6 +441,11 @@ export type ProviderInfo = {
   needsAddress?: true;
   /** The router address of such a provider, as scheme, host and path only (`displayableRouterAddress`). */
   baseUrl?: string;
+  /**
+   * Such a router has its management key linked (`meta.routerPanel`), so changing its address also sends that key to
+   * the new host: the address card says so before it saves. Present only then; never the key or its Vault id.
+   */
+  routerKeyLinked?: true;
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -523,12 +529,23 @@ export const ENV_VAR_CANONICAL_PROVIDER: Record<string, string> = {
 };
 
 /** One providers.db row as onboard.status reads it: connection facts only, never a credential. */
-type StoreProviderRow = { id: string; type: string; baseUrl?: string; discovery: boolean; enabled: boolean };
+type StoreProviderRow = {
+  id: string;
+  type: string;
+  baseUrl?: string;
+  discovery: boolean;
+  enabled: boolean;
+  meta?: Record<string, unknown>;
+};
+
+/** A path segment shown as typed: a word or a version (`v1`, `team`, `api-v2`), never anything that could be a token. */
+const PLAIN_PATH_SEGMENT = /^(?:v\d{1,3}|[a-z]{1,24}(?:[-_.][a-z]{1,24}){0,3}(?:-v\d{1,3})?)$/iu;
 
 /**
  * A stored router address as the Accounts page may show it: scheme, host, port and path, with any user info, query
- * and fragment dropped, so nothing that rides in a URL besides the address reaches the page. Undefined when the
- * stored value is not an http(s) URL.
+ * and fragment dropped, and every path segment that is not a plain word or version (`PLAIN_PATH_SEGMENT`) shown as
+ * `***`, so nothing that rides in a URL besides the address (a key in a path, `;token=`) reaches the page. Undefined
+ * when the stored value is not an http(s) URL.
  */
 export function displayableRouterAddress(baseUrl: string): string | undefined {
   try {
@@ -536,7 +553,11 @@ export function displayableRouterAddress(baseUrl: string): string | undefined {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       return undefined;
     }
-    const pathname = url.pathname.replace(/\/+$/u, "");
+    const segments = url.pathname
+      .split("/")
+      .filter((segment) => segment.length > 0)
+      .map((segment) => (PLAIN_PATH_SEGMENT.test(segment) ? segment : "***"));
+    const pathname = segments.length > 0 ? `/${segments.join("/")}` : "";
     return `${url.protocol}//${url.host}${pathname}`;
   } catch {
     return undefined;
@@ -556,12 +577,13 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
       continue;
     }
     const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
-    facts.set(id, row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true });
+    const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId ? { routerKeyLinked: true as const } : {};
+    facts.set(id, { ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }), ...linked });
   }
   return facts;
 }
 
-type RouterAddressFacts = { needsAddress?: true; baseUrl?: string };
+type RouterAddressFacts = { needsAddress?: true; baseUrl?: string; routerKeyLinked?: true };
 
 /**
  * Enabled provider ids held in the providers store (`<state>/providers.db`).
@@ -585,25 +607,43 @@ function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
     const sqlite = nodeRequire("node:sqlite") as typeof import("node:sqlite");
     const db = new sqlite.DatabaseSync(path.join(stateDir, "providers.db"), { readOnly: true });
     try {
-      const rows = db.prepare(`SELECT id, type, base_url, discovery, enabled FROM providers`).all() as Array<{
+      const rows = db.prepare(`SELECT id, type, base_url, discovery, enabled, meta_json FROM providers`).all() as Array<{
         id: string;
         type: string | null;
         base_url: string | null;
         discovery: number | null;
         enabled: number;
+        meta_json: string | null;
       }>;
-      return rows.map((r) => ({
-        id: r.id,
-        type: r.type ?? "",
-        ...(typeof r.base_url === "string" && r.base_url.trim() ? { baseUrl: r.base_url.trim() } : {}),
-        discovery: (r.discovery ?? 0) !== 0,
-        enabled: r.enabled !== 0,
-      }));
+      return rows.map((r) => {
+        const meta = parseRowMeta(r.meta_json);
+        return {
+          id: r.id,
+          type: r.type ?? "",
+          ...(typeof r.base_url === "string" && r.base_url.trim() ? { baseUrl: r.base_url.trim() } : {}),
+          discovery: (r.discovery ?? 0) !== 0,
+          enabled: r.enabled !== 0,
+          ...(meta ? { meta } : {}),
+        };
+      });
     } finally {
       db.close();
     }
   } catch {
     return [];
+  }
+}
+
+/** A row's `meta_json` as an object, or nothing when it is absent or not a JSON object. */
+function parseRowMeta(raw: string | null): Record<string, unknown> | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -982,6 +1022,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
     if (facts?.baseUrl) {
       row.baseUrl = facts.baseUrl;
+    }
+    if (facts?.routerKeyLinked) {
+      row.routerKeyLinked = true;
     }
   }
 

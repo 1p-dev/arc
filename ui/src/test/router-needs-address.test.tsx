@@ -149,6 +149,24 @@ describe("the router's window: its Address and Change", () => {
     });
   });
 
+  it("hands Change what else the address moves: the router's other accounts and its linked management key", async () => {
+    answer([
+      { ...ROUTER, baseUrl: "https://providers.1p.dev/v1", routerKeyLinked: true },
+      { ...ROUTER, id: "cliproxy:work", customName: "Work router", baseUrl: "https://providers.1p.dev/v1", routerKeyLinked: true },
+    ]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /: details$/ })).toHaveLength(2));
+    const own = screen.getAllByRole("button", { name: /: details$/ }).find((el) => !el.getAttribute("aria-label")?.startsWith("Work router"));
+    fireEvent.click(own as HTMLElement);
+    await waitFor(() => expect(state.modal?.profileId).toBe(ROUTER.id));
+    act(() => state.modal?.address?.onChange?.());
+    await waitFor(() => expect(state.openings.length).toBeGreaterThan(0));
+    expect(state.openings.at(-1)).toMatchObject({
+      profileId: ROUTER.id,
+      address: { current: "https://providers.1p.dev/v1", alsoMoves: { accounts: ["Work router"], managementKey: true } },
+    });
+  });
+
   it("gives a provider with no router address no Address fact", async () => {
     await renderPage({ id: "openai:work", provider: "openai", source: "profile", type: "api_key", routable: true });
     await openWindow("openai:work");
