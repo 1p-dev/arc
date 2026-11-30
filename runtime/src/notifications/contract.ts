@@ -167,13 +167,15 @@ export type NotificationDeliveryInput = {
   readonly reason?: string;
   /** Plain-words sender label (agent name, flow/harness label, or product name). */
   readonly senderName: string;
+  /** Stable agent id when the item comes from an agent (safe for privacy-gated channel titles). */
+  readonly senderAgentId?: string;
   /** Primary text (question, notice, or reply prose). Channels with pointer payloads gate or omit this. */
   readonly text: string;
   readonly context?: string;
   /** Source chat session key, when raised from a chat. */
   readonly chatId?: string;
   readonly expectReply: boolean;
-  /** Answer choices (recommendation already first when present). */
+  /** Answer choices as offered on the item (see `recommendation` for any separate recommended choice). */
   readonly options?: readonly string[];
   readonly recommendation?: string;
   readonly explainable?: boolean;
