@@ -54,6 +54,8 @@ describe("providers retarget", () => {
     expect(answer).toMatchObject({ status: "error", error: "confirm_required" });
     expect((answer.plan as { references: unknown[] }).references.length).toBeGreaterThan(10);
     expect(tokenOf(answer)).toMatch(/^confirm-/);
+    // The confirm says what the move costs: how the target's account bills and where it stands for chat.
+    expect(String(answer.message)).toContain("player-one-provider:default bills as Included");
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
     expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });

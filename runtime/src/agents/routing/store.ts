@@ -1790,6 +1790,7 @@ export type RoutingReferenceRewrite = {
   providerOrder: (order: readonly string[]) => string[] | undefined;
   harnessPool: (value: unknown) => unknown;
   rowKey: (key: string) => string | undefined;
+  kindSeed: (value: unknown) => string | undefined;
 };
 
 export type RoutingReferenceChange = {
@@ -1802,38 +1803,56 @@ export type RoutingReferenceChange = {
     | "chat-route"
     | "route-activation"
     | "kind-order"
-    | "model-switch";
+    | "model-switch"
+    | "kind-seed"
+    | "routing-ignored";
   where: string;
   before: string;
   /** null: the row was dropped because the moved key was already there. */
   after: string | null;
 };
 
+export type RoutingReferenceScan = {
+  changes: RoutingReferenceChange[];
+  /** Rows that name the old connection and are left on purpose, each with why. */
+  kept: Array<{ where: string; why: string }>;
+  /** True when an apply was rolled back because `expect` refused what it found. */
+  rolledBack: boolean;
+};
+
+const ALWAYS_SWITCH_KEPT =
+  "an \"always\" switch is the operator's own yes for that one model: set it again on the new model's row on the kind's page";
+const PIN_GRANT_KEPT = "a one-time yes to pin that model, which lapses by itself; it is not carried to another connection";
+
 /**
  * Every routing reference `rewrite` moves, across the whole store: named
  * lists, rule chains, the default, the provider order, each harness's pool,
- * per-chat routes, activations, each kind's order and its model switches.
- * Unlike the superseded-model repair, per-chat routes are scanned here: this
- * runs once, on the operator's or an agent's confirmed call, not on a turn.
+ * per-chat routes, activations, each kind's order, its model switches and its
+ * seed marker, and the models the operator ignored. Unlike the
+ * superseded-model repair, per-chat routes are scanned here: this runs once,
+ * on the operator's or an agent's confirmed call, not on a turn. An "always"
+ * switch and a pin grant are listed as kept, never moved.
  *
  * One `BEGIN IMMEDIATE` on the write slot: with `apply` every change commits
- * together or none does; without it (the dry run) the same pass runs and rolls
- * back, so the dry run lists exactly what the apply would write. A row key a
- * kind already has under the moved name keeps that row, and the old one is
- * dropped. Returns null when the store is unavailable.
+ * together or none does, and `expect` (the dry run's changes) can refuse what
+ * it finds, which rolls the whole pass back; without `apply` (the dry run) the
+ * same pass runs and rolls back, so the dry run lists exactly what the apply
+ * would write. A row key a kind already has under the moved name keeps that
+ * row, and the old one is dropped. Returns null when the store is unavailable.
  */
 export async function retargetRoutingReferences(
   rewrite: RoutingReferenceRewrite,
-  opts: { apply: boolean },
-): Promise<RoutingReferenceChange[] | null> {
+  opts: { apply: boolean; expect?: (changes: readonly RoutingReferenceChange[]) => boolean },
+): Promise<RoutingReferenceScan | null> {
   const s = open();
   if (!s) {
     return null;
   }
-  const changes = await runRoutingDbWrite((db) => {
+  const scan = await runRoutingDbWrite((db) => {
     db.exec("BEGIN IMMEDIATE");
     try {
       const out: RoutingReferenceChange[] = [];
+      const kept: RoutingReferenceScan["kept"] = [];
       const chainRows = (
         table: "routing_lists" | "routing_rules" | "routing_sessions" | "routing_activations",
         keyCol: "id" | "session_key",
@@ -1866,7 +1885,8 @@ export async function retargetRoutingReferences(
 
       for (const row of db
         .prepare(
-          `SELECT key, value_json FROM routing_settings WHERE key = 'default' OR key = 'providerOrder' OR key LIKE ?`,
+          `SELECT key, value_json FROM routing_settings
+           WHERE key = 'default' OR key = 'providerOrder' OR key LIKE ? OR key LIKE 'kindSeed:%'`,
         )
         .all(`${HARNESS_POOL_SETTING_PREFIX}%`) as Array<{ key: string; value_json: string }>) {
         let next: string | undefined;
@@ -1879,6 +1899,10 @@ export async function retargetRoutingReferences(
           const order = parseJson<string[]>(row.value_json);
           const moved = Array.isArray(order) ? rewrite.providerOrder(order) : undefined;
           next = moved ? JSON.stringify(moved) : undefined;
+        } else if (row.key.startsWith("kindSeed:")) {
+          kind = "kind-seed";
+          const moved = rewrite.kindSeed(parseJson<unknown>(row.value_json));
+          next = moved === undefined ? undefined : JSON.stringify(moved);
         } else {
           kind = "harness-pool";
           const moved = rewrite.harnessPool(parseJson<unknown>(row.value_json));
@@ -1890,45 +1914,78 @@ export async function retargetRoutingReferences(
         }
       }
 
-      const keyRows = (
+      const moveKey = (
         table: "routing_kind_order" | "routing_model_switches",
         kind: RoutingReferenceChange["kind"],
         label: string,
+        row: { kind: string; row_key: string },
+        next: string,
       ) => {
-        for (const row of db.prepare(`SELECT kind, row_key FROM ${table}`).all() as Array<{
-          kind: string;
-          row_key: string;
-        }>) {
-          const next = rewrite.rowKey(row.row_key);
-          if (!next || next === row.row_key) {
-            continue;
-          }
-          const taken = db.prepare(`SELECT 1 FROM ${table} WHERE kind = ? AND row_key = ?`).get(row.kind, next);
-          if (taken) {
-            db.prepare(`DELETE FROM ${table} WHERE kind = ? AND row_key = ?`).run(row.kind, row.row_key);
-          } else {
-            db.prepare(`UPDATE ${table} SET row_key = ? WHERE kind = ? AND row_key = ?`).run(
-              next,
-              row.kind,
-              row.row_key,
-            );
-          }
-          out.push({ kind, where: `${label} ${row.kind}`, before: row.row_key, after: taken ? null : next });
+        const taken = db.prepare(`SELECT 1 FROM ${table} WHERE kind = ? AND row_key = ?`).get(row.kind, next);
+        if (taken) {
+          db.prepare(`DELETE FROM ${table} WHERE kind = ? AND row_key = ?`).run(row.kind, row.row_key);
+        } else {
+          db.prepare(`UPDATE ${table} SET row_key = ? WHERE kind = ? AND row_key = ?`).run(next, row.kind, row.row_key);
         }
+        out.push({ kind, where: `${label} ${row.kind}`, before: row.row_key, after: taken ? null : next });
       };
-      keyRows("routing_kind_order", "kind-order", "kind order");
-      keyRows("routing_model_switches", "model-switch", "model switch");
+      for (const row of db.prepare(`SELECT kind, row_key FROM routing_kind_order`).all() as Array<{
+        kind: string;
+        row_key: string;
+      }>) {
+        const next = rewrite.rowKey(row.row_key);
+        if (next && next !== row.row_key) {
+          moveKey("routing_kind_order", "kind-order", "kind order", row, next);
+        }
+      }
+      for (const row of db.prepare(`SELECT kind, row_key, model_switch FROM routing_model_switches`).all() as Array<{
+        kind: string;
+        row_key: string;
+        model_switch: string;
+      }>) {
+        const next = rewrite.rowKey(row.row_key);
+        if (!next || next === row.row_key) {
+          continue;
+        }
+        if (row.model_switch === "always") {
+          kept.push({ where: `model switch ${row.kind} ${row.row_key} (always)`, why: ALWAYS_SWITCH_KEPT });
+          continue;
+        }
+        moveKey("routing_model_switches", "model-switch", "model switch", row, next);
+      }
 
-      db.exec(opts.apply ? "COMMIT" : "ROLLBACK");
-      return out;
+      for (const row of db
+        .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`)
+        .all() as Array<{ model_key: string }>) {
+        const next = rewrite.rowKey(row.model_key);
+        if (!next || next === row.model_key) {
+          continue;
+        }
+        const taken = db.prepare(`SELECT 1 FROM routing_unavailable WHERE model_key = ?`).get(next);
+        if (taken) {
+          db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`).run(row.model_key);
+        } else {
+          db.prepare(`UPDATE routing_unavailable SET model_key = ? WHERE model_key = ?`).run(next, row.model_key);
+        }
+        out.push({ kind: "routing-ignored", where: "ignored model", before: row.model_key, after: taken ? null : next });
+      }
+      for (const row of db.prepare(`SELECT model_key FROM routing_pin_grants`).all() as Array<{ model_key: string }>) {
+        if (rewrite.rowKey(row.model_key)) {
+          kept.push({ where: `pin grant ${row.model_key}`, why: PIN_GRANT_KEPT });
+        }
+      }
+
+      const commit = opts.apply && (opts.expect?.(out) ?? true);
+      db.exec(commit ? "COMMIT" : "ROLLBACK");
+      return { changes: out, kept, rolledBack: opts.apply && !commit };
     } catch (err) {
       db.exec("ROLLBACK");
       throw err;
     }
   });
-  if (changes && changes.length > 0 && opts.apply) {
+  if (scan && scan.changes.length > 0 && opts.apply && !scan.rolledBack) {
     bump(s);
     emitRouteEvent({ type: "route.table_updated" });
   }
-  return changes;
+  return scan;
 }

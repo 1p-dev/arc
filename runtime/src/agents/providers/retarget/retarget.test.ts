@@ -3,6 +3,9 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  hasModelPinGrant,
+  readKindSeed,
+  readOperatorIgnoredModelKeys,
   readHarnessPoolValue,
   readKindOrder,
   readModelSwitches,
@@ -91,12 +94,51 @@ describe("providers.retarget dry run", () => {
     expect(kept).toContain("1p.json models.providers[1p-provider]");
     expect(kept).toContain("1p.json auth.profiles[1p-provider:default]");
     expect(kept.some((where) => where.startsWith("cron job Morning summary"))).toBe(true);
+    expect(kept).toContain("model switch image-description 1p-provider/claude-opus-5-5 (always)");
+    expect(kept).toContain("pin grant 1p-provider/claude-haiku-5-5");
   });
 
   it("names models the target does not list", async () => {
     const install = await maiShapedInstall();
     const plan = await planRetarget(install.stores, MOVE);
     expect(plan.unmatchedModels).toEqual(["claude-haiku-5-5"]);
+  });
+
+  it("is blocked when the target has no account yet, so a harness pool's out never loses the old account", async () => {
+    const install = await maiShapedInstall();
+    const plan = await planRetarget(install.stores, { from: "1p-provider", to: "no-account-yet" });
+    expect(plan.blockers.join(" ")).toContain("no-account-yet has no account yet");
+    expect(plan.references).toEqual([]);
+    const result = await applyRetarget(install.stores, {
+      from: "1p-provider",
+      to: "no-account-yet",
+      fingerprint: plan.fingerprint,
+    });
+    expect(result).toMatchObject({ ok: false, error: "blocked" });
+    expect(readHarnessPoolValue("claude")).toMatchObject({ out: ["1p-provider:default"] });
+  });
+
+  it("says how each target account bills, and when failover would skip it", async () => {
+    const install = await maiShapedInstall();
+    const plan = await planRetarget(install.stores, MOVE);
+    expect(plan.targetAccounts).toEqual([
+      { profileId: "player-one-provider:default", billing: "Included", chatPlace: "routable", held: false },
+    ]);
+    expect(plan.warnings).toEqual([
+      "player-one-provider:default bills as Included and is used automatically for chat: the moved references bill there",
+    ]);
+    const held = await planRetarget(
+      {
+        ...install.stores,
+        targetAccounts: () => [
+          { profileId: "player-one-provider:default", billing: "Pay per use", chatPlace: "not_routable", held: true },
+        ],
+      },
+      MOVE,
+    );
+    expect(held.warnings[0]).toContain("bills as Pay per use and is only when picked for chat");
+    expect(held.warnings[0]).toContain("failover skips it");
+    expect(held.fingerprint).not.toBe(plan.fingerprint);
   });
 
   it("is blocked when the target is not connected", async () => {
@@ -149,6 +191,10 @@ describe("providers.retarget apply", () => {
     expect(routeModels(CHAT_ROUTE)?.[0]).toBe("player-one-provider/claude-opus-5-5");
     expect(readKindOrder("chat")).toContain("player-one-provider/claude-opus-5-5");
     expect(readModelSwitches("chat").blocked).toEqual(["player-one-provider/claude-sonnet-5-5"]);
+    expect(readModelSwitches("image-description").allowed).toEqual(["1p-provider/claude-opus-5-5"]);
+    expect(readKindSeed("image-description")).toBe("player-one-provider/claude-opus-5-5");
+    expect([...readOperatorIgnoredModelKeys()]).toEqual(["player-one-provider/claude-haiku-5-5"]);
+    expect(hasModelPinGrant("1p-provider/claude-haiku-5-5")).toBe(true);
 
     expect(install.session(PINNED)).toMatchObject({
       providerOverride: "player-one-provider",
@@ -168,7 +214,12 @@ describe("providers.retarget apply", () => {
 
     const config = install.config() as {
       agents: { defaults: { model: { fallbacks: string[] }; models: Record<string, unknown> } };
-      tools: { byProvider: Record<string, unknown> };
+      tools: {
+        byProvider: Record<string, unknown>;
+        media: { image: { models: Array<{ provider: string; model: string }> } };
+        web: { search: { provider: string } };
+      };
+      talk: { provider: string };
       models: { providers: Record<string, unknown> };
       auth: { profiles: Record<string, unknown> };
     };
@@ -179,6 +230,9 @@ describe("providers.retarget apply", () => {
       "player-one-provider/claude-sonnet-5-5",
     ]);
     expect(Object.keys(config.tools.byProvider)).toEqual(["player-one-provider"]);
+    expect(config.tools.media.image.models[0]).toEqual({ provider: "player-one-provider", model: "claude-opus-5-5" });
+    expect(config.tools.web.search.provider).toBe("player-one-provider");
+    expect(config.talk.provider).toBe("player-one-provider");
     // The connection and its account stay for Remove.
     expect(config.models.providers["1p-provider"]).toBeDefined();
     expect(config.auth.profiles["1p-provider:default"]).toBeDefined();
@@ -186,6 +240,47 @@ describe("providers.retarget apply", () => {
     // A second dry run finds nothing left to move.
     const after = await planRetarget(install.stores, MOVE);
     expect(after.references).toEqual([]);
+    expect(result.ok && result.applied.length).toBe(plan.references.length);
+  });
+
+  it("says what had moved when a pass fails part-way, and a second dry run lists only the rest", async () => {
+    const install = await maiShapedInstall();
+    const stores = {
+      ...install.stores,
+      writeHarnessAgent: async () => {
+        throw new Error("disk full");
+      },
+    };
+    const plan = await planRetarget(stores, MOVE);
+    const result = await applyRetarget(stores, { ...MOVE, fingerprint: plan.fingerprint });
+    expect(result).toMatchObject({ ok: false, error: "partial" });
+    expect(result.ok ? "" : result.message).toContain("the harness agents pass failed (disk full)");
+    const moved = result.applied.map((ref) => ref.kind);
+    expect(moved).toContain("routing-rule");
+    expect(moved).toContain("chat-pin");
+    expect(moved).not.toContain("harness-agent-model");
+    const left = await planRetarget(install.stores, MOVE);
+    expect(left.references.map((ref) => ref.kind)).toEqual(["harness-agent-model"]);
+  });
+
+  it("moves nothing in a chat that changed between the dry run's check and its write", async () => {
+    const install = await maiShapedInstall();
+    const plan = await planRetarget(install.stores, MOVE);
+    const stores = {
+      ...install.stores,
+      writeSession: async (
+        storePath: string,
+        sessionKey: string,
+        mutate: Parameters<typeof install.stores.writeSession>[2],
+      ) =>
+        install.stores.writeSession(storePath, sessionKey, (entry) =>
+          sessionKey === PINNED ? mutate({ ...entry, authProfileOverride: "1p-provider:other" }) : mutate(entry),
+        ),
+    };
+    const result = await applyRetarget(stores, { ...MOVE, fingerprint: plan.fingerprint });
+    expect(result).toMatchObject({ ok: false, error: "partial" });
+    expect(result.ok ? "" : result.message).toContain(PINNED);
+    expect(install.session(PINNED).providerOverride).toBe("1p-provider");
   });
 
   it("moves a chat pinned to a connection that is already gone (1p-provider-openai)", async () => {

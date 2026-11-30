@@ -10,15 +10,19 @@ import path from "node:path";
 import type { SessionEntry } from "../../../config/sessions/types.js";
 import {
   activateRoute,
+  grantModelPin,
   retargetRoutingReferences,
+  setModelIgnored,
   setModelSwitch,
   setRoutingDbPathForTests,
   setSessionRoute,
   writeHarnessPoolValue,
   writeKindOrder,
+  writeKindSeed,
   writeRoutingTable,
 } from "../../routing/store.js";
 import type { RetargetCronJob, RetargetHarnessAgent, RetargetStores } from "./retarget.js";
+import type { RetargetTargetAccount } from "./types.js";
 
 export const MANAGERS = [
   "arc-manager",
@@ -84,6 +88,11 @@ export async function maiShapedInstall(): Promise<Fixture> {
   activateRoute({ sessionKey: PINNED, use: { models: ["1p-provider/claude-sonnet-5-5[high]"] }, owner: "test" });
   await writeKindOrder("chat", ["anthropic/claude-opus-5-5", "1p-provider/claude-opus-5-5"]);
   setModelSwitch("chat", "1p-provider/claude-sonnet-5-5", "never");
+  // An "always" switch and a pin grant are the operator's own yes for one model: listed as kept, never moved.
+  setModelSwitch("image-description", "1p-provider/claude-opus-5-5", "always");
+  grantModelPin("1p-provider/claude-haiku-5-5", Date.now() + 60_000);
+  setModelIgnored("1p-provider/claude-haiku-5-5", true);
+  writeKindSeed("image-description", "1p-provider/claude-opus-5-5");
 
   let config: Record<string, unknown> = {
     models: {
@@ -109,7 +118,12 @@ export async function maiShapedInstall(): Promise<Fixture> {
         },
       },
     },
-    tools: { byProvider: { "1p-provider": { deny: ["browser"] } } },
+    tools: {
+      byProvider: { "1p-provider": { deny: ["browser"] } },
+      media: { image: { models: [{ provider: "1p-provider", model: "claude-opus-5-5" }] } },
+      web: { search: { provider: "1p-provider" } },
+    },
+    talk: { provider: "1p-provider" },
   };
   let pendingConfigChange: ((config: Record<string, unknown>) => void) | undefined;
 
@@ -178,12 +192,19 @@ export async function maiShapedInstall(): Promise<Fixture> {
   ]);
   const cron: RetargetCronJob[] = [{ id: "job-1", name: "Morning summary", model: "1p-provider/claude-sonnet-5-5" }];
 
-  const profiles: Record<string, string[]> = {
-    "1p-provider": ["1p-provider:default"],
-    "player-one-provider": ["player-one-provider:default"],
-    cliproxy: ["cliproxy:default"],
+  const account = (profileId: string, chatPlace: RetargetTargetAccount["chatPlace"]): RetargetTargetAccount => ({
+    profileId,
+    billing: "Included",
+    chatPlace,
+    held: false,
+  });
+  const accounts: Record<string, RetargetTargetAccount[]> = {
+    "1p-provider": [account("1p-provider:default", "routable")],
+    "player-one-provider": [account("player-one-provider:default", "routable")],
+    cliproxy: [account("cliproxy:default", "not_routable")],
   };
-  const connected = new Set(["1p-provider", "player-one-provider", "cliproxy", "anthropic"]);
+  // A target connected with no account yet (Player One Provider between adding its row and its key).
+  const connected = new Set(["1p-provider", "player-one-provider", "cliproxy", "anthropic", "no-account-yet"]);
   const models: Record<string, string[]> = {
     "player-one-provider": ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon"],
     cliproxy: ["gemini-4-neon-xhigh", "claude-opus-5-5"],
@@ -191,7 +212,7 @@ export async function maiShapedInstall(): Promise<Fixture> {
   const writes = { config: 0, sessions: 0, harnessAgents: 0 };
 
   const stores: RetargetStores = {
-    targetProfiles: (to) => profiles[to] ?? [],
+    targetAccounts: (to) => accounts[to] ?? [],
     hasConnection: (id) => connected.has(id),
     targetModels: async (to) => models[to],
     routing: (rewrite, opts) => retargetRoutingReferences(rewrite, opts),

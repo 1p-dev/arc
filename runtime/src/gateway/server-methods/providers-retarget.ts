@@ -44,9 +44,12 @@ export const providersRetargetHandlers: GatewayRequestHandlers = {
       }
       const result = await applyRetarget(stores, { from, to, fingerprint });
       if (!result.ok) {
+        if (result.applied.length > 0) {
+          emitCatalogChanged("providers.retarget");
+        }
         respond(
           false,
-          { plan: result.plan },
+          { plan: result.plan, applied: result.applied },
           errorShape(ErrorCodes.INVALID_REQUEST, `${result.error}: ${result.message}`),
         );
         return;

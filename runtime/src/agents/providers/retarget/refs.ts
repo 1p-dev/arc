@@ -148,14 +148,16 @@ export function retargetRowKey(ids: RetargetIds, key: string): string | undefine
  *
  * - `out` (a family plan account someone took out): every target account goes
  *   out in its place, so the target's account never joins the pool by itself
- *   where the old one had been taken out. This is the money point.
+ *   where the old one had been taken out. This is the money point. With no
+ *   target account the old id stays (the plan is blocked until the target has
+ *   one), so an account added later is never left free to join by itself.
  * - `accounts` (in the pool): the mapped target account takes the place, with
  *   no `yes`, because a yes is the operator's for one credential and how it
  *   billed then; an account that can bill is then listed as needing their OK.
  *   An entry with no target account is dropped.
  */
 export function retargetHarnessPool(ids: RetargetIds, value: unknown): unknown {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || ids.targetProfiles.length === 0) {
     return undefined;
   }
   const record = value as { accounts?: unknown; out?: unknown };
@@ -194,4 +196,25 @@ export function retargetHarnessPool(ids: RetargetIds, value: unknown): unknown {
     next.accounts = accounts;
   }
   return changed ? next : undefined;
+}
+
+/**
+ * A kind's seed marker (`routing_settings` `kindSeed:<kind>`, `gateway/kind-lists-seed.ts`): the config pick the seed
+ * last carried, `|`-joined refs or a provider id. It moves with the config value it records, or the next boot reads
+ * the moved config value as a new pick and seeds it again (setting "always" for the image and PDF kinds).
+ */
+export function retargetKindSeed(ids: RetargetIds, value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  let changed = false;
+  const parts = value.split("|").map((part) => {
+    const moved = sameProvider(part, ids.from) ? ids.to : retargetModelRef(ids, part);
+    if (moved === undefined) {
+      return part;
+    }
+    changed = true;
+    return moved;
+  });
+  return changed ? parts.join("|") : undefined;
 }

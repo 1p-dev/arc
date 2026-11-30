@@ -9,6 +9,8 @@
 // - The per-model maps (`agents.defaults.models`, an agent's `models`) move
 //   their keys; settings the target's key already has win a clash.
 // - `tools.byProvider[from]` moves to the target's key unless it has one.
+// - A `provider` field naming `from` (a media model's `{ provider, model }`,
+//   `talk.provider`, `tools.web.search.provider`) moves.
 // - The connection's own definition (`models.providers[from]`) and its
 //   accounts (`auth.profiles`, `auth.order`) are kept: removing them is the
 //   separate Remove step, after the move.
@@ -74,6 +76,12 @@ function walk(ids: RetargetIds, node: PlainRecord | unknown[], path: string, ref
     }
     const value = node[key];
     if (typeof value === "string") {
+      // A `provider` field names the connection alone: a media model's `{ provider, model }`, talk, web search.
+      if (key === "provider" && sameProvider(value, ids.from)) {
+        refs.push({ kind: "config-provider", where: where(childPath), before: value, after: ids.to });
+        node[key] = ids.to;
+        continue;
+      }
       const moved = retargetChainEntry(ids, value);
       if (moved !== undefined) {
         refs.push({ kind: "config-model", where: where(childPath), before: value, after: moved });

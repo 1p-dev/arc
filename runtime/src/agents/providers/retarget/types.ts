@@ -19,10 +19,13 @@ export const RETARGET_REFERENCE_KINDS = [
   "route-activation",
   "kind-order",
   "model-switch",
+  "kind-seed",
+  "routing-ignored",
   // 1p.json
   "config-model",
   "config-model-key",
   "config-tool-policy",
+  "config-provider",
   // sessions
   "chat-pin",
   "chat-account",
@@ -50,11 +53,29 @@ export type RetargetKept = {
   why: string;
 };
 
+/** One of the target's accounts, as it bills and where it stands for chat now. */
+export type RetargetTargetAccount = {
+  profileId: string;
+  /** How it bills (canon billing phrase), as the Accounts page says it. */
+  billing: string;
+  /**
+   * Its chat place: `routable` (used automatically, so failover reaches it), `not_routable` (only when picked: a pin
+   * or a rule's first model still uses it, failover skips it), or `unset`.
+   */
+  chatPlace: "routable" | "not_routable" | "unset";
+  /** The last step of adding it is still open: its uses that can bill are held. */
+  held: boolean;
+};
+
 export type RetargetPlan = {
   from: string;
   to: string;
   /** The target's accounts the moved account references map onto. */
   targetProfiles: string[];
+  /** The same accounts, each with how it bills and its chat place, so the move's cost is in the plan. */
+  targetAccounts: RetargetTargetAccount[];
+  /** What the moved references will do on the target that the operator would want to know before applying. */
+  warnings: string[];
   references: RetargetReference[];
   kept: RetargetKept[];
   /** Models the references name under `from` that the target's catalogue does not list. */
@@ -65,12 +86,19 @@ export type RetargetPlan = {
   fingerprint: string;
 };
 
-export function planFingerprint(plan: Pick<RetargetPlan, "from" | "to" | "targetProfiles" | "references">): string {
+export function planFingerprint(
+  plan: Pick<RetargetPlan, "from" | "to" | "targetProfiles" | "targetAccounts" | "references">,
+): string {
   const refs = plan.references
     .map((ref) => [ref.kind, ref.where, ref.before, ref.after])
     .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return createHash("sha256")
-    .update(JSON.stringify([plan.from, plan.to, [...plan.targetProfiles].toSorted(), refs]))
+    .update(JSON.stringify([plan.from, plan.to, [...plan.targetProfiles].toSorted(), plan.targetAccounts, refs]))
     .digest("hex")
     .slice(0, 32);
+}
+
+/** One reference as a comparable key: the apply moves exactly the references the fingerprinted dry run listed. */
+export function referenceKey(ref: RetargetReference): string {
+  return JSON.stringify([ref.kind, ref.where, ref.before, ref.after]);
 }

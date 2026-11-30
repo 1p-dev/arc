@@ -41,6 +41,7 @@ export function retargetConfirm(
     fingerprint: plan.fingerprint,
   };
   const what = `move ${plan.references.length} reference(s) from ${plan.from} to ${plan.to}`;
+  const cost = plan.warnings.length > 0 ? `. On ${plan.to}: ${plan.warnings.join("; ")}` : "";
   let refused: ConfirmRefusal | undefined;
   if (confirm.presented) {
     const reason = cleanConfirmReason(confirm.presented.reason);
@@ -72,7 +73,7 @@ export function retargetConfirm(
   return answer(
     "confirm_required",
     confirmRequiredMessage({
-      facts: `this ${confirm.tool} call would ${what} (the plan beside this answer lists each one), which changes which account those chats and routes bill`,
+      facts: `this ${confirm.tool} call would ${what} (the plan beside this answer lists each one), which changes which account those chats and routes bill${cost}`,
       tool: confirm.tool,
       token,
       intent: "move them",

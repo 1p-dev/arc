@@ -3,6 +3,7 @@
 // writes a store another way.
 
 import fs from "node:fs/promises";
+import { BILLING_PHRASE_LABELS } from "../../../canon/billing-phrase.js";
 import { resolvePlayerOneConfigPath } from "../../../canon/paths.js";
 import { loadConfig } from "../../../config/config.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../../config/mutate.js";
@@ -13,6 +14,11 @@ import { loadGatewayModelCatalog } from "../../../gateway/server-model-catalog.j
 import { resolveLineageBackfillStorePaths } from "../../../sessions/session-lineage-backfill.js";
 import { listAgentHarnesses, setAgentHarness } from "../../agent-harness/store.js";
 import { listProfilesForProvider } from "../../auth-profiles/profiles.js";
+import {
+  billingPhraseOfStoredProfile,
+  isPlaceStepOpen,
+  readAccountPlace,
+} from "../../auth-profiles/routability.js";
 import { loadAuthProfileStore } from "../../auth-profiles/store.js";
 import { retargetRoutingReferences } from "../../routing/store.js";
 import { readProviders } from "../store.js";
@@ -30,7 +36,15 @@ function configProviders(): string[] {
 
 export function liveRetargetStores(): RetargetStores {
   return {
-    targetProfiles: (to) => listProfilesForProvider(loadAuthProfileStore(), to),
+    targetAccounts: (to) => {
+      const store = loadAuthProfileStore();
+      return listProfilesForProvider(store, to).map((profileId) => ({
+        profileId,
+        billing: BILLING_PHRASE_LABELS[billingPhraseOfStoredProfile(store, profileId)],
+        chatPlace: readAccountPlace(store, profileId, "chat") ?? "unset",
+        held: isPlaceStepOpen(store, profileId),
+      }));
+    },
     hasConnection: (id) =>
       readProviders().some((row) => sameProvider(row.id, id)) ||
       configProviders().some((key) => sameProvider(key, id)) ||

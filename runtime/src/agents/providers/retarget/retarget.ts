@@ -2,26 +2,31 @@
 // provider connection onto another, in one step.
 //
 // `planRetarget` is the dry run: it changes nothing and lists every reference,
-// the models the target does not list, what it deliberately leaves (the
+// the models the target does not list, the target's accounts with how each
+// bills and where it stands for chat, what it deliberately leaves (the
 // connection and its accounts, which Remove takes out later), and a
-// fingerprint. `applyRetarget` takes that fingerprint and works the plan out
-// again first: if anything changed since the dry run, it writes nothing and
-// says so, so an apply is always exactly a dry run someone saw. The callers
-// put the confirm in front of it (the operator's own call on the RPC; an
-// agent's confirm token on the `providers` tool).
+// fingerprint. `applyRetarget` takes that fingerprint: it works the plan out
+// again, writes nothing if it differs, and then moves exactly the references
+// the dry run listed. Each store's pass works its references out again under
+// its own lock and writes only when they are the listed ones, so a change made
+// in between is never moved unseen. The callers put the confirm in front of it
+// (the operator's own call on the RPC; an agent's confirm token on the
+// `providers` tool).
 //
 // Each store is moved in one write of its own (routing in one transaction,
 // 1p.json through the config transaction, each chat under its store's lock).
-// A pass that fails leaves the rest for a second run: the dry run then lists
-// only what is still left, so a retarget is safe to run again.
+// A pass that fails or finds something it was not shown stops the apply: the
+// answer says what moved and what did not, and a second dry run lists only
+// what is still left, so a retarget is safe to run again.
 
 import type { SessionEntry } from "../../../config/sessions/types.js";
-import type { RoutingReferenceChange, RoutingReferenceRewrite } from "../../routing/store.js";
+import type { RoutingReferenceRewrite, RoutingReferenceScan } from "../../routing/store.js";
 import { retargetConfig } from "./config.js";
 import {
   namesProviderRef,
   retargetChain,
   retargetHarnessPool,
+  retargetKindSeed,
   retargetModelRef,
   retargetProviderOrder,
   retargetRowKey,
@@ -29,20 +34,30 @@ import {
   type RetargetIds,
 } from "./refs.js";
 import { retargetSessionEntry } from "./session-entry.js";
-import { planFingerprint, type RetargetKept, type RetargetPlan, type RetargetReference } from "./types.js";
+import {
+  planFingerprint,
+  referenceKey,
+  type RetargetKept,
+  type RetargetPlan,
+  type RetargetReference,
+  type RetargetTargetAccount,
+} from "./types.js";
 
 export type RetargetHarnessAgent = { agentId: string; model: string | null; models: string[] };
 export type RetargetCronJob = { id: string; name?: string; model?: string; fallbacks?: string[] };
 
 /** The stores, injected so the passes are tested on fixtures. `stores.ts` gives the real ones. */
 export type RetargetStores = {
-  /** The target's accounts (`to:label`). */
-  targetProfiles: (to: string) => string[];
+  /** The target's accounts (`to:label`), each with how it bills and its chat place. */
+  targetAccounts: (to: string) => RetargetTargetAccount[];
   /** Whether `id` is a connection this install has (a providers row, a config provider or an account). */
   hasConnection: (id: string) => boolean;
   /** The model ids the target serves now, or undefined when its list cannot be read. */
   targetModels: (to: string) => Promise<string[] | undefined>;
-  routing: (rewrite: RoutingReferenceRewrite, opts: { apply: boolean }) => Promise<RoutingReferenceChange[] | null>;
+  routing: (
+    rewrite: RoutingReferenceRewrite,
+    opts: { apply: boolean; expect?: (changes: readonly RetargetReference[]) => boolean },
+  ) => Promise<RoutingReferenceScan | null>;
   /** 1p.json as the config transaction reads it (agents composed in). */
   readConfig: () => Promise<Record<string, unknown>>;
   /** Write through the config transaction: `mutate` gets the config as it is then and returns it moved. */
@@ -64,7 +79,14 @@ export type RetargetRequest = { from: string; to: string };
 
 export type RetargetApplyResult =
   | { ok: true; plan: RetargetPlan; applied: RetargetReference[] }
-  | { ok: false; error: "dry_run_required" | "plan_changed" | "blocked"; message: string; plan: RetargetPlan };
+  | {
+      ok: false;
+      error: "dry_run_required" | "plan_changed" | "blocked" | "partial";
+      message: string;
+      plan: RetargetPlan;
+      /** What had already moved when a pass stopped (`partial`); empty otherwise. */
+      applied: RetargetReference[];
+    };
 
 function routingRewrite(ids: RetargetIds): RoutingReferenceRewrite {
   return {
@@ -72,6 +94,7 @@ function routingRewrite(ids: RetargetIds): RoutingReferenceRewrite {
     providerOrder: (order) => retargetProviderOrder(ids, order),
     harnessPool: (value) => retargetHarnessPool(ids, value),
     rowKey: (key) => retargetRowKey(ids, key),
+    kindSeed: (value) => retargetKindSeed(ids, value),
   };
 }
 
@@ -81,101 +104,125 @@ function harnessAgentChange(ids: RetargetIds, row: RetargetHarnessAgent) {
   return model === row.model && models === row.models ? undefined : { model, models };
 }
 
+function harnessAgentReference(ids: RetargetIds, row: RetargetHarnessAgent): RetargetReference | undefined {
+  const change = harnessAgentChange(ids, row);
+  return change
+    ? {
+        kind: "harness-agent-model",
+        where: `harness agent ${row.agentId}`,
+        before: JSON.stringify({ model: row.model, models: row.models }),
+        after: JSON.stringify(change),
+      }
+    : undefined;
+}
+
 /** The models a reference names under `from`: `from/<model>` in any value it moves. */
 function modelsNamed(ids: RetargetIds, refs: readonly RetargetReference[]): string[] {
   const out = new Set<string>();
-  const collect = (text: string) => {
-    for (const match of text.matchAll(/[A-Za-z0-9._-]+\/[^"\s,[\]@]+/g)) {
-      const ref = match[0];
-      if (namesProviderRef(ids, ref)) {
-        out.add(ref.slice(ref.indexOf("/") + 1));
+  for (const ref of refs) {
+    for (const match of ref.before.matchAll(/[A-Za-z0-9._-]+\/[^"\s,[\]@|]+/g)) {
+      if (namesProviderRef(ids, match[0])) {
+        out.add(match[0].slice(match[0].indexOf("/") + 1));
       }
     }
-  };
-  for (const ref of refs) {
-    collect(ref.before);
   }
   return [...out];
 }
 
-async function collect(stores: RetargetStores, request: RetargetRequest, apply: boolean) {
+function sameSet(found: readonly RetargetReference[], listed: readonly RetargetReference[]): boolean {
+  const keys = new Set(listed.map(referenceKey));
+  return found.length === listed.length && found.every((ref) => keys.has(referenceKey(ref)));
+}
+
+const PLACE_WORDS: Record<RetargetTargetAccount["chatPlace"], string> = {
+  routable: "used automatically for chat",
+  not_routable: "only when picked for chat",
+  unset: "with no chat place set",
+};
+
+/** What the moved references will do on the target's accounts, in a line each. */
+function warningsFor(plan: Pick<RetargetPlan, "to" | "targetAccounts" | "references">): string[] {
+  const warnings: string[] = [];
+  const failover = plan.references.some((ref) =>
+    ["routing-rule", "routing-default", "routing-list", "config-model"].includes(ref.kind),
+  );
+  for (const account of plan.targetAccounts) {
+    const words = `${account.profileId} bills as ${account.billing} and is ${PLACE_WORDS[account.chatPlace]}${account.held ? ", with its uses that can bill held until the last step of adding it is confirmed" : ""}`;
+    if (account.chatPlace !== "routable" && failover) {
+      warnings.push(
+        `${words}: a moved pin or a rule's first model still uses it, but failover skips it, so a rule or default that names it later in its chain loses that step until its chat place is routable`,
+      );
+    } else {
+      warnings.push(`${words}: the moved references bill there`);
+    }
+  }
+  return warnings;
+}
+
+type Collected = {
+  ids: RetargetIds;
+  targetAccounts: RetargetTargetAccount[];
+  references: RetargetReference[];
+  kept: RetargetKept[];
+  blockers: string[];
+  pinnedModels: string[];
+};
+
+/** The dry run's pass over every store. Changes nothing. */
+async function collect(stores: RetargetStores, request: RetargetRequest): Promise<Collected> {
   const from = request.from.trim();
   const to = request.to.trim();
-  const ids: RetargetIds = { from, to, targetProfiles: stores.targetProfiles(to) };
-  const references: RetargetReference[] = [];
-  const kept: RetargetKept[] = [];
-  const blockers: string[] = [];
+  const targetAccounts = to ? stores.targetAccounts(to) : [];
+  const ids: RetargetIds = { from, to, targetProfiles: targetAccounts.map((account) => account.profileId) };
+  const found: Collected = { ids, targetAccounts, references: [], kept: [], blockers: [], pinnedModels: [] };
 
   if (!from || !to) {
-    blockers.push("name both `from` and `to`");
+    found.blockers.push("name both `from` and `to`");
   } else if (sameProvider(from, to)) {
-    blockers.push("`from` and `to` are the same connection");
+    found.blockers.push("`from` and `to` are the same connection");
+  } else if (!stores.hasConnection(to)) {
+    found.blockers.push(`${to} is not connected here: connect it first, then retarget`);
+  } else if (targetAccounts.length === 0) {
+    // With no account, a moved pin has nothing to run on, and a harness pool that took the old account out would
+    // leave the account added later free to join it by itself.
+    found.blockers.push(`${to} has no account yet: add one first, then retarget`);
   }
-  if (to && !stores.hasConnection(to)) {
-    blockers.push(`${to} is not connected here: connect it first, then retarget`);
-  }
-  if (blockers.length > 0) {
-    return { ids, references, kept, blockers, pinnedModels: [] as string[] };
+  if (found.blockers.length > 0) {
+    return found;
   }
   if (stores.hasConnection(from)) {
-    kept.push({ where: `connection ${from}`, why: "the connection and its accounts stay until Remove" });
+    found.kept.push({ where: `connection ${from}`, why: "the connection and its accounts stay until Remove" });
   }
 
-  // Routing: one transaction, rolled back on a dry run.
-  const routing = await stores.routing(routingRewrite(ids), { apply });
+  const routing = await stores.routing(routingRewrite(ids), { apply: false });
   if (routing === null) {
-    blockers.push("the routing store cannot be opened");
+    found.blockers.push("the routing store cannot be opened");
   } else {
-    references.push(...routing);
+    found.references.push(...routing.changes);
+    found.kept.push(...routing.kept);
   }
 
-  // 1p.json.
   const config = retargetConfig(ids, await stores.readConfig());
-  references.push(...config.references);
-  kept.push(...config.kept);
-  if (apply && config.references.length > 0) {
-    await stores.writeConfig((current) => {
-      const moved = retargetConfig(ids, current);
-      return moved.references.length > 0 ? moved.next : undefined;
-    });
-  }
+  found.references.push(...config.references);
+  found.kept.push(...config.kept);
 
-  // Chats.
-  const pinnedModels: string[] = [];
-  for (const { storePath, sessionKey, entry } of stores.sessions()) {
+  for (const { sessionKey, entry } of stores.sessions()) {
     const moved = retargetSessionEntry(ids, entry, `chat ${sessionKey}`);
     if (!moved) {
       continue;
     }
-    references.push(...moved.references);
+    found.references.push(...moved.references);
     // A pinned chat's model sits beside its provider, not in a `from/model` value.
     if (moved.references.some((ref) => ref.kind === "chat-pin") && entry.modelOverride) {
       const model = entry.modelOverride;
-      pinnedModels.push(model.includes("/") ? model.slice(model.indexOf("/") + 1) : model);
-    }
-    if (apply) {
-      await stores.writeSession(
-        storePath,
-        sessionKey,
-        (current) => retargetSessionEntry(ids, current, `chat ${sessionKey}`)?.next,
-      );
+      found.pinnedModels.push(model.includes("/") ? model.slice(model.indexOf("/") + 1) : model);
     }
   }
 
-  // Harness agents' own models.
   for (const row of stores.harnessAgents()) {
-    const change = harnessAgentChange(ids, row);
-    if (!change) {
-      continue;
-    }
-    references.push({
-      kind: "harness-agent-model",
-      where: `harness agent ${row.agentId}`,
-      before: JSON.stringify({ model: row.model, models: row.models }),
-      after: JSON.stringify(change),
-    });
-    if (apply) {
-      await stores.writeHarnessAgent(row.agentId, change);
+    const ref = harnessAgentReference(ids, row);
+    if (ref) {
+      found.references.push(ref);
     }
   }
 
@@ -185,22 +232,17 @@ async function collect(stores: RetargetStores, request: RetargetRequest, apply: 
       (ref): ref is string => typeof ref === "string" && namesProviderRef(ids, ref),
     );
     if (named.length > 0) {
-      kept.push({
+      found.kept.push({
         where: `cron job ${job.name ?? job.id} (${named.join(", ")})`,
         why: "a scheduled job's model is the cron tool's to change (cron update): change it there",
       });
     }
   }
-
-  return { ids, references, kept, blockers, pinnedModels };
+  return found;
 }
 
-async function finish(
-  stores: RetargetStores,
-  request: RetargetRequest,
-  found: Awaited<ReturnType<typeof collect>>,
-): Promise<RetargetPlan> {
-  const { ids, references, kept, blockers } = found;
+async function toPlan(stores: RetargetStores, request: RetargetRequest, found: Collected): Promise<RetargetPlan> {
+  const { ids, references, kept, blockers, targetAccounts } = found;
   const named = new Set([...modelsNamed(ids, references), ...found.pinnedModels]);
   const offered = named.size > 0 && blockers.length === 0 ? await stores.targetModels(ids.to) : undefined;
   const unmatchedModels = offered
@@ -210,18 +252,123 @@ async function finish(
     from: request.from.trim(),
     to: request.to.trim(),
     targetProfiles: [...ids.targetProfiles],
+    targetAccounts,
     references,
     kept,
     unmatchedModels,
     blockers,
   };
-  return { ...plan, fingerprint: planFingerprint(plan) };
+  return { ...plan, warnings: warningsFor(plan), fingerprint: planFingerprint(plan) };
 }
 
 /** The dry run: every reference, and what it would become. Changes nothing. */
 export async function planRetarget(stores: RetargetStores, request: RetargetRequest): Promise<RetargetPlan> {
-  return await finish(stores, request, await collect(stores, request, false));
+  return await toPlan(stores, request, await collect(stores, request));
 }
+
+/** Write exactly `plan`'s references, store by store; stop at the first pass that fails or finds others. */
+async function write(stores: RetargetStores, plan: RetargetPlan): Promise<RetargetApplyResult> {
+  const ids: RetargetIds = { from: plan.from, to: plan.to, targetProfiles: plan.targetProfiles };
+  const applied: RetargetReference[] = [];
+  const of = (kinds: (ref: RetargetReference) => boolean) => plan.references.filter(kinds);
+  const stop = (message: string): RetargetApplyResult => ({ ok: false, error: "partial", message, plan, applied });
+  const isRouting = (ref: RetargetReference) => ROUTING_KINDS.has(ref.kind);
+  const isConfig = (ref: RetargetReference) => ref.kind.startsWith("config-");
+  let step = "routing";
+  try {
+    const routingListed = of(isRouting);
+    if (routingListed.length > 0) {
+      const scan = await stores.routing(routingRewrite(ids), {
+        apply: true,
+        expect: (changes) => sameSet(changes, routingListed),
+      });
+      if (!scan || scan.rolledBack) {
+        return stop("the routing store changed since the dry run, so nothing there moved; read a new dry run");
+      }
+      applied.push(...scan.changes);
+    }
+
+    step = "1p.json";
+    const configListed = of(isConfig);
+    if (configListed.length > 0) {
+      let matched = false;
+      await stores.writeConfig((current) => {
+        const moved = retargetConfig(ids, current);
+        matched = sameSet(moved.references, configListed);
+        return matched ? moved.next : undefined;
+      });
+      if (!matched) {
+        return stop("1p.json changed since the dry run, so nothing there moved; read a new dry run");
+      }
+      applied.push(...configListed);
+    }
+
+    step = "chats";
+    const chatsListed = of((ref) => ref.kind.startsWith("chat-") && ref.kind !== "chat-route");
+    const byChat = new Map<string, RetargetReference[]>();
+    for (const ref of chatsListed) {
+      const key = ref.where.split(" ")[1] ?? "";
+      byChat.set(key, [...(byChat.get(key) ?? []), ref]);
+    }
+    const changedChats: string[] = [];
+    for (const { storePath, sessionKey } of stores.sessions()) {
+      const listed = byChat.get(sessionKey);
+      if (!listed) {
+        continue;
+      }
+      let matched = false;
+      await stores.writeSession(storePath, sessionKey, (current) => {
+        const moved = retargetSessionEntry(ids, current, `chat ${sessionKey}`);
+        matched = moved !== undefined && sameSet(moved.references, listed);
+        return matched ? moved?.next : undefined;
+      });
+      if (matched) {
+        applied.push(...listed);
+      } else {
+        changedChats.push(sessionKey);
+      }
+    }
+
+    step = "harness agents";
+    const agentsListed = of((ref) => ref.kind === "harness-agent-model");
+    for (const row of stores.harnessAgents()) {
+      const ref = harnessAgentReference(ids, row);
+      if (!ref || !agentsListed.some((listed) => referenceKey(listed) === referenceKey(ref))) {
+        continue;
+      }
+      const change = harnessAgentChange(ids, row);
+      if (change) {
+        await stores.writeHarnessAgent(row.agentId, change);
+        applied.push(ref);
+      }
+    }
+    if (changedChats.length > 0) {
+      return stop(
+        `${changedChats.length} chat(s) changed since the dry run and were left as they are (${changedChats.join(", ")}); a new dry run lists what is still left`,
+      );
+    }
+  } catch (err) {
+    return stop(`the ${step} pass failed (${err instanceof Error ? err.message : String(err)}); the rest is left for a second run`);
+  }
+  if (applied.length !== plan.references.length) {
+    return stop("some listed references were no longer there; a new dry run lists what is still left");
+  }
+  return { ok: true, plan, applied };
+}
+
+const ROUTING_KINDS = new Set<RetargetReference["kind"]>([
+  "routing-list",
+  "routing-rule",
+  "routing-default",
+  "provider-order",
+  "harness-pool",
+  "chat-route",
+  "route-activation",
+  "kind-order",
+  "model-switch",
+  "kind-seed",
+  "routing-ignored",
+]);
 
 /**
  * Apply the plan a dry run returned. `fingerprint` is that dry run's: with
@@ -239,10 +386,11 @@ export async function applyRetarget(
       error: "dry_run_required",
       message: "run the dry run first and apply with its fingerprint",
       plan,
+      applied: [],
     };
   }
   if (plan.blockers.length > 0) {
-    return { ok: false, error: "blocked", message: plan.blockers.join("; "), plan };
+    return { ok: false, error: "blocked", message: plan.blockers.join("; "), plan, applied: [] };
   }
   if (plan.fingerprint !== request.fingerprint.trim()) {
     return {
@@ -250,8 +398,8 @@ export async function applyRetarget(
       error: "plan_changed",
       message: "what the retarget would change is not what the dry run listed: read the new dry run",
       plan,
+      applied: [],
     };
   }
-  const found = await collect(stores, request, true);
-  return { ok: true, plan, applied: found.references };
+  return await write(stores, plan);
 }

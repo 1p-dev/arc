@@ -4,6 +4,7 @@ import {
   retargetChain,
   retargetChainEntry,
   retargetHarnessPool,
+  retargetKindSeed,
   retargetProviderOrder,
   retargetRowKey,
   type RetargetIds,
@@ -66,6 +67,10 @@ describe("retarget refs", () => {
     expect(mapProfileId(IDS, "1p-provider:default")).toBe("player-one-provider:default");
     expect(mapProfileId(TWO_ACCOUNTS, "1p-provider:work")).toBe("player-one-provider:work");
     expect(mapProfileId(TWO_ACCOUNTS, "1p-provider:default")).toBeUndefined();
+    // The target's only account takes any label's place.
+    expect(mapProfileId({ ...IDS, targetProfiles: ["player-one-provider:main"] }, "1p-provider:default")).toBe(
+      "player-one-provider:main",
+    );
     expect(mapProfileId(NO_ACCOUNT, "1p-provider:default")).toBeUndefined();
   });
 
@@ -74,6 +79,16 @@ describe("retarget refs", () => {
       accounts: [],
       out: ["player-one-provider:work", "player-one-provider:home", "anthropic:x"],
     });
+  });
+
+  it("leaves a pool alone when the target has no account, so the old account stays out", () => {
+    expect(retargetHarnessPool(NO_ACCOUNT, { accounts: [], out: ["1p-provider:default"] })).toBeUndefined();
+  });
+
+  it("moves a kind's seed marker with the config pick it records", () => {
+    expect(retargetKindSeed(IDS, "1p-provider/m|anthropic/x")).toBe("player-one-provider/m|anthropic/x");
+    expect(retargetKindSeed(IDS, "1p-provider")).toBe("player-one-provider");
+    expect(retargetKindSeed(IDS, "anthropic/x")).toBeUndefined();
   });
 
   it("moves a pooled account without its yes, so one that can bill asks again", () => {
@@ -85,7 +100,7 @@ describe("retarget refs", () => {
       accounts: [{ profileId: "player-one-provider:default" }],
       reporting: "off",
     });
-    expect(retargetHarnessPool(NO_ACCOUNT, pool)).toEqual({ accounts: [], reporting: "off" });
+    expect(retargetHarnessPool(NO_ACCOUNT, pool)).toBeUndefined();
     expect(retargetHarnessPool(IDS, { accounts: [{ profileId: "anthropic:x" }] })).toBeUndefined();
   });
 });

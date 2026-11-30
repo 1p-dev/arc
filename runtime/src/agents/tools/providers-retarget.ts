@@ -26,7 +26,7 @@ function err(code: string, message: string, plan?: RetargetPlan) {
 }
 
 const PLAN_NOTE =
-  "`references` is every place that names `from`, each with what it becomes (`after: null` is cleared or dropped). `kept` is what is left on purpose: the connection and its accounts, which Remove takes out after the move. `unmatchedModels` are models the references name that `to` does not list: a chat or route on one would not answer until it is changed. Show this to the operator before applying.";
+  "`references` is every place that names `from`, each with what it becomes (`after: null` is cleared or dropped). `kept` is what is left on purpose: the connection and its accounts, which Remove takes out after the move. `unmatchedModels` are models the references name that `to` does not list: a chat or route on one would not answer until it is changed. `targetAccounts` and `warnings` say how the target's accounts bill and whether failover reaches them.";
 
 export async function executeRetarget(
   params: Record<string, unknown>,
@@ -65,7 +65,12 @@ export async function executeRetarget(
   }
   const result = await applyRetarget(stores, { from, to, fingerprint: plan.fingerprint });
   if (!result.ok) {
-    return err(result.error, result.message, result.plan);
+    if (result.applied.length > 0) {
+      // Some passes wrote before one stopped: the Confirmed notice and the log say what moved.
+      verdict.recordConfirmed();
+      emitCatalogChanged("providers.retarget");
+    }
+    return { ...err(result.error, result.message, result.plan), moved: result.applied };
   }
   verdict.recordConfirmed();
   emitCatalogChanged("providers.retarget");
@@ -79,6 +84,8 @@ export async function executeRetarget(
     moved: result.applied,
     kept: result.plan.kept,
     unmatchedModels: result.plan.unmatchedModels,
+    targetAccounts: result.plan.targetAccounts,
+    warnings: result.plan.warnings,
     note: `Moved ${result.applied.length} reference(s) from ${from} to ${to}. ${from}'s connection and accounts are still there: remove them with action=disconnect once nothing else needs them.`,
   };
 }
