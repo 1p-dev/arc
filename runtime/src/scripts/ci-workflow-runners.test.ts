@@ -565,7 +565,10 @@ const R2_NAME = /ui_assets_r2_/i;
 const BULK_READ = /tojson\s*\(\s*secrets\s*\)|\bsecrets\s*\[/i;
 
 /** Jobs that could read the R2 key outside the named list, and named jobs that are not GitHub-hosted or are gone. */
-function uiAssetsR2Problems(files: Array<[string, Workflow]>, named: ReadonlySet<string> = UI_ASSETS_R2_JOBS): string[] {
+function uiAssetsR2Problems(
+  files: Array<[string, Workflow]>,
+  named: ReadonlySet<string> = UI_ASSETS_R2_JOBS,
+): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
   for (const [name, workflow] of files) {
