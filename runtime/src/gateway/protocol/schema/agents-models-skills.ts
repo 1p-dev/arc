@@ -144,6 +144,15 @@ export const ModelChoiceSchema = Type.Object(
     decidedBy: Type.Optional(DecidingLevelSchema),
     /** Whether the row is a chat model; the catalogue grades image generators, decision models and other specialists out of chat. */
     chatCapable: Type.Optional(Type.Boolean()),
+    /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
+    canonicalRef: Type.Optional(NonEmptyString),
+    /**
+     * The service behind a router that serves this row, when it is not the model's maker
+     * (for example Antigravity serving Claude): a short id and the label a person reads.
+     */
+    upstream: Type.Optional(
+      Type.Object({ kind: NonEmptyString, label: NonEmptyString }, { additionalProperties: false }),
+    ),
   },
   { additionalProperties: false },
 );

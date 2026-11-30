@@ -70,7 +70,24 @@ const DEFAULT_MATCHERS: Required<RouterModelMapMatchers> = {
   stripThinkingSuffix: true,
   useOwnedByHint: true,
   normalizeClaudeDots: true,
-  followCatalogueSupersession: true,
+  followCatalogueSupersession: false,
+};
+
+/**
+ * Identity lookups never follow the catalogue's `superseded` map: a router id
+ * that the catalogue replaced is its own (older) model, so taking the
+ * successor's name, context or effort would misstate what the router runs.
+ * The `followCatalogueSupersession` matcher flag is still parsed for older
+ * override files, but it no longer changes identity.
+ */
+const IDENTITY_LOOKUP = { followSupersession: false } as const;
+
+/** A router-specific hint for which maker row a router id stands for (for example an upstream channel's own id). */
+export type RouterIdentityHint = {
+  /** The id to look up in the maker's catalogue, with any channel suffix removed. */
+  baseId: string;
+  /** The canonical maker provider (`anthropic`, `google`, ...). */
+  makerProvider: string;
 };
 
 export function splitCanonicalRef(ref: string): { provider: string; modelId: string } | undefined {
@@ -133,13 +150,33 @@ function resolveMatchers(
 function lookupCanonicalFromEntry(
   entry: RouterModelMapEntry,
   catalogLookup: RouterCatalogueLookup,
-  followSupersession: boolean,
 ): RouterCanonicalModelRow | undefined {
   const parsed = splitCanonicalRef(entry.canonical);
   if (!parsed) {
     return undefined;
   }
-  return catalogLookup.findRow(parsed.provider, parsed.modelId, { followSupersession });
+  return catalogLookup.findRow(parsed.provider, parsed.modelId, IDENTITY_LOOKUP);
+}
+
+function matchIdentityHint(params: {
+  hint: RouterIdentityHint;
+  matchers: Required<RouterModelMapMatchers>;
+  catalogLookup: RouterCatalogueLookup;
+}): RouterCanonicalModelRow | undefined {
+  const { hint, matchers, catalogLookup } = params;
+  const maker = hint.makerProvider.trim().toLowerCase();
+  const baseId = hint.baseId.trim();
+  if (!maker || !baseId) {
+    return undefined;
+  }
+  const candidates = matchers.normalizeClaudeDots ? claudeDotVariants(baseId) : [baseId];
+  for (const candidate of candidates) {
+    const hit = catalogLookup.findRow(maker, candidate, IDENTITY_LOOKUP);
+    if (hit) {
+      return hit;
+    }
+  }
+  return undefined;
 }
 
 function matchAgainstCatalogue(params: {
@@ -149,14 +186,13 @@ function matchAgainstCatalogue(params: {
   catalogLookup: RouterCatalogueLookup;
 }): RouterCanonicalModelRow | undefined {
   const { baseId, ownedBy, matchers, catalogLookup } = params;
-  const followSupersession = matchers.followCatalogueSupersession;
 
   // 1. Exact `<provider>/<id>` router id.
   const qualified = splitCanonicalRef(baseId);
   if (qualified) {
     const candidates = matchers.normalizeClaudeDots ? claudeDotVariants(qualified.modelId) : [qualified.modelId];
     for (const candidate of candidates) {
-      const hit = catalogLookup.findRow(qualified.provider, candidate, { followSupersession });
+      const hit = catalogLookup.findRow(qualified.provider, candidate, IDENTITY_LOOKUP);
       if (hit) {
         return hit;
       }
@@ -170,7 +206,7 @@ function matchAgainstCatalogue(params: {
     const hintedProvider = OWNED_BY_TO_PROVIDER.get(ownedBy.trim().toLowerCase());
     if (hintedProvider) {
       for (const candidate of bareCandidates) {
-        const hit = catalogLookup.findRow(hintedProvider, candidate, { followSupersession });
+        const hit = catalogLookup.findRow(hintedProvider, candidate, IDENTITY_LOOKUP);
         if (hit) {
           return hit;
         }
@@ -180,7 +216,7 @@ function matchAgainstCatalogue(params: {
 
   // 3. Unique bare-id match across canonical maker providers.
   for (const candidate of bareCandidates) {
-    const hits = catalogLookup.findByBareId(candidate, { followSupersession });
+    const hits = catalogLookup.findByBareId(candidate, IDENTITY_LOOKUP);
     if (hits.length === 1) {
       return hits[0];
     }
@@ -234,6 +270,8 @@ export function resolveRouterModelMapping(params: {
   operatorOverride?: RouterModelMapConfig;
   catalogLookup: RouterCatalogueLookup;
   routerCapabilities?: RouterCapabilityReport;
+  /** Router-specific identity hint, tried after the maps and before the generic matcher. */
+  identityHint?: RouterIdentityHint;
 }): EnrichedRouterModel {
   const { rawModel, defaultApi, wireBaseUrls, defaultMap, operatorOverride, catalogLookup, routerCapabilities } =
     params;
@@ -254,17 +292,19 @@ export function resolveRouterModelMapping(params: {
   if (matchedEntry) {
     mappingStatus = overrideEntry ? "override" : "extension-map";
     canonicalRef = matchedEntry.canonical.trim();
-    canonicalRow = lookupCanonicalFromEntry(matchedEntry, catalogLookup, matchers.followCatalogueSupersession);
+    canonicalRow = lookupCanonicalFromEntry(matchedEntry, catalogLookup);
     if (canonicalRow) {
       canonicalRef = `${canonicalRow.provider}/${canonicalRow.id}`;
     }
   } else {
-    canonicalRow = matchAgainstCatalogue({
-      baseId: stripped.baseId,
-      ownedBy: rawModel.ownedBy,
-      matchers,
-      catalogLookup,
-    });
+    canonicalRow =
+      (params.identityHint ? matchIdentityHint({ hint: params.identityHint, matchers, catalogLookup }) : undefined) ??
+      matchAgainstCatalogue({
+        baseId: stripped.baseId,
+        ownedBy: rawModel.ownedBy,
+        matchers,
+        catalogLookup,
+      });
     if (canonicalRow) {
       mappingStatus = "catalogue-match";
       canonicalRef = `${canonicalRow.provider}/${canonicalRow.id}`;

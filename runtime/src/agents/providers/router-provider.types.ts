@@ -1,3 +1,4 @@
+import type { EffortLevel } from "../../catalog/catalogue-format.js";
 import type { ModelApi, ModelCapabilityGrade, ModelDefinitionConfig } from "../../config/types.models.js";
 
 /** Observed status of one router capability on a live connection. */
@@ -22,6 +23,16 @@ export type RouterCostMode = "canonical" | "zero" | "override" | "unknown";
 export type RouterModelBilling = {
   mode: "plan" | "per-token" | "free" | "included";
   label?: string;
+};
+
+/**
+ * The service behind a router that serves one of its models, when that is not
+ * the model's maker (for example Antigravity serving Claude). `kind` is a short
+ * stable id, `label` what a person reads.
+ */
+export type RouterModelUpstream = {
+  kind: string;
+  label: string;
 };
 
 /** How a router-discovered model was matched to the signed catalogue. */
@@ -65,6 +76,16 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   billing?: RouterModelBilling;
   /** Effort level extracted from a router thinking suffix such as `model(high)`. */
   pinnedEffort?: string;
+  /**
+   * Highest effort level this router id takes (for example an upstream channel
+   * id that tops out at `high`). The effort ladder offered is the canonical
+   * model's, cut at this level.
+   */
+  effortCeiling?: EffortLevel;
+  /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
+  effortWithoutOff?: boolean;
+  /** The service behind the router that serves this id, when it is not the maker. */
+  upstream?: RouterModelUpstream;
   /** Latest capability report known for the router serving this model. */
   routerCapabilities?: RouterCapabilityReport;
 };
@@ -76,7 +97,10 @@ export type RouterModelMapMatchers = {
   useOwnedByHint?: boolean;
   /** Normalize dotted/dashed Claude version spellings (`claude-4.5-sonnet` <-> `claude-4-5-sonnet`). */
   normalizeClaudeDots?: boolean;
-  /** Follow `superseded` entries in the signed catalogue when matching older router ids. */
+  /**
+   * Parsed for older override files only: identity never follows the signed
+   * catalogue's `superseded` map, since an older router id is its own model.
+   */
   followCatalogueSupersession?: boolean;
 };
 

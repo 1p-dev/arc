@@ -18,6 +18,7 @@ import {
 } from "player-one/plugin-sdk/router-provider";
 import defaultModelMapJson from "../model-map.json" with { type: "json" };
 import { createCuratedRouterCatalogueLookup } from "./catalogue-lookup.js";
+import { readCliProxyUpstreamChannel } from "./upstreams.js";
 import { buildCliProxyWireBaseUrls } from "./wires.js";
 
 export type CliProxyCostModeInput = RouterCostMode | "plan";
@@ -387,6 +388,27 @@ function resolveEffectiveWire(params: {
   return { api: validatedChosenApi, ...(chosenBase ? { baseUrl: chosenBase } : {}) };
 }
 
+/**
+ * An upstream channel's own id keeps the maker's identity but says which
+ * channel serves it, stops its effort where the channel does, and never takes
+ * Claude's native wire: the channel's handling of Claude-only fields (1 h
+ * cache) is unverified, so it goes on the router's OpenAI wire.
+ */
+function applyUpstreamChannel(
+  mapped: EnrichedRouterModel,
+  channel: NonNullable<ReturnType<typeof readCliProxyUpstreamChannel>>,
+): EnrichedRouterModel {
+  const matched = Boolean(mapped.canonicalRef);
+  return {
+    ...mapped,
+    upstream: channel.upstream,
+    ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
+    ...(matched && channel.withoutOff ? { effortWithoutOff: true } : {}),
+    ...(matched && channel.variantName ? { name: `${mapped.name} (${channel.variantName})` } : {}),
+    ...(mapped.api === "anthropic-messages" ? { api: "openai-completions" as const } : {}),
+  };
+}
+
 function applyPostureCost(params: {
   enriched: EnrichedRouterModel;
   rawHasCost: boolean;
@@ -456,7 +478,9 @@ function applyPostureCost(params: {
 
   if (fallbackCostMode === "canonical" && enriched.canonicalRef) {
     const parts = splitCanonicalRef(enriched.canonicalRef);
-    const canonicalRow = parts ? catalogLookup.findRow(parts.provider, parts.modelId) : undefined;
+    const canonicalRow = parts
+      ? catalogLookup.findRow(parts.provider, parts.modelId, { followSupersession: false })
+      : undefined;
     if (canonicalRow?.cost) {
       return {
         ...enriched,
@@ -507,7 +531,8 @@ export function enrichCliProxyDiscoveredModels(
 
   return ctx.models.map((rawModel) => {
     const safeDefaultApi = parseCliProxyWire(ctx.defaultApi) ?? "openai-completions";
-    const mapped = resolveRouterModelMapping({
+    const channel = readCliProxyUpstreamChannel(rawModel);
+    const mappedRaw = resolveRouterModelMapping({
       rawModel,
       defaultApi: safeDefaultApi,
       wireBaseUrls,
@@ -515,7 +540,9 @@ export function enrichCliProxyDiscoveredModels(
       operatorOverride: operatorMap?.config,
       catalogLookup,
       routerCapabilities: ctx.routerCapabilities,
+      ...(channel?.identityHint ? { identityHint: channel.identityHint } : {}),
     });
+    const mapped = channel ? applyUpstreamChannel(mappedRaw, channel) : mappedRaw;
 
     const key = rawModel.id.trim().toLowerCase();
     const baseKey = stripRouterThinkingSuffix(rawModel.id).baseId.toLowerCase();
@@ -524,7 +551,11 @@ export function enrichCliProxyDiscoveredModels(
       ? undefined
       : (operatorMap?.unmappedOverrides.get(key) ?? operatorMap?.unmappedOverrides.get(baseKey));
     const operatorPinnedWire = parseCliProxyWire(matchedOpEntry?.wire ?? unmappedOp?.wire);
-    const chosenApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
+    // An upstream channel's own id never takes Claude's native wire, whatever an
+    // operator map pins: the channel's handling of Claude-only fields is
+    // unverified, so the rule is applied last, after the operator's choice.
+    const pickedApi = operatorPinnedWire ?? parseCliProxyWire(mapped.api) ?? safeDefaultApi;
+    const chosenApi = channel && pickedApi === "anthropic-messages" ? "openai-completions" : pickedApi;
 
     const resolvedWire = resolveEffectiveWire({
       chosenApi,
