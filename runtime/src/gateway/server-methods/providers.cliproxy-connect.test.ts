@@ -51,6 +51,10 @@ vi.mock("../../vault/runtime.js", () => ({
 
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => ({
+    version: 1,
+    profiles: Object.fromEntries(mocks.upserts.map((entry) => [entry.profileId, entry.credential])),
+  }),
   upsertAuthProfileWithLock: async (input: MockAuthProfileUpsert) => {
     mocks.upserts.push(input);
     return { version: 1, profiles: {} };
@@ -459,5 +463,134 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
     expect(nonOpOk).toBe(false);
     expect(nonOpErr?.code).toBe(ErrorCodes.INVALID_REQUEST);
     expect(nonOpErr?.message).toMatch(/Only the operator/);
+  });
+
+  it("refuses non-operator baseUrl changes when another cliproxy profile already uses the row, while allowing the operator", async () => {
+    const routerB = await startMockRouter("cpa-router-b-key"); // secret-scan-ok: synthetic test fixture
+    try {
+      const firstKey = await createSyntheticItem({
+        title: "cliproxy router A key",
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "user-prompt:cliproxy-router-a",
+          consumers: ["main"],
+        },
+      });
+      const [firstOk] = await call("providers.connect", {
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+        credentialRef: firstKey.ref,
+        profileLabel: "router-a",
+        projectId: "project-a",
+        requestedBy: "main",
+      });
+      expect(firstOk).toBe(true);
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
+
+      const secondKey = await createSyntheticItem({
+        title: "cliproxy router B key",
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "user-prompt:cliproxy-router-b",
+          consumers: ["main"],
+        },
+        material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
+      });
+
+      // An agent connecting a second cliproxy account at another host is refused so it cannot redirect router-a's key.
+      const agentClient = { connect: { client: { id: "gateway-client", displayName: "agent" } } };
+      const [agentOk, , agentErr] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: secondKey.ref,
+          profileLabel: "router-b",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        agentClient,
+      );
+      expect(agentOk).toBe(false);
+      expect(agentErr?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(agentErr?.message).toMatch(/other accounts/i);
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
+      expect(mocks.upserts.map((u) => u.profileId)).toEqual(["cliproxy:router-a"]);
+
+      // The operator is allowed to change the shared provider endpoint when connecting the second account.
+      const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
+      const [opOk, opPayload] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: secondKey.ref,
+          profileLabel: "router-b",
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(opOk).toBe(true);
+      expect(opPayload).toMatchObject({ ok: true, profileId: "cliproxy:router-b", provider: "cliproxy" });
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
+    } finally {
+      await routerB.close();
+    }
+  });
+
+  it("refuses a cliproxy key connected at router A and captured over 30 minutes ago when pointed at router B", async () => {
+    const routerB = await startMockRouter(routerKey);
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      const keyForA = await createSyntheticItem({
+        title: "cliproxy aged key",
+        provenance: {
+          sourceType: "user-prompt",
+          sourceId: "user-prompt:cliproxy-aged",
+          consumers: ["main"],
+        },
+      });
+      const storedItem = await vaultService.getManagedItem(operatorCtx, keyForA.id);
+      const [connectAOk] = await call("providers.connect", {
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+        credentialRef: keyForA.ref,
+        profileLabel: "router-a",
+        projectId: "project-a",
+        requestedBy: "main",
+      });
+      expect(connectAOk).toBe(true);
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
+
+      // Advance past the 30-minute fresh capture window relative to the item's stored createdAt.
+      nowSpy.mockReturnValue(storedItem.createdAt + 31 * 60_000);
+      const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
+      for (const method of ["providers.connect", "providers.discover"] as const) {
+        const [ok, , err] = await call(
+          method,
+          {
+            provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+            credentialRef: keyForA.ref,
+            projectId: "project-a",
+            requestedBy: "main",
+          },
+          operatorClient,
+        );
+        expect(ok, `${method} at router B`).toBe(false);
+        expect(err?.code, `${method} at router B`).toBe(ErrorCodes.INVALID_REQUEST);
+        expect(err?.message, `${method} at router B`).toMatch(/entered for it/);
+      }
+      expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
+      expect(routerB.requests).toEqual([]);
+
+      // The same aged key is still accepted at its stored endpoint (router A).
+      const [discAOk] = await call("providers.discover", {
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+        credentialRef: keyForA.ref,
+        projectId: "project-a",
+        requestedBy: "main",
+      });
+      expect(discAOk).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+      await routerB.close();
+    }
   });
 });

@@ -613,6 +613,12 @@ export function createProvidersTool(ctx?: {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
+            if (parsedCredentialRef && !conn.id) {
+              return err(
+                "invalid_params",
+                "discover with credentialRef requires provider or name so Vault credential provenance can be verified.",
+              );
+            }
             if (conn.type === "cliproxy" && !normalizeCliProxyBaseUrl(rawDiscoverBaseUrl)) {
               return err(
                 "invalid_params",

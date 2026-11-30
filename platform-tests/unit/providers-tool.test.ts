@@ -443,4 +443,15 @@ describe("providers tool", () => {
       baseUrl: "https://router.example.com/v1",
     });
   });
+
+  it("discover refuses credentialRef without provider or name instead of falling back to discover-probe", async () => {
+    const res = await run({
+      action: "discover",
+      baseUrl: "https://router.example.com",
+      credentialRef: capturedRef,
+    });
+    expect(res.status).toBe("error");
+    expect(res.error).toBe("invalid_params");
+    expect(requests.find((r) => r.method === "providers.discover")).toBeUndefined();
+  });
 });

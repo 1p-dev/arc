@@ -1,6 +1,8 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import {
   deleteAuthProfilesForProvider,
+  ensureAuthProfileStore,
+  listProfilesForProvider,
   setAuthProfileOrder,
   upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
@@ -1115,6 +1117,38 @@ export const providersHandlers: GatewayRequestHandlers = {
               .toLowerCase()
               .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
+      const profileId = `${providerId}:${label}`;
+      // Changing base_url on a provider row redirects EVERY profile on that
+      // provider to the new host (pi-model-discovery reads rec.baseUrl per
+      // provider, not per profile). Refuse non-operator base_url changes when
+      // other profiles already share this provider row so an agent cannot move
+      // an existing account's key onto another host.
+      const existingComparableBase = existing?.baseUrl
+        ? (normalizeConnectionBaseUrl(providerId, existing.type, existing.baseUrl) ??
+          existing.baseUrl.trim().replace(/\/+$/u, ""))
+        : undefined;
+      const nextComparableBase = nextBaseUrl?.trim().replace(/\/+$/u, "") || undefined;
+      const baseUrlChanging =
+        existingComparableBase !== undefined &&
+        nextComparableBase !== undefined &&
+        existingComparableBase.toLowerCase() !== nextComparableBase.toLowerCase();
+      if (baseUrlChanging && !isOperatorCaller(client)) {
+        const currentAuthStore = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), {
+          allowKeychainPrompt: false,
+        });
+        const otherProfiles = listProfilesForProvider(currentAuthStore, providerId).filter((id) => id !== profileId);
+        if (otherProfiles.length > 0) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `Cannot change ${providerId}'s baseUrl while other accounts (${otherProfiles.join(", ")}) use this provider row; only the operator may change a shared provider endpoint.`,
+            ),
+          );
+          return;
+        }
+      }
       // 1) Existing encrypted item -> provider binding. The captured item keeps
       //    its owning project and source provenance. No plaintext is received or
       //    copied; the provider integration receives use-only access.
