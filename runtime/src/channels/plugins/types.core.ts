@@ -427,6 +427,29 @@ export type ChannelThreadingToolContext = {
 /** Channel-owned messaging helpers for target parsing, routing, and payload shaping. */
 export type ChannelMessagingAdapter = {
   normalizeTarget?: (raw: string) => string | undefined;
+  /**
+   * Address fields collected when configuring this channel as a notification
+   * destination. When omitted, the shared notification adapter falls back to a
+   * generic `to` field.
+   */
+  notificationAddressFields?: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly placeholder?: string;
+    readonly optional?: boolean;
+  }[];
+  /**
+   * Resolve a configured notification target (`{ user_id, chat_id, ... }`) into
+   * the channel's canonical outbound/inbound address when generic field lookup
+   * is ambiguous (for example, turning a bare user id into `user:<id>`).
+   */
+  resolveNotificationTarget?: (target: Record<string, string>) => string | undefined;
+  /**
+   * Normalize a notification conversation address for matching and delivery
+   * correlation (for example, lowercasing email addresses). Leave unset when
+   * addresses must be compared verbatim.
+   */
+  normalizeNotificationAddress?: (address: string) => string;
   resolveSessionTarget?: (params: {
     kind: "group" | "channel";
     id: string;

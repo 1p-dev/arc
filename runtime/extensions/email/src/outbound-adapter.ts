@@ -43,10 +43,23 @@ function parseRecipients(raw: string): Recipient[] {
     });
 }
 
-/** Email requires a subject; derive one from the body when the agent gives none. */
+/** Email requires a subject; derive a short, clean one from the body when none is given. */
 function defaultSubject(body: string): string {
-  const firstLine = (body.split(/\n/)[0] ?? "").trim();
-  return firstLine ? firstLine.slice(0, 78) : "(no subject)";
+  const firstLine = (body ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  const cleaned = (firstLine ?? "")
+    .replace(/^[#>\-*+\s]+/, "")
+    .replace(/^\d+[.)]\s+/, "")
+    .replace(/[*_`]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) {
+    return "(no subject)";
+  }
+  const maxLength = 78;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1).trimEnd()}…` : cleaned;
 }
 
 /** Last path/URL segment, used to name an attachment when the loader can't. */

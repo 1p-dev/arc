@@ -86,6 +86,7 @@ import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { recordLoopHolderAround } from "../infra/loop-holders.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
+import { sendConversationMessage } from "../infra/outbound/conversation-message.js";
 import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
 import { detectPluginInstallPathIssue, formatPluginInstallPathIssue } from "../infra/plugin-install-path-warnings.js";
 import { onGovernorPostureChange, startResourceGovernor, type ResourceGovernor } from "../infra/resource-governor.js";
@@ -114,6 +115,7 @@ import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
 import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agent-config-home-paths.js";
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
+import { registerMessagingNotificationChannels } from "../notifications/index.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
@@ -2425,6 +2427,45 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     warn: (message) => log.warn(message),
   });
 
+  // Expose every loaded outbound-capable messaging plugin as a notification
+  // channel through one shared dynamic provider (D11, N-02).
+  const messagingNotificationsUnsub = registerMessagingNotificationChannels({
+    getConfig: loadConfig,
+    getRuntimeSnapshot: () => channelManager.getRuntimeSnapshot(),
+    send: async ({ channel, to, text, accountId, interactive, idempotencyKey }) => {
+      if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+        return { ok: true, ...(accountId ? { accountId } : {}), conversationId: to };
+      }
+      try {
+        const outcome = await sendConversationMessage({
+          channel,
+          to,
+          content: text,
+          ...(interactive ? { interactive } : {}),
+          ...(accountId ? { accountId } : {}),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        });
+        const rawMessageId = outcome.result?.messageId;
+        const messageId =
+          typeof rawMessageId === "string" && rawMessageId.trim()
+            ? rawMessageId.trim()
+            : typeof rawMessageId === "number" && Number.isFinite(rawMessageId)
+              ? String(rawMessageId)
+              : undefined;
+        return {
+          ok: true,
+          ...((outcome.accountId ?? accountId) ? { accountId: outcome.accountId ?? accountId } : {}),
+          conversationId: to,
+          ...(messageId ? { messageId } : {}),
+          ...(outcome.sessionKey ? { sessionKey: outcome.sessionKey } : {}),
+        };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    editMessage: (params) => editChannelMessage(params),
+  });
+
   // Permission requests (private-repo/1p/plans/exec-approvals/sections/01-the-modes.md,
   // section 9): the agent tool raises them through the registry, which holds
   // this function set rather than importing the session stack itself.
@@ -3126,6 +3167,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       skillsChangeUnsub();
       participantsUnsub?.();
       webUiNotificationsUnsub?.();
+      messagingNotificationsUnsub();
       contactsUnsub?.();
       sharesUnsub?.();
       teamsUnsub?.();

@@ -17,7 +17,8 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import type { OperatorChannelReturnAdapter } from "../../runtime/src/channels/operator/adapters/contract.js";
+import { inAppAdapter } from "../../runtime/src/channels/operator/adapters/in-app.js";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -40,8 +41,15 @@ import {
   type OperatorChannelTargets,
   type OperatorRequest,
 } from "../../runtime/src/channels/operator/registry.js";
-import { inAppAdapter } from "../../runtime/src/channels/operator/adapters/in-app.js";
-import type { OperatorChannelReturnAdapter } from "../../runtime/src/channels/operator/adapters/contract.js";
+import {
+  clearNotificationChannelsForTests,
+  registerMessagingNotificationChannels,
+} from "../../runtime/src/notifications/index.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 let tmpDb: string;
 
@@ -185,9 +193,9 @@ describe("operator-channel: terminal-state adapter callbacks (E14)", () => {
       question: "ok?",
       source: { kind: "agent", agentId: "a" },
     });
-    await expect(
-      respondToOperatorRequest({ requestId, answer: "yes", via: "in-app" }),
-    ).resolves.toMatchObject({ ok: true });
+    await expect(respondToOperatorRequest({ requestId, answer: "yes", via: "in-app" })).resolves.toMatchObject({
+      ok: true,
+    });
 
     expect(seen).toHaveLength(1);
     expect(seen[0].reason).toBe("answered");
@@ -195,9 +203,7 @@ describe("operator-channel: terminal-state adapter callbacks (E14)", () => {
 
   it("skips a disabled adapter", async () => {
     const seen: Recorded[] = [];
-    registerOperatorChannelAdapter(
-      recordingAdapter("telegram", { enabled: false, onCancel: (r) => seen.push(r) }),
-    );
+    registerOperatorChannelAdapter(recordingAdapter("telegram", { enabled: false, onCancel: (r) => seen.push(r) }));
     configure({ telegram: [{ chat_id: "1" }] }, { normal: ["telegram"] });
 
     const { requestId } = await askOperator({
@@ -233,7 +239,10 @@ describe("operator-channel: normaliseChannelTargets (E15)", () => {
         telegram: [{ chat_id: 12345, label: "n" }, null, { chat_id: "2", muted: false }],
       }),
     ).toEqual({
-      telegram: [{ chat_id: "12345", label: "n" }, { chat_id: "2", muted: "false" }],
+      telegram: [
+        { chat_id: "12345", label: "n" },
+        { chat_id: "2", muted: "false" },
+      ],
     });
   });
 
@@ -255,25 +264,19 @@ describe("operator-channel: isConfiguredOperatorChannelTarget (E16)", () => {
   it("matches any of the six address fields", () => {
     for (const field of ["chat_id", "user_id", "address", "jid", "phone", "to"]) {
       configure({ telegram: [{ [field]: "target-1" }] });
-      expect(
-        isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "target-1" }),
-      ).toBe(true);
+      expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "target-1" })).toBe(true);
     }
   });
 
   it("refuses an unconfigured channel and an unknown conversation", () => {
     configure({ telegram: [{ chat_id: "1" }] });
     expect(isConfiguredOperatorChannelTarget({ channel: "slack", conversationId: "1" })).toBe(false);
-    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "2" })).toBe(
-      false,
-    );
+    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "2" })).toBe(false);
   });
 
   it("refuses a channel configured with an empty target list", () => {
     configure({ telegram: [] });
-    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "1" })).toBe(
-      false,
-    );
+    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "1" })).toBe(false);
   });
 
   it("compares the account case-insensitively and lets either side be absent", () => {
@@ -293,9 +296,7 @@ describe("operator-channel: isConfiguredOperatorChannelTarget (E16)", () => {
       }),
     ).toBe(false);
     // No inbound account: a configured account does not exclude it.
-    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "1" })).toBe(
-      true,
-    );
+    expect(isConfiguredOperatorChannelTarget({ channel: "telegram", conversationId: "1" })).toBe(true);
 
     // No configured account: any inbound account is accepted.
     configure({ telegram: [{ chat_id: "1" }] });
@@ -325,6 +326,42 @@ describe("operator-channel: isConfiguredOperatorChannelTarget (E16)", () => {
 // user id went to a channel that does not exist. Their Discord DM is named
 // `user:<id>`, both to send to and in what their messages there arrive as.
 describe("operator-channel: the address a target is reached at", () => {
+  let unregisterChannels: (() => void) | null = null;
+
+  beforeEach(() => {
+    unregisterChannels = registerMessagingNotificationChannels({
+      getConfig: () => ({}) as never,
+      listPlugins: () => [
+        {
+          id: "discord",
+          meta: { id: "discord", label: "Discord" },
+          capabilities: { chatTypes: ["direct", "channel"], reply: true },
+          config: { listAccountIds: () => ["default"], resolveAccount: () => ({}) },
+          outbound: { deliveryMode: "direct", sendText: async () => ({ channel: "discord", messageId: "m" }) },
+          messaging: {
+            resolveNotificationTarget: (target: Record<string, string>) => {
+              if (target.chat_id) {
+                return target.chat_id;
+              }
+              const userId = target.user_id?.trim();
+              if (userId) {
+                return /^\d+$/.test(userId) ? `user:${userId}` : userId;
+              }
+              return undefined;
+            },
+          },
+        } as never,
+      ],
+      send: async () => ({ ok: true }),
+    });
+  });
+
+  afterEach(() => {
+    unregisterChannels?.();
+    unregisterChannels = null;
+    clearNotificationChannelsForTests();
+  });
+
   it("is the first address field, as before, on every channel but Discord's user ids", () => {
     expect(operatorTargetAddress("telegram", { chat_id: "5551212", label: "me" })).toBe("5551212");
     expect(operatorTargetAddress("slack", { user_id: "U0OPER" })).toBe("U0OPER");
@@ -344,12 +381,12 @@ describe("operator-channel: the address a target is reached at", () => {
 
   it("takes a Discord DM's messages, named by their user, for the configured operator", () => {
     configure({ discord: [{ user_id: "1100000000000000001" }] });
-    expect(
-      isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "user:1100000000000000001" }),
-    ).toBe(true);
-    expect(
-      isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "user:1100000000000000999" }),
-    ).toBe(false);
+    expect(isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "user:1100000000000000001" })).toBe(
+      true,
+    );
+    expect(isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "user:1100000000000000999" })).toBe(
+      false,
+    );
     expect(
       isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "channel:1100000000000000001" }),
     ).toBe(false);
@@ -382,9 +419,10 @@ describe("operator-channel: cancelOperatorRequestByDedupeKey (E9)", () => {
 
   it("answers not_found for an unknown key and for one whose row is no longer pending", async () => {
     configure({}, {});
-    await expect(
-      cancelOperatorRequestByDedupeKey({ dedupeKey: "never-seen", reason: "x" }),
-    ).resolves.toEqual({ ok: false, error: "not_found" });
+    await expect(cancelOperatorRequestByDedupeKey({ dedupeKey: "never-seen", reason: "x" })).resolves.toEqual({
+      ok: false,
+      error: "not_found",
+    });
 
     const { requestId } = await askOperator({
       question: "vault?",
@@ -392,9 +430,10 @@ describe("operator-channel: cancelOperatorRequestByDedupeKey (E9)", () => {
       dedupeKey: "vault:access:7",
     });
     await cancelOperatorRequest({ requestId, reason: "first" });
-    await expect(
-      cancelOperatorRequestByDedupeKey({ dedupeKey: "vault:access:7", reason: "second" }),
-    ).resolves.toEqual({ ok: false, error: "not_found" });
+    await expect(cancelOperatorRequestByDedupeKey({ dedupeKey: "vault:access:7", reason: "second" })).resolves.toEqual({
+      ok: false,
+      error: "not_found",
+    });
   });
 });
 
@@ -476,7 +515,9 @@ describe("operator-channel: the sweep prunes delivery records past their window"
 
     expect(await timeoutPastDeadline()).toEqual({ timedOut: 0 });
 
-    const left = getDb().prepare("SELECT messageId FROM operator_request_deliveries ORDER BY messageId").all() as Array<{
+    const left = getDb()
+      .prepare("SELECT messageId FROM operator_request_deliveries ORDER BY messageId")
+      .all() as Array<{
       messageId: string;
     }>;
     expect(left.map((row) => row.messageId)).toEqual(["legacy-pending", "live"]);
