@@ -70,21 +70,9 @@ differently.
 
 ## Routing — how the runtime picks a channel
 
-When a flow fires `rt.ask_human({target:{kind:"operator"}})` or
-`rt.notify_human({target:{kind:"contact", id:"..."}, urgency:"normal"})`,
-the runtime:
+Anything sent to a contact goes where that contact's mode in force says for its level. A contact with no modes of its own (most people other than the operator) gets the best one: the first row, in order, whose channel can deliver now. The operator is the primary operator contact and routes the same way.
 
-1. Looks up the contact (the primary operator of the list, or the
-   named contact).
-2. Filters that contact's channel rows to ones whose `urgencies`
-   accepts the ask's urgency (empty `urgencies` array = "any").
-3. Orders the survivors by `priority` descending.
-4. Picks the top row as the delivery destination.
-
-If no rows match the urgency, the call fails `no_route`. If no
-primary operator exists at all, the runtime falls back to
-"spawn-fresh mediator with no destination context" so the ask
-isn't blocked.
+If no channel can deliver (`no_route`), flow `ask_human` returns `no_destination` and `notify_human` returns `notify_no_destination`. If no primary operator exists at all, target resolution falls back to a fresh mediator with no destination context.
 
 ## Inbound enrichment
 

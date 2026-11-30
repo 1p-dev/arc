@@ -78,15 +78,15 @@ Outcome: whoever is using the system (agent, flow, cron, webhook) has one functi
 
 ## The mental model
 
-One registry, many channels. The operator configures **which channels** they want to be reached on (Telegram, Slack, WhatsApp, email, the in-app bell) and **which urgencies** fan out to which channels. Every ask the system generates gets delivered to all configured channels in one go, and the first reply (on any channel) resolves it.
+One registry, many channels. The operator configures **which channels** they want to be reached on (Telegram, Slack, WhatsApp, email, the in-app bell) and **which urgencies** fan out to which channels. Every item goes where the operator's mode says for its level: all at once, the best one, or one after another. The first answer, anywhere, settles it everywhere.
 
 ```
 Agent / flow / cron / webhook
            │ operator_ask / operator_notify
            ▼
     operator_requests registry
-           │ fans out
-           ├─────────────► In-app bell (always mirrored)
+           │ the mode in force picks the channels
+           ├─────────────► In-app bell (when listed by mode)
            ├─────────────► Telegram  (if configured)
            ├─────────────► Slack     (if configured)
            └─────────────► ...any Arc channel plugin
@@ -103,7 +103,7 @@ Operator replies from any channel ────────► inbound_claim hook
 
 Five facts worth internalising:
 
-1. **In-app is always included.** Even if the operator routes notifications to Telegram, the in-app bell also flashes. This is deliberate -- audit trail + fallback when external channels are down.
+1. **The inbox always records.** Every question, notice and approval is an inbox item whatever the mode. The browser's alert (the bell lighting) is a channel like Telegram, used when the mode lists it.
 2. **External messages belong to their channel conversation.** The delivered message is added as an assistant turn in the same session that receives later replies, with a line naming the chat and request it came from. The reply observer may also resolve a pending request, but the channel agent still sees the human turn and continues the conversation with the full context.
 3. **An answer goes back to the chat that asked.** When a reply answers another chat's question, the answer is delivered to that chat, and the channel conversation gets a line saying so. If you are the channel conversation and see that line, the work happens in the asking chat: tell the operator in one short line where their reply went, and do not redo the work.
 4. **A native reply goes to where the message came from.** Replying to one of these messages with the channel's own Reply (Telegram's Reply, a Slack thread, an email reply, a WhatsApp quote) reaches the chat that sent it, even for a notice or a question already answered, for as long as the question is open or, for a notice, a day. A plain message stays in the channel's own conversation.
@@ -286,28 +286,17 @@ If the operator says "set up X", first ask what they have ready (credentials, ac
 
 ---
 
-## Routing and urgency
+## Levels and modes
 
-Three tiers -- labelled **Urgent / Normal / Quiet** in the UI, `critical` / `normal` / `fyi` in the config. Each tier is an array of channel ids. A fourth `default` tier exists as a fallback if a specific tier is empty, but the UI writes directly into the three named tiers and you usually don't need `default`.
+Three levels: Urgent, Normal and Low. The level alone routes: a question, a notice, an approval and a reply alert at one level go to the same place.
 
-- `critical` -- wake-me-up asks. Fan out to every channel the operator wants reachable after hours.
-- `normal` -- working-hours visibility. Most asks land here.
-- `fyi` -- quiet. Often just the in-app bell.
+A mode is one small table on the operator's card: for each level, which channels and how (all at once, best one, one after another). One is in force, and the card says which, who set it and until when. Read the card to know where a message will land.
 
-In-app is always silently appended to every tier's list by the outbound layer. You do not need to include it manually; it is there whether you list it or not. This guarantees an audit trail + a local fallback when an external channel is down.
+A mode's instructions tell you how to behave while it is on. They never change where things go: to change that, edit the table.
 
-`push`, the Sidekick phone apps' notification, joins on its own when a phone is registered, so the person hears on their phone with the app closed: everything `critical`, a `normal` question that waits for an answer, and nothing `fyi`. A quiet question reaches the phone at its reminder. List `push` in a tier only to send that tier's notices to the phone too. The notification says who asks and "Needs your answer", never the question's text unless both the person and the instance turned previews on (`gateway.push.allowPreviews`), because it passes through Apple and Google; so a missed-alert check on a phone starts with whether the app has notifications on and whether a request listed `push` among its channels.
+A mode with an end time gives way to the one before it, and nothing held is sent again.
 
-```
-operator_channel_config({
-  action: "set",
-  routing: {
-    critical: ["telegram", "slack", "in-app"],
-    normal:   ["telegram", "in-app"],
-    fyi:      ["in-app"],
-  },
-})
-```
+The phone is a row on the card like any other channel; a phone adds itself when its app is set up. It shows who asks and "Needs your answer", never the text, unless previews are on for both the phone and the instance.
 
 ---
 
@@ -335,6 +324,7 @@ An answer typed in the bell settles the request directly.
 | `operator_ask` returned `pending` but the operator claims they answered | Check `operator.getRequest({ requestId })`. If status is still `pending`, the inbound never reached the plugin. Check the per-channel inbound log. |
 | `channel:operator` capability check failing on a flow | The operator has no configured channels. Tell them to add at least one (`/admin/connections`). |
 | Pending-request count growing with no replies | Agent is over-asking. Consider whether `operator_notify` is more appropriate, or batch questions. |
+| An alert went somewhere unexpected, or nowhere | Read the operator's card: the mode in force, who set it, and its row for that level. |
 
 ---
 
