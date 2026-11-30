@@ -19,7 +19,7 @@
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import { curatedEffortDefaultOf, curatedEffortSpec } from "../../catalog/curated-models.js";
+import { curatedEffortDefaultOf } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -30,6 +30,7 @@ import {
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
+import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
 import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
 import { ownHarnessChatModels, ownModelRefOf } from "./own-chat-models.js";
@@ -111,8 +112,8 @@ export type HarnessChatModelsDeps = {
    * list but the open session's and the definition's.
    */
   lastOffered?: (agentId: string) => OwnOfferedModels | undefined;
-  /** The catalogue's effort levels for a model (`curatedEffortSpec`). */
-  catalogueEfforts?: (provider: string, model: string) => readonly string[] | undefined;
+  /** The effective catalogue effort levels for a model (`resolveEffectiveEffortSpec`). */
+  catalogueEfforts?: (provider: string, model: string, cfg?: PlayerOneConfig) => readonly string[] | undefined;
   /** The catalogue's default effort for a `provider/model` ref (`curatedEffortDefaultOf`). */
   catalogueDefaultEffort?: (ref: string) => string | undefined;
 };
@@ -127,7 +128,8 @@ export const DEFAULT_HARNESS_CHAT_MODELS_DEPS: HarnessChatModelsDeps = {
   routeModel: async (harness, cfg) => (await loadRuntime()).resolveHarnessRoute(harness, { cfg })?.model,
   reported: async (sessionKey) => await (await loadRuntime()).getAcpSessionManager().reportedSessionModels(sessionKey),
   lastOffered: lastOwnOfferedModels,
-  catalogueEfforts: (provider, model) => curatedEffortSpec(provider, model)?.levels,
+  catalogueEfforts: (provider, model, cfg) =>
+    resolveEffectiveEffortSpec({ provider, modelId: model, ...(cfg !== undefined ? { cfg } : {}) })?.levels,
   catalogueDefaultEffort: curatedEffortDefaultOf,
 };
 
@@ -285,7 +287,8 @@ export async function harnessChatModels(
     ...(running ? { running } : {}),
     ...(reported?.efforts ? { reported: reported.efforts } : {}),
     ...(endpoint ? { served: endpoint } : {}),
-    catalogue: deps.catalogueEfforts ?? DEFAULT_HARNESS_CHAT_MODELS_DEPS.catalogueEfforts ?? (() => undefined),
+    catalogue: (provider, model) =>
+      (deps.catalogueEfforts ?? DEFAULT_HARNESS_CHAT_MODELS_DEPS.catalogueEfforts)?.(provider, model, cfg),
   });
   const effort = sessionEffortOf(entry?.acp) ?? reported?.efforts?.current;
   return {

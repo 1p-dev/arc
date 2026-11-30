@@ -12,13 +12,13 @@ import { resolveHarnessRoute } from "../../agents/harness-model.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { readRoutingProfile, sessionRoutingProfileId } from "../../agents/routing/profiles.js";
-import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readHarnessPoolProviders } from "./providers.js";
 
-/** A model as `provider` and the id the endpoint serves it by. */
-export type HarnessModelCandidate = { provider: string; id: string };
+/** A model as `provider`, the id the endpoint serves it by, and the entry's `[level]` when written. */
+export type HarnessModelCandidate = { provider: string; id: string; thinking?: EffortLevel };
 
 export type HarnessSessionCandidates = {
   /** The profile the session reads, when its harness has one (every harness Arc knows does). */
@@ -50,16 +50,24 @@ export type SessionProfileReads = {
 
 const defaultReads: SessionProfileReads = {
   profileModels: (id, cfg) => readRoutingProfile(id, cfg ? { cfg } : {})?.models,
-  ruleModel: (harness, cfg) => resolveHarnessRoute(harness, cfg ? { cfg } : undefined)?.model,
+  ruleModel: (harness, cfg) => {
+    const routed = resolveHarnessRoute(harness, cfg ? { cfg } : undefined);
+    return routed ? formatChainEntry(routed.model, routed.thinking) : undefined;
+  },
   poolProviders: readHarnessPoolProviders,
 };
 
 /** A chain entry (`provider/model[@account][ [level] ]`) as a candidate; undefined for one that names no provider. */
 export function chainEntryCandidate(entry: string): HarnessModelCandidate | undefined {
-  const ref = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model.trim();
+  const parsed = splitTrailingThinkingLevel(entry);
+  const ref = splitTrailingAuthProfile(parsed.ref).model.trim();
   const slash = ref.indexOf("/");
   return slash > 0 && slash < ref.length - 1
-    ? { provider: normalizeProviderId(ref.slice(0, slash)), id: ref.slice(slash + 1) }
+    ? {
+        provider: normalizeProviderId(ref.slice(0, slash)),
+        id: ref.slice(slash + 1),
+        ...(parsed.thinking ? { thinking: parsed.thinking } : {}),
+      }
     : undefined;
 }
 

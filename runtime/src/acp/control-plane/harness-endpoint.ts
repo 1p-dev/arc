@@ -322,13 +322,22 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   return { routed: true, refused: noKey };
 }
 
-/** The served list read now, with what the session started on kept: its profile, model, provider, surface and order. */
+/** The served list read now, with what the session started on kept: its profile, model, provider, level, surface and order. */
 function keepBinding(fresh: HarnessEndpointModels, bound: HarnessEndpointModels): HarnessEndpointModels {
-  const { main: _main, provider: _provider, surface: _surface, chain: _chain, profile: _profile, ...served } = fresh;
+  const {
+    main: _main,
+    provider: _provider,
+    thinking: _thinking,
+    surface: _surface,
+    chain: _chain,
+    profile: _profile,
+    ...served
+  } = fresh;
   return {
     ...served,
     ...(bound.main ? { main: bound.main } : {}),
     ...(bound.provider ? { provider: bound.provider } : {}),
+    ...(bound.thinking ? { thinking: bound.thinking } : {}),
     ...(bound.surface ? { surface: bound.surface } : {}),
     ...(bound.chain ? { chain: bound.chain } : {}),
     ...(bound.profile ? { profile: bound.profile } : {}),

@@ -5,7 +5,12 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
 import { harnessChatEffortRefusal, harnessDefaultEffortRefusal, harnessEffortLevels } from "./chat-efforts.js";
-import { type HarnessChatModels, type HarnessChatModelsDeps, harnessChatModels } from "./chat-models.js";
+import {
+  type HarnessChatModels,
+  type HarnessChatModelsDeps,
+  DEFAULT_HARNESS_CHAT_MODELS_DEPS,
+  harnessChatModels,
+} from "./chat-models.js";
 
 /**
  * The effort levels a harness chat offers for each of its models (Frank, 22 Nov 2026: "we have those effort levels in
@@ -138,6 +143,32 @@ describe("a harness chat's models, with their efforts", () => {
     expect(models?.harness).toBe("gemini");
     expect(models?.efforts).toBeUndefined();
     expect(models?.effortLevels).toBeUndefined();
+  });
+
+  it("resolves delegated effort levels for an uncurated provider with a verified canonicalRef", async () => {
+    const ref = "custom-router/aliased-flagship";
+    const configuredCfg = {
+      models: {
+        providers: {
+          "custom-router": {
+            api: "openai-completions",
+            models: [{ id: "aliased-flagship", canonicalRef: top.ref }],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    const using: HarnessChatModelsDeps = {
+      row: () => row({ models: [ref], model: ref }),
+      endpointAccess: () => undefined,
+      arcModels: vi.fn(async () => ({ provider: "custom-router", served: [] })),
+      poolProviders: async () => ["custom-router"],
+      routeModel: async () => ref,
+      reported: async () => undefined,
+      catalogueEfforts: DEFAULT_HARNESS_CHAT_MODELS_DEPS.catalogueEfforts,
+    };
+    const models = await harnessChatModels({ cfg: configuredCfg, sessionKey: KEY }, using);
+    expect(models?.efforts?.[ref]).toEqual(["low", "medium", "high"]);
+    expect(models?.effortLevels).toEqual(["low", "medium", "high"]);
   });
 });
 

@@ -4,7 +4,9 @@ import {
   type HarnessModelRequest,
   type HarnessRoute,
   resolveHarnessRoute,
+  resolveHarnessRuleThinking,
 } from "../../agents/harness-model.js";
+import { builtInProfileOf, resolveProfileEntryThinking } from "../../agents/routing/profiles.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import {
   HARNESS_EFFORT_CATEGORY,
@@ -81,6 +83,8 @@ function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: Sessio
   thinking?: HarnessRoute["thinking"];
   /** The model `thinking` is for, when no model is asked for (a session through the endpoint runs its served one). */
   thinkingFor?: string;
+  /** True when the session runs behind Arc's endpoint (`served.main` is bound). */
+  servedThroughEndpoint?: boolean;
 } {
   const explicit = resolveRuntimeOptionsFromMeta(params.meta).model;
   if (explicit) {
@@ -88,10 +92,22 @@ function resolveHarnessModelRequest(params: { cfg: PlayerOneConfig; meta: Sessio
   }
   const served = params.sessionKey ? readHarnessSessionEndpointAccess(params.sessionKey)?.models : undefined;
   if (served?.main) {
-    // Its model is its settings' own; the level the operator wrote on that model's entry in its rule still applies.
+    // Its model is its settings' own; the level the operator wrote on whichever chain entry it landed on still applies.
     const ref = served.provider ? `${served.provider}/${served.main}` : served.main;
-    const rule = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
-    return rule?.thinking && rule.model === ref ? { thinking: rule.thinking, thinkingFor: ref } : {};
+    let thinking: HarnessRoute["thinking"] = served.thinking;
+    if (!thinking) {
+      const profileId = served.profile ?? builtInProfileOf(params.meta.agent);
+      const fromProfile = profileId
+        ? resolveProfileEntryThinking(profileId, ref, { cfg: params.cfg })
+        : { hasChain: false };
+      thinking = fromProfile.hasChain
+        ? fromProfile.thinking
+        : resolveHarnessRuleThinking(params.meta.agent, ref, { cfg: params.cfg });
+    }
+    return {
+      servedThroughEndpoint: true,
+      ...(thinking ? { thinking, thinkingFor: ref } : {}),
+    };
   }
   const routed = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
   if (!routed) {
@@ -214,7 +230,7 @@ export async function applyManagerRuntimeControls(params: {
   // The effort the harness runs at is the level on the rule's entry, clamped to
   // what the model can express, the same clamp every attempt applies. Absent,
   // the per-harness default below.
-  const { request: modelRequest, thinking, thinkingFor } = resolveHarnessModelRequest(params);
+  const { request: modelRequest, thinking, thinkingFor, servedThroughEndpoint } = resolveHarnessModelRequest(params);
   let routedThinking: string | undefined;
   if (!options.model) {
     if (modelRequest) {
@@ -227,6 +243,7 @@ export async function applyManagerRuntimeControls(params: {
         level: thinking,
         provider: slash > 0 ? levelFor.slice(0, slash) : undefined,
         model: slash > 0 ? levelFor.slice(slash + 1) : levelFor,
+        cfg: params.cfg,
       }).level;
     }
   }
@@ -267,13 +284,22 @@ export async function applyManagerRuntimeControls(params: {
   // harness's), the level its chats' picker shows (`own-chat-models.ts`). `options.model` is already its own value.
   const ownModel = definition?.models.own ? (options.model ?? params.meta.currentModel) : undefined;
   const ownValue = ownModel ? harnessModelIdFor(params.meta.agent, ownModel) : undefined;
+  const effortDef = definition?.effort.via === "acp-option" ? definition.effort : undefined;
   const effortDefault =
-    definition?.effort.via !== "acp-option"
+    !definition || !effortDef
       ? undefined
       : ownValue
         ? harnessOwnModelDefaultEffort(definition, ownValue, curatedEffortDefaultOf)
-        : definition.effort.default;
-  if (effortDefault) {
+        : effortDef.default;
+  const routedEffort =
+    effortDef &&
+    routedThinking &&
+    (!servedThroughEndpoint || effortDef.throughEndpoint) &&
+    (effortDef.levels.length === 0 || effortDef.levels.includes(routedThinking))
+      ? routedThinking
+      : undefined;
+  const effectiveEffort = routedEffort ?? effortDefault;
+  if (effectiveEffort) {
     const extras = options.backendExtras ?? {};
     const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
       (key) => normalizeText(extras[key]) !== undefined,
@@ -281,7 +307,7 @@ export async function applyManagerRuntimeControls(params: {
     if (!hasExplicitEffort) {
       options = {
         ...options,
-        backendExtras: { ...extras, [HARNESS_EFFORT_CATEGORY]: routedThinking ?? effortDefault },
+        backendExtras: { ...extras, [HARNESS_EFFORT_CATEGORY]: effectiveEffort },
       };
       defaultedConfigKeys.add(HARNESS_EFFORT_CATEGORY);
     }
@@ -374,6 +400,14 @@ export async function applyManagerRuntimeControls(params: {
               // rather than failing the turn.
               log.info("harness exposes no model control; keeping its default", { backend });
               currentModel = reportedBefore;
+              continue;
+            }
+            if (defaultedConfigKeys.has(key)) {
+              log.warn("harness does not advertise config option for platform default; keeping its own", {
+                backend,
+                key,
+                value,
+              });
               continue;
             }
             throw new AcpRuntimeError(
