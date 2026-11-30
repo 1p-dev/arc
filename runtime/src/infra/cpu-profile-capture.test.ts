@@ -52,10 +52,14 @@ describe("the CPU profile capture slot", () => {
       try {
         const started = startCpuProfileCapture({ owner: "operator", onEnd: writeProfile });
         expect(started.ok).toBe(true);
-        if (!started.ok) return;
+        if (!started.ok) {
+          return;
+        }
         const stopped = stopCpuProfileCapture(started.id);
         expect(stopped.ok).toBe(true);
-        if (!stopped.ok) return;
+        if (!stopped.ok) {
+          return;
+        }
         const written = stopped.capture.path ?? "";
         expect(path.dirname(written)).toBe(dir);
         expect(mode(written)).toBe(0o600);
@@ -70,7 +74,9 @@ describe("the CPU profile capture slot", () => {
   it("refuses a second start while one runs, and a stop with another id leaves it running", () => {
     const first = startCpuProfileCapture({ owner: "operator", onEnd: writeProfile });
     expect(first.ok).toBe(true);
-    if (!first.ok) return;
+    if (!first.ok) {
+      return;
+    }
     const second = startCpuProfileCapture({ owner: "steady-block", onEnd: writeProfile });
     expect(second).toMatchObject({ ok: false, code: "profile_already_running" });
     expect(stopCpuProfileCapture("someone-elses-id")).toMatchObject({ ok: false, code: "no_such_capture" });
@@ -82,7 +88,9 @@ describe("the CPU profile capture slot", () => {
   it("ends a capture on its own at its time limit when the client is gone, and a late stop finds the file", async () => {
     const started = startCpuProfileCapture({ owner: "operator", maxDurationMs: 60, onEnd: writeProfile });
     expect(started.ok).toBe(true);
-    if (!started.ok) return;
+    if (!started.ok) {
+      return;
+    }
     // The client never calls stop.
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(isCpuProfileCaptureRunning()).toBe(false);
@@ -107,7 +115,9 @@ describe("the CPU profile capture slot", () => {
     fs.symlinkSync(root, dir);
     const started = startCpuProfileCapture({ owner: "operator", onEnd: writeProfile });
     expect(started.ok).toBe(true);
-    if (!started.ok) return;
+    if (!started.ok) {
+      return;
+    }
     const stopped = stopCpuProfileCapture(started.id);
     expect(stopped.ok).toBe(true);
     if (stopped.ok) {
@@ -126,7 +136,9 @@ describe("the CPU profile capture slot", () => {
       },
     });
     expect(started.ok).toBe(true);
-    if (!started.ok) return;
+    if (!started.ok) {
+      return;
+    }
     expect(stopCpuProfileCapture(started.id).ok).toBe(true);
     expect(isCpuProfileCaptureRunning()).toBe(false);
   });
