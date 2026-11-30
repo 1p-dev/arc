@@ -121,6 +121,8 @@ Each provider is used directly when the instance holds its credential, else thro
 | `PLAYER_ONE_APNS_RELAY_ALLOW_HTTP`, `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Plain `http` to a relay on loopback, for development |
 | `gateway.push.allowPreviews` | Message previews, off unless `true` |
 
+All of these are the operator's alone. A relay address receives every notification and the instance's relay credential, and `allowPreviews` puts message text on lock screens, so an agent's config write (`config.patch`, `config.apply`, `config.set`, `site_admin` `update_config`) that sets, changes or removes anything under `gateway.push` is refused, and the operator's own write is not (`runtime/src/push/config-write-guard.ts`). The environment names (`PLAYER_ONE_APNS_*`, `PLAYER_ONE_FCM_*`, `PLAYER_ONE_PUSH_*`) are the host's: a config's `env` block and a skill's env cannot set them (`isOutboundTrustEnvVarName` in `runtime/src/infra/host-env-security.ts`), so they come from the host's own environment.
+
 For FCM direct, the service account signs an RS256 assertion (`node:crypto`, no dependency), trades it at the account's `token_uri` for an access token with the `firebase.messaging` scope, and keeps the token until a minute before it lapses (`runtime/src/infra/push-fcm.ts`). APNs direct goes through the sender the paired nodes already use (`runtime/src/infra/push-apns.ts`).
 
 ### The relay contract
