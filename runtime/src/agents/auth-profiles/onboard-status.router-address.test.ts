@@ -121,8 +121,12 @@ describe("displayableRouterAddress", () => {
   });
 
   it("shows a path segment that could be a token as ***, and words and versions as typed", () => {
-    expect(displayableRouterAddress("https://router.example.com/team-a/api/v1")).toBe("https://router.example.com/team-a/api/v1");
-    expect(displayableRouterAddress("https://router.example.com/sk-live-123/v1")).toBe("https://router.example.com/***/v1");
+    expect(displayableRouterAddress("https://router.example.com/team-a/api/v1")).toBe(
+      "https://router.example.com/team-a/api/v1",
+    );
+    expect(displayableRouterAddress("https://router.example.com/sk-live-123/v1")).toBe(
+      "https://router.example.com/***/v1",
+    );
     expect(displayableRouterAddress("https://router.example.com/v1;token=abc")).toBe("https://router.example.com/***");
     expect(displayableRouterAddress("https://router.example.com/0f3c9a7e5b1d4c2a8e6f/v1")).toBe(
       "https://router.example.com/***/v1",

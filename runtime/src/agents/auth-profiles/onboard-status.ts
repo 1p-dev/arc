@@ -44,11 +44,11 @@ import {
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
+import { readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
-import { readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -578,7 +578,10 @@ function readRouterAddressFacts(rows: readonly StoreProviderRow[]): ReadonlyMap<
     }
     const shown = row.baseUrl ? displayableRouterAddress(row.baseUrl) : undefined;
     const linked = readRouterPanelMeta(row.meta)?.managementKeyVaultItemId ? { routerKeyLinked: true as const } : {};
-    facts.set(id, { ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }), ...linked });
+    facts.set(id, {
+      ...(row.baseUrl ? (shown ? { baseUrl: shown } : {}) : { needsAddress: true as const }),
+      ...linked,
+    });
   }
   return facts;
 }
@@ -607,7 +610,9 @@ function readStoreProviderRows(stateDir: string): StoreProviderRow[] {
     const sqlite = nodeRequire("node:sqlite") as typeof import("node:sqlite");
     const db = new sqlite.DatabaseSync(path.join(stateDir, "providers.db"), { readOnly: true });
     try {
-      const rows = db.prepare(`SELECT id, type, base_url, discovery, enabled, meta_json FROM providers`).all() as Array<{
+      const rows = db
+        .prepare(`SELECT id, type, base_url, discovery, enabled, meta_json FROM providers`)
+        .all() as Array<{
         id: string;
         type: string | null;
         base_url: string | null;
@@ -641,7 +646,9 @@ function parseRowMeta(raw: string | null): Record<string, unknown> | undefined {
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
   } catch {
     return undefined;
   }
