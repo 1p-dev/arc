@@ -53,8 +53,12 @@ type Workflow = { on?: unknown; jobs?: Record<string, Job> };
 
 function triggers(workflow: Workflow): string[] {
   const on = workflow.on;
-  if (typeof on === "string") return [on];
-  if (Array.isArray(on)) return on.map(String);
+  if (typeof on === "string") {
+    return [on];
+  }
+  if (Array.isArray(on)) {
+    return on.map(String);
+  }
   return on && typeof on === "object" ? Object.keys(on) : [];
 }
 
@@ -68,8 +72,12 @@ function runnerInputProblems(workflow: Workflow): string[] {
   const problems: string[] = [];
   for (const trigger of ["workflow_dispatch", "workflow_call"]) {
     const input = inputsOf(workflow, trigger).runner;
-    if (!input) continue;
-    if (input.default !== "runner-host") problems.push(`${trigger} input runner must default to runner-host`);
+    if (!input) {
+      continue;
+    }
+    if (input.default !== "runner-host") {
+      problems.push(`${trigger} input runner must default to runner-host`);
+    }
     if (trigger === "workflow_dispatch" && JSON.stringify(input.options) !== JSON.stringify(["runner-host", "hosted"])) {
       problems.push("workflow_dispatch input runner must offer exactly runner-host and hosted");
     }
@@ -84,13 +92,19 @@ type Placement = { kind: "box" | "dispatch-hosted" | "hosted" | "other-self-host
 
 function placementOf(runsOn: unknown): Placement {
   const labels = Array.isArray(runsOn) ? runsOn.map(String) : typeof runsOn === "string" ? [runsOn] : [];
-  if (labels.length === 0) return { kind: "unknown", detail: JSON.stringify(runsOn) };
+  if (labels.length === 0) {
+    return { kind: "unknown", detail: JSON.stringify(runsOn) };
+  }
   if (labels.length === 1 && labels[0].includes("${{")) {
     const match = DISPATCH_HOSTED.exec(labels[0]);
-    if (match && BOX_LABELS.has(match[1])) return { kind: "dispatch-hosted", detail: match[1] };
+    if (match && BOX_LABELS.has(match[1])) {
+      return { kind: "dispatch-hosted", detail: match[1] };
+    }
     return { kind: "unknown", detail: labels[0] };
   }
-  if (labels.length === 1 && /^ubuntu-\d{2}\.\d{2}$/.test(labels[0])) return { kind: "hosted", detail: labels[0] };
+  if (labels.length === 1 && /^ubuntu-\d{2}\.\d{2}$/.test(labels[0])) {
+    return { kind: "hosted", detail: labels[0] };
+  }
   if (labels.length === 2 && labels[0] === "self-hosted") {
     return { kind: BOX_LABELS.has(labels[1]) ? "box" : "other-self-hosted", detail: labels[1] };
   }
@@ -107,7 +121,9 @@ function runnerProblems(name: string, workflow: Workflow): string[] {
       // A call passes the runner choice on, or nothing (the callee's default: the box).
       const passed = job.with?.runner;
       if (passed !== undefined) {
-        if (passed !== "${{ inputs.runner || 'runner-host' }}") problems.push(`${key}: passes runner ${String(passed)}`);
+        if (passed !== "${{ inputs.runner || 'runner-host' }}") {
+          problems.push(`${key}: passes runner ${JSON.stringify(passed)}`);
+        }
         asksForRunner = true;
       }
       continue;
@@ -120,22 +136,33 @@ function runnerProblems(name: string, workflow: Workflow): string[] {
         asksForRunner = true;
         break;
       case "hosted":
-        if (!HOSTED_BY_DESIGN.has(key)) problems.push(`${key}: runs on GitHub-hosted ${placement.detail}`);
+        if (!HOSTED_BY_DESIGN.has(key)) {
+          problems.push(`${key}: runs on GitHub-hosted ${placement.detail}`);
+        }
         break;
       case "other-self-hosted":
-        if (OTHER_SELF_HOSTED.get(key) !== placement.detail) problems.push(`${key}: runs on [self-hosted, ${placement.detail}]`);
+        if (OTHER_SELF_HOSTED.get(key) !== placement.detail) {
+          problems.push(`${key}: runs on [self-hosted, ${placement.detail}]`);
+        }
         break;
       default:
         problems.push(`${key}: runs-on ${placement.detail} is neither the box nor the dispatch-only hosted form`);
     }
   }
-  if (asksForRunner) problems.push(...runnerInputProblems(workflow).map((p) => `${name}: ${p}`));
+  if (asksForRunner) {
+    problems.push(...runnerInputProblems(workflow).map((p) => `${name}: ${p}`));
+  }
   return problems;
 }
 
 function guarded(condition: string | undefined): boolean {
-  if (!condition) return false;
-  const bare = condition.replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "").trim();
+  if (!condition) {
+    return false;
+  }
+  const bare = condition
+    .replace(/^\$\{\{\s*/, "")
+    .replace(/\s*\}\}$/, "")
+    .trim();
   return bare === OWN_BRANCH_GUARD || bare.startsWith(`(${OWN_BRANCH_GUARD}) && `);
 }
 
@@ -143,15 +170,21 @@ function guarded(condition: string | undefined): boolean {
 function forkTrustProblems(name: string, workflow: Workflow): string[] {
   const problems: string[] = [];
   const on = triggers(workflow);
-  if (on.length === 0) problems.push(`${name}: no trigger`);
+  if (on.length === 0) {
+    problems.push(`${name}: no trigger`);
+  }
   for (const trigger of on) {
-    if (!SAFE_TRIGGERS.has(trigger) && trigger !== "pull_request") problems.push(`${name}: trigger ${trigger} is refused`);
+    if (!SAFE_TRIGGERS.has(trigger) && trigger !== "pull_request") {
+      problems.push(`${name}: trigger ${trigger} is refused`);
+    }
   }
   if (on.includes("pull_request")) {
     for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
       // A called workflow runs in the caller's context, so the call needs the guard too.
       const hosted = !job.uses && placementOf(job["runs-on"]).kind === "hosted";
-      if (!hosted && !guarded(job.if)) problems.push(`${name}:${id}: reachable from a fork pull request without the own-branch guard`);
+      if (!hosted && !guarded(job.if)) {
+        problems.push(`${name}:${id}: reachable from a fork pull request without the own-branch guard`);
+      }
     }
   }
   return problems;
@@ -179,13 +212,20 @@ describe("every workflow job runs on the build box unless a dispatch asks for ho
     const all = new Map(workflowFiles());
     for (const name of ["gateway-build.yml", "ui-build.yml", "voice-bot-build.yml", "search-indexer-build.yml"]) {
       const workflow = all.get(name)!;
-      expect(placementOf(workflow.jobs!["build-and-push"]["runs-on"]), name).toEqual({ kind: "dispatch-hosted", detail: "runner-host" });
+      expect(placementOf(workflow.jobs!["build-and-push"]["runs-on"]), name).toEqual({
+        kind: "dispatch-hosted",
+        detail: "runner-host",
+      });
       expect(workflow.jobs!.release_on_main.with?.runner, name).toBe("${{ inputs.runner || 'runner-host' }}");
       expect(inputsOf(workflow, "workflow_dispatch").runner?.default, name).toBe("runner-host");
     }
     const gate = all.get("release-on-main.yml")!;
     expect(placementOf(gate.jobs!.on_main["runs-on"])).toEqual({ kind: "dispatch-hosted", detail: "runner-host" });
-    expect(inputsOf(gate, "workflow_call").runner).toMatchObject({ type: "string", required: false, default: "runner-host" });
+    expect(inputsOf(gate, "workflow_call").runner).toMatchObject({
+      type: "string",
+      required: false,
+      default: "runner-host",
+    });
     // The npm publish is hosted by design and calls the check with the default: the box.
     expect(all.get("web-sdk-publish.yml")!.jobs!.release_on_main.with).toBeUndefined();
   });
@@ -204,7 +244,11 @@ describe("every workflow job runs on the build box unless a dispatch asks for ho
     ];
     for (const runsOn of wrong) {
       const workflow: Workflow = {
-        on: { workflow_dispatch: { inputs: { runner: { type: "choice", default: "runner-host", options: ["runner-host", "hosted"] } } } },
+        on: {
+          workflow_dispatch: {
+            inputs: { runner: { type: "choice", default: "runner-host", options: ["runner-host", "hosted"] } },
+          },
+        },
         jobs: { build: { "runs-on": runsOn } },
       };
       expect(runnerProblems("x.yml", workflow), runsOn).toEqual([
@@ -256,11 +300,16 @@ describe("no fork pull request reaches our runners", () => {
       "merge_group",
       "repository_dispatch",
     ]) {
-      expect(forkTrustProblems("x.yml", { on: { [trigger]: null }, jobs: { a: { "runs-on": "ubuntu-24.04" } } }), trigger).toEqual([
+      expect(
+        forkTrustProblems("x.yml", { on: { [trigger]: null }, jobs: { a: { "runs-on": "ubuntu-24.04" } } }),
+        trigger,
+      ).toEqual([`x.yml: trigger ${trigger} is refused`]);
+      expect(forkTrustProblems("x.yml", { on: [trigger], jobs: {} }), trigger).toEqual([
         `x.yml: trigger ${trigger} is refused`,
       ]);
-      expect(forkTrustProblems("x.yml", { on: [trigger], jobs: {} }), trigger).toEqual([`x.yml: trigger ${trigger} is refused`]);
-      expect(forkTrustProblems("x.yml", { on: trigger, jobs: {} }), trigger).toEqual([`x.yml: trigger ${trigger} is refused`]);
+      expect(forkTrustProblems("x.yml", { on: trigger, jobs: {} }), trigger).toEqual([
+        `x.yml: trigger ${trigger} is refused`,
+      ]);
     }
   });
 
@@ -325,7 +374,9 @@ describe("the workflow and runner files have a code owner", () => {
     );
     for (const path of ["/.github/", "/scripts/ci/", "/scripts/runners/", "/ops/ci-runner/"]) {
       expect(owners.get(path)?.length, path).toBeGreaterThan(0);
-      for (const owner of owners.get(path) ?? []) expect(owner, path).toMatch(/^@[\w-]+(\/[\w-]+)?$/);
+      for (const owner of owners.get(path) ?? []) {
+        expect(owner, path).toMatch(/^@[\w-]+(\/[\w-]+)?$/);
+      }
     }
   });
 });
