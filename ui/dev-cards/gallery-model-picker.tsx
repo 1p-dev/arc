@@ -5,7 +5,7 @@
  * Nothing here ships; it sits outside the app's entry graph.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect } from "react";
+import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -21,7 +21,14 @@ import { SiteSettingsProvider } from "../src/contexts/SiteSettingsContext";
 import { OperatorIdentityProvider } from "../src/contexts/OperatorIdentityContext";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
 import { TrashActionProvider } from "../src/contexts/TrashActionContext";
-import { ChatModelProvider, useChatModel } from "../src/contexts/ChatModelContext";
+import {
+  ChatModelProvider,
+  useChatModel,
+  useChatModelChatStartedRef,
+  useChatModelSessionKeyRef,
+  useChatModelSessionSettingsQueueRef,
+  type SessionOverridesDraft,
+} from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { SidebarCollapseProvider, SIDEBAR_HIDDEN_STORAGE_KEY } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
@@ -53,27 +60,65 @@ const entry = chatPathForSessionKey(SESSION_KEY);
 // the model, the way AgentRuntimeProvider does from chat.activity; `?chosen=rule|agent-models|default-order` comes
 // from routing.test (gallery-model-picker-runtime.ts).
 const CHOSEN = params.get("chosen") ?? "";
-const PIN = "openai-codex/gpt-6-sol";
+const PIN_PARAM = params.get("pin");
+const PIN = PIN_PARAM || "openai-codex/gpt-6-sol";
+const LIVE = params.get("live") === "1";
 
-function GalleryChoice() {
-  const { restoreModel, restoreChatChoice } = useChatModel();
+function GalleryChoice({ onRecord }: { onRecord: (patch: SessionOverridesDraft) => void }) {
+  const { restoreModel, restoreChatChoice, restoreSettings } = useChatModel();
+  const startedRef = useChatModelChatStartedRef();
+  const sessionKeyRef = useChatModelSessionKeyRef();
+  const queueRef = useChatModelSessionSettingsQueueRef();
   useEffect(() => {
-    const record = PINNED_CHOSEN_BY[CHOSEN];
+    if (LIVE) {
+      startedRef.current = true;
+      sessionKeyRef.current = SESSION_KEY;
+      queueRef.current = (patch) => {
+        onRecord({ ...patch });
+        return true;
+      };
+      restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" });
+    }
+    const record = PINNED_CHOSEN_BY[CHOSEN] ?? (PIN_PARAM ? { by: "you" } : null);
     if (!record) return;
     restoreModel(PIN);
     restoreChatChoice({ sessionKey: SESSION_KEY, pin: PIN, chosenBy: record as never });
-  }, [restoreModel, restoreChatChoice]);
+  }, [onRecord, queueRef, restoreChatChoice, restoreModel, restoreSettings, sessionKeyRef, startedRef]);
   return null;
 }
 
 function ChatPage() {
+  const [records, setRecords] = useState<SessionOverridesDraft[]>([]);
+  const handleRecord = useCallback((patch: SessionOverridesDraft) => {
+    setRecords((prev) => {
+      const next = [...prev, patch];
+      (window as unknown as { __galleryChatRecords?: SessionOverridesDraft[] }).__galleryChatRecords = next;
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    (window as unknown as { __galleryChatRecords?: SessionOverridesDraft[] }).__galleryChatRecords = [];
+  }, []);
   return (
     <VoiceSettingsProvider>
       <ChatModelProvider agentId="main">
-        <GalleryChoice />
+        <GalleryChoice onRecord={handleRecord} />
         <GalleryChat messages={THREADS.long}>
           <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
             <div className="flex h-full min-h-0 flex-col">
+              {LIVE && records.length > 0 && (
+                <div
+                  data-gallery-chat-records
+                  className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground"
+                >
+                  <span className="font-medium text-foreground">Chat settings recorded ({records.length}):</span>
+                  {records.map((entry, idx) => (
+                    <span key={idx} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                      {JSON.stringify(entry)}
+                    </span>
+                  ))}
+                </div>
+              )}
               <Thread
                 placeholder="Write to Mai..."
                 agentName="main"
