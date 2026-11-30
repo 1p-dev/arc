@@ -52,6 +52,12 @@ export const ROUTER_MODELS = [
 ];
 export const ROUTERS = LIVE_ROUTER.routers;
 
+/** `?router=1` also lists a provider the catalogue has no rows for, so a group of only unknown models can be shot. */
+export const UNKNOWN_ONLY_MODELS = [
+  row("lan-box", "local-coder-7b", "local-coder-7b", { capabilities: undefined, contextWindow: undefined, reasoning: false, releasedAt: undefined }),
+  row("lan-box", "local-chat-3b", "local-chat-3b", { capabilities: undefined, contextWindow: undefined, reasoning: false, releasedAt: undefined }),
+];
+
 /**
  * The chat model chip's states (`?chosen=`): what the router says chose a chat that follows routing, sent on
  * routing.test as the runtime sends it. The pinned states are restored by the page (gallery-model-picker.tsx).
@@ -81,7 +87,7 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
   const [provider, model] = routed.split("/");
   gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
     if (method === "models.list") {
-      return reply(method, query.get("router") === "1" ? { models: [...MODELS, ...ROUTER_MODELS], routers: ROUTERS } : { models: MODELS });
+      return reply(method, query.get("router") === "1" ? { models: [...MODELS, ...ROUTER_MODELS, ...UNKNOWN_ONLY_MODELS], routers: ROUTERS } : { models: MODELS });
     }
     if (method === "models.get") {
       const found = MODELS.find((m) => m.provider === params.provider && m.id === params.id);
