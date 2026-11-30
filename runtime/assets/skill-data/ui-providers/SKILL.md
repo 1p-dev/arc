@@ -147,6 +147,7 @@ Common destinations from here, with the routes to build links from -- the route 
 - Image Models -- `/admin/images`
 - Voice Models -- `/admin/voice`
 - Embedding Models -- `/admin/embedding-models`
+- **CLIProxyAPI management panel** — open from a CLIProxyAPI account's window or `/admin/routers/<id>`: Arc mints a one-time link to the dedicated router origin (`PLAYER_ONE_ROUTER_URL`) and injects the Vault management key server-side so the upstream panel stays isolated from Arc's UI origin and never holds the real key in the browser; the link is unavailable until a management key is linked in Vault and a dedicated router origin is configured.
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

@@ -1,0 +1,199 @@
+/**
+ * Operator-only CLIProxyAPI management panel controls inside ProviderDetailModal
+ * (A-1128-06 Step 4). Renders nothing for non-router providers.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, KeyRound, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useGateway } from "@/gateway/hooks";
+import {
+  clearRouterPanelManagementKey,
+  getRouterPanelStatus,
+  ROUTER_INSTANCE_ID_RE,
+  routerPanelLaunchPath,
+  setRouterPanelManagementKey,
+  type RouterPanelStatus,
+} from "@/gateway/routerPanelApi";
+import { captureVaultMaterial } from "@/gateway/vaultApi";
+import { DETAIL_CARD } from "./DetailSection";
+
+export function RouterPanelSection({ instanceId }: { instanceId: string }) {
+  const gateway = useGateway();
+  const [status, setStatus] = useState<RouterPanelStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<"save" | "clear" | null>(null);
+  const [keyInput, setKeyInput] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    if (!ROUTER_INSTANCE_ID_RE.test(instanceId)) {
+      setStatus(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const next = await getRouterPanelStatus(gateway, instanceId);
+      setStatus(next);
+      setError(null);
+    } catch {
+      setStatus(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [gateway, instanceId]);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  if (loading || !status?.supported) {
+    return null;
+  }
+
+  const handleSaveKey = async () => {
+    const trimmed = keyInput.trim();
+    if (!trimmed) return;
+    const baseUrl = gateway.httpBaseUrl;
+    const token = gateway.token; // secret-scan-ok
+    if (!baseUrl || !token) {
+      setError("Reconnect to the gateway to save a management key in the Vault.");
+      return;
+    }
+    setBusy("save");
+    setError(null);
+    try {
+      const captured = await captureVaultMaterial(baseUrl, token, trimmed, {
+        operation: "create",
+        metadata: {
+          kind: "secret-text",
+          exposure: "secure-only",
+          title: `${instanceId} management key`,
+          description: `Operator-only CLIProxyAPI management key for ${instanceId}.`,
+          tags: ["router-management-key", instanceId],
+          aliases: [],
+          provenance: {
+            sourceType: "provider-ui-capture",
+            provider: "cliproxy",
+            accountHint: `${instanceId}:management`,
+          },
+        },
+      });
+      const updated = await setRouterPanelManagementKey(gateway, {
+        instanceId,
+        vaultItemId: captured.item.ref.id,
+      });
+      setKeyInput("");
+      setStatus(updated);
+      toast.success("Router management key saved to Vault.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the management key.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleClearKey = async () => {
+    setBusy("clear");
+    setError(null);
+    try {
+      const updated = await clearRouterPanelManagementKey(gateway, instanceId);
+      setStatus(updated);
+      toast.success("Router management key unlinked.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not unlink the management key.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const launchHref = routerPanelLaunchPath(instanceId);
+
+  return (
+    <section className="space-y-2" data-router-panel-section>
+      <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Router management panel</h3>
+      <div className={`${DETAIL_CARD} space-y-3 p-4`}>
+        <p className="text-xs text-muted-foreground">
+          Opens CLIProxyAPI&apos;s Management Center in a separate tab on this instance&apos;s isolated router origin.
+          The management key stays in your Vault and is injected server-side.
+        </p>
+
+        {status.managementKeyLinked ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-foreground">
+              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              {status.managementKeyItem
+                ? status.managementKeyItem.title || status.managementKeyItem.name
+                : "Management key linked in Vault"}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => void handleClearKey()}
+              className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+              Unlink key
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              type="password"
+              value={keyInput}
+              onChange={(event) => setKeyInput(event.target.value)}
+              placeholder="CLIProxyAPI management key"
+              autoComplete="off"
+              aria-label="CLIProxyAPI management key"
+              disabled={busy !== null}
+              className="h-8 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy !== null || !keyInput.trim()}
+              onClick={() => void handleSaveKey()}
+              className="h-8 shrink-0 text-xs"
+            >
+              {busy === "save" ? "Saving…" : "Save key to Vault"}
+            </Button>
+          </div>
+        )}
+
+        {!status.ready && status.reasonDetail ? (
+          <p className="text-xs text-muted-foreground" data-router-panel-reason={status.reason}>
+            {status.reasonDetail}
+          </p>
+        ) : null}
+
+        {error ? (
+          <p className="text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex items-center gap-2">
+          {status.ready && busy === null ? (
+            <Button asChild size="sm" className="h-8 text-xs">
+              <a href={launchHref} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Open Router Panel
+              </a>
+            </Button>
+          ) : (
+            <Button type="button" size="sm" disabled className="h-8 text-xs">
+              <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Open Router Panel
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

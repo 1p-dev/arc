@@ -261,6 +261,10 @@ describe("an Arc app's connection at the method gate", () => {
       "providers.confirmPlaces",
       "providers.setAccountPlace",
       "providers.setAgentUse",
+      "routers.panel.status",
+      "routers.panel.setManagementKey",
+      "routers.panel.clearManagementKey",
+      "routers.panel.signin",
       "arc.approve",
       "arc.move",
     ]) {

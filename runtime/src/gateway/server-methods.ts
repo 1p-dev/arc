@@ -37,6 +37,7 @@ import { projectScopeOf } from "./method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
+import { createRouterPanelRpcHandlers } from "./router-panel/rpc.js";
 import { a2aHandlers } from "./server-methods/a2a.js";
 import { accountTestHandlers } from "./server-methods/account-test.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
@@ -293,6 +294,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   // status for this instance, and the operator's button to start one.
   ...platformUpgradeHandlers,
   ...providersHandlers,
+  ...createRouterPanelRpcHandlers(),
   ...providerPlacesHandlers,
   ...providerAgentUseHandlers,
   ...providerHealthHandlers,

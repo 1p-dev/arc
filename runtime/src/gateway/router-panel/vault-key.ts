@@ -1,0 +1,247 @@
+/**
+ * Operator-only Vault validation and server-side secret reads for router
+ * management keys (A-1128-06 Step 4).
+ *
+ * The router's management key is strictly separate from its inference client
+ * API key: it lives in its own operator-managed Vault item, is never granted
+ * to agents or models, and is read strictly server-side per proxied request.
+ */
+
+import {
+  isUserPromptCapturedVaultItem,
+  listVaultProvenanceSources,
+  vaultItemExposureOf,
+} from "../../vault/provenance.js";
+import { isProviderApiKeyItem } from "../../vault/provider-key.js";
+import { getVaultService } from "../../vault/runtime.js";
+import type { VaultService } from "../../vault/service.js";
+import type { VaultAuthorizationContext, VaultItemKind, VaultStoredItem } from "../../vault/types.js";
+
+export interface RouterManagementKeySummary {
+  id: string;
+  name: string;
+  title?: string;
+}
+
+export type RouterVaultFailureCode =
+  | "not_found"
+  | "disabled"
+  | "unsupported_kind"
+  | "unsafe_provenance"
+  | "locked"
+  | "unavailable";
+
+export type RouterVaultValidationResult =
+  | { ok: true; item: RouterManagementKeySummary }
+  | { ok: false; code: RouterVaultFailureCode; message: string };
+
+export type RouterVaultReadResult =
+  | { ok: true; secret: string }
+  | { ok: false; code: RouterVaultFailureCode; message: string };
+
+/** Plain-string secret kinds valid for a CLIProxyAPI management key (rejects bundles, PEM keys, certs, notes). */
+export const ALLOWED_MANAGEMENT_KEY_KINDS: ReadonlySet<VaultItemKind> = new Set(["secret-text", "api-key", "password"]);
+
+/** Provenance source types permitted on a router management key (when provenance is present). */
+export const ALLOWED_MANAGEMENT_KEY_SOURCE_TYPES: ReadonlySet<string> = new Set([
+  "provider-ui-capture",
+  "router-panel-ui-capture",
+  "operator-ui",
+  "manual",
+]);
+
+function routerPanelOperatorContext(purpose: string): VaultAuthorizationContext {
+  return {
+    principalType: "operator",
+    principalId: "routers.panel",
+    operator: true,
+    consumer: "routers.panel",
+    purpose,
+  };
+}
+
+function summaryOf(item: VaultStoredItem): RouterManagementKeySummary {
+  const title = item.metadata.title?.trim() || item.id;
+  return {
+    id: item.id,
+    name: title,
+    ...(item.metadata.title ? { title: item.metadata.title } : {}),
+  };
+}
+
+function isVaultLockedError(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return /\bvault\b.*\blocked\b/i.test(String(err));
+  }
+  return err.name === "VaultLockedError" || /\bvault\b.*\blocked\b/i.test(err.message);
+}
+
+function classifyVaultError(
+  err: unknown,
+  itemId: string,
+): { ok: false; code: RouterVaultFailureCode; message: string } {
+  if (isVaultLockedError(err)) {
+    return {
+      ok: false,
+      code: "locked",
+      message: "Vault is locked. Unlock the Vault before using the router management panel.",
+    };
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.toLowerCase().includes("not found")) {
+    return { ok: false, code: "not_found", message: `Vault item not found: ${itemId}` };
+  }
+  return {
+    ok: false,
+    code: "unavailable",
+    message: "Vault is currently unavailable.",
+  };
+}
+
+function hasProviderConsumer(item: VaultStoredItem): boolean {
+  return (item.metadata.provenance?.consumers ?? []).some((consumer) => consumer.trim().startsWith("provider:"));
+}
+
+function hasDisallowedSourceType(item: VaultStoredItem): string | undefined {
+  const provenance = item.metadata.provenance;
+  if (!provenance) {
+    return undefined;
+  }
+  const primary = provenance.sourceType?.trim();
+  if (primary && !ALLOWED_MANAGEMENT_KEY_SOURCE_TYPES.has(primary)) {
+    return primary;
+  }
+  for (const source of listVaultProvenanceSources(provenance)) {
+    const sourceType = source.sourceType.trim();
+    if (sourceType && !ALLOWED_MANAGEMENT_KEY_SOURCE_TYPES.has(sourceType)) {
+      return sourceType;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Validates that a Vault item may serve as a router management key:
+ * - exists, is active, and is permanent (no expiry),
+ * - has an allowed secret kind (`secret-text`, `api-key`, or `password`),
+ * - is not `legacy-exposed` (including implicit env/config/legacy imports),
+ * - is not a `user-prompt` capture or provider inference credential,
+ * - carries only allowed operator/UI provenance source types, and
+ * - if a provider is named in provenance, it must be `"cliproxy"`.
+ */
+export async function validateRouterManagementKeyVaultItem(
+  itemId: string,
+  deps: { getService?: () => Promise<VaultService> } = {},
+): Promise<RouterVaultValidationResult> {
+  const trimmed = itemId.trim();
+  if (!trimmed) {
+    return { ok: false, code: "not_found", message: "Vault item id is required" };
+  }
+  let service: VaultService;
+  try {
+    service = await (deps.getService ?? getVaultService)();
+  } catch (err) {
+    return classifyVaultError(err, trimmed);
+  }
+  let item: VaultStoredItem;
+  try {
+    item = await service.getManagedItem(routerPanelOperatorContext("validate router management key"), trimmed);
+  } catch (err) {
+    return classifyVaultError(err, trimmed);
+  }
+  if (item.status !== "active") {
+    return { ok: false, code: "disabled", message: `Vault item is ${item.status}` };
+  }
+  if (item.expiresAt !== undefined) {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message: "Temporary or expiring Vault items cannot be used as a router management key",
+    };
+  }
+  if (!ALLOWED_MANAGEMENT_KEY_KINDS.has(item.metadata.kind)) {
+    return {
+      ok: false,
+      code: "unsupported_kind",
+      message: `Vault item kind "${item.metadata.kind}" is not supported for a router management key`,
+    };
+  }
+  if (vaultItemExposureOf(item.metadata) === "legacy-exposed") {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message: "Legacy-exposed Vault items cannot be used as a router management key; store a fresh Vault secret",
+    };
+  }
+  if (isUserPromptCapturedVaultItem(item.metadata)) {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message: "Prompt-captured Vault items cannot be used as a router management key",
+    };
+  }
+  if (isProviderApiKeyItem(item.metadata) || hasProviderConsumer(item)) {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message:
+        "Provider inference API keys cannot be linked as a router management key; store a dedicated management key",
+    };
+  }
+  const disallowedSource = hasDisallowedSourceType(item);
+  if (disallowedSource) {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message: `Vault item provenance "${disallowedSource}" is not supported for a router management key`,
+    };
+  }
+  const namedProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+  if (namedProvider && namedProvider !== "cliproxy") {
+    return {
+      ok: false,
+      code: "unsafe_provenance",
+      message: `Vault item belongs to provider "${namedProvider}" and cannot be linked as a router management key`,
+    };
+  }
+  return { ok: true, item: summaryOf(item) };
+}
+
+/**
+ * Reads the plaintext management key strictly server-side, returning a trimmed
+ * string and zeroing the intermediate Buffer in `finally`. Never throws on
+ * locked or unavailable Vault state; callers receive a structured failure.
+ */
+export async function readRouterManagementKeySecret(
+  itemId: string,
+  deps: { getService?: () => Promise<VaultService> } = {},
+): Promise<RouterVaultReadResult> {
+  const validation = await validateRouterManagementKeyVaultItem(itemId, deps);
+  if (!validation.ok) {
+    return { ok: false, code: validation.code, message: validation.message };
+  }
+  let service: VaultService;
+  try {
+    service = await (deps.getService ?? getVaultService)();
+  } catch (err) {
+    return classifyVaultError(err, validation.item.id);
+  }
+  let material: Buffer;
+  try {
+    material = await service.readManagedMaterialForValidation(
+      routerPanelOperatorContext("proxy router management UI request"),
+      validation.item.id,
+    );
+  } catch (err) {
+    return classifyVaultError(err, validation.item.id);
+  }
+  try {
+    const secret = material.toString("utf8").trim(); // secret-scan-ok -- decrypted Vault buffer read server-side
+    if (!secret) {
+      return { ok: false, code: "unavailable", message: "Router management key Vault item is empty" };
+    }
+    return { ok: true, secret };
+  } finally {
+    material.fill(0);
+  }
+}
