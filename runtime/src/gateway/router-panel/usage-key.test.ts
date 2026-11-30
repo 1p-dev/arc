@@ -21,9 +21,13 @@ function row(overrides: Partial<ProviderRecord>): ProviderRecord {
   };
 }
 
-const readsTheKey = async (): Promise<RouterVaultReadResult> => ({ ok: true, secret: MANAGEMENT_KEY }); // secret-scan-ok: inert fixture
+const KEY_READ: RouterVaultReadResult = { ok: true, secret: MANAGEMENT_KEY }; // secret-scan-ok: inert fixture
+const readsTheKey = async (): Promise<RouterVaultReadResult> => KEY_READ;
 
-function deps(record: ProviderRecord | undefined, read: (itemId: string) => Promise<RouterVaultReadResult> = readsTheKey) {
+function deps(
+  record: ProviderRecord | undefined,
+  read: (itemId: string) => Promise<RouterVaultReadResult> = readsTheKey,
+) {
   return { getProvider: (id: string) => (record && record.id === id ? record : undefined), readManagementKey: read };
 }
 
