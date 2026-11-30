@@ -26,6 +26,39 @@ export type ProviderCredentialDestination = {
    * for something else (git, the GitHub CLI, an MCP server). Its known entry says so (`attributedKeysOnly`).
    */
   attributedOnly?: boolean;
+  /** The known provider's own default endpoint, which a connection naming none (`ownEndpoint`) calls. */
+  ownBaseUrl?: string;
+  /**
+   * Where `itemId` goes today as the key of `provider`'s accounts: the endpoints of that provider's stored connection,
+   * or of its known entry when the connection stores none. Empty when the item is the key of none of its accounts.
+   */
+  itemEndpointsVia?: (provider: string, itemId: string) => readonly string[];
+  /** The link a confirm step answered for (`KeyLinkConfirmFacts`): it goes ahead only when it names the same item and host. */
+  confirmedLink?: ConfirmedKeyLink;
+};
+
+/** What a confirmed link names: the Vault item and the host (a URL origin) the connection sends it to. */
+export type ConfirmedKeyLink = { itemId: string; host: string };
+
+/**
+ * A link that goes ahead only after a confirm (Frank's "don't lock agents down; confirm instead"), and what the confirm
+ * names. `other-provider`: a key stored for another provider, to the host that provider already sends it to.
+ * `own-import`: a key the asking agent put in the Vault itself, to a custom endpoint.
+ */
+export type KeyLinkConfirmFacts = {
+  reason: "other-provider" | "own-import";
+  itemId: string;
+  itemTitle: string;
+  itemVersion: number;
+  /** The provider the item was stored for (`other-provider`). */
+  originalProvider?: string;
+  /** The agent that put the item in the Vault (`own-import`), and whether it was made by the Vault's generate. */
+  createdBy?: string;
+  generated?: boolean;
+  /** The provider being connected. */
+  provider: string;
+  /** The URL origin (scheme, host and port) the connection sends the key to. */
+  host: string;
 };
 
 /** How long after capture an item counts as typed for the connection being made now. */
@@ -135,4 +168,138 @@ export function providerCredentialDestinationProblem(params: {
     return undefined;
   }
   return "credentialRef is a key already in the Vault, and a custom endpoint takes only a key entered for it: enter the key for this endpoint (the Accounts page, or a secret field)";
+}
+
+/** The URL origin (scheme, host and port) of an http(s) endpoint, or undefined for anything else. */
+export function endpointOrigin(url: string | undefined): string | undefined {
+  if (!url?.trim()) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return undefined;
+    }
+    if (parsed.username || parsed.password) {
+      return undefined;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The endpoint the connection will call: the one named, or the known provider's own default. */
+function destinationEndpoint(destination: ProviderCredentialDestination): string | undefined {
+  if (destination.baseUrl?.trim()) {
+    return destination.baseUrl;
+  }
+  return destination.ownEndpoint ? destination.ownBaseUrl : undefined;
+}
+
+/**
+ * A key whose provenance names another provider (`originalProvider`), checked before the link. It may go only to a
+ * host where it already goes: the destination's URL origin must be one its original provider sends it to today, as the
+ * key of one of that provider's accounts (`itemEndpointsVia`). So the same service under a new connection (1p-provider's
+ * key to player-one-provider, both on providers.1p.dev) links after a confirm, and no other host ever takes it: an agent
+ * still cannot point an existing key at a host of its choosing. Names alone decide nothing. `facts` is what the confirm
+ * names; `problem` is a refusal.
+ */
+export function otherProviderKeyLink(params: {
+  provider: string;
+  originalProvider: string;
+  item: VaultStoredItem;
+  destination: ProviderCredentialDestination;
+}): { facts: KeyLinkConfirmFacts } | { problem: string } {
+  const { provider, originalProvider, item, destination } = params;
+  const refused = `credentialRef provenance belongs to a different provider (${originalProvider})`;
+  if (destination.attributedOnly) {
+    return {
+      problem: `${refused}, and ${provider} takes only a key entered for it. Enter it for ${provider} (its card on Accounts, or a secret field asked for it)`,
+    };
+  }
+  const endpoint = destinationEndpoint(destination);
+  const host = endpointOrigin(endpoint);
+  if (!endpoint || !host) {
+    return { problem: `${refused}, and this connection names no endpoint it could be checked against` };
+  }
+  if (destination.knownProvider && !destination.official.map(trimSlash).includes(trimSlash(endpoint))) {
+    return {
+      problem: `${refused}, and ${provider} is a known provider whose connections call only its own endpoints`,
+    };
+  }
+  const usedAt = [
+    ...new Set(
+      (destination.itemEndpointsVia?.(originalProvider, item.id) ?? [])
+        .map(endpointOrigin)
+        .filter((origin): origin is string => origin !== undefined),
+    ),
+  ];
+  if (!usedAt.includes(host)) {
+    const where =
+      usedAt.length > 0
+        ? `${originalProvider} sends it to ${usedAt.join(", ")}`
+        : `it is the key of no ${originalProvider} account`;
+    return {
+      problem: `${refused}: it may go only to a host it already goes to, and ${where}, not ${host}. A key goes to a new host only when it is entered for that endpoint (the Accounts page, or a secret field)`,
+    };
+  }
+  return {
+    facts: {
+      reason: "other-provider",
+      itemId: item.id,
+      itemTitle: item.metadata.title,
+      itemVersion: item.currentVersion,
+      originalProvider,
+      provider,
+      host,
+    },
+  };
+}
+
+/**
+ * A key the asking agent put in the Vault itself (its own `agent-import`, which is also how the Vault's generate saves a
+ * value), to a custom endpoint, after a confirm; undefined when the item is not one. That agent can already send the
+ * value anywhere with `vault:{id}` in a command, so the destination rule protects nothing there. Another agent's
+ * import, an environment import and anything the operator typed keep the rule.
+ */
+export function ownImportKeyLink(params: {
+  provider: string;
+  item: VaultStoredItem;
+  destination: ProviderCredentialDestination;
+}): { facts: KeyLinkConfirmFacts } | undefined {
+  const { provider, item, destination } = params;
+  const provenance = item.metadata.provenance;
+  const requestedBy = destination.requestedBy?.trim();
+  const host = endpointOrigin(destination.baseUrl);
+  if (
+    !requestedBy ||
+    !host ||
+    destination.knownProvider ||
+    destination.attributedOnly ||
+    provenance?.sourceType !== "agent-import" ||
+    provenance.provider?.trim() ||
+    item.creator.principalType !== "agent" ||
+    item.creator.principalId !== requestedBy
+  ) {
+    return undefined;
+  }
+  return {
+    facts: {
+      reason: "own-import",
+      itemId: item.id,
+      itemTitle: item.metadata.title,
+      itemVersion: item.currentVersion,
+      createdBy: requestedBy,
+      generated: item.metadata.tags.includes("agent-generated"),
+      provider,
+      host,
+    },
+  };
+}
+
+/** Whether the confirm the destination carries answers for exactly this link. */
+export function linkConfirmed(facts: KeyLinkConfirmFacts, destination: ProviderCredentialDestination): boolean {
+  const confirmed = destination.confirmedLink;
+  return confirmed !== undefined && confirmed.itemId === facts.itemId && confirmed.host === facts.host;
 }

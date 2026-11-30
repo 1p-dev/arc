@@ -68,10 +68,14 @@ import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-provider
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
-import type { ProviderCredentialDestination } from "../../vault/provider-credential-destination.js";
+import type {
+  ConfirmedKeyLink,
+  ProviderCredentialDestination,
+} from "../../vault/provider-credential-destination.js";
 import {
   deleteProviderVaultCredentials,
   linkProviderVaultCredential,
+  ProviderKeyLinkConfirmNeededError,
   parseProviderVaultRef,
   ProviderVaultCredentialInputError,
   validateAndLinkProviderVaultCredential,
@@ -134,6 +138,12 @@ export function providerConnectErrorShape(error: unknown): ErrorShape {
   // captured vault item authenticates nothing, so the browser may discard it.
   const failure = credentialCheckFailure(error);
   const safeToDiscardCredentialRef = failure !== undefined;
+  if (error instanceof ProviderKeyLinkConfirmNeededError) {
+    // The item is kept (it is someone's key already); the facts are what an agent's confirm step names.
+    return errorShape(ErrorCodes.INVALID_REQUEST, error.message, {
+      details: { keyLinkConfirm: error.facts },
+    });
+  }
   return errorShape(
     error instanceof ProviderVaultCredentialInputError || failure === "refused"
       ? ErrorCodes.INVALID_REQUEST
@@ -207,6 +217,7 @@ const PROVIDER_CONNECT_FIELDS = new Set([
   "projectId",
   "provider",
   "requestedBy",
+  "confirmedLink",
 ]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
@@ -305,6 +316,7 @@ function parseConnectParams(params: Record<string, unknown>):
       accountPlan?: boolean;
       holdBillingUses?: boolean;
       requestedBy?: string;
+      confirmedLink?: ConfirmedKeyLink;
     }
   | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
@@ -345,6 +357,10 @@ function parseConnectParams(params: Record<string, unknown>):
   if (!requestedBy.ok) {
     return requestedBy;
   }
+  const confirmedLink = parseConfirmedLink(params.confirmedLink);
+  if (!confirmedLink.ok) {
+    return confirmedLink;
+  }
   try {
     return {
       ok: true,
@@ -353,6 +369,7 @@ function parseConnectParams(params: Record<string, unknown>):
       ...(accountPlan !== undefined ? { accountPlan } : {}),
       ...(holdBillingUses === true ? { holdBillingUses } : {}),
       ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
+      ...(confirmedLink.value ? { confirmedLink: confirmedLink.value } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -459,7 +476,13 @@ function officialProviderEndpoints(providerId: string): string[] {
  */
 function providerCredentialDestination(
   providerId: string,
-  params: { baseUrl?: string; type?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
+  params: {
+    baseUrl?: string;
+    type?: string;
+    defaultsToOwnEndpoint: boolean;
+    requestedBy?: string;
+    confirmedLink?: ConfirmedKeyLink;
+  },
 ): ProviderCredentialDestination {
   const known = getKnownProvider(providerId);
   const knownProvider = known !== undefined;
@@ -480,6 +503,9 @@ function providerCredentialDestination(
     knownProvider,
     ...(storedBaseUrl ? { storedBaseUrl } : {}),
     ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
+    ...(known?.baseUrl ? { ownBaseUrl: known.baseUrl } : {}),
+    itemEndpointsVia,
+    ...(params.confirmedLink ? { confirmedLink: params.confirmedLink } : {}),
   };
 }
 
@@ -492,6 +518,54 @@ function parseRequestedBy(value: unknown): { ok: true; value?: string } | { ok: 
     return { ok: false, message: "requestedBy must be a non-empty string" };
   }
   return { ok: true, value: value.trim() };
+}
+
+/**
+ * The link an agent's confirm step answered for (`agents/tools/providers-key-link.ts`): the item and the host the
+ * refusal named. It never widens where a key may go; it only says the confirm was given (vault/provider-credentials.ts).
+ */
+function parseConfirmedLink(value: unknown): { ok: true; value?: ConfirmedKeyLink } | { ok: false; message: string } {
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  const link = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const keys = Object.keys(link);
+  if (
+    keys.length !== 2 ||
+    typeof link.itemId !== "string" ||
+    typeof link.host !== "string" ||
+    !link.itemId.trim() ||
+    !link.host.trim() ||
+    link.itemId.length > 200 ||
+    link.host.length > 300
+  ) {
+    return { ok: false, message: "confirmedLink must be { itemId, host }, as the confirm step names them" };
+  }
+  return { ok: true, value: { itemId: link.itemId.trim(), host: link.host.trim() } };
+}
+
+/**
+ * Where an item goes today as the key of `provider`'s accounts: its stored connection's endpoint, or its known entry's
+ * own when the connection stores none. Empty when no account of that provider has it as its key.
+ */
+function itemEndpointsVia(provider: string, itemId: string): string[] {
+  const store = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
+  const bound = listProfilesForProvider(store, provider).some((profileId) => {
+    const profile = store.profiles[profileId];
+    const vaultRef = profile?.type === "api_key" ? profile.keyRef : profile?.type === "token" ? profile.tokenRef : undefined;
+    return vaultRef?.source === "vault" && vaultRef.id === itemId;
+  });
+  if (!bound) {
+    return [];
+  }
+  const stored = getProvider(provider);
+  if (stored?.baseUrl) {
+    return [normalizeConnectionBaseUrl(provider, stored.type, stored.baseUrl) ?? stored.baseUrl];
+  }
+  const known = getKnownProvider(provider);
+  return [known?.baseUrl, ...Object.values(known?.baseUrlByApi ?? {})].filter(
+    (url): url is string => typeof url === "string" && url.length > 0,
+  );
 }
 
 function resolveProviderTarget(p: {
@@ -1190,6 +1264,7 @@ export const providersHandlers: GatewayRequestHandlers = {
           type: parsed.value.type,
           defaultsToOwnEndpoint: true,
           requestedBy: credentialInput.requestedBy,
+          confirmedLink: credentialInput.confirmedLink,
         }),
       };
       // A provider that proves a key before it is linked (agents/providers/connect-checks.ts) gets the
