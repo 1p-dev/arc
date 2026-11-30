@@ -49,6 +49,7 @@ import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/
 import {
   clearRouterUpstreams,
   makerCompanyOfCanonicalRef,
+  makerCompanyOfOwnedBy,
   sanitizeRouterUpstreams,
   setRouterUpstreams,
   upstreamIdsForModel,
@@ -669,11 +670,17 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
       upstreams = [];
     }
     setRouterUpstreams(rec.id, upstreams);
+    const ownedByById = new Map(rawModels.map((raw) => [raw.id, raw.ownedBy] as const));
     try {
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
           const servedBy = upstreamIdsForModel(upstreams, model.id);
-          const upstreamTag = upstreamTagForModel(upstreams, model.id, makerCompanyOfCanonicalRef(model.canonicalRef));
+          // The maker from the catalogue, else from the router's own `owned_by` for a row the catalogue doesn't know.
+          const upstreamTag = upstreamTagForModel(
+            upstreams,
+            model.id,
+            makerCompanyOfCanonicalRef(model.canonicalRef) ?? makerCompanyOfOwnedBy(ownedByById.get(model.id)),
+          );
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),

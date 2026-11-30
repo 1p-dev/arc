@@ -483,6 +483,18 @@ describe("the router's management view rides the discovery pass (router plan v2,
     expect(getDiscoveredModels("router-b").map((m) => m.id)).toEqual(["claude-haiku-5-5"]);
   });
 
+  it("never lets one router's failed read blank another's view", async () => {
+    const other = { observedAt: 2, accounts: [] };
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "router-b", type: "cliproxy" }), rec({ id: "cliproxy", type: "cliproxy" })],
+      readManagement: async (id) => (id === "router-b" ? other : undefined),
+      now: 1,
+    });
+    expect(getRouterManagementView("router-b")).toBe(other);
+    expect(getRouterManagementView("cliproxy")).toBeUndefined();
+  });
+
   it("keeps it, and reads nothing, when the router's model list didn't land", async () => {
     setRouterManagementView("cliproxy", VIEW);
     const readManagement = vi.fn(async (_id: string) => undefined);
