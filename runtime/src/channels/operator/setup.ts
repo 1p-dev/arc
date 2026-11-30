@@ -69,7 +69,7 @@ import {
   type OperatorRequest,
 } from "./registry.js";
 import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
-import { readOperatorChannelConfig } from "./store.js";
+import { OperatorConfigMigrationReadError, readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
@@ -85,10 +85,13 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
       };
     } catch (err) {
-      api.logger.error(
-        `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return { channels: {}, routing: {} };
+      if (err instanceof OperatorConfigMigrationReadError) {
+        api.logger.error(
+          `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err.message}`,
+        );
+        return { channels: {}, routing: {} };
+      }
+      throw err;
     }
   });
 

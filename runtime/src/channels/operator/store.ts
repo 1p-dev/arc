@@ -49,6 +49,22 @@ export type OperatorJsonMigrationResult = {
   readonly routingTiers: number;
 };
 
+/**
+ * Thrown when legacy `operator.json` exists on disk but cannot be read or
+ * parsed (and no valid fallback exists) during one-time migration, or when
+ * stored `operator_channel_routing.routing` JSON is corrupt.
+ *
+ * `readMigratedOperatorRouting` lets this throw (so N-06 never seeds an empty
+ * mode), while `setup.ts`'s delivery-path config reader catches it, logs
+ * loudly, and falls back to in-app delivery only so D5 holds.
+ */
+export class OperatorConfigMigrationReadError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "OperatorConfigMigrationReadError";
+  }
+}
+
 const SELF_REGISTERED_LEGACY_CHANNELS = new Set(["in-app", "push"]);
 
 export function resolveOperatorChannelConfigPaths(): OperatorChannelConfigPaths {
@@ -122,14 +138,16 @@ function readLegacyOperatorJsonDocumentStrict(
     return legacy.document;
   }
   if (canonical.status === "error") {
-    throw new Error(`failed to read legacy operator config (${paths.canonical}): ${canonical.error.message}`, {
-      cause: canonical.error,
-    });
+    throw new OperatorConfigMigrationReadError(
+      `failed to read legacy operator config (${paths.canonical}): ${canonical.error.message}`,
+      { cause: canonical.error },
+    );
   }
   if (legacy.status === "error") {
-    throw new Error(`failed to read legacy operator config (${paths.legacy}): ${legacy.error.message}`, {
-      cause: legacy.error,
-    });
+    throw new OperatorConfigMigrationReadError(
+      `failed to read legacy operator config (${paths.legacy}): ${legacy.error.message}`,
+      { cause: legacy.error },
+    );
   }
   return {};
 }
@@ -509,11 +527,23 @@ export function readMigratedOperatorRouting(
     return null;
   }
   if (typeof row.routing !== "string") {
-    throw new Error(`operator_channel_routing.routing for '${contactId}' is not a JSON string`);
+    throw new OperatorConfigMigrationReadError(
+      `operator_channel_routing.routing for '${contactId}' is not a JSON string`,
+    );
   }
-  const parsed = JSON.parse(row.routing) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(row.routing);
+  } catch (err) {
+    throw new OperatorConfigMigrationReadError(
+      `operator_channel_routing.routing for '${contactId}' is corrupt JSON: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
+  }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`operator_channel_routing.routing for '${contactId}' is not a JSON object`);
+    throw new OperatorConfigMigrationReadError(
+      `operator_channel_routing.routing for '${contactId}' is not a JSON object`,
+    );
   }
   return normaliseRoutingMap(parsed);
 }
