@@ -20,6 +20,7 @@ import {
   resolveCliProxyAffinityKey,
 } from "./src/stream-wrappers.js";
 import { describeCliProxyUpstreams } from "./src/upstreams.js";
+import { fetchCliProxyUsageSnapshot } from "./src/usage.js";
 import {
   buildCliProxyWireBaseUrls,
   CLIPROXY_DEFAULT_BASE_URL,
@@ -130,6 +131,17 @@ export default definePluginEntry({
           wireBaseUrls: ctx.wireBaseUrls ?? buildCliProxyWireBaseUrls(ctx.baseUrl),
         }),
       wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn),
+      // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
+      // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
+      // client key is never read for usage.
+      usage: { authMode: "router-management", cooldownMeter: false },
+      fetchUsageSnapshot: async (ctx) =>
+        await fetchCliProxyUsageSnapshot({
+          token: ctx.token,
+          routerRoot: ctx.routerRoot,
+          timeoutMs: ctx.timeoutMs,
+          fetchFn: ctx.fetchFn,
+        }),
     });
   },
 });
