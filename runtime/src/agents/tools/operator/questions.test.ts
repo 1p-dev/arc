@@ -8,13 +8,14 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../../channels/operator/registry.js";
-import { addChannel, ensureOperatorCard } from "../../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../../channels/operator/store.js";
+import { addChannel } from "../../../flowdown/runtime/contacts.js";
 import {
   clearNotificationChannelsForTests,
+  createContactMode,
   createWebUiNotificationChannel,
   registerNotificationChannel,
-  setContactMode,
-  setOperatorMode,
+  switchContactMode,
 } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { createQuestionsTool } from "./questions.js";
@@ -31,6 +32,13 @@ const OTHER_CHAT = "agent:main:aa:chat-2";
 
 let sends: string[];
 
+let workModeId = "";
+let currentModeId = "";
+
+function setMode(which: "work-test" | "current-test"): void {
+  switchContactMode({ modeId: which === "work-test" ? workModeId : currentModeId });
+}
+
 function seedOperatorModes(active: "work-test" | "current-test" = "work-test"): void {
   const card = ensureOperatorCard();
   addChannel({
@@ -40,25 +48,25 @@ function seedOperatorModes(active: "work-test" | "current-test" = "work-test"): 
     verified: true,
     verifiedBy: "operator",
   });
-  setContactMode(card.id, {
-    id: "work-test",
+  workModeId = createContactMode({
+    contactId: card.id,
     name: "Work Test",
     routing: {
       urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
       normal: { channels: ["in-app", "telegram"], strategy: "one-after-another", stepWaitMs: 10 * 60_000 },
       low: { channels: ["in-app"], strategy: "all-at-once" },
     },
-  });
-  setContactMode(card.id, {
-    id: "current-test",
+  }).mode.id;
+  currentModeId = createContactMode({
+    contactId: card.id,
     name: "Current Test",
     routing: {
       urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
       normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
       low: { channels: ["in-app"], strategy: "all-at-once" },
     },
-  });
-  setOperatorMode(active);
+  }).mode.id;
+  setMode(active);
 }
 
 beforeEach(() => {
@@ -71,8 +79,8 @@ beforeEach(() => {
   sends = [];
   registerNotificationChannel(
     createWebUiNotificationChannel({
-      hasClient: () => true,
-      broadcast: () => undefined,
+      hasConnectedBrowser: () => true,
+      emitAlert: () => undefined,
     }),
   );
   seedOperatorModes("work-test");
@@ -180,7 +188,7 @@ describe("the questions tool, action by action", () => {
   });
 
   it("ask: in all-at-once mode routes normal (and legacy quiet alias) directly to channels, and urgent with reason", async () => {
-    setOperatorMode("current-test");
+    setMode("current-test");
     const tool = createQuestionsTool("main", CHAT);
     expect(await call(tool, { action: "ask", question: "Ship it?" })).toMatchObject({
       ok: true,
@@ -352,7 +360,7 @@ describe("the questions tool, action by action", () => {
       30 * 60_000,
     );
 
-    setOperatorMode("current-test");
+    setMode("current-test");
     const immediate = await call(tool, { action: "ask", question: "Deploy?" });
     const none = await call(tool, { action: "remind", requestId: immediate.requestId, remindAfterMinutes: 30 });
     expect(none).toMatchObject({ ok: false, error: "no_reminder_waiting" });

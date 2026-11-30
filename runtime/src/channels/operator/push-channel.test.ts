@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addChannel, ensureOperatorCard } from "../../flowdown/runtime/contacts.js";
+import { addChannel } from "../../flowdown/runtime/contacts.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import {
   clearNotificationChannelsForTests,
+  createContactMode,
   createPhoneNotificationChannel,
   createWebUiNotificationChannel,
   PHONE_NOTIFICATION_CHANNEL_ID,
   readNotificationChannelDeclaration,
   registerNotificationChannel,
-  setContactMode,
-  setOperatorMode,
+  switchContactMode,
   type PhoneNotificationPort,
 } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
@@ -25,6 +25,7 @@ import {
   stopOperatorDeadlineTimer,
   type OperatorOutboundSender,
 } from "./registry.js";
+import { ensureOperatorCard } from "./store.js";
 
 /**
  * The Sidekick phone apps as a first-class notification channel routed through
@@ -58,8 +59,8 @@ function seedOperatorWithTelegramAndPush(
     verified: true,
     verifiedBy: "operator",
   });
-  setContactMode(card.id, {
-    id: "custom-push",
+  const { mode } = createContactMode({
+    contactId: card.id,
     name: "Custom Push",
     routing: {
       urgent: routing.urgent ?? {
@@ -73,7 +74,7 @@ function seedOperatorWithTelegramAndPush(
       low: routing.low ?? { channels: ["in-app"], strategy: "all-at-once" },
     },
   });
-  setOperatorMode("custom-push");
+  switchContactMode({ contactId: card.id, modeId: mode.id });
   return card.id;
 }
 
@@ -110,8 +111,8 @@ beforeEach(() => {
   });
   registerNotificationChannel(
     createWebUiNotificationChannel({
-      hasClient: () => browserConnected,
-      broadcast: () => undefined,
+      hasConnectedBrowser: () => browserConnected,
+      emitAlert: () => undefined,
     }),
   );
   registerNotificationChannel(
@@ -170,8 +171,8 @@ describe("a question routed via contact modes", () => {
 
   it("reaches the phones on an instance with no other channel configured when the mode names push", async () => {
     const card = ensureOperatorCard();
-    setContactMode(card.id, {
-      id: "push-only",
+    const { mode } = createContactMode({
+      contactId: card.id,
       name: "Push Only",
       routing: {
         urgent: { channels: [PHONE_NOTIFICATION_CHANNEL_ID, "in-app"], strategy: "all-at-once" },
@@ -179,7 +180,7 @@ describe("a question routed via contact modes", () => {
         low: { channels: ["in-app"], strategy: "all-at-once" },
       },
     });
-    setOperatorMode("push-only");
+    switchContactMode({ contactId: card.id, modeId: mode.id });
     const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     expect(asked.notifiedChannels).toEqual([PHONE_NOTIFICATION_CHANNEL_ID, "in-app"]);
     expect(notified).toHaveLength(1);
@@ -193,8 +194,8 @@ describe("a question routed via contact modes", () => {
 
   it("at low urgency reaches the phones when the active mode's low rule names them", async () => {
     const card = ensureOperatorCard();
-    setContactMode(card.id, {
-      id: "low-push",
+    const { mode } = createContactMode({
+      contactId: card.id,
       name: "Low Push",
       routing: {
         urgent: { channels: ["telegram", PHONE_NOTIFICATION_CHANNEL_ID], strategy: "all-at-once" },
@@ -202,7 +203,7 @@ describe("a question routed via contact modes", () => {
         low: { channels: [PHONE_NOTIFICATION_CHANNEL_ID, "in-app"], strategy: "all-at-once" },
       },
     });
-    setOperatorMode("low-push");
+    switchContactMode({ contactId: card.id, modeId: mode.id });
     const asked = await askOperator({ question: "Any thoughts on the logo?", source: SOURCE, urgency: "fyi" });
     expect(asked.notifiedChannels).toEqual([PHONE_NOTIFICATION_CHANNEL_ID, "in-app"]);
     expect(notified).toHaveLength(1);
@@ -225,7 +226,7 @@ describe("a question routed via contact modes", () => {
   });
 
   it("in Work mode (one-after-another) starts on in-app and escalates to push on the next step", async () => {
-    setOperatorMode("work");
+    switchContactMode({ modeId: "work" });
     const asked = await askOperator({ question: "Ship it?", source: SOURCE });
     expect(asked.notifiedChannels).toEqual(["in-app"]);
     expect(notified).toEqual([]);
@@ -260,7 +261,7 @@ describe("a notice", () => {
   });
 
   it("in Sleep mode stays off the phones for normal and low notices", async () => {
-    setOperatorMode("sleep");
+    switchContactMode({ modeId: "sleep" });
     for (const urgency of ["normal", "low", "fyi"] as const) {
       const sent = await notifyOperator({ message: "The backup finished", source: SOURCE, urgency });
       expect(sent.notifiedChannels).not.toContain(PHONE_NOTIFICATION_CHANNEL_ID);

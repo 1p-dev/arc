@@ -48,8 +48,9 @@ import {
 import { resolveAskTarget } from "../../runtime/src/gateway/player-one-registrations/runtime/targetResolver.js";
 import {
   clearNotificationChannelsForTests,
-  setContactMode,
-  setOperatorMode,
+  createContactMode,
+  switchContactMode,
+  updateContactMode,
 } from "../../runtime/src/notifications/index.js";
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
@@ -298,8 +299,8 @@ describe("targetResolver — kind: 'operator'", () => {
       verified: true,
       verifiedBy: "operator",
     });
-    setContactMode(operator.id, {
-      id: "mode-routed",
+    const { mode } = createContactMode({
+      contactId: operator.id,
       name: "Mode Routed",
       routing: {
         urgent: { channels: ["telegram"], strategy: "all-at-once" },
@@ -307,7 +308,7 @@ describe("targetResolver — kind: 'operator'", () => {
         low: { channels: [], strategy: "all-at-once" },
       },
     });
-    setOperatorMode("mode-routed");
+    switchContactMode({ contactId: operator.id, modeId: mode.id });
 
     bindingMock.resolveConversationBindingRecord.mockImplementation((ref) => {
       if (ref.channel === "email") return activeBinding("agent:main:email:frank");
@@ -380,16 +381,16 @@ describe("targetResolver — kind: 'operator'", () => {
       verified: true,
       verifiedBy: "operator",
     });
-    setContactMode(operator.id, {
-      id: "current",
-      name: "Current",
+    updateContactMode({
+      contactId: operator.id,
+      modeId: "current",
       routing: {
         urgent: { channels: ["telegram", "email", "in-app"], strategy: "all-at-once" },
         normal: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
         low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
       },
     });
-    setOperatorMode("current");
+    switchContactMode({ contactId: operator.id, modeId: "current" });
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(
@@ -492,7 +493,7 @@ describe("targetResolver — kind: 'operator'", () => {
       verified: true,
       verifiedBy: "operator",
     });
-    setOperatorMode("sleep");
+    switchContactMode({ contactId: operator.id, modeId: "sleep" });
 
     const res = await resolveAskTarget(
       stubApi,

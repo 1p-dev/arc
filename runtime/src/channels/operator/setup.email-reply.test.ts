@@ -358,8 +358,7 @@ describe("email operator alerts and inbound replies", () => {
     };
     registerMessagingNotificationChannels({
       listPlugins: () => [emailPlugin as never],
-      readConfig: () =>
-        ({ channels: { email: { defaultAccount: "assistant", accounts: { assistant: {} } } } }) as never,
+      getConfig: () => ({ channels: { email: { defaultAccount: "assistant", accounts: { assistant: {} } } } }) as never,
       send: async (params) => {
         const subject = deriveEmailSubject(params.text);
         const accountId = params.accountId ?? "assistant";

@@ -57,7 +57,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { buildNotificationPayload, type PushNotificationInput } from "../push/notification.js";
+import { buildApnsPushMessage, type PushNotification } from "../push/notification.js";
 import {
   clearNotificationChannelsForTests,
   createMessagingNotificationChannel,
@@ -556,7 +556,7 @@ describe("N-07 notification router — core mechanics", () => {
     expect(scheduled[0]?.ms).toBe(0);
 
     // Fire 1 -> row stayed due -> backs off 1s instead of spinning at 0ms.
-    scheduled[0]!.fn();
+    scheduled[0].fn();
     await Promise.resolve();
     await Promise.resolve();
     expect(runCount).toBe(1);
@@ -565,7 +565,7 @@ describe("N-07 notification router — core mechanics", () => {
 
     // Fire 2 -> still stuck -> exponential backoff to 2s.
     clock += 1_000;
-    scheduled[1]!.fn();
+    scheduled[1].fn();
     await Promise.resolve();
     await Promise.resolve();
     expect(runCount).toBe(2);
@@ -859,14 +859,11 @@ describe("N-07 required proofs", () => {
       isConfiguredOperatorChannelTarget({ channel: "telegram", accountId: "main", conversationId: "100000001" }),
     ).toBe(true);
 
-    expect(
-      isOperatorChannelConfigSender({ channel: "whatsapp", senderId: "+15550100001", conversationId: "+15550100001" }),
-    ).toBe(false);
+    expect(isOperatorChannelConfigSender({ channel: "whatsapp", senderId: "+15550100001" })).toBe(false);
     expect(
       isOperatorChannelConfigSender({
         channel: "email",
         senderId: "operator-secondary@example.com",
-        conversationId: "operator-secondary@example.com",
       }),
     ).toBe(false);
     expect(
@@ -874,7 +871,6 @@ describe("N-07 required proofs", () => {
         channel: "telegram",
         accountId: "main",
         senderId: "100000001",
-        conversationId: "100000001",
       }),
     ).toBe(true);
   });
@@ -930,21 +926,32 @@ describe("N-07 required proofs", () => {
     expect(phoneInputs[0]?.text).toBe("Roll back deploy?");
     expect(phoneInputs[0]?.reason).toBe("Error rate jumped to 25%");
 
-    const pushInput: PushNotificationInput = {
-      kind: "question",
+    const phoneInput = phoneInputs[0];
+    const pushNotification: PushNotification = {
+      kind: "request",
       level: "urgent",
       requestId: asked.requestId,
-      senderName: "Main",
-      text: phoneInputs[0]!.text,
-      reason: phoneInputs[0]!.reason,
+      itemId: asked.requestId,
+      title: "Main",
+      previewSource: phoneInput.text,
+      reason: phoneInput.reason,
     };
-    const withoutPreview = buildNotificationPayload(pushInput, { allowPreview: false });
-    const withPreview = buildNotificationPayload(pushInput, { allowPreview: true });
+    const withoutPreview = buildApnsPushMessage(
+      pushNotification,
+      { preview: false },
+      { allowPreviews: false, nowMs: START },
+    );
+    const withPreview = buildApnsPushMessage(
+      pushNotification,
+      { preview: true },
+      { allowPreviews: true, nowMs: START },
+    );
 
-    expect(withoutPreview.reason).toBeUndefined();
-    expect(withoutPreview.body).not.toContain("Error rate jumped to 25%");
-    expect(withoutPreview.body).not.toContain("Roll back deploy?");
-    expect(withPreview.reason).toBe("Error rate jumped to 25%");
+    const noPreviewAlert = (withoutPreview.payload.aps as { alert: { body: string } }).alert;
+    expect(withoutPreview.payload.reason).toBeUndefined();
+    expect(noPreviewAlert.body).not.toContain("Error rate jumped to 25%");
+    expect(noPreviewAlert.body).not.toContain("Roll back deploy?");
+    expect(withPreview.payload.reason).toBe("Error rate jumped to 25%");
   });
 });
 

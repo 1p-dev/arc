@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addChannel, ensureOperatorCard } from "../../flowdown/runtime/contacts.js";
+import { addChannel } from "../../flowdown/runtime/contacts.js";
 import {
   clearNotificationChannelsForTests,
+  createContactMode,
   createWebUiNotificationChannel,
   registerNotificationChannel,
-  setContactMode,
-  setOperatorMode,
+  switchContactMode,
 } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS, quietReminderDelayMs } from "./question.js";
@@ -26,6 +26,7 @@ import {
   timeoutPastDeadline,
   type OperatorOutboundSender,
 } from "./registry.js";
+import { ensureOperatorCard } from "./store.js";
 
 /**
  * Escalation under `one-after-another` contact modes (N-07) and retirement of
@@ -51,8 +52,8 @@ function seedEscalationMode(opts: { stepWaitMs?: number; channels?: string[] } =
     verified: true,
     verifiedBy: "operator",
   });
-  setContactMode(card.id, {
-    id: "work-test",
+  const { mode } = createContactMode({
+    contactId: card.id,
     name: "Work Test",
     routing: {
       urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
@@ -64,7 +65,7 @@ function seedEscalationMode(opts: { stepWaitMs?: number; channels?: string[] } =
       low: { channels: ["in-app"], strategy: "all-at-once" },
     },
   });
-  setOperatorMode("work-test");
+  switchContactMode({ contactId: card.id, modeId: mode.id });
 }
 
 function minutesLater(minutes: number): void {
@@ -84,8 +85,8 @@ beforeEach(() => {
   });
   registerNotificationChannel(
     createWebUiNotificationChannel({
-      hasClient: () => true,
-      broadcast: () => undefined,
+      hasConnectedBrowser: () => true,
+      emitAlert: () => undefined,
     }),
   );
   seedEscalationMode();
@@ -136,8 +137,8 @@ describe("retired quiet option and one-after-another escalation", () => {
 
   it("retires legacy quiet: in all-at-once mode, quiet:{} routes normally like any other normal ask", async () => {
     const card = ensureOperatorCard();
-    setContactMode(card.id, {
-      id: "all-at-once-test",
+    const { mode } = createContactMode({
+      contactId: card.id,
       name: "All At Once",
       routing: {
         urgent: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
@@ -145,7 +146,7 @@ describe("retired quiet option and one-after-another escalation", () => {
         low: { channels: ["in-app"], strategy: "all-at-once" },
       },
     });
-    setOperatorMode("all-at-once-test");
+    switchContactMode({ contactId: card.id, modeId: mode.id });
 
     const asked = await askOperator({ question: "Ship it?", source: SOURCE, quiet: {} });
     expect(sends).toHaveLength(1);
@@ -230,8 +231,8 @@ describe("an unanswered question in one-after-another mode advances once to the 
 
   it("is pushed before a short deadline when stepWaitMs is longer than the deadline allows", async () => {
     const card = ensureOperatorCard();
-    setContactMode(card.id, {
-      id: "slow-wait",
+    const { mode } = createContactMode({
+      contactId: card.id,
       name: "Slow Wait",
       routing: {
         urgent: { channels: ["telegram"], strategy: "all-at-once" },
@@ -239,7 +240,7 @@ describe("an unanswered question in one-after-another mode advances once to the 
         low: { channels: ["in-app"], strategy: "all-at-once" },
       },
     });
-    setOperatorMode("slow-wait");
+    switchContactMode({ contactId: card.id, modeId: mode.id });
     await askOperator({
       question: "Ship it?",
       source: SOURCE,
