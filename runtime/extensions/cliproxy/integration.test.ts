@@ -22,6 +22,7 @@ import {
   getDiscoveredModelMetadata,
   resolveEffectiveModelIdentity,
 } from "../../src/agents/providers/router-feature-carry.js";
+import { getRouterUpstreams } from "../../src/agents/providers/router-upstreams.js";
 import { rowWire } from "../../src/agents/providers/row-wire.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../src/agents/providers/store.js";
 import type { PlayerOneConfig } from "../../src/config/types.js";
@@ -178,6 +179,7 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
         { id: "gpt-6.2-astra", owned_by: "openai" },
         { id: "gemini-4-neon", owned_by: "google" },
         { id: "local-llama-8b", owned_by: "local" },
+        { id: "gemini-4-neon-xhigh", owned_by: "antigravity" },
       ],
     });
     const serverB = await startMockCliProxy({
@@ -335,6 +337,23 @@ describe("cliproxy mock-server integration, multi-instance routing, and ownershi
       label: "Local Router",
     });
     expect(getDiscoveredModelMetadata("cliproxy", "local-llama-8b")?.mappingStatus).toBe("unmapped");
+
+    // What is behind each router, declared from its own model list and kept per instance:
+    // Antigravity's own id is tagged with its plan, an id known only by its company is not.
+    expect(getRouterUpstreams("cliproxy")?.map((upstream) => upstream.id)).toEqual([
+      "anthropic",
+      "openai",
+      "google",
+      "compat:local",
+      "antigravity",
+    ]);
+    expect(getDiscoveredModelMetadata("cliproxy", "gemini-4-neon-xhigh")).toMatchObject({
+      upstreams: ["antigravity"],
+      upstream: { kind: "antigravity", label: "Antigravity" },
+    });
+    expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-5-5")?.upstreams).toEqual(["anthropic"]);
+    expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-5-5")?.upstream).toBeUndefined();
+    expect(getRouterUpstreams("cliproxy-remote")?.map((upstream) => upstream.id)).toEqual(["anthropic", "google"]);
 
     // Server B dropped /v1beta -> Gemini degrades cleanly to openai-completions on Server B's origin.
     expect(modelsB.find((m) => m.id === "claude-sonnet-5-5")).toMatchObject({
