@@ -340,7 +340,7 @@ describe("email operator alerts and inbound replies", () => {
       id: "email",
       meta: { id: "email", label: "Email", blurb: "Email messaging" },
       capabilities: { chatTypes: ["direct"], reply: true, media: true },
-      outbound: { deliveryMode: "direct" },
+      outbound: { deliveryMode: "direct", sendText: vi.fn() },
       messaging: {
         notificationAddressFields: [{ key: "address", label: "Email address" }],
         normalizeNotificationAddress: (raw: string) => {

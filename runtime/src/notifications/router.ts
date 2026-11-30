@@ -449,14 +449,31 @@ type StepDispatchOutcome = {
   readonly failedChannels: Array<{ channel: string; error: string }>;
 };
 
+function withCanonicalChannelTag(tags: readonly string[], channelId: string): readonly string[] {
+  const channelTag = `channel:${channelId}`;
+  if (tags.includes(channelTag)) {
+    return tags;
+  }
+  const insertAt = tags.findIndex(
+    (tag) =>
+      !tag.startsWith("source:") &&
+      !tag.startsWith("kind:") &&
+      !tag.startsWith("recipient:") &&
+      !tag.startsWith("channel:"),
+  );
+  if (insertAt === -1) {
+    return [...tags, channelTag];
+  }
+  return [...tags.slice(0, insertAt), channelTag, ...tags.slice(insertAt)];
+}
+
 async function dispatchStep(
   step: NotificationRouteStep,
   item: NotificationRouteItem,
   level: NotificationLevel,
   options?: RouteNotificationOptions,
 ): Promise<StepDispatchOutcome> {
-  const channelTag = `channel:${step.channelId}`;
-  const tags = item.tags.includes(channelTag) ? item.tags : [...item.tags, channelTag];
+  const tags = withCanonicalChannelTag(item.tags, step.channelId);
   const deliveryInput: NotificationDeliveryInput = {
     ...item,
     tags,

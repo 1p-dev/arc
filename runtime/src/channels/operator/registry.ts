@@ -659,9 +659,14 @@ function buildSyntheticCardRowsFromConfig(
       continue;
     }
     const capabilities = declById.get(channelId);
+    const primaryKey =
+      capabilities?.addressing.kind === "configured" ? capabilities.addressing.fields[0]?.key : undefined;
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i];
-      const address = operatorTargetAddress(channelId, target) ?? "";
+      const address =
+        (primaryKey && typeof target[primaryKey] === "string" && target[primaryKey].trim()) ||
+        defaultNotificationTargetAddress(target) ||
+        "";
       const account = target.account?.trim() || target.accountId?.trim() || null;
       const label = target.label?.trim() || null;
       const meta: Record<string, string> = {};
@@ -1451,6 +1456,15 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   } catch (error) {
     state.inlineWaits.delete(id);
     throw error;
+  }
+
+  if (routeResult.plan.fallbackUsed && state.configReader) {
+    // Also surface config read failures through setup.ts's installed logger seam.
+    try {
+      state.configReader();
+    } catch {
+      // Already logged loudly by `router.ts`.
+    }
   }
 
   const notified = routeResult.notifiedChannels;
