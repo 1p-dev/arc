@@ -56,6 +56,8 @@ describe("providers retarget", () => {
     expect(tokenOf(answer)).toMatch(/^confirm-/);
     // The confirm says what the move costs: how the target's account bills and where it stands for chat.
     expect(String(answer.message)).toContain("player-one-provider:default bills as Included");
+    // And what it leaves for other tools: the harness agent and the cron job that still name the old connection.
+    expect(String(answer.message)).toContain("2 kept: harness agent coder (1p-provider/claude-opus-5-5), cron job Morning summary");
     expect(install.writes).toEqual({ config: 0, sessions: 0 });
     expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });
@@ -69,6 +71,8 @@ describe("providers retarget", () => {
       install.stores,
     )) as Record<string, unknown>;
     expect(done).toMatchObject({ status: "ok", from: "1p-provider", to: "player-one-provider" });
+    expect(String(done.note)).toContain("2 kept: harness agent coder");
+    expect(String(done.note)).toContain("Change them on their own page before you disconnect.");
     expect(install.session(PINNED).providerOverride).toBe("player-one-provider");
     expect(defaultModels()).toContain("player-one-provider/claude-sonnet-5-5[high]");
     expect(recorded.calls).toHaveLength(1);

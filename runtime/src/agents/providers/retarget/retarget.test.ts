@@ -27,7 +27,7 @@ import {
   UNRELATED,
   maiShapedInstall,
 } from "./retarget.test-helpers.js";
-import { RETARGET_REFERENCE_KINDS } from "./types.js";
+import { keptToChangeLine, RETARGET_REFERENCE_KINDS } from "./types.js";
 
 const MOVE = { from: "1p-provider", to: "player-one-provider" };
 
@@ -99,6 +99,25 @@ describe("providers.retarget dry run", () => {
     expect(kept).toContain("model switch image-description 1p-provider/claude-opus-5-5 (always)");
     expect(kept).toContain("pin grant 1p-provider/claude-haiku-5-5");
     expect(kept).toContain("harness agent coder (1p-provider/claude-opus-5-5)");
+  });
+
+  it("names what is left for its own tool to change, in one line, and its fingerprint covers it", async () => {
+    const install = await maiShapedInstall();
+    const plan = await planRetarget(install.stores, MOVE);
+    expect(keptToChangeLine(plan)).toBe(
+      "2 kept: harness agent coder (1p-provider/claude-opus-5-5), cron job Morning summary (1p-provider/claude-sonnet-5-5). Change them on their own page before you disconnect.",
+    );
+    // A cron job naming it that appears after the dry run changes the fingerprint, so the apply writes nothing.
+    const stores: RetargetStores = {
+      ...install.stores,
+      cronJobs: async () => [
+        ...(await install.stores.cronJobs()),
+        { id: "job-2", name: "Evening", model: "1p-provider/claude-opus-5-5" },
+      ],
+    };
+    const result = await applyRetarget(stores, { ...MOVE, fingerprint: plan.fingerprint });
+    expect(result).toMatchObject({ ok: false, error: "plan_changed" });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
   });
 
   it("names models the target does not list", async () => {

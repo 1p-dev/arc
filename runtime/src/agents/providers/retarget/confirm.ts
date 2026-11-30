@@ -19,7 +19,7 @@ import {
   type ConfirmBinding,
   type ConfirmRefusal,
 } from "../../confirm/tokens.js";
-import type { RetargetPlan } from "./types.js";
+import { keptToChangeLine, type RetargetPlan } from "./types.js";
 
 export const PROVIDERS_RETARGET_CONFIRM_KIND = "providers:retarget";
 
@@ -42,6 +42,8 @@ export function retargetConfirm(
   };
   const what = `move ${plan.references.length} reference(s) from ${plan.from} to ${plan.to}`;
   const cost = plan.warnings.length > 0 ? `. On ${plan.to}: ${plan.warnings.join("; ")}` : "";
+  const left = keptToChangeLine(plan);
+  const leftOut = left ? `. ${left.replace(/\.$/, "")}` : "";
   let refused: ConfirmRefusal | undefined;
   if (confirm.presented) {
     const reason = cleanConfirmReason(confirm.presented.reason);
@@ -73,7 +75,7 @@ export function retargetConfirm(
   return answer(
     "confirm_required",
     confirmRequiredMessage({
-      facts: `this ${confirm.tool} call would ${what} (the plan beside this answer lists each one), which changes which account those chats and routes bill${cost}`,
+      facts: `this ${confirm.tool} call would ${what} (the plan beside this answer lists each one), which changes which account those chats and routes bill${cost}${leftOut}`,
       tool: confirm.tool,
       token,
       intent: "move them",

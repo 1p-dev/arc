@@ -213,6 +213,7 @@ async function collect(stores: RetargetStores, request: RetargetRequest): Promis
       found.kept.push({
         where: `harness agent ${row.agentId} (${[...new Set(named)].join(", ")})`,
         why: "a harness agent's models are its settings' to change (harness_agent_update or its page): change them there",
+        toChange: true,
       });
     }
   }
@@ -226,6 +227,7 @@ async function collect(stores: RetargetStores, request: RetargetRequest): Promis
       found.kept.push({
         where: `cron job ${job.name ?? job.id} (${named.join(", ")})`,
         why: "a scheduled job's model is the cron tool's to change (cron update): change it there",
+        toChange: true,
       });
     }
   }

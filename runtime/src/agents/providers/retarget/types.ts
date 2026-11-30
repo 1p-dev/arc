@@ -51,6 +51,8 @@ export type RetargetReference = {
 export type RetargetKept = {
   where: string;
   why: string;
+  /** Still names `from` and is left for its own tool to change (a harness agent, a cron job) before a disconnect. */
+  toChange?: true;
 };
 
 /** One of the target's accounts, as it bills and where it stands for chat now. */
@@ -87,13 +89,22 @@ export type RetargetPlan = {
 };
 
 export function planFingerprint(
-  plan: Pick<RetargetPlan, "from" | "to" | "targetProfiles" | "targetAccounts" | "references">,
+  plan: Pick<RetargetPlan, "from" | "to" | "targetProfiles" | "targetAccounts" | "references" | "kept">,
 ): string {
   const refs = plan.references
     .map((ref) => [ref.kind, ref.where, ref.before, ref.after])
     .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return createHash("sha256")
-    .update(JSON.stringify([plan.from, plan.to, [...plan.targetProfiles].toSorted(), plan.targetAccounts, refs]))
+    .update(
+      JSON.stringify([
+        plan.from,
+        plan.to,
+        [...plan.targetProfiles].toSorted(),
+        plan.targetAccounts,
+        refs,
+        plan.kept.map((entry) => [entry.where, entry.why]).toSorted(),
+      ]),
+    )
     .digest("hex")
     .slice(0, 32);
 }
@@ -109,4 +120,15 @@ export function referenceKey(ref: RetargetReference): string {
  */
 export function chatPlaceOf(place: AccountPlace | undefined): RetargetTargetAccount["chatPlace"] {
   return resolveAccountRoutability({ kind: "chat", place }).routable ? "routable" : "not_routable";
+}
+
+/**
+ * The kept entries left for their own tool to change, in one line for the confirm and the apply's note ("2 kept:
+ * harness agent coder (...), cron job ... Change them on their own page before you disconnect."), or "" when none.
+ */
+export function keptToChangeLine(plan: Pick<RetargetPlan, "kept">): string {
+  const left = plan.kept.filter((entry) => entry.toChange);
+  return left.length > 0
+    ? `${left.length} kept: ${left.map((entry) => entry.where).join(", ")}. Change them on their own page before you disconnect.`
+    : "";
 }

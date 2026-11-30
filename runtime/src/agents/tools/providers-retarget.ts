@@ -14,7 +14,7 @@ import { toolCallConfirmOf } from "../confirm/call.js";
 import { emitCatalogChanged } from "../providers/events.js";
 import { retargetConfirm } from "../providers/retarget/confirm.js";
 import { applyRetarget, planRetarget, type RetargetStores } from "../providers/retarget/retarget.js";
-import type { RetargetPlan } from "../providers/retarget/types.js";
+import { keptToChangeLine, type RetargetPlan } from "../providers/retarget/types.js";
 
 const log = createSubsystemLogger("agents/providers-retarget");
 
@@ -87,6 +87,12 @@ export async function executeRetarget(
     unmatchedModels: result.plan.unmatchedModels,
     targetAccounts: result.plan.targetAccounts,
     warnings: result.plan.warnings,
-    note: `Moved ${result.applied.length} reference(s) from ${from} to ${to}. ${from}'s connection and accounts are still there: remove them with action=disconnect once nothing else needs them.`,
+    note: [
+      `Moved ${result.applied.length} reference(s) from ${from} to ${to}.`,
+      keptToChangeLine(result.plan),
+      `${from}'s connection and accounts are still there: remove them with action=disconnect once nothing else needs them.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
