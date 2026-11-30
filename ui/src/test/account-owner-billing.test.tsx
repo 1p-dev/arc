@@ -119,10 +119,10 @@ describe("AccountOwnerBilling component", () => {
     // Overrides drawer opens automatically when overrides exist; Claude inherits Flat rate -> "In your plan",
     // GPT-5 overrides to Pay per use -> "Pay per use".
     const claudeRow = container.querySelector('[data-owner-billing-model="anthropic/claude-sonnet-4-6"]') as HTMLElement;
-    expect(within(claudeRow).getByText("In your plan")).toBeTruthy();
+    expect(claudeRow.querySelector('[data-billing="in_your_plan"]')?.textContent).toBe("In your plan");
 
     const gptRow = container.querySelector('[data-owner-billing-model="openai/gpt-5"]') as HTMLElement;
-    expect(within(gptRow).getByText("Pay per use")).toBeTruthy();
+    expect(gptRow.querySelector('[data-billing="pay_per_use"]')?.textContent).toBe("Pay per use");
 
     // Changing GPT-5 override to Free invokes onSetModel.
     const select = container.querySelector('[data-owner-billing-model-select="openai/gpt-5"]') as HTMLSelectElement;
@@ -130,7 +130,7 @@ describe("AccountOwnerBilling component", () => {
     expect(onSetModel).toHaveBeenCalledWith("openai/gpt-5", "free");
 
     // Resetting to connection default passes null.
-    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.change(select, { target: { value: "default" } });
     expect(onSetModel).toHaveBeenCalledWith("openai/gpt-5", null);
 
     // Reset overrides button triggers clear callback.
