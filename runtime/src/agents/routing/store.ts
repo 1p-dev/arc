@@ -1781,3 +1781,148 @@ export function purgeStaleUnavailable(currentCatalogSignature: string): number {
   }
   return before - after;
 }
+
+// ── Moving one provider connection's references (providers.retarget) ──────
+
+/** What `retargetRoutingReferences` rewrites, each undefined when it leaves the value alone. */
+export type RoutingReferenceRewrite = {
+  chain: (models: readonly string[]) => string[] | undefined;
+  providerOrder: (order: readonly string[]) => string[] | undefined;
+  harnessPool: (value: unknown) => unknown;
+  rowKey: (key: string) => string | undefined;
+};
+
+export type RoutingReferenceChange = {
+  kind:
+    | "routing-list"
+    | "routing-rule"
+    | "routing-default"
+    | "provider-order"
+    | "harness-pool"
+    | "chat-route"
+    | "route-activation"
+    | "kind-order"
+    | "model-switch";
+  where: string;
+  before: string;
+  /** null: the row was dropped because the moved key was already there. */
+  after: string | null;
+};
+
+/**
+ * Every routing reference `rewrite` moves, across the whole store: named
+ * lists, rule chains, the default, the provider order, each harness's pool,
+ * per-chat routes, activations, each kind's order and its model switches.
+ * Unlike the superseded-model repair, per-chat routes are scanned here: this
+ * runs once, on the operator's or an agent's confirmed call, not on a turn.
+ *
+ * One `BEGIN IMMEDIATE` on the write slot: with `apply` every change commits
+ * together or none does; without it (the dry run) the same pass runs and rolls
+ * back, so the dry run lists exactly what the apply would write. A row key a
+ * kind already has under the moved name keeps that row, and the old one is
+ * dropped. Returns null when the store is unavailable.
+ */
+export async function retargetRoutingReferences(
+  rewrite: RoutingReferenceRewrite,
+  opts: { apply: boolean },
+): Promise<RoutingReferenceChange[] | null> {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const changes = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const out: RoutingReferenceChange[] = [];
+      const chainRows = (
+        table: "routing_lists" | "routing_rules" | "routing_sessions" | "routing_activations",
+        keyCol: "id" | "session_key",
+        col: "models_json" | "use_json",
+        kind: RoutingReferenceChange["kind"],
+        label: string,
+      ) => {
+        for (const row of db.prepare(`SELECT ${keyCol} AS k, ${col} AS v FROM ${table}`).all() as Array<{
+          k: string;
+          v: string;
+        }>) {
+          let next: string | undefined;
+          if (col === "models_json") {
+            const models = parseJson<string[]>(row.v);
+            const moved = Array.isArray(models) ? rewrite.chain(models) : undefined;
+            next = moved ? JSON.stringify(moved) : undefined;
+          } else {
+            next = rewriteListRef(row.v, rewrite.chain);
+          }
+          if (next) {
+            db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${keyCol} = ?`).run(next, row.k);
+            out.push({ kind, where: `${label} ${row.k}`, before: row.v, after: next });
+          }
+        }
+      };
+      chainRows("routing_lists", "id", "models_json", "routing-list", "routing list");
+      chainRows("routing_rules", "id", "use_json", "routing-rule", "routing rule");
+      chainRows("routing_sessions", "session_key", "use_json", "chat-route", "chat route");
+      chainRows("routing_activations", "session_key", "use_json", "route-activation", "route activation");
+
+      for (const row of db
+        .prepare(`SELECT key, value_json FROM routing_settings WHERE key = 'default' OR key = 'providerOrder' OR key LIKE ?`)
+        .all(`${HARNESS_POOL_SETTING_PREFIX}%`) as Array<{ key: string; value_json: string }>) {
+        let next: string | undefined;
+        let kind: RoutingReferenceChange["kind"];
+        if (row.key === "default") {
+          kind = "routing-default";
+          next = rewriteListRef(row.value_json, rewrite.chain);
+        } else if (row.key === "providerOrder") {
+          kind = "provider-order";
+          const order = parseJson<string[]>(row.value_json);
+          const moved = Array.isArray(order) ? rewrite.providerOrder(order) : undefined;
+          next = moved ? JSON.stringify(moved) : undefined;
+        } else {
+          kind = "harness-pool";
+          const moved = rewrite.harnessPool(parseJson<unknown>(row.value_json));
+          next = moved === undefined ? undefined : JSON.stringify(moved);
+        }
+        if (next) {
+          db.prepare(`UPDATE routing_settings SET value_json = ? WHERE key = ?`).run(next, row.key);
+          out.push({ kind, where: `routing setting ${row.key}`, before: row.value_json, after: next });
+        }
+      }
+
+      const keyRows = (
+        table: "routing_kind_order" | "routing_model_switches",
+        kind: RoutingReferenceChange["kind"],
+        label: string,
+      ) => {
+        for (const row of db.prepare(`SELECT kind, row_key FROM ${table}`).all() as Array<{
+          kind: string;
+          row_key: string;
+        }>) {
+          const next = rewrite.rowKey(row.row_key);
+          if (!next || next === row.row_key) {
+            continue;
+          }
+          const taken = db.prepare(`SELECT 1 FROM ${table} WHERE kind = ? AND row_key = ?`).get(row.kind, next);
+          if (taken) {
+            db.prepare(`DELETE FROM ${table} WHERE kind = ? AND row_key = ?`).run(row.kind, row.row_key);
+          } else {
+            db.prepare(`UPDATE ${table} SET row_key = ? WHERE kind = ? AND row_key = ?`).run(next, row.kind, row.row_key);
+          }
+          out.push({ kind, where: `${label} ${row.kind}`, before: row.row_key, after: taken ? null : next });
+        }
+      };
+      keyRows("routing_kind_order", "kind-order", "kind order");
+      keyRows("routing_model_switches", "model-switch", "model switch");
+
+      db.exec(opts.apply ? "COMMIT" : "ROLLBACK");
+      return out;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  if (changes && changes.length > 0 && opts.apply) {
+    bump(s);
+    emitRouteEvent({ type: "route.table_updated" });
+  }
+  return changes;
+}
