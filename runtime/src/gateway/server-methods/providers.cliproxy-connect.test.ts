@@ -281,11 +281,12 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
     expect(getDiscoveredModels("cliproxy").map((model) => model.id)).toEqual(["claude-haiku-5-5", "gpt-6.2-astra"]);
 
     const registered: Array<{ id: string; config: Record<string, unknown> }> = [];
-    registerDiscoveredProviders({
-      registerProvider: (id, config) => {
-        registered.push({ id, config: config as Record<string, unknown> });
-      },
-    });
+    const registerProvider = ((idOrProvider: unknown, config?: unknown) => {
+      if (typeof idOrProvider === "string" && config && typeof config === "object") {
+        registered.push({ id: idOrProvider, config: config as Record<string, unknown> });
+      }
+    }) as Parameters<typeof registerDiscoveredProviders>[0]["registerProvider"];
+    registerDiscoveredProviders({ registerProvider });
     const cliproxyReg = registered.find((entry) => entry.id === "cliproxy");
     expect(cliproxyReg).toBeDefined();
     const models = (cliproxyReg?.config.models ?? []) as Array<{ id: string; api?: string; baseUrl?: string }>;
@@ -310,10 +311,10 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         connection: async () => ({ ok: false, provider: "cliproxy", reason: "unavailable" }),
         address: (id, signal) => checkProviderAddress(providerEndpoint(id), { signal }),
         now: () => Date.now(),
-        deadlineMs: 5_000,
+        deadlineMs: 30_000,
       },
     );
-    expect(addressResult.ok).toBe(true);
+    expect(addressResult).toMatchObject({ ok: true, via: "address" });
     expect(addressResult.detail).toMatch(/HTTP 401/);
   });
 

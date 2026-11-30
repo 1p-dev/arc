@@ -71,7 +71,7 @@ const ROWS = [
       keyHelp: {
         url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",
         linkText: "Open your Player One Provider account",
-        hint: "paste your client key here. Plan limits apply per key.",
+        hint: "— paste your client key here. Plan limits apply per key.",
       },
     },
     account: {
