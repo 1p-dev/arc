@@ -3,9 +3,11 @@ import { normalizeProviderId } from "../agents/provider-id.js";
 import { filterSameOriginWireBaseUrls } from "../agents/providers/router-origin-guard.js";
 import type {
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   RouterCapabilityReport,
+  RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
 import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
@@ -1635,6 +1637,21 @@ export function enrichProviderDiscoveredModels(params: {
 }): EnrichedRouterModel[] | undefined {
   const plugin = resolveRouterProviderPlugin({ ...params, capability: "enrichDiscoveredModels" });
   return plugin?.enrichDiscoveredModels?.(params.context) ?? undefined;
+}
+
+/**
+ * The router's own declaration of what is behind it (`describeUpstreams`), raw:
+ * callers sanitise it through `sanitizeRouterUpstreams` before anyone reads it.
+ */
+export function describeProviderRouterUpstreams(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderDescribeUpstreamsContext;
+}): RouterUpstream[] | undefined {
+  const plugin = resolveRouterProviderPlugin({ ...params, capability: "describeUpstreams" });
+  return plugin?.describeUpstreams?.(params.context) ?? undefined;
 }
 
 export async function probeProviderRouterCapabilities(params: {

@@ -84,8 +84,14 @@ export type EnrichedRouterModel = ModelDefinitionConfig & {
   effortCeiling?: EffortLevel;
   /** True when this router id cannot switch thinking off: `off` leaves its ladder. */
   effortWithoutOff?: boolean;
-  /** The service behind the router that serves this id, when it is not the maker. */
+  /**
+   * The service behind the router that serves this id. Core derives it from the
+   * router's declaration (`describeUpstreams`): the row's one upstream, when the
+   * router says which plan it is; a hook's own value is not used.
+   */
   upstream?: RouterModelUpstream;
+  /** Ids of the router's upstreams (`describeUpstreams`) that serve this id. Set by core. */
+  upstreams?: string[];
   /** Latest capability report known for the router serving this model. */
   routerCapabilities?: RouterCapabilityReport;
 };
@@ -146,4 +152,51 @@ export type ProviderRouterCapabilities = {
   wireBaseUrls?: true;
   enrichDiscoveredModels?: true;
   probeRouterCapabilities?: true;
+  describeUpstreams?: true;
+};
+
+/** How a router's plan is paid for, as far as the router says: a sign-in plan, a pay-per-use key, included, or not known. */
+export type RouterUpstreamKind = "subscription" | "api" | "included" | "unknown";
+
+/** Where a router's declaration of what is behind it comes from. */
+export type RouterUpstreamSource = "management" | "model-list" | "declared";
+
+/** One account behind a router, as the router names it. Never a secret: no key, no token. */
+export type RouterUpstreamAccount = {
+  /** The router's own handle for the account (CLIProxyAPI's `auth_index`). */
+  ref: string;
+  /** What a person reads: an email or the router's label; for an API key, the router's label or "Key 1", never the key. */
+  label: string;
+  status: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error";
+  /** When a cooling or blocked account may serve again (epoch ms). */
+  retryAt?: number;
+};
+
+/**
+ * One company-and-plan behind a router (Claude Code, Antigravity, an OpenAI
+ * key...), with the router model ids it serves. The picker, the usage meters
+ * and Accounts read the same declaration (plan-v2 B0).
+ */
+export type RouterUpstream = {
+  /** Stable within one router: "claude-code", "antigravity", "anthropic", "compat:<name>". */
+  id: string;
+  /** The maker or company: "anthropic", "openai", "google", "xai", ... */
+  company: string;
+  kind: RouterUpstreamKind;
+  /** What a person reads: "Claude Code", "Antigravity", "Anthropic". */
+  label: string;
+  /** The plan's own name, when the router knows it (Codex's `plus`). */
+  plan?: string;
+  /** Empty when the router does not say. */
+  accounts: RouterUpstreamAccount[];
+  /** Router model ids this upstream serves. */
+  models: string[];
+  source: RouterUpstreamSource;
+};
+
+export type ProviderDescribeUpstreamsContext = {
+  provider: string;
+  baseUrl: string;
+  /** The router's own `/models` answer, as discovery parsed it. */
+  models: readonly DiscoveredRouterModelRaw[];
 };

@@ -153,6 +153,8 @@ export const ModelChoiceSchema = Type.Object(
     upstream: Type.Optional(
       Type.Object({ kind: NonEmptyString, label: NonEmptyString }, { additionalProperties: false }),
     ),
+    /** Ids of the router's upstreams that serve this row, into the reply's `routers` block. */
+    upstreams: Type.Optional(Type.Array(NonEmptyString)),
   },
   { additionalProperties: false },
 );
@@ -821,9 +823,53 @@ export const ProvidersConnectParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** One account behind a router, as the router names it: never a key or a token. */
+const RouterUpstreamAccountSchema = Type.Object(
+  {
+    ref: NonEmptyString,
+    label: NonEmptyString,
+    status: Type.Union([
+      Type.Literal("active"),
+      Type.Literal("cooling"),
+      Type.Literal("blocked"),
+      Type.Literal("needs-sign-in"),
+      Type.Literal("disabled"),
+      Type.Literal("error"),
+    ]),
+    retryAt: Type.Optional(Type.Number()),
+  },
+  { additionalProperties: false },
+);
+
+/** One company and plan behind a router, with the router model ids it serves (plan-v2 B0). */
+export const RouterUpstreamSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    company: NonEmptyString,
+    kind: Type.Union([
+      Type.Literal("subscription"),
+      Type.Literal("api"),
+      Type.Literal("included"),
+      Type.Literal("unknown"),
+    ]),
+    label: NonEmptyString,
+    plan: Type.Optional(NonEmptyString),
+    accounts: Type.Array(RouterUpstreamAccountSchema),
+    models: Type.Array(NonEmptyString),
+    source: Type.Union([Type.Literal("management"), Type.Literal("model-list"), Type.Literal("declared")]),
+  },
+  { additionalProperties: false },
+);
+
 export const ModelsListResultSchema = Type.Object(
   {
     models: Type.Array(ModelChoiceSchema),
+    /** What is behind each router the list has rows from; a row names its upstreams by id. */
+    routers: Type.Optional(
+      Type.Array(
+        Type.Object({ provider: NonEmptyString, upstreams: Type.Array(RouterUpstreamSchema) }, { additionalProperties: false }),
+      ),
+    ),
   },
   { additionalProperties: false },
 );

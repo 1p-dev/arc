@@ -401,7 +401,6 @@ function applyUpstreamChannel(
   const matched = Boolean(mapped.canonicalRef);
   return {
     ...mapped,
-    upstream: channel.upstream,
     ...(matched && channel.effortCeiling ? { effortCeiling: channel.effortCeiling } : {}),
     ...(matched && channel.withoutOff ? { effortWithoutOff: true } : {}),
     ...(matched && channel.variantName ? { name: `${mapped.name} (${channel.variantName})` } : {}),

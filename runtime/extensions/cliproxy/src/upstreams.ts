@@ -1,7 +1,9 @@
 import type {
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   RouterIdentityHint,
   RouterModelUpstream,
+  RouterUpstream,
 } from "player-one/plugin-sdk/router-provider";
 
 /**
@@ -76,4 +78,71 @@ export function readCliProxyUpstreamChannel(raw: { id: string; ownedBy?: string 
     ...(variantName ? { variantName } : {}),
     ...(maker === "google" ? { withoutOff: true } : {}),
   };
+}
+
+/** `owned_by` values that name a company, with what a person reads for it. */
+const COMPANIES: Readonly<Record<string, { company: string; label: string }>> = {
+  anthropic: { company: "anthropic", label: "Anthropic" },
+  claude: { company: "anthropic", label: "Anthropic" },
+  openai: { company: "openai", label: "OpenAI" },
+  google: { company: "google", label: "Google" },
+  gemini: { company: "google", label: "Google" },
+  xai: { company: "xai", label: "xAI" },
+  "x-ai": { company: "xai", label: "xAI" },
+  moonshot: { company: "moonshot", label: "Moonshot" },
+  moonshotai: { company: "moonshot", label: "Moonshot" },
+  mistral: { company: "mistral", label: "Mistral" },
+  deepseek: { company: "deepseek", label: "DeepSeek" },
+  zai: { company: "zai", label: "Z.AI" },
+  minimax: { company: "minimax", label: "MiniMax" },
+  meta: { company: "meta", label: "Meta" },
+  cognition: { company: "cognition", label: "Cognition" },
+};
+
+const SLUG_RE = /[^a-z0-9]+/g;
+
+/**
+ * What is behind a CLIProxyAPI router, read from its own model list (source
+ * `model-list`): Antigravity's own ids under Antigravity, a sign-in plan the
+ * router names; every other id under the company its `owned_by` names, with the
+ * plan not known (kind `unknown`), since a client key cannot see which plan or
+ * account serves it. A bare id the list says Antigravity owns goes under its
+ * maker's company instead, for the reason above. An `owned_by` that names no
+ * company (an openai-compatibility entry) gets an upstream of its own.
+ */
+export function describeCliProxyUpstreams(ctx: ProviderDescribeUpstreamsContext): RouterUpstream[] {
+  const byId = new Map<string, RouterUpstream>();
+  const add = (seed: Omit<RouterUpstream, "models" | "accounts" | "source">, modelId: string) => {
+    const existing = byId.get(seed.id);
+    if (existing) {
+      existing.models.push(modelId);
+      return;
+    }
+    byId.set(seed.id, { ...seed, accounts: [], models: [modelId], source: "model-list" });
+  };
+  for (const raw of ctx.models) {
+    const id = raw.id.trim();
+    if (!id) {
+      continue;
+    }
+    if (readCliProxyUpstreamChannel(raw)) {
+      add({ id: ANTIGRAVITY.kind, company: "google", kind: "subscription", label: ANTIGRAVITY.label }, id);
+      continue;
+    }
+    const ownedBy = raw.ownedBy?.trim().toLowerCase() ?? "";
+    const named = COMPANIES[ownedBy];
+    const maker =
+      ownedBy === ANTIGRAVITY.kind ? MAKER_BY_PREFIX.find(([prefix]) => id.toLowerCase().startsWith(prefix))?.[1] : undefined;
+    const company = named ?? (maker ? COMPANIES[maker] : undefined);
+    if (company) {
+      add({ id: company.company, company: company.company, kind: "unknown", label: company.label }, id);
+      continue;
+    }
+    const slug = ownedBy.replace(SLUG_RE, "-").replace(/^-+|-+$/g, "").slice(0, 31);
+    if (!slug) {
+      continue;
+    }
+    add({ id: `compat:${slug}`, company: slug, kind: "unknown", label: raw.ownedBy?.trim().slice(0, 40) ?? slug }, id);
+  }
+  return [...byId.values()];
 }

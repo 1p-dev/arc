@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { clearRouterUpstreams, setRouterUpstreams } from "../../agents/providers/router-upstreams.js";
 import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { clearConfigCache } from "../../config/config.js";
@@ -56,6 +57,7 @@ describe("models.list and models.get display fields", () => {
   });
 
   afterEach(async () => {
+    clearRouterUpstreams();
     clearRuntimeAuthProfileStoreSnapshots();
     closeRoutingStore();
     setRoutingDbPathForTests(null);
@@ -72,6 +74,25 @@ describe("models.list and models.get display fields", () => {
     };
     expect(models.find((m) => m.id === "test-a")?.chatCapable).toBe(true);
     expect(models.find((m) => m.id === "test-image")?.chatCapable).toBe(false);
+  });
+
+  it("models.list sends what is behind each router it has rows from, once, and nothing for a router it has none from", async () => {
+    const declared = {
+      id: "codex",
+      company: "openai",
+      kind: "subscription" as const,
+      label: "Codex",
+      accounts: [],
+      models: ["test-a"],
+      source: "management" as const,
+    };
+    setRouterUpstreams("openai", [declared]);
+    setRouterUpstreams("cliproxy-absent", [{ ...declared, id: "claude-code", company: "anthropic", label: "Claude Code" }]);
+    const reply = (await call("models.list", {})) as { routers?: Array<{ provider: string; upstreams: unknown[] }> };
+    expect(reply.routers).toEqual([{ provider: "openai", upstreams: [declared] }]);
+
+    clearRouterUpstreams();
+    expect(((await call("models.list", {})) as { routers?: unknown }).routers).toBeUndefined();
   });
 
   it("models.list carries them, and a row without them carries none", async () => {

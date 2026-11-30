@@ -8,7 +8,8 @@
     "cliproxy": {
       "wireBaseUrls": true,
       "enrichDiscoveredModels": true,
-      "probeRouterCapabilities": true
+      "probeRouterCapabilities": true,
+      "describeUpstreams": true
     }
   },
   "providerAuthChoices": [
