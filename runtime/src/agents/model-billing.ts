@@ -44,7 +44,7 @@ import type { RoutingKind } from "../canon/routing-kinds.js";
 import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 import { kindsServedByAccount } from "../catalog/provider-offers.js";
 import { accountKindForCredential } from "./account-plan-predicate.js";
-import { accountOwnerBillingSetting } from "./auth-profiles/owner-billing-read.js";
+import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 import { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 
@@ -120,6 +120,10 @@ function aggregateAccountKinds(kinds: readonly (AccountKind | undefined)[]): Acc
   return result;
 }
 
+function isSignInEntry(entry: StoredCredentialShape): boolean {
+  return entry.type === "oauth" || entry.type === "token";
+}
+
 function isKeylessEntry(entry: StoredCredentialShape | undefined): boolean {
   return entry?.type === "api_key" && typeof entry.key === "string" && isNonSecretApiKeyMarker(entry.key);
 }
@@ -135,17 +139,16 @@ export function accountKindServed(provider: string, modelId?: string): AccountKi
   if (facts?.included === true) {
     return "included";
   }
+  if (facts && !supportsOwnerBillingProvider(normalized)) {
+    const billing = facts.billing ?? impliedBilling(facts.account);
+    if (!billing.perToken || !billing.plan) {
+      return providerAccountKind(facts, []);
+    }
+  }
   const store = readDisplayAuthStore();
   const stored = storedProfilesFrom(store, provider);
   if (stored.length === 0) {
     return providerAccountKind(facts, []);
-  }
-  if (facts) {
-    const billing = facts.billing ?? impliedBilling(facts.account);
-    const hasOwnerOverride = stored.some(([profileId]) => accountOwnerBillingSetting(store, profileId) !== undefined);
-    if (!hasOwnerOverride && (!billing.perToken || !billing.plan)) {
-      return providerAccountKind(facts, []);
-    }
   }
   return aggregateAccountKinds(
     stored.map(([profileId, credential]) =>
@@ -168,7 +171,7 @@ export function accountKindServingKind(provider: string, kind: RoutingKind, mode
   const serving = stored.filter(([, credential]) =>
     kindsServedByAccount({
       provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: credential.type === "oauth" || credential.type === "token",
+      signIn: isSignInEntry(credential),
     }).includes(kind),
   );
   return serving.length > 0
@@ -200,7 +203,7 @@ export function billingPhraseServingKind(
   const serving = stored.filter(([, credential]) =>
     kindsServedByAccount({
       provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: credential.type === "oauth" || credential.type === "token",
+      signIn: isSignInEntry(credential),
     }).includes(kind),
   );
   if (serving.length > 0) {
@@ -243,7 +246,7 @@ export function ownerBillingPhraseOfProvider(
   const serving = stored.filter(([, credential]) =>
     kindsServedByAccount({
       provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-      signIn: credential.type === "oauth" || credential.type === "token",
+      signIn: isSignInEntry(credential),
     }).includes(kind),
   );
   const explicitPhrases: BillingPhrase[] = [];
@@ -273,7 +276,7 @@ export function providerDrawsPaidExtra(provider: string, kind: RoutingKind): boo
     ([, credential]) =>
       kindsServedByAccount({
         provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
-        signIn: credential.type === "oauth" || credential.type === "token",
+        signIn: isSignInEntry(credential),
       }).includes(kind) &&
       credentialDrawsPaidExtra({
         provider: typeof credential.provider === "string" && credential.provider ? credential.provider : provider,
