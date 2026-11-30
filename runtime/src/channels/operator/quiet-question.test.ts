@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addChannel } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import {
   clearNotificationChannelsForTests,
   createContactMode,
@@ -26,7 +27,6 @@ import {
   timeoutPastDeadline,
   type OperatorOutboundSender,
 } from "./registry.js";
-import { ensureOperatorCard } from "./store.js";
 
 /**
  * Escalation under `one-after-another` contact modes (N-07) and retirement of

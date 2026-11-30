@@ -939,12 +939,12 @@ describe("N-07 required proofs", () => {
     const withoutPreview = buildApnsPushMessage(
       pushNotification,
       { preview: false },
-      { allowPreviews: false, nowMs: START },
+      { allowPreviews: false, nowMs: Date.now() },
     );
     const withPreview = buildApnsPushMessage(
       pushNotification,
       { preview: true },
-      { allowPreviews: true, nowMs: START },
+      { allowPreviews: true, nowMs: Date.now() },
     );
 
     const noPreviewAlert = (withoutPreview.payload.aps as { alert: { body: string } }).alert;

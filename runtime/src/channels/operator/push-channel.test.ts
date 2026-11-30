@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addChannel } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import {
@@ -25,7 +26,6 @@ import {
   stopOperatorDeadlineTimer,
   type OperatorOutboundSender,
 } from "./registry.js";
-import { ensureOperatorCard } from "./store.js";
 
 /**
  * The Sidekick phone apps as a first-class notification channel routed through

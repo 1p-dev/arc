@@ -8,8 +8,8 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../../channels/operator/registry.js";
-import { ensureOperatorCard } from "../../../channels/operator/store.js";
 import { addChannel } from "../../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../../flowdown/runtime/operator-card.js";
 import {
   clearNotificationChannelsForTests,
   createContactMode,

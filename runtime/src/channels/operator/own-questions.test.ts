@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onArcChanged, type ArcChangedPayload } from "../../arc-live/events.js";
 import { addChannel } from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import {
   clearNotificationChannelsForTests,
   createContactMode,
@@ -38,7 +39,6 @@ import {
   stopOperatorDeadlineTimer,
 } from "./registry.js";
 import { installOperatorChatBridge, type OperatorChatBridge } from "./request-entries.js";
-import { ensureOperatorCard } from "./store.js";
 
 /**
  * A chat manages the questions it asked the operator: ask, list, update,
