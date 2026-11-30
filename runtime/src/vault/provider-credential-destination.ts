@@ -59,7 +59,12 @@ export type KeyLinkConfirmFacts = {
   provider: string;
   /** The URL origin (scheme, host and port) the connection sends the key to. */
   host: string;
+  /** That origin with the endpoint's path: where on the host the key goes. */
+  endpoint: string;
 };
+
+/** The tag a phone line's own secrets carry (`voice/telephony/secrets.ts`). */
+const PHONE_LINE_TAG = "phone-line";
 
 /** How long after capture an item counts as typed for the connection being made now. */
 export const FRESH_CAPTURE_WINDOW_MS = 30 * 60_000;
@@ -189,6 +194,32 @@ export function endpointOrigin(url: string | undefined): string | undefined {
   }
 }
 
+/**
+ * An endpoint as the link rule compares it: its origin and its path segments, dot segments resolved by the URL parser
+ * and trailing slashes dropped. Undefined for anything `endpointOrigin` refuses, and for an endpoint with a query or a
+ * fragment, which no base address carries.
+ */
+export function endpointScope(url: string | undefined): { origin: string; segments: string[]; endpoint: string } | undefined {
+  const origin = endpointOrigin(url);
+  if (!origin || !url) {
+    return undefined;
+  }
+  const parsed = new URL(url.trim());
+  if (parsed.search || parsed.hash || url.includes("?") || url.includes("#")) {
+    return undefined;
+  }
+  const path = parsed.pathname.replace(/\/+$/u, "");
+  const segments = path ? path.split("/").slice(1) : [];
+  return { origin, segments, endpoint: `${origin}${path}` };
+}
+
+/** One path is the other's start, on whole segments: `/` and `/v1` share a service, `/v1/a` and `/v1/b` do not. */
+function sameServicePath(a: readonly string[], b: readonly string[]): boolean {
+  const shorter = a.length <= b.length ? a : b;
+  const longer = shorter === a ? b : a;
+  return shorter.every((segment, index) => segment === longer[index]);
+}
+
 /** The endpoint the connection will call: the one named, or the known provider's own default. */
 function destinationEndpoint(destination: ProviderCredentialDestination): string | undefined {
   if (destination.baseUrl?.trim()) {
@@ -198,12 +229,13 @@ function destinationEndpoint(destination: ProviderCredentialDestination): string
 }
 
 /**
- * A key whose provenance names another provider (`originalProvider`), checked before the link. It may go only to a
- * host where it already goes: the destination's URL origin must be one its original provider sends it to today, as the
- * key of one of that provider's accounts (`itemEndpointsVia`). So the same service under a new connection (1p-provider's
- * key to player-one-provider, both on providers.1p.dev) links after a confirm, and no other host ever takes it: an agent
- * still cannot point an existing key at a host of its choosing. Names alone decide nothing. `facts` is what the confirm
- * names; `problem` is a refusal.
+ * A key whose provenance names another provider (`originalProvider`), checked before the link. It may go only to an
+ * endpoint where it already goes: the destination must be on an origin its original provider sends it to today, as the
+ * key of one of that provider's accounts (`itemEndpointsVia`), with one path the other's start on whole segments. So the
+ * same service under a new connection (1p-provider's key at `/` to player-one-provider at `/v1`, both on
+ * providers.1p.dev) links after a confirm, while another host, or another tenant's path on a host that splits tenants
+ * by path (`/v1/<account>/...`), never takes it: an agent still cannot point an existing key at a destination of its
+ * choosing. Names alone decide nothing. `facts` is what the confirm names; `problem` is a refusal.
  */
 export function otherProviderKeyLink(params: {
   provider: string;
@@ -219,29 +251,26 @@ export function otherProviderKeyLink(params: {
     };
   }
   const endpoint = destinationEndpoint(destination);
-  const host = endpointOrigin(endpoint);
-  if (!endpoint || !host) {
+  const target = endpointScope(endpoint);
+  if (!endpoint || !target) {
     return { problem: `${refused}, and this connection names no endpoint it could be checked against` };
   }
+  const host = target.origin;
   if (destination.knownProvider && !destination.official.map(trimSlash).includes(trimSlash(endpoint))) {
     return {
       problem: `${refused}, and ${provider} is a known provider whose connections call only its own endpoints`,
     };
   }
-  const usedAt = [
-    ...new Set(
-      (destination.itemEndpointsVia?.(originalProvider, item.id) ?? [])
-        .map(endpointOrigin)
-        .filter((origin): origin is string => origin !== undefined),
-    ),
-  ];
-  if (!usedAt.includes(host)) {
+  const usedAt = (destination.itemEndpointsVia?.(originalProvider, item.id) ?? [])
+    .map(endpointScope)
+    .filter((scope): scope is NonNullable<typeof scope> => scope !== undefined);
+  if (!usedAt.some((used) => used.origin === host && sameServicePath(used.segments, target.segments))) {
     const where =
       usedAt.length > 0
-        ? `${originalProvider} sends it to ${usedAt.join(", ")}`
+        ? `${originalProvider} sends it to ${[...new Set(usedAt.map((used) => used.endpoint))].join(", ")}`
         : `it is the key of no ${originalProvider} account`;
     return {
-      problem: `${refused}: it may go only to a host it already goes to, and ${where}, not ${host}. A key goes to a new host only when it is entered for that endpoint (the Accounts page, or a secret field)`,
+      problem: `${refused}: it may go only to an endpoint it already goes to, and ${where}, not ${target.endpoint}. A key goes to a new endpoint only when it is entered for it (the Accounts page, or a secret field)`,
     };
   }
   return {
@@ -253,6 +282,7 @@ export function otherProviderKeyLink(params: {
       originalProvider,
       provider,
       host,
+      endpoint: target.endpoint,
     },
   };
 }
@@ -271,16 +301,18 @@ export function ownImportKeyLink(params: {
   const { provider, item, destination } = params;
   const provenance = item.metadata.provenance;
   const requestedBy = destination.requestedBy?.trim();
-  const host = endpointOrigin(destination.baseUrl);
+  const target = endpointScope(destination.baseUrl);
   if (
     !requestedBy ||
-    !host ||
+    !target ||
     destination.knownProvider ||
     destination.attributedOnly ||
     provenance?.sourceType !== "agent-import" ||
     provenance.provider?.trim() ||
     item.creator.principalType !== "agent" ||
-    item.creator.principalId !== requestedBy
+    item.creator.principalId !== requestedBy ||
+    // A phone line's secret is minted for the line, not a value the agent made to use elsewhere.
+    item.metadata.tags.includes(PHONE_LINE_TAG)
   ) {
     return undefined;
   }
@@ -293,7 +325,8 @@ export function ownImportKeyLink(params: {
       createdBy: requestedBy,
       generated: item.metadata.tags.includes("agent-generated"),
       provider,
-      host,
+      host: target.origin,
+      endpoint: target.endpoint,
     },
   };
 }

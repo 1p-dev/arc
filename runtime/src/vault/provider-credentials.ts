@@ -37,8 +37,8 @@ export class ProviderKeyLinkConfirmNeededError extends ProviderVaultCredentialIn
   constructor(facts: KeyLinkConfirmFacts) {
     super(
       facts.reason === "other-provider"
-        ? `credentialRef "${facts.itemTitle}" was stored for ${facts.originalProvider}; connecting it as ${facts.provider} sends it to ${facts.host}, where ${facts.originalProvider} already sends it. It links after a confirm (the providers tool's connect asks for one)`
-        : `credentialRef "${facts.itemTitle}" is a key ${facts.createdBy} put in the Vault itself; connecting it as ${facts.provider} sends it to ${facts.host}. It links after a confirm (the providers tool's connect asks for one)`,
+        ? `credentialRef "${facts.itemTitle}" was stored for ${facts.originalProvider}; connecting it as ${facts.provider} sends it to ${facts.endpoint}, where ${facts.originalProvider} already sends it. It links after a confirm (the providers tool's connect asks for one)`
+        : `credentialRef "${facts.itemTitle}" is a key ${facts.createdBy} put in the Vault itself; connecting it as ${facts.provider} sends it to ${facts.endpoint}. It links after a confirm (the providers tool's connect asks for one)`,
     );
     this.name = "ProviderKeyLinkConfirmNeededError";
     this.facts = facts;

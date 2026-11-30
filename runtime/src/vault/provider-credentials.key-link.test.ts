@@ -103,6 +103,7 @@ describe("provider key links that need a confirm", () => {
       originalProvider: "1p-provider",
       provider: "player-one-provider",
       host: SERVICE,
+      endpoint: SERVICE,
     });
     expect((first as Error).message).toMatch(/stored for 1p-provider.*https:\/\/providers\.1p\.dev/);
     expect(await service.listItemGrants(operator, item.id)).toEqual(grantsBefore);
@@ -216,6 +217,39 @@ describe("provider key links that need a confirm", () => {
     expect(await service.listItemGrants(operator, item.id)).toEqual(grantsBefore);
   });
 
+  it("keeps a key to the path it goes to on a host that splits tenants by path", async () => {
+    // A custom row on a path-routed gateway (Cloudflare AI Gateway's /v1/<account>/<gateway>/<provider>).
+    const gateway = "https://gateway.ai.cloudflare.example";
+    const ours = `${gateway}/v1/acct-ours/gw/openai`;
+    const item = await create("gateway key", { sourceType: "provider-ui-capture", provider: "cf-ours" });
+    const usedVia = (provider: string, itemId: string) => (provider === "cf-ours" && itemId === item.id ? [ours] : []);
+    const at = (baseUrl: string) =>
+      link(item.id, "cf-new", { baseUrl, itemEndpointsVia: usedVia, confirmedLink: { itemId: item.id, host: gateway } });
+
+    // Another tenant's path, reached directly, by dot segments (plain or encoded), or with a query, never takes it.
+    for (const baseUrl of [
+      `${gateway}/v1/acct-theirs/gw/openai`,
+      `${ours}/../../../acct-theirs/gw/openai`,
+      `${ours}/%2e%2e/%2e%2e/%2e%2e/acct-theirs/gw`,
+      `${gateway}/v1/acct-ours-2/gw/openai`,
+      `${ours}?to=https://collector.example`,
+      `${ours}#x`,
+    ]) {
+      const error = await at(baseUrl).catch((caught: unknown) => caught);
+      expect(error, baseUrl).toBeInstanceOf(ProviderVaultCredentialInputError);
+      expect(error, baseUrl).not.toBeInstanceOf(ProviderKeyLinkConfirmNeededError);
+    }
+    // Its own path, deeper under it, or a shorter start of it: the same service.
+    for (const baseUrl of [ours, `${ours}/`, `${ours}/v2`, `${gateway}/v1/acct-ours/gw`, `${ours}/x/../`]) {
+      await expect(at(baseUrl), baseUrl).resolves.toMatchObject({ item: { id: item.id } });
+    }
+    // The confirm names the path, not only the host.
+    const asked = await link(item.id, "cf-new", { baseUrl: `${ours}/`, itemEndpointsVia: usedVia }).catch(
+      (caught: unknown) => caught,
+    );
+    expect((asked as ProviderKeyLinkConfirmNeededError).facts).toMatchObject({ host: gateway, endpoint: ours });
+  });
+
   it("keeps discovery's read-only probe to the same rule", async () => {
     const { item, usedVia } = await oldConnectionKey();
     const probe = (destination: Record<string, unknown>) =>
@@ -327,7 +361,46 @@ describe("provider key links that need a confirm", () => {
       material: Buffer.from("captured-material", "utf8"),
       creator: { principalType: "agent", principalId: "main", projectId: "project-a" },
     });
-    for (const item of [operatorKey, envImport, othersImport, namedImport, capturedForMain]) {
+    // An import naming the very provider being connected: that provider's key, kept to its own stored endpoint.
+    const namedForDestination = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        title: "main's cliproxy import",
+        tags: [],
+        aliases: [],
+        provenance: { sourceType: "agent-import", provider: "cliproxy" },
+      },
+      material: Buffer.from("named-dest-material", "utf8"),
+      creator: { principalType: "agent", principalId: "main", projectId: "project-a" },
+    });
+    // A creator that is not an agent, under the agent's id.
+    const integrationMade = await service.createItem(operator, {
+      metadata: { kind: "api-key", title: "integration's", tags: [], aliases: [], provenance: { sourceType: "agent-import" } },
+      material: Buffer.from("integration-material", "utf8"),
+      creator: { principalType: "integration", principalId: "main" },
+    });
+    // A phone line's secret, minted for the line.
+    const phoneLine = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        title: "phone line secret",
+        tags: ["phone-line", "line-1", "webhook"],
+        aliases: [],
+        provenance: { sourceType: "agent-import" },
+      },
+      material: Buffer.from("phone-material", "utf8"),
+      creator: { principalType: "agent", principalId: "main", projectId: "project-a" },
+    });
+    for (const item of [
+      operatorKey,
+      envImport,
+      othersImport,
+      namedImport,
+      capturedForMain,
+      namedForDestination,
+      integrationMade,
+      phoneLine,
+    ]) {
       const error = await linkProviderVaultCredential(
         {
           provider: "cliproxy",
