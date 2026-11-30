@@ -3,9 +3,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanup, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_FAMILIES, resolveProviderFamily } from "@/components/modelProviders";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { MENU_LOGO_PLATES, PROVIDER_LOGOS, PROVIDERS_WITHOUT_LOGO } from "@/lib/providerLogos";
 import { parseJsonc } from "@/test/helpers/models";
 import { renderAddAccount } from "@/test/helpers/add-account";
@@ -308,4 +309,28 @@ describe("a search provider's connect card", () => {
       expect(shown.get(id), `the ${id} card draws its logo`).toBe(`/provider-logos/${id}.svg`);
     }
   });
+});
+
+describe("CLIProxyAPI and Player One Provider logos", () => {
+  it("gives CLIProxyAPI its own logo in PROVIDER_LOGOS, ProviderLogo, and its model family", () => {
+    expect(NO_LOGO.cliproxy, "cliproxy has a logo, so it is not listed in PROVIDERS_WITHOUT_LOGO").toBeUndefined();
+    expect(PROVIDER_LOGOS.cliproxy?.src).toBe("/provider-logos/cliproxy.png");
+    expect(resolveProviderFamily("cliproxy")).toMatchObject({
+      id: "cliproxy",
+      label: "CLIProxyAPI",
+      logo: "/provider-logos/cliproxy.png",
+    });
+    const { container } = render(<ProviderLogo providerId="cliproxy" name="CLIProxyAPI" />);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/provider-logos/cliproxy.png");
+  });
+
+  it.each(["player-one-provider", "1p-provider", "1p-provider-openai"] as const)(
+    "maps %s to the approved Player One mark in PROVIDER_LOGOS, ProviderLogo, and model pickers",
+    (provider) => {
+      expect(PROVIDER_LOGOS[provider]?.src).toBe("/icon-192.png");
+      expect(resolveProviderFamily(provider).logo).toBe("/icon-192.png");
+      const { container } = render(<ProviderLogo providerId={provider} name={provider} />);
+      expect(container.querySelector("img")?.getAttribute("src")).toBe("/icon-192.png");
+    },
+  );
 });

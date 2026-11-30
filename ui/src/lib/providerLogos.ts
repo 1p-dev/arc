@@ -26,6 +26,7 @@ const GOOGLE = { src: "/google-logo.png" };
 const OLLAMA = { src: "/ollama-logo.png" };
 const GROK = { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" };
 const ZAI = { src: "/zai-logo.svg" };
+const PLAYER_ONE = { src: "/icon-192.png" };
 
 /** A file under `/provider-logos/`. */
 const file = (name: string): ProviderLogoAsset => ({ src: `/provider-logos/${name}` });
@@ -50,7 +51,6 @@ export const PROVIDERS_WITHOUT_LOGO: Readonly<Record<string, string>> = {
   // interface, and its trademark guidelines need written permission for any
   // other use of the AWS Marks.
   "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
-  cliproxy: "the operator's own CLIProxyAPI router, with no bundled brand mark",
   "copilot-proxy": "the operator's own local proxy, with no brand of its own",
   "player-one-dev-fake": "a development fixture",
 };
@@ -83,9 +83,17 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   "kimi-coding": KIMI,
   moonshot: KIMI,
   typesafe: file("typesafe.png"),
-  // Player One Provider and Player One Voice: Player One's own mark.
-  "player-one-provider": { src: "/icon-192.png" },
-  "player-one-voice": { src: "/icon-192.png" },
+  // CLIProxyAPI's mark (Router-For.ME org avatar), from its official desktop
+  // client repo router-for-me/EasyCLIProxyAPI, path
+  // src-tauri/icons/128x128@2x.png at commit
+  // 015407c6f2853a0068ddb2a547ee945178050f6c (256x256 PNG, MIT licence).
+  cliproxy: file("cliproxy.png"),
+  // Player One Provider (including the 1p-provider / 1p-provider-openai
+  // account ids) and Player One Voice: Player One's own approved mark.
+  "player-one-provider": PLAYER_ONE,
+  "1p-provider": PLAYER_ONE,
+  "1p-provider-openai": PLAYER_ONE,
+  "player-one-voice": PLAYER_ONE,
   venice: file("venice.svg"),
   perplexity: file("perplexity.svg"),
   xiaomi: XIAOMI,

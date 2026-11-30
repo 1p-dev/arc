@@ -1170,6 +1170,7 @@ export const USER_ADDRESS_PROVIDER_CARDS: Readonly<Record<string, KnownProviderC
     auth: "api_key",
     description: "Connect your own CLIProxyAPI router with its address and client key",
     keyPlaceholder: "CLIProxyAPI client key",
+    logo: "cliproxy.png",
     baseUrlField: {
       label: "Router address",
       placeholder: "https://router.example.com",

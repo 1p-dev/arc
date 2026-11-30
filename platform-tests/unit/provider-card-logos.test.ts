@@ -31,7 +31,6 @@ describe("the runtime's connect cards", () => {
   });
 
   // Amazon Bedrock: AWS's terms do not cover its marks in a product interface.
-  // CLIProxyAPI: the operator's own router, with no bundled brand mark.
   it.each(logoless)("%s shows initials on purpose, so its card names no logo and the UI has none", (provider, logo) => {
     expect(logo, `${provider} is listed as logo-less but its card names one`).toBeUndefined();
     expect(PROVIDER_LOGOS[provider], `${provider} is listed as logo-less but the UI has a logo`).toBeUndefined();
