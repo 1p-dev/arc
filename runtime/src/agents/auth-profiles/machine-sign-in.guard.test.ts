@@ -50,7 +50,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     branches: 2,
     machine: "OAuth only (default selector + core provider/type ownership guard)",
   },
-  "src/agents/cooldown/usage-provider.ts": { branches: 2, machine: "no key resolved, so no meter read" },
+  "src/agents/cooldown/usage-provider.ts": {
+    branches: 4,
+    machine: "no key resolved, so no meter read; never marked a key account (B-5b)",
+  },
   "src/agents/harnesses/setup-options.ts": { branches: 1, machine: "a catalogue plan, not a credential" },
   "src/agents/model-auth-label.ts": { branches: 2, machine: "its own label" },
   "src/agents/model-auth.ts": { branches: 1, machine: "not an API key; resolves to nothing" },
