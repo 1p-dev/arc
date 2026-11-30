@@ -6,14 +6,23 @@
 
 import { randomUUID } from "node:crypto";
 import { createDeadlineTimer, type DeadlineTimer } from "../channels/operator/deadline-timer.js";
-import { readOperatorChannelConfig } from "../channels/operator/store.js";
+import {
+  ensureOperatorChannelConfigMigrated,
+  readMigratedOperatorRouting,
+  type OperatorChannelConfigPaths,
+} from "../channels/operator/store.js";
 import { emitContactsChanged } from "../flowdown/runtime/contact-events.js";
-import { getContact, getPrimaryContact, MAIN_LIST_ID } from "../flowdown/runtime/contacts.js";
+import {
+  getContact,
+  getPrimaryContact,
+  listContactCardChannelRows,
+  MAIN_LIST_ID,
+} from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { listNotificationChannelDeclarations } from "./declarations.js";
+import type { ContactChannelCardRow } from "./card-rows.js";
 import {
   BUILT_IN_MODE_IDS,
   buildStartingModesSeed,
@@ -331,48 +340,13 @@ export function resolveModeContactId(contactId?: string): string {
 }
 
 /**
- * Build the channel rows visible on a contact's card for mode warning evaluation,
- * strictly from stored contact_channels plus declared self-registered channels on
- * the primary operator card (zero hardcoded channel names, D11).
- *
- * Reads `listNotificationChannelDeclarations()` once per call (never inside a
- * per-row loop, avoiding repeated runtime-snapshot reads) and attaches live
- * capabilities so `evaluateModeWarnings` treats disabled/unconfigured channels
- * (`availability.ok === false`) as unreachable.
- *
- * Note: replaced by N-05's `listContactCardChannelRows(contactId)` on rebase.
+ * Return the channel rows visible on a contact's card in card order (persisted
+ * `contact_channels` plus live self-registered channels on the primary operator
+ * card, via N-05's `listContactCardChannelRows`) for mode ref resolution and
+ * `urgent_goes_nowhere` warning evaluation.
  */
-export function listModeCardRowsForContact(contactId: string): ModeResolvableCardRow[] {
-  const declarationsByChannel = new Map(
-    listNotificationChannelDeclarations().map((decl) => [decl.id.trim().toLowerCase(), decl]),
-  );
-  const stored = getContact(contactId)?.channels ?? [];
-  const rows: ModeResolvableCardRow[] = stored.map((row) => {
-    const channelId = row.channel.trim().toLowerCase();
-    const capabilities = declarationsByChannel.get(channelId);
-    return {
-      id: row.id,
-      channel: channelId,
-      ...(capabilities ? { capabilities } : {}),
-    };
-  });
-  if (!isPrimaryOperatorContact(contactId)) {
-    return rows;
-  }
-  const existingChannels = new Set(rows.map((row) => row.channel));
-  for (const [channelId, decl] of declarationsByChannel) {
-    if (decl.hidden || decl.addressing.kind !== "self-registered") {
-      continue;
-    }
-    if (decl.addressing.unit !== "browser" && !decl.availability.ok) {
-      continue;
-    }
-    if (!existingChannels.has(channelId)) {
-      existingChannels.add(channelId);
-      rows.push({ id: `self:${channelId}`, channel: channelId, capabilities: decl });
-    }
-  }
-  return rows;
+export function listModeCardRowsForContact(contactId: string): ContactChannelCardRow[] {
+  return listContactCardChannelRows(contactId);
 }
 
 function readModeRow(contactId: string, modeId: string): ContactNotificationMode | null {
@@ -436,24 +410,25 @@ function notifyModeChange(contactId: string, active: ActiveContactMode | null, n
   emitContactsChanged([contactId]);
 }
 
-function readLegacyOperatorRoutingSafe(): LegacyOperatorRouting | undefined {
-  try {
-    return readOperatorChannelConfig().routing;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Seed the five starting modes (`Current`, `Work`, `Home`, `Travelling`, `Sleep`)
  * idempotently for the primary operator contact, with `Current` active on day one (A5).
  * Non-operator contacts are never seeded (A6).
  *
+ * Seeds `Current` only after N-05's `ensureOperatorChannelConfigMigrated()` has
+ * completed, reading the migrated routing map via `readMigratedOperatorRouting()`.
+ * Migration or read errors propagate (P2-2) so a failed read can never freeze
+ * `Current` without the operator's existing channels.
+ *
  * Returns true if seeding actually inserted rows; false if already seeded or non-operator.
  */
 export function ensureOperatorModesSeeded(
   contactId?: string,
-  options?: { readonly legacyRouting?: LegacyOperatorRouting; readonly now?: number },
+  options?: {
+    readonly legacyRouting?: LegacyOperatorRouting;
+    readonly operatorConfigPaths?: OperatorChannelConfigPaths;
+    readonly now?: number;
+  },
 ): boolean {
   const resolvedContactId = resolveModeContactId(contactId);
   if (!isPrimaryOperatorContact(resolvedContactId)) {
@@ -470,8 +445,14 @@ export function ensureOperatorModesSeeded(
     return false;
   }
 
-  const legacyRouting = options?.legacyRouting ?? readLegacyOperatorRoutingSafe();
-  const seed = buildStartingModesSeed(legacyRouting);
+  let operatorRouting: LegacyOperatorRouting | undefined;
+  if (options?.legacyRouting !== undefined) {
+    operatorRouting = options.legacyRouting;
+  } else {
+    ensureOperatorChannelConfigMigrated(options?.operatorConfigPaths);
+    operatorRouting = readMigratedOperatorRouting(options?.operatorConfigPaths) ?? undefined;
+  }
+  const seed = buildStartingModesSeed(operatorRouting);
   const nowIso = new Date(options?.now ?? Date.now()).toISOString();
 
   return runImmediateTransaction(() => {

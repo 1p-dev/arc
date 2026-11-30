@@ -76,11 +76,14 @@ function makeWsClient(scopes: string[]) {
 describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)", () => {
   let tmpDir: string;
   let prevStateDir: string | undefined;
+  let prevHome: string | undefined;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "arc-modes-rpc-"));
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevHome = process.env.PLAYER_ONE_HOME;
     process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    process.env.PLAYER_ONE_HOME = tmpDir;
     setOrchestrationDbPathForTests(path.join(tmpDir, "orchestration.db"));
     clearNotificationChannelsForTests();
     stopContactModeExpiryScheduler();
@@ -95,6 +98,11 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
       process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+    }
+    if (prevHome === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = prevHome;
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });

@@ -4,8 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contactListApplier } from "../backup/apply-knowledge.js";
 import { flowArchiveSegment } from "../backup/pack.js";
+import { ensureOperatorChannelConfigMigrated, OperatorConfigMigrationReadError } from "../channels/operator/store.js";
 import { onContactsChanged } from "../flowdown/runtime/contact-events.js";
-import { addChannel, createContact, MAIN_LIST_ID } from "../flowdown/runtime/contacts.js";
+import { addChannel, createContact, MAIN_LIST_ID, reorderChannels } from "../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import {
   closeOrchestrationDb,
@@ -105,11 +106,14 @@ function registerFakeSelfRegisteredChannels(opts: { phoneAvailable: boolean }) {
 describe("contact modes store (N-06)", () => {
   let tmpDir: string;
   let prevStateDir: string | undefined;
+  let prevHome: string | undefined;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "arc-modes-store-"));
     prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    prevHome = process.env.PLAYER_ONE_HOME;
     process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    process.env.PLAYER_ONE_HOME = tmpDir;
     setOrchestrationDbPathForTests(path.join(tmpDir, "orchestration.db"));
     clearNotificationChannelsForTests();
     stopContactModeExpiryScheduler();
@@ -125,33 +129,23 @@ describe("contact modes store (N-06)", () => {
     } else {
       process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
     }
+    if (prevHome === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = prevHome;
+    }
     vi.useRealTimers();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("seeds the starting set from a real masked operator.json and reproduces its routing on day one", () => {
+  it("migrates a real masked operator.json through N-05 and reproduces its routing in Current mode on day one", () => {
     fs.writeFileSync(path.join(tmpDir, "operator.json"), JSON.stringify(OPERATOR_JSON_FIXTURE), "utf8");
     registerFakeSelfRegisteredChannels({ phoneAvailable: true });
 
     const operator = ensureOperatorCard();
-    addChannel({
-      contactId: operator.id,
-      channel: "telegram",
-      address: "masked-telegram-chat-1",
-      urgencies: [],
-      priority: 0,
-      verified: true,
-    });
-    addChannel({
-      contactId: operator.id,
-      channel: "email",
-      account: "masked-email-account",
-      address: "masked-operator@example.test", // pii-ok: synthetic masked test fixture
-      urgencies: [],
-      priority: 0,
-      verified: true,
-    });
 
+    // No manual addChannel calls: ensureOperatorModesSeeded runs N-05's migration first
+    // (populating contact_channels + operator_channel_routing) and seeds Current from it.
     const first = listContactModes();
     expect(first.contactId).toBe(operator.id);
     expect(first.modes.map((m) => m.id)).toEqual(["current", "work", "home", "travelling", "sleep"]);
@@ -170,7 +164,9 @@ describe("contact modes store (N-06)", () => {
       low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
     });
 
+    // N-05's listContactCardChannelRows returns migrated telegram + email rows plus self-registered in-app & push.
     const cardRows = listModeCardRowsForContact(operator.id);
+    expect(cardRows.map((row) => row.channel)).toEqual(["telegram", "email", "in-app", "push"]);
     expect(resolveModeChannelRefs(currentMode.routing.urgent.channels, cardRows).map((s) => s.channel)).toEqual([
       "telegram",
       "in-app",
@@ -186,6 +182,33 @@ describe("contact modes store (N-06)", () => {
       "in-app",
     ]);
 
+    // Reordering channels on the contact card (N-05) immediately controls "*" resolution order.
+    const emailRow = cardRows.find((row) => row.channel === "email")!;
+    const telegramRow = cardRows.find((row) => row.channel === "telegram")!;
+    reorderChannels(operator.id, [emailRow.id, telegramRow.id]);
+    const reorderedRows = listModeCardRowsForContact(operator.id);
+    expect(resolveModeChannelRefs(["*"], reorderedRows).map((s) => s.channel)).toEqual([
+      "email",
+      "telegram",
+      "in-app",
+      "push",
+    ]);
+
+    // Without a registered phone, push is omitted from card rows and Current resolves to telegram + in-app on all levels.
+    clearNotificationChannelsForTests();
+    registerFakeSelfRegisteredChannels({ phoneAvailable: false });
+    const rowsWithoutPhone = listModeCardRowsForContact(operator.id);
+    expect(resolveModeChannelRefs(currentMode.routing.urgent.channels, rowsWithoutPhone).map((s) => s.channel)).toEqual(
+      ["telegram", "in-app"],
+    );
+    expect(resolveModeChannelRefs(currentMode.routing.normal.channels, rowsWithoutPhone).map((s) => s.channel)).toEqual(
+      ["telegram", "in-app"],
+    );
+    expect(resolveModeChannelRefs(currentMode.routing.low.channels, rowsWithoutPhone).map((s) => s.channel)).toEqual([
+      "telegram",
+      "in-app",
+    ]);
+
     // Seeding is idempotent and does not resurrect deleted or edited built-in modes.
     deleteContactMode({ modeId: "travelling" });
     updateContactMode({ modeId: "work", instructions: "Keep it brief." });
@@ -193,6 +216,78 @@ describe("contact modes store (N-06)", () => {
     const after = listContactModes();
     expect(after.modes.map((m) => m.id)).toEqual(["current", "work", "home", "sleep"]);
     expect(after.modes.find((m) => m.id === "work")?.instructions).toBe("Keep it brief.");
+  });
+
+  it("seeds Current from migrated DB routing even after operator.json is absent, and handles canonical keys through migration", () => {
+    const operatorJsonPath = path.join(tmpDir, "operator.json");
+    fs.writeFileSync(
+      operatorJsonPath,
+      JSON.stringify({
+        channels: OPERATOR_JSON_FIXTURE.channels,
+        routing: {
+          urgent: ["telegram", "in-app"],
+          normal: ["telegram", "in-app"],
+          low: ["telegram"],
+          default: [],
+        },
+      }),
+      "utf8",
+    );
+    registerFakeSelfRegisteredChannels({ phoneAvailable: true });
+
+    // Run N-05 migration first, then remove operator.json to prove seeding reads operator_channel_routing, not disk.
+    const migration = ensureOperatorChannelConfigMigrated();
+    expect(migration.alreadyMigrated).toBe(false);
+    fs.unlinkSync(operatorJsonPath);
+
+    const seeded = listContactModes();
+    const current = seeded.modes.find((m) => m.id === "current")!;
+    expect(current.routing).toEqual({
+      urgent: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
+      low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+    });
+  });
+
+  it("throws and leaves modes unseeded when operator.json or migrated routing fails to read (P2-2)", () => {
+    const operatorJsonPath = path.join(tmpDir, "operator.json");
+    fs.writeFileSync(operatorJsonPath, "{corrupt json", "utf8");
+    const operator = ensureOperatorCard();
+    const db = getOrchestrationDb();
+
+    // Corrupt operator.json before migration must throw rather than seeding Current with empty routing.
+    expect(() => ensureOperatorModesSeeded(operator.id)).toThrow(OperatorConfigMigrationReadError);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM contact_modes WHERE contactId = ?").get(operator.id)).toEqual({
+      n: 0,
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM contact_active_modes WHERE contactId = ?").get(operator.id)).toEqual({
+      n: 0,
+    });
+
+    // Once operator.json is repaired, migration and seeding succeed with the operator's real channels.
+    fs.writeFileSync(operatorJsonPath, JSON.stringify(OPERATOR_JSON_FIXTURE), "utf8");
+    expect(ensureOperatorModesSeeded(operator.id)).toBe(true);
+    expect(listContactModes(operator.id).modes.find((m) => m.id === "current")?.routing).toEqual({
+      urgent: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
+      low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+    });
+
+    // Clear modes and corrupt the migrated DB row: readMigratedOperatorRouting must throw and leave modes unseeded.
+    db.prepare("DELETE FROM contact_active_modes WHERE contactId = ?").run(operator.id);
+    db.prepare("DELETE FROM contact_modes WHERE contactId = ?").run(operator.id);
+    db.prepare("UPDATE operator_channel_routing SET routing = ? WHERE contactId = ?").run(
+      "{not-valid-json",
+      operator.id,
+    );
+
+    expect(() => ensureOperatorModesSeeded(operator.id)).toThrow(OperatorConfigMigrationReadError);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM contact_modes WHERE contactId = ?").get(operator.id)).toEqual({
+      n: 0,
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM contact_active_modes WHERE contactId = ?").get(operator.id)).toEqual({
+      n: 0,
+    });
   });
 
   it("leaves non-operator contacts without modes by default (A6)", () => {
