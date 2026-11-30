@@ -15,18 +15,22 @@ import type { FanOutRan } from "./context-search-fanout.js";
 
 const stubs = vi.hoisted(() => ({
   sent: [] as Candidate[],
+  refused: undefined as string | undefined,
 }));
 
 vi.mock("./context-search-ranked.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-ranked.js")>()),
-  gatherRankedCandidates: async () => ({
-    kind: "candidates",
-    fan: fakeFan(),
-    sent: stubs.sent,
-    overBudget: [],
-    unjudgeable: [],
-    notSearched: null,
-  }),
+  gatherRankedCandidates: async () =>
+    stubs.refused
+      ? { kind: "refused" as const, text: stubs.refused }
+      : {
+          kind: "candidates" as const,
+          fan: fakeFan(),
+          sent: stubs.sent,
+          overBudget: [],
+          unjudgeable: [],
+          notSearched: null,
+        },
 }));
 
 import {
@@ -35,6 +39,8 @@ import {
   type HydratedSearchResult,
   type HydrateLogExtra,
 } from "./context-search-hydrated.js";
+import { classifyContextSearchCall } from "./context-search-ranked.js";
+import { RAW_RETRY_AFTER_FAILURE_LINE } from "./context-search-rankers.js";
 import { readHydrateOptions } from "./hydrate/options.js";
 import { alreadyHaveFrom, mergeHydratedRecord, type SessionHydratedRecord } from "./hydrate/record.js";
 
@@ -175,6 +181,7 @@ function lastPlan(h: Harness): HydrateLogExtra {
 
 beforeEach(() => {
   stubs.sent = CANDIDATES;
+  stubs.refused = undefined;
 });
 
 describe("a fresh chat's first search", () => {
@@ -464,13 +471,71 @@ describe("when a group's judge fails", () => {
     expect(out.split("\n")[0]).toContain("memory");
   });
 
-  it("when every group fails, the result says judging failed and returns nothing", async () => {
+  it("when every group times out, returns nothing ranked and offers raw: true as an explicit option", async () => {
+    const h = harness();
+    const timeoutReason = "could not reach TypeSafe: The operation was aborted due to timeout";
+    h.deps.judgeGroup = async () => ({ ok: false, reason: timeoutReason, latencyMs: 3000 });
+    const out = await search(h);
+    expect(out).toBe(
+      [
+        `context_search: judging failed (skills: ${timeoutReason}; tools: ${timeoutReason}; memory: ${timeoutReason}; text: ${timeoutReason}). Nothing returned.`,
+        RAW_RETRY_AFTER_FAILURE_LINE,
+      ].join("\n"),
+    );
+    expect(out).not.toContain(SKILL_BODY);
+    expect(out).not.toContain(NOTE_TEXT);
+    expect(h.state.attached).toEqual([]);
+    expect(classifyContextSearchCall({ ...PARAMS, raw: true })).toEqual({ mode: "raw" });
+  });
+
+  it("when no ranker is available, returns nothing and offers raw: true for a searchable request", async () => {
+    const h = harness();
+    h.deps.chooseRanker = () => null;
+    h.deps.noRankerReason = () => "no judgement or chat model is available to rank";
+    const out = await search(h);
+    expect(out).toBe(
+      [
+        "context_search: judging failed (no judgement or chat model is available to rank). Nothing returned.",
+        RAW_RETRY_AFTER_FAILURE_LINE,
+      ].join("\n"),
+    );
+    expect(h.state.attached).toEqual([]);
+  });
+
+  it("omits the raw: true offer when the request has neither query nor keywords", async () => {
     const h = harness();
     for (const group of ["skills", "tools", "memory", "text", "other"]) {
       h.failGroups.add(group);
     }
+    const result = await handleHydratedSearch(
+      CTX,
+      { brief: PARAMS.brief },
+      PARAMS.brief,
+      readHydrateOptions({}),
+      h.deps,
+    );
+    const out = result.content[0].text;
+    expect(out).toMatch(/^context_search: judging failed \(.+\)\. Nothing returned\.$/);
+    expect(out).not.toContain("raw: true");
+    expect(h.state.attached).toEqual([]);
+  });
+
+  it("when no candidates match, preserves empty-result semantics without judging failure or raw hint", async () => {
+    stubs.sent = [];
+    const h = harness();
     const out = await search(h);
-    expect(out).toMatch(/judging failed/);
+    expect(out).not.toContain("judging failed");
+    expect(out).not.toContain(RAW_RETRY_AFTER_FAILURE_LINE);
+    expect(h.state.attached).toEqual([]);
+  });
+
+  it("when source access is refused, preserves the refusal without judging failure or raw hint", async () => {
+    stubs.refused = "context_search: source fold:private is not accessible to this chat.";
+    const h = harness();
+    const out = await search(h);
+    expect(out).toBe(stubs.refused);
+    expect(out).not.toContain("judging failed");
+    expect(out).not.toContain("raw: true");
     expect(h.state.attached).toEqual([]);
   });
 });

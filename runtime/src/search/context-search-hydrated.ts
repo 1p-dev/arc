@@ -32,6 +32,7 @@ import {
   buildRankedSearchLog,
   CHAT_RANKER_FLOOR,
   RANKER_THRESHOLDS,
+  RAW_RETRY_AFTER_FAILURE_LINE,
   type RankedSearchLog,
 } from "./context-search-rankers.js";
 import type { ContextSearchParams, UnifiedResult } from "./context-search-shared.js";
@@ -126,6 +127,25 @@ function problemsNote(problems: readonly string[]): string[] {
   return problems.length > 0 ? [`Also: ${problems.join("; ")}.`] : [];
 }
 
+/** True when retrying the same request with `raw: true` runs an unranked search
+ *  rather than a management action or the bare sources listing. */
+function supportsRawRetry(params: ContextSearchParams): boolean {
+  if (params.action) {
+    return false;
+  }
+  return (
+    (typeof params.query === "string" && params.query.trim().length > 0) ||
+    (typeof params.keywords === "string" && params.keywords.trim().length > 0)
+  );
+}
+
+/** Decision 13 (D-594d31b8a648): return nothing when judging fails, and offer
+ *  `raw: true` as an explicit option only when the same request supports it. */
+function renderJudgingFailure(reason: string, offerRaw: boolean): string {
+  const head = `context_search: judging failed (${reason}). Nothing returned.`;
+  return offerRaw ? `${head}\n${RAW_RETRY_AFTER_FAILURE_LINE}` : head;
+}
+
 export async function handleHydratedSearch(
   ctx: RankedSearchContext,
   params: ContextSearchParams,
@@ -192,7 +212,7 @@ export async function handleHydratedSearch(
     const reason = deps.noRankerReason?.() ?? "no judgement or chat model is available to rank";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));
     return hydratedSearchResult(
-      withLead(`context_search: judging failed (${reason}). Nothing returned.`, [...lead, ...problemsNote(problems)]),
+      withLead(renderJudgingFailure(reason, supportsRawRetry(params)), [...lead, ...problemsNote(problems)]),
     );
   }
 
@@ -207,7 +227,7 @@ export async function handleHydratedSearch(
       merged.failed.map((f) => `${f.group}: ${f.reason}`).join("; ") || "the judge named none of the candidates";
     deps.log(buildLog({ outcome: "failed", reason, sentUnranked: sent, overBudget, unjudgeable }));
     return hydratedSearchResult(
-      withLead(`context_search: judging failed (${reason}). Nothing returned.`, [...lead, ...problemsNote(problems)]),
+      withLead(renderJudgingFailure(reason, supportsRawRetry(params)), [...lead, ...problemsNote(problems)]),
     );
   }
 
