@@ -56,7 +56,8 @@ function stampProviderIssue(snapshot: ProviderUsageSnapshot, auth: ProviderAuth)
   if (snapshot.issue) {
     return snapshot;
   }
-  const credentialType = auth.profileId ? "oauth" : "api_key";
+  // A stored key read on its own carries a profileId too (B-5b), so its explicit type wins over the inference.
+  const credentialType = auth.credentialType === "api_key" || !auth.profileId ? "api_key" : "oauth";
   const issue =
     snapshot.error === "Signed out"
       ? presentProviderIssue({
@@ -265,11 +266,16 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
       }
     },
   });
+  // A stored key read on its own (B-5b) is held to the unscoped rule below: before it carried a profileId, a key whose
+  // read ended in an ignored error showed nothing, and it still shows nothing.
+  const keyProfiles = new Set(
+    auths.filter((auth) => auth.credentialType === "api_key" && auth.profileId).map((auth) => auth.profileId),
+  );
   const providers = summary.providers.filter((entry) => {
     // Account-scoped chips (those carrying a profileId) always render, even with
     // no live usage / an ignored error, so a connected but cooled or signed-out
     // account stays visible to the operator.
-    if (entry.profileId) {
+    if (entry.profileId && !keyProfiles.has(entry.profileId)) {
       return true;
     }
     if (entry.windows.length > 0) {

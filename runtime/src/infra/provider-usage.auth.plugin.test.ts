@@ -56,6 +56,8 @@ describe("resolveProviderAuths plugin boundary", () => {
       {
         provider: "zai",
         token: "plugin-zai-token",
+        profileId: "zai:default",
+        credentialType: "api_key",
       },
     ]);
   });
@@ -125,7 +127,7 @@ describe("resolveProviderAuths plugin boundary", () => {
       return ownAliasKey ? { token: ownAliasKey } : null;
     });
     await expect(resolveProviderAuths({ providers: ["zai"] })).resolves.toEqual([
-      { provider: "zai", token: "secret-zai-alias-key" }, // secret-scan-ok: inert fixture
+      { provider: "zai", token: "secret-zai-alias-key", profileId: "z-ai:default", credentialType: "api_key" }, // secret-scan-ok: inert fixture
     ]);
   });
 });

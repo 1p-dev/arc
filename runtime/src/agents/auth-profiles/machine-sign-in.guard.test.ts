@@ -79,7 +79,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/gateway/protocol-proxy-account-walk.ts": { branches: 1, machine: "not a key; ineligible anyway" },
   "src/gateway/routable-keys-notice.ts": { branches: 1, machine: "API key only" },
   "src/gateway/server-methods/provider-health.ts": { branches: 1, machine: "skipped: its row shows its status" },
-  "src/infra/provider-usage.auth.ts": { branches: 7, machine: "keys, tokens and OAuth only" },
+  "src/infra/provider-usage.auth.ts": {
+    branches: 7,
+    machine: "keys, tokens and OAuth only; the per-key usage reads list keys and tokens only (B-5b)",
+  },
   "src/migrations/2026-11-14-account-places-per-kind.ts": { branches: 1, machine: "not a key; serves no kind" },
   "src/migrations/filesystem-migrations.ts": { branches: 1, machine: "OAuth only" },
   "src/plugins/provider-auth-helpers.ts": { branches: 1, machine: "refused before anything is stored" },

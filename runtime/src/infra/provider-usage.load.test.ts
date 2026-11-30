@@ -176,6 +176,68 @@ describe("provider-usage.load", () => {
     expect(byId["anthropic:work"]?.accountLabel).toBe("D2");
   });
 
+  it("returns one snapshot per stored key, each with its own profileId (B-5b)", async () => {
+    resolveProviderUsageSnapshotWithPlugin.mockImplementation(async (raw: unknown) => {
+      const token = (raw as { context: { token: string } }).context.token;
+      return {
+        provider: "kimi",
+        displayName: "Kimi Code",
+        windows: [{ label: "Week", usedPercent: token === "kimi-key-one" ? 20 : 70 }], // secret-scan-ok: inert fixture
+      };
+    });
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        { provider: "kimi", token: "kimi-key-one", profileId: "kimi:default", credentialType: "api_key" }, // secret-scan-ok: inert fixture
+        { provider: "kimi", token: "kimi-key-two", profileId: "kimi:work", credentialType: "api_key" }, // secret-scan-ok: inert fixture
+      ] as ProviderAuth[],
+      mockFetch,
+    );
+
+    const byId = Object.fromEntries(summary.providers.map((p) => [p.profileId, p.windows[0]?.usedPercent]));
+    expect(byId).toEqual({ "kimi:default": 20, "kimi:work": 70 });
+  });
+
+  it("shows no tile for a stored key whose read ends in an ignored error, as before it had a profileId", async () => {
+    resolveProviderUsageSnapshotWithPlugin.mockResolvedValue({
+      provider: "kimi",
+      displayName: "Kimi Code",
+      windows: [],
+      error: "No API key",
+    });
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        { provider: "kimi", token: "kimi-key-one", profileId: "kimi:default", credentialType: "api_key" }, // secret-scan-ok: inert fixture
+        { provider: "kimi", token: "kimi-signin", profileId: "kimi:signin", credentialType: "oauth" }, // secret-scan-ok: inert fixture
+      ] as ProviderAuth[],
+      mockFetch,
+    );
+
+    // The sign-in keeps its chip (an account-scoped entry always shows); the key does not.
+    expect(summary.providers.map((p) => p.profileId)).toEqual(["kimi:signin"]);
+  });
+
+  it("describes a stored key's failed read as a key's problem, not a sign-in's", async () => {
+    resolveProviderUsageSnapshotWithPlugin.mockResolvedValue({
+      provider: "kimi",
+      displayName: "Kimi Code",
+      windows: [],
+      error: "HTTP 401: invalid key",
+    });
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [{ provider: "kimi", token: "kimi-key-one", profileId: "kimi:default", credentialType: "api_key" }] as ProviderAuth[], // secret-scan-ok: inert fixture
+      mockFetch,
+    );
+
+    expect(summary.providers[0]?.profileId).toBe("kimi:default");
+    expect(summary.providers[0]?.issue?.action).toBe("replace_credential");
+  });
+
   it("does NOT claim Signed out for an unresolvable token with no evidence at all", async () => {
     // The load-bearing negative (#499): absence of information must never
     // render the strongest claim. Before the evidence gate, an empty token

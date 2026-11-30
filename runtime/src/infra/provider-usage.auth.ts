@@ -49,8 +49,12 @@ export type ProviderAuth = {
   displayName?: string;
   /** Sanitized failure from resolving this account's credential. */
   resolutionIssue?: ProviderIssue;
-  /** Which credential family backs this account; keys the Signed-out evidence rule (#499). */
-  credentialType?: "oauth" | "token";
+  /**
+   * Which credential family backs this account; keys the Signed-out evidence rule (#499). `"api_key"` marks one
+   * stored key or token of an `authMode: "api-key"` provider, read on its own (router plan v2, B-5b): its read
+   * problems are described as a key's, and an ignored error on it shows no tile, as before it carried a profileId.
+   */
+  credentialType?: "oauth" | "token" | "api_key";
   /**
    * Narrow refresh-chain state for the canon availability predicates (#499).
    * The projection may claim "Signed out" only on terminal evidence here --
@@ -97,12 +101,6 @@ function isApiKeyOrTokenCredential(
   return profile?.type === "api_key" || profile?.type === "token";
 }
 
-function hasStoredApiKeyOrTokenProfile(store: AuthStore, provider: UsageProviderId): boolean {
-  return listProfilesForProvider(store, provider).some((profileId) =>
-    isApiKeyOrTokenCredential(store.profiles[profileId]),
-  );
-}
-
 /**
  * A provider's usage key from its connection (its stored account) only: a key
  * in the environment or an inline config key is never used to call a provider,
@@ -111,12 +109,15 @@ function hasStoredApiKeyOrTokenProfile(store: AuthStore, provider: UsageProvider
 function resolveProviderApiKeyFromConfigAndStore(params: {
   state: UsageAuthState;
   providerIds: string[];
+  /** Read this one profile only, and only when it belongs to `providerIds` (one read per key). */
+  onlyProfileId?: string;
 }): string | undefined {
   const normalizedProviderIds = new Set(
     params.providerIds.map((providerId) => normalizeProviderId(providerId)).filter(Boolean),
   );
   const cred = [...normalizedProviderIds]
     .flatMap((providerId) => listProfilesForProvider(params.state.store, providerId))
+    .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId)
     .map((id) => params.state.store.profiles[id])
     .find(isApiKeyOrTokenCredential);
   if (!cred) {
@@ -139,6 +140,8 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
 async function resolveProviderApiKeyIncludingRefs(params: {
   state: UsageAuthState;
   providerIds: string[];
+  /** Read this one profile only, and only when it belongs to `providerIds` (one read per key). */
+  onlyProfileId?: string;
 }): Promise<string | undefined> {
   const normalizedProviderIds = new Set(
     params.providerIds.map((providerId) => normalizeProviderId(providerId)).filter(Boolean),
@@ -154,9 +157,9 @@ async function resolveProviderApiKeyIncludingRefs(params: {
     }
   }
 
-  const profileIds = [...normalizedProviderIds].flatMap((providerId) =>
-    listProfilesForProvider(params.state.store, providerId),
-  );
+  const profileIds = [...normalizedProviderIds]
+    .flatMap((providerId) => listProfilesForProvider(params.state.store, providerId))
+    .filter((id) => params.onlyProfileId === undefined || id === params.onlyProfileId);
   for (const profileId of profileIds) {
     const profile = params.state.store.profiles[profileId];
     if (!isApiKeyOrTokenCredential(profile)) {
@@ -330,6 +333,8 @@ function scopeUsageAuthProviderIds(ownerProvider: string, requested?: readonly s
 async function resolveProviderUsageAuthViaPlugin(params: {
   state: UsageAuthState;
   provider: UsageProviderId;
+  /** The plugin's key helpers see this one stored key or token only. */
+  onlyProfileId?: string;
 }): Promise<ProviderAuth | null> {
   const resolved = await resolveProviderUsageAuthWithPlugin({
     provider: params.provider,
@@ -344,11 +349,13 @@ async function resolveProviderUsageAuthViaPlugin(params: {
         resolveProviderApiKeyFromConfigAndStore({
           state: params.state,
           providerIds: scopeUsageAuthProviderIds(params.provider, options?.providerIds),
+          onlyProfileId: params.onlyProfileId,
         }),
       resolveApiKey: async (options) =>
         await resolveProviderApiKeyIncludingRefs({
           state: params.state,
           providerIds: scopeUsageAuthProviderIds(params.provider, options?.providerIds),
+          onlyProfileId: params.onlyProfileId,
         }),
       resolveOAuthToken: async () => {
         // The plugin SDK contract is single-token; hand it the primary account.
@@ -418,6 +425,33 @@ async function resolveRouterManagementUsageAuth(params: {
       attention: true,
     },
   };
+}
+
+/**
+ * Usage auth for EVERY stored key or token of an `authMode: "api-key"` provider (router plan v2, B-5b): the plugin's
+ * `resolveUsageAuth` runs once per profile with its key helpers restricted to that profile, so each key's usage is
+ * read with its own key and stamped with its own `profileId`, and each account's detail finds its own snapshot. The
+ * plugin contract is unchanged. A key the plugin resolves nothing for adds nothing, as the single read did.
+ */
+async function resolveApiKeyProfileAuths(params: {
+  state: UsageAuthState;
+  provider: UsageProviderId;
+  skipScopedKeys?: ReadonlySet<string>;
+}): Promise<ProviderAuth[]> {
+  const auths: ProviderAuth[] = [];
+  for (const profileId of dedupeProfileIds(listProfilesForProvider(params.state.store, params.provider))) {
+    const cred = params.state.store.profiles[profileId];
+    if (!isApiKeyOrTokenCredential(cred) || params.skipScopedKeys?.has(`${params.provider}\u0000${profileId}`)) {
+      continue;
+    }
+    const auth = await resolveProviderUsageAuthViaPlugin({ state: params.state, provider: params.provider, onlyProfileId: profileId });
+    if (!auth) {
+      continue;
+    }
+    const displayName = authProfileDisplayName(cred);
+    auths.push({ ...auth, profileId, ...(displayName ? { displayName } : {}), credentialType: "api_key" });
+  }
+  return auths;
 }
 
 /**
@@ -515,9 +549,12 @@ async function resolveProviderAuthsForState(params: {
       }
       continue;
     }
-    if (usageMeta?.authMode === "api-key" && !hasStoredApiKeyOrTokenProfile(params.state.store, provider)) {
-      // Manifest declares this provider only meters a stored API key/token;
-      // skip when the store holds none so cold plugins are never loaded.
+    if (usageMeta?.authMode === "api-key") {
+      // Manifest declares this provider only meters a stored API key/token: one read per key, none (and no cold
+      // plugin load) when the store holds no key.
+      auths.push(
+        ...(await resolveApiKeyProfileAuths({ state: params.state, provider, skipScopedKeys: params.skipScopedKeys })),
+      );
       continue;
     }
     const pluginAuth = await resolveProviderUsageAuthViaPlugin({
