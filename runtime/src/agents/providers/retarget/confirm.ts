@@ -13,7 +13,12 @@
 import { type ToolCallConfirm, confirmReasonRequiredMessage, confirmRequiredMessage } from "../../confirm/call.js";
 import { cleanConfirmReason } from "../../confirm/reason.js";
 import { recordConfirmedCall } from "../../confirm/record.js";
-import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../../confirm/tokens.js";
+import {
+  consumeConfirmToken,
+  issueConfirmToken,
+  type ConfirmBinding,
+  type ConfirmRefusal,
+} from "../../confirm/tokens.js";
 import type { RetargetPlan } from "./types.js";
 
 export const PROVIDERS_RETARGET_CONFIRM_KIND = "providers:retarget";

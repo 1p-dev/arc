@@ -10,13 +10,19 @@ import {
 } from "./refs.js";
 import { retargetSessionEntry } from "./session-entry.js";
 
-const IDS: RetargetIds = { from: "1p-provider", to: "player-one-provider", targetProfiles: ["player-one-provider:default"] };
+const IDS: RetargetIds = {
+  from: "1p-provider",
+  to: "player-one-provider",
+  targetProfiles: ["player-one-provider:default"],
+};
 const NO_ACCOUNT: RetargetIds = { ...IDS, targetProfiles: [] };
 const TWO_ACCOUNTS: RetargetIds = { ...IDS, targetProfiles: ["player-one-provider:work", "player-one-provider:home"] };
 
 describe("retarget refs", () => {
   it("moves a chain entry, keeping its level, and leaves other providers alone", () => {
-    expect(retargetChainEntry(IDS, "1p-provider/claude-opus-5-5[high]")).toBe("player-one-provider/claude-opus-5-5[high]");
+    expect(retargetChainEntry(IDS, "1p-provider/claude-opus-5-5[high]")).toBe(
+      "player-one-provider/claude-opus-5-5[high]",
+    );
     expect(retargetChainEntry(IDS, "1p-provider/claude-opus-5-5")).toBe("player-one-provider/claude-opus-5-5");
     expect(retargetChainEntry(IDS, "1p-provider-openai/gemini-4-neon")).toBeUndefined();
     expect(retargetChainEntry(IDS, "anthropic/claude-opus-5-5")).toBeUndefined();
@@ -25,7 +31,9 @@ describe("retarget refs", () => {
 
   it("keeps an account suffix the target has, and drops one it does not", () => {
     expect(retargetChainEntry(IDS, "1p-provider/m@default[low]")).toBe("player-one-provider/m@default[low]");
-    expect(retargetChainEntry(IDS, "1p-provider/m@1p-provider:default")).toBe("player-one-provider/m@player-one-provider:default");
+    expect(retargetChainEntry(IDS, "1p-provider/m@1p-provider:default")).toBe(
+      "player-one-provider/m@player-one-provider:default",
+    );
     expect(retargetChainEntry(TWO_ACCOUNTS, "1p-provider/m@1p-provider:default")).toBe("player-one-provider/m");
     expect(retargetChainEntry(IDS, "1p-provider/m@work")).toBe("player-one-provider/m");
   });
@@ -39,7 +47,11 @@ describe("retarget refs", () => {
   });
 
   it("puts the target in the old connection's place in the provider order", () => {
-    expect(retargetProviderOrder(IDS, ["anthropic", "1p-provider", "xai"])).toEqual(["anthropic", "player-one-provider", "xai"]);
+    expect(retargetProviderOrder(IDS, ["anthropic", "1p-provider", "xai"])).toEqual([
+      "anthropic",
+      "player-one-provider",
+      "xai",
+    ]);
     expect(retargetProviderOrder(IDS, ["player-one-provider", "1p-provider"])).toEqual(["player-one-provider"]);
     expect(retargetProviderOrder(IDS, ["anthropic"])).toBeUndefined();
   });
@@ -69,7 +81,10 @@ describe("retarget refs", () => {
       accounts: [{ profileId: "1p-provider:default", yes: { at: 1, via: "page", phrase: "pay-per-use" } }],
       reporting: "off",
     };
-    expect(retargetHarnessPool(IDS, pool)).toEqual({ accounts: [{ profileId: "player-one-provider:default" }], reporting: "off" });
+    expect(retargetHarnessPool(IDS, pool)).toEqual({
+      accounts: [{ profileId: "player-one-provider:default" }],
+      reporting: "off",
+    });
     expect(retargetHarnessPool(NO_ACCOUNT, pool)).toEqual({ accounts: [], reporting: "off" });
     expect(retargetHarnessPool(IDS, { accounts: [{ profileId: "anthropic:x" }] })).toBeUndefined();
   });
@@ -106,7 +121,11 @@ describe("retarget session entry", () => {
 
   it("leaves an entry that names nothing of the old connection", () => {
     expect(
-      retargetSessionEntry(IDS, { sessionId: "s", updatedAt: 1, providerOverride: "anthropic", modelOverride: "m" }, "chat k"),
+      retargetSessionEntry(
+        IDS,
+        { sessionId: "s", updatedAt: 1, providerOverride: "anthropic", modelOverride: "m" },
+        "chat k",
+      ),
     ).toBeUndefined();
   });
 });

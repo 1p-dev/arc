@@ -13,7 +13,14 @@
 //   accounts (`auth.profiles`, `auth.order`) are kept: removing them is the
 //   separate Remove step, after the move.
 
-import { namesProfile, namesProviderRef, retargetChain, retargetChainEntry, sameProvider, type RetargetIds } from "./refs.js";
+import {
+  namesProfile,
+  namesProviderRef,
+  retargetChain,
+  retargetChainEntry,
+  sameProvider,
+  type RetargetIds,
+} from "./refs.js";
 import type { RetargetKept, RetargetReference } from "./types.js";
 
 type PlainRecord = Record<string, unknown>;
@@ -41,9 +48,14 @@ function walk(ids: RetargetIds, node: PlainRecord | unknown[], path: string, ref
   if (Array.isArray(node)) {
     const strings = node.every((v) => typeof v === "string");
     if (strings && node.length > 0) {
-      const moved = retargetChain(ids, node as string[]);
+      const moved = retargetChain(ids, node);
       if (moved) {
-        refs.push({ kind: "config-model", where: where(path), before: JSON.stringify(node), after: JSON.stringify(moved) });
+        refs.push({
+          kind: "config-model",
+          where: where(path),
+          before: JSON.stringify(node),
+          after: JSON.stringify(moved),
+        });
         node.splice(0, node.length, ...moved);
       }
       return;

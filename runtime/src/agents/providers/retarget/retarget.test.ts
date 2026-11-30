@@ -2,7 +2,14 @@
 // nothing; an apply needs that dry run's fingerprint and moves exactly what it listed; every kind is found.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { readHarnessPoolValue, readKindOrder, readModelSwitches, readRoutingTable, getSessionRoute, setRoutingDbPathForTests } from "../../routing/store.js";
+import {
+  readHarnessPoolValue,
+  readKindOrder,
+  readModelSwitches,
+  readRoutingTable,
+  getSessionRoute,
+  setRoutingDbPathForTests,
+} from "../../routing/store.js";
 import { applyRetarget, planRetarget } from "./retarget.js";
 import {
   AUTO_CHOICE,
@@ -18,6 +25,16 @@ import {
 import { RETARGET_REFERENCE_KINDS } from "./types.js";
 
 const MOVE = { from: "1p-provider", to: "player-one-provider" };
+
+function defaultModels(): string[] | undefined {
+  const route = readRoutingTable().default;
+  return route && "models" in route ? route.models : undefined;
+}
+
+function routeModels(sessionKey: string): string[] | undefined {
+  const route = getSessionRoute(sessionKey);
+  return route && "models" in route ? route.models : undefined;
+}
 
 afterEach(() => {
   setRoutingDbPathForTests(null);
@@ -46,7 +63,9 @@ describe("providers.retarget dry run", () => {
     }
     const pool = plan.references.find((ref) => ref.kind === "harness-pool");
     expect(JSON.parse(pool!.after!)).toMatchObject({ out: ["player-one-provider:default"] });
-    const account = plan.references.find((ref) => ref.kind === "chat-account" && ref.where.startsWith(`chat ${PINNED}`));
+    const account = plan.references.find(
+      (ref) => ref.kind === "chat-account" && ref.where.startsWith(`chat ${PINNED}`),
+    );
     expect(account).toMatchObject({ before: "1p-provider:default", after: "player-one-provider:default" });
   });
 
@@ -58,7 +77,7 @@ describe("providers.retarget dry run", () => {
     await planRetarget(install.stores, MOVE);
     expect(readRoutingTable()).toEqual(tableBefore);
     expect(readHarnessPoolValue("claude")).toMatchObject({ out: ["1p-provider:default"] });
-    expect(getSessionRoute(CHAT_ROUTE)?.models?.[0]).toBe("1p-provider/claude-opus-5-5");
+    expect(routeModels(CHAT_ROUTE)?.[0]).toBe("1p-provider/claude-opus-5-5");
     expect(install.config()).toEqual(configBefore);
     expect(install.session(PINNED)).toEqual(pinnedBefore);
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
@@ -94,14 +113,15 @@ describe("providers.retarget apply", () => {
     const result = await applyRetarget(install.stores, MOVE);
     expect(result).toMatchObject({ ok: false, error: "dry_run_required" });
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
-    expect(readRoutingTable().default?.models).toContain("1p-provider/claude-sonnet-5-5[high]");
+    expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });
 
   it("writes nothing when the references changed since the dry run", async () => {
     const install = await maiShapedInstall();
     const plan = await planRetarget(install.stores, MOVE);
     install.changeConfig((config) => {
-      (config.agents as { defaults: { model: { primary: string } } }).defaults.model.primary = "1p-provider/claude-sonnet-5-5";
+      (config.agents as { defaults: { model: { primary: string } } }).defaults.model.primary =
+        "1p-provider/claude-sonnet-5-5";
     });
     const result = await applyRetarget(install.stores, { ...MOVE, fingerprint: plan.fingerprint });
     expect(result).toMatchObject({ ok: false, error: "plan_changed" });
@@ -116,7 +136,7 @@ describe("providers.retarget apply", () => {
     expect(result.ok).toBe(true);
 
     const table = readRoutingTable();
-    expect(table.default?.models).toEqual([
+    expect(defaultModels()).toEqual([
       "anthropic/claude-sonnet-5-5[xhigh]",
       "player-one-provider/claude-sonnet-5-5[high]",
       "openai-codex/gpt-6.2-sol",
@@ -126,7 +146,7 @@ describe("providers.retarget apply", () => {
       accounts: [{ profileId: "anthropic:acct-a" }, { profileId: "anthropic:default" }],
       out: ["player-one-provider:default"],
     });
-    expect(getSessionRoute(CHAT_ROUTE)?.models?.[0]).toBe("player-one-provider/claude-opus-5-5");
+    expect(routeModels(CHAT_ROUTE)?.[0]).toBe("player-one-provider/claude-opus-5-5");
     expect(readKindOrder("chat")).toContain("player-one-provider/claude-opus-5-5");
     expect(readModelSwitches("chat").blocked).toEqual(["player-one-provider/claude-sonnet-5-5"]);
 
@@ -137,7 +157,10 @@ describe("providers.retarget apply", () => {
       authProfileOverrideSource: "user",
       modelProvider: "player-one-provider",
     });
-    expect(install.session(LAST_RUN)).toMatchObject({ providerOverride: "anthropic", modelProvider: "player-one-provider" });
+    expect(install.session(LAST_RUN)).toMatchObject({
+      providerOverride: "anthropic",
+      modelProvider: "player-one-provider",
+    });
     expect(install.session(AUTO_CHOICE).autoModelChoice?.model).toBe("player-one-provider/claude-sonnet-5-5");
     expect(install.session(HARNESS_CHAT).harnessAccounts).toEqual({});
     expect(install.session(UNRELATED)).toMatchObject({ providerOverride: "anthropic" });

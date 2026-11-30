@@ -20,7 +20,14 @@ import {
 } from "../../routing/store.js";
 import type { RetargetCronJob, RetargetHarnessAgent, RetargetStores } from "./retarget.js";
 
-export const MANAGERS = ["arc-manager", "platform-manager", "company-manager", "fold-manager", "meme-manager", "vouch-manager"];
+export const MANAGERS = [
+  "arc-manager",
+  "platform-manager",
+  "company-manager",
+  "fold-manager",
+  "meme-manager",
+  "vouch-manager",
+];
 export const PINNED = "agent:main:aa:0000aaaa";
 export const PINNED_OPENAI = "agent:main:aa:0000bbbb";
 export const LAST_RUN = "agent:arc-manager:subagent:0000cccc";
@@ -44,13 +51,19 @@ export async function maiShapedInstall(): Promise<Fixture> {
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
 
   writeRoutingTable({
-    lists: { "cheap-claude": { label: "Cheap Claude", models: ["1p-provider/claude-haiku-5-5", "anthropic/claude-haiku-5-5"] } },
+    lists: {
+      "cheap-claude": { label: "Cheap Claude", models: ["1p-provider/claude-haiku-5-5", "anthropic/claude-haiku-5-5"] },
+    },
     rules: MANAGERS.map((agent) => ({
       id: `agent-${agent}`,
       enabled: true,
       when: [{ provider: "agent", value: agent }],
       use: {
-        models: ["anthropic/claude-opus-5-5[high]", "anthropic/claude-fable-5-2[high]", "1p-provider/claude-opus-5-5[high]"],
+        models: [
+          "anthropic/claude-opus-5-5[high]",
+          "anthropic/claude-fable-5-2[high]",
+          "1p-provider/claude-opus-5-5[high]",
+        ],
       },
     })),
     default: {
@@ -63,7 +76,11 @@ export async function maiShapedInstall(): Promise<Fixture> {
     accounts: [{ profileId: "anthropic:acct-a" }, { profileId: "anthropic:default" }],
     out: ["1p-provider:default"],
   });
-  await setSessionRoute(CHAT_ROUTE, { models: ["1p-provider/claude-opus-5-5", "anthropic/claude-opus-5-5"] }, "operator");
+  await setSessionRoute(
+    CHAT_ROUTE,
+    { models: ["1p-provider/claude-opus-5-5", "anthropic/claude-opus-5-5"] },
+    "operator",
+  );
   activateRoute({ sessionKey: PINNED, use: { models: ["1p-provider/claude-sonnet-5-5[high]"] }, owner: "test" });
   await writeKindOrder("chat", ["anthropic/claude-opus-5-5", "1p-provider/claude-opus-5-5"]);
   setModelSwitch("chat", "1p-provider/claude-sonnet-5-5", "never");
@@ -71,13 +88,20 @@ export async function maiShapedInstall(): Promise<Fixture> {
   let config: Record<string, unknown> = {
     models: {
       providers: {
-        "1p-provider": { baseUrl: "https://example.invalid", api: "anthropic-messages", models: [{ id: "claude-opus-5-5" }] },
+        "1p-provider": {
+          baseUrl: "https://example.invalid",
+          api: "anthropic-messages",
+          models: [{ id: "claude-opus-5-5" }],
+        },
       },
     },
     auth: { profiles: { "1p-provider:default": { provider: "1p-provider", mode: "api_key" } } },
     agents: {
       defaults: {
-        model: { primary: "anthropic/claude-opus-5-5", fallbacks: ["1p-provider/claude-opus-5-5", "openai-codex/gpt-6.2-sol"] },
+        model: {
+          primary: "anthropic/claude-opus-5-5",
+          fallbacks: ["1p-provider/claude-opus-5-5", "openai-codex/gpt-6.2-sol"],
+        },
         models: {
           "1p-provider/claude-opus-5-5": { params: { effort: "high" } },
           "1p-provider/claude-sonnet-5-5": { params: { effort: "high" } },
@@ -126,16 +150,30 @@ export async function maiShapedInstall(): Promise<Fixture> {
         usageModelProvider: "1p-provider",
       },
     ],
-    [AUTO_CHOICE, { sessionId: "s4", updatedAt: 4, autoModelChoice: { via: "auto", model: "1p-provider/claude-sonnet-5-5" } }],
+    [
+      AUTO_CHOICE,
+      { sessionId: "s4", updatedAt: 4, autoModelChoice: { via: "auto", model: "1p-provider/claude-sonnet-5-5" } },
+    ],
     [
       HARNESS_CHAT,
-      { sessionId: "s5", updatedAt: 5, harnessAccounts: { "1p-provider": { profileId: "1p-provider:default", at: 1 } } } as never,
+      {
+        sessionId: "s5",
+        updatedAt: 5,
+        harnessAccounts: { "1p-provider": { profileId: "1p-provider:default", at: 1 } },
+      } as never,
     ],
     [UNRELATED, { sessionId: "s6", updatedAt: 6, providerOverride: "anthropic", modelOverride: "claude-opus-5-5" }],
   ]);
 
   const harnessAgents = new Map<string, RetargetHarnessAgent>([
-    ["coder", { agentId: "coder", model: "1p-provider/claude-opus-5-5", models: ["1p-provider/claude-opus-5-5", "anthropic/claude-opus-5-5"] }],
+    [
+      "coder",
+      {
+        agentId: "coder",
+        model: "1p-provider/claude-opus-5-5",
+        models: ["1p-provider/claude-opus-5-5", "anthropic/claude-opus-5-5"],
+      },
+    ],
     ["other", { agentId: "other", model: "anthropic/claude-opus-5-5", models: [] }],
   ]);
   const cron: RetargetCronJob[] = [{ id: "job-1", name: "Morning summary", model: "1p-provider/claude-sonnet-5-5" }];

@@ -1865,7 +1865,9 @@ export async function retargetRoutingReferences(
       chainRows("routing_activations", "session_key", "use_json", "route-activation", "route activation");
 
       for (const row of db
-        .prepare(`SELECT key, value_json FROM routing_settings WHERE key = 'default' OR key = 'providerOrder' OR key LIKE ?`)
+        .prepare(
+          `SELECT key, value_json FROM routing_settings WHERE key = 'default' OR key = 'providerOrder' OR key LIKE ?`,
+        )
         .all(`${HARNESS_POOL_SETTING_PREFIX}%`) as Array<{ key: string; value_json: string }>) {
         let next: string | undefined;
         let kind: RoutingReferenceChange["kind"];
@@ -1905,7 +1907,11 @@ export async function retargetRoutingReferences(
           if (taken) {
             db.prepare(`DELETE FROM ${table} WHERE kind = ? AND row_key = ?`).run(row.kind, row.row_key);
           } else {
-            db.prepare(`UPDATE ${table} SET row_key = ? WHERE kind = ? AND row_key = ?`).run(next, row.kind, row.row_key);
+            db.prepare(`UPDATE ${table} SET row_key = ? WHERE kind = ? AND row_key = ?`).run(
+              next,
+              row.kind,
+              row.row_key,
+            );
           }
           out.push({ kind, where: `${label} ${row.kind}`, before: row.row_key, after: taken ? null : next });
         }

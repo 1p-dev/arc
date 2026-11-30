@@ -60,7 +60,11 @@ describe("providers.retarget", () => {
   it("writes nothing for a fingerprint that is not the current dry run's", async () => {
     const install = await maiShapedInstall();
     live.stores = install.stores;
-    const [ok, , error] = await call(OPERATOR, { from: "1p-provider", to: "player-one-provider", fingerprint: "f".repeat(32) });
+    const [ok, , error] = await call(OPERATOR, {
+      from: "1p-provider",
+      to: "player-one-provider",
+      fingerprint: "f".repeat(32),
+    });
     expect(ok).toBe(false);
     expect(error?.message).toContain("plan_changed");
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
@@ -69,7 +73,10 @@ describe("providers.retarget", () => {
   it("points an agent's tool over the loopback at the providers tool, writing nothing", async () => {
     const install = await maiShapedInstall();
     live.stores = install.stores;
-    const [ok, , error] = await call(client("gateway-client", "agent"), { from: "1p-provider", to: "player-one-provider" });
+    const [ok, , error] = await call(client("gateway-client", "agent"), {
+      from: "1p-provider",
+      to: "player-one-provider",
+    });
     expect(ok).toBe(false);
     expect(error?.message).toContain("providers tool's retarget");
   });

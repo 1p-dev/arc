@@ -29,9 +29,7 @@ export const RETARGET_REFERENCE_KINDS = [
   "chat-last-model",
   "chat-auto-choice",
   "chat-harness-account",
-  // cron jobs
-  "cron-model",
-  // harness agents (1p.db agent_harness)
+  // harness agents (1p.db agent_harness). A cron job's model is listed under `kept`: the cron service writes its jobs.
   "harness-agent-model",
 ] as const;
 
@@ -68,9 +66,9 @@ export type RetargetPlan = {
 };
 
 export function planFingerprint(plan: Pick<RetargetPlan, "from" | "to" | "targetProfiles" | "references">): string {
-  const refs = plan.references.map((ref) => [ref.kind, ref.where, ref.before, ref.after]).toSorted((a, b) =>
-    JSON.stringify(a).localeCompare(JSON.stringify(b)),
-  );
+  const refs = plan.references
+    .map((ref) => [ref.kind, ref.where, ref.before, ref.after])
+    .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return createHash("sha256")
     .update(JSON.stringify([plan.from, plan.to, [...plan.targetProfiles].toSorted(), refs]))
     .digest("hex")

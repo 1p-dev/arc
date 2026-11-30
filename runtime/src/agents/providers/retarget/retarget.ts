@@ -15,7 +15,8 @@
 // A pass that fails leaves the rest for a second run: the dry run then lists
 // only what is still left, so a retarget is safe to run again.
 
-import { planFingerprint, type RetargetKept, type RetargetPlan, type RetargetReference } from "./types.js";
+import type { SessionEntry } from "../../../config/sessions/types.js";
+import type { RoutingReferenceChange, RoutingReferenceRewrite } from "../../routing/store.js";
 import { retargetConfig } from "./config.js";
 import {
   namesProviderRef,
@@ -28,8 +29,7 @@ import {
   type RetargetIds,
 } from "./refs.js";
 import { retargetSessionEntry } from "./session-entry.js";
-import type { SessionEntry } from "../../../config/sessions/types.js";
-import type { RoutingReferenceChange, RoutingReferenceRewrite } from "../../routing/store.js";
+import { planFingerprint, type RetargetKept, type RetargetPlan, type RetargetReference } from "./types.js";
 
 export type RetargetHarnessAgent = { agentId: string; model: string | null; models: string[] };
 export type RetargetCronJob = { id: string; name?: string; model?: string; fallbacks?: string[] };

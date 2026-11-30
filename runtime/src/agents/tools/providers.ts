@@ -29,15 +29,15 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import { getKnownProvider, isUserAddressProvider, resolveKnownProviderRegion } from "../providers/known-providers.js";
+import { liveRetargetStores } from "../providers/retarget/stores.js";
 import { readAccountUsage } from "./account-usage-load.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { executeAgentUse } from "./providers-agent-use.js";
 import { withMachineSignInLine } from "./providers-machine-sign-in.js";
+import { executeRetarget } from "./providers-retarget.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
-import { liveRetargetStores } from "../providers/retarget/stores.js";
-import { executeRetarget } from "./providers-retarget.js";
 import { CALL_CONFIRM_PROPERTIES } from "./registry/tool-schemas.js";
 import { OUTSIDE_ROUTING_TOOL_RULE } from "./routing-row-words.js";
 
@@ -996,8 +996,7 @@ export function createProvidersTool(ctx?: {
               params,
               {
                 sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
-                runId:
-                  (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
+                runId: (typeof ctx?.runId === "string" && ctx.runId) || ctx?.operatorDeviceTurn?.runId || "",
                 agentId: typeof ctx?.agentId === "string" ? ctx.agentId : "main",
                 sandboxed: ctx?.sandboxed === true,
               },

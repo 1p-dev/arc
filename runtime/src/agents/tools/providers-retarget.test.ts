@@ -28,6 +28,11 @@ const { readRoutingTable, setRoutingDbPathForTests } = await import("../routing/
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 const CALL = { action: "retarget", provider: "1p-provider", to: "player-one-provider" };
 
+function defaultModels(): string[] | undefined {
+  const route = readRoutingTable().default;
+  return route && "models" in route ? route.models : undefined;
+}
+
 function tokenOf(answer: { message?: string }): string {
   const match = /confirm: "([^"]+)"/.exec(answer.message ?? "");
   return match?.[1] ?? "";
@@ -50,7 +55,7 @@ describe("providers retarget", () => {
     expect((answer.plan as { references: unknown[] }).references.length).toBeGreaterThan(10);
     expect(tokenOf(answer)).toMatch(/^confirm-/);
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
-    expect(readRoutingTable().default?.models).toContain("1p-provider/claude-sonnet-5-5[high]");
+    expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });
 
   it("applies with the token and a reason, and records who confirmed it and why", async () => {
@@ -63,15 +68,21 @@ describe("providers retarget", () => {
     )) as Record<string, unknown>;
     expect(done).toMatchObject({ status: "ok", from: "1p-provider", to: "player-one-provider" });
     expect(install.session(PINNED).providerOverride).toBe("player-one-provider");
-    expect(readRoutingTable().default?.models).toContain("player-one-provider/claude-sonnet-5-5[high]");
+    expect(defaultModels()).toContain("player-one-provider/claude-sonnet-5-5[high]");
     expect(recorded.calls).toHaveLength(1);
-    expect(recorded.calls[0]).toMatchObject({ kind: "providers:retarget", reason: "moving the Claude fallback to Player One" });
+    expect(recorded.calls[0]).toMatchObject({
+      kind: "providers:retarget",
+      reason: "moving the Claude fallback to Player One",
+    });
   });
 
   it("asks for a reason, and does not spend the token", async () => {
     const install = await maiShapedInstall();
     const first = (await executeRetarget(CALL, CTX, install.stores)) as Record<string, unknown>;
-    const noReason = (await executeRetarget({ ...CALL, confirm: tokenOf(first) }, CTX, install.stores)) as Record<string, unknown>;
+    const noReason = (await executeRetarget({ ...CALL, confirm: tokenOf(first) }, CTX, install.stores)) as Record<
+      string,
+      unknown
+    >;
     expect(noReason).toMatchObject({ error: "confirm_reason_required" });
     expect(install.writes.sessions).toBe(0);
     const done = await executeRetarget({ ...CALL, confirm: tokenOf(first), reason: "why" }, CTX, install.stores);
@@ -82,12 +93,14 @@ describe("providers retarget", () => {
     const install = await maiShapedInstall();
     const first = (await executeRetarget(CALL, CTX, install.stores)) as Record<string, unknown>;
     install.changeConfig((config) => {
-      (config.agents as { defaults: { model: { primary: string } } }).defaults.model.primary = "1p-provider/claude-haiku-5-5";
+      (config.agents as { defaults: { model: { primary: string } } }).defaults.model.primary =
+        "1p-provider/claude-haiku-5-5";
     });
-    const again = (await executeRetarget({ ...CALL, confirm: tokenOf(first), reason: "why" }, CTX, install.stores)) as Record<
-      string,
-      unknown
-    >;
+    const again = (await executeRetarget(
+      { ...CALL, confirm: tokenOf(first), reason: "why" },
+      CTX,
+      install.stores,
+    )) as Record<string, unknown>;
     expect(again).toMatchObject({ error: "confirm_required" });
     expect(String(again.message)).toContain("references changed");
     expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });

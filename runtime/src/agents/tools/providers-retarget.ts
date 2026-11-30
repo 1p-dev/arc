@@ -8,12 +8,12 @@
  * that plan, and is recorded. `dryRun: true` answers the plan alone.
  */
 
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { toolCallConfirmOf } from "../confirm/call.js";
 import { emitCatalogChanged } from "../providers/events.js";
 import { retargetConfirm } from "../providers/retarget/confirm.js";
 import { applyRetarget, planRetarget, type RetargetStores } from "../providers/retarget/retarget.js";
 import type { RetargetPlan } from "../providers/retarget/types.js";
-import { toolCallConfirmOf } from "../confirm/call.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 
 const log = createSubsystemLogger("agents/providers-retarget");
 
