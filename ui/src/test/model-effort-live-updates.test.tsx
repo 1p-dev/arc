@@ -425,18 +425,18 @@ describe("the picker against the chat's own session", () => {
     return { setServerPin: (pin: string | null) => view.rerender(tree(pin)) };
   }
 
-  async function openPanel() {
+  async function openPanel(expectedRow: ModelChoice = FLAGSHIP) {
     fireEvent.click(trigger());
-    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+    await waitFor(() => expect(row(expectedRow)).toBeTruthy());
   }
 
   const applyButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
   /** Highlight the row, then press Use (a click alone only highlights). */
   /** Use closes the modal, so a pick after the first opens it again. */
-  async function ensureOpen() {
+  async function ensureOpen(expectedRow: ModelChoice = FLAGSHIP) {
     if (applyButton()) return;
     fireEvent.click(trigger());
-    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+    await waitFor(() => expect(row(expectedRow)).toBeTruthy());
   }
   const pick = async (m: ModelChoice) => {
     await ensureOpen();
@@ -489,6 +489,7 @@ describe("the picker against the chat's own session", () => {
     await renderChat();
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    fireEvent.click(applyButton());
     await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
     expect(effortLabel()).toBe("Extra");
@@ -583,6 +584,7 @@ describe("the picker against the chat's own session", () => {
     await openPanel();
     await waitFor(() => expect(autoRow()).toBeTruthy());
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    fireEvent.click(applyButton());
     await chooseAuto();
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
     expect(effortLabel()).toBeNull();
@@ -677,6 +679,9 @@ describe("the picker against the chat's own session", () => {
     act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global-default" }));
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    expect(queued).toHaveLength(0);
+    expect(effortLabel()).toBe("Medium");
+    fireEvent.click(applyButton());
     expect(queued.at(-1)).toStrictEqual({ thinkingLevel: "xhigh" });
 
     await pick(NARROW);
@@ -699,6 +704,9 @@ describe("the picker against the chat's own session", () => {
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Max" }));
     fireEvent.click(screen.getByRole("switch", { name: /Fast mode/ }));
+    expect(queued).toHaveLength(0);
+    expect(effortLabel()).toBe("Medium");
+    fireEvent.click(applyButton());
     await waitFor(() => expect(effortLabel()).toBe("Max"));
 
     // An Admin effort default moves the inherited level; the model-choice
@@ -722,6 +730,7 @@ describe("the picker against the chat's own session", () => {
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Max" }));
     fireEvent.click(screen.getByRole("switch", { name: /Fast mode/ }));
+    fireEvent.click(applyButton());
     // The server's level moves while the change waits.
     act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false }));
     expect(context!.pendingApply).toBe(true);
@@ -732,6 +741,74 @@ describe("the picker against the chat's own session", () => {
     expect(context!.activeEffortIsOverride).toBe(false);
     expect(context!.activeFast).toBe(false);
     expect(context!.pendingApply).toBe(false);
+  });
+
+  it("stages effort on a live Astra chat until Use, records once on Use without changing model, and discards on close (T-f8dd85d45328)", async () => {
+    const ASTRA = {
+      ...fixtureModel("api-flagship"),
+      id: "gpt-6.2-astra",
+      name: "GPT-6.2 Astra",
+      provider: "openai",
+      connected: true,
+      effort: { ...spec(["low", "medium", "high", "xhigh", "max"], "high"), native: "medium", toggles: { fast: true } },
+      configuredEffort: "high",
+    } as ModelChoice;
+    state.list = [ASTRA, ...(state.list as ModelChoice[])];
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(ASTRA));
+    act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" }));
+    await waitFor(() => expect(modelLabel()).toBe("GPT-6.2 Astra"));
+    expect(effortLabel()).toBe("High");
+
+    await openPanel(ASTRA);
+    expect(applyButton()).toBeDisabled();
+
+    // Selecting Extra stages it in the picker without updating live effort or posting to the chat.
+    fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    expect(applyButton()).toBeEnabled();
+    expect(effortLabel()).toBe("High");
+    expect(queued).toHaveLength(0);
+
+    // Reselecting High clears the pending change and disables Use.
+    fireEvent.click(screen.getByRole("radio", { name: "High (recommended)" }));
+    expect(applyButton()).toBeDisabled();
+    expect(queued).toHaveLength(0);
+
+    // Staging Max then closing without Use discards it and posts nothing.
+    fireEvent.click(screen.getByRole("radio", { name: "Max" }));
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(queued).toHaveLength(0);
+    expect(effortLabel()).toBe("High");
+
+    // Reopening starts at High; staging Extra and pressing Use applies and records once on the same model.
+    await ensureOpen(ASTRA);
+    expect(screen.getByRole("radio", { name: "High (recommended)" })).toHaveAttribute("aria-checked", "true");
+    expect(applyButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    fireEvent.click(applyButton());
+    await waitFor(() => expect(effortLabel()).toBe("Extra"));
+    expect(queued).toStrictEqual([{ thinkingLevel: "xhigh" }]);
+    expect(context!.activeModel).toBe(ref(ASTRA));
+    expect(modelLabel()).toBe("GPT-6.2 Astra");
+  });
+
+  it("stages effort on a second effort-capable model following routing and records once on Use without pinning (T-f8dd85d45328)", async () => {
+    await renderChat({ live: true });
+    act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default" }));
+    await waitFor(() => expect(effortLabel()).toBe("High"));
+
+    await openPanel();
+    fireEvent.click(screen.getByRole("radio", { name: "Low" }));
+    expect(applyButton()).toBeEnabled();
+    expect(effortLabel()).toBe("High");
+    expect(queued).toHaveLength(0);
+
+    fireEvent.click(applyButton());
+    await waitFor(() => expect(effortLabel()).toBe("Low"));
+    expect(queued).toStrictEqual([{ thinkingLevel: "low" }]);
+    expect(context!.activeModel).toBeNull();
+    expect(modelLabel()).toBe(FLAGSHIP.name);
   });
 
   it("credits the route only with an entry's own level, and keeps its tag over Recommended", async () => {
