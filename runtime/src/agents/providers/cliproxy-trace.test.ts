@@ -154,7 +154,9 @@ async function drain(stream: unknown): Promise<FakeEvent[]> {
 
 describe("createCliProxyTraceCaptureWrapper", () => {
   it("puts the trace on the finished message, in the done event and from result()", async () => {
-    const { streamFn, final } = fakeBase({ responses: [{ "x-cpa-trace-id": GOOD, "content-type": "text/event-stream" }] });
+    const { streamFn, final } = fakeBase({
+      responses: [{ "x-cpa-trace-id": GOOD, "content-type": "text/event-stream" }],
+    });
     const stream = await createCliProxyTraceCaptureWrapper(streamFn)(model, context, {});
     const events = await drain(stream);
     const done = events.find((event) => event.type === "done");
