@@ -265,8 +265,8 @@ function resolveContactToTarget(contact: Contact, _options: ResolveAskTargetOpti
         }
       : undefined,
     reason: fallback
-      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any eligible channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
-      : `Contact ${contact.id} (${contact.displayName}) has no channel row accepting urgency='${urgency}'; spawning fresh mediator with no destination.`,
+      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
+      : `Contact ${contact.id} (${contact.displayName}) has no configured channel rows; spawning fresh mediator with no destination.`,
   };
 }
 
