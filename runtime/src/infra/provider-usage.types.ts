@@ -142,7 +142,7 @@ export type UsageSummary = {
   providers: ProviderUsageSnapshot[];
 };
 
-export type UsageProviderId =
+export type KnownUsageProviderId =
   | "anthropic"
   | "github-copilot"
   | "google-gemini-cli"
@@ -154,3 +154,9 @@ export type UsageProviderId =
   | "xai"
   | "xiaomi"
   | "zai";
+
+/**
+ * Provider id carrying a usage meter. Open to extension/operator-pack provider
+ * ids while keeping literal completion for known built-in usage providers.
+ */
+export type UsageProviderId = KnownUsageProviderId | (string & {});

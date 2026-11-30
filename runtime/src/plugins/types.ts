@@ -1689,6 +1689,57 @@ export type ProviderPlugin = {
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 
+/** Options for `api.registerProvider`. */
+export type ProviderRegistrationOptions = {
+  /**
+   * Cleanly replace an existing lower-precedence provider registration with the
+   * same canonical provider id instead of colliding. Trusted operator extensions
+   * only, and the provider id must be declared in both `providers` and
+   * `providerReplaces` in `1p.plugin.json`.
+   */
+  replace?: boolean;
+};
+
+/**
+ * Connection-mode attachment contributed onto an existing provider id without
+ * duplicating the base provider plugin (for example, an operator subscription
+ * pack attaching OAuth/sign-in, forwarding, usage, and CLI projection hooks
+ * onto `anthropic` or `xai`). Trusted operator extensions only, and `providerId`
+ * must be declared in `providerAttachments` in `1p.plugin.json`.
+ */
+export type ProviderConnectionAttachment = Pick<
+  ProviderPlugin,
+  | "envVars"
+  | "deprecatedProfileIds"
+  | "prepareExtraParams"
+  | "wrapStreamFn"
+  | "responsesForward"
+  | "messagesForward"
+  | "carriesSignIn"
+  | "prepareRuntimeAuth"
+  | "usage"
+  | "resolveUsageAuth"
+  | "fetchUsageSnapshot"
+  | "buildMissingAuthMessage"
+  | "formatApiKey"
+  | "webOAuth"
+  | "deviceSignIn"
+  | "fetchAccountIdentity"
+  | "refreshOAuth"
+  | "buildAuthDoctorHint"
+  | "readAccountLimit"
+  | "placementProfile"
+  | "familyHarnesses"
+  | "harnessSignIn"
+  | "cliProjection"
+  | "agentUseSwitch"
+> & {
+  /** Canonical provider id this attachment extends. */
+  providerId: string;
+  /** Optional additive CLI/onboarding auth methods merged onto the base provider. */
+  auth?: ProviderAuthMethod[];
+};
+
 export type WebSearchProviderId = string;
 
 /**
@@ -2163,7 +2214,12 @@ export type PlayerOnePluginApi = {
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
   /** Register a native model/provider plugin (text inference capability). */
-  registerProvider: (provider: ProviderPlugin) => void;
+  registerProvider: (provider: ProviderPlugin, opts?: ProviderRegistrationOptions) => void;
+  /**
+   * Attach connection modes and runtime hooks onto an existing provider id
+   * (operator extensions only; `providerId` must be listed in manifest `providerAttachments`).
+   */
+  registerProviderAttachment: (attachment: ProviderConnectionAttachment) => void;
   /** Register a speech synthesis provider (speech capability). */
   registerSpeechProvider: (provider: SpeechProviderPlugin) => void;
   /** Register a media understanding provider (media understanding capability). */

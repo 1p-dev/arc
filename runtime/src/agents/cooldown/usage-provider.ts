@@ -50,7 +50,7 @@ const instances = new Map<UsageProviderId, UsageProvider>();
 const accountInstances = new Map<string, UsageProvider>();
 
 function resolveCooldownMeterId(providerType: string, config?: PlayerOneConfig): UsageProviderId | undefined {
-  const usageId = resolveUsageProviderId(providerType);
+  const usageId = resolveUsageProviderId(providerType, config ? { config } : undefined);
   if (!usageId) {
     return undefined;
   }

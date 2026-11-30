@@ -27,6 +27,16 @@ export type PluginManifest = {
   kind?: PluginKind;
   channels?: string[];
   providers?: string[];
+  /**
+   * Canonical provider ids this operator extension attaches connection modes
+   * and hooks onto via `api.registerProviderAttachment(...)`.
+   */
+  providerAttachments?: string[];
+  /**
+   * Canonical provider ids this operator extension replaces wholesale via
+   * `api.registerProvider(provider, { replace: true })`.
+   */
+  providerReplaces?: string[];
   /** Cheap provider-auth env lookup without booting plugin runtime. */
   providerAuthEnvVars?: Record<string, string[]>;
   /**
@@ -387,6 +397,8 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const version = typeof raw.version === "string" ? raw.version.trim() : undefined;
   const channels = normalizeStringList(raw.channels);
   const providers = normalizeStringList(raw.providers);
+  const providerAttachments = normalizeStringList(raw.providerAttachments);
+  const providerReplaces = normalizeStringList(raw.providerReplaces);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerMessagesForward = raw.providerMessagesForward === true;
@@ -412,6 +424,8 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       kind,
       channels,
       providers,
+      ...(providerAttachments.length > 0 ? { providerAttachments } : {}),
+      ...(providerReplaces.length > 0 ? { providerReplaces } : {}),
       providerAuthEnvVars,
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       ...(providerMessagesForward ? { providerMessagesForward } : {}),

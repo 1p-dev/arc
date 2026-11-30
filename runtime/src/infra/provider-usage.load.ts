@@ -5,7 +5,12 @@ import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runt
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
 import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
-import { DEFAULT_TIMEOUT_MS, ignoredErrors, PROVIDER_LABELS, usageProviders } from "./provider-usage.shared.js";
+import {
+  DEFAULT_TIMEOUT_MS,
+  ignoredErrors,
+  listUsageProviders,
+  resolveUsageProviderLabel,
+} from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
 import { withTimeout } from "./timeout.js";
 
@@ -95,7 +100,11 @@ async function resolveProviderUsageSnapshotRaw(params: {
         : (issue?.detail ?? issue?.title ?? "Sign-in unavailable");
     return {
       provider: params.auth.provider,
-      displayName: PROVIDER_LABELS[params.auth.provider],
+      displayName: resolveUsageProviderLabel(params.auth.provider, {
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+      }),
       windows: [],
       error,
       ...(issue ? { issue } : {}),
@@ -123,7 +132,11 @@ async function resolveProviderUsageSnapshotRaw(params: {
   }
   return {
     provider: params.auth.provider,
-    displayName: PROVIDER_LABELS[params.auth.provider],
+    displayName: resolveUsageProviderLabel(params.auth.provider, {
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    }),
     windows: [],
     error: "Unsupported provider",
   };
@@ -161,7 +174,13 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
   }
 
   const auths = await resolveProviderAuths({
-    providers: opts.providers ?? usageProviders,
+    providers:
+      opts.providers ??
+      listUsageProviders({
+        config,
+        workspaceDir: opts.workspaceDir,
+        env,
+      }),
     auth: opts.auth,
     agentDir: opts.agentDir,
     config,
@@ -176,11 +195,16 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     now,
     force: opts.force,
     read: async (auth) => {
+      const displayName = resolveUsageProviderLabel(auth.provider, {
+        config,
+        workspaceDir: opts.workspaceDir,
+        env,
+      });
       const timeoutSnapshot = stampAccountIdentity(
         stampProviderIssue(
           {
             provider: auth.provider,
-            displayName: PROVIDER_LABELS[auth.provider],
+            displayName,
             windows: [],
             error: "Timeout",
           },
@@ -215,7 +239,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
           stampProviderIssue(
             {
               provider: auth.provider,
-              displayName: PROVIDER_LABELS[auth.provider],
+              displayName,
               windows: [],
               error: errorMessage(error),
             },

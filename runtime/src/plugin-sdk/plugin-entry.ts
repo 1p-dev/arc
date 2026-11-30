@@ -47,6 +47,8 @@ export type {
   ProviderAuthMethodNonInteractiveContext,
   ProviderAuthMethod,
   ProviderAuthResult,
+  ProviderConnectionAttachment,
+  ProviderRegistrationOptions,
   PlayerOnePluginCommandDefinition,
   PlayerOnePluginDefinition,
   PluginLogger,

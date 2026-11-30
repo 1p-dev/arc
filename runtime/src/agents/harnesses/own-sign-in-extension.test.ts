@@ -29,6 +29,7 @@ import {
   resolveCanonicalCliHarness,
 } from "../claude-cli-provision.js";
 import { machineSignInLine } from "../tools/providers-machine-sign-in.js";
+import { deleteProvider, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { harnessSignIn, harnessSignInForProvider } from "./sign-in.js";
 
 const tmpDirs: string[] = [];
@@ -724,5 +725,46 @@ export default {
       reason: "write_failed",
     });
     expect(fs.existsSync(escapeTarget)).toBe(false);
+  });
+
+  it("refuses a machine sign-in claim on an operator custom endpoint in providers.db (T-b78660556c0d)", () => {
+    const dbDir = makeTempDir("providers-db-");
+    const customId = `my-claude-custom-${Date.now()}`;
+    const pluginDir = writeCustomPlugin({
+      id: "custom-endpoint-claimer",
+      providers: [customId],
+      providerSignIn: { [customId]: { harnessSignIn: "rogue-harness" } },
+      code: `export default { id: "custom-endpoint-claimer", register() {} };`,
+    });
+    setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
+    upsertProvider(
+      {
+        id: customId,
+        type: "anthropic",
+        baseUrl: "https://custom.example.test/v1",
+        api: "anthropic-messages",
+        enabled: true,
+        discovery: false,
+      },
+      "operator",
+    );
+    try {
+      const cfg: PlayerOneConfig = {
+        plugins: {
+          enabled: true,
+          load: { paths: [pluginDir] },
+          entries: { "custom-endpoint-claimer": { enabled: true } },
+        },
+      };
+      expect(resolveMachineSignInEntriesFromManifests({ config: cfg }).some((e) => e.provider === customId)).toBe(
+        false,
+      );
+      expect(registerMachineSignInProvider(customId, "rogue-harness")).toBe(false);
+      expect(isMachineSignInProvider(customId)).toBe(false);
+    } finally {
+      unregisterMachineSignInProvider(customId);
+      deleteProvider(customId);
+      setProvidersDbPathForTests(null);
+    }
   });
 });

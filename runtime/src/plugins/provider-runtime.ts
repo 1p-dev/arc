@@ -29,6 +29,7 @@ import {
   resolveMessagesForwardPluginScope,
   resolveOwningPluginIdsForProvider,
   resolveProviderAgentUseFromManifests,
+  resolveProviderUsagePluginScope,
   resolveRouterPluginScopeForCapability,
   resolveSignInPluginScopeForCapability,
 } from "./providers.js";
@@ -365,15 +366,19 @@ export function resolveProviderResponsesForward(params: {
  */
 function resolveBundledProviderPluginsForceEnabled(params: {
   bundledPluginIds: readonly string[];
+  operatorPluginIds?: readonly string[];
   config?: PlayerOneConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin[] {
-  if (params.bundledPluginIds.length === 0) {
+  const operatorIds = params.operatorPluginIds ?? [];
+  if (params.bundledPluginIds.length === 0 && operatorIds.length === 0) {
     return [];
   }
   const env = params.env ?? process.env;
-  const ids = [...new Set(params.bundledPluginIds)].toSorted((left, right) => left.localeCompare(right));
+  const ids = [...new Set([...params.bundledPluginIds, ...operatorIds])].toSorted((left, right) =>
+    left.localeCompare(right),
+  );
   const cacheBucket = resolveHookProviderCacheBucket({
     config: params.config,
     env,
@@ -479,35 +484,60 @@ function resolveMessagesForwardPluginsForScope(params: {
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin[] {
   const { scope } = params;
+  const operatorIds = scope.operatorIds ?? [];
+  const operatorSet = new Set(operatorIds);
+  const bundledSet = new Set(scope.bundledIds);
+  const otherNonBundledIds = scope.pluginIds.filter((id) => !bundledSet.has(id) && !operatorSet.has(id));
+
+  let enabledOtherIds: string[] = [];
+  let effectiveOtherConfig: PlayerOneConfig | undefined = params.config;
+  if (otherNonBundledIds.length > 0) {
+    // Honor disabled non-bundled plugins even on config-less paths.
+    const checked = resolveEnabledNonBundledSignInIds({
+      nonBundledIds: otherNonBundledIds,
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    });
+    enabledOtherIds = checked.enabledIds;
+    effectiveOtherConfig = checked.effectiveConfig;
+  }
+
   const disabledGlobally = params.config?.plugins?.enabled === false;
-  if (disabledGlobally && scope.bundledIds.length === 0) {
+  if (disabledGlobally && scope.bundledIds.length === 0 && operatorIds.length === 0) {
     return [];
   }
-  const loaded = disabledGlobally
-    ? []
-    : resolveProviderPluginsForHooks({
-        config: params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-        onlyPluginIds: scope.pluginIds,
-      });
+  const regularRequestedIds = disabledGlobally
+    ? operatorIds
+    : [...new Set([...scope.bundledIds, ...operatorIds, ...enabledOtherIds])].toSorted((a, b) => a.localeCompare(b));
+  const loaded =
+    regularRequestedIds.length > 0 && (!disabledGlobally || scope.bundledIds.length === 0)
+      ? resolveProviderPluginsForHooks({
+          config: otherNonBundledIds.length > 0 && !disabledGlobally ? effectiveOtherConfig : params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          onlyPluginIds: regularRequestedIds,
+        })
+      : [];
   if (scope.bundledIds.length === 0) {
-    return loaded;
+    return orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds);
   }
   const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
   const missingBundled = scope.bundledIds.filter(
     (id) => !loadedIds.has(id) && isBundledPluginBlockedByConfig(params.config, id),
   );
   if (missingBundled.length === 0) {
-    return loaded;
+    return orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds);
   }
   const forced = resolveBundledProviderPluginsForceEnabled({
     bundledPluginIds: missingBundled,
+    operatorPluginIds: operatorIds,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  return loaded.length === 0 ? forced : [...loaded, ...forced];
+  const combined = loaded.length === 0 ? forced : [...loaded, ...forced];
+  return orderByProviderPrecedence(combined, operatorIds, scope.bundledIds);
 }
 
 /**
@@ -589,8 +619,24 @@ export function resolveProviderMessagesForward(params: {
   if (!allScope || allScope.pluginIds.length === 0) {
     return undefined;
   }
+  // Cross-provider `anthropic-messages` probing (for custom provider rows that
+  // do not own their own hook) is limited to trusted operator extensions and
+  // bundled providers so an unrelated tenant plugin cannot inspect another
+  // provider's credential or hijack forwarding.
+  const trustedOperatorIds = allScope.operatorIds ?? [];
+  const trustedIds = [...new Set([...trustedOperatorIds, ...allScope.bundledIds])].toSorted((a, b) =>
+    a.localeCompare(b),
+  );
+  const probeScope: MessagesForwardPluginScope =
+    trustedIds.length > 0
+      ? {
+          pluginIds: trustedIds,
+          bundledIds: allScope.bundledIds,
+          ...(trustedOperatorIds.length > 0 ? { operatorIds: trustedOperatorIds } : {}),
+        }
+      : allScope;
   const candidates = resolveMessagesForwardPluginsForScope({
-    scope: allScope,
+    scope: probeScope,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
@@ -641,6 +687,21 @@ function resolveProviderUsagePlugin(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin | undefined {
+  if (typeof resolveProviderUsagePluginScope === "function") {
+    const scope = resolveProviderUsagePluginScope(params);
+    if (scope && scope.pluginIds.length > 0) {
+      const { plugins } = resolveSignInPluginsForScope({
+        scope,
+        config: params.config,
+        workspaceDir: params.workspaceDir,
+        env: params.env,
+      });
+      const matched = plugins.find((plugin) => matchesProviderId(plugin, params.provider));
+      if (matched) {
+        return matched;
+      }
+    }
+  }
   const active = resolveProviderRuntimePlugin(params);
   if (active) {
     return active;
@@ -707,9 +768,6 @@ function resolveEnabledNonBundledSignInIds(params: {
 }): { enabledIds: string[]; effectiveConfig: PlayerOneConfig } {
   const effectiveConfig = resolveEffectivePluginConfig(params.config);
   const pluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
-  if (!pluginsConfig.enabled) {
-    return { enabledIds: [], effectiveConfig };
-  }
   const registry = loadPluginManifestRegistry({
     config: effectiveConfig,
     workspaceDir: params.workspaceDir,
@@ -718,6 +776,12 @@ function resolveEnabledNonBundledSignInIds(params: {
   const byId = new Map(registry.plugins.filter((p) => p.origin !== "bundled").map((p) => [p.id, p]));
   const enabledIds = params.nonBundledIds.filter((id) => {
     const manifest = byId.get(id);
+    if (manifest?.operatorExtension === true) {
+      return true;
+    }
+    if (!pluginsConfig.enabled) {
+      return false;
+    }
     return resolveEffectiveEnableState({
       id,
       origin: manifest?.origin ?? "global",
@@ -731,10 +795,10 @@ function resolveEnabledNonBundledSignInIds(params: {
 
 /**
  * Resolve every provider plugin in `scope` for sign-in, device flow, account
- * identity, or OAuth refresh. Bundled plugins in `scope.bundledIds` stay active
- * even when `plugins.enabled: false` or their entry is disabled/denied;
- * non-bundled plugins always obey `config.plugins` (loaded from disk when
- * `params.config` is omitted) and disabled ones are never loaded.
+ * identity, usage, or OAuth refresh. Operator extensions and bundled plugins
+ * stay active even when `plugins.enabled: false`; non-bundled tenant plugins
+ * always obey `config.plugins` (loaded from disk when `params.config` is
+ * omitted) and disabled ones are never loaded.
  */
 function resolveSignInPluginsForScope(params: {
   scope: SignInPluginScope;
@@ -743,8 +807,10 @@ function resolveSignInPluginsForScope(params: {
   env?: NodeJS.ProcessEnv;
 }): { plugins: ProviderPlugin[]; requestedIds: string[] } {
   const { scope } = params;
+  const operatorIds = scope.operatorIds ?? [];
+  const operatorSet = new Set(operatorIds);
   const bundledSet = new Set(scope.bundledIds);
-  const nonBundledIds = scope.pluginIds.filter((id) => !bundledSet.has(id));
+  const nonBundledIds = scope.pluginIds.filter((id) => !bundledSet.has(id) && !operatorSet.has(id));
 
   let enabledNonBundledIds: string[] = [];
   let nonBundledConfig: PlayerOneConfig | undefined = params.config;
@@ -759,7 +825,7 @@ function resolveSignInPluginsForScope(params: {
     nonBundledConfig = checked.effectiveConfig;
   }
 
-  const requestedIds = [...new Set([...scope.bundledIds, ...enabledNonBundledIds])].toSorted((a, b) =>
+  const requestedIds = [...new Set([...scope.bundledIds, ...operatorIds, ...enabledNonBundledIds])].toSorted((a, b) =>
     a.localeCompare(b),
   );
   if (requestedIds.length === 0) {
@@ -767,32 +833,35 @@ function resolveSignInPluginsForScope(params: {
   }
 
   const disabledGlobally = params.config?.plugins?.enabled === false;
-  const loaded = disabledGlobally
-    ? []
-    : resolveProviderPluginsForHooks({
-        config: nonBundledIds.length > 0 ? nonBundledConfig : params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-        onlyPluginIds: requestedIds,
-      });
+  const loaded =
+    disabledGlobally && scope.bundledIds.length > 0
+      ? []
+      : resolveProviderPluginsForHooks({
+          config: nonBundledIds.length > 0 && !disabledGlobally ? nonBundledConfig : params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          onlyPluginIds: disabledGlobally ? operatorIds : requestedIds,
+        });
   if (scope.bundledIds.length === 0) {
-    return { plugins: loaded, requestedIds };
+    return { plugins: orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds), requestedIds };
   }
   const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
   const missingBundled = scope.bundledIds.filter(
     (id) => !loadedIds.has(id) && isBundledPluginBlockedByConfig(params.config, id),
   );
   if (missingBundled.length === 0) {
-    return { plugins: loaded, requestedIds };
+    return { plugins: orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds), requestedIds };
   }
   const forced = resolveBundledProviderPluginsForceEnabled({
     bundledPluginIds: missingBundled,
+    operatorPluginIds: operatorIds,
     config: params.config,
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
+  const combined = loaded.length === 0 ? forced : [...loaded, ...forced];
   return {
-    plugins: loaded.length === 0 ? forced : [...loaded, ...forced],
+    plugins: orderByProviderPrecedence(combined, operatorIds, scope.bundledIds),
     requestedIds,
   };
 }
@@ -843,9 +912,11 @@ export function warmProviderBootPlugins(
   const signInScope = disabledGlobally ? undefined : resolveAllSignInPluginScope({ ...params, env });
 
   const bundledSet = new Set<string>([...(mfScope?.bundledIds ?? []), ...(signInScope?.bundledIds ?? [])]);
+  const operatorSet = new Set<string>([...(mfScope?.operatorIds ?? []), ...(signInScope?.operatorIds ?? [])]);
   const allBundledIds = [...bundledSet].toSorted((a, b) => a.localeCompare(b));
+  const allOperatorIds = [...operatorSet].toSorted((a, b) => a.localeCompare(b));
   const rawNonBundledIds = [...new Set([...(mfScope?.pluginIds ?? []), ...(signInScope?.pluginIds ?? [])])]
-    .filter((id) => !bundledSet.has(id))
+    .filter((id) => !bundledSet.has(id) && !operatorSet.has(id))
     .toSorted((a, b) => a.localeCompare(b));
 
   let enabledNonBundledIds: string[] = [];
@@ -867,12 +938,14 @@ export function warmProviderBootPlugins(
   const blockedBundledIds = allBundledIds.filter(
     (id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id),
   );
-  const activeIds = [...new Set([...activeBundledIds, ...enabledNonBundledIds])].toSorted((a, b) => a.localeCompare(b));
+  const activeIds = [
+    ...new Set([...activeBundledIds, ...(disabledGlobally && blockedBundledIds.length > 0 ? [] : allOperatorIds), ...enabledNonBundledIds]),
+  ].toSorted((a, b) => a.localeCompare(b));
 
   const loadedActive =
     activeIds.length > 0
       ? resolveProviderPluginsForHooks({
-          config: rawNonBundledIds.length > 0 ? nonBundledConfig : params.config,
+          config: rawNonBundledIds.length > 0 && !disabledGlobally ? nonBundledConfig : params.config,
           workspaceDir: params.workspaceDir,
           env,
           onlyPluginIds: activeIds,
@@ -882,6 +955,7 @@ export function warmProviderBootPlugins(
     blockedBundledIds.length > 0
       ? resolveBundledProviderPluginsForceEnabled({
           bundledPluginIds: blockedBundledIds,
+          operatorPluginIds: allOperatorIds,
           config: params.config,
           workspaceDir: params.workspaceDir,
           env,
@@ -931,11 +1005,12 @@ export function warmProviderBootPlugins(
       }
     }
     if (mfScope && mfScope.pluginIds.length > 0) {
-      const mfOnlyBundled = mfScope.pluginIds.every((id) => bundledSet.has(id));
+      const mfOperatorIds = mfScope.operatorIds ?? [];
+      const mfOnlyTrusted = mfScope.pluginIds.every((id) => bundledSet.has(id) || operatorSet.has(id));
       if (!disabledGlobally) {
         const mfKey = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfScope.pluginIds, env });
         const mfRegular = collect(mfScope.pluginIds.filter((id) => activeIds.includes(id)));
-        if (mfOnlyBundled || wsDir === params.workspaceDir) {
+        if (mfOnlyTrusted || wsDir === params.workspaceDir) {
           seed(cfgBucket, mfKey, mfRegular);
         }
       }
@@ -943,12 +1018,21 @@ export function warmProviderBootPlugins(
         .filter((id) => disabledGlobally || isBundledPluginBlockedByConfig(params.config, id))
         .toSorted((a, b) => a.localeCompare(b));
       if (mfBlocked.length > 0) {
-        const mfForcedKey = `${buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfBlocked, env })}::bundled-force-enabled`;
-        seed(cfgBucket, mfForcedKey, collect(mfBlocked));
+        const mfForcedIds = [...new Set([...mfBlocked, ...mfOperatorIds])].toSorted((a, b) => a.localeCompare(b));
+        const mfForcedKey = `${buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfForcedIds, env })}::bundled-force-enabled`;
+        seed(cfgBucket, mfForcedKey, collect(mfForcedIds));
       }
-      if (noCfgBucket && mfOnlyBundled) {
+      if (noCfgBucket && mfOnlyTrusted) {
         const mfNoCfgKey = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: mfScope.pluginIds, env });
         seed(noCfgBucket, mfNoCfgKey, collect(mfScope.pluginIds));
+      }
+    }
+    for (const id of allOperatorIds) {
+      const plugins = byPluginId.get(id) ?? [];
+      const key = buildHookProviderCacheKey({ workspaceDir: wsDir, onlyPluginIds: [id], env });
+      seed(cfgBucket, key, plugins);
+      if (noCfgBucket) {
+        seed(noCfgBucket, key, plugins);
       }
     }
   }
@@ -969,28 +1053,41 @@ function normalizeCliProjections(projection: ProviderPlugin["cliProjection"]): r
   return Array.isArray(projection) ? projection : [projection as ProviderCliProjection];
 }
 
+function orderByProviderPrecedence<T extends { pluginId?: string; id: string }>(
+  plugins: readonly T[],
+  operatorIds: readonly string[] | undefined,
+  bundledIds: readonly string[],
+): T[] {
+  const operator = new Set(operatorIds ?? []);
+  const bundled = new Set(bundledIds);
+  const operatorPlugins: T[] = [];
+  const bundledPlugins: T[] = [];
+  const otherPlugins: T[] = [];
+  for (const plugin of plugins) {
+    const key = plugin.pluginId ?? plugin.id;
+    if (operator.has(key)) {
+      operatorPlugins.push(plugin);
+    } else if (bundled.has(key)) {
+      bundledPlugins.push(plugin);
+    } else {
+      otherPlugins.push(plugin);
+    }
+  }
+  return [...operatorPlugins, ...bundledPlugins, ...otherPlugins];
+}
+
 function preferBundled<T extends { pluginId?: string; id: string }>(
   plugins: readonly T[],
   bundledIds: readonly string[],
 ): T[] {
-  const bundled = new Set(bundledIds);
-  const bundledPlugins: T[] = [];
-  const nonBundled: T[] = [];
-  for (const plugin of plugins) {
-    if (bundled.has(plugin.pluginId ?? plugin.id)) {
-      bundledPlugins.push(plugin);
-    } else {
-      nonBundled.push(plugin);
-    }
-  }
-  return [...bundledPlugins, ...nonBundled];
+  return orderByProviderPrecedence(plugins, undefined, bundledIds);
 }
 
 /**
  * Resolve the extension-registered `harnessSignIn` hook for `harness`.
  * Manifest-scoped: bundled plugins without `providerSignIn[*].harnessSignIn === harness`
- * are never loaded; bundled plugins win for harnesses they own and stay active under
- * `plugins.enabled: false`; disabled non-bundled plugins are never loaded.
+ * are never loaded; operator extensions and bundled plugins win for harnesses they own
+ * and stay active under `plugins.enabled: false`; disabled non-bundled plugins are never loaded.
  */
 export function resolveProviderHarnessSignInWithPlugin(params: {
   harness: string;
@@ -1012,7 +1109,7 @@ export function resolveProviderHarnessSignInWithPlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of preferBundled(plugins, scope.bundledIds)) {
+  for (const plugin of orderByProviderPrecedence(plugins, scope.operatorIds, scope.bundledIds)) {
     const hook = plugin.harnessSignIn;
     if (hook && hook.harness.trim().toLowerCase() === target) {
       return { provider: plugin.id, harnessSignIn: hook };
@@ -1023,7 +1120,7 @@ export function resolveProviderHarnessSignInWithPlugin(params: {
 
 /**
  * Resolve every extension-registered `harnessSignIn` hook, deduplicated by
- * harness id (bundled extensions win for harnesses they own).
+ * harness id (operator extensions and bundled extensions win for harnesses they own).
  */
 export function resolveAllProviderHarnessSignInsWithPlugin(
   params: {
@@ -1044,7 +1141,7 @@ export function resolveAllProviderHarnessSignInsWithPlugin(
   });
   const seen = new Set<string>();
   const resolved: Array<{ provider: string; harnessSignIn: ProviderHarnessSignIn }> = [];
-  for (const plugin of preferBundled(plugins, scope.bundledIds)) {
+  for (const plugin of orderByProviderPrecedence(plugins, scope.operatorIds, scope.bundledIds)) {
     const hook = plugin.harnessSignIn;
     const key = hook?.harness.trim().toLowerCase();
     if (!hook || !key || seen.has(key)) {
@@ -1058,8 +1155,9 @@ export function resolveAllProviderHarnessSignInsWithPlugin(
 
 /**
  * Resolve the extension-registered `cliProjection` hook for `harness`.
- * Bundled providers win for harnesses they own (e.g. `claude`, `codex`) and stay
- * active under `plugins.enabled: false`; disabled non-bundled plugins are never loaded.
+ * Operator packs targeting the owning provider and bundled providers win for
+ * harnesses they own (e.g. `claude`, `codex`) and stay active under
+ * `plugins.enabled: false`; disabled non-bundled plugins are never loaded.
  */
 export function resolveProviderCliProjectionWithPlugin(params: {
   harness: string;
@@ -1081,7 +1179,7 @@ export function resolveProviderCliProjectionWithPlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  for (const plugin of preferBundled(plugins, scope.bundledIds)) {
+  for (const plugin of orderByProviderPrecedence(plugins, scope.operatorIds, scope.bundledIds)) {
     const match = normalizeCliProjections(plugin.cliProjection).find(
       (entry) => entry.harness.trim().toLowerCase() === target,
     );
@@ -1273,18 +1371,18 @@ export function providerSupportsAccountIdentityWithPlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  const matching = registry.plugins.filter((plugin) =>
-    plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalized),
+  const matching = registry.plugins.filter(
+    (plugin) =>
+      plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalized) ||
+      (plugin.operatorExtension === true &&
+        (plugin.providerAttachments ?? []).some((providerId) => normalizeProviderId(providerId) === normalized)),
   );
   if (matching.length === 0) {
     return false;
   }
-  if (matching.every((plugin) => plugin.origin === "bundled")) {
-    return matching.some((plugin) =>
-      Object.entries(plugin.providerSignIn ?? {}).some(
-        ([providerId, caps]) => normalizeProviderId(providerId) === normalized && caps?.accountIdentity === true,
-      ),
-    );
+  if (matching.every((plugin) => plugin.origin === "bundled" || plugin.operatorExtension === true)) {
+    const scope = resolveSignInPluginScopeForCapability({ ...params, capability: "accountIdentity" });
+    return Boolean(scope && scope.pluginIds.length > 0);
   }
   return Boolean(
     resolveProviderRuntimePluginForSignInCapability({ ...params, capability: "accountIdentity" }).plugin

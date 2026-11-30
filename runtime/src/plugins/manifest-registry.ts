@@ -9,6 +9,7 @@ import { normalizePluginsConfig, type NormalizedPluginsConfig } from "./config-s
 import { clearPluginDiscoveryCache, discoverPlayerOnePlugins, type PluginCandidate } from "./discovery.js";
 import { loadPluginManifest, type PluginManifest } from "./manifest.js";
 import { checkMinHostVersion } from "./min-host-version.js";
+import { getOperatorExtensions } from "./operator-extensions/state.js";
 import { safeRealpathSync } from "./path-safety.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
@@ -46,6 +47,10 @@ export type PluginManifestRecord = {
   kind?: PluginKind;
   channels: string[];
   providers: string[];
+  providerAttachments?: string[];
+  providerReplaces?: string[];
+  /** Loaded from the install's trusted operator folder (plugins/operator-extensions). */
+  operatorExtension?: true;
   providerAuthEnvVars?: Record<string, string[]>;
   providerCatalogWithoutAuth?: boolean;
   providerMessagesForward?: boolean;
@@ -135,9 +140,13 @@ function buildCacheKey(params: {
   const configExtensionsRoot = roots.global;
   const bundledRoot = roots.stock ?? "";
   const runtimeServiceVersion = resolveRuntimeServiceVersion(params.env);
+  const operatorKey = getOperatorExtensions()
+    .packages.filter((pkg) => pkg.hasCode)
+    .map((pkg) => `${pkg.id}@${pkg.root}`)
+    .join(",");
   // The manifest registry only depends on where plugins are discovered from (workspace + load paths).
   // It does not depend on allow/deny/entries enable-state, so exclude those for higher cache hit rates.
-  return `${workspaceKey}::${configExtensionsRoot}::${bundledRoot}::${runtimeServiceVersion}::${JSON.stringify(loadPaths)}`;
+  return `${workspaceKey}::${configExtensionsRoot}::${bundledRoot}::${runtimeServiceVersion}::${operatorKey}::${JSON.stringify(loadPaths)}`;
 }
 
 function safeStatMtimeMs(filePath: string): number | null {
@@ -188,6 +197,9 @@ function buildRecord(params: {
     kind: params.manifest.kind,
     channels: params.manifest.channels ?? [],
     providers: params.manifest.providers ?? [],
+    ...(params.manifest.providerAttachments ? { providerAttachments: params.manifest.providerAttachments } : {}),
+    ...(params.manifest.providerReplaces ? { providerReplaces: params.manifest.providerReplaces } : {}),
+    ...(params.candidate.operatorExtension ? { operatorExtension: true as const } : {}),
     providerAuthEnvVars: params.manifest.providerAuthEnvVars,
     providerCatalogWithoutAuth: params.manifest.providerCatalogWithoutAuth === true ? true : undefined,
     providerMessagesForward: params.manifest.providerMessagesForward === true ? true : undefined,
