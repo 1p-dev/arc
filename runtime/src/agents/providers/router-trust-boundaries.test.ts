@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ollamaPlugin from "../../../extensions/ollama/index.js";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { applyModelDefaults } from "../../config/defaults.js";
 import type { PlayerOneConfig } from "../../config/types.js";
 import { ModelDefinitionSchema } from "../../config/zod-schema.core.js";
@@ -26,6 +29,16 @@ import { flushRouterCaches, primeRouterCatalog, resolveProviderFlagships } from 
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "./router-feature-carry.js";
 import { filterSameOriginWireBaseUrls, isSameOriginUrl } from "./router-origin-guard.js";
 import { providerConnection, rowWire } from "./row-wire.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: the
+// loader would jiti-transpile the runtime's source graph behind them, 40-120 s
+// on a busy runner (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([ollamaPlugin, playerOneModelsPlugin]);
 
 const tempDirs: string[] = [];
 
