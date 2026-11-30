@@ -254,6 +254,12 @@ async function run(
         : failure(replaced);
     }
     case "withdraw": {
+      if (input.reason !== undefined && !WITHDRAW_REASONS.includes(input.reason as (typeof WITHDRAW_REASONS)[number])) {
+        return fail(
+          "bad_withdraw_reason",
+          `withdraw reason must be one of: ${WITHDRAW_REASONS.join(", ")}. Omit reason to default to out_of_date.`,
+        );
+      }
       const reason = WITHDRAW_REASONS.find((candidate) => candidate === input.reason) ?? "out_of_date";
       const result = await withdrawOwnQuestion({ requestId, sessionKey, reason });
       return result.ok ? ok({ requestId, status: "withdrawn" }) : failure(result);

@@ -30,6 +30,7 @@ import {
 import { createProject, DEFAULT_PROJECT_ID, setSessionProjectId } from "../projects/store.js";
 import {
   buildNotificationTags,
+  canonicalizeOperatorRouting,
   canNotificationChannelDeliverNow,
   clearNotificationChannelsForTests,
   extractFreeFormNotificationTags,
@@ -43,6 +44,7 @@ import {
   listNotificationChannelsWithCapability,
   matchesNotificationTagFilter,
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
+  mergeOperatorRouting,
   MAX_URGENT_REASON_LENGTH,
   normalizeNotificationLevel,
   normalizeNotificationTagFilter,
@@ -55,6 +57,7 @@ import {
   parseFreeFormNotificationTag,
   parseFreeFormNotificationTags,
   readNotificationChannelDeclaration,
+  readOperatorRoutingForLevel,
   registerNotificationChannel,
   registerNotificationChannelProvider,
   validateUrgentReason,
@@ -796,11 +799,40 @@ describe("N-08: three notification levels and required Urgent reason", () => {
       reason: "Disk at 99% Backups failing",
     });
     expect(validateUrgentReason("normal", undefined)).toEqual({ ok: true });
-    expect(validateUrgentReason("low", "Optional note")).toEqual({ ok: true, reason: "Optional note" });
+    expect(validateUrgentReason("low", "Optional note")).toEqual({ ok: true });
     expect(formatTextWithUrgentReason("Approve?", "urgent", "Release cutoff in 5m.")).toBe(
       "Urgent: Release cutoff in 5m.\n\nApprove?",
     );
     expect(formatTextWithUrgentReason("Approve?", "normal", "Ignored for non-urgent")).toBe("Approve?");
+  });
+
+  it("refuses direct askOperator calls at urgent or critical without a reason (N-08 S1)", async () => {
+    setOperatorConfigReader(() => ({ channels: {}, routing: {} }));
+    await expect(
+      askOperator({
+        question: "Emergency failover?",
+        source: { kind: "agent", agentId: "ops" },
+        urgency: "critical",
+      }),
+    ).rejects.toThrow(/urgent_reason_required/);
+
+    await expect(
+      askOperator({
+        question: "Emergency failover?",
+        source: { kind: "agent", agentId: "ops" },
+        urgency: "urgent",
+        reason: "   ",
+      }),
+    ).rejects.toThrow(/urgent_reason_required/);
+
+    // Stray reason below urgent is dropped rather than stored on the row.
+    const normalAsked = await askOperator({
+      question: "Routine check?",
+      source: { kind: "agent", agentId: "ops" },
+      urgency: "normal",
+      reason: "Stray reason",
+    });
+    expect(getOperatorRequest(normalAsked.requestId)?.reason).toBeUndefined();
   });
 
   it("reads legacy DB rows (critical, fyi, quiet) as canonical levels and routes canonical and legacy config keys", async () => {
@@ -859,5 +891,26 @@ describe("N-08: three notification levels and required Urgent reason", () => {
       urgency: "low",
     });
     expect(sent[1]).toEqual({ channel: "slack", text: "Daily digest ready." });
+  });
+
+  it("canonicalizes routing keys on write while falling back to legacy keys on read (N-08 P2-2)", () => {
+    expect(readOperatorRoutingForLevel({ critical: ["telegram"], fyi: ["slack"] }, "urgent")).toEqual(["telegram"]);
+    expect(readOperatorRoutingForLevel({ critical: ["telegram"], fyi: ["slack"] }, "low")).toEqual(["slack"]);
+    // An explicit empty canonical array overrides a stale legacy key so runtime and UI agree.
+    expect(readOperatorRoutingForLevel({ urgent: [], critical: ["telegram"] }, "urgent")).toEqual([]);
+
+    expect(canonicalizeOperatorRouting({ critical: ["telegram"], fyi: ["in-app"], normal: ["telegram"] })).toEqual({
+      urgent: ["telegram"],
+      low: ["in-app"],
+      normal: ["telegram"],
+    });
+
+    expect(
+      mergeOperatorRouting({ critical: ["telegram"], fyi: ["in-app"], default: [] }, { urgent: ["telegram", "slack"] }),
+    ).toEqual({
+      urgent: ["telegram", "slack"],
+      low: ["in-app"],
+      default: [],
+    });
   });
 });

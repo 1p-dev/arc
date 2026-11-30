@@ -240,14 +240,15 @@ describe("the questions tool, action by action", () => {
     expect((await call(mine, { action: "list" })).questions).toEqual([]);
   });
 
-  it("withdraw: takes the reason it knows and falls back to out of date for one it does not", async () => {
+  it("withdraw: takes the reason it knows and refuses an unknown withdraw reason (N-08 P3-6)", async () => {
     const tool = createQuestionsTool("main", CHAT);
     const first = await call(tool, { action: "ask", question: "One?", urgency: "quiet" });
     const second = await call(tool, { action: "ask", question: "Two?", urgency: "quiet" });
     await call(tool, { action: "withdraw", requestId: first.requestId, reason: "answered_in_chat" });
-    await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    const bad = await call(tool, { action: "withdraw", requestId: second.requestId, reason: "because" });
+    expect(bad).toMatchObject({ ok: false, error: "bad_withdraw_reason" });
     expect(getOperatorRequest(first.requestId)?.cancelReason).toContain("answered it in the chat");
-    expect(getOperatorRequest(second.requestId)?.cancelReason).toContain("out of date");
+    expect(getOperatorRequest(second.requestId)?.status).toBe("pending");
   });
 
   it("replace: the new question is on Now and the old one is off", async () => {
