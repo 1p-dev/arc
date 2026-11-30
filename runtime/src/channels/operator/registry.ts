@@ -78,7 +78,7 @@ import {
   resolveOperatorChoiceAnswer,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
-import { announceQuestionChange, asksForAnswer } from "./question.js";
+import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   describeOperatorRequestSource,
@@ -1469,7 +1469,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       : null;
   const remindAt =
     routeResult.nextStepIndex !== null && routeResult.nextStepWaitMs !== null
-      ? new Date(now.getTime() + routeResult.nextStepWaitMs).toISOString()
+      ? new Date(now.getTime() + quietReminderDelayMs(routeResult.nextStepWaitMs, timeoutMs)).toISOString()
       : null;
 
   db.prepare("UPDATE operator_requests SET channels = ?, tags = ?, remindAt = ?, escalationStep = ? WHERE id = ?").run(
@@ -1567,13 +1567,10 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
   // Closed at once, because nothing waits on it; recording it as unread belongs
   // to the inbox itself (D5), so it stays unread even when no browser was
   // connected at the exact instant the notice arrived or when the active mode
-  // leaves the browser alert off (e.g. Low in Work/Sleep). External-only test
-  // sends pass `showInBell: false` or name another channel explicitly.
-  const externalOnlyOverride =
-    Array.isArray(params.channels) &&
-    params.channels.length > 0 &&
-    !params.channels.includes(WEB_UI_NOTIFICATION_CHANNEL_ID);
-  if (params.showInBell !== false && !externalOnlyOverride) {
+  // leaves the browser alert off (e.g. Low in Work/Sleep). Callers that do not
+  // want a bell badge (such as `operator.testChannel` for an external channel)
+  // pass `showInBell: false`.
+  if (params.showInBell !== false) {
     getDb()
       .prepare("UPDATE operator_requests SET noticeUnread = 1 WHERE id = ?")
       .run(...sqlParams(requestId));
@@ -2880,7 +2877,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
           : Math.max(startStepIndex, routeResult.plan.steps.length - 1);
       const nextRemindAt =
         routeResult.nextStepIndex !== null && routeResult.nextStepWaitMs !== null
-          ? new Date(nowDate.getTime() + routeResult.nextStepWaitMs).toISOString()
+          ? new Date(nowDate.getTime() + quietReminderDelayMs(routeResult.nextStepWaitMs, timeoutMs)).toISOString()
           : null;
       const finalEscalatedAt = nextRemindAt ? null : now;
       if (nextRemindAt) {

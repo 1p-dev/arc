@@ -304,6 +304,12 @@ describe("N-07 notification router — core mechanics", () => {
     addChannel({ contactId: contact.id, channel: "email", address: "alice1@example.com" });
     addChannel({ contactId: contact.id, channel: "email", address: "alice2@example.com" });
 
+    // Clear setup-time declaration reads from `addChannel` so we measure strictly `routeNotification`.
+    tg.declareSpy.mockClear();
+    tg.canDeliverSpy.mockClear();
+    email.declareSpy.mockClear();
+    email.canDeliverSpy.mockClear();
+
     const res = await routeNotification(
       {
         kind: "question",

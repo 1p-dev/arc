@@ -571,8 +571,12 @@ function canAttemptStep(step: NotificationRouteStep, options?: RouteNotification
     return true;
   }
   // Legacy test seams inject a fallback sender without registering messaging plugins.
+  // Only attempt unregistered channels that actually carry targets (or standalone in-app),
+  // so missing self-registered channels like unregistered `push` are skipped without error.
   if (!step.channel && options?.fallbackSender) {
-    return true;
+    if (step.channelId === WEB_UI_NOTIFICATION_CHANNEL_ID || step.targets.length > 0) {
+      return true;
+    }
   }
   return false;
 }
@@ -621,14 +625,10 @@ export async function routeNotification(
       if (canAttemptStep(step, options)) {
         stepsToDispatch.push(step);
       } else if (strict) {
-        if (step.channel) {
-          stepsToDispatch.push(step);
-        } else {
-          failedChannels.push({
-            channel: step.channelId,
-            error: step.unavailableReason ?? "channel_not_registered",
-          });
-        }
+        failedChannels.push({
+          channel: step.channelId,
+          error: step.unavailableReason ?? "channel_not_registered",
+        });
       }
     }
 

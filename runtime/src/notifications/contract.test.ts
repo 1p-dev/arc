@@ -19,6 +19,8 @@ import {
   stopOperatorDeadlineTimer,
 } from "../channels/operator/registry.js";
 import { installOperatorChatBridge } from "../channels/operator/request-entries.js";
+import { addChannel } from "../flowdown/runtime/contacts.js";
+import { ensureOperatorCard } from "../flowdown/runtime/operator-card.js";
 import { operatorHandlers } from "../gateway/server-methods/operator.js";
 import type { GatewayRequestHandlerOptions } from "../gateway/server-methods/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
@@ -33,6 +35,8 @@ import {
   canonicalizeOperatorRouting,
   canNotificationChannelDeliverNow,
   clearNotificationChannelsForTests,
+  createContactMode,
+  createWebUiNotificationChannel,
   extractFreeFormNotificationTags,
   extractNotificationKindFromTags,
   formatTextWithUrgentReason,
@@ -60,6 +64,7 @@ import {
   readOperatorRoutingForLevel,
   registerNotificationChannel,
   registerNotificationChannelProvider,
+  switchContactMode,
   validateUrgentReason,
   type NotificationChannel,
   type NotificationDeliveryInput,
@@ -342,7 +347,7 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       options: ["Yes", "No"],
       tags: ["release-4-0-45"],
     });
-    expect(asked.notifiedChannels).toEqual(["pager", "in-app"]);
+    expect(asked.notifiedChannels).toEqual(["pager"]);
     expect(asked.failedChannels).toEqual([]);
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({
@@ -361,7 +366,6 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       "kind:question",
       "recipient:operator",
       "channel:pager",
-      "channel:in-app",
       `project:${DEFAULT_PROJECT_ID}`,
       "release-4-0-45",
     ]);
@@ -476,7 +480,7 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
         source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" },
         channels: ["pigeon"],
       });
-      expect(asked.notifiedChannels).toEqual(["pigeon", "in-app"]);
+      expect(asked.notifiedChannels).toEqual(["pigeon"]);
       expect(delivered).toHaveLength(1);
       expect(passiveEntries).toHaveLength(1);
       expect(passiveEntries[0]?.sessionKey).toBe("agent:main:pigeon:default:direct:coop:north");
@@ -542,10 +546,12 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
   });
 
   it("filters inbox items by tags in SQLite and gateway RPC with parity to pure matcher, and preserves custom tags on escalation", async () => {
-    setOperatorConfigReader(() => ({
-      channels: {},
-      routing: { normal: ["pager"] },
-    }));
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: () => undefined,
+      }),
+    );
     registerNotificationChannel({
       id: "pager",
       declare: () => ({
@@ -561,6 +567,17 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       canDeliverNow: () => ({ ok: true }),
       deliver: async () => ({ ok: true }),
     });
+    const op = ensureOperatorCard();
+    const { mode } = createContactMode({
+      contactId: op.id,
+      name: "Pager Escalate",
+      routing: {
+        urgent: { channels: ["pager", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["in-app", "pager"], strategy: "one-after-another", stepWaitMs: 60_000 },
+        low: { channels: ["in-app"], strategy: "all-at-once" },
+      },
+    });
+    switchContactMode({ contactId: op.id, modeId: mode.id });
 
     const flowAsk = await askOperator({
       question: "Confirm invoice?",
@@ -570,7 +587,6 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
     const agentQuiet = await askOperator({
       question: "Pick a colour?",
       source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-1" },
-      quiet: { remindAfterMs: 60_000 },
       tags: ["design"],
     });
     await notifyOperator({
@@ -605,10 +621,10 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
     expect(spoofed.ok).toBe(false);
     expect(spoofed.payload.error).toBe("invalid_tags");
 
-    // Quiet reminder escalation updates `channel:*` tags while preserving free-form `design` tag.
+    // One-after-another escalation updates `channel:*` tags while preserving free-form `design` tag.
     vi.setSystemTime(START + 65_000);
     const escalated = await escalateDueReminders();
-    expect(escalated.escalated).toBe(1);
+    expect(escalated.escalated).toBe(2);
     const afterEsc = getOperatorRequest(agentQuiet.requestId);
     expect(afterEsc?.tags).toContain("channel:pager");
     expect(afterEsc?.tags).toContain("design");
@@ -721,7 +737,7 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       source: { kind: "agent", agentId: "main" },
       channels: ["pigeon"],
     });
-    expect(allFailed.notifiedChannels).toEqual(["in-app"]);
+    expect(allFailed.notifiedChannels).toEqual([]);
     expect(allFailed.failedChannels).toEqual([
       { channel: "pigeon[ops]", error: "blocked" },
       { channel: "pigeon[backup]", error: "timeout" },
@@ -734,11 +750,39 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       source: { kind: "agent", agentId: "main" },
       channels: ["pigeon"],
     });
-    expect(partial.notifiedChannels).toEqual(["pigeon", "in-app"]);
+    expect(partial.notifiedChannels).toEqual(["pigeon"]);
     expect(partial.failedChannels).toEqual([{ channel: "pigeon[backup]", error: "timeout" }]);
 
     // Escalation preserves the item's own kind ("approval") and derives project:* via projectIdForOperatorRequest.
     deliverMode = "ok";
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => true,
+        emitAlert: () => undefined,
+      }),
+    );
+    setOperatorConfigReader(null);
+    const op = ensureOperatorCard();
+    addChannel({
+      contactId: op.id,
+      channel: "pigeon",
+      address: "ops",
+      label: "ops",
+      targetMetadata: { coop: "ops" },
+      verified: true,
+      verifiedBy: "operator",
+    });
+    const { mode } = createContactMode({
+      contactId: op.id,
+      name: "Pigeon Escalate",
+      routing: {
+        urgent: { channels: ["pigeon", "in-app"], strategy: "all-at-once" },
+        normal: { channels: ["in-app", "pigeon"], strategy: "one-after-another", stepWaitMs: 60_000 },
+        low: { channels: ["in-app"], strategy: "all-at-once" },
+      },
+    });
+    switchContactMode({ contactId: op.id, modeId: mode.id });
+
     const project = createProject({ name: "Billing Ops" });
     const sessionKey = "agent:main:aa:billing-chat-1";
     setSessionProjectId(sessionKey, project.id);
@@ -747,7 +791,6 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       question: "Approve refund?",
       source: { kind: "agent", agentId: "main", sessionKey },
       kind: "approval",
-      quiet: { remindAfterMs: 60_000 },
       tags: ["refunds"],
     });
     const beforeEsc = getOperatorRequest(approval.requestId);
