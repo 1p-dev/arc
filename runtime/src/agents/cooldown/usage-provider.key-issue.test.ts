@@ -34,7 +34,7 @@ describe("a stored key's failed read from the cooldown path (B-5b)", () => {
     });
   });
 
-  it("asks the header for a new key, not a reconnect, a minute later", async () => {
+  it("asks the header for a new key, not a reconnect, on its next look", async () => {
     const store: AuthProfileStore = {
       version: 1,
       profiles: { "kimi:default": { type: "api_key", provider: "kimi", key: "kimi-bad-key" } }, // secret-scan-ok: inert fixture
@@ -44,14 +44,15 @@ describe("a stored key's failed read from the cooldown path (B-5b)", () => {
     await meter?.getUsageNow(NOW);
     expect(resolveProviderUsageSnapshotWithPlugin).toHaveBeenCalledTimes(1);
 
-    // The header's own read of the same key, inside the provider's floor: it gets the held snapshot.
+    // The header's own read of the same key a few seconds later, before even the first-read retry (15 s) is due:
+    // it gets the snapshot the cooldown read committed.
     const headerAuth: ProviderAuth = {
       provider: "kimi",
       token: "kimi-bad-key", // secret-scan-ok: inert fixture
       profileId: "kimi:default",
       credentialType: "api_key",
     };
-    const summary = await loadProviderUsageSummary({ now: NOW + 60_000, auth: [headerAuth], config: cfg });
+    const summary = await loadProviderUsageSummary({ now: NOW + 5_000, auth: [headerAuth], config: cfg });
 
     expect(resolveProviderUsageSnapshotWithPlugin).toHaveBeenCalledTimes(1);
     const kimi = summary.providers.find((p) => p.profileId === "kimi:default");
