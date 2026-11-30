@@ -43,6 +43,7 @@ import { splitCanonicalRef } from "./providers/router-model-map.js";
 import {
   buildRouterEffortDefinitions,
   buildRouterModelNames,
+  checkRouterListedNames,
   uniqueRouterRowNames,
 } from "./providers/router-model-names.js";
 import {
@@ -622,7 +623,8 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
         baseUrl: rec.baseUrl,
       }),
     );
-    const rawModels = getDiscoveredRawModels(rec.id);
+    // Any name the router's own `/models` answer carries is checked like every router name before anyone reads it (B-4).
+    const rawModels = checkRouterListedNames(getDiscoveredRawModels(rec.id));
     // Core's stripped view of the router's management API, when a key is linked and the last read succeeded (B-2).
     const management = getRouterManagementView(rec.id);
     // What the router says about its own ids, checked here before the hook sees it (B-4): names that fit their ids,
