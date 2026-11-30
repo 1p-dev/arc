@@ -53,7 +53,12 @@ function harness(over: { fingerprint?: string; project?: string; itemProject?: s
       return {
         ok: true,
         item: { id: itemId, name: "1p-provider management key" },
-        facts: { kind: "api-key", sourceType: "agent-import", version: 1, materialFingerprint: over.fingerprint ?? "fp-1" },
+        facts: {
+          kind: "api-key",
+          sourceType: "agent-import",
+          version: 1,
+          materialFingerprint: over.fingerprint ?? "fp-1",
+        },
       };
     },
     link: (params: { vaultItemId: string; by: string }) => {
@@ -256,10 +261,11 @@ describe("providers link_router_key, bound to the session, the call, the item an
     const { state, deps } = world();
     const token = await tokenFor(deps, { ...CALL, provider: "cliproxy" } as typeof CALL);
     const { provider: _provider, ...withoutProvider } = CALL;
-    const answer = (await executeLinkRouterKey({ ...withoutProvider, confirm: token, reason: "x" }, CTX, deps)) as Record<
-      string,
-      unknown
-    >;
+    const answer = (await executeLinkRouterKey(
+      { ...withoutProvider, confirm: token, reason: "x" },
+      CTX,
+      deps,
+    )) as Record<string, unknown>;
     expect(answer.error).toBe("confirm_required");
     expect(state.links).toEqual([]);
   });
@@ -296,10 +302,11 @@ describe("providers link_router_key, bound to the session, the call, the item an
   });
 
   it("the providers tool passes a sandboxed session through, so it is refused there too", async () => {
-    const answer = (await createProvidersTool({ agentId: "main", sessionKey: "agent:main:main", sandboxed: true }).execute(
-      "call",
-      CALL,
-    )) as Record<string, unknown>;
+    const answer = (await createProvidersTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      sandboxed: true,
+    }).execute("call", CALL)) as Record<string, unknown>;
     expect(answer).toMatchObject({ status: "error", error: "sandboxed" });
   });
 });

@@ -1039,7 +1039,10 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       ["legacy-exposed", makeVaultItem({ projectId: "project-a", metadata: { exposure: "legacy-exposed" } })],
       [
         "named for another provider",
-        makeVaultItem({ projectId: "project-a", metadata: { provenance: { sourceType: "agent-import", provider: "openai" } } }),
+        makeVaultItem({
+          projectId: "project-a",
+          metadata: { provenance: { sourceType: "agent-import", provider: "openai" } },
+        }),
       ],
     ] as const) {
       for (const check of [
