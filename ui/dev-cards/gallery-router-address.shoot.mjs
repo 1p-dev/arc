@@ -63,7 +63,10 @@ const settle = async (page) => {
 };
 
 async function openDetail(page) {
-  await page.locator('[data-routing-row="cliproxy:providers-1p-dev"] [role="button"][aria-label$=": details"]').first().click();
+  // At the control's left edge (the rank), clear of the row's name, which is a rename button.
+  await page
+    .locator('[data-routing-row="cliproxy:providers-1p-dev"] [role="button"][aria-label$=": details"]')
+    .click({ position: { x: 6, y: 10 } });
   await page.locator("[data-provider-detail]").waitFor();
   await settle(page);
 }
