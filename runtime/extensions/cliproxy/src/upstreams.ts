@@ -132,13 +132,18 @@ export function describeCliProxyUpstreams(ctx: ProviderDescribeUpstreamsContext)
     const ownedBy = raw.ownedBy?.trim().toLowerCase() ?? "";
     const named = COMPANIES[ownedBy];
     const maker =
-      ownedBy === ANTIGRAVITY.kind ? MAKER_BY_PREFIX.find(([prefix]) => id.toLowerCase().startsWith(prefix))?.[1] : undefined;
+      ownedBy === ANTIGRAVITY.kind
+        ? MAKER_BY_PREFIX.find(([prefix]) => id.toLowerCase().startsWith(prefix))?.[1]
+        : undefined;
     const company = named ?? (maker ? COMPANIES[maker] : undefined);
     if (company) {
       add({ id: company.company, company: company.company, kind: "unknown", label: company.label }, id);
       continue;
     }
-    const slug = ownedBy.replace(SLUG_RE, "-").replace(/^-+|-+$/g, "").slice(0, 31);
+    const slug = ownedBy
+      .replace(SLUG_RE, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 31);
     if (!slug) {
       continue;
     }

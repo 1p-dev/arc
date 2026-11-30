@@ -867,7 +867,10 @@ export const ModelsListResultSchema = Type.Object(
     /** What is behind each router the list has rows from; a row names its upstreams by id. */
     routers: Type.Optional(
       Type.Array(
-        Type.Object({ provider: NonEmptyString, upstreams: Type.Array(RouterUpstreamSchema) }, { additionalProperties: false }),
+        Type.Object(
+          { provider: NonEmptyString, upstreams: Type.Array(RouterUpstreamSchema) },
+          { additionalProperties: false },
+        ),
       ),
     ),
   },

@@ -87,7 +87,9 @@ describe("models.list and models.get display fields", () => {
       source: "management" as const,
     };
     setRouterUpstreams("openai", [declared]);
-    setRouterUpstreams("cliproxy-absent", [{ ...declared, id: "claude-code", company: "anthropic", label: "Claude Code" }]);
+    setRouterUpstreams("cliproxy-absent", [
+      { ...declared, id: "claude-code", company: "anthropic", label: "Claude Code" },
+    ]);
     const reply = (await call("models.list", {})) as { routers?: Array<{ provider: string; upstreams: unknown[] }> };
     expect(reply.routers).toEqual([{ provider: "openai", upstreams: [declared] }]);
 
