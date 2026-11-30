@@ -6,6 +6,7 @@ import { parseConnectableProviders } from "@/lib/providerConnectCards";
 import { providerChoices } from "@/components/add-account/catalogue";
 import { genericProviderDefs, setupIdForProvider } from "@/components/setup/provider-defs";
 import { cardOf, hasCard, renderAddAccount } from "@/test/helpers/add-account";
+import { reconnectProfileLabel } from "@/lib/reconnectProfileLabel";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -257,5 +258,85 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
         }),
       ),
     );
+  });
+
+  it("changes a router's address on the same account: its label goes with the key, never a second cliproxy:default", async () => {
+    renderAddAccount({
+      step: "connect",
+      providerId: "cliproxy",
+      profileId: "cliproxy:providers-1p-dev",
+      address: { current: "https://providers.1p.dev/v1" },
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Change CLIProxyAPI's address");
+    const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
+    // The field starts from the address the router has.
+    expect(addressInput.value).toBe("https://providers.1p.dev/v1");
+
+    fireEvent.change(addressInput, { target: { value: "https://router.example.com/team" } });
+    // The key is asked for again: it reaches the new address only when retyped.
+    fireEvent.change(screen.getByLabelText("API key"), { target: { value: "cpa-client-key" } });
+    const checkbox = screen.getByRole("checkbox") as HTMLInputElement;
+    if (!checkbox.checked) fireEvent.click(checkbox);
+    const saveButton = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.connect", expect.anything()));
+    const connects = mocks.request.mock.calls.filter(([method]) => method === "providers.connect");
+    expect(connects).toHaveLength(1);
+    expect(connects[0][1]).toMatchObject({
+      provider: { id: "cliproxy", type: "cliproxy", baseUrl: "https://router.example.com/team", discovery: true },
+      profileLabel: "providers-1p-dev",
+    });
+    // The captured key is filed under the same account.
+    expect(mocks.vaultCreate.mock.calls[0][0]).toMatchObject({
+      aliases: ["cliproxy", "cliproxy:providers-1p-dev"],
+    });
+  });
+
+  it("titles an address-less router's card Set, starting from an empty field", async () => {
+    renderAddAccount({ step: "connect", providerId: "cliproxy", profileId: "cliproxy:providers-1p-dev", address: {} });
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Set CLIProxyAPI's address");
+    expect(((await screen.findByLabelText("Router address")) as HTMLInputElement).value).toBe("");
+  });
+
+  it("reconnecting a non-default key account keeps its id: no second <provider>:default (#485)", async () => {
+    renderAddAccount({ step: "connect", providerId: "player-one-provider", profileId: "player-one-provider:work" });
+    fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "p1-client-key" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    const saveButton = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.connect", expect.anything()));
+    const connect = mocks.request.mock.calls.find(([method]) => method === "providers.connect")?.[1];
+    expect(connect).toMatchObject({ provider: { id: "player-one-provider" }, profileLabel: "work" });
+  });
+
+  it("a new account (no reconnect) still sends no label, so the runtime names it default", async () => {
+    renderAddAccount({ step: "connect", providerId: "player-one-provider" });
+    fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "p1-client-key" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    const saveButton = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.connect", expect.anything()));
+    const connect = mocks.request.mock.calls.find(([method]) => method === "providers.connect")?.[1];
+    expect(connect).not.toHaveProperty("profileLabel");
+  });
+});
+
+describe("reconnectProfileLabel", () => {
+  it("takes the label only from an account of the provider being connected", () => {
+    expect(reconnectProfileLabel("cliproxy:providers-1p-dev", "cliproxy")).toBe("providers-1p-dev");
+    expect(reconnectProfileLabel("cliproxy:default", "cliproxy")).toBe("default");
+    expect(reconnectProfileLabel(undefined, "cliproxy")).toBeUndefined();
+    // Another provider's account, a prefix lookalike, or an empty label give nothing.
+    expect(reconnectProfileLabel("openai:work", "cliproxy")).toBeUndefined();
+    expect(reconnectProfileLabel("cliproxy-2:work", "cliproxy")).toBeUndefined();
+    expect(reconnectProfileLabel("cliproxy:", "cliproxy")).toBeUndefined();
   });
 });
