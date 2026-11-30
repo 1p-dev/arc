@@ -134,7 +134,8 @@ export default definePluginEntry({
           ...ctx,
           wireBaseUrls: ctx.wireBaseUrls ?? buildCliProxyWireBaseUrls(ctx.baseUrl),
         }),
-      wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn),
+      // A derived account (cliproxy:a1) sends its own prefix, so only that account behind the router answers.
+      wrapStreamFn: (ctx) => createCliProxyStreamWrapper(ctx.streamFn, ctx.routerAccount),
       // Usage from the router's management API (router plan v2, B-5a). Core resolves the management key the router
       // panel linked and hands it, with that row's root, only to this hook; there is no resolveUsageAuth, so the chat
       // client key is never read for usage.
