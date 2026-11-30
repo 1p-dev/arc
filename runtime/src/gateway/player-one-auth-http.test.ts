@@ -2199,6 +2199,21 @@ describe("sign in with Player One", () => {
     expect(after).toMatchObject({ signIn: { platformToken: true } });
   });
 
+  it("says no instance tokens on gateway-status when the owner turned device sign-in through the platform off", async () => {
+    // `gateway.auth.platformDeviceSignIn: false` on an install with sign-in with Player One: the page still signs people
+    // in through the platform, and phones pair the old way.
+    oidc.tokenExchange = true;
+    const off = createPlayerOneAuthHttpHandler({
+      service,
+      oidc,
+      platformDeviceSignIn: false,
+      now: () => new Date(clock),
+    });
+    expect(parseJson(await dispatch(off, { path: "/api/auth/gateway-status" }))).toMatchObject({
+      signIn: { methods: ["platform"], platform: { ready: true }, platformToken: false },
+    });
+  });
+
   it("starts a flow with the page's challenge and sends the browser to the auth server", async () => {
     const { response, state } = await start();
     expect(response.status).toBe(302);

@@ -23,6 +23,7 @@ import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
+import { resolvePlatformDeviceSignIn } from "./platform-device-sign-in.js";
 import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
 import { createPlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
 import {
@@ -189,20 +190,29 @@ export async function createGatewayRuntimeState(params: {
     // the password form; the service made the same reading of the environment
     // when it decided whether to create the seed user.
     const playerOneOidc = createPlayerOneOidcClientFromEnv();
-    // The same client checks the instance tokens devices signed in to the platform connect with; none on a
-    // self-hosted gateway, which refuses them.
-    setProcessPlatformTokenVerifier(playerOneOidc);
+    // The same client checks the instance tokens devices signed in to the platform connect with, while
+    // `gateway.auth.platformDeviceSignIn` lets it: by default whenever sign-in with Player One is configured. Without
+    // a check (self-hosted Arc, or the owner turned it off) the gateway refuses them and devices pair the old way.
+    const platformDeviceSignIn = resolvePlatformDeviceSignIn({
+      configured: params.cfg.gateway?.auth?.platformDeviceSignIn,
+      playerOneSignIn: Boolean(playerOneOidc),
+    });
+    if (platformDeviceSignIn.unavailable) {
+      params.log.warn(
+        "gateway: gateway.auth.platformDeviceSignIn is on but sign-in with Player One is not configured, so devices pair the old way",
+      );
+    }
+    setProcessPlatformTokenVerifier(platformDeviceSignIn.enabled ? playerOneOidc : null);
     // No connection is live yet, so no such device's operator token may still open an HTTP route (contract v1.1).
-    // Before the listeners open, so a device connecting at once is handed a token this does not then rotate away.
-    if (playerOneOidc) {
-      try {
-        const retired = await retireAllPlatformDeviceTokens();
-        if (retired > 0) {
-          params.log.info(`gateway: retired the operator tokens of ${retired} devices signed in to the platform`);
-        }
-      } catch (err) {
-        params.log.warn(`gateway: retiring platform devices' operator tokens failed: ${String(err)}`);
+    // Before the listeners open, so a device connecting at once is handed a token this does not then rotate away. It
+    // runs with the setting off too: a record bound to a platform device keeps no working token across a restart.
+    try {
+      const retired = await retireAllPlatformDeviceTokens();
+      if (retired > 0) {
+        params.log.info(`gateway: retired the operator tokens of ${retired} devices signed in to the platform`);
       }
+    } catch (err) {
+      params.log.warn(`gateway: retiring platform devices' operator tokens failed: ${String(err)}`);
     }
     // A platform-backed session that ended without a sign-out leaves the
     // browser holding a device token that still carries its connection. Rotate
@@ -250,10 +260,12 @@ export async function createGatewayRuntimeState(params: {
         mode: parseLoginThrottleMode(firstEnvironmentValue(LOGIN_THROTTLE_MODE_ENV)),
       }),
       oidc: playerOneOidc,
+      platformDeviceSignIn: platformDeviceSignIn.enabled,
     });
     const handlePlayerOneInternalRequest = createPlayerOneAuthHttpHandler({
       service: playerOneAuthService,
       oidc: playerOneOidc,
+      platformDeviceSignIn: platformDeviceSignIn.enabled,
       allowInternal: true,
       internalSecret:
         firstEnvironmentValue("PLAYER_ONE_INTERNAL_SECRET", "SIDECAR_INTERNAL_SECRET", "Sidecar__InternalSecret") ?? "",

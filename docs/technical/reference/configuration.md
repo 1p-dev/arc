@@ -501,6 +501,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.auth.allowTailscale` | boolean |  | Allows trusted Tailscale identity paths to satisfy runtime auth checks when configured. | restart |
 | `gateway.auth.mode` | `none` \| `token` \| `password` \| `trusted-proxy` |  | Runtime auth mode: "none", "token", "password", or "trusted-proxy" depending on your edge architecture. | restart |
 | `gateway.auth.password` | string \| SecretRef |  | Required for Tailscale funnel. | restart |
+| `gateway.auth.platformDeviceSignIn` | boolean |  | Lets phones and other devices signed in to the Player One platform connect with instance tokens the platform mints for this instance, with no pairing approval; unset, it is on when sign-in with Player One is configured and off otherwise. | restart |
 | `gateway.auth.rateLimit` | object |  | Login/auth attempt throttling controls to reduce credential brute-force risk at the runtime boundary. | restart |
 | `gateway.auth.token` | string \| SecretRef |  | Required by default for runtime access (unless using Tailscale Serve identity); required for non-loopback binds. | restart |
 | `gateway.auth.trustedProxy` | object |  | Trusted-proxy auth header mapping for upstream identity providers that inject user claims. | restart |
