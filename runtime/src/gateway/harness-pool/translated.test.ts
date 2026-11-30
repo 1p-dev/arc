@@ -1,6 +1,5 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import openaiPlugin from "../../../extensions/openai/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -18,16 +17,16 @@ vi.mock("../../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: 
 const prepare = vi.hoisted(() => ({ prepareProviderDispatch: vi.fn(async (_params: Record<string, unknown>) => {}) }));
 vi.mock("../../agents/providers/provider-dispatch-prepare.js", () => prepare);
 
-// Bundled plugins through vitest's own import, not the plugin loader: whether a row carries its sign-in is the
-// provider plugin's answer (carriesSignIn), and the loader would jiti-transpile the runtime's source graph behind
-// anthropic and openai to give it, the 70-90 s that timed this file out on busy runners
-// (test/helpers/bundled-provider-plugins.ts).
+// The OpenAI plugin through vitest's own import, not the plugin loader: whether an openai-codex row carries its sign-in
+// is that plugin's answer (carriesSignIn), and the loader would jiti-transpile the runtime's source graph behind it to
+// give it. That was 67 s of the profile-move test's 67 s on cmt (48 s of it jiti), past the 120 s timeout on a busy
+// runner (test/helpers/bundled-provider-plugins.ts). No other plugin is loaded here.
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, openaiPlugin]);
+useBundledProviderPlugins([openaiPlugin]);
 
 const { servedFromHarnessList } = await import("./translated.js");
 
