@@ -306,9 +306,12 @@ async function resolveOAuthTokens(params: {
 }
 
 /**
- * Clamp `resolveUsageAuth` credential lookups to `ownerProvider` and its own
- * normalized aliases (for example `z-ai` -> `zai`, `kimi-coding` -> `kimi`), so
- * no plugin can read another provider's API key or token.
+ * Scope the helper callbacks' `providerIds` lookup to `ownerProvider` and its
+ * normalized aliases (for example `z-ai` -> `zai`, `kimi-coding` -> `kimi`).
+ * This shapes the `resolveApiKey` / `resolveApiKeyFromConfigAndStore` helper
+ * contract against cross-provider lookups; it is not an isolation boundary
+ * against in-process plugin code, which also receives `config`, `env`, and
+ * `agentDir` on `ProviderResolveUsageAuthContext`.
  */
 function scopeUsageAuthProviderIds(ownerProvider: string, requested?: readonly string[]): string[] {
   const normalizedOwner = normalizeProviderId(ownerProvider);

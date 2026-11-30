@@ -12,6 +12,7 @@ import {
   MACHINE_SIGN_IN_METADATA,
   type MachineSignInProvider,
   type MachineSignInStatus,
+  isMachineSignInProvider,
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -191,6 +192,10 @@ export async function recordMachineSignIn(
   const { provider } = params;
   const profileId = machineSignInProfileId(params.nodeId, provider);
   const eventPrefix = accountLogEventPrefix(provider);
+  if (!isMachineSignInProvider(provider)) {
+    log.warn(`evt=${eventPrefix}-unwritten profile=${profileId} reason=not_machine_sign_in_provider`);
+    return undefined;
+  }
   try {
     const account = await applyAndStore(params, deps);
     if (params.change.kind === "resting" && account) {

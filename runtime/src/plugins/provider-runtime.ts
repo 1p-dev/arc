@@ -8,6 +8,7 @@ import type {
   RouterCapabilityReport,
 } from "../agents/providers/router-provider.types.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
+import { isMachineSignInProvider } from "../canon/machine-sign-in.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
 import { normalizePluginId, normalizePluginsConfig, resolveEffectiveEnableState } from "./config-state.js";
@@ -687,19 +688,17 @@ function resolveProviderUsagePlugin(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin | undefined {
-  if (typeof resolveProviderUsagePluginScope === "function") {
-    const scope = resolveProviderUsagePluginScope(params);
-    if (scope && scope.pluginIds.length > 0) {
-      const { plugins } = resolveSignInPluginsForScope({
-        scope,
-        config: params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-      });
-      const matched = plugins.find((plugin) => matchesProviderId(plugin, params.provider));
-      if (matched) {
-        return matched;
-      }
+  const scope = resolveProviderUsagePluginScope(params);
+  if (scope && scope.pluginIds.length > 0) {
+    const { plugins } = resolveSignInPluginsForScope({
+      scope,
+      config: params.config,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    });
+    const matched = plugins.find((plugin) => matchesProviderId(plugin, params.provider));
+    if (matched) {
+      return matched;
     }
   }
   const active = resolveProviderRuntimePlugin(params);
@@ -1115,7 +1114,7 @@ export function resolveProviderHarnessSignInWithPlugin(params: {
   });
   for (const plugin of orderByProviderPrecedence(plugins, scope.operatorIds, scope.bundledIds)) {
     const hook = plugin.harnessSignIn;
-    if (hook && hook.harness.trim().toLowerCase() === target) {
+    if (hook && hook.harness.trim().toLowerCase() === target && isMachineSignInProvider(plugin.id)) {
       return { provider: plugin.id, harnessSignIn: hook };
     }
   }
@@ -1148,7 +1147,7 @@ export function resolveAllProviderHarnessSignInsWithPlugin(
   for (const plugin of orderByProviderPrecedence(plugins, scope.operatorIds, scope.bundledIds)) {
     const hook = plugin.harnessSignIn;
     const key = hook?.harness.trim().toLowerCase();
-    if (!hook || !key || seen.has(key)) {
+    if (!hook || !key || seen.has(key) || !isMachineSignInProvider(plugin.id)) {
       continue;
     }
     seen.add(key);

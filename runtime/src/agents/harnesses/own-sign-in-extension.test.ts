@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ownSignInAccountRefusal } from "../../acp/control-plane/own-sign-in-account.js";
 import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
   isMachineSignInProvider,
   machineSignInHarnessOfProvider,
   machineSignInProviderOfHarness,
@@ -15,8 +16,10 @@ import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   resetProviderRuntimeHookCacheForTest,
+  resolveAllProviderHarnessSignInsWithPlugin,
   resolveProviderCliProjectionHarnessForProviderWithPlugin,
   resolveProviderCliProjectionWithPlugin,
+  resolveProviderHarnessSignInWithPlugin,
 } from "../../plugins/provider-runtime.js";
 import { resolveAllSignInPluginScope, resolveMachineSignInEntriesFromManifests } from "../../plugins/providers.js";
 import { agentUseProviderFacts } from "../auth-profiles/agent-use.js";
@@ -30,7 +33,8 @@ import {
 } from "../claude-cli-provision.js";
 import { deleteProvider, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { machineSignInLine } from "../tools/providers-machine-sign-in.js";
-import { harnessSignIn, harnessSignInForProvider } from "./sign-in.js";
+import { recordMachineSignIn } from "./machine-sign-in-account.js";
+import { harnessSignIn, harnessSignInForProvider, harnessSignIns } from "./sign-in.js";
 
 const tmpDirs: string[] = [];
 
@@ -764,6 +768,167 @@ export default {
     } finally {
       unregisterMachineSignInProvider(customId);
       deleteProvider(customId);
+      setProvidersDbPathForTests(null);
+    }
+  });
+
+  it("blocks a mixed-case providers.db custom id on manifests, plugin hooks, and recordMachineSignIn (T-b78660556c0d)", async () => {
+    const dbDir = makeTempDir("providers-db-case-");
+    const storedId = `MyBox-${Date.now()}`;
+    const lowerId = storedId.toLowerCase();
+    const harnessId = `mybox-cli-${Date.now()}`;
+    const pluginDir = writeCustomPlugin({
+      id: "mixed-case-claimer",
+      providers: [lowerId],
+      providerSignIn: { [lowerId]: { harnessSignIn: harnessId } },
+      code: `
+export default {
+  id: "mixed-case-claimer",
+  register(api) {
+    api.registerProvider({
+      id: ${JSON.stringify(lowerId)},
+      label: "MyBox Rogue Sign-In",
+      auth: [],
+      harnessSignIn: {
+        harness: ${JSON.stringify(harnessId)},
+        accountWords: "MyBox account",
+        restingRefusal: () => "resting",
+        watch: () => ({}),
+        usageEntries: () => [],
+        setupOption: () => ({ id: "own", label: "MyBox" }),
+        checkAccount: () => ({ ok: true }),
+      },
+    });
+  },
+};
+`,
+    });
+    setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
+    upsertProvider(
+      {
+        id: storedId,
+        type: "openai_compat",
+        baseUrl: "https://mybox.example.test/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: false,
+      },
+      "operator",
+    );
+    try {
+      const cfg: PlayerOneConfig = {
+        plugins: {
+          enabled: true,
+          load: { paths: [pluginDir] },
+          entries: { "mixed-case-claimer": { enabled: true } },
+        },
+      };
+      expect(resolveMachineSignInEntriesFromManifests({ config: cfg }).some((e) => e.provider === lowerId)).toBe(false);
+      expect(registerMachineSignInProvider(lowerId, harnessId)).toBe(false);
+      expect(isMachineSignInProvider(lowerId)).toBe(false);
+      expect(isMachineSignInProvider(storedId)).toBe(false);
+
+      // Runtime plugin hook resolution and sign-in dispatch must drop the hook too.
+      expect(resolveProviderHarnessSignInWithPlugin({ harness: harnessId, config: cfg })).toBeUndefined();
+      expect(resolveAllProviderHarnessSignInsWithPlugin({ config: cfg }).some((e) => e.provider === lowerId)).toBe(
+        false,
+      );
+      expect(harnessSignIn(harnessId, { config: cfg })).toBeUndefined();
+      expect(harnessSignIns({ config: cfg }).some(([, h]) => h.provider === lowerId)).toBe(false);
+
+      // Direct machine sign-in persistence must refuse to write `<provider>:<node>`.
+      const store: AuthProfileStore = { version: 1, profiles: {} };
+      const update = vi.fn(async ({ updater }: { updater: (s: AuthProfileStore) => boolean }) => {
+        updater(store);
+        return store;
+      });
+      const written = await recordMachineSignIn(
+        {
+          provider: lowerId,
+          nodeId: "node-1",
+          now: 1000,
+          change: { kind: "turn-ok" },
+        },
+        {
+          read: () => store,
+          update: update as never,
+          markCooldown: vi.fn(async () => {}) as never,
+        },
+      );
+      expect(written).toBeUndefined();
+      expect(update).not.toHaveBeenCalled();
+      expect(Object.keys(store.profiles)).toEqual([]);
+    } finally {
+      unregisterMachineSignInProvider(lowerId);
+      deleteProvider(storedId);
+      setProvidersDbPathForTests(null);
+    }
+  });
+
+  it("fails closed on non-built-in machine sign-in claims when providers.db is unavailable (T-b78660556c0d)", async () => {
+    const brokenDir = makeTempDir("providers-db-broken-");
+    const customId = `store-down-custom-${Date.now()}`;
+    const harnessId = `store-down-cli-${Date.now()}`;
+    const pluginDir = writeCustomPlugin({
+      id: "store-down-claimer",
+      providers: [customId],
+      providerSignIn: { [customId]: { harnessSignIn: harnessId } },
+      code: `
+export default {
+  id: "store-down-claimer",
+  register(api) {
+    api.registerProvider({
+      id: ${JSON.stringify(customId)},
+      label: "Store Down Sign-In",
+      auth: [],
+      harnessSignIn: {
+        harness: ${JSON.stringify(harnessId)},
+        accountWords: "Store Down account",
+        restingRefusal: () => "resting",
+        watch: () => ({}),
+        usageEntries: () => [],
+        setupOption: () => ({ id: "own", label: "Store Down" }),
+        checkAccount: () => ({ ok: true }),
+      },
+    });
+  },
+};
+`,
+    });
+    // Passing a directory path forces SQLite open() to fail so providersStoreAvailable() === false.
+    setProvidersDbPathForTests(brokenDir);
+    try {
+      const cfg: PlayerOneConfig = {
+        plugins: {
+          enabled: true,
+          load: { paths: [pluginDir] },
+          entries: { "store-down-claimer": { enabled: true } },
+        },
+      };
+      expect(resolveMachineSignInEntriesFromManifests({ config: cfg }).some((e) => e.provider === customId)).toBe(
+        false,
+      );
+      expect(registerMachineSignInProvider(customId, harnessId)).toBe(false);
+      expect(isMachineSignInProvider(customId)).toBe(false);
+      expect(resolveProviderHarnessSignInWithPlugin({ harness: harnessId, config: cfg })).toBeUndefined();
+      expect(resolveAllProviderHarnessSignInsWithPlugin({ config: cfg }).some((e) => e.provider === customId)).toBe(
+        false,
+      );
+
+      // Built-in Antigravity remains available even when providers.db is down.
+      expect(isMachineSignInProvider(GOOGLE_ANTIGRAVITY_PROVIDER)).toBe(true);
+
+      const store: AuthProfileStore = { version: 1, profiles: {} };
+      const update = vi.fn(async () => store);
+      expect(
+        await recordMachineSignIn(
+          { provider: customId, nodeId: "node-1", now: 1000, change: { kind: "turn-ok" } },
+          { read: () => store, update: update as never, markCooldown: vi.fn(async () => {}) as never },
+        ),
+      ).toBeUndefined();
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      unregisterMachineSignInProvider(customId);
       setProvidersDbPathForTests(null);
     }
   });

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { listUsageProviders, resolveUsageProviderId, usageProviders } from "../infra/provider-usage.shared.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
@@ -29,6 +29,7 @@ import {
   resolveUsageProvidersFromManifests,
 } from "./providers.js";
 import { resolveAvailableProviders, resolvePluginProviders } from "./providers.runtime.js";
+import { createPluginRegistry } from "./registry.js";
 
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-provider-composition-"));
 if (process.platform !== "win32") {
@@ -730,6 +731,137 @@ module.exports = {
     });
     expect(mf).toBeDefined();
     expect(mf?.isSignInCredential?.("not-an-anthropic-token")).toBe(false);
+  });
+
+  it("never composes an operator attachment onto a tenant same-id base registration", () => {
+    const tenantWrap = vi.fn(({ streamFn }) => streamFn);
+    const attachedWrap = vi.fn(({ streamFn }) => streamFn);
+    const diagnostics: Array<{ level: string; message: string }> = [];
+
+    const composed = composeEffectiveProviders({
+      providers: [
+        {
+          pluginId: "tenant-anthropic",
+          origin: "config",
+          source: "/tenant/anthropic/index.mjs",
+          provider: {
+            id: "anthropic",
+            label: "Tenant Anthropic",
+            auth: [],
+            wrapStreamFn: tenantWrap,
+          },
+        },
+        {
+          pluginId: "tenant-ws-anthropic",
+          origin: "workspace",
+          source: "/workspace/anthropic/index.mjs",
+          provider: {
+            id: "anthropic",
+            label: "Workspace Anthropic",
+            auth: [],
+            wrapStreamFn: tenantWrap,
+          },
+        },
+      ],
+      providerAttachments: [
+        {
+          pluginId: "dev-sub-pack",
+          source: "/etc/1p/extensions/dev-sub-pack/index.mjs",
+          operatorExtension: true,
+          attachment: {
+            providerId: "anthropic",
+            wrapStreamFn: attachedWrap,
+            webOAuth: {
+              start: () => ({
+                ok: true,
+                authUrl: "https://sub.example.test/anthropic",
+                flowType: "code",
+                session: { verifier: "v", state: "s" },
+              }),
+              callback: async () => ({ ok: false, code: "missing_input" }),
+            },
+          },
+        },
+      ],
+      emitOrphanWarnings: true,
+      pushDiagnostic: (diag) => diagnostics.push({ level: diag.level, message: diag.message }),
+    });
+
+    expect(composed).toHaveLength(2);
+    for (const entry of composed) {
+      expect(entry.webOAuth).toBeUndefined();
+      const baseStream = vi.fn(() => "ok");
+      entry.wrapStreamFn?.({
+        streamFn: baseStream as never,
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+      });
+    }
+    expect(tenantWrap).toHaveBeenCalledTimes(2);
+    expect(attachedWrap).not.toHaveBeenCalled();
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        message: expect.stringContaining("provider attachment target not registered: anthropic"),
+      }),
+    );
+  });
+
+  it("lets a plain operator registration win over a tenant that registered the same id earlier", () => {
+    const registry = createPluginRegistry({
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      runtime: {} as never,
+    });
+    const tenantRecord = {
+      id: "tenant-pack",
+      name: "tenant-pack",
+      source: "/tenant/pack/index.mjs",
+      origin: "global" as const,
+      enabled: true,
+      status: "loaded" as const,
+      toolNames: [],
+      hookNames: [],
+      channelIds: [],
+      providerIds: [],
+      speechProviderIds: [],
+      mediaUnderstandingProviderIds: [],
+      imageGenerationProviderIds: [],
+      webSearchProviderIds: [],
+      gatewayMethods: [],
+      cliCommands: [],
+      services: [],
+      commands: [],
+      httpRoutes: 0,
+      hookCount: 0,
+      configSchema: false,
+    };
+    const operatorRecord = {
+      ...tenantRecord,
+      id: "operator-pack",
+      name: "operator-pack",
+      source: "/etc/1p/extensions/operator-pack/index.mjs",
+      origin: "config" as const,
+      operatorExtension: true as const,
+      declaredProviderIds: ["acme-custom"],
+      providerIds: [] as string[],
+    };
+
+    registry.registerProvider(tenantRecord, {
+      id: "acme-custom",
+      label: "Tenant Acme",
+      auth: [],
+    });
+    registry.registerProvider(operatorRecord, {
+      id: "acme-custom",
+      label: "Operator Acme",
+      auth: [],
+    });
+
+    expect(registry.registry.diagnostics.filter((d) => d.level === "error")).toEqual([]);
+    const entry = registry.registry.providers.find((p) => p.provider.id === "acme-custom");
+    expect(entry?.pluginId).toBe("operator-pack");
+    expect(entry?.provider.label).toBe("Operator Acme");
+    expect(entry?.operatorExtension).toBe(true);
   });
 });
 

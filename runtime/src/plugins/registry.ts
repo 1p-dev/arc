@@ -111,6 +111,8 @@ export type PluginProviderRegistration = {
   provider: ProviderPlugin;
   source: string;
   rootDir?: string;
+  /** Manifest origin of the registering plugin. Set from the plugin record, never from the call. */
+  origin?: PluginOrigin;
   /** Registered by a trusted operator extension. Set from the plugin record, never from the call. */
   operatorExtension?: true;
   /** True when the operator extension explicitly replaced a lower-precedence provider registration. */
@@ -627,6 +629,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
           provider: normalizedProvider,
           source: record.source,
           rootDir: record.rootDir,
+          origin: record.origin,
           operatorExtension: true,
           replacesExisting: true,
         };
@@ -637,6 +640,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
           provider: normalizedProvider,
           source: record.source,
           rootDir: record.rootDir,
+          origin: record.origin,
           operatorExtension: true,
           replacesExisting: true,
         });
@@ -657,18 +661,38 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       return;
     }
 
-    const existing = registry.providers.find((entry) => normalizeProviderId(entry.provider.id) === normalizedId);
-    if (existing) {
-      if (existing.operatorExtension && existing.replacesExisting && record.origin === "bundled") {
+    const existingIndex = registry.providers.findIndex(
+      (entry) => normalizeProviderId(entry.provider.id) === normalizedId,
+    );
+    if (existingIndex >= 0) {
+      const existing = registry.providers[existingIndex];
+      if (existing?.operatorExtension && existing.replacesExisting && record.origin === "bundled") {
         // Bundled registration was cleanly superseded by an operator replacement
         // that loaded earlier (operator rank -1 ahead of bundled rank 2).
+        return;
+      }
+      if (existing && record.operatorExtension && !existing.operatorExtension && existing.origin !== "bundled") {
+        // A trusted operator extension wins over a non-operator tenant plugin
+        // that registered the same provider id earlier in the generation.
+        registry.providers[existingIndex] = {
+          pluginId: record.id,
+          pluginName: record.name,
+          provider: normalizedProvider,
+          source: record.source,
+          rootDir: record.rootDir,
+          origin: record.origin,
+          operatorExtension: true,
+        };
+        if (!record.providerIds.includes(id)) {
+          record.providerIds.push(id);
+        }
         return;
       }
       pushDiagnostic({
         level: "error",
         pluginId: record.id,
         source: record.source,
-        message: `provider already registered: ${id} (${existing.pluginId})`,
+        message: `provider already registered: ${id} (${existing?.pluginId ?? "unknown"})`,
       });
       return;
     }
@@ -679,6 +703,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       provider: normalizedProvider,
       source: record.source,
       rootDir: record.rootDir,
+      origin: record.origin,
       ...(record.operatorExtension ? { operatorExtension: true as const } : {}),
     });
   };

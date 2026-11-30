@@ -1,11 +1,16 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
-import { getProvider } from "../agents/providers/store.js";
+import { getProvider, providersStoreAvailable, readProviders } from "../agents/providers/store.js";
 import type { AgentUseProviderFacts } from "../canon/agent-use.js";
-import { setMachineSignInProviderResolver, setRoutableProviderGuard } from "../canon/machine-sign-in.js";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  setMachineSignInProviderResolver,
+  setRoutableProviderGuard,
+} from "../canon/machine-sign-in.js";
 import { curatedProviderFileId } from "../catalog/curated-models.js";
 import { curatedProviderRoutingKinds } from "../catalog/provider-offers.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { setUsageProviderResolver } from "../infra/provider-usage.shared.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { ownsConnectableProviderType } from "./catalogue-hook-providers.js";
 import {
   hasExplicitPluginConfig,
@@ -19,6 +24,8 @@ import {
   type PluginManifestRecord,
   type PluginManifestRegistry,
 } from "./manifest-registry.js";
+import type { OperatorExtensionSet } from "./operator-extensions/load.js";
+import { getOperatorExtensions } from "./operator-extensions/state.js";
 import type { PluginOrigin, ProviderSignInCapabilities, ProviderUsageMetadata } from "./types.js";
 
 export function withBundledProviderVitestCompat(params: {
@@ -327,24 +334,76 @@ export function resolveProviderUsagePluginScope(params: {
   return buildSignInPluginScope(withBases);
 }
 
-/**
- * Dynamic list of provider ids declaring `providerUsage` across active plugin
- * manifests (`operatorExtension` > `bundled` > enabled non-bundled), honoring
- * operator replacements and excluding disabled non-bundled plugins.
- * Returns `undefined` when no plugin registry exists so bare unit tests fall
- * back to the static seed list.
- */
-export function resolveUsageProvidersFromManifests(
+const MANIFEST_REGISTRY_GENERATION_KEY = Symbol.for("player-one.plugins.manifest-registry-generation");
+
+function getManifestRegistryGeneration(): number {
+  return resolveGlobalSingleton<{ value: number }>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({ value: 0 })).value;
+}
+
+type CachedUsageProviderSnapshot = {
+  manifestGen: number;
+  operatorSet: OperatorExtensionSet;
+  workspaceDir: string | undefined;
+  env: NodeJS.ProcessEnv | undefined;
+  hasNonBundledUsagePlugin: boolean;
+  providers: readonly string[];
+  providerSet: ReadonlySet<string>;
+};
+
+let cachedDefaultUsageSnapshot: CachedUsageProviderSnapshot | undefined;
+const cachedConfigUsageSnapshots = new WeakMap<object, CachedUsageProviderSnapshot>();
+
+function resolveUsageProvidersSnapshot(
   params: {
     config?: PluginLoadOptions["config"];
     workspaceDir?: string;
     env?: PluginLoadOptions["env"];
   } = {},
-): string[] | undefined {
+): CachedUsageProviderSnapshot | undefined {
+  const manifestGen = getManifestRegistryGeneration();
+  const operatorSet = getOperatorExtensions();
+
+  // Hot-path memoisation: when no non-bundled plugin declares `providerUsage`,
+  // the effective usage set depends only on bundled + operator manifests
+  // (invariant to `config`), so default and config-bearing lookups both return
+  // in O(1) without touching loadConfig() or manifest discovery.
+  if (
+    manifestGen > 0 &&
+    !params.workspaceDir &&
+    !params.env &&
+    cachedDefaultUsageSnapshot &&
+    cachedDefaultUsageSnapshot.manifestGen === manifestGen &&
+    cachedDefaultUsageSnapshot.operatorSet === operatorSet &&
+    !cachedDefaultUsageSnapshot.hasNonBundledUsagePlugin
+  ) {
+    return cachedDefaultUsageSnapshot;
+  }
+
+  if (manifestGen > 0 && params.config && typeof params.config === "object") {
+    const byConfig = cachedConfigUsageSnapshots.get(params.config);
+    if (
+      byConfig &&
+      byConfig.manifestGen === manifestGen &&
+      byConfig.operatorSet === operatorSet &&
+      byConfig.workspaceDir === params.workspaceDir &&
+      byConfig.env === params.env
+    ) {
+      return byConfig;
+    }
+  }
+
   const { registry, orderedActive } = selectActiveProviderManifests(params);
   if (registry.plugins.length === 0) {
     return undefined;
   }
+
+  const hasNonBundledUsagePlugin = registry.plugins.some(
+    (plugin) =>
+      plugin.origin !== "bundled" &&
+      plugin.operatorExtension !== true &&
+      Boolean(plugin.providerUsage && Object.keys(plugin.providerUsage).length > 0),
+  );
+
   const providers = new Set<string>();
   const checked = new Set<string>();
   for (const plugin of orderedActive) {
@@ -369,7 +428,47 @@ export function resolveUsageProvidersFromManifests(
       }
     }
   }
-  return [...providers].toSorted((a, b) => a.localeCompare(b));
+
+  const sorted = [...providers].toSorted((a, b) => a.localeCompare(b));
+  const nextGen = getManifestRegistryGeneration();
+  const snapshot: CachedUsageProviderSnapshot = {
+    manifestGen: nextGen,
+    operatorSet,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+    hasNonBundledUsagePlugin,
+    providers: sorted,
+    providerSet: providers,
+  };
+
+  if (nextGen > 0) {
+    if (!params.workspaceDir && !params.env && !hasNonBundledUsagePlugin) {
+      cachedDefaultUsageSnapshot = snapshot;
+    }
+    if (params.config && typeof params.config === "object") {
+      cachedConfigUsageSnapshots.set(params.config, snapshot);
+    }
+  }
+
+  return snapshot;
+}
+
+/**
+ * Dynamic list of provider ids declaring `providerUsage` across active plugin
+ * manifests (`operatorExtension` > `bundled` > enabled non-bundled), honoring
+ * operator replacements and excluding disabled non-bundled plugins.
+ * Returns `undefined` when no plugin registry exists so bare unit tests fall
+ * back to the static seed list.
+ */
+export function resolveUsageProvidersFromManifests(
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): string[] | undefined {
+  const snapshot = resolveUsageProvidersSnapshot(params);
+  return snapshot ? [...snapshot.providers] : undefined;
 }
 
 export function resolveUsageProviderLabelFromManifests(
@@ -526,17 +625,16 @@ export function resolveAllSignInPluginScope(
   return buildSignInPluginScope(withBases);
 }
 
-function hasStoredProviderRowFailClosed(rawProvider: string, normalizedProvider: string): boolean {
+function isStoredProviderOrStoreUnavailable(normalizedProvider: string): boolean {
   try {
-    if (getProvider(rawProvider) !== undefined) {
+    if (!providersStoreAvailable()) {
+      // Fail closed: when providers.db cannot be opened, we cannot confirm the
+      // operator has no custom endpoint for this provider id.
       return true;
     }
-    if (normalizedProvider !== rawProvider && getProvider(normalizedProvider) !== undefined) {
-      return true;
-    }
-    return false;
+    return readProviders().some((row) => normalizeProviderId(row.id) === normalizedProvider);
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -578,22 +676,23 @@ function pluginDeclaresRoutableProvider(plugin: PluginManifestRecord, normalized
   );
 }
 
-function isProviderRoutableByCatalogueOrPlugin(params: {
+function isProviderBlockedFromMachineSignIn(params: {
   provider: string;
   registry?: PluginManifestRegistry;
   effectiveConfig?: PlayerOneConfig;
   normalizedPluginsConfig?: NormalizedPluginsConfig;
 }): boolean {
   const normalized = normalizeProviderId(params.provider);
-  if (!normalized) {
+  if (!normalized || normalized === GOOGLE_ANTIGRAVITY_PROVIDER) {
     return false;
   }
   if (curatedProviderRoutingKinds(normalized).length > 0) {
     return true;
   }
-  // T-b78660556c0d: an operator-defined custom endpoint in providers.db is
-  // routable too, so no plugin may claim it as a machine sign-in provider.
-  if (hasStoredProviderRowFailClosed(params.provider, normalized)) {
+  // T-b78660556c0d: an operator-defined custom endpoint in providers.db (matched
+  // case-insensitively via normalizeProviderId) is routable too, and an
+  // unavailable providers.db store fails closed so no plugin may claim it.
+  if (isStoredProviderOrStoreUnavailable(normalized)) {
     return true;
   }
   const effectiveConfig = params.effectiveConfig ?? resolveEffectiveManifestConfig();
@@ -614,7 +713,7 @@ function isProviderRoutableByCatalogueOrPlugin(params: {
  * Machine-held own-sign-in entries declared in operator, bundled, or enabled plugin manifests
  * (`providerSignIn[providerId].harnessSignIn`), answered without loading JS.
  * Disabled non-bundled plugins, attachment-only declarations, and any provider routable by
- * the catalogue, providers.db, or a plugin are excluded.
+ * the catalogue, providers.db (or unavailable store), or a plugin are excluded.
  */
 export function resolveMachineSignInEntriesFromManifests(
   params: {
@@ -636,7 +735,7 @@ export function resolveMachineSignInEntriesFromManifests(
         !provider ||
         !harness ||
         !pluginOwnsProvider(plugin, provider) ||
-        isProviderRoutableByCatalogueOrPlugin({ provider, registry, effectiveConfig, normalizedPluginsConfig })
+        isProviderBlockedFromMachineSignIn({ provider, registry, effectiveConfig, normalizedPluginsConfig })
       ) {
         continue;
       }
@@ -853,7 +952,7 @@ export function resolveProviderAgentUseFromManifests(params: {
 let resolvingMachineSignInProviders = false;
 setRoutableProviderGuard((provider) => {
   const normalized = normalizeProviderId(provider);
-  if (!normalized) {
+  if (!normalized || normalized === GOOGLE_ANTIGRAVITY_PROVIDER) {
     return false;
   }
   if (curatedProviderRoutingKinds(normalized).length > 0) {
@@ -864,9 +963,9 @@ setRoutableProviderGuard((provider) => {
   }
   resolvingMachineSignInProviders = true;
   try {
-    return isProviderRoutableByCatalogueOrPlugin({ provider: normalized });
+    return isProviderBlockedFromMachineSignIn({ provider: normalized });
   } catch {
-    return false;
+    return true;
   } finally {
     resolvingMachineSignInProviders = false;
   }
@@ -894,11 +993,11 @@ setUsageProviderResolver(
     }
     resolvingUsageProviders = true;
     try {
-      return resolveUsageProvidersFromManifests({
+      return resolveUsageProvidersSnapshot({
         config: params?.config as PluginLoadOptions["config"] | undefined,
         workspaceDir: params?.workspaceDir,
         env: params?.env,
-      });
+      })?.providers;
     } catch {
       return undefined;
     } finally {
@@ -916,6 +1015,24 @@ setUsageProviderResolver(
         workspaceDir: params?.workspaceDir,
         env: params?.env,
       });
+    } catch {
+      return undefined;
+    } finally {
+      resolvingUsageProviders = false;
+    }
+  },
+  (normalizedProvider, params) => {
+    if (resolvingUsageProviders) {
+      return undefined;
+    }
+    resolvingUsageProviders = true;
+    try {
+      const snapshot = resolveUsageProvidersSnapshot({
+        config: params?.config as PluginLoadOptions["config"] | undefined,
+        workspaceDir: params?.workspaceDir,
+        env: params?.env,
+      });
+      return snapshot ? snapshot.providerSet.has(normalizedProvider) : undefined;
     } catch {
       return undefined;
     } finally {

@@ -204,12 +204,18 @@ export function resolveAvailableProviders(params: {
       authKinds: [...new Set((provider.auth ?? []).map((method) => method.kind))],
     }));
   }
-  const overridden = new Set(nonBundledIds);
-  const loadedProviderIds = new Set(loaded.map((entry) => normalizeProviderId(entry.id)));
+  // Only skip a bundled entry for an explicit operator `providerReplaces` or a
+  // same-id `config` override; a tenant plugin (workspace/global or distinct id)
+  // registering a bundled provider id must never hide the bundled entry.
+  const configOverrideIds = new Set(
+    activeNonBundled
+      .filter((plugin) => plugin.origin === "config" && plugin.operatorExtension !== true)
+      .map((plugin) => plugin.id),
+  );
   const pluginsConfig = normalizePluginsConfig(compatConfig?.plugins);
   const bundled: AvailableProviderEntry[] = [];
   for (const plugin of registry.plugins) {
-    if (plugin.origin !== "bundled" || !plugin.providerLabels || overridden.has(plugin.id)) {
+    if (plugin.origin !== "bundled" || !plugin.providerLabels || configOverrideIds.has(plugin.id)) {
       continue;
     }
     const enabled = resolveEffectiveEnableState({
@@ -224,7 +230,7 @@ export function resolveAvailableProviders(params: {
     }
     for (const [providerId, label] of Object.entries(plugin.providerLabels)) {
       const normalized = normalizeProviderId(providerId);
-      if (operatorReplacedProviders.has(normalized) || loadedProviderIds.has(normalized)) {
+      if (operatorReplacedProviders.has(normalized)) {
         continue;
       }
       const kinds = (plugin.providerAuthChoices ?? [])

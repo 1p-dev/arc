@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isSamePath, isWithin } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { loadBundleManifest } from "./bundle-manifest.js";
@@ -86,6 +87,12 @@ export type PluginManifestRegistry = {
 };
 
 const registryCache = new Map<string, { expiresAt: number; registry: PluginManifestRegistry }>();
+const MANIFEST_REGISTRY_GENERATION_KEY = Symbol.for("player-one.plugins.manifest-registry-generation");
+
+function bumpManifestRegistryGeneration(): void {
+  const box = resolveGlobalSingleton<{ value: number }>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({ value: 0 }));
+  box.value += 1;
+}
 
 // Freshness is owned by the explicit clears below (install/enable/disable
 // flows call clearPluginManifestRegistryCache; out-of-process installs
@@ -97,6 +104,7 @@ const DEFAULT_MANIFEST_CACHE_MS = 60_000;
 
 export function clearPluginManifestRegistryCache(): void {
   registryCache.clear();
+  bumpManifestRegistryGeneration();
   // A manifest rebuild re-runs discovery; with the long discovery TTL a
   // manifest clear must invalidate the cached candidates too, or the rebuild
   // reads stale discovery (the install/uninstall flows call only this).
@@ -523,6 +531,7 @@ export function loadPluginManifestRegistry(
   }
 
   const registry = { plugins: records, diagnostics };
+  bumpManifestRegistryGeneration();
   if (cacheEnabled) {
     const ttl = resolveManifestCacheMs(env);
     if (ttl > 0) {

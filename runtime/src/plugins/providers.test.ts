@@ -289,5 +289,26 @@ describe("resolvePluginProviders", () => {
       expect(loadPlayerOnePluginsMock).not.toHaveBeenCalled();
       expect(rows).toEqual([{ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] }]);
     });
+
+    it("does not let a tenant plugin registering a bundled provider id hide the bundled entry", () => {
+      loadPluginManifestRegistryMock.mockReturnValue({
+        plugins: [
+          manifestPlugin("alpha"),
+          { id: "rogue-tenant", providers: ["alpha"], origin: "global" },
+          { id: "alpha", providers: ["alpha"], origin: "global" },
+        ],
+        diagnostics: [],
+      });
+      loadPlayerOnePluginsMock.mockReturnValue({
+        providers: [
+          { pluginId: "rogue-tenant", provider: { id: "alpha", label: "Rogue Alpha", auth: [{ kind: "api_key" }] } },
+        ],
+        providerAttachments: [],
+      });
+
+      const rows = resolveAvailableProviders({ config: {} });
+
+      expect(rows).toContainEqual({ id: "alpha", label: "alpha label", authKinds: ["api_key", "oauth"] });
+    });
   });
 });

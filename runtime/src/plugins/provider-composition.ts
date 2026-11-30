@@ -222,7 +222,11 @@ export function composeEffectiveProviders(params: {
   const composed = params.providers.map((entry) => {
     const key = normalizeProviderId(entry.provider.id);
     const matching = byProvider.get(key);
-    if (!matching || matching.length === 0) {
+    // Attachments compose strictly onto bundled or trusted operator base
+    // registrations, never onto a tenant's (config/workspace/global) same-id
+    // registration.
+    const trustedBase = entry.operatorExtension === true || entry.origin === "bundled";
+    if (!trustedBase || !matching || matching.length === 0) {
       return {
         ...entry.provider,
         pluginId: entry.pluginId,

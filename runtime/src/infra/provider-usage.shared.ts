@@ -54,15 +54,25 @@ export type UsageProviderResolver = (params?: UsageProviderResolverParams) => re
 
 export type UsageProviderLabelResolver = (provider: string, params?: UsageProviderResolverParams) => string | undefined;
 
+const BUILTIN_USAGE_PROVIDER_SET: ReadonlySet<string> = new Set(usageProviders);
+
+export type UsageProviderMembershipResolver = (
+  normalizedProvider: string,
+  params?: UsageProviderResolverParams,
+) => boolean | undefined;
+
 let usageProviderResolver: UsageProviderResolver | undefined;
 let usageProviderLabelResolver: UsageProviderLabelResolver | undefined;
+let usageProviderMembershipResolver: UsageProviderMembershipResolver | undefined;
 
 export function setUsageProviderResolver(
   resolver: UsageProviderResolver | undefined,
   labelResolver?: UsageProviderLabelResolver,
+  membershipResolver?: UsageProviderMembershipResolver,
 ): void {
   usageProviderResolver = resolver;
   usageProviderLabelResolver = labelResolver;
+  usageProviderMembershipResolver = membershipResolver;
 }
 
 export function listUsageProviders(params?: UsageProviderResolverParams): UsageProviderId[] {
@@ -97,11 +107,17 @@ export function resolveUsageProviderId(
   if (!normalized) {
     return undefined;
   }
+  if (usageProviderMembershipResolver) {
+    const member = usageProviderMembershipResolver(normalized, params);
+    if (member !== undefined) {
+      return member ? normalized : undefined;
+    }
+  }
   const dynamic = usageProviderResolver?.(params);
   if (dynamic !== undefined) {
     return dynamic.includes(normalized) ? normalized : undefined;
   }
-  return usageProviders.includes(normalized) ? normalized : undefined;
+  return BUILTIN_USAGE_PROVIDER_SET.has(normalized) ? normalized : undefined;
 }
 
 export const ignoredErrors = new Set(["No credentials", "No token", "No API key", "Not logged in", "No auth"]);
