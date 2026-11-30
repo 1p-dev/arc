@@ -30,8 +30,8 @@ import { openLateBootStepNames } from "./boot-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 import { maybeRollQueueReport, recordLoopBlock } from "./queue-metrics-report.js";
-import { observeSteadyLoopLag } from "./steady-block-profiler.js";
 import { deepestQueue } from "./queue-metrics.js";
+import { observeSteadyLoopLag } from "./steady-block-profiler.js";
 
 /** How often the monitor samples the loop. */
 export const EVENT_LOOP_CHECK_MS = 200;

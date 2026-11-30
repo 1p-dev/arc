@@ -598,7 +598,10 @@ describe("the proxy prices an account on a plan at zero", () => {
   // is priced exactly as the per-row read priced it.
   it("reads the auth store once per list, and prices every row exactly as a read per row did", async () => {
     const plan = fixtureModel("plan-priced");
-    const rows = Array.from({ length: 12 }, (_, i) => ({ ...model(plan.provider, `${plan.id}-v${i}`), cost: { ...LISTED } }));
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      ...model(plan.provider, `${plan.id}-v${i}`),
+      cost: { ...LISTED },
+    }));
     mocks.getAll.mockReturnValue(rows);
     mocks.authStore = {
       version: 1,

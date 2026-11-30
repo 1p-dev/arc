@@ -107,7 +107,14 @@ describe("the report's caller chains", () => {
 
   it("names each self frame with at most CALLER_DEPTH callers, and at most STEADY_TOP_CHAINS chains", () => {
     const report = formatSteadyReport(
-      { id: "abcdef12-0000", owner: "steady-block", reason: "time-limit", elapsedMs: 2000, profile, stoppedAtMs: 10_000 },
+      {
+        id: "abcdef12-0000",
+        owner: "steady-block",
+        reason: "time-limit",
+        elapsedMs: 2000,
+        profile,
+        stoppedAtMs: 10_000,
+      },
       [{ index: 1, endedAtMs: 10_000, endedAtUptimeS: 1, lagMs: 1500, openSteps: [] }],
     );
     const callers = report.split("\n").filter((line) => line.includes(" callers -- "));
@@ -119,6 +126,8 @@ describe("the report's caller chains", () => {
         expect(chain.split(" <- ").length).toBeLessThanOrEqual(CALLER_DEPTH + 1);
       }
     }
-    expect(report).toContain("cloneStore dist/store.js:1 <- ensureStore dist/store.js:1 <- loopOverRows dist/usage.js:1");
+    expect(report).toContain(
+      "cloneStore dist/store.js:1 <- ensureStore dist/store.js:1 <- loopOverRows dist/usage.js:1",
+    );
   });
 });

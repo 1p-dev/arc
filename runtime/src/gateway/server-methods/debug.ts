@@ -435,12 +435,20 @@ export const debugHandlers: GatewayRequestHandlers = {
 /** The operator's capture, written to the private directory; how it ended is kept for a later stop. */
 function writeOperatorProfile(ended: EndedCapture, log: { info: (message: string) => void }): void {
   if (!ended.profile) {
-    recordFinishedCapture({ id: ended.id, reason: ended.reason, elapsedMs: ended.elapsedMs, error: "The inspector returned no profile." });
+    recordFinishedCapture({
+      id: ended.id,
+      reason: ended.reason,
+      elapsedMs: ended.elapsedMs,
+      error: "The inspector returned no profile.",
+    });
     return;
   }
   try {
     const stamp = new Date(ended.stoppedAtMs).toISOString().replace(/[:.]/g, "-");
-    const written = writePrivateDiagnosticFile(`cpu-profile-${stamp}-${ended.id.slice(0, 8)}.cpuprofile`, JSON.stringify(ended.profile));
+    const written = writePrivateDiagnosticFile(
+      `cpu-profile-${stamp}-${ended.id.slice(0, 8)}.cpuprofile`,
+      JSON.stringify(ended.profile),
+    );
     recordFinishedCapture({ id: ended.id, reason: ended.reason, elapsedMs: ended.elapsedMs, path: written });
     log.info(`[debug] CPU profile saved privately (${ended.reason}, ${ended.elapsedMs}ms): ${written}`);
   } catch (error) {
