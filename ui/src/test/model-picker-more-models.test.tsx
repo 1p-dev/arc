@@ -143,8 +143,12 @@ describe("the full-screen picker", () => {
 
   it("never hides a search match behind the fold", () => {
     open();
-    fireEvent.change(screen.getByPlaceholderText("Search models..."), { target: { value: "claude-opus-4-7" } });
-    expect(screen.getByRole("button", { name: "Use Claude Opus 4.7" })).toBeInTheDocument();
+    // Matches one catalogue row (Opus 4.6) and unknown ones (4.7, 4.8, ...) in the same group, so the group has a fold.
+    fireEvent.change(screen.getByPlaceholderText("Search models..."), { target: { value: "claude-opus-4" } });
+    const anthropic = section("cliproxy/anthropic");
+    expect(within(anthropic).getByRole("button", { name: /^More models/ })).toHaveAttribute("aria-expanded", "true");
+    expect(within(anthropic).getByRole("button", { name: "Use Claude Opus 4.7" })).toBeInTheDocument();
+    expect(within(anthropic).getByRole("button", { name: "Use Claude Opus 4.6" })).toBeInTheDocument();
   });
 });
 
