@@ -12,17 +12,24 @@
  *   and may NEVER contain `:`, so callers cannot spoof system axes.
  */
 
-import type { NotificationKind } from "./contract.js";
+import { NOTIFICATION_KINDS, type NotificationKind } from "./contract.js";
 
 export const RESERVED_NOTIFICATION_TAG_PREFIXES = ["source:", "kind:", "recipient:", "channel:", "project:"] as const;
 
 export type ReservedNotificationTagPrefix = (typeof RESERVED_NOTIFICATION_TAG_PREFIXES)[number];
 
+export const NOTIFICATION_SOURCE_KINDS = ["agent", "flow", "job", "cron", "webhook", "harness", "system"] as const;
+export type NotificationSourceKind = (typeof NOTIFICATION_SOURCE_KINDS)[number];
+
 export const NOTIFICATION_RECIPIENT_ROLES = ["operator", "teammate", "external"] as const;
 export type NotificationRecipientRole = (typeof NOTIFICATION_RECIPIENT_ROLES)[number];
 
 export const MAX_FREE_FORM_NOTIFICATION_TAGS = 16;
+export const MAX_NOTIFICATION_TAG_FILTER_TERMS = 64;
 
+const KNOWN_SOURCE_KINDS = new Set<string>(NOTIFICATION_SOURCE_KINDS);
+const KNOWN_NOTIFICATION_KINDS = new Set<string>(NOTIFICATION_KINDS);
+const CHANNEL_ID_TAG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const FREE_FORM_TAG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const FILTER_TAG_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,127}$/;
 
@@ -108,6 +115,22 @@ export function extractFreeFormNotificationTags(tags: readonly string[] | undefi
   return sanitizeFreeFormNotificationTags(tags.filter((tag) => typeof tag === "string" && !tag.includes(":")));
 }
 
+/** Extract the system `kind:*` tag from an existing tag list, when valid. */
+export function extractNotificationKindFromTags(tags: readonly string[] | undefined): NotificationKind | undefined {
+  if (!tags || tags.length === 0) {
+    return undefined;
+  }
+  for (const tag of tags) {
+    if (typeof tag === "string" && tag.startsWith("kind:")) {
+      const value = tag.slice("kind:".length);
+      if (KNOWN_NOTIFICATION_KINDS.has(value)) {
+        return value as NotificationKind;
+      }
+    }
+  }
+  return undefined;
+}
+
 function normalizeTagToken(value: string | undefined): string | undefined {
   const trimmed = value?.trim().toLowerCase();
   return trimmed || undefined;
@@ -138,14 +161,14 @@ export function buildNotificationTags(params: BuildNotificationTagsParams): stri
   };
 
   const sourceKind = normalizeTagToken(params.sourceKind);
-  if (sourceKind) {
+  if (sourceKind && KNOWN_SOURCE_KINDS.has(sourceKind)) {
     push(`source:${sourceKind}`);
   }
   push(`kind:${params.kind}`);
   push(`recipient:${params.recipientRole ?? "operator"}`);
   for (const channel of params.channels ?? []) {
     const id = normalizeTagToken(channel);
-    if (id) {
+    if (id && CHANNEL_ID_TAG_PATTERN.test(id)) {
       push(`channel:${id}`);
     }
   }
@@ -174,6 +197,9 @@ function parseFilterTagList(raw: unknown): { ok: true; tags: string[] } | { ok: 
   }
   if (!Array.isArray(raw)) {
     return { ok: false, error: "invalid_tag_filter" };
+  }
+  if (raw.length > MAX_NOTIFICATION_TAG_FILTER_TERMS) {
+    return { ok: false, error: "tag_filter_too_large" };
   }
   const seen = new Set<string>();
   const out: string[] = [];
@@ -227,7 +253,11 @@ export function normalizeNotificationTagFilter(
   if (!exclude.ok) {
     return exclude;
   }
-  if (all.tags.length === 0 && any.tags.length === 0 && exclude.tags.length === 0) {
+  const totalTerms = all.tags.length + any.tags.length + exclude.tags.length;
+  if (totalTerms > MAX_NOTIFICATION_TAG_FILTER_TERMS) {
+    return { ok: false, error: "tag_filter_too_large" };
+  }
+  if (totalTerms === 0) {
     return { ok: true, filter: undefined };
   }
   return {

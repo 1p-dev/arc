@@ -30,7 +30,9 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   buildNotificationTags,
   extractFreeFormNotificationTags,
+  extractNotificationKindFromTags,
   getNotificationChannel,
+  MAX_NOTIFICATION_TAG_FILTER_TERMS,
   normalizeNotificationAddress,
   normalizeNotificationLevel,
   notificationChannelCanUpdate,
@@ -41,6 +43,7 @@ import {
   type NotificationTagFilter,
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
@@ -728,6 +731,31 @@ type Row = {
   tags?: string | null;
 };
 
+function deriveRequestProjectId(
+  source: OperatorRequestSource,
+  action: OperatorRequestAction | undefined,
+): string | undefined {
+  if (action?.kind === "open_chat" && action.projectId) {
+    return action.projectId;
+  }
+  try {
+    return projectIdForOperatorRequest(source);
+  } catch {
+    return undefined;
+  }
+}
+
+function formatFailedTargetLabel(channelId: string, target: string): string {
+  const trimmed = target.trim();
+  if (!trimmed || trimmed === channelId) {
+    return channelId;
+  }
+  if (trimmed.startsWith(`${channelId}[`)) {
+    return trimmed;
+  }
+  return `${channelId}[${trimmed}]`;
+}
+
 function deriveRequestNotificationKind(params: {
   expectReply?: boolean;
   action?: OperatorRequestAction;
@@ -766,7 +794,7 @@ function rowToRequest(row: Row): OperatorRequest {
       kind: deriveRequestNotificationKind({ expectReply, action }),
       recipientRole: "operator",
       channels,
-      projectId: action?.kind === "open_chat" ? action.projectId : undefined,
+      projectId: deriveRequestProjectId(source, action),
     });
   return {
     id: row.id,
@@ -1006,7 +1034,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     kind: notificationKind,
     recipientRole: "operator",
     channels,
-    projectId: params.action?.kind === "open_chat" ? params.action.projectId : undefined,
+    projectId: deriveRequestProjectId(params.source, params.action),
     customTags: params.tags,
   });
   const request: OperatorRequest = {
@@ -1140,7 +1168,11 @@ async function deliverToChannels(params: {
   now: Date;
 }): Promise<ChannelFanOut> {
   const { request, channels, expectReply, deadline, timeoutMs, now } = params;
-  const kind = deriveRequestNotificationKind({ expectReply, action: request.action, kind: params.kind });
+  const kind = deriveRequestNotificationKind({
+    expectReply,
+    action: request.action,
+    kind: params.kind ?? extractNotificationKindFromTags(request.tags),
+  });
   // The recommended choice first, then the other options in their order.
   const orderedOptions = operatorChoiceAnswers(request.options, request.recommendation);
   const hasChoices = orderedOptions.length > 0;
@@ -1177,6 +1209,7 @@ async function deliverToChannels(params: {
             kind,
             recipientRole: "operator",
             channels,
+            projectId: deriveRequestProjectId(request.source, request.action),
           }),
         senderName,
         text: request.question,
@@ -1197,9 +1230,15 @@ async function deliverToChannels(params: {
           kind === "test" && registered.sendTest
             ? await registered.sendTest(targets?.[0] ? { target: targets[0] } : undefined)
             : await registered.deliver(deliveryInput);
-        if (result.ok) {
+        const failedTargets = result.failedTargets ?? [];
+        const deliveries = result.ok ? (result.deliveries ?? []) : [];
+        const allTargetsFailed =
+          failedTargets.length > 0 &&
+          deliveries.length === 0 &&
+          (!targets || targets.length === 0 || failedTargets.length >= targets.length);
+        if (result.ok && !allTargetsFailed) {
           notified.push(channelId);
-          for (const delivery of result.deliveries ?? []) {
+          for (const delivery of deliveries) {
             if (delivery.sessionKey) {
               noteOperatorRequestSent({ request, channelSessionKey: delivery.sessionKey, expectReply });
             }
@@ -1215,8 +1254,8 @@ async function deliverToChannels(params: {
               });
             }
           }
-          for (const failure of result.failedTargets ?? []) {
-            failed.push({ channel: failure.target, error: failure.error });
+          for (const failure of failedTargets) {
+            failed.push({ channel: formatFailedTargetLabel(channelId, failure.target), error: failure.error });
           }
           const adapter = state.channelAdapters.get(channelId);
           if (expectReply && adapter?.onOutbound && adapter.enabled() && targets?.[0]) {
@@ -1227,12 +1266,15 @@ async function deliverToChannels(params: {
               failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
             }
           }
-        } else if (result.failedTargets && result.failedTargets.length > 0) {
-          for (const failure of result.failedTargets) {
-            failed.push({ channel: failure.target, error: failure.error });
+        } else if (failedTargets.length > 0) {
+          for (const failure of failedTargets) {
+            failed.push({ channel: formatFailedTargetLabel(channelId, failure.target), error: failure.error });
           }
         } else {
-          failed.push({ channel: channelId, error: result.error || "send_failed" });
+          failed.push({
+            channel: channelId,
+            error: (!result.ok ? result.error : undefined) || "send_failed",
+          });
         }
       } catch (err) {
         failed.push({ channel: channelId, error: err instanceof Error ? err.message : String(err) });
@@ -2200,28 +2242,38 @@ function buildTagFilterSql(filter: NotificationTagFilter | undefined): { clause:
   if (!filter) {
     return { clause: "", params: [] };
   }
+  const totalTerms = (filter.all?.length ?? 0) + (filter.any?.length ?? 0) + (filter.exclude?.length ?? 0);
+  if (totalTerms > MAX_NOTIFICATION_TAG_FILTER_TERMS) {
+    throw new RangeError(
+      `Notification tag filter exceeds maximum of ${MAX_NOTIFICATION_TAG_FILTER_TERMS} terms (got ${totalTerms}).`,
+    );
+  }
+  const safeTagsJson = "CASE WHEN json_valid(operator_requests.tags) THEN operator_requests.tags ELSE '[]' END";
   const parts: string[] = [];
   const params: string[] = [];
   if (filter.all && filter.all.length > 0) {
     for (const tag of filter.all) {
-      parts.push("EXISTS (SELECT 1 FROM json_each(operator_requests.tags) WHERE value = ?)");
+      parts.push(`EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value = ?)`);
       params.push(tag);
     }
   }
   if (filter.any && filter.any.length > 0) {
     const placeholders = filter.any.map(() => "?").join(", ");
-    parts.push(`EXISTS (SELECT 1 FROM json_each(operator_requests.tags) WHERE value IN (${placeholders}))`);
+    parts.push(`EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value IN (${placeholders}))`);
     params.push(...filter.any);
   }
   if (filter.exclude && filter.exclude.length > 0) {
     const placeholders = filter.exclude.map(() => "?").join(", ");
-    parts.push(`NOT EXISTS (SELECT 1 FROM json_each(operator_requests.tags) WHERE value IN (${placeholders}))`);
+    parts.push(`NOT EXISTS (SELECT 1 FROM json_each(${safeTagsJson}) WHERE value IN (${placeholders}))`);
     params.push(...filter.exclude);
   }
   if (parts.length === 0) {
     return { clause: "", params: [] };
   }
-  return { clause: ` AND operator_requests.tags IS NOT NULL AND ${parts.join(" AND ")}`, params };
+  return {
+    clause: ` AND operator_requests.tags IS NOT NULL AND json_valid(operator_requests.tags) AND ${parts.join(" AND ")}`,
+    params,
+  };
 }
 
 export function listOperatorRequests(
@@ -2653,16 +2705,19 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
     escalated++;
     const channels = resolveChannelList(row.urgency as Urgency);
     const existing = rowToRequest(row);
+    const itemKind =
+      extractNotificationKindFromTags(existing.tags) ??
+      deriveRequestNotificationKind({ expectReply: true, action: existing.action });
     const updatedTags = buildNotificationTags({
       sourceKind: existing.source.kind,
-      kind: deriveRequestNotificationKind({ expectReply: true, action: existing.action }),
+      kind: itemKind,
       recipientRole: "operator",
       channels,
-      projectId: existing.action?.kind === "open_chat" ? existing.action.projectId : undefined,
+      projectId: deriveRequestProjectId(existing.source, existing.action),
       customTags: extractFreeFormNotificationTags(existing.tags),
     });
     // The row names where the question went, so a cancel or a timeout reaches every channel's adapter,
-    // and its `channel:*` tags stay in sync while preserving free-form tags.
+    // and its `channel:*` tags stay in sync while preserving free-form tags and the item's own kind.
     db.prepare("UPDATE operator_requests SET channels = ?, tags = ? WHERE id = ?").run(
       ...sqlParams(JSON.stringify(channels), JSON.stringify(updatedTags), row.id),
     );
@@ -2677,6 +2732,7 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
         request,
         channels,
         expectReply: true,
+        kind: itemKind,
         deadline: request.deadline ?? null,
         timeoutMs: request.deadline ? Date.parse(request.deadline) - nowDate.getTime() : undefined,
         now: nowDate,

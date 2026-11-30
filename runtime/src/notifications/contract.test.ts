@@ -21,18 +21,26 @@ import {
 import { installOperatorChatBridge } from "../channels/operator/request-entries.js";
 import { operatorHandlers } from "../gateway/server-methods/operator.js";
 import type { GatewayRequestHandlerOptions } from "../gateway/server-methods/types.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../player-one-db/orchestration-store.js";
+import { createProject, DEFAULT_PROJECT_ID, setSessionProjectId } from "../projects/store.js";
 import {
   buildNotificationTags,
   canNotificationChannelDeliverNow,
   clearNotificationChannelsForTests,
   extractFreeFormNotificationTags,
+  extractNotificationKindFromTags,
   getNotificationChannel,
   isNotificationChannelTestable,
   listNotificationChannelDeclarations,
   listNotificationChannels,
   listNotificationChannelsWithCapability,
   matchesNotificationTagFilter,
+  MAX_NOTIFICATION_TAG_FILTER_TERMS,
   normalizeNotificationLevel,
   normalizeNotificationTagFilter,
   notificationChannelCanUpdate,
@@ -72,6 +80,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
   setOrchestrationDbPathForTests(":memory:");
+  setPlayerOneDbPathForTests(":memory:");
   clearNotificationChannelsForTests();
   clearOperatorChannelAdapters();
   setOperatorConfigReader(null);
@@ -83,6 +92,8 @@ afterEach(() => {
   vi.useRealTimers();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   clearNotificationChannelsForTests();
   clearOperatorChannelAdapters();
   setOperatorConfigReader(null);
@@ -341,6 +352,7 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       "recipient:operator",
       "channel:pager",
       "channel:in-app",
+      `project:${DEFAULT_PROJECT_ID}`,
       "release-4-0-45",
     ]);
 
@@ -599,5 +611,152 @@ describe("N-01 acceptance: a made-up channel works end-to-end with no change out
       messageId: "msg-1",
     });
     expect(listOperatorRequestDeliveries(flowAsk.requestId)[0]?.conversationId).toBe("conv-1");
+  });
+
+  it("validates sourceKind and channel ids in tags, caps filter sizes, and survives malformed tags JSON", async () => {
+    // Unknown source kinds and invalid channel ids are omitted rather than polluting fixed tags.
+    const built = buildNotificationTags({
+      sourceKind: "teammate recipient",
+      kind: "question",
+      channels: ["telegram", "bad channel", "evil:colon", "in-app"],
+    });
+    expect(built).toEqual(["kind:question", "recipient:operator", "channel:telegram", "channel:in-app"]);
+    expect(extractNotificationKindFromTags(built)).toBe("question");
+
+    // Filter size cap rejects huge filters cleanly before hitting SQLite variable limits.
+    const tooMany = Array.from({ length: MAX_NOTIFICATION_TAG_FILTER_TERMS + 1 }, (_, i) => `t-${i}`);
+    expect(normalizeNotificationTagFilter({ any: tooMany })).toEqual({ ok: false, error: "tag_filter_too_large" });
+    expect(
+      normalizeNotificationTagFilter({
+        all: tooMany.slice(0, 32),
+        any: tooMany.slice(32, 64),
+        exclude: ["extra"],
+      }),
+    ).toEqual({ ok: false, error: "tag_filter_too_large" });
+    expect(() => listOperatorRequests({ tags: { any: tooMany } })).toThrow(RangeError);
+
+    const rpcTooBig = await callOperatorRpc("operator.listRequests", { tags: { any: tooMany } });
+    expect(rpcTooBig.ok).toBe(false);
+    expect(rpcTooBig.payload.error).toBe("invalid_tags");
+
+    // One malformed tags JSON row must not break filtered lists (all, any, or exclude).
+    const good = await askOperator({
+      question: "Good row",
+      source: { kind: "flow", runId: "r-ok", dispatchId: "d-ok", stepName: "s-ok" },
+      tags: ["billing"],
+    });
+    const bad = await askOperator({
+      question: "Corrupt row",
+      source: { kind: "flow", runId: "r-bad", dispatchId: "d-bad", stepName: "s-bad" },
+    });
+    getOrchestrationDb().prepare("UPDATE operator_requests SET tags = '{not-json' WHERE id = ?").run(bad.requestId);
+
+    expect(listOperatorRequests({ tags: { all: ["source:flow"] } }).map((r) => r.id)).toEqual([good.requestId]);
+    expect(listOperatorRequests({ tags: { any: ["billing"] } }).map((r) => r.id)).toEqual([good.requestId]);
+    expect(listOperatorRequests({ tags: { exclude: ["kind:notice"] } }).map((r) => r.id)).toEqual([good.requestId]);
+  });
+
+  it("handles registered-channel failedTargets, all-failed ok:true, escalation kind preservation, and session project tags", async () => {
+    const delivered: NotificationDeliveryInput[] = [];
+    let deliverMode: "all-failed-ok-true" | "partial" | "ok" = "all-failed-ok-true";
+
+    registerNotificationChannel({
+      id: "pigeon",
+      declare: () => ({
+        id: "pigeon",
+        label: "Pigeon",
+        addressing: { kind: "configured", fields: [{ key: "coop", label: "Coop" }], multiple: true },
+        payload: { content: "full", markdown: false },
+        answering: { modes: ["text-reply"] },
+        canUpdate: false,
+        navigation: { openItem: false, openChat: false, openFreshChat: false },
+        testable: true,
+      }),
+      canDeliverNow: () => ({ ok: true }),
+      deliver: async (input) => {
+        delivered.push(input);
+        if (deliverMode === "all-failed-ok-true") {
+          return {
+            ok: true,
+            deliveries: [],
+            failedTargets: [
+              { target: "ops", error: "blocked" },
+              { target: "pigeon[backup]", error: "timeout" },
+            ],
+          };
+        }
+        if (deliverMode === "partial") {
+          return {
+            ok: true,
+            deliveries: [{ conversationId: "coop:ops", messageId: "m-1" }],
+            failedTargets: [{ target: "backup", error: "timeout" }],
+          };
+        }
+        return { ok: true, deliveries: [{ conversationId: "coop:ops", messageId: "m-2" }] };
+      },
+    });
+    setOperatorConfigReader(() => ({
+      channels: {
+        pigeon: [
+          { coop: "ops", label: "ops" },
+          { coop: "backup", label: "backup" },
+        ],
+      },
+      routing: { normal: ["pigeon"] },
+    }));
+
+    // ok: true with every target failed must NOT count as notified and reports under channel[target].
+    const allFailed = await askOperator({
+      question: "All failed?",
+      source: { kind: "agent", agentId: "main" },
+      channels: ["pigeon"],
+    });
+    expect(allFailed.notifiedChannels).toEqual(["in-app"]);
+    expect(allFailed.failedChannels).toEqual([
+      { channel: "pigeon[ops]", error: "blocked" },
+      { channel: "pigeon[backup]", error: "timeout" },
+    ]);
+
+    // Partial success counts channel as notified and reports only the failed target under channel[target].
+    deliverMode = "partial";
+    const partial = await askOperator({
+      question: "Partial?",
+      source: { kind: "agent", agentId: "main" },
+      channels: ["pigeon"],
+    });
+    expect(partial.notifiedChannels).toEqual(["pigeon", "in-app"]);
+    expect(partial.failedChannels).toEqual([{ channel: "pigeon[backup]", error: "timeout" }]);
+
+    // Escalation preserves the item's own kind ("approval") and derives project:* via projectIdForOperatorRequest.
+    deliverMode = "ok";
+    const project = createProject({ name: "Billing Ops" });
+    const sessionKey = "agent:main:aa:billing-chat-1";
+    setSessionProjectId(sessionKey, project.id);
+
+    const approval = await askOperator({
+      question: "Approve refund?",
+      source: { kind: "agent", agentId: "main", sessionKey },
+      kind: "approval",
+      quiet: { remindAfterMs: 60_000 },
+      tags: ["refunds"],
+    });
+    const beforeEsc = getOperatorRequest(approval.requestId);
+    expect(beforeEsc?.tags).toEqual(
+      expect.arrayContaining(["source:agent", "kind:approval", `project:${project.id}`, "refunds"]),
+    );
+    expect(
+      listOperatorRequests({ tags: { all: [`project:${project.id}`, "kind:approval"] } }).map((r) => r.id),
+    ).toEqual([approval.requestId]);
+
+    delivered.length = 0;
+    vi.setSystemTime(START + 65_000);
+    expect(await escalateDueReminders()).toEqual({ escalated: 1 });
+    const afterEsc = getOperatorRequest(approval.requestId);
+    expect(afterEsc?.tags).toEqual(
+      expect.arrayContaining(["kind:approval", "channel:pigeon", `project:${project.id}`, "refunds"]),
+    );
+    expect(afterEsc?.tags).not.toContain("kind:question");
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({ itemId: approval.requestId, kind: "approval" });
   });
 });

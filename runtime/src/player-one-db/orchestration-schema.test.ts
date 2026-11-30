@@ -457,7 +457,7 @@ describe("orchestration schema: upgrading an older store", () => {
     `);
     older.close();
 
-    const db = getOrchestrationDb();
+    let db = getOrchestrationDb();
     expect(columns(db, "operator_requests")).toContain("tags");
     const rows = db.prepare("SELECT id, tags FROM operator_requests ORDER BY id ASC").all() as Array<{
       id: string;
@@ -467,6 +467,33 @@ describe("orchestration schema: upgrading an older store", () => {
       ["r-flow", ["source:flow", "kind:question", "recipient:operator", "channel:telegram", "channel:in-app"]],
       ["r-notice", ["source:cron", "kind:notice", "recipient:operator", "channel:in-app"]],
     ]);
+
+    // Second open must NOT touch rows whose `tags` are already populated (kills a dropped
+    // `WHERE tags IS NULL` filter on the SELECT), while still backfilling any NULL row.
+    const customTags = ["source:flow", "kind:question", "recipient:operator", "custom-preserved"];
+    db.prepare("UPDATE operator_requests SET tags = ? WHERE id = 'r-flow'").run(JSON.stringify(customTags));
+    db.prepare(
+      `INSERT INTO operator_requests (id, token, question, source, channels, createdAt, expectsReply, tags)
+       VALUES ('r-late', 'k-3', 'Late?', '{"kind":"agent","agentId":"main"}', '["in-app"]', '2026-11-25T10:02:00.000Z', 1, NULL)`,
+    ).run();
+
+    db = reopen();
+    const afterSecondOpen = db.prepare("SELECT id, tags FROM operator_requests ORDER BY id ASC").all() as Array<{
+      id: string;
+      tags: string;
+    }>;
+    expect(afterSecondOpen.map((r) => [r.id, JSON.parse(r.tags)])).toEqual([
+      ["r-flow", customTags],
+      ["r-late", ["source:agent", "kind:question", "recipient:operator", "channel:in-app"]],
+      ["r-notice", ["source:cron", "kind:notice", "recipient:operator", "channel:in-app"]],
+    ]);
+
+    // Third open with zero NULL rows leaves custom tags untouched.
+    db = reopen();
+    const rowAfterThird = db.prepare("SELECT tags FROM operator_requests WHERE id = 'r-flow'").get() as {
+      tags: string;
+    };
+    expect(JSON.parse(rowAfterThird.tags)).toEqual(customTags);
   });
 });
 

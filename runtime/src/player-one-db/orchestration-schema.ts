@@ -1993,7 +1993,8 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
 
 /**
  * Populate fixed system tags for operator_requests rows created before the
- * `tags` column existed. Idempotent: touches only `tags IS NULL` rows.
+ * `tags` column existed. Runs in a single transaction (one fsync regardless of
+ * row count) and touches only `tags IS NULL` rows.
  */
 function backfillOperatorRequestTags(db: DatabaseSync): void {
   const rows = db
@@ -2008,46 +2009,53 @@ function backfillOperatorRequestTags(db: DatabaseSync): void {
   if (rows.length === 0) {
     return;
   }
-  const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ? AND tags IS NULL");
-  for (const row of rows) {
-    let sourceKind = "agent";
-    try {
-      const parsed = JSON.parse(row.source) as { kind?: unknown };
-      if (typeof parsed?.kind === "string" && parsed.kind.trim()) {
-        sourceKind = parsed.kind;
-      }
-    } catch {
-      // Keep default sourceKind when legacy row JSON is malformed.
-    }
-    let channels: string[] = [];
-    try {
-      const parsed = JSON.parse(row.channels) as unknown;
-      if (Array.isArray(parsed)) {
-        channels = parsed.filter((c): c is string => typeof c === "string");
-      }
-    } catch {
-      channels = [];
-    }
-    let projectId: string | undefined;
-    if (row.action) {
+  const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ?");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const row of rows) {
+      let sourceKind = "agent";
       try {
-        const parsedAction = JSON.parse(row.action) as { kind?: unknown; projectId?: unknown };
-        if (parsedAction?.kind === "open_chat" && typeof parsedAction.projectId === "string") {
-          projectId = parsedAction.projectId;
+        const parsed = JSON.parse(row.source) as { kind?: unknown };
+        if (typeof parsed?.kind === "string" && parsed.kind.trim()) {
+          sourceKind = parsed.kind;
         }
       } catch {
-        // Ignore malformed legacy action JSON.
+        // Keep default sourceKind when legacy row JSON is malformed.
       }
+      let channels: string[] = [];
+      try {
+        const parsed = JSON.parse(row.channels) as unknown;
+        if (Array.isArray(parsed)) {
+          channels = parsed.filter((c): c is string => typeof c === "string");
+        }
+      } catch {
+        channels = [];
+      }
+      let projectId: string | undefined;
+      if (row.action) {
+        try {
+          const parsedAction = JSON.parse(row.action) as { kind?: unknown; projectId?: unknown };
+          if (parsedAction?.kind === "open_chat" && typeof parsedAction.projectId === "string") {
+            projectId = parsedAction.projectId;
+          }
+        } catch {
+          // Ignore malformed legacy action JSON.
+        }
+      }
+      const kind = row.expectsReply === 0 || Boolean(row.action) ? "notice" : "question";
+      const tags = buildNotificationTags({
+        sourceKind,
+        kind,
+        recipientRole: "operator",
+        channels,
+        projectId,
+      });
+      update.run(JSON.stringify(tags), row.id);
     }
-    const kind = row.expectsReply === 0 || Boolean(row.action) ? "notice" : "question";
-    const tags = buildNotificationTags({
-      sourceKind,
-      kind,
-      recipientRole: "operator",
-      channels,
-      projectId,
-    });
-    update.run(JSON.stringify(tags), row.id);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
 }
 
