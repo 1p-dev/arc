@@ -102,7 +102,13 @@ describe("a quiet question is asked quietly", () => {
 
   it("refuses a critical question, and makes no row", async () => {
     await expect(
-      askOperator({ question: "Disk is full", source: SOURCE, urgency: "critical", quiet: {} }),
+      askOperator({
+        question: "Disk is full",
+        source: SOURCE,
+        urgency: "critical",
+        reason: "Root disk is full.",
+        quiet: {},
+      }),
     ).rejects.toThrow(/quiet_refused_for_critical/);
     expect(listOperatorRequests()).toEqual([]);
     expect(sends).toEqual([]);

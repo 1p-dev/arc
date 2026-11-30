@@ -196,20 +196,26 @@ describe("a question", () => {
 });
 
 describe("a notice", () => {
-  it("that is urgent goes to the phones, as a notice and not as a question", async () => {
-    const sent = await notifyOperator({ message: "The disk is full", source: SOURCE, urgency: "critical" });
+  it("that is urgent goes to the phones with its reason field, as a notice and not as a question", async () => {
+    const sent = await notifyOperator({
+      message: "The disk is full",
+      source: SOURCE,
+      urgency: "urgent",
+      reason: "Root disk hit 99% capacity.",
+    });
     expect(sent.notifiedChannels).toEqual(["telegram", OPERATOR_PUSH_CHANNEL, "in-app"]);
     expect(notified).toHaveLength(1);
     expect(notified[0]).toMatchObject({
       itemId: sent.requestId,
       kind: "notice",
       level: "urgent",
+      reason: "Root disk hit 99% capacity.",
       expectReply: false,
       text: "The disk is full",
     });
   });
 
-  it.each(["normal", "fyi"] as const)("at %s urgency stays off the phones", async (urgency) => {
+  it.each(["normal", "low", "fyi"] as const)("at %s urgency stays off the phones", async (urgency) => {
     const sent = await notifyOperator({ message: "The backup finished", source: SOURCE, urgency });
     expect(sent.notifiedChannels).not.toContain(OPERATOR_PUSH_CHANNEL);
     expect(notified).toEqual([]);

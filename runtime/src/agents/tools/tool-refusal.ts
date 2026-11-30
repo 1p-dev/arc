@@ -543,6 +543,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // Contact card channels: self-registered channels (`in-app`, `push`) are managed by the device/browser and cannot be added, edited, or deleted manually.
   "self_registered_channel_managed_by_device",
   "unknown_code",
+  // operator_ask / operator_notify / questions / flow Urgent sends: required one-line reason at Urgent (D7, N-08).
+  "urgent_reason_required",
+  "urgent_reason_too_long",
   "use_flow_step",
   "worker_retired",
   "workspace_access_denied",

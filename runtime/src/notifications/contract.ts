@@ -10,8 +10,23 @@
 export const NOTIFICATION_LEVELS = ["urgent", "normal", "low"] as const;
 export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
 
+/** Legacy priority spellings accepted for two releases (A10). */
+export const LEGACY_NOTIFICATION_LEVEL_ALIASES = ["critical", "quiet", "fyi"] as const;
+export type LegacyNotificationLevelAlias = (typeof LEGACY_NOTIFICATION_LEVEL_ALIASES)[number];
+
+/** Canonical levels plus legacy aliases accepted at write boundaries for two releases (A10). */
+export const ACCEPTED_NOTIFICATION_LEVELS = [...NOTIFICATION_LEVELS, ...LEGACY_NOTIFICATION_LEVEL_ALIASES] as const;
+export type AcceptedNotificationLevel = (typeof ACCEPTED_NOTIFICATION_LEVELS)[number];
+
+const ACCEPTED_LEVEL_SET: ReadonlySet<string> = new Set(ACCEPTED_NOTIFICATION_LEVELS);
+
 export const NOTIFICATION_KINDS = ["question", "approval", "notice", "reply", "test"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+/** True when `raw` names a canonical notification level or a supported legacy alias. */
+export function isAcceptedNotificationLevel(raw: unknown): raw is AcceptedNotificationLevel {
+  return typeof raw === "string" && ACCEPTED_LEVEL_SET.has(raw.trim().toLowerCase());
+}
 
 /**
  * Normalize current and legacy priority words ("critical", "urgent", "normal",
@@ -30,6 +45,72 @@ export function normalizeNotificationLevel(raw: string | undefined): Notificatio
     default:
       return "normal";
   }
+}
+
+/** Maximum character length for a one-line Urgent reason (D7, N-08). */
+export const MAX_URGENT_REASON_LENGTH = 200;
+
+export const URGENT_REASON_REQUIRED_CODE = "urgent_reason_required" as const;
+export const URGENT_REASON_TOO_LONG_CODE = "urgent_reason_too_long" as const;
+
+export const URGENT_REASON_REQUIRED_MESSAGE =
+  'Urgent notifications require a one-line `reason` explaining why this needs the person now (it is shown to them). Pass `reason: "..."` (up to 200 characters) and try again, or use `urgency: "normal"` if it can wait.';
+
+export const URGENT_REASON_TOO_LONG_MESSAGE = `The \`reason\` must be one short line of at most ${MAX_URGENT_REASON_LENGTH} characters (it is shown to the person). Shorten \`reason\` and try again.`;
+
+export type UrgentReasonValidationResult =
+  | { readonly ok: true; readonly reason?: string }
+  | {
+      readonly ok: false;
+      readonly error: typeof URGENT_REASON_REQUIRED_CODE | typeof URGENT_REASON_TOO_LONG_CODE;
+      readonly message: string;
+    };
+
+/** Collapse escaped/literal line breaks, tabs and runs of whitespace into a single trimmed line. */
+export function normalizeUrgentReason(raw: unknown): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const normalized = raw
+    .replace(/\\r\\n|\\n|\\r|\\t/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return normalized || undefined;
+}
+
+/**
+ * Validate a notification's one-line `reason` against its normalized level (D7, N-08).
+ * Required when `level === "urgent"`; bounded to `MAX_URGENT_REASON_LENGTH` whenever given.
+ */
+export function validateUrgentReason(level: NotificationLevel, raw: unknown): UrgentReasonValidationResult {
+  const reason = normalizeUrgentReason(raw);
+  if (reason && reason.length > MAX_URGENT_REASON_LENGTH) {
+    return {
+      ok: false,
+      error: URGENT_REASON_TOO_LONG_CODE,
+      message: URGENT_REASON_TOO_LONG_MESSAGE,
+    };
+  }
+  if (level === "urgent" && !reason) {
+    return {
+      ok: false,
+      error: URGENT_REASON_REQUIRED_CODE,
+      message: URGENT_REASON_REQUIRED_MESSAGE,
+    };
+  }
+  return reason ? { ok: true, reason } : { ok: true };
+}
+
+/**
+ * Prefix a full-payload channel message body with the Urgent reason line when present.
+ * Pointer/preview channels (such as phone push) keep `text` clean and carry `reason` separately.
+ */
+export function formatTextWithUrgentReason(text: string, level: NotificationLevel, reason?: string): string {
+  const line = level === "urgent" ? normalizeUrgentReason(reason) : undefined;
+  if (!line) {
+    return text;
+  }
+  return `Urgent: ${line}\n\n${text}`;
 }
 
 export type NotificationTarget = Record<string, string>;

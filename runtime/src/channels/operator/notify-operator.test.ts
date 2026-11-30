@@ -81,12 +81,15 @@ describe("notifyOperator", () => {
       message: "the nightly build failed",
       source: { kind: "agent", agentId: "ops" },
       urgency: "critical",
+      reason: "Nightly release pipeline is blocked.",
     });
 
     expect(result.notifiedChannels).toContain("in-app");
     expect(rows()).toEqual([
       expect.objectContaining({
         question: "the nightly build failed",
+        urgency: "urgent",
+        reason: "Nightly release pipeline is blocked.",
         status: "cancelled",
         cancelReason: "notify_only",
       }),
@@ -120,7 +123,13 @@ describe("the three callers of notifyOperator", () => {
       { kind: "agent", agentId: "ui" },
       { kind: "harness", contactId: "contact_laptop", displayName: "Claude Code (laptop)" },
     ]);
-    expect(notifySpy.mock.calls[1]?.[0]).toMatchObject({ channels: ["in-app"], reason: "test_send", urgency: "fyi" });
+    expect(notifySpy.mock.calls[0]?.[0]).toMatchObject({ urgency: "low" });
+    expect(notifySpy.mock.calls[1]?.[0]).toMatchObject({
+      channels: ["in-app"],
+      cancelReason: "test_send",
+      urgency: "low",
+    });
+    expect(notifySpy.mock.calls[1]?.[0]?.reason).toBeUndefined();
   });
 });
 
@@ -128,7 +137,12 @@ describe("operator.notify", () => {
   it("takes who it is from from the caller, never from the params", async () => {
     const answer = await call(
       "operator.notify",
-      { message: "please review PR 12", urgency: "critical", source: { kind: "agent", agentId: "main" } },
+      {
+        message: "please review PR 12",
+        urgency: "critical",
+        reason: "Release cut is waiting on PR 12.",
+        source: { kind: "agent", agentId: "main" },
+      },
       HARNESS_CLIENT,
     );
 
@@ -138,9 +152,19 @@ describe("operator.notify", () => {
     });
     expect(notifySpy).toHaveBeenCalledWith({
       message: "please review PR 12",
-      urgency: "critical",
+      urgency: "urgent",
+      reason: "Release cut is waiting on PR 12.",
       source: { kind: "harness", contactId: "contact_laptop", displayName: "Claude Code (laptop)" },
     });
+  });
+
+  it("refuses urgent notifications that omit a one-line reason", async () => {
+    const missing = await call("operator.notify", { message: "wake up", urgency: "urgent" }, HARNESS_CLIENT);
+    expect(missing).toMatchObject({
+      ok: false,
+      payload: { error: "urgent_reason_required" },
+    });
+    expect(String((missing.payload as { message?: string }).message)).toContain("reason");
   });
 
   it("refuses an empty message and routes an unknown urgency as normal", async () => {

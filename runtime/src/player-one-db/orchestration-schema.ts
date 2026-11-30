@@ -764,7 +764,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       recommendation TEXT,
       explainRequestedAt TEXT,
       pretend       INTEGER,
-      tags          TEXT
+      tags          TEXT,
+      reason        TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1409,6 +1410,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // filter from one store (A1, 30 Nov 2026). Existing NULL rows are backfilled once.
   migrateAddColumnChecked(db, "operator_requests", "tags", "TEXT");
   backfillOperatorRequestTags(db);
+  // One-line reason required for Urgent items, shown on inbox items and
+  // text-carrying channel notifications (D7, N-08). NULL when not given.
+  migrateAddColumnChecked(db, "operator_requests", "reason", "TEXT");
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",

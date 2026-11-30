@@ -17,9 +17,22 @@ export {
 } from "./card-rows.js";
 
 export {
+  ACCEPTED_NOTIFICATION_LEVELS,
+  formatTextWithUrgentReason,
+  isAcceptedNotificationLevel,
+  LEGACY_NOTIFICATION_LEVEL_ALIASES,
+  MAX_URGENT_REASON_LENGTH,
   NOTIFICATION_KINDS,
   NOTIFICATION_LEVELS,
   normalizeNotificationLevel,
+  normalizeUrgentReason,
+  URGENT_REASON_REQUIRED_CODE,
+  URGENT_REASON_REQUIRED_MESSAGE,
+  URGENT_REASON_TOO_LONG_CODE,
+  URGENT_REASON_TOO_LONG_MESSAGE,
+  validateUrgentReason,
+  type AcceptedNotificationLevel,
+  type LegacyNotificationLevelAlias,
   type NotificationAction,
   type NotificationAddressField,
   type NotificationAddressing,
@@ -40,6 +53,7 @@ export {
   type NotificationTarget,
   type NotificationTargetFailure,
   type NotificationUpdateInput,
+  type UrgentReasonValidationResult,
 } from "./contract.js";
 
 export {
