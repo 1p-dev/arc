@@ -115,15 +115,19 @@ const RAW_FS_MUTATION_NAMES = new Set([
 const RAW_FS_MUTATION_NAME_IN_TEXT = new RegExp(`\\b(?:${[...RAW_FS_MUTATION_NAMES].join("|")})\\b`, "u");
 
 // The escapes through which source text spells a name the parser reads as that name: `\u{...}` and `\uXXXX` in
-// identifiers and strings, and `\xHH`, legacy octal and a line continuation in strings (callName reads
-// `fs["\x77riteFile"]` as writeFile).
-const SOURCE_ESCAPE = /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-7]{1,3})|(\r\n|[\n\r\u2028\u2029]))/gu;
+// identifiers and strings, and `\xHH`, legacy octal, a line continuation and an identity escape (`\i` is `i`) in
+// strings (callName reads `fs["\x77riteFile"]` as writeFile).
+const SOURCE_ESCAPE =
+  /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-7]{1,3})|(\r\n|[\n\r\u2028\u2029])|([^]))/gu;
 
 function decodeSourceEscapes(source: string): string {
   return source.replace(SOURCE_ESCAPE, (escape: string, ...groups: Array<string | undefined>): string => {
-    const [braced, unicode, hex, octal, lineBreak] = groups;
+    const [braced, unicode, hex, octal, lineBreak, identity] = groups;
     if (lineBreak !== undefined) {
       return "";
+    }
+    if (identity !== undefined) {
+      return identity;
     }
     const codePoint = Number.parseInt(braced ?? unicode ?? hex ?? octal ?? "", octal === undefined ? 16 : 8);
     return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : escape;
@@ -780,11 +784,21 @@ describe("production config writer boundary", () => {
       hexString: 'import fs from "node:fs";\nfs["\\x77riteFileSync"](getConfigPath(), "{}");',
       octalString: 'import fs from "node:fs";\nfs["\\167riteFileSync"](getConfigPath(), "{}");',
       lineContinuation: 'import fs from "node:fs";\nfs["write\\\nFileSync"](getConfigPath(), "{}");',
+      identityString: 'import fs from "node:fs";\nfs["wr\\iteFileSync"](getConfigPath(), "{}");',
     };
     for (const [form, source] of Object.entries(escaped)) {
       expect(findRawCanonicalConfigWrites(source), form).toEqual(["2:writeFileSync"]);
       expect(mayHoldRawWriter(source), form).toBe(true);
     }
+    // The #690 review's case B: both spellings in one file, no raw name written plainly anywhere in it.
+    const caseB = [
+      'import fs from "node:fs";',
+      'fs.wr\\u0069teFileSync(getConfigPath(), "{}");',
+      'fs["wr\\x69teFileSync"](getConfigPath(), "{}");',
+    ].join("\n");
+    expect(RAW_FS_MUTATION_NAME_IN_TEXT.test(caseB)).toBe(false);
+    expect(findRawCanonicalConfigWrites(caseB)).toEqual(["2:writeFileSync", "3:writeFileSync"]);
+    expect(mayHoldRawWriter(caseB)).toBe(true);
     for (const central of ["src/config/io.ts", "src/config/io-recovery.ts", "src/config/legacy-config-copy.ts"]) {
       expect(mayHoldRawWriter(await readRuntimeSource(central)), central).toBe(true);
     }
