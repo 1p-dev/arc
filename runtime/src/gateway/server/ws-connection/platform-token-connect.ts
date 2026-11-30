@@ -9,7 +9,13 @@
  * - The role is `operator` (a chat client) or `node`, with scopes inside that role's bootstrap profile: exactly what a
  *   phone pairs with today, so a platform sign-in buys a device nothing a password sign-in would not.
  * - A platform device this instance revoked stays out, whatever key it comes back under.
- * - The person is signed in the way the web sign-in does it (`signInPlatformTokenUser`).
+ * - A platform device whose record is held by another key stays out under this one: the token is a bearer token, and
+ *   one copied off a phone must not take the phone's place (`infra/platform-device-binding.ts`).
+ * - Refused tokens count against the address in the gateway's auth rate limiter, as wrong device tokens do, and a
+ *   limited address is refused before its token is checked.
+ *
+ * The person is signed in (`signInPlatformTokenUser`) by the handshake only once the device's signature and nonce have
+ * been checked, so a frame that fails those writes nothing to the roster.
  *
  * There is no pairing approval: the handshake auto-approves the pairing for a connection this answers `authenticated`.
  * Effects come in as parameters; the caller applies the answer.
@@ -28,25 +34,54 @@ export type PlatformTokenConnectRefusal =
   | "no-device"
   | "scope-not-allowed"
   | "device-revoked"
+  | "device-bound-elsewhere"
+  | "rate-limited"
   | "account-refused"
   | PlatformTokenRefusal;
 
 export type PlatformTokenConnect =
   | { kind: "none" }
-  | { kind: "refused"; reason: PlatformTokenConnectRefusal; detail?: string }
+  | { kind: "refused"; reason: PlatformTokenConnectRefusal; detail?: string; retryAfterMs?: number }
   | { kind: "authenticated"; claims: PlatformTokenClaims };
+
+/** The gateway's auth rate limiter, for this connection's address and the platform-token scope. */
+export type PlatformTokenRateLimit = {
+  check(): { allowed: boolean; retryAfterMs: number };
+  recordFailure(): void;
+  reset(): void;
+};
+
+/** Refusals that say something about the token or the device it names; a missing key set is no one's fault. */
+const COUNTED_REFUSALS: ReadonlySet<PlatformTokenConnectRefusal> = new Set([
+  "invalid",
+  "expired",
+  "device-revoked",
+  "device-bound-elsewhere",
+]);
 
 export async function resolvePlatformTokenConnect(params: {
   auth: ConnectParams["auth"];
-  hasDevice: boolean;
+  /** The device id the frame's signed `device` block names; undefined without one. */
+  deviceId: string | undefined;
   role: GatewayRole;
   scopes: readonly string[];
-  /** The process's check; undefined on a self-hosted gateway. */
+  /** The process's check; undefined on a self-hosted gateway or with device sign-in through the platform off. */
   verifier: PlatformTokenVerifier | undefined;
   isPlatformDeviceRevoked: (platformDeviceId: string) => Promise<boolean>;
-  /** Puts the person in the roster; false when the instance refuses them. */
-  signIn: (claims: PlatformTokenClaims) => boolean;
+  /** The Arc device id of the record bound to this platform device, or null. */
+  platformDeviceRecord: (platformDeviceId: string) => Promise<string | null>;
+  rateLimit?: PlatformTokenRateLimit;
 }): Promise<PlatformTokenConnect> {
+  const answer = await decide(params);
+  if (answer.kind === "refused" && COUNTED_REFUSALS.has(answer.reason)) {
+    params.rateLimit?.recordFailure();
+  } else if (answer.kind === "authenticated") {
+    params.rateLimit?.reset();
+  }
+  return answer;
+}
+
+async function decide(params: Parameters<typeof resolvePlatformTokenConnect>[0]): Promise<PlatformTokenConnect> {
   const auth = params.auth;
   if (auth?.platformToken === undefined) {
     return { kind: "none" };
@@ -63,11 +98,16 @@ export async function resolvePlatformTokenConnect(params: {
   ) {
     return { kind: "refused", reason: "not-alone" };
   }
-  if (!params.hasDevice) {
+  const deviceId = params.deviceId;
+  if (!deviceId) {
     return { kind: "refused", reason: "no-device" };
   }
   if (!platformTokenProfileAllows(params.role, params.scopes)) {
     return { kind: "refused", reason: "scope-not-allowed" };
+  }
+  const limit = params.rateLimit?.check();
+  if (limit && !limit.allowed) {
+    return { kind: "refused", reason: "rate-limited", retryAfterMs: limit.retryAfterMs };
   }
   const verdict = await params.verifier.verifyPlatformToken(auth.platformToken);
   if (!verdict.ok) {
@@ -76,8 +116,9 @@ export async function resolvePlatformTokenConnect(params: {
   if (await params.isPlatformDeviceRevoked(verdict.claims.deviceId)) {
     return { kind: "refused", reason: "device-revoked" };
   }
-  if (!params.signIn(verdict.claims)) {
-    return { kind: "refused", reason: "account-refused" };
+  const holder = await params.platformDeviceRecord(verdict.claims.deviceId);
+  if (holder !== null && holder !== deviceId) {
+    return { kind: "refused", reason: "device-bound-elsewhere" };
   }
   return { kind: "authenticated", claims: verdict.claims };
 }
@@ -106,6 +147,14 @@ export function platformTokenRefusalResponse(reason: PlatformTokenConnectRefusal
   detailCode: ConnectErrorDetailCode;
   retryable: boolean;
 } {
+  if (reason === "rate-limited") {
+    return {
+      errorCode: ErrorCodes.INVALID_REQUEST,
+      message: "too many failed authentication attempts",
+      detailCode: ConnectErrorDetailCodes.AUTH_RATE_LIMITED,
+      retryable: true,
+    };
+  }
   if (reason === "device-revoked") {
     return {
       errorCode: ErrorCodes.NOT_PAIRED,

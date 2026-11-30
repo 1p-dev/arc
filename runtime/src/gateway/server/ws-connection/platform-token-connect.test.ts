@@ -5,7 +5,8 @@ import { resolvePlatformTokenConnect } from "./platform-token-connect.js";
 
 /**
  * What the handshake makes of `auth.platformToken` (contract v1, section 3): only a hosted gateway takes one, alone,
- * from a signed device, inside its role's profile, and only for a platform device this instance has not revoked.
+ * from a signed device, inside its role's profile, only for a platform device this instance has not revoked and whose
+ * record no other key holds, and refused tokens count against the address.
  */
 
 const CLAIMS: PlatformTokenClaims = {
@@ -18,6 +19,8 @@ const CLAIMS: PlatformTokenClaims = {
 };
 const OPERATOR_SCOPES = ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.pairing"];
 
+const ARC_DEVICE = "arc-key-a";
+
 function resolve(overrides: {
   auth?: Record<string, string>;
   hasDevice?: boolean;
@@ -26,21 +29,29 @@ function resolve(overrides: {
   hosted?: boolean;
   verdict?: PlatformTokenVerdict;
   revoked?: boolean;
-  signedIn?: boolean;
+  /** The Arc device id of the record that holds the platform device, if any. */
+  heldBy?: string | null;
+  limited?: boolean;
 }) {
   const verify = vi.fn(async () => overrides.verdict ?? ({ ok: true, claims: CLAIMS } as const));
-  const signIn = vi.fn(() => overrides.signedIn ?? true);
   const isRevoked = vi.fn(async () => overrides.revoked ?? false);
+  const platformDeviceRecord = vi.fn(async () => overrides.heldBy ?? null);
+  const rateLimit = {
+    check: vi.fn(() => ({ allowed: !overrides.limited, retryAfterMs: overrides.limited ? 60_000 : 0 })),
+    recordFailure: vi.fn(),
+    reset: vi.fn(),
+  };
   const result = resolvePlatformTokenConnect({
     auth: overrides.auth ?? { platformToken: "instance-token" }, // secret-scan-ok: inert fixture
-    hasDevice: overrides.hasDevice ?? true,
+    deviceId: overrides.hasDevice === false ? undefined : ARC_DEVICE,
     role: overrides.role ?? "operator",
     scopes: overrides.scopes ?? OPERATOR_SCOPES,
     verifier: overrides.hosted === false ? undefined : { verifyPlatformToken: verify },
     isPlatformDeviceRevoked: isRevoked,
-    signIn,
+    platformDeviceRecord,
+    rateLimit,
   });
-  return { result, verify, signIn, isRevoked };
+  return { result, verify, isRevoked, platformDeviceRecord, rateLimit };
 }
 
 describe("a connect frame with an instance token", () => {
@@ -75,28 +86,65 @@ describe("a connect frame with an instance token", () => {
   });
 
   it("passes the check's refusal on as it is", async () => {
-    const { result, signIn } = resolve({ verdict: { ok: false, reason: "expired", detail: "ERR_JWT_EXPIRED" } });
+    const { result } = resolve({ verdict: { ok: false, reason: "expired", detail: "ERR_JWT_EXPIRED" } });
     expect(await result).toEqual({ kind: "refused", reason: "expired", detail: "ERR_JWT_EXPIRED" });
-    expect(signIn).not.toHaveBeenCalled();
   });
 
   it("is refused for a platform device this instance revoked", async () => {
-    const { result, isRevoked, signIn } = resolve({ revoked: true });
+    const { result, isRevoked } = resolve({ revoked: true });
     expect(await result).toEqual({ kind: "refused", reason: "device-revoked" });
     expect(isRevoked).toHaveBeenCalledWith("device-1");
-    expect(signIn).not.toHaveBeenCalled();
   });
 
-  it("is refused when the instance refuses the person (a password account holds the subject)", async () => {
-    expect(await resolve({ signedIn: false }).result).toEqual({ kind: "refused", reason: "account-refused" });
+  it("is refused under a new key when another key's record holds the platform device, as a copied token would be", async () => {
+    const { result, platformDeviceRecord } = resolve({ heldBy: "arc-key-of-the-real-phone" });
+    expect(await result).toEqual({ kind: "refused", reason: "device-bound-elsewhere" });
+    expect(platformDeviceRecord).toHaveBeenCalledWith("device-1");
+  });
+
+  it("is taken under the key whose record holds the platform device", async () => {
+    expect(await resolve({ heldBy: ARC_DEVICE }).result).toEqual({ kind: "authenticated", claims: CLAIMS });
   });
 
   it.each<[GatewayRole, string[]]>([
     ["operator", OPERATOR_SCOPES],
     ["node", []],
-  ])("signs the person in and authenticates a %s, with no pairing to approve", async (role, scopes) => {
-    const { result, signIn } = resolve({ role, scopes });
-    expect(await result).toEqual({ kind: "authenticated", claims: CLAIMS });
-    expect(signIn).toHaveBeenCalledWith(CLAIMS);
+  ])("authenticates a %s with no pairing to approve", async (role, scopes) => {
+    expect(await resolve({ role, scopes }).result).toEqual({ kind: "authenticated", claims: CLAIMS });
+  });
+});
+
+describe("refused instance tokens and the auth rate limiter", () => {
+  it.each<[string, Parameters<typeof resolve>[0]]>([
+    [
+      "a token the check refuses",
+      { verdict: { ok: false, reason: "invalid", detail: "ERR_JWT_CLAIM_VALIDATION_FAILED" } },
+    ],
+    ["an expired token", { verdict: { ok: false, reason: "expired", detail: "ERR_JWT_EXPIRED" } }],
+    ["a revoked platform device", { revoked: true }],
+    ["a platform device another key holds", { heldBy: "arc-key-b" }],
+  ])("count %s against the address", async (_name, overrides) => {
+    const { result, rateLimit } = resolve(overrides);
+    expect((await result).kind).toBe("refused");
+    expect(rateLimit.recordFailure).toHaveBeenCalledTimes(1);
+    expect(rateLimit.reset).not.toHaveBeenCalled();
+  });
+
+  it("do not count the issuer's keys being unreachable, which is no fault of the token", async () => {
+    const { rateLimit, result } = resolve({ verdict: { ok: false, reason: "unavailable", detail: "JWKSTimeout" } });
+    await result;
+    expect(rateLimit.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it("refuse a limited address before its token is checked, saying when to try again", async () => {
+    const { result, verify } = resolve({ limited: true });
+    expect(await result).toEqual({ kind: "refused", reason: "rate-limited", retryAfterMs: 60_000 });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("clear the address's count on a token that is taken", async () => {
+    const { result, rateLimit } = resolve({});
+    await result;
+    expect(rateLimit.reset).toHaveBeenCalledTimes(1);
   });
 });

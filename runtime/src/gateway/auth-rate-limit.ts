@@ -69,6 +69,8 @@ const IDENTITY_KEY_PREFIX = "id:";
 export const AUTH_RATE_LIMIT_SCOPE_DEFAULT = "default";
 export const AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET = "shared-secret";
 export const AUTH_RATE_LIMIT_SCOPE_DEVICE_TOKEN = "device-token";
+/** Instance tokens a device signed in to the platform presents (`gateway/platform-token.ts`). */
+export const AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN = "platform-token"; // secret-scan-ok: a scope name
 export const AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH = "hook-auth";
 export const AUTH_RATE_LIMIT_SCOPE_API_KEY = "api-key";
 

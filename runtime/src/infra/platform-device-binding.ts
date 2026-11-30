@@ -3,10 +3,16 @@
  *
  * Arc's record stays keyed by its own device id, the digest of the key the connect frame is signed with, because the
  * connection table, the signature and every removal path rest on it. What the platform names is `device_id`, and this
- * keeps the two one to one: the record a platform device connects under carries `platformSignIn`, and any other record
- * bound to the same platform device (the same phone under an older key) is forgotten, with its notification tokens,
- * so that device has one record, one set of push registrations and one node. A record that changes person takes its
- * push registrations away with the old person, since they were bound to that person's chats.
+ * keeps the two one to one: the record a platform device first connects under carries `platformSignIn`, and that
+ * record keeps the platform device. Another key presenting the same `device_id` is refused, never put in its place: an
+ * instance token is a bearer token bound to no key (DPoP is not done), so a token copied off a phone must not let a
+ * fresh key take over the phone's record, its push registrations and its node. The phone itself keeps its key for an
+ * instance it signs in to this way again, so a new key with a known `device_id` is not the phone's ordinary path. The
+ * way out for a phone that did lose its key is the owner's Forget on the Devices page, or the person signing out of
+ * Player One and in again, which the auth server makes a new device with a new `device_id`.
+ *
+ * A record that changes person takes its push registrations away with the old person, since they were bound to that
+ * person's chats.
  *
  * Such a device is handed an operator device token too, for the HTTP routes it uses (uploads, signed file links,
  * Vault answers), and that token dies with its platform sign-in (contract v1.1): it is rotated, never revoked, when the
@@ -15,21 +21,19 @@
  */
 
 import {
-  getPairedDevice,
+  bindPairedDeviceToPlatformDevice,
   listDevicePairing,
-  removePairedDevice,
   rotateDeviceToken,
-  updatePairedDeviceMetadata,
   type PlatformSignInBinding,
 } from "./device-pairing.js";
 import { removePushRegistrationsOfOtherUsers } from "./push-registrations.js";
 
-export type PlatformDeviceBindingResult = {
-  /** Arc device ids forgotten because they were bound to the same platform device; their sockets are the caller's. */
-  replaced: string[];
-  /** The binding the record had before, or null the first time it signed in through the platform. */
-  previous: PlatformSignInBinding | null;
-};
+export type PlatformDeviceBindingResult =
+  /** `previous` is the binding the record had before, or null the first time it signed in through the platform. */
+  | { ok: true; previous: PlatformSignInBinding | null }
+  /** Another record (`heldBy`) already holds this platform device, or the record is gone; nothing was written. */
+  | { ok: false; reason: "bound-elsewhere"; heldBy: string }
+  | { ok: false; reason: "missing" };
 
 export async function bindPairedDeviceToPlatform(params: {
   deviceId: string;
@@ -37,34 +41,31 @@ export async function bindPairedDeviceToPlatform(params: {
   baseDir?: string;
 }): Promise<PlatformDeviceBindingResult> {
   const { deviceId, binding, baseDir } = params;
-  const { paired } = await listDevicePairing(baseDir);
-  const replaced: string[] = [];
-  for (const other of paired) {
-    if (other.deviceId !== deviceId && other.platformSignIn?.deviceId === binding.deviceId) {
-      // Forgotten, not revoked: the platform device is the one connecting now, under its new key.
-      if (await removePairedDevice(other.deviceId, baseDir, { revoke: false })) {
-        replaced.push(other.deviceId);
-      }
-    }
+  const outcome = await bindPairedDeviceToPlatformDevice(deviceId, binding, baseDir);
+  if (outcome.kind === "bound-elsewhere") {
+    return { ok: false, reason: "bound-elsewhere", heldBy: outcome.deviceId };
   }
-  const current = await getPairedDevice(deviceId, baseDir);
-  const previous = current?.platformSignIn ?? null;
-  if (current && (previous?.deviceId !== binding.deviceId || previous?.subject !== binding.subject)) {
-    await updatePairedDeviceMetadata(deviceId, { platformSignIn: { ...binding } }, baseDir);
-    // The binding is written once hello-ok has gone out, so the phone may already have registered for its new person.
-    if (previous && previous.subject !== binding.subject) {
-      await removePushRegistrationsOfOtherUsers({ deviceId, userId: binding.subject, baseDir });
-    }
+  if (outcome.kind === "missing") {
+    return { ok: false, reason: "missing" };
   }
-  return { replaced, previous };
+  const previous = outcome.previous;
+  // The binding is written once hello-ok has gone out, so the phone may already have registered for its new person.
+  if (previous && previous.subject !== binding.subject) {
+    await removePushRegistrationsOfOtherUsers({ deviceId, userId: binding.subject, baseDir });
+  }
+  return { ok: true, previous };
 }
 
 /**
- * Rotate a platform device's operator token, so the copy its phone holds stops working without the device being
+ * Rotate a platform device's token for a role, so the copy its phone holds stops working without the device being
  * denylisted: its next instance token pairs it again and hands it a fresh one. False when there was nothing to rotate.
  */
-export async function retirePlatformDeviceToken(deviceId: string, baseDir?: string): Promise<boolean> {
-  return (await rotateDeviceToken({ deviceId, role: "operator", baseDir })).ok;
+export async function retirePlatformDeviceToken(
+  deviceId: string,
+  baseDir?: string,
+  role: string = "operator",
+): Promise<boolean> {
+  return (await rotateDeviceToken({ deviceId, role, baseDir })).ok;
 }
 
 /** At start no connection is live, so no platform device's operator token may still work. Answers how many went. */

@@ -18,13 +18,14 @@ import {
   getPairedDevice,
   isDeviceRevoked,
   markDevicePairingConnected,
+  findPlatformDeviceRecord,
   platformDeviceRevocationId,
   requestDevicePairing,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
-import { bindPairedDeviceToPlatform } from "../../../infra/platform-device-binding.js";
+import { bindPairedDeviceToPlatform, retirePlatformDeviceToken } from "../../../infra/platform-device-binding.js";
 import { readSidekickModeFromCaps } from "../../../infra/sidekick-mode.js";
 import { sidekickComputerName } from "../../../infra/sidekick-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
@@ -37,7 +38,7 @@ import { getPlayerOneBuildInfo } from "../../../platform/build-info.js";
 import { roleScopesAllow } from "../../../shared/operator-scope-compat.js";
 import { isGatewayCliClient, isWebchatClient } from "../../../utils/message-channel.js";
 import { resolveRuntimeServiceVersion } from "../../../version.js";
-import type { AuthRateLimiter } from "../../auth-rate-limit.js";
+import { AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN, type AuthRateLimiter } from "../../auth-rate-limit.js";
 import type { GatewayAuthResult, ResolvedGatewayAuth } from "../../auth.js";
 import { isLocalDirectRequest } from "../../auth.js";
 import {
@@ -59,7 +60,6 @@ import { checkBrowserOrigin } from "../../origin-check.js";
 import { openPlatformTokenConnection, type PlatformTokenConnection } from "../../platform-token-connection.js";
 import { peekProcessPlatformTokenVerifier } from "../../platform-token-process.js";
 import {
-  PLATFORM_DEVICE_REPLACED_EVT,
   PLATFORM_TOKEN_CONNECTED_EVT,
   PLATFORM_TOKEN_EXPIRED_CLOSE_CODE,
   PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
@@ -127,6 +127,7 @@ import {
   platformTokenAuthState,
   platformTokenRefusalResponse,
   resolvePlatformTokenConnect,
+  type PlatformTokenConnectRefusal,
 } from "./platform-token-connect.js";
 import { isUnauthorizedRoleError, UnauthorizedFloodGuard } from "./unauthorized-flood-guard.js";
 
@@ -605,29 +606,44 @@ export function attachGatewayWsMessageHandler(params: {
         // auth, checked against the issuer's keys here and refused outright when it is not good, never tried as
         // another kind of auth. Only a hosted gateway holds a check to take one with.
         const platformTokenVerifier = peekProcessPlatformTokenVerifier();
+        const refusePlatformToken = (
+          reason: PlatformTokenConnectRefusal,
+          extra?: { detail?: string; retryAfterMs?: number },
+        ) => {
+          const refusal = platformTokenRefusalResponse(reason);
+          markHandshakeFailure("platform-token-refused", { reason });
+          platformTokenLog().info({
+            evt: PLATFORM_TOKEN_REFUSED_EVT,
+            conn: connId,
+            reason,
+            ...(extra?.detail ? { detail: extra.detail } : {}),
+          });
+          sendHandshakeErrorResponse(refusal.errorCode, refusal.message, {
+            details: { code: refusal.detailCode, reason },
+            retryable: refusal.retryable,
+            ...(extra?.retryAfterMs !== undefined ? { retryAfterMs: extra.retryAfterMs } : {}),
+          });
+          close(1008, refusal.message);
+        };
         const platformConnect = await resolvePlatformTokenConnect({
           auth: connectParams.auth,
-          hasDevice: Boolean(device),
+          deviceId: device?.id,
           role,
           scopes,
           verifier: platformTokenVerifier,
           isPlatformDeviceRevoked: (platformDeviceId) => isDeviceRevoked(platformDeviceRevocationId(platformDeviceId)),
-          signIn: (claims) => signInPlatformTokenUser(claims) !== null,
+          platformDeviceRecord: (platformDeviceId) => findPlatformDeviceRecord(platformDeviceId),
+          rateLimit: authRateLimiter
+            ? {
+                check: () => authRateLimiter.check(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
+                recordFailure: () =>
+                  authRateLimiter.recordFailure(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
+                reset: () => authRateLimiter.reset(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
+              }
+            : undefined,
         });
         if (platformConnect.kind === "refused") {
-          const refusal = platformTokenRefusalResponse(platformConnect.reason);
-          markHandshakeFailure("platform-token-refused", { reason: platformConnect.reason });
-          platformTokenLog().info({
-            evt: PLATFORM_TOKEN_REFUSED_EVT,
-            conn: connId,
-            reason: platformConnect.reason,
-            ...(platformConnect.detail ? { detail: platformConnect.detail } : {}),
-          });
-          sendHandshakeErrorResponse(refusal.errorCode, refusal.message, {
-            details: { code: refusal.detailCode, reason: platformConnect.reason },
-            retryable: refusal.retryable,
-          });
-          close(1008, refusal.message);
+          refusePlatformToken(platformConnect.reason, platformConnect);
           return;
         }
         const platformSignIn = platformConnect.kind === "authenticated" ? platformConnect.claims : undefined;
@@ -842,6 +858,13 @@ export function attachGatewayWsMessageHandler(params: {
             rejectDeviceAuthInvalid("device-public-key", "device public key invalid");
             return;
           }
+        }
+
+        // The person goes into the roster only now that the device's signature and nonce have been checked, so a frame
+        // that fails them, or replays a good token under a stale signature, writes nothing.
+        if (platformSignIn && signInPlatformTokenUser(platformSignIn) === null) {
+          refusePlatformToken("account-refused");
+          return;
         }
 
         if (!appSession && !platformSignIn) {
@@ -1488,27 +1511,31 @@ export function attachGatewayWsMessageHandler(params: {
         void refreshGatewayHealthSnapshot({ probe: true }).catch((err) =>
           logHealth.error(`post-connect health refresh failed: ${formatError(err)}`),
         );
-        // Only now that hello-ok went out on an open socket is the record this key paired under the platform device's,
-        // and the only one it has: a connect that failed or closed before this leaves a record paired the old way as it
-        // was, its device token and renewal key still good. Another record bound to the same platform device (the same
-        // phone under an older key) is forgotten and its sockets closed. The first time, the renewal key a device-code
-        // sign-in left goes too, since it could only mint a bootstrap this device may no longer use. A binding that
-        // cannot be written closes the connection, so none lives on an instance token without one.
+        // Only now that hello-ok went out on an open socket is the record this key paired under the platform device's: a
+        // connect that failed or closed before this leaves a record paired the old way as it was, its device token and
+        // renewal key still good. The record that holds a platform device keeps it, so when another key bound the same
+        // platform device in the moment since the handshake checked (two connects at once), this one is closed and the
+        // token it was just handed is rotated away, rather than taking the other's place. The first time, the renewal
+        // key a device-code sign-in left goes too, since it could only mint a bootstrap this device may no longer use. A
+        // binding that cannot be written closes the connection, so none lives on an instance token without one.
         if (platformSignIn && device && !isClosed()) {
           try {
             const binding = await bindPairedDeviceToPlatform({
               deviceId: device.id,
               binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
             });
-            for (const replacedDeviceId of binding.replaced) {
-              const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
-              buildRequestContext().closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
+            if (!binding.ok) {
               platformTokenLog().info({
-                evt: PLATFORM_DEVICE_REPLACED_EVT,
-                device: replacedDeviceId,
-                by: device.id,
-                companionKeys: companionKeysRemoved,
+                evt: PLATFORM_TOKEN_REFUSED_EVT,
+                conn: connId,
+                device: device.id,
+                reason: binding.reason === "bound-elsewhere" ? "device-bound-elsewhere" : "record-missing",
+                ...(binding.reason === "bound-elsewhere" ? { heldBy: binding.heldBy } : {}),
               });
+              await retirePlatformDeviceToken(device.id, undefined, role);
+              setCloseCause("platform-binding-refused", { deviceId: device.id });
+              close(1008, "platform device bound to another key");
+              return;
             }
             if (!binding.previous) {
               await revokeCompanionKeysForRemovedDevice(device.id);

@@ -3,7 +3,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
 import { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
-import { approveDevicePairing, getPairedDevice, requestDevicePairing } from "../infra/device-pairing.js";
+import {
+  approveDevicePairing,
+  getPairedDevice,
+  listDevicePairing,
+  requestDevicePairing,
+} from "../infra/device-pairing.js";
 import { GATEWAY_CLIENT_MODES } from "../utils/message-channel.js";
 import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
 import {
@@ -63,8 +68,8 @@ function identityPath(name: string): string {
   return path.join(root, "test-device-identities", `${name}.json`);
 }
 
-async function openWs(port: number): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+async function openWs(port: number, headers?: Record<string, string>): Promise<WebSocket> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, headers ? { headers } : undefined);
   trackConnectChallengeNonce(ws);
   await new Promise<void>((resolve, reject) => {
     ws.once("open", () => resolve());
@@ -76,7 +81,7 @@ async function openWs(port: number): Promise<WebSocket> {
 function connectPhone(
   ws: WebSocket,
   name: string,
-  auth: { platformToken?: string; deviceToken?: string },
+  auth: { platformToken?: string; deviceToken?: string; token?: string },
   role = "operator",
 ) {
   return connectReq(ws, {
@@ -114,8 +119,8 @@ function closed(ws: WebSocket): Promise<{ code: number; reason: string }> {
 describe("a phone signed in to the platform", () => {
   let started: Awaited<ReturnType<typeof startServerWithClient>>;
   const sockets: WebSocket[] = [];
-  async function socket(): Promise<WebSocket> {
-    const ws = await openWs(started.port);
+  async function socket(headers?: Record<string, string>): Promise<WebSocket> {
+    const ws = await openWs(started.port, headers);
     sockets.push(ws);
     return ws;
   }
@@ -251,13 +256,22 @@ describe("a phone signed in to the platform", () => {
 
   test("renews on the same person and device, refuses another device, and is closed at exp without one", async () => {
     hosted();
-    // Tokens already inside the 30 s of skew, so a connection's clock runs out a second or two after it opens.
-    verdicts.set("lapses-soon", { ok: true, claims: claims({ expiresAtMs: Date.now() - 28_500 }) });
-    verdicts.set("lapses-later", { ok: true, claims: claims({ expiresAtMs: Date.now() - 27_000 }) });
-    verdicts.set("next", { ok: true, claims: claims({ expiresAtMs: Date.now() + 600_000 }) });
+    // Tokens already inside the 30 s of skew, so a connection's clock runs out a second or two after it opens. Each
+    // phone is its own platform device: one platform device is one record here, held by the key that bound it first.
+    const renewing = { deviceId: "platform-device-7" };
+    verdicts.set("lapses-soon", { ok: true, claims: claims({ ...renewing, expiresAtMs: Date.now() - 28_500 }) });
+    verdicts.set("lapses-later", {
+      ok: true,
+      claims: claims({ deviceId: "platform-device-8", expiresAtMs: Date.now() - 27_000 }),
+    });
+    verdicts.set("next", { ok: true, claims: claims({ ...renewing, expiresAtMs: Date.now() + 600_000 }) });
     verdicts.set("other-device", { ok: true, claims: claims({ deviceId: "platform-device-9" }) });
 
     const renewed = await socket();
+    let renewedClose: { code: number; reason: string } | undefined;
+    void closed(renewed).then((result) => {
+      renewedClose = result;
+    });
     expect((await connectPhone(renewed, "renewing-phone", { platformToken: "lapses-soon" })).ok).toBe(true);
     const refused = await rpcReq(renewed, "auth.renew", { platformToken: "other-device" }); // secret-scan-ok: a stand-in name
     expect(refused.ok).toBe(false);
@@ -273,6 +287,74 @@ describe("a phone signed in to the platform", () => {
       reason: PLATFORM_TOKEN_EXPIRED_CLOSE_REASON,
     });
     // By now the token the renewed connection opened with has run out too: the renewal is what kept it.
+    expect(renewedClose).toBeUndefined();
     expect(renewed.readyState).toBe(WebSocket.OPEN);
+  });
+
+  test("refuses a copied token under another key, and leaves the phone that holds the platform device connected", async () => {
+    hosted();
+    // The token is a bearer token: the same one presented under a fresh key, as a copy off the phone would be.
+    verdicts.set("token-10", { ok: true, claims: claims({ deviceId: "platform-device-10" }) });
+    const phoneId = loadOrCreateDeviceIdentity(identityPath("real-phone")).deviceId;
+    const strangerId = loadOrCreateDeviceIdentity(identityPath("stranger")).deviceId;
+    const phone = await socket();
+    let phoneClose: { code: number; reason: string } | undefined;
+    void closed(phone).then((result) => {
+      phoneClose = result;
+    });
+    expect((await connectPhone(phone, "real-phone", { platformToken: "token-10" })).ok).toBe(true);
+    await expect
+      .poll(async () => (await getPairedDevice(phoneId))?.platformSignIn, { timeout: 10_000 })
+      .toEqual({ deviceId: "platform-device-10", subject: "person-1" });
+
+    const copy = await connectPhone(await socket(), "stranger", { platformToken: "token-10" });
+    expect(copy.ok).toBe(false);
+    expect(copy.error?.details).toEqual({ code: "PLATFORM_TOKEN_INVALID", reason: "device-bound-elsewhere" });
+    // Nothing paired under the stranger's key, and the phone's record, binding and connection are as they were.
+    expect(await getPairedDevice(strangerId)).toBeNull();
+    expect((await getPairedDevice(phoneId))?.platformSignIn).toEqual({
+      deviceId: "platform-device-10",
+      subject: "person-1",
+    });
+    const renew = await rpcReq(phone, "auth.renew", { platformToken: "token-10" }); // secret-scan-ok: a stand-in name
+    expect(renew.ok, renew.error?.message).toBe(true);
+    expect(phoneClose).toBeUndefined();
+  });
+
+  test("pairs a new phone with a person's approval beside platform sign-in, and a paired phone reconnects after a restart", async () => {
+    hosted();
+    // Platform sign-in is on, and a phone that sends no instance token goes the old way. From outside (a proxy names
+    // its address), so the pairing is not the silent local one.
+    const remote = { "x-forwarded-for": "203.0.113.70" };
+    const deviceId = loadOrCreateDeviceIdentity(identityPath("paired-phone")).deviceId;
+    const first = await connectPhone(await socket(remote), "paired-phone", { token: "secret" });
+    expect(first.ok).toBe(false);
+    expect(first.error?.message).toContain("pairing required");
+    const pending = (await listDevicePairing()).pending.find((request) => request.deviceId === deviceId);
+    expect(pending).toBeDefined();
+    await approveDevicePairing(pending?.requestId ?? "");
+
+    const approved = await connectPhone(await socket(remote), "paired-phone", { token: "secret" });
+    expect(approved.ok, approved.error?.message).toBe(true);
+    const deviceToken = (approved.payload as { auth?: { deviceToken?: string } }).auth?.deviceToken ?? ""; // secret-scan-ok: read off the test's own hello
+    expect(deviceToken).toBeTruthy();
+    expect((await getPairedDevice(deviceId))?.platformSignIn).toBeUndefined();
+
+    // A platform phone beside it on the same gateway.
+    verdicts.set("token-11", { ok: true, claims: claims({ deviceId: "platform-device-11" }) });
+    expect((await connectPhone(await socket(), "platform-beside", { platformToken: "token-11" })).ok).toBe(true);
+
+    // The gateway restarts (the start-time rotation touches only records bound to a platform device), and the paired
+    // phone comes back with its own device token.
+    for (const ws of sockets.splice(0)) {
+      ws.close();
+    }
+    started.ws.close();
+    await started.server.close();
+    started.envSnapshot.restore();
+    started = await startServerWithClient("secret");
+    hosted();
+    const back = await connectPhone(await socket(remote), "paired-phone", { deviceToken });
+    expect(back.ok, back.error?.message).toBe(true);
   });
 });

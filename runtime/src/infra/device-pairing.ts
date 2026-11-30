@@ -210,6 +210,12 @@ export type PlatformSignInBinding = { deviceId: string; subject: string };
 /**
  * The denylist entry for a device on the platform. It sits in `devices/revoked.json` beside Arc's own device ids,
  * which are 64 hex characters and so never begin with this prefix.
+ *
+ * Like a key's entry it stays for good, and nothing on the Devices page clears it. The way back is a new platform
+ * device, not this one: the auth server makes a new device, with a new `device_id`, for every sign-in to the platform,
+ * so the person signs out of Player One in the app and in again, and the phone connects as a device this instance has
+ * not revoked. Only removing the entry from `devices/revoked.json` while the gateway is stopped lets this `device_id`
+ * in again.
  */
 export function platformDeviceRevocationId(platformDeviceId: string): string {
   return `platform:${platformDeviceId.trim()}`;
@@ -1231,7 +1237,8 @@ export async function removePairedDevice(
     delete state.pairedByDeviceId[normalized];
     if (revoke) {
       // [patch:g1] Denylist so a still-open browser cannot silently re-pair. A device signed in to the platform would
-      // otherwise come straight back under a new key with its next instance token, so its platform id goes too.
+      // otherwise come straight back under a new key with its next instance token, so its platform id goes too, for
+      // good (`platformDeviceRevocationId` says the way back: a new sign-in to the platform is a new device).
       for (const id of revocationIdsFor(normalized, removed)) {
         state.revokedDeviceIds.add(id);
       }
@@ -1530,6 +1537,56 @@ export async function updatePairedDeviceMetadata(
     );
     await persistState(state, baseDir);
   });
+}
+
+/** What binding a record to a platform device came to (`platform-device-binding.ts`). */
+export type PlatformSignInBindOutcome =
+  | { kind: "bound"; previous: PlatformSignInBinding | null }
+  /** Another record, under another key, already holds this platform device; nothing was written. */
+  | { kind: "bound-elsewhere"; deviceId: string }
+  | { kind: "missing" };
+
+/**
+ * The Arc device id of the record bound to this platform device, or null. One record holds a platform device at a time
+ * (`bindPairedDeviceToPlatformDevice`), so there is at most one.
+ */
+export async function findPlatformDeviceRecord(platformDeviceId: string, baseDir?: string): Promise<string | null> {
+  const state = await loadState(baseDir);
+  return boundRecordOf(state, platformDeviceId.trim())?.deviceId ?? null;
+}
+
+/**
+ * Bind a record to the platform device it signed in as, unless another record already holds that platform device:
+ * the check and the write are one step under the store's lock, so two keys connecting with the same `device_id` at
+ * once cannot both bind. The record that holds it keeps it until the owner forgets or revokes it.
+ */
+export async function bindPairedDeviceToPlatformDevice(
+  deviceId: string,
+  binding: PlatformSignInBinding,
+  baseDir?: string,
+): Promise<PlatformSignInBindOutcome> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = state.pairedByDeviceId[normalized];
+    if (!existing) {
+      return { kind: "missing" };
+    }
+    const holder = boundRecordOf(state, binding.deviceId);
+    if (holder && holder.deviceId !== normalized) {
+      return { kind: "bound-elsewhere", deviceId: holder.deviceId };
+    }
+    const previous = existing.platformSignIn ?? null;
+    if (previous?.deviceId !== binding.deviceId || previous?.subject !== binding.subject) {
+      state.pairedByDeviceId[normalized] = { ...existing, platformSignIn: { ...binding } };
+      await persistState(state, baseDir);
+    }
+    return { kind: "bound", previous };
+  });
+}
+
+function boundRecordOf(state: DevicePairingStateFile, platformDeviceId: string): PairedDevice | undefined {
+  return Object.values(state.pairedByDeviceId).find((device) => device.platformSignIn?.deviceId === platformDeviceId);
 }
 
 export function summarizeDeviceTokens(

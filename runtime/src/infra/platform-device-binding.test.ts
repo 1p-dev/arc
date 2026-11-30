@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   approveDevicePairing,
+  findPlatformDeviceRecord,
   getPairedDevice,
   isDeviceRevoked,
   platformDeviceRevocationId,
@@ -16,8 +17,8 @@ import { listPushRegistrations, registerPushToken } from "./push-registrations.j
 
 /**
  * One platform device, one record (contract v1, section 3): Arc's record of a device signed in to the platform is
- * bound to its `device_id`, a second key for the same platform device retires the first, and revoking the record shuts
- * the platform device out along with the key. Real stores in a temporary state folder.
+ * bound to its `device_id`, a second key for the same platform device is refused and never takes the first one's place,
+ * and revoking the record shuts the platform device out along with the key. Real stores in a temporary state folder.
  */
 
 let baseDir = "";
@@ -53,14 +54,15 @@ describe("binding a record to the platform device it signed in as", () => {
       binding: { deviceId: "device-1", subject: "person-1" },
       baseDir,
     });
-    expect(result).toEqual({ replaced: [], previous: null });
+    expect(result).toEqual({ ok: true, previous: null });
     expect((await getPairedDevice("arc-key-a", baseDir))?.platformSignIn).toEqual({
       deviceId: "device-1",
       subject: "person-1",
     });
   });
 
-  it("forgets another record of the same platform device, with its phone's push registrations, without revoking it", async () => {
+  it("refuses a second key for a platform device another record holds, and leaves that record as it was", async () => {
+    // A copied instance token under a fresh key: it must not take the real phone's record, push registrations or node.
     await pair("arc-key-a");
     await pair("arc-key-b");
     await registerPhone("arc-key-a", "person-1");
@@ -74,10 +76,43 @@ describe("binding a record to the platform device it signed in as", () => {
       binding: { deviceId: "device-1", subject: "person-1" },
       baseDir,
     });
-    expect(result.replaced).toEqual(["arc-key-a"]);
-    expect(await getPairedDevice("arc-key-a", baseDir)).toBeNull();
-    expect(await isDeviceRevoked("arc-key-a", baseDir)).toBe(false);
-    expect((await listPushRegistrations(baseDir)).map((entry) => entry.deviceId)).toEqual([]);
+    expect(result).toEqual({ ok: false, reason: "bound-elsewhere", heldBy: "arc-key-a" });
+    expect((await getPairedDevice("arc-key-a", baseDir))?.platformSignIn).toEqual({
+      deviceId: "device-1",
+      subject: "person-1",
+    });
+    expect((await getPairedDevice("arc-key-b", baseDir))?.platformSignIn).toBeUndefined();
+    expect((await listPushRegistrations(baseDir)).map((entry) => entry.deviceId)).toEqual(["arc-key-a"]);
+    expect(await findPlatformDeviceRecord("device-1", baseDir)).toBe("arc-key-a");
+  });
+
+  it("binds exactly one of two keys that bind the same platform device at once", async () => {
+    await pair("arc-key-a");
+    await pair("arc-key-b");
+    const binding = { deviceId: "device-1", subject: "person-1" };
+    const results = await Promise.all([
+      bindPairedDeviceToPlatform({ deviceId: "arc-key-a", binding, baseDir }),
+      bindPairedDeviceToPlatform({ deviceId: "arc-key-b", binding, baseDir }),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toHaveLength(1);
+    const bound = [
+      (await getPairedDevice("arc-key-a", baseDir))?.platformSignIn,
+      (await getPairedDevice("arc-key-b", baseDir))?.platformSignIn,
+    ].filter(Boolean);
+    expect(bound).toEqual([binding]);
+  });
+
+  it("lets a new key bind the platform device once the owner forgot the record that held it", async () => {
+    await pair("arc-key-a");
+    await pair("arc-key-b");
+    const binding = { deviceId: "device-1", subject: "person-1" };
+    await bindPairedDeviceToPlatform({ deviceId: "arc-key-a", binding, baseDir });
+    await removePairedDevice("arc-key-a", baseDir, { revoke: false });
+    expect(await bindPairedDeviceToPlatform({ deviceId: "arc-key-b", binding, baseDir })).toEqual({
+      ok: true,
+      previous: null,
+    });
   });
 
   it("leaves a record of another platform device alone", async () => {
@@ -93,7 +128,7 @@ describe("binding a record to the platform device it signed in as", () => {
       binding: { deviceId: "device-2", subject: "person-1" },
       baseDir,
     });
-    expect(result.replaced).toEqual([]);
+    expect(result).toEqual({ ok: true, previous: null });
     expect(await getPairedDevice("arc-key-a", baseDir)).not.toBeNull();
   });
 
@@ -116,7 +151,7 @@ describe("binding a record to the platform device it signed in as", () => {
       binding: { deviceId: "device-3", subject: "person-2" },
       baseDir,
     });
-    expect(result.previous).toEqual({ deviceId: "device-2", subject: "person-1" });
+    expect(result).toEqual({ ok: true, previous: { deviceId: "device-2", subject: "person-1" } });
     expect(await listPushRegistrations(baseDir)).toEqual([]);
   });
 
