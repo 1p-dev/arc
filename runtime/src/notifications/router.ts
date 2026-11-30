@@ -448,8 +448,11 @@ async function dispatchStep(
   level: NotificationLevel,
   options?: RouteNotificationOptions,
 ): Promise<StepDispatchOutcome> {
+  const channelTag = `channel:${step.channelId}`;
+  const tags = item.tags.includes(channelTag) ? item.tags : [...item.tags, channelTag];
   const deliveryInput: NotificationDeliveryInput = {
     ...item,
+    tags,
     level,
     ...(step.targets.length > 0 ? { targets: step.targets } : {}),
     idempotencyKey: item.idempotencyKey ?? (item.itemId ? `op_${item.itemId}_${step.channelId}` : undefined),

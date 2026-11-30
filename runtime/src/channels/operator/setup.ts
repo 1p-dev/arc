@@ -77,23 +77,26 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // read fails (e.g. corrupt operator.json before migration), logging loudly
   // without writing an empty routing row so D5 ("the inbox always records")
   // still holds while N-06's `readMigratedOperatorRouting` continues to throw.
-  setOperatorConfigReader((): OperatorConfig => {
-    try {
-      const parsed = readOperatorChannelConfig();
-      return {
-        channels: opNormaliseChannelTargets(parsed.channels),
-        routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
-      };
-    } catch (err) {
-      if (err instanceof Error && err.name === "OperatorConfigMigrationReadError") {
-        api.logger.error(
-          `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err.message}`,
-        );
-        return { channels: {}, routing: {} };
+  setOperatorConfigReader(
+    (): OperatorConfig => {
+      try {
+        const parsed = readOperatorChannelConfig();
+        return {
+          channels: opNormaliseChannelTargets(parsed.channels),
+          routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
+        };
+      } catch (err) {
+        if (err instanceof Error && err.name === "OperatorConfigMigrationReadError") {
+          api.logger.error(
+            `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err.message}`,
+          );
+          return { channels: {}, routing: {} };
+        }
+        throw err;
       }
-      throw err;
-    }
-  });
+    },
+    { cardBacked: true },
+  );
 
   // -- requests raised in a pretend project ---------------------------------
   // A question a chat of a pretend project asks stays in that project: no channel, and off the operator's own lists

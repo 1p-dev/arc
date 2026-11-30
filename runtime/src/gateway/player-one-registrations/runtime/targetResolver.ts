@@ -25,8 +25,13 @@
 
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
 import { getContact, getPrimaryContact } from "../../../flowdown/runtime/contacts.js";
-import type { AskHumanTarget, Contact, ContactChannel, ResolvedTarget } from "../../../flowdown/runtime/types.js";
+import type { AskHumanTarget, Contact, ResolvedTarget } from "../../../flowdown/runtime/types.js";
 import type { ConversationRef, SessionBindingRecord } from "../../../infra/outbound/session-binding-service.js";
+import {
+  normalizeNotificationLevel,
+  resolveContactRouteRows,
+  type ContactChannelCardRow,
+} from "../../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 
@@ -231,18 +236,20 @@ function resolveContact(
 }
 
 function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptions): TargetResolutionResult {
-  const urgency = (options.urgency ?? "normal").toLowerCase();
-  // Keep the legacy per-row urgency + priority filter until N-07 replaces
-  // contact routing with contact modes (Round 2 contract §6). Self-registered
-  // marker rows (`in-app`, `push`) have no conversation binding and are skipped.
-  const eligible = contact.channels
-    .filter((row) => !row.selfRegistered && (row.urgencies.length === 0 || row.urgencies.includes(urgency)))
-    .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  const level = normalizeNotificationLevel(options.urgency);
+  // Route contact and operator flow sends through the unified notification
+  // router (`router.ts`, D10 / A6 / #680 P2-3): the contact's active mode
+  // decides the channel rows for `level`, and contacts with no modes default
+  // to `best-one` in card row order. Legacy per-row `urgencies` and `priority`
+  // are retired.
+  const { rows: eligible } = resolveContactRouteRows({
+    contactId: contact.id,
+    level,
+  });
 
-  // Walk the eligible rows in priority order, preferring the first one with an
-  // active session. If we exhaust the list without a hit, fall through to
-  // spawn-fresh — carrying the highest-priority eligible row's destination as
-  // context.
+  // Walk the router-selected rows in order, preferring the first one with an
+  // active session (Pattern A). If we exhaust the list without a live session,
+  // fall through to spawn-fresh carrying the top routed row's destination.
   for (const row of eligible) {
     const probe = tryResolveChannelRow(row, contact);
     if (probe) {
@@ -250,11 +257,6 @@ function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptio
     }
   }
 
-  // No live session for any eligible row → spawn-fresh, with the
-  // highest-priority eligible row's destination as context (so the spawned
-  // subagent knows where it could reach this person if it decides to). If no
-  // row is eligible at all, spawn-fresh with no resolved destination — the
-  // subagent works from goal+schema alone.
   const fallback = eligible[0];
   return {
     ok: true,
@@ -270,12 +272,15 @@ function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptio
         }
       : undefined,
     reason: fallback
-      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any eligible channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
-      : `Contact ${contact.id} (${contact.displayName}) has no channel row accepting urgency='${urgency}'; spawning fresh mediator with no destination.`,
+      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any routed channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
+      : `Contact ${contact.id} (${contact.displayName}) has no reachable channel for level='${level}' (no_route); spawning fresh mediator with no destination.`,
   };
 }
 
-function tryResolveChannelRow(row: ContactChannel, contact: Contact): PatternAResolved | null {
+function tryResolveChannelRow(
+  row: Pick<ContactChannelCardRow, "channel" | "account" | "address">,
+  contact: Contact,
+): PatternAResolved | null {
   // Auto-mint rows (address="new") never resolve to Pattern A — they
   // exist precisely to indicate "this contact wants a fresh session
   // per ask". Skip them in the Pattern A walk; the fallthrough at

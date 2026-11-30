@@ -98,7 +98,7 @@ const QuestionsInput = {
     },
     remindAfterMinutes: {
       type: "number",
-      description: `For a legacy quiet question or remind: the wait before pushing to channels. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
+      description: `For remind: the new wait before the next step in a one-after-another mode. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
     },
     answer: {
       type: "string",
@@ -136,7 +136,7 @@ const MESSAGES: Record<string, string> = {
   already_sent_to_channels:
     "That question has already gone to the operator's channels, so its text cannot change. Use replace to ask a new one in its place.",
   no_reminder_waiting:
-    "That question has no reminder waiting: it was not asked quiet, or it was already pushed to their channels.",
+    "That question has no reminder waiting: its mode is not waiting for another step, or all steps have already been sent.",
   missing_question: "Give the question's text.",
   missing_answer: "Give what the operator said as the answer.",
   answer_too_long: "That answer is too long. Give a short version of what the operator said.",

@@ -74,8 +74,9 @@ export type AskedQuestion = {
 
 /**
  * Put a question to the operator from a chat. Stored urgency is normalized onto
- * `urgent | normal | low` (`normalizeNotificationLevel`). Legacy `"quiet"` still
- * uses the reminder-only path until N-07 retires quiet delivery in favour of modes.
+ * `urgent | normal | low` (`normalizeNotificationLevel`). Legacy `"quiet"` is
+ * accepted as an alias for `"normal"` for two releases (D9, A10); the active
+ * contact mode decides whether a Normal question waits or goes straight out.
  */
 export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQuestionResult<AskedQuestion>> {
   const sessionKey = params.sessionKey.trim();
@@ -91,7 +92,6 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     return { ok: false, error: "bad_urgency" };
   }
   const level = normalizeNotificationLevel(rawUrgency);
-  const legacyQuiet = rawUrgency.trim().toLowerCase() === "quiet";
   const reasonCheck = validateUrgentReason(level, params.reason);
   if (!reasonCheck.ok) {
     return { ok: false, error: reasonCheck.error, message: reasonCheck.message };
@@ -124,10 +124,9 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     source: { kind: "agent", agentId: params.agentId, sessionKey },
     urgency: level,
     ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
-    ...(legacyQuiet ? { quiet: { remindAfterMs: params.remindAfterMs } } : {}),
     ...(params.expiresInMs !== undefined ? { timeoutMs: params.expiresInMs } : {}),
   });
-  const remindAt = legacyQuiet ? getOperatorRequest(asked.requestId)?.remindAt : undefined;
+  const remindAt = getOperatorRequest(asked.requestId)?.remindAt;
   return {
     ok: true,
     requestId: asked.requestId,
