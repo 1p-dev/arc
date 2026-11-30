@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, UserX, Ban, Power, PowerOff, LogIn } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, UserX, Ban, Power, PowerOff, LogIn, MapPinOff } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 // The tile of an account's actions panel, shared with the kind pages' row options.
 import { RowOptionTile as ProviderAccountActionItem } from "@/components/row-options/RowOptions";
@@ -158,6 +158,10 @@ type ProviderInfo = {
   agentUse?: AgentUseView;
   /** Operator-only billing setting on a router or custom connection (onboard.status); absent elsewhere. */
   ownerBilling?: OwnerBillingView;
+  /** A router saved without its address (CLIProxyAPI with no base URL): nothing can reach it (onboard.status). */
+  needsAddress?: true;
+  /** That router's address, as scheme, host and path only (onboard.status); absent on every other provider. */
+  baseUrl?: string;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -1040,6 +1044,19 @@ export function ProvidersSection({
     setAddOpen(true);
   }, []);
 
+  // A router's address, set or changed: its own connect card on the same account, so the account keeps its id and
+  // no second one is made. The card asks for the key again, so a key reaches a new address only when retyped.
+  const openAddress = useCallback((p: ProviderInfo) => {
+    setDetailProvider(null);
+    setAddOpening({
+      step: "connect",
+      providerId: p.provider,
+      profileId: p.id,
+      address: p.baseUrl ? { current: p.baseUrl } : {},
+    });
+    setAddOpen(true);
+  }, []);
+
   // The page title's own "Add an account" button (Settings.tsx's PageHeader
   // actions) opens this same dialog; hidden while the list is empty, since
   // the empty state carries its own quick-add CTA. Memoized: the registered
@@ -1628,7 +1645,19 @@ export function ProvidersSection({
                           writing"). Suppressed while the account is off or
                           signed out, same precedence as the Test/Clear-cooldown
                           choice below: one state wins the slot. */}
-                      {!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] && (
+                      {/* A router saved without its address can reach nothing, so the row says so rather than
+                          looking connected; it wins the slot over a cooldown, which it explains. */}
+                      {!operatorDisabled && p.needsAddress && (
+                        <span
+                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-destructive bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))]"
+                          title="This router was saved without its address, so nothing can reach it. Set its address to use it."
+                          data-needs-address={p.id}
+                        >
+                          <MapPinOff className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Needs address</span>
+                        </span>
+                      )}
+                      {!operatorDisabled && !p.needsAddress && !signedOutAccounts[p.id] && cooldowns[p.id] && (
                         <span
                           className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
                             "intent",
@@ -1894,6 +1923,20 @@ export function ProvidersSection({
             windows={machineUsage?.windows ?? []}
             onlyHarness={answer?.onlyHarness}
           />
+        ) : null}
+        {p.needsAddress && p.source === "profile" ? (
+          <Notice tone="warning" compact className="my-1" data-needs-address-notice={p.id}>
+            <NoticeText>Needs its router address: nothing can reach this router until it has one.</NoticeText>
+            <NoticeText>
+              <button
+                type="button"
+                onClick={() => openAddress(p)}
+                className="inline-flex h-7 items-center rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              >
+                Set address
+              </button>
+            </NoticeText>
+          </Notice>
         ) : null}
         {stepOffered ? (
           <Notice tone="warning" compact className="my-1" data-step-offered={p.id}>
@@ -2284,6 +2327,14 @@ export function ProvidersSection({
           settingOwnerBillingModel={settingOwnerBillingModel}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           showRouterPanelControls={isCliProxyRouterProviderId(detailProvider.canonicalProvider ?? detailProvider.provider)}
+          address={
+            detailProvider.needsAddress || detailProvider.baseUrl
+              ? {
+                  value: detailProvider.baseUrl,
+                  ...(detailProvider.source === "profile" ? { onChange: () => openAddress(detailProvider) } : {}),
+                }
+              : undefined
+          }
           onRename={
             detailProvider.source === "profile"
               ? (name) => handleRenameAccount(detailProvider.id, name)

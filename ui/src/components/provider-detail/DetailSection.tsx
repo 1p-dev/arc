@@ -61,6 +61,16 @@ export function FactRow({ fact }: { fact: Fact }) {
         ) : (
           fact.value
         )}
+        {fact.action ? (
+          <button
+            type="button"
+            onClick={fact.action.onClick}
+            aria-label={fact.action.ariaLabel ?? fact.action.label}
+            className="ml-2 inline-flex h-7 items-center rounded-full bg-muted px-3 align-middle font-sans text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+          >
+            {fact.action.label}
+          </button>
+        ) : null}
       </dd>
     </div>
   );

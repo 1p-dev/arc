@@ -14,7 +14,15 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { cn } from "@/lib/utils";
-import { buildAccountFacts, buildCredentialFacts, fmtDateTime, planBadge } from "@/components/provider-detail/account-facts";
+import {
+  addressFact,
+  buildAccountFacts,
+  buildCredentialFacts,
+  fmtDateTime,
+  planBadge,
+  type AccountFacts,
+  type AddressFact,
+} from "@/components/provider-detail/account-facts";
 import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { CapabilitiesSection } from "@/components/provider-detail/CapabilitiesSection";
@@ -75,6 +83,21 @@ function CloseButton() {
   );
 }
 
+/** The window's facts: a sign-in's account facts, else the credential's, each with a router's Address when given. */
+function accountWindowFacts(
+  account: ProviderAccount | null | undefined,
+  credential: { authType?: string; keyPreview?: string; source?: string } | undefined,
+  address: AddressFact | undefined,
+): AccountFacts {
+  if (!account) return { billing: [], groups: buildCredentialFacts(credential, address) };
+  const built = buildAccountFacts(account);
+  if (!address) return built;
+  return {
+    ...built,
+    groups: [...built.groups, { title: "Connection", description: "Where Player One sends its requests.", facts: [addressFact(address)] }],
+  };
+}
+
 /**
  * Everything Player One knows about one provider account. The connection's
  * name is the title, renamed in place where the page allows it, with the
@@ -119,6 +142,7 @@ export function ProviderDetailModal({
   settingOwnerBilling,
   settingOwnerBillingModel,
   showRouterPanelControls,
+  address,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -169,10 +193,12 @@ export function ProviderDetailModal({
   settingOwnerBillingModel?: string | null;
   /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
   showRouterPanelControls?: boolean;
+  /** A router's address (CLIProxyAPI), shown as the Address fact; `onChange` adds its Change (Accounts only). */
+  address?: AddressFact;
 }) {
   const [editingName, setEditingName] = useState(false);
   const resolvedCustomName = customName ?? account?.customName;
-  const facts = account ? buildAccountFacts(account) : { billing: [], groups: buildCredentialFacts(credential) };
+  const facts = accountWindowFacts(account, credential, address);
   const lines = billingLines(uses);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
