@@ -28,6 +28,7 @@ import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
 import { ensureSessionTranscriptHeader, resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
+import type { ModelInitiatedBy } from "../config/sessions/types.js";
 import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { checkGovernor } from "../infra/resource-governor.js";
@@ -211,6 +212,8 @@ async function initializeAcpSpawnRuntime(params: {
   acpAgentId: string;
   cwd?: string;
   model?: string;
+  pinModel?: boolean;
+  modelInitiatedBy?: ModelInitiatedBy;
   effort?: string;
   effortFromAgentDefault?: true;
 }): Promise<AcpSpawnInitializedRuntime> {
@@ -243,6 +246,8 @@ async function initializeAcpSpawnRuntime(params: {
     mode: "persistent",
     cwd: params.cwd,
     ...(params.model ? { model: params.model } : {}),
+    ...(params.pinModel ? { pinModel: true } : {}),
+    ...(params.modelInitiatedBy ? { modelInitiatedBy: params.modelInitiatedBy } : {}),
     ...(params.effort ? { effort: params.effort } : {}),
     ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     backendId: params.cfg.acp?.backend,
@@ -352,7 +357,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // On a paired computer the folder is the transport's to pick there (lane B):
   // no folder of this installation is made, checked or given for it.
   const requestedCwd = target.machine === null ? target.cwd : undefined;
-  const requestedModel = params.model ?? target.row.model ?? undefined;
+  const explicitModel = params.model?.trim() || undefined;
+  const requestedModel = explicitModel ?? target.row.model ?? undefined;
   const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);
   if (agentPolicyError) {
     return {
@@ -487,6 +493,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       acpAgentId,
       cwd: spawnCwd,
       model: requestedModel,
+      ...(explicitModel ? { pinModel: true, modelInitiatedBy: "agent" as const } : {}),
       ...(params.effort ? { effort: params.effort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });

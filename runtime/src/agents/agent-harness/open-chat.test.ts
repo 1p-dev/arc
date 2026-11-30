@@ -67,8 +67,9 @@ describe("opening a chat with a harness agent", () => {
     });
   });
 
-  // The pick a new chat's first message carries (`sessionOverrides.model`): the route is decided by its provider.
-  it("starts its first session on the model picked for the new chat, when its list has it", async () => {
+  // The pick a new chat's first message carries (`sessionOverrides.model`): the route is decided by its provider
+  // and the chat gets its model pin at start alongside `acp.runtimeOptions.model`.
+  it("starts its first session on the model picked for the new chat and pins it, when its list has it", async () => {
     const using = {
       ...deps(),
       models: vi.fn(async () => ({
@@ -80,7 +81,7 @@ describe("opening a chat with a harness agent", () => {
     };
     const picked = fixtureModel("named-small").ref;
     expect(await open({ model: picked }, using)).toEqual({ kind: "opened" });
-    expect(using.initialize).toHaveBeenCalledWith(expect.objectContaining({ model: picked }));
+    expect(using.initialize).toHaveBeenCalledWith(expect.objectContaining({ model: picked, pinModel: true }));
   });
 
   it("refuses a picked model its list does not have, and starts nothing", async () => {
@@ -124,6 +125,7 @@ describe("opening a chat with a harness agent", () => {
       expect(using.initialize).toHaveBeenCalledWith(
         expect.objectContaining({ model: "anthropic/claude-opus-4-7", effort: "max" }),
       );
+      expect(using.initialize).toHaveBeenCalledWith(expect.not.objectContaining({ pinModel: expect.anything() }));
     });
 
     // Hostile: a level the model does not take starts nothing.

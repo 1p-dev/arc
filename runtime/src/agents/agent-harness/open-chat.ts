@@ -52,6 +52,7 @@ export type OpenHarnessChatDeps = {
     /** None on a paired computer, where the transport picks its folder. */
     cwd?: string;
     model?: string;
+    pinModel?: boolean;
     effort?: string;
     effortFromAgentDefault?: true;
   }) => Promise<void>;
@@ -69,6 +70,7 @@ const DEFAULT_DEPS: OpenHarnessChatDeps = {
       mode: "persistent",
       cwd: params.cwd,
       ...(params.model ? { model: params.model } : {}),
+      ...(params.pinModel ? { pinModel: true } : {}),
       ...(params.effort ? { effort: params.effort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       backendId: params.cfg.acp?.backend,
@@ -140,6 +142,7 @@ export async function openHarnessAgentChat(
   const picked = params.model?.trim();
   const pickedEffort = params.effort?.trim();
   let model = target.row.model ?? undefined;
+  let pinned = false;
   let effort: string | undefined;
   let effortFromAgentDefault: true | undefined;
   // The list is read only when something must be checked against it: a pick, or the agent's default effort.
@@ -161,7 +164,10 @@ export async function openHarnessAgentChat(
     if (choice.kind !== "chosen") {
       return { kind: "refused", message: choice.kind === "refused" ? choice.message : choice.refusal.message };
     }
-    model = typeof choice.ref === "string" ? choice.ref : model;
+    if (typeof choice.ref === "string") {
+      model = choice.ref;
+      pinned = true;
+    }
     effort = choice.effort ?? undefined;
     effortFromAgentDefault = choice.effortFromAgentDefault;
   }
@@ -178,6 +184,7 @@ export async function openHarnessAgentChat(
         agent: target.harness,
         ...(target.machine === null ? { cwd: target.cwd } : {}),
         ...(model ? { model } : {}),
+        ...(pinned ? { pinModel: true } : {}),
         ...(effort ? { effort } : {}),
         ...(effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       });

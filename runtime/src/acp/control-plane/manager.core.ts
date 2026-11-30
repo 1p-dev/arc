@@ -37,6 +37,7 @@ import {
   resolveSessionIdentityFromMeta,
   resolveSessionIdentityReconcile,
 } from "../runtime/session-identity.js";
+import type { AcpSessionModelPin } from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -861,11 +862,22 @@ export class AcpSessionManager {
               packages: getOperatorExtensions().packages,
             })),
       };
+      // When the start named an explicit model, write the session's pin beside
+      // `acp.runtimeOptions.model` in the same row update so whoami and the
+      // composer read the started model immediately (T-adc7af567858).
+      const modelPin: AcpSessionModelPin | undefined =
+        input.pinModel && effectiveRuntimeOptions.model
+          ? {
+              ref: effectiveRuntimeOptions.model,
+              ...(input.modelInitiatedBy ? { initiatedBy: input.modelInitiatedBy } : {}),
+            }
+          : undefined;
       try {
         const persisted = await this.writeSessionMeta({
           cfg: input.cfg,
           sessionKey,
           mutate: () => meta,
+          ...(modelPin ? { modelPin } : {}),
           failOnError: true,
         });
         if (!persisted?.acp) {
@@ -1102,6 +1114,7 @@ export class AcpSessionManager {
         clearEffortDefault: ["thought_level", "reasoning_effort", "effort"].some((effortKey) =>
           Boolean(inferredPatch.backendExtras?.[effortKey]),
         ),
+        ...(inferredPatch.model ? { modelPin: { ref: inferredPatch.model, clearIfUnqualified: true } } : {}),
       });
       return nextOptions;
     });
@@ -1174,6 +1187,7 @@ export class AcpSessionManager {
         sessionKey,
         options: {},
         clearEffortDefault: true,
+        modelPin: { clear: true },
       });
       return {};
     });
@@ -2298,12 +2312,14 @@ export class AcpSessionManager {
     sessionKey: string;
     options: AcpSessionRuntimeOptions;
     clearEffortDefault?: boolean;
+    modelPin?: AcpSessionModelPin;
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
     await this.writeSessionMeta({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
+      ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       mutate: (current, entry) => {
         if (!entry) {
           return null;
@@ -2572,6 +2588,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
+    modelPin?: AcpSessionModelPin;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -2579,6 +2596,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey: params.sessionKey,
         mutate: params.mutate,
+        ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       });
     } catch (error) {
       if (params.failOnError) {

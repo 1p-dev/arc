@@ -3,6 +3,7 @@ import type {
   SessionAcpIdentity,
   SessionAcpIdentityReconcile,
   AcpSessionRuntimeOptions,
+  ModelInitiatedBy,
   SessionAcpMeta,
   SessionEntry,
 } from "../../config/sessions/types.js";
@@ -56,6 +57,14 @@ export type AcpInitializeSessionInput = {
   cwd?: string;
   /** The model the session's harness runs on, as `/acp model` sets it; absent, its route decides. */
   model?: string;
+  /**
+   * When true and `model` is set, write the chat's pin (`providerOverride`/`modelOverride`) beside
+   * `acp.runtimeOptions.model` in the same row update, as a later model change does (`harness-chat-model/write.ts`).
+   * Left unset when a start falls back to an agent default or route default.
+   */
+  pinModel?: boolean;
+  /** Who chose the explicit start model, when not the operator (e.g. `"agent"` for a `teammate` start). */
+  modelInitiatedBy?: ModelInitiatedBy;
   /** The effort it runs at, by the harness's own name for it, already checked; absent, its harness's own. */
   effort?: string;
   /** True when `effort` was seeded from the agent's `harness.effort` default rather than explicitly picked. */

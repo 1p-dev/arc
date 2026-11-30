@@ -10,7 +10,10 @@
 
 import { HARNESS_EFFORT_CATEGORY, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import type { ModelInitiatedBy, SessionEntry } from "../../config/sessions/types.js";
-import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import {
+  applyModelOverrideToSessionEntry,
+  applyModelRefOverrideToSessionEntry,
+} from "../../sessions/model-overrides.js";
 import type { AgentNotRoutablePinRefusal } from "../model-pin-approval.js";
 import { harnessChatEffortRefusal, sessionEffortOf } from "./chat-efforts.js";
 import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
@@ -180,9 +183,7 @@ export function writeHarnessChatModel(params: {
     applyModelOverrideToSessionEntry({ entry: next, selection: { isDefault: true }, ...actor });
     setSessionModel(next, models.agentDefault);
   } else if (choice.ref !== undefined) {
-    const slash = choice.ref.indexOf("/");
-    const selection = { provider: choice.ref.slice(0, slash), model: choice.ref.slice(slash + 1) };
-    applyModelOverrideToSessionEntry({ entry: next, selection, ...actor });
+    applyModelRefOverrideToSessionEntry({ entry: next, ref: choice.ref, ...actor });
     setSessionModel(next, choice.ref);
   }
   if (choice.effort !== undefined) {
