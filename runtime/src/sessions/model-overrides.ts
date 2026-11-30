@@ -154,6 +154,34 @@ export function applyModelOverrideToSessionEntry(params: {
 }
 
 /**
+ * Parse an explicit `provider/model` ref on its first `/` and write it as the
+ * session's pin (`providerOverride`/`modelOverride`) through the single override
+ * writer (`applyModelOverrideToSessionEntry`). Refs without a non-empty provider
+ * and model leave the entry untouched.
+ */
+export function applyModelRefOverrideToSessionEntry(params: {
+  entry: SessionEntry;
+  ref: string;
+  initiatedBy?: ModelInitiatedBy;
+}): { updated: boolean } {
+  const trimmed = params.ref.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash <= 0 || slash === trimmed.length - 1) {
+    return { updated: false };
+  }
+  const provider = trimmed.slice(0, slash).trim();
+  const model = trimmed.slice(slash + 1).trim();
+  if (!provider || !model) {
+    return { updated: false };
+  }
+  return applyModelOverrideToSessionEntry({
+    entry: params.entry,
+    selection: { provider, model },
+    ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
+  });
+}
+
+/**
  * The effort level follows the model, not the chat.
  *
  * When a fallback candidate is PROMOTED into the session's own selection, the

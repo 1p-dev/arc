@@ -8,8 +8,14 @@ import {
   SessionStore,
 } from "../../config/sessions.js";
 import { sessionsDbReady } from "../../config/sessions/sessions-db.js";
-import { mergeSessionEntry, type SessionAcpMeta, type SessionEntry } from "../../config/sessions/types.js";
+import {
+  mergeSessionEntry,
+  type ModelInitiatedBy,
+  type SessionAcpMeta,
+  type SessionEntry,
+} from "../../config/sessions/types.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
+import { applyModelRefOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 
 export type AcpSessionStoreEntry = {
   cfg: PlayerOneConfig;
@@ -102,10 +108,17 @@ export async function listAcpSessionEntries(params: {
   return entries;
 }
 
+export type AcpSessionModelPin = {
+  ref: string;
+  initiatedBy?: ModelInitiatedBy;
+};
+
 export async function upsertAcpSessionMeta(params: {
   sessionKey: string;
   cfg?: PlayerOneConfig;
   mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
+  /** Explicit model pin (`provider/model`) to write beside `acp` in the same atomic row update. */
+  modelPin?: AcpSessionModelPin;
 }): Promise<SessionEntry | null> {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
@@ -130,6 +143,12 @@ export async function upsertAcpSessionMeta(params: {
       // Point write persists the entry as-is -- no whole-store preserve pass to
       // re-add the dropped acp block (that machinery only guarded whole-map saves).
       delete nextEntry.acp;
+    } else if (params.modelPin) {
+      applyModelRefOverrideToSessionEntry({
+        entry: nextEntry,
+        ref: params.modelPin.ref,
+        ...(params.modelPin.initiatedBy ? { initiatedBy: params.modelPin.initiatedBy } : {}),
+      });
     }
     return nextEntry;
   });
