@@ -298,15 +298,13 @@ export function resolveRouterModelMapping(params: {
     }
   } else {
     canonicalRow =
-      (params.identityHint
-        ? matchIdentityHint({ hint: params.identityHint, matchers, catalogLookup })
-        : undefined) ??
+      (params.identityHint ? matchIdentityHint({ hint: params.identityHint, matchers, catalogLookup }) : undefined) ??
       matchAgainstCatalogue({
-      baseId: stripped.baseId,
-      ownedBy: rawModel.ownedBy,
-      matchers,
-      catalogLookup,
-    });
+        baseId: stripped.baseId,
+        ownedBy: rawModel.ownedBy,
+        matchers,
+        catalogLookup,
+      });
     if (canonicalRow) {
       mappingStatus = "catalogue-match";
       canonicalRef = `${canonicalRow.provider}/${canonicalRow.id}`;

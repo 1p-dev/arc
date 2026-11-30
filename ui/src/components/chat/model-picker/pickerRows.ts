@@ -14,6 +14,7 @@ import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/componen
 import { availabilityPresentation, type AvailabilityPresentation } from "@/lib/modelAvailability";
 import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
 import { matchesModelRef } from "@/hooks/useModelEffortState";
+import { modelUpstreamTag } from "@/lib/modelUpstream";
 
 /** One provider in the picker's left column: a display family (ChatGPT,
  *  Claude, Gemini...), its models, and the kind of account they share. */
@@ -248,6 +249,10 @@ export function capabilityChips(
   accountKind: AccountKind | undefined,
 ): { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] {
   const chips: { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] = [];
+  const upstream = modelUpstreamTag(m);
+  if (upstream) {
+    chips.push({ key: "upstream", label: upstream.label, title: upstream.title, tone: "neutral" });
+  }
   const billing = billingPhraseFromWire(m.billing);
   if (billing) {
     chips.push({

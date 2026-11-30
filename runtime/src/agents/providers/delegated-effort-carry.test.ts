@@ -457,7 +457,7 @@ describe("delegated effort levels, defaults, and thinking facts for custom anthr
     expect(reconcileThinkLevel({ level: "max", provider: "cliproxy", model: "claude-opus-5-5-high" }).level).toBe(
       "high",
     );
-    expect(describeModelLevels([], "cliproxy/claude-opus-5-5-high")?.levels).toEqual(levels);
+    expect(describeModelLevels([], "cliproxy/claude-opus-5-5-high")).toMatchObject({ levels });
 
     // The request on the router's OpenAI wire keeps a level the id takes and lowers one it does not.
     const atHigh: Record<string, unknown> = { model: "claude-opus-5-5-high", reasoning_effort: "high" };

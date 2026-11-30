@@ -11,6 +11,7 @@ import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { notRoutablePresentation } from "@/lib/notRoutable";
+import { modelUpstreamTag } from "@/lib/modelUpstream";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
@@ -674,6 +675,7 @@ export function ModelPickerModal({
                         currentModel === qualifiedId ||
                         currentModel === m.id;
                       const recommendation = getRecommendation(m);
+                      const upstreamTag = modelUpstreamTag(m);
                       const fit = getModelFitStatus(
                         m,
                         currentSessionTokens,
@@ -795,6 +797,14 @@ export function ModelPickerModal({
                                   <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : unavailable ? "font-semibold" : "font-semibold text-foreground"}`}>
                                     {displayModelName(m)}
                                   </span>
+                                  {upstreamTag && (
+                                    <span
+                                      title={upstreamTag.title}
+                                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
+                                    >
+                                      {upstreamTag.label}
+                                    </span>
+                                  )}
                                   {/* Bare triangle only for UNCURATED rows (no
                                       agentic grade) the gateway flags non-reasoning. */}
                                   {m.reasoning === false && m.capabilities?.agentic === undefined && (

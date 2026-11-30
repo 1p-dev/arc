@@ -1,4 +1,3 @@
-import { capEffortSpec } from "../../catalog/effort-ladder.js";
 import {
   curatedAnthropicAdaptiveThinking,
   curatedEffortDefault,
@@ -7,6 +6,7 @@ import {
   type EffortSpec,
   effortSpecForModel,
 } from "../../catalog/curated-models.js";
+import { capEffortSpec } from "../../catalog/effort-ladder.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getCachedRouterCapabilities } from "./router-capabilities.js";
 import {
