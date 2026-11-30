@@ -72,6 +72,10 @@ import {
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { AccountAgentUse } from "@/components/settings/agent-use/AccountAgentUse";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
+import { AccountOwnerBilling } from "@/components/settings/owner-billing/AccountOwnerBilling";
+import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
+import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
+import { parseOwnerBillingView, type OwnerBillingMode, type OwnerBillingView } from "@/lib/ownerBilling";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 
 // ---------------------------------------------------------------------------
@@ -152,6 +156,8 @@ type ProviderInfo = {
   machineSignIn?: MachineSignInRow;
   /** Its "Let my agents use it" switch, on a row a coding harness can use (onboard.status); absent elsewhere. */
   agentUse?: AgentUseView;
+  /** Operator-only billing setting on a router or custom connection (onboard.status); absent elsewhere. */
+  ownerBilling?: OwnerBillingView;
 };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
@@ -517,6 +523,8 @@ export function ProvidersSection({
   // What each stored account is used for, kind by kind: the runtime's answer
   // (providers.usedFor), read with the accounts and drawn as it comes.
   const [usedFor, setUsedFor] = useState<Record<string, UsedForAnswer>>({});
+  // Per-provider listed models for the per-model billing override drawer (fetched only when a configurable connection is present).
+  const [modelsByProvider, setModelsByProvider] = useState<Record<string, OwnerBillingModelItem[]>>({});
   // The Used for panels the operator opened or closed; the rest open by themselves when a use can bill.
   const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
   // A group's Used for line, open: every account of it shows its own panel, so a switch is always on one account.
@@ -546,9 +554,19 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, machineSignIn: rawMachine, agentUse: rawAgentUse, ...rest } = row;
+        const {
+          catalogueAccount,
+          catalogueLinks,
+          catalogueKinds,
+          lastSignIn: rawLastSignIn,
+          machineSignIn: rawMachine,
+          agentUse: rawAgentUse,
+          ownerBilling: rawOwnerBilling,
+          ...rest
+        } = row;
         const machineSignIn = parseMachineSignInRow(rawMachine);
         const agentUse = parseAgentUse(rawAgentUse);
+        const ownerBilling = parseOwnerBillingView(rawOwnerBilling);
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
         const kinds = parseProviderOfferKinds(catalogueKinds);
@@ -567,6 +585,7 @@ export function ProvidersSection({
           ...(lastSignIn ? { lastSignIn } : {}),
           ...(machineSignIn ? { machineSignIn } : {}),
           ...(agentUse ? { agentUse } : {}),
+          ...(ownerBilling ? { ownerBilling } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -621,6 +640,23 @@ export function ProvidersSection({
       setProviders(deduped);
       setUsedFor(nextUsedFor);
       setAccountOrder(statusAccountOrder);
+      if (deduped.some((row) => row.ownerBilling)) {
+        try {
+          const modelsRes = await gw.request("models.list", {});
+          if (modelsRes.ok && modelsRes.payload) {
+            const rawModels = (modelsRes.payload as { models?: Array<{ provider?: string; id?: string; name?: string }> }).models ?? [];
+            const grouped: Record<string, OwnerBillingModelItem[]> = {};
+            for (const m of rawModels) {
+              if (typeof m.provider !== "string" || typeof m.id !== "string") continue;
+              const bucket = (grouped[m.provider] ??= []);
+              bucket.push({ id: m.id, name: typeof m.name === "string" && m.name.trim() ? m.name : m.id });
+            }
+            setModelsByProvider(grouped);
+          }
+        } catch {
+          // Model list unavailable: per-model overrides still list any stored overrides.
+        }
+      }
       try {
         const table = await routingApi.getTable();
         setProviderOrder(table.providerOrder ?? []);
@@ -1180,6 +1216,60 @@ export function ProvidersSection({
       }
     },
     [gw],
+  );
+
+  // Operator-only billing setting on router and custom connections (A-1129-01).
+  const [settingOwnerBilling, setSettingOwnerBilling] = useState<string | null>(null);
+  const [settingOwnerBillingModel, setSettingOwnerBillingModel] = useState<string | null>(null);
+  const applyOwnerBillingLocally = useCallback((profileId: string, next: OwnerBillingView) => {
+    setProviders((current) =>
+      current.map((row) => (row.id === profileId ? { ...row, ownerBilling: next } : row)),
+    );
+  }, []);
+  const handleSetOwnerBilling = useCallback(
+    async (p: ProviderInfo, mode: OwnerBillingMode | null) => {
+      setSettingOwnerBilling(p.id);
+      try {
+        const next = await setConnectionOwnerBilling(gw, p.id, { mode });
+        applyOwnerBillingLocally(p.id, next);
+        void loadProviders();
+      } catch (err) {
+        toast.error(`Couldn't save billing: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setSettingOwnerBilling(null);
+      }
+    },
+    [gw, applyOwnerBillingLocally, loadProviders],
+  );
+  const handleClearModelOwnerBilling = useCallback(
+    async (p: ProviderInfo) => {
+      setSettingOwnerBilling(p.id);
+      try {
+        const next = await setConnectionOwnerBilling(gw, p.id, { clearModelOverrides: true });
+        applyOwnerBillingLocally(p.id, next);
+        void loadProviders();
+      } catch (err) {
+        toast.error(`Couldn't reset model overrides: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setSettingOwnerBilling(null);
+      }
+    },
+    [gw, applyOwnerBillingLocally, loadProviders],
+  );
+  const handleSetModelOwnerBilling = useCallback(
+    async (p: ProviderInfo, modelId: string, mode: OwnerBillingMode | null) => {
+      setSettingOwnerBillingModel(modelId);
+      try {
+        const next = await setModelOwnerBilling(gw, p.id, modelId, mode);
+        applyOwnerBillingLocally(p.id, next);
+        void loadProviders();
+      } catch (err) {
+        toast.error(`Couldn't save model billing: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setSettingOwnerBillingModel(null);
+      }
+    },
+    [gw, applyOwnerBillingLocally, loadProviders],
   );
 
   const handleDisableAccount = useCallback(
@@ -1845,6 +1935,20 @@ export function ProvidersSection({
             onChange={(allowed) => void handleSetAgentUse(p, allowed)}
           />
         ) : null}
+        {p.ownerBilling && p.source === "profile" ? (
+          <AccountOwnerBilling
+            profileId={p.id}
+            accountName={accountName(p)}
+            ownerBilling={p.ownerBilling}
+            models={modelsByProvider[p.provider]}
+            keyless={p.keyless}
+            busy={settingOwnerBilling === p.id}
+            busyModel={settingOwnerBillingModel}
+            onSetConnection={(mode) => void handleSetOwnerBilling(p, mode)}
+            onSetModel={(modelId, mode) => void handleSetModelOwnerBilling(p, modelId, mode)}
+            onClearModelOverrides={() => void handleClearModelOwnerBilling(p)}
+          />
+        ) : null}
                   {/* Refresh message row -- animates into view. A failure
                       stays until dismissed, so its reason can be read. */}
                   {refreshMsg[p.id] && (
@@ -2155,6 +2259,29 @@ export function ProvidersSection({
           agentUse={providers.find((row) => row.id === detailProvider.id)?.agentUse}
           onSetAgentUse={(allowed) => void handleSetAgentUse(detailProvider, allowed)}
           settingAgentUse={settingAgentUse === detailProvider.id}
+          ownerBilling={
+            detailProvider.source === "profile"
+              ? providers.find((row) => row.id === detailProvider.id)?.ownerBilling
+              : undefined
+          }
+          providerModels={modelsByProvider[detailProvider.provider]}
+          onSetOwnerBilling={
+            detailProvider.source === "profile"
+              ? (mode) => void handleSetOwnerBilling(detailProvider, mode)
+              : undefined
+          }
+          onSetModelOwnerBilling={
+            detailProvider.source === "profile"
+              ? (modelId, mode) => void handleSetModelOwnerBilling(detailProvider, modelId, mode)
+              : undefined
+          }
+          onClearModelOwnerBilling={
+            detailProvider.source === "profile"
+              ? () => void handleClearModelOwnerBilling(detailProvider)
+              : undefined
+          }
+          settingOwnerBilling={settingOwnerBilling === detailProvider.id}
+          settingOwnerBillingModel={settingOwnerBillingModel}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           showRouterPanelControls={isCliProxyRouterProviderId(detailProvider.canonicalProvider ?? detailProvider.provider)}
           onRename={

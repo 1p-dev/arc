@@ -13,7 +13,9 @@ import {
 } from "../../agents/auth-profiles/accounts.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
+import { clearProviderOwnerBilling } from "../../agents/auth-profiles/owner-billing.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { clearModelPicksPlanCache } from "../../agents/model-picks.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
@@ -46,6 +48,7 @@ import {
   setProviderEnabled,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-providers.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -100,6 +103,7 @@ import {
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { forgetProviderOrders } from "./kind-positions.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const ROUTER_PANEL_META_PROTECTED_MESSAGE =
@@ -637,6 +641,20 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
         forgetRouterPanelSessions(parsed.value.id);
+      }
+      // P2-3 (A-1129-01): when a non-operator changes a connection's endpoint or
+      // type, clear its operator-set billing so a different target is never
+      // silently treated as Flat rate or Free.
+      if (existing && change.endpointOrTypeChanged && !isOperatorCaller(client)) {
+        const cleared = await clearProviderOwnerBilling({
+          providerId: parsed.value.id,
+          agentDir: resolvePlayerOneCodingAgentDir(),
+        });
+        if (cleared.length > 0) {
+          clearModelPicksPlanCache();
+          forgetProviderOrders();
+          resetKeptOutProviderCache();
+        }
       }
       // A newly enabled discovery provider has no models in the cache yet, and
       // the background refresh is TTL-gated (up to 5 min), so the picker would
@@ -1198,9 +1216,24 @@ export const providersHandlers: GatewayRequestHandlers = {
           ? { holdBillingUses: true }
           : // The operator's own connect that does not hold: the uses it switches on are their yes.
             { yes: { via: "add" as const } }),
+        // P2-3 (A-1129-01): when a non-operator replaces a key, clear any
+        // operator-set billing on this profile so the new key never inherits
+        // Flat rate or Free silently.
+        ...(!isOperatorCaller(client) ? { clearOwnerBilling: true } : {}),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);
+      }
+      if (!isOperatorCaller(client)) {
+        if (existing && change.endpointOrTypeChanged) {
+          await clearProviderOwnerBilling({
+            providerId,
+            agentDir: resolvePlayerOneCodingAgentDir(),
+          });
+        }
+        clearModelPicksPlanCache();
+        forgetProviderOrders();
+        resetKeptOutProviderCache();
       }
       // 3) Connection -> providers store. EVERY connected provider gets a store
       //    entry so it appears in the Admin → Accounts list (the overlay

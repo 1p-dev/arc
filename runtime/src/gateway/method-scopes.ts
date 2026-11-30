@@ -1114,6 +1114,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
     // the `providers` tool's confirm step instead.
     "providers.setAgentUse",
+    // Owner-set router/custom connection billing (A-1129-01, D-1130): strictly operator-only, also checked via
+    // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
+    "providers.setBilling",
+    "providers.setModelBilling",
     // Isolated CLIProxyAPI Management UI (A-1128-06 Step 4): operator-only
     // Vault management-key binding and one-time sign-in handoff. Each handler
     // also enforces `isOperatorCaller(client)` so tools over loopback are refused.

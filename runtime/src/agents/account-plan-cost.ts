@@ -3,6 +3,7 @@ import type { ProviderAccount } from "../catalog/catalogue-format.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
+import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 
 /**
  * The cost seam for an account on a plan.
@@ -72,29 +73,37 @@ export function accountServesOnPlan(
   provider: string,
   auth: { profileId?: string } | null | undefined,
   source: { store?: AuthProfileStore; agentDir?: string } = {},
+  modelId?: string,
 ): boolean {
   const account = curatedProviderAccount(provider);
   if (account?.plan === "always" && account.planUnlessDeclined !== true) {
     return true;
   }
   const profileId = auth?.profileId;
-  if (!profileId || !planDependsOnAccount(account)) {
+  const ownerConfigurable = supportsOwnerBillingProvider(provider);
+  if (!profileId || (!planDependsOnAccount(account) && !ownerConfigurable)) {
     // With no stored account to have declined (an env key), a provider on a
     // plan unless declined stays on it.
     return account?.plan === "always";
   }
   const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
-  return accountPlanZeroesCost(provider, store?.profiles?.[profileId]);
+  return accountPlanZeroesCost(
+    provider,
+    store?.profiles?.[profileId],
+    accountOwnerBillingSetting(store, profileId),
+    modelId,
+  );
 }
 
 /**
  * The model to hand the provider call: with a zero cost when the account that
- * serves it is on a plan, otherwise the model unchanged (the same object).
+ * serves it is on a plan (or marked Flat rate / Free by the operator),
+ * otherwise the model unchanged (the same object).
  */
 export function applyAccountPlanCost<T extends Model<Api>>(
   model: T,
   auth: { profileId?: string } | null | undefined,
   source: { store?: AuthProfileStore; agentDir?: string } = {},
 ): T {
-  return accountServesOnPlan(model.provider, auth, source) ? { ...model, cost: zeroCost() } : model;
+  return accountServesOnPlan(model.provider, auth, source, model.id) ? { ...model, cost: zeroCost() } : model;
 }

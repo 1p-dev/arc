@@ -1,6 +1,7 @@
 import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { ACCOUNT_KIND_LABELS } from "@/lib/accountKind";
+import { BILLING_LABELS, billingCanCost, billingPhraseFromWire, billingTitle } from "@/lib/billingPhrase";
 import {
   compareModelsByRelease,
   compareOllamaModels,
@@ -245,9 +246,17 @@ export function modelRowFacts(
 export function capabilityChips(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
-): { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" }[] {
-  const chips: { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" }[] = [];
-  if (accountKind) {
+): { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] {
+  const chips: { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" | "warn" }[] = [];
+  const billing = billingPhraseFromWire(m.billing);
+  if (billing) {
+    chips.push({
+      key: "billing",
+      label: BILLING_LABELS[billing],
+      title: billingTitle(billing),
+      tone: billingCanCost(billing) ? "warn" : "neutral",
+    });
+  } else if (accountKind) {
     chips.push({
       key: "account",
       label: ACCOUNT_KIND_LABELS[accountKind],
@@ -356,11 +365,17 @@ function money(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-/** "Included in your subscription" from the account kind, never from a zero
- *  price; a list price only on a per-token account that has one. */
+/** Per-model billing phrase when carried on the row (so flat-rate and free
+ *  overrides reflect accurately), else falls back to the account kind. */
 export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefined): string | null {
-  if (accountKind === "subscription") return "Included in your subscription";
-  if (accountKind === "included") return "Included with Player One";
+  const billing = billingPhraseFromWire(m.billing);
+  if (billing === "in_your_plan") return "In your plan";
+  if (billing === "included") return "Included with Player One";
+  if (billing === "free") return "Free";
+  if (billing === undefined) {
+    if (accountKind === "subscription") return "Included in your subscription";
+    if (accountKind === "included") return "Included with Player One";
+  }
   const input = m.cost?.input;
   const output = m.cost?.output;
   if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) return null;

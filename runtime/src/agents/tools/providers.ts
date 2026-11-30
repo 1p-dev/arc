@@ -7,9 +7,10 @@
  * resolves it inside the provider boundary.
  */
 
-import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js";
+import { ACCOUNT_KIND_LABELS, type AccountKind, accountKindOf } from "../../canon/account-kind.js";
 import { API_KEY_CREDENTIAL_TYPE, isSignInCredentialType } from "../../canon/account-plan.js";
 import { BILLING_PHRASE_LABELS, isBillingPhrase } from "../../canon/billing-phrase.js";
+import { OWNER_BILLING_MODE_LABELS, isOwnerBillingMode } from "../../canon/owner-billing.js";
 import { ACCOUNT_USE_KINDS, isRoutingKind, ROUTING_KIND_LABELS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
@@ -182,6 +183,20 @@ export function withAccountKind(row: Record<string, unknown>): Record<string, un
   if (typeof provider !== "string") {
     return row;
   }
+  // Prefer the runtime's own accountKind (which already incorporates owner-set Flat rate / Free billing).
+  const explicit = row.accountKind;
+  if (explicit === "api" || explicit === "subscription" || explicit === "included") {
+    return { ...row, account: ACCOUNT_KIND_LABELS[explicit as AccountKind] };
+  }
+  const ownerBilling = row.ownerBilling as { default?: { mode?: unknown } } | undefined;
+  if (ownerBilling?.default && isOwnerBillingMode(ownerBilling.default.mode)) {
+    if (ownerBilling.default.mode === "flat_rate") {
+      return { ...row, account: ACCOUNT_KIND_LABELS.subscription };
+    }
+    if (ownerBilling.default.mode === "free") {
+      return row;
+    }
+  }
   const type = typeof row.type === "string" ? row.type.trim().toLowerCase() : undefined;
   const kind = accountKindOf(curatedProviderBillingFacts(provider), {
     signIn: isSignInCredentialType(type),
@@ -193,9 +208,26 @@ export function withAccountKind(row: Record<string, unknown>): Record<string, un
   return kind ? { ...row, account: ACCOUNT_KIND_LABELS[kind] } : row;
 }
 
-/** An account row's `billing` in the words the pages show ("Pay per use"), as every row of this tool says it. */
+/** An account row's `billing` in the words the pages show ("Pay per use"), plus read-only ownerBilling note. */
 function withBillingWords(row: Record<string, unknown>): Record<string, unknown> {
-  return isBillingPhrase(row.billing) ? { ...row, billing: BILLING_PHRASE_LABELS[row.billing] } : row;
+  const out: Record<string, unknown> = isBillingPhrase(row.billing)
+    ? { ...row, billing: BILLING_PHRASE_LABELS[row.billing] }
+    : { ...row };
+  const owner = row.ownerBilling as
+    | { configurable?: boolean; default?: { mode?: unknown }; models?: Record<string, { mode?: unknown }> }
+    | undefined;
+  if (owner?.configurable === true) {
+    const defaultLabel =
+      owner.default && isOwnerBillingMode(owner.default.mode)
+        ? OWNER_BILLING_MODE_LABELS[owner.default.mode]
+        : OWNER_BILLING_MODE_LABELS.not_set;
+    const overrideCount = owner.models && typeof owner.models === "object" ? Object.keys(owner.models).length : 0;
+    out.ownerBillingSummary =
+      overrideCount > 0
+        ? `${defaultLabel} (${overrideCount} model override${overrideCount === 1 ? "" : "s"}; operator-only on Admin -> Accounts)`
+        : `${defaultLabel} (operator-only on Admin -> Accounts)`;
+  }
+  return out;
 }
 
 /** Where the operator finishes adding an account and switches a use on: the Accounts page, each account's Used for. */

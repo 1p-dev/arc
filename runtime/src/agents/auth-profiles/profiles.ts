@@ -442,6 +442,8 @@ export async function upsertAuthProfileWithLock(params: {
   holdBillingUses?: boolean;
   /** The add is the operator's own: a new key's uses it switches on carry their yes (account-yes.ts). */
   yes?: YesSource;
+  /** Clear any operator-set ownerBilling on this profile (used when a non-operator replaces a key, A-1129-01). */
+  clearOwnerBilling?: boolean;
 }): Promise<AuthProfileStore | null> {
   return await upsertAuthProfileWithLockInternal(params);
 }
@@ -566,6 +568,7 @@ async function upsertAuthProfileWithLockInternal(params: {
   agentDir?: string;
   holdBillingUses?: boolean;
   yes?: YesSource;
+  clearOwnerBilling?: boolean;
 }): Promise<AuthProfileStore | null> {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
@@ -574,6 +577,7 @@ async function upsertAuthProfileWithLockInternal(params: {
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,
         ...(params.yes ? { yes: params.yes } : {}),
+        ...(params.clearOwnerBilling ? { clearOwnerBilling: true } : {}),
       });
       return true;
     },
@@ -634,7 +638,7 @@ function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
   credential: AuthProfileCredential, // secret-scan-ok: credential shape only
-  options?: { holdBillingUses?: boolean; yes?: YesSource },
+  options?: { holdBillingUses?: boolean; yes?: YesSource; clearOwnerBilling?: boolean },
 ): void {
   const isNew = !(profileId in store.profiles);
   store.profiles[profileId] = carryForwardOperatorMetadata(
@@ -644,6 +648,15 @@ function applyAuthProfileUpdate(
   if (isNew) {
     appendNewProfileToExplicitOrder(store, profileId, credential.provider);
     placeNewApiKey(store, profileId, options);
+  }
+  if (options?.clearOwnerBilling && store.ownerBilling && profileId in store.ownerBilling) {
+    const next = { ...store.ownerBilling };
+    delete next[profileId];
+    if (Object.keys(next).length > 0) {
+      store.ownerBilling = next;
+    } else {
+      delete store.ownerBilling;
+    }
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[profileId];

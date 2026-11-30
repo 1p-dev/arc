@@ -666,6 +666,9 @@ export interface ModelChoice {
    * chosen on purpose, so this is a mark, never an unavailable state. Absent =
    * routable (older runtimes too). Copy lives in `@/lib/notRoutable`. */
   notRoutable?: ModelNotRoutable;
+  /** From models.list: how this model bills on its active account, as the
+   * runtime's billing phrase (read via `billingPhraseFromWire`). */
+  billing?: unknown;
 }
 
 /** A row's list price as models.list carries it, USD per million tokens. */

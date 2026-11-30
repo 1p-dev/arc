@@ -26,7 +26,12 @@ import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
-import { type KeptOutProviders, resetKeptOutProviderCache, resolveKeptOutProviders } from "./kept-out-providers.js";
+import {
+  type KeptOutProviders,
+  resetKeptOutProviderCache,
+  resolveKeptOutForModel,
+  resolveKeptOutProviders,
+} from "./kept-out-providers.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
@@ -1339,10 +1344,18 @@ export function orderConnectedProviders(connectedIds: string[], providerOrder?: 
  */
 function routerChatJudge(compiled: CompiledRoutes, keptOut: () => KeptOutProviders): ChatRowJudge {
   const named = readChatAccountFacts();
+  const keptOutFor = (row: { provider: string; model: string }) => {
+    if (row.model) {
+      const perModel = resolveKeptOutForModel({ provider: row.provider, modelId: row.model, kind: "chat" });
+      if (perModel.hasModelOverride) {
+        return perModel.keptOut;
+      }
+    }
+    return keptOut().get(row.provider);
+  };
   return chatRowJudge({
-    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOut().get(row.provider)?.reason),
-    accountCanBill: (row) =>
-      row.profileId ? named.accountCanBill(row) : (keptOut().get(row.provider)?.canBill ?? true),
+    accountReason: (row) => (row.profileId ? named.accountReason(row) : keptOutFor(row)?.reason),
+    accountCanBill: (row) => (row.profileId ? named.accountCanBill(row) : (keptOutFor(row)?.canBill ?? true)),
     allowed: compiled.allowedModels,
     blocked: compiled.notRoutableModels,
     noteNeedsOk: noteChatNeedsOk,

@@ -1,0 +1,112 @@
+/**
+ * UI copy of the owner-set router/custom connection billing canon
+ * (`runtime/src/canon/owner-billing.ts`), pinned by
+ * `runtime/src/canon/owner-billing.ui-parity.test.ts`.
+ *
+ * Imports nothing so the parity test can load it directly.
+ */
+
+export const OWNER_BILLING_MODES = ["pay_per_use", "flat_rate", "free"] as const;
+export type OwnerBillingMode = (typeof OWNER_BILLING_MODES)[number];
+export type OwnerBillingChoice = OwnerBillingMode | "not_set";
+
+export const OWNER_BILLING_BY_OPERATOR = "operator" as const;
+
+export const OWNER_BILLING_MODE_LABELS: Readonly<Record<OwnerBillingChoice, string>> = {
+  not_set: "Not set",
+  pay_per_use: "Pay per use",
+  flat_rate: "Flat rate",
+  free: "Free",
+};
+
+export const OWNER_BILLING_MODE_DESCRIPTIONS: Readonly<Record<OwnerBillingChoice, string>> = {
+  not_set: "Treated as Pay per use; approval cards and billing holds still apply.",
+  pay_per_use: "Billed per use; approval cards and billing holds apply.",
+  flat_rate: "Behaves like a plan (shown as In your plan on model rows); no approval cards, can lead a chain.",
+  free: "Costs nothing; no approval cards, can lead a chain.",
+};
+
+export type OwnerBillingEntry = {
+  mode: OwnerBillingMode;
+  by: typeof OWNER_BILLING_BY_OPERATOR;
+  at: string;
+};
+
+export type OwnerBillingView = {
+  configurable: true;
+  default?: OwnerBillingEntry;
+  models: Record<string, OwnerBillingEntry>;
+};
+
+export function isOwnerBillingMode(value: unknown): value is OwnerBillingMode {
+  return typeof value === "string" && (OWNER_BILLING_MODES as readonly string[]).includes(value);
+}
+
+function parseEntry(raw: unknown): OwnerBillingEntry | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { mode, by, at } = raw as Record<string, unknown>;
+  if (!isOwnerBillingMode(mode) || by !== OWNER_BILLING_BY_OPERATOR || typeof at !== "string") return undefined;
+  if (!Number.isFinite(Date.parse(at))) return undefined;
+  return { mode, by: OWNER_BILLING_BY_OPERATOR, at };
+}
+
+/** Parse the `ownerBilling` field from an `onboard.status` account row. */
+export function parseOwnerBillingView(raw: unknown): OwnerBillingView | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  if (record.configurable !== true) return undefined;
+  const defaultEntry = parseEntry(record.default);
+  const models: Record<string, OwnerBillingEntry> = {};
+  if (record.models && typeof record.models === "object" && !Array.isArray(record.models)) {
+    for (const [key, value] of Object.entries(record.models as Record<string, unknown>)) {
+      const entry = parseEntry(value);
+      if (key.trim() && entry) {
+        models[key] = entry;
+      }
+    }
+  }
+  return {
+    configurable: true,
+    ...(defaultEntry ? { default: defaultEntry } : {}),
+    models,
+  };
+}
+
+/** Find a per-model override entry matching `modelId` (exact, then case-insensitive). */
+export function findModelOverride(view: OwnerBillingView | undefined, modelId: string): OwnerBillingEntry | undefined {
+  if (!view) return undefined;
+  const trimmed = modelId.trim();
+  if (!trimmed) return undefined;
+  if (Object.hasOwn(view.models, trimmed)) return view.models[trimmed];
+  const lower = trimmed.toLowerCase();
+  for (const [key, entry] of Object.entries(view.models)) {
+    if (key.trim().toLowerCase() === lower) return entry;
+  }
+  return undefined;
+}
+
+/** Short status line for the Accounts page row, matching `agentUseStatusLine` style. */
+export function ownerBillingStatusLine(view: OwnerBillingView, now: number = Date.now()): string {
+  const mode: OwnerBillingChoice = view.default?.mode ?? "not_set";
+  const overrideCount = Object.keys(view.models).length;
+  const overrideSuffix =
+    overrideCount === 0 ? "" : overrideCount === 1 ? " · 1 model overridden" : ` · ${overrideCount} models overridden`;
+  if (!view.default) {
+    return `Not set (treated as Pay per use)${overrideSuffix}`;
+  }
+  const atMs = Date.parse(view.default.at);
+  const when = Number.isFinite(atMs) ? formatRelativeDate(atMs, now) : "";
+  const byLine = when ? `Set to ${OWNER_BILLING_MODE_LABELS[mode]} by you · ${when}` : `Set to ${OWNER_BILLING_MODE_LABELS[mode]} by you`;
+  return `${byLine}${overrideSuffix}`;
+}
+
+function formatRelativeDate(atMs: number, now: number): string {
+  const diffSec = Math.max(0, Math.floor((now - atMs) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const d = new Date(atMs);
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}

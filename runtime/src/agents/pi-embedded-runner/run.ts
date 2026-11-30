@@ -1694,7 +1694,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   usage: toNormalizedUsage(usageAccumulator),
                   provider,
                   model: modelId,
-                  accountPlan: accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore }),
+                  accountPlan: accountServesOnPlan(
+                    effectiveModel.provider,
+                    apiKeyInfo,
+                    { store: authStore },
+                    effectiveModel.id,
+                  ),
                 });
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
@@ -3077,7 +3082,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   lastCallUsage: lastCallUsage ?? undefined,
                   promptTokens,
                   compactionCount: autoCompactionCount > 0 ? autoCompactionCount : undefined,
-                  ...(accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore })
+                  ...(accountServesOnPlan(effectiveModel.provider, apiKeyInfo, { store: authStore }, effectiveModel.id)
                     ? { accountPlan: true as const }
                     : {}),
                 };
