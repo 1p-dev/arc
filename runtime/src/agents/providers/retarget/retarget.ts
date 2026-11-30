@@ -137,7 +137,6 @@ function sameSet(found: readonly RetargetReference[], listed: readonly RetargetR
 const PLACE_WORDS: Record<RetargetTargetAccount["chatPlace"], string> = {
   routable: "used automatically for chat",
   not_routable: "only when picked for chat",
-  unset: "with no chat place set",
 };
 
 /** What the moved references will do on the target's accounts, in a line each. */

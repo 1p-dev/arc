@@ -10,6 +10,7 @@ import {
   type RetargetIds,
 } from "./refs.js";
 import { retargetSessionEntry } from "./session-entry.js";
+import { chatPlaceOf } from "./types.js";
 
 const IDS: RetargetIds = {
   from: "1p-provider",
@@ -102,6 +103,14 @@ describe("retarget refs", () => {
     });
     expect(retargetHarnessPool(NO_ACCOUNT, pool)).toBeUndefined();
     expect(retargetHarnessPool(IDS, { accounts: [{ profileId: "anthropic:x" }] })).toBeUndefined();
+  });
+});
+
+describe("retarget target account place", () => {
+  it("reads an account with no chat place stored as routable, as routing does", () => {
+    expect(chatPlaceOf(undefined)).toBe("routable");
+    expect(chatPlaceOf("routable")).toBe("routable");
+    expect(chatPlaceOf("not_routable")).toBe("not_routable");
   });
 });
 

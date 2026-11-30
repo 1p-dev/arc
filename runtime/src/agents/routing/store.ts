@@ -1962,18 +1962,18 @@ export async function retargetRoutingReferences(
         if (!next || next === row.model_key) {
           continue;
         }
+        // The operator's ignore wins over a flag the moved model already has (its reason becomes theirs), so the
+        // ignore is never lost to a row the target held for another reason.
         const taken = db.prepare(`SELECT 1 FROM routing_unavailable WHERE model_key = ?`).get(next);
         if (taken) {
+          db.prepare(
+            `UPDATE routing_unavailable SET reason = 'operator_ignored', catalog_signature = '' WHERE model_key = ?`,
+          ).run(next);
           db.prepare(`DELETE FROM routing_unavailable WHERE model_key = ?`).run(row.model_key);
         } else {
           db.prepare(`UPDATE routing_unavailable SET model_key = ? WHERE model_key = ?`).run(next, row.model_key);
         }
-        out.push({
-          kind: "routing-ignored",
-          where: "ignored model",
-          before: row.model_key,
-          after: taken ? null : next,
-        });
+        out.push({ kind: "routing-ignored", where: "ignored model", before: row.model_key, after: next });
       }
       for (const row of db.prepare(`SELECT model_key FROM routing_pin_grants`).all() as Array<{ model_key: string }>) {
         if (rewrite.rowKey(row.model_key)) {

@@ -3,7 +3,9 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  flagModelUnavailable,
   hasModelPinGrant,
+  writeHarnessPoolValue,
   readKindSeed,
   readOperatorIgnoredModelKeys,
   readHarnessPoolValue,
@@ -13,7 +15,7 @@ import {
   getSessionRoute,
   setRoutingDbPathForTests,
 } from "../../routing/store.js";
-import { applyRetarget, planRetarget } from "./retarget.js";
+import { applyRetarget, planRetarget, type RetargetStores } from "./retarget.js";
 import {
   AUTO_CHOICE,
   CHAT_ROUTE,
@@ -261,6 +263,61 @@ describe("providers.retarget apply", () => {
     expect(moved).not.toContain("harness-agent-model");
     const left = await planRetarget(install.stores, MOVE);
     expect(left.references.map((ref) => ref.kind)).toEqual(["harness-agent-model"]);
+  });
+
+  it("moves nothing in the routing store when it changed between the dry run's check and its write", async () => {
+    const install = await maiShapedInstall();
+    const plan = await planRetarget(install.stores, MOVE);
+    const stores: RetargetStores = {
+      ...install.stores,
+      routing: async (rewrite, opts) => {
+        if (opts.apply) {
+          writeHarnessPoolValue("codex", { accounts: [], out: ["1p-provider:default"] });
+        }
+        return install.stores.routing(rewrite, opts);
+      },
+    };
+    const result = await applyRetarget(stores, { ...MOVE, fingerprint: plan.fingerprint });
+    expect(result).toMatchObject({ ok: false, error: "partial", applied: [] });
+    expect(result.ok ? "" : result.message).toContain("the routing store changed since the dry run");
+    expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
+    expect(readHarnessPoolValue("claude")).toMatchObject({ out: ["1p-provider:default"] });
+    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+  });
+
+  it("moves nothing in 1p.json when it changed between the dry run's check and its write", async () => {
+    const install = await maiShapedInstall();
+    const plan = await planRetarget(install.stores, MOVE);
+    const stores: RetargetStores = {
+      ...install.stores,
+      writeConfig: async (mutate) =>
+        install.stores.writeConfig((current) => {
+          const changed = structuredClone(current);
+          changed.heartbeat = { model: "1p-provider/claude-haiku-5-5" };
+          return mutate(changed);
+        }),
+    };
+    const result = await applyRetarget(stores, { ...MOVE, fingerprint: plan.fingerprint });
+    expect(result).toMatchObject({ ok: false, error: "partial" });
+    expect(result.ok ? "" : result.message).toContain("1p.json changed since the dry run");
+    expect(install.writes.config).toBe(0);
+    expect(install.writes.sessions).toBe(0);
+    // Routing had moved before 1p.json's pass stopped, and the answer says so.
+    expect(result.applied.some((ref) => ref.kind === "routing-rule")).toBe(true);
+    expect(result.applied.some((ref) => ref.kind.startsWith("config-"))).toBe(false);
+  });
+
+  it("keeps the operator's ignore when the moved model already had a row for another reason", async () => {
+    const install = await maiShapedInstall();
+    flagModelUnavailable({
+      modelKey: "player-one-provider/claude-haiku-5-5",
+      reason: "model_not_found",
+      catalogSignature: "sig",
+    });
+    const plan = await planRetarget(install.stores, MOVE);
+    const result = await applyRetarget(install.stores, { ...MOVE, fingerprint: plan.fingerprint });
+    expect(result.ok).toBe(true);
+    expect([...readOperatorIgnoredModelKeys()]).toEqual(["player-one-provider/claude-haiku-5-5"]);
   });
 
   it("moves nothing in a chat that changed between the dry run's check and its write", async () => {

@@ -20,6 +20,7 @@ import { retargetRoutingReferences } from "../../routing/store.js";
 import { readProviders } from "../store.js";
 import { sameProvider } from "./refs.js";
 import type { RetargetStores } from "./retarget.js";
+import { chatPlaceOf } from "./types.js";
 
 async function readRawConfig(): Promise<Record<string, unknown>> {
   const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
@@ -37,7 +38,7 @@ export function liveRetargetStores(): RetargetStores {
       return listProfilesForProvider(store, to).map((profileId) => ({
         profileId,
         billing: BILLING_PHRASE_LABELS[billingPhraseOfStoredProfile(store, profileId)],
-        chatPlace: readAccountPlace(store, profileId, "chat") ?? "unset",
+        chatPlace: chatPlaceOf(readAccountPlace(store, profileId, "chat")),
         held: isPlaceStepOpen(store, profileId),
       }));
     },

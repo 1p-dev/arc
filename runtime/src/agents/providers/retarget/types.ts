@@ -1,6 +1,7 @@
 // providers.retarget (router plan B-7): what a retarget finds and changes.
 
 import { createHash } from "node:crypto";
+import { type AccountPlace, resolveAccountRoutability } from "../../../canon/account-routability.js";
 
 /**
  * Every kind of reference a retarget moves, one per place that names a
@@ -59,10 +60,10 @@ export type RetargetTargetAccount = {
   /** How it bills (canon billing phrase), as the Accounts page says it. */
   billing: string;
   /**
-   * Its chat place: `routable` (used automatically, so failover reaches it), `not_routable` (only when picked: a pin
-   * or a rule's first model still uses it, failover skips it), or `unset`.
+   * Its chat place, as the canon reads it (`chatPlaceOf`): `routable` (used automatically, so failover reaches it) or
+   * `not_routable` (only when picked: a pin or a rule's first model still uses it, failover skips it).
    */
-  chatPlace: "routable" | "not_routable" | "unset";
+  chatPlace: "routable" | "not_routable";
   /** The last step of adding it is still open: its uses that can bill are held. */
   held: boolean;
 };
@@ -101,4 +102,12 @@ export function planFingerprint(
 /** One reference as a comparable key: the apply moves exactly the references the fingerprinted dry run listed. */
 export function referenceKey(ref: RetargetReference): string {
   return JSON.stringify([ref.kind, ref.where, ref.before, ref.after]);
+}
+
+/**
+ * An account's chat place as routing reads it: a stored `not_routable` keeps failover off it; nothing stored is
+ * routable, as the canon has it (`resolveAccountRoutability`).
+ */
+export function chatPlaceOf(place: AccountPlace | undefined): RetargetTargetAccount["chatPlace"] {
+  return resolveAccountRoutability({ kind: "chat", place }).routable ? "routable" : "not_routable";
 }
