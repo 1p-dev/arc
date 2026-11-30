@@ -550,6 +550,9 @@ export function ModelPickerPanel({
           <button
             type="button"
             data-unclassified-toggle
+            // In the list's arrow-key path, as a row is: one tab stop per list.
+            data-picker-item
+            tabIndex={-1}
             aria-expanded={foldOpen}
             aria-controls={foldId}
             title={UNCLASSIFIED_MODELS.title}

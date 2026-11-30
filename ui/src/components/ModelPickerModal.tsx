@@ -631,7 +631,9 @@ export function ModelPickerModal({
                 providerModels,
                 (m) => currentModel === `${m.provider}/${m.id}` || currentModel === m.id,
               );
-              const foldOpen = search.trim() !== "" || openMore.has(family.id);
+              // A search opens every fold and hides its toggle, which could change nothing while it lasts.
+              const searching = search.trim() !== "";
+              const foldOpen = searching || openMore.has(family.id);
               const foldId = `more-models-${family.id}`;
               const renderCard = (m: ModelChoice) => {
                   const qualifiedId = `${m.provider}/${m.id}`;
@@ -947,7 +949,7 @@ export function ModelPickerModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
                     {mainModels.map(renderCard)}
                   </div>
-                  {foldedModels.length > 0 && (
+                  {foldedModels.length > 0 && !searching && (
                     <button
                       type="button"
                       data-unclassified-toggle
