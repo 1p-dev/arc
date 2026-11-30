@@ -17,7 +17,20 @@ const FAKE_CLIENT_KEY = "fake-router-client-key"; // secret-scan-ok: a fake rout
 type Seen = { path: string; model?: unknown };
 
 const ANTHROPIC_SSE = [
-  ["message_start", { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "x", content: [], usage: { input_tokens: 3, output_tokens: 1 } } }],
+  [
+    "message_start",
+    {
+      type: "message_start",
+      message: {
+        id: "m",
+        type: "message",
+        role: "assistant",
+        model: "x",
+        content: [],
+        usage: { input_tokens: 3, output_tokens: 1 },
+      },
+    },
+  ],
   ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
   ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hi" } }],
   ["content_block_stop", { type: "content_block_stop", index: 0 }],
@@ -28,8 +41,17 @@ const ANTHROPIC_SSE = [
   .join("");
 
 const COMPLETIONS_SSE = [
-  { id: "c", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: "hi" }, finish_reason: null }] },
-  { id: "c", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } },
+  {
+    id: "c",
+    object: "chat.completion.chunk",
+    choices: [{ index: 0, delta: { role: "assistant", content: "hi" }, finish_reason: null }],
+  },
+  {
+    id: "c",
+    object: "chat.completion.chunk",
+    choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+    usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+  },
 ]
   .map((data) => `data: ${JSON.stringify(data)}\n\n`)
   .concat("data: [DONE]\n\n")
@@ -51,7 +73,9 @@ async function startRouter(trace: string | undefined) {
       seen.push({ path, model: body.model });
       const headers = { "content-type": "text/event-stream", ...(trace ? { "X-CPA-TRACE-ID": trace } : {}) };
       res.writeHead(200, headers);
-      res.end(path.endsWith("/v1/messages") ? ANTHROPIC_SSE : path.endsWith("/chat/completions") ? COMPLETIONS_SSE : "");
+      res.end(
+        path.endsWith("/v1/messages") ? ANTHROPIC_SSE : path.endsWith("/chat/completions") ? COMPLETIONS_SSE : "",
+      );
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -136,16 +160,19 @@ describe("the router's trace is checked against the derived account", () => {
   it.each([
     ["the account's own", REF, 0],
     ["another account's", OTHER_REF, 1],
-  ] as const)("a turn the router says %s auth index served logs %i routing bug(s)", async (_label, served, warnings) => {
-    const router = await startRouter(`20261201000000-${served}-${REQUEST_ID}`);
-    const warn = vi.fn();
-    const streamFn = createRouterAccountTraceCheckWrapper(
-      createCliProxyStreamWrapper(undefined, { profileId: "cliproxy:a1", prefix: PREFIX }),
-      { provider: "cliproxy", profileId: "cliproxy:a1", ref: REF },
-      warn,
-    );
-    await turn(streamFn, modelFor(WIRES[0], router.root));
-    expect(router.seen[0]?.model).toBe(`${PREFIX}/claude-opus-5-5`);
-    expect(warn).toHaveBeenCalledTimes(warnings);
-  });
+  ] as const)(
+    "a turn the router says %s auth index served logs %i routing bug(s)",
+    async (_label, served, warnings) => {
+      const router = await startRouter(`20261201000000-${served}-${REQUEST_ID}`);
+      const warn = vi.fn();
+      const streamFn = createRouterAccountTraceCheckWrapper(
+        createCliProxyStreamWrapper(undefined, { profileId: "cliproxy:a1", prefix: PREFIX }),
+        { provider: "cliproxy", profileId: "cliproxy:a1", ref: REF },
+        warn,
+      );
+      await turn(streamFn, modelFor(WIRES[0], router.root));
+      expect(router.seen[0]?.model).toBe(`${PREFIX}/claude-opus-5-5`);
+      expect(warn).toHaveBeenCalledTimes(warnings);
+    },
+  );
 });
