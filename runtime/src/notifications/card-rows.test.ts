@@ -161,6 +161,7 @@ describe("contact card channel rows (N-05)", () => {
         targetMetadata: null,
         position: 0,
         verified: true,
+        verifiedBy: "operator",
       },
     ];
 
@@ -178,6 +179,7 @@ describe("contact card channel rows (N-05)", () => {
       { id: "self:in-app", channel: "in-app", self: true, pos: 1 },
       { id: "self:watch", channel: "watch", self: true, pos: 2 },
     ]);
+    expect(operatorRows[0]?.verifiedBy).toBe("operator");
     expect(operatorRows[1]?.capabilities?.availability).toEqual({ ok: false, reason: "offline" });
 
     // Non-operator contacts never receive virtual self-registered rows.

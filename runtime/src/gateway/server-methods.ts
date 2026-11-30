@@ -59,6 +59,7 @@ import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
 import { connectionsHandlers } from "./server-methods/connections.js";
+import { contactModesHandlers } from "./server-methods/contact-modes.js";
 import { contextConnectionsHandlers } from "./server-methods/context-connections.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronCallbacksHandlers } from "./server-methods/cron-callbacks.js";
@@ -305,6 +306,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...accountTestHandlers,
   ...observeHandlers,
   ...operatorHandlers,
+  ...contactModesHandlers,
   ...projectsHandlers,
   ...projectAvatarHandlers,
   ...promptConfigHandlers,

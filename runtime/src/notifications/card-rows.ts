@@ -56,6 +56,8 @@ export type ContactChannelCardRow = {
   readonly position: number;
   readonly selfRegistered: boolean;
   readonly verified: boolean;
+  /** `contact_channels.verifiedBy` ("operator" for operator-vouched rows). */
+  readonly verifiedBy?: string | null;
   readonly capabilities?: NotificationChannelDeclaration;
 };
 
@@ -70,6 +72,7 @@ export type PersistedContactChannelRow = {
   readonly targetMetadata?: Readonly<Record<string, string>> | null;
   readonly position: number | null;
   readonly verified: boolean;
+  readonly verifiedBy?: string | null;
 };
 
 /**
@@ -287,6 +290,7 @@ export function buildContactCardChannelRows(params: {
       position,
       selfRegistered,
       verified: selfRegistered ? true : persisted.verified,
+      ...(persisted.verifiedBy !== undefined ? { verifiedBy: persisted.verifiedBy } : {}),
       ...(capabilities ? { capabilities } : {}),
     });
   }

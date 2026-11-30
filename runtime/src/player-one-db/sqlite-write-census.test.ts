@@ -783,6 +783,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "knowledge/fold-manager.ts": { store: "orchestration.db", route: "sync" },
   "knowledge/memory-systems.ts": { store: "orchestration.db", route: "sync" },
   "migrations/2026-08-29-engram-orphan-memory-settings.ts": { store: "orchestration.db", route: "sync" },
+  "notifications/modes-store.ts": {
+    store: "orchestration.db",
+    route: "slot",
+    note: "background mode-expiry timer writes (`expireDueContactModes`) run through `runOrchestrationWrite`; operator/agent mode CRUD and one-time seeding beside them stay synchronous like `flowdown/runtime/contacts.ts`.",
+  },
   "update-gate/agent-updates.ts": { store: "orchestration.db", route: "sync" },
   "workspaces/form-providers.ts": { store: "orchestration.db", route: "sync" },
   "workspaces/manager.ts": { store: "orchestration.db", route: "sync" },

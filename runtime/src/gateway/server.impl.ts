@@ -116,6 +116,7 @@ import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-
 import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agent-config-home-paths.js";
 import { preparePlayerOneMigrations, runPlayerOneMigrations } from "../migrations/index.js";
 import { registerMessagingNotificationChannels } from "../notifications/index.js";
+import { startContactModeExpiryScheduler, stopContactModeExpiryScheduler } from "../notifications/modes-store.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
 import { configurePermissionRequests } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
@@ -262,6 +263,7 @@ import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireArcChangedEvents } from "./server/arc-events.js";
+import { wireContactModesChangedEvents } from "./server/contact-modes-events.js";
 import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
@@ -2006,6 +2008,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireContactsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // Contact notification mode changes (metadata only) and timed mode expiry (N-06).
+  const contactModesUnsub = minimalTestGateway
+    ? null
+    : wireContactModesChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+  if (!minimalTestGateway) {
+    startContactModeExpiryScheduler();
+  }
+
   // A share changed: its ids and a revision, to every operator page (see the module).
   const sharesUnsub = minimalTestGateway
     ? null
@@ -3169,6 +3179,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       webUiNotificationsUnsub?.();
       messagingNotificationsUnsub();
       contactsUnsub?.();
+      contactModesUnsub?.();
+      if (!minimalTestGateway) {
+        stopContactModeExpiryScheduler();
+      }
       sharesUnsub?.();
       teamsUnsub?.();
       appsUnsub?.();
