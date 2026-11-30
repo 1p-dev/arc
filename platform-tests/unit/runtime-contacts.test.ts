@@ -41,12 +41,12 @@ import {
   listContactLists,
   listContactRefs,
   listContacts,
-  listOperatorCardChannelRows,
   reorderChannels,
   updateChannel,
   updateContact,
   updateContactList,
 } from "../../runtime/src/flowdown/runtime/contacts.js";
+import { listOperatorCardChannelRows } from "../../runtime/src/flowdown/runtime/operator-card.js";
 import { createContactListsManageTool } from "../../runtime/src/gateway/player-one-registrations/runtime/contactsAgentTools.js";
 import {
   clearNotificationChannelsForTests,

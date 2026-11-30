@@ -2,15 +2,17 @@
  * Tool: operator_channel_config
  *
  * Lets an agent configure how the operator wants to be reached: which channels
- * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes
- * `operator.json` in the resolved state directory, through the store beside
- * the registry -- NOT a section of `1p.json`, whose root schema is
- * strict and crash-loops the runtime on an unknown key.
+ * (Telegram, Slack, etc.) and per-urgency routing. Reads and writes the
+ * operator's primary contact card (`contact_channels` +
+ * `operator_channel_routing` in `orchestration.db`) through the store beside
+ * the registry (`channels/operator/store.ts`) -- NOT a section of `1p.json`,
+ * whose root schema is strict and crash-loops the runtime on an unknown key,
+ * and never touching `operator.json` after the one-time migration.
  *
  * Operations:
  *   - get: return current operator config
- *   - set: merge channel targets and/or routing into the operator section
- *   - clear: remove a channel
+ *   - set: merge operator-owned channel targets and/or routing
+ *   - clear: remove operator-owned targets and routing for a channel
  *   - test: send a fixed test message on one channel, to check the channel
  *     is configured and delivering. It carries no text of the caller's and is
  *     not a way to message the operator: that is operator_notify or

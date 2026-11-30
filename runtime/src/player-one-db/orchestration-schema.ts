@@ -1810,9 +1810,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // Operator channel routing migrated once from operator.json (N-05).
   // Kept beside contacts until N-06 reads it to seed the Current mode, so
   // nothing reads operator.json for routing after migration.
+  // Intentionally omits `ON DELETE CASCADE` on `contacts(id)`: this table is
+  // instance-owned (not part of the contact-list backup bundle), so a
+  // selective Main-list import (`DELETE` / `INSERT OR REPLACE` on `contacts`)
+  // must never cascade the migrated routing row away.
   db.exec(`
     CREATE TABLE IF NOT EXISTS operator_channel_routing (
-      contactId  TEXT PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+      contactId  TEXT PRIMARY KEY,
       routing    TEXT NOT NULL,
       migratedAt TEXT NOT NULL,
       updatedAt  TEXT NOT NULL
@@ -2102,7 +2106,10 @@ function backfillContactChannelPositions(db: DatabaseSync): void {
     );
     const updatePosition = db.prepare("UPDATE contact_channels SET position = ? WHERE id = ? AND position IS NULL");
     for (const { contactId } of contactRows) {
-      const rows = selectForContact.all(contactId) as Array<{ id: string; position: number | null }>;
+      const rows = selectForContact.all(contactId) as Array<{
+        id: string;
+        position: number | null;
+      }>;
       let nextPos = 0;
       for (const row of rows) {
         if (row.position !== null && Number.isFinite(Number(row.position))) {

@@ -2,7 +2,7 @@
 // episode-deduped pressure alerts into operator-channel deliveries.
 //
 //   notify      -> operator notification routed by urgency tier (external
-//                  channels via operator.json routing; in-app always).
+//                  channels via operator channel routing; in-app always).
 //   open-chat   -> the "a main chat spawns up" moment. The critical page is
 //                  sent FIRST (it must survive any guard-chat failure); then,
 //                  for memory, when openChatAtCritical is on (default), the

@@ -27,18 +27,25 @@
 import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import type { OperatorCardFacts } from "../../infra/operator-card-facts.js";
 import { DEFAULT_TEAM_CHAT_DISPLAY, type TeamChatDisplayMode } from "../../infra/team-chat-display.js";
+import type { ContactChannelCardRow } from "../../notifications/index.js";
 import {
   createContact,
   getPrimaryContact,
+  listContactCardChannelRows,
   listContacts,
-  listOperatorCardChannelRows,
   MAIN_LIST_ID,
   readOperatorCardNotes,
   updateContact,
 } from "./contacts.js";
 import type { Contact } from "./types.js";
 
-export { listOperatorCardChannelRows };
+/**
+ * Return the ordered `ContactChannelCardRow[]` for the primary operator card,
+ * ensuring the operator card exists first via `ensureOperatorCard`.
+ */
+export function listOperatorCardChannelRows(): ContactChannelCardRow[] {
+  return listContactCardChannelRows(ensureOperatorCard().id);
+}
 
 /**
  * The name a card starts with before the operator has given one: the default

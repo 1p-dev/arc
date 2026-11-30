@@ -33,7 +33,7 @@ Three things, in order:
    (list, kind) combination), free-form `metadata`, and a `tags`
    array for ad-hoc grouping.
 
-3. **Channel rows under each contact.** One row per way to reach the person — telegram, email, whatsapp, slack, sms, web. Each row has an `address` whose grammar depends on the channel, and shows what its channel can do. The rows' order is the order a mode tries them. (`<chat_id>` / `<email>` / `session:<id>` / `new`, with an optional `notifyVia` pointer for auto-mint web sessions.)
+3. **Channel rows under each contact.** One row per way to reach the person — telegram, email, whatsapp, slack, sms, web. Each row has an `address` whose grammar depends on the channel, and shows what its channel can do. The rows' order is the order a mode tries them.
 
 ## Address uniqueness
 

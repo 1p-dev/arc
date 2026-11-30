@@ -230,15 +230,19 @@ function resolveContact(
   return resolveContactToTarget(contact, options);
 }
 
-function resolveContactToTarget(contact: Contact, _options: ResolveAskTargetOptions): TargetResolutionResult {
-  // Channel rows are ordered by card `position` (D10, N-05). Legacy `urgencies`
-  // and `priority` columns stay in SQLite for rollback only and are ignored.
-  // Self-registered rows (`in-app`, `push`) have no conversation binding.
-  const eligible = contact.channels.filter((row) => !row.selfRegistered);
+function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptions): TargetResolutionResult {
+  const urgency = (options.urgency ?? "normal").toLowerCase();
+  // Keep the legacy per-row urgency + priority filter until N-07 replaces
+  // contact routing with contact modes (Round 2 contract §6). Self-registered
+  // marker rows (`in-app`, `push`) have no conversation binding and are skipped.
+  const eligible = contact.channels
+    .filter((row) => !row.selfRegistered && (row.urgencies.length === 0 || row.urgencies.includes(urgency)))
+    .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
-  // Walk the contact's rows in card order, preferring the first one with an
+  // Walk the eligible rows in priority order, preferring the first one with an
   // active session. If we exhaust the list without a hit, fall through to
-  // spawn-fresh — carrying the first row's destination as context.
+  // spawn-fresh — carrying the highest-priority eligible row's destination as
+  // context.
   for (const row of eligible) {
     const probe = tryResolveChannelRow(row, contact);
     if (probe) {
@@ -246,10 +250,11 @@ function resolveContactToTarget(contact: Contact, _options: ResolveAskTargetOpti
     }
   }
 
-  // No live session for any eligible row → spawn-fresh, with the first row's
-  // destination as context (so the spawned subagent knows where it could reach
-  // this person if it decides to). If no row is eligible at all, spawn-fresh
-  // with no resolved destination — the subagent works from goal+schema alone.
+  // No live session for any eligible row → spawn-fresh, with the
+  // highest-priority eligible row's destination as context (so the spawned
+  // subagent knows where it could reach this person if it decides to). If no
+  // row is eligible at all, spawn-fresh with no resolved destination — the
+  // subagent works from goal+schema alone.
   const fallback = eligible[0];
   return {
     ok: true,
@@ -265,8 +270,8 @@ function resolveContactToTarget(contact: Contact, _options: ResolveAskTargetOpti
         }
       : undefined,
     reason: fallback
-      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
-      : `Contact ${contact.id} (${contact.displayName}) has no configured channel rows; spawning fresh mediator with no destination.`,
+      ? `Contact ${contact.id} (${contact.displayName}) has no active session on any eligible channel; spawning fresh mediator with ${fallback.channel}:${fallback.address} as preferred destination.`
+      : `Contact ${contact.id} (${contact.displayName}) has no channel row accepting urgency='${urgency}'; spawning fresh mediator with no destination.`,
   };
 }
 

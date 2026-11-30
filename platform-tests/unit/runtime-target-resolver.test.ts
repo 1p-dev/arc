@@ -89,7 +89,10 @@ function activeBinding(sessionKey = "agent:main:telegram:1234"): unknown {
 
 describe("targetResolver — kind: 'session'", () => {
   it("returns Pattern A with the sessionKey echoed as mediator", async () => {
-    const res = await resolveAskTarget(stubApi, { kind: "session", sessionKey: "agent:main:tg:42" });
+    const res = await resolveAskTarget(stubApi, {
+      kind: "session",
+      sessionKey: "agent:main:tg:42",
+    });
     expect(res).toMatchObject({
       ok: true,
       pattern: "A",
@@ -231,30 +234,29 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("walks channel rows in card position order and ignores legacy per-row urgencies and priority (D10, N-05)", async () => {
+  it("filters by urgency and walks eligible rows in priority order until N-07 replaces it (P2-3)", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
     });
-    // Telegram is added first with legacy urgencies=['critical']; email is second.
-    // Under D10/N-05, routing ignores per-row urgencies and walks card position order.
-    const tg = addChannel({
+    // Telegram is higher priority but restricted to critical only;
+    // email has lower priority but accepts all urgencies (empty array).
+    addChannel({
       contactId: operator.id,
       channel: "telegram",
       address: "1234",
       urgencies: ["critical"],
       priority: 10,
     });
-    const email = addChannel({
+    addChannel({
       contactId: operator.id,
       channel: "email",
       address: "frank@example.com",
       urgencies: [],
       priority: 5,
     });
-    // Only email has a live session: walk checks telegram (miss), then hits email.
     bindingMock.resolveConversationBindingRecord.mockImplementation((ref) => {
       if (ref.channel === "email") return activeBinding("agent:main:email:frank");
       return null;
@@ -275,28 +277,83 @@ describe("targetResolver — kind: 'operator'", () => {
       resolved: { channel: "email", address: "frank@example.com" },
     });
 
-    // When both rows have live sessions, card order (not legacy priority) decides.
-    bindingMock.resolveConversationBindingRecord.mockImplementation((ref) =>
-      activeBinding(`agent:main:${ref.channel}:${ref.conversationId}`),
-    );
-    reorderChannels(operator.id, [email.id, tg.id]);
-    const reorderedRes = await resolveAskTarget(
+    // At critical urgency with no active sessions, telegram (priority 10) is chosen over email.
+    bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
+    const critRes = await resolveAskTarget(
       stubApi,
       { kind: "operator" },
       {
         workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-        urgency: "normal",
+        urgency: "critical",
       },
     );
-    expect(reorderedRes).toMatchObject({
+    expect(critRes).toMatchObject({
       ok: true,
-      pattern: "A",
-      mediatorSessionKey: "agent:main:email:frank@example.com",
-      resolved: { channel: "email", address: "frank@example.com" },
+      pattern: "spawn_fresh",
+      resolved: { channel: "telegram", address: "1234" },
     });
   });
 
-  it("falls through to spawn_fresh when no row has a live session, carrying the first row in card order as context", async () => {
+  it("preserves mai day-one flow ask parity at fyi: falls back to Telegram, not WhatsApp (P2-3)", async () => {
+    const operator = createContact({
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    // Mirrors mai's four pre-existing rows: WhatsApp (prio 4, critical only),
+    // two email rows (prio 3/2, normal only), Telegram (prio 1, all urgencies).
+    addChannel({
+      contactId: operator.id,
+      channel: "whatsapp",
+      address: "+15550100001",
+      urgencies: ["critical"],
+      priority: 4,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "operator-primary@example.com",
+      urgencies: ["normal"],
+      priority: 3,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "email",
+      address: "operator-secondary@example.com",
+      urgencies: ["normal"],
+      priority: 2,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "100000001",
+      account: "acct_tg_main",
+      urgencies: [],
+      priority: 1,
+    });
+    bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
+
+    const res = await resolveAskTarget(
+      stubApi,
+      { kind: "operator" },
+      {
+        workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+        urgency: "fyi",
+      },
+    );
+    expect(res).toMatchObject({
+      ok: true,
+      pattern: "spawn_fresh",
+      resolved: {
+        channel: "telegram",
+        accountId: "acct_tg_main",
+        address: "100000001",
+      },
+    });
+  });
+
+  it("falls through to spawn_fresh when no row has a live session, carrying the highest-priority eligible row as context", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
@@ -326,7 +383,7 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("auto-mint (address='new') rows skip the Pattern A walk and resolve to spawn_fresh when ordered first", async () => {
+  it("auto-mint (address='new') rows skip the Pattern A walk and resolve to spawn_fresh when highest priority", async () => {
     const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
@@ -334,15 +391,21 @@ describe("targetResolver — kind: 'operator'", () => {
       isPrimary: true,
     });
     // notifyVia must reference another row; create a dummy telegram row for it.
-    const dummy = addChannel({ contactId: operator.id, channel: "telegram", address: "1234" });
+    const dummy = addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "1234",
+      priority: 1,
+    });
     const web = addChannel({
       contactId: operator.id,
       channel: "web",
       address: "new",
       notifyVia: dummy.id,
+      priority: 10,
     });
     reorderChannels(operator.id, [web.id, dummy.id]);
-    // Neither row has a live session; auto-mint sits at position 0 → it's the carried fallback destination.
+    // Neither row has a live session; auto-mint sits highest priority → it's the carried fallback destination.
     bindingMock.resolveConversationBindingRecord.mockReturnValue(null);
 
     const res = await resolveAskTarget(
@@ -360,12 +423,18 @@ describe("targetResolver — kind: 'operator'", () => {
     });
   });
 
-  it("falls through to spawn_fresh with no destination when a contact has no channel rows", async () => {
-    createContact({
+  it("falls through to spawn_fresh with no destination when no row accepts the requested urgency", async () => {
+    const operator = createContact({
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
       displayName: "Frank",
       kind: "operator",
       isPrimary: true,
+    });
+    addChannel({
+      contactId: operator.id,
+      channel: "telegram",
+      address: "1234",
+      urgencies: ["critical"],
     });
 
     const res = await resolveAskTarget(
@@ -373,7 +442,7 @@ describe("targetResolver — kind: 'operator'", () => {
       { kind: "operator" },
       {
         workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-        urgency: "normal",
+        urgency: "fyi",
       },
     );
     expect(res).toMatchObject({ ok: true, pattern: "spawn_fresh" });

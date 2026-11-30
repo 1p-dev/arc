@@ -39,7 +39,6 @@ import {
   InvalidChannelReorderError,
   listContactLists,
   listContacts,
-  listOperatorCardChannelRows,
   type ListContactsFilter,
   MAIN_LIST_ID,
   mergeContacts,
@@ -58,6 +57,7 @@ import {
 } from "../../../flowdown/runtime/contacts.js";
 import {
   ensureOperatorCard,
+  listOperatorCardChannelRows,
   getOperatorIdentity,
   readOperatorCardFactsFromStore,
   readOperatorGravatar,

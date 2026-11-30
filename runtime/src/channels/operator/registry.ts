@@ -532,7 +532,14 @@ async function runCancelAdapters(
 function readConfig(): OperatorConfig {
   const reader = state.configReader;
   if (reader) {
-    return reader();
+    try {
+      return reader();
+    } catch (err) {
+      console.error(
+        `[operator-channel] config reader failed; falling back to in-app delivery only: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { channels: {}, routing: {} };
+    }
   }
   return { channels: {}, routing: {} };
 }

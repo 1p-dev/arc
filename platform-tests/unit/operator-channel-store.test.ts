@@ -20,8 +20,8 @@ import {
   writeOperatorChannelConfig,
   type OperatorChannelConfigPaths,
 } from "../../runtime/src/channels/operator/store.js";
-import { listOperatorCardChannelRows, reorderChannels } from "../../runtime/src/flowdown/runtime/contacts.js";
-import { ensureOperatorCard } from "../../runtime/src/flowdown/runtime/operator-card.js";
+import { reorderChannels } from "../../runtime/src/flowdown/runtime/contacts.js";
+import { ensureOperatorCard, listOperatorCardChannelRows } from "../../runtime/src/flowdown/runtime/operator-card.js";
 import {
   clearNotificationChannelsForTests,
   createWebUiNotificationChannel,

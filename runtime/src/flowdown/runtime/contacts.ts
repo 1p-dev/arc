@@ -24,22 +24,19 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
-import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import {
   buildContactCardChannelRows,
+  getNotificationChannel,
   isSelfRegisteredCardRowId,
   LEGACY_PRIMARY_ADDRESS_KEYS,
   listNotificationChannelDeclarations,
-  normalizeNotificationChannelId,
   normalizeTargetMetadata,
   parseSelfRegisteredCardRowId,
-  readNotificationChannelDeclaration,
   SELF_REGISTERED_CHANNEL_ADDRESS,
   type ContactChannelCardRow,
-  type NotificationChannelDeclaration,
 } from "../../notifications/index.js";
 import {
   getOrchestrationDb as getDb,
@@ -449,7 +446,7 @@ function handleOf(row: Row): string {
   return typeof stored?.handle === "string" ? stored.handle : "";
 }
 
-function rowToChannel(row: Row, declarationMap?: ReadonlyMap<string, NotificationChannelDeclaration>): ContactChannel {
+function rowToChannel(row: Row): ContactChannel {
   const urgencies = (() => {
     const parsed = safeJson(row.urgencies);
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
@@ -459,11 +456,7 @@ function rowToChannel(row: Row, declarationMap?: ReadonlyMap<string, Notificatio
   const label = typeof row.label === "string" && row.label.trim() ? row.label.trim() : null;
   const targetMetadata = normalizeTargetMetadata(safeJson(row.targetMetadata)) ?? null;
   const position = row.position == null || !Number.isFinite(Number(row.position)) ? 0 : Number(row.position);
-  const capabilities = declarationMap
-    ? declarationMap.get(normalizeNotificationChannelId(channel))
-    : (readNotificationChannelDeclaration(channel) ?? undefined);
-  const selfRegistered =
-    address === SELF_REGISTERED_CHANNEL_ADDRESS || capabilities?.addressing.kind === "self-registered";
+  const selfRegistered = address === SELF_REGISTERED_CHANNEL_ADDRESS;
   return {
     id: String(row.id),
     contactId: String(row.contactId),
@@ -475,7 +468,6 @@ function rowToChannel(row: Row, declarationMap?: ReadonlyMap<string, Notificatio
     targetMetadata,
     position,
     ...(selfRegistered ? { selfRegistered: true } : {}),
-    ...(capabilities ? { capabilities } : {}),
     urgencies,
     priority: Number(row.priority ?? 0),
     verified: Number(row.verified) === 1,
@@ -1313,11 +1305,23 @@ export class InvalidChannelReorderError extends Error {
   }
 }
 
+function readStaticChannelCapabilities(channel: string) {
+  const registered = getNotificationChannel(channel);
+  if (!registered) {
+    return null;
+  }
+  try {
+    return registered.declare();
+  } catch {
+    return null;
+  }
+}
+
 function isSelfRegisteredChannel(channel: string, address?: string): boolean {
   if (address === SELF_REGISTERED_CHANNEL_ADDRESS) {
     return true;
   }
-  return readNotificationChannelDeclaration(channel)?.addressing.kind === "self-registered";
+  return readStaticChannelCapabilities(channel)?.addressing.kind === "self-registered";
 }
 
 function serializeTargetMetadata(meta: Record<string, string> | null | undefined): string | null {
@@ -1593,37 +1597,21 @@ export function getChannel(id: string): ContactChannel | null {
   return row ? rowToChannel(row) : null;
 }
 
-function buildDeclarationMap(
-  declarations: readonly NotificationChannelDeclaration[],
-): Map<string, NotificationChannelDeclaration> {
-  const map = new Map<string, NotificationChannelDeclaration>();
-  for (const decl of declarations) {
-    map.set(normalizeNotificationChannelId(decl.id), decl);
-  }
-  return map;
-}
-
-function listChannelsForContact(
-  contactId: string,
-  declarationMap?: ReadonlyMap<string, NotificationChannelDeclaration>,
-): ContactChannel[] {
+function listChannelsForContact(contactId: string): ContactChannel[] {
   const rows = getDb()
     .prepare(
       "SELECT * FROM contact_channels WHERE contactId = ? ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC",
     )
     .all(contactId) as Row[];
-  if (rows.length === 0) {
-    return [];
-  }
-  const map = declarationMap ?? buildDeclarationMap(listNotificationChannelDeclarations({ includeHidden: true }));
-  return rows.map((r) => rowToChannel(r, map));
+  return rows.map(rowToChannel);
 }
 
 /**
  * Return the ordered `ContactChannelCardRow[]` for a contact (by id or handle).
- * Reads registered notification channel declarations once per call (avoiding
- * per-row runtime snapshot walks) and, on the primary operator contact card,
- * merges self-registered channels (`in-app`, `push`, etc.).
+ * Reads registered notification channel declarations (and availability) ONCE
+ * per call, attaches `capabilities` only on card rows (never on raw
+ * `ContactChannel` directory reads), and merges self-registered channels
+ * (`in-app`, `push`, etc.) on the primary operator contact card.
  */
 export function listContactCardChannelRows(contactId: string): ContactChannelCardRow[] {
   const row = readLiveContactRow(contactId);
@@ -1632,39 +1620,12 @@ export function listContactCardChannelRows(contactId: string): ContactChannelCar
   }
   const resolvedId = String(row.id);
   const declarations = listNotificationChannelDeclarations({ includeHidden: true });
-  const declarationMap = buildDeclarationMap(declarations);
   return buildContactCardChannelRows({
     contactId: resolvedId,
     isOperatorCard: rowIsOperatorCard(row),
-    persistedRows: listChannelsForContact(resolvedId, declarationMap),
+    persistedRows: listChannelsForContact(resolvedId),
     declarations,
   });
-}
-
-/**
- * Return the ordered `ContactChannelCardRow[]` for the primary operator card,
- * ensuring the operator card exists first.
- */
-export function listOperatorCardChannelRows(): ContactChannelCardRow[] {
-  let card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
-  if (!card) {
-    const operators = listContacts({ listId: MAIN_LIST_ID, kind: "operator", limit: 2 });
-    if (operators.length === 1) {
-      card = updateContact(operators[0].id, { isPrimary: true }) ?? operators[0];
-    } else {
-      try {
-        card = createContact({
-          listId: MAIN_LIST_ID,
-          displayName: DEFAULT_OPERATOR_NAME,
-          kind: "operator",
-          isPrimary: true,
-        });
-      } catch {
-        card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
-      }
-    }
-  }
-  return card ? listContactCardChannelRows(card.id) : [];
 }
 
 /**
@@ -1731,8 +1692,8 @@ export function reorderChannels(contactId: string, orderedRowIds: readonly strin
       }
       const selfChannelId = parseSelfRegisteredCardRowId(rowId);
       if (selfChannelId && isOperatorCard) {
-        const declaration = readNotificationChannelDeclaration(selfChannelId);
-        if (!declaration || declaration.hidden || declaration.addressing.kind !== "self-registered") {
+        const capabilities = readStaticChannelCapabilities(selfChannelId);
+        if (!capabilities || capabilities.hidden || capabilities.addressing.kind !== "self-registered") {
           throw new InvalidChannelReorderError(
             "not_found",
             `Self-registered channel row '${rowId}' is not a registered self-registered channel.`,
@@ -2104,7 +2065,11 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         if (isUniqueViolation(err)) {
           const winner = readChannelContactRef(input.channel, input.address);
           if (winner) {
-            return { result: { ...winner, created: false, rekeyed: false }, listCreated: false, changed: false };
+            return {
+              result: { ...winner, created: false, rekeyed: false },
+              listCreated: false,
+              changed: false,
+            };
           }
         }
         throw err;
@@ -2317,7 +2282,10 @@ export function remakeAgentCardAvatarRef(
   if (!ref || !current?.agentId || current.id !== contactId) {
     return null;
   }
-  const metadata = { ...current.metadata, [AGENT_CARD_PICTURE_ENCODING_KEY]: params.pictureEncoding };
+  const metadata = {
+    ...current.metadata,
+    [AGENT_CARD_PICTURE_ENCODING_KEY]: params.pictureEncoding,
+  };
   const result = getDb()
     .prepare("UPDATE contacts SET avatarRef = ?, metadata = ? WHERE id = ? AND avatarSource IS ?")
     .run(...sqlParams(ref, JSON.stringify(metadata), contactId, params.source));
@@ -2439,7 +2407,13 @@ function readMergedFrom(value: unknown): ContactMergedFrom[] {
     }
     const { id, handle, displayName } = entry as Record<string, unknown>;
     return typeof id === "string"
-      ? [{ id, handle: typeof handle === "string" ? handle : "", displayName: textFromUnknown(displayName ?? "") }]
+      ? [
+          {
+            id,
+            handle: typeof handle === "string" ? handle : "",
+            displayName: textFromUnknown(displayName ?? ""),
+          },
+        ]
       : [];
   });
 }

@@ -20,15 +20,40 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const canonOverride = vi.hoisted(() => ({
+  canonical: null as string | null,
+  legacy: null as string | null,
+}));
+
+vi.mock("../canon/paths.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../canon/paths.js")>();
+  return {
+    ...orig,
+    playerOneStatePath: (...parts: string[]) =>
+      parts.length === 1 && parts[0] === "operator.json" && canonOverride.canonical
+        ? canonOverride.canonical
+        : orig.playerOneStatePath(...parts),
+    playerOneConfigHomePath: (...parts: string[]) =>
+      parts.length === 1 && parts[0] === "operator.json" && canonOverride.legacy
+        ? canonOverride.legacy
+        : orig.playerOneConfigHomePath(...parts),
+  };
+});
+
+import { createOperatorChannelConfigTool } from "../agents/tools/operator/channel-config.js";
 import {
   askOperator,
+  getOperatorRequest,
+  isConfiguredOperatorChannelTarget,
   normaliseChannelTargets,
   notifyOperator,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   type OperatorConfig,
 } from "../channels/operator/registry.js";
+import { setupOperatorChannel, stopOperatorTimeoutSweep } from "../channels/operator/setup.js";
 import {
   ensureOperatorChannelConfigMigrated,
   hasMigratedOperatorRouting,
@@ -39,12 +64,16 @@ import {
   type OperatorChannelConfigPaths,
 } from "../channels/operator/store.js";
 import {
+  addChannel,
   createContact,
   getContact,
   listContactCardChannelRows,
+  listContacts,
   MAIN_LIST_ID,
   reorderChannels,
 } from "../flowdown/runtime/contacts.js";
+import { operatorHandlers } from "../gateway/server-methods/operator.js";
+import { isOperatorChannelConfigSender } from "../infra/exec-approval-chat-approver.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import {
   clearNotificationChannelsForTests,
@@ -123,6 +152,8 @@ beforeEach(() => {
     canonical: path.join(root, "state", "operator.json"),
     legacy: path.join(root, "home", "operator.json"),
   };
+  canonOverride.canonical = paths.canonical;
+  canonOverride.legacy = paths.legacy;
   setOrchestrationDbPathForTests(path.join(root, "orchestration.db"));
   setPlayerOneDbPathForTests(path.join(root, "1p.db"));
   clearNotificationChannelsForTests();
@@ -131,6 +162,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopOperatorTimeoutSweep();
+  canonOverride.canonical = null;
+  canonOverride.legacy = null;
   (globalThis as Record<symbol, unknown>)[ownershipKey] = undefined;
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
@@ -239,13 +273,20 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     const report1 = runPlayerOneMigrations({ migrations: [migration] });
     expect(report1.skippedReason).toBeNull();
     expect(report1.results).toEqual([
-      expect.objectContaining({ id: OPERATOR_CHANNELS_TO_CONTACT_CARD_ID, outcome: "ran", verified: true }),
+      expect.objectContaining({
+        id: OPERATOR_CHANNELS_TO_CONTACT_CARD_ID,
+        outcome: "ran",
+        verified: true,
+      }),
     ]);
 
     // Second run via runner is skipped (already marked); direct re-invocation is also a no-op.
     const report2 = runPlayerOneMigrations({ migrations: [migration] });
     expect(report2.results).toEqual([
-      expect.objectContaining({ id: OPERATOR_CHANNELS_TO_CONTACT_CARD_ID, outcome: "already-marked" }),
+      expect.objectContaining({
+        id: OPERATOR_CHANNELS_TO_CONTACT_CARD_ID,
+        outcome: "already-marked",
+      }),
     ]);
     const directSecond = migrateOperatorJsonToContactCard(paths);
     expect(directSecond.alreadyMigrated).toBe(true);
@@ -305,10 +346,12 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     expect(readMigratedOperatorRouting(paths)).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
 
     // Deleting operator.json after migration proves nothing reads it anymore.
+    // Only operator-owned rows (`verified=1, verifiedBy="operator"`) appear in
+    // readOperatorChannelConfig (P1-1: never WhatsApp or secondary email).
     fs.rmSync(paths.canonical);
     const postDelete = readOperatorChannelConfig(paths);
     expect(postDelete.routing).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
-    expect(postDelete.channels).toMatchObject({
+    expect(postDelete.channels).toEqual({
       telegram: [{ chat_id: "100000001", account: "acct_tg_main" }],
       email: [
         {
@@ -316,10 +359,6 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
           address: "operator-primary@example.com",
           account: "acct_mail_primary",
           label: "primary",
-        },
-        {
-          address: "operator-secondary@example.com",
-          account: "acct_mail_primary",
         },
       ],
     });
@@ -346,15 +385,30 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
 
     setOperatorOutboundSender(async ({ channel, target }) => {
       delivered.push({ channel, target });
-      return { ok: true, messageId: `msg_${delivered.length}`, conversationId: target.chat_id ?? target.address };
+      return {
+        ok: true,
+        messageId: `msg_${delivered.length}`,
+        conversationId: target.chat_id ?? target.address,
+      };
     });
 
     async function runMatrix(): Promise<
-      Record<string, { notified: string[]; outbound: Array<{ channel: string; address?: string }>; pushed: number }>
+      Record<
+        string,
+        {
+          notified: string[];
+          outbound: Array<{ channel: string; address?: string }>;
+          pushed: number;
+        }
+      >
     > {
       const results: Record<
         string,
-        { notified: string[]; outbound: Array<{ channel: string; address?: string }>; pushed: number }
+        {
+          notified: string[];
+          outbound: Array<{ channel: string; address?: string }>;
+          pushed: number;
+        }
       > = {};
 
       const cases: Array<{
@@ -604,6 +658,356 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     // Persisted push marker carries live capabilities.availability { ok: false } so N-06 warnings fire accurately.
     const pushRow = rows.find((r) => r.channel === "push");
     expect(pushRow?.selfRegistered).toBe(true);
-    expect(pushRow?.capabilities?.availability).toEqual({ ok: false, reason: "no_phone_registered" });
+    expect(pushRow?.capabilities?.availability).toEqual({
+      ok: false,
+      reason: "no_phone_registered",
+    });
+  });
+
+  it("treats only verifiedBy='operator' card rows as operator identities for exec approval and reply settlement (P1-1)", () => {
+    registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
+    registerNotificationChannel(makeConfiguredStub("email", "address"));
+    registerNotificationChannel(makeConfiguredStub("whatsapp", "phone"));
+
+    seedMaskedMaiOperatorCard();
+    writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
+    migrateOperatorJsonToContactCard(paths);
+
+    // Wire the registry config reader to the migrated card-backed store.
+    setOperatorConfigReader(() => {
+      const parsed = readOperatorChannelConfig(paths);
+      return {
+        channels: normaliseChannelTargets(parsed.channels),
+        routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
+      };
+    });
+
+    // Unverified WhatsApp row (verified=0, verifiedBy=null) is NEITHER an exec approver NOR a reply target.
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "whatsapp",
+        senderId: "+15550100001",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(false);
+    expect(
+      isConfiguredOperatorChannelTarget({
+        channel: "whatsapp",
+        conversationId: "+15550100001",
+      }),
+    ).toBe(false);
+
+    // Second email row (verified=1, verifiedBy=null — never an alert target) is NEITHER an exec approver NOR a reply target.
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "email",
+        accountId: "acct_mail_primary",
+        senderId: "operator-secondary@example.com",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(false);
+    expect(
+      isConfiguredOperatorChannelTarget({
+        channel: "email",
+        accountId: "acct_mail_primary",
+        conversationId: "operator-secondary@example.com",
+      }),
+    ).toBe(false);
+
+    // Operator-verified primary email and Telegram (acct_tg_main) pass BOTH checks.
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "email",
+        accountId: "acct_mail_primary",
+        senderId: "operator-primary@example.com",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(true);
+    expect(
+      isConfiguredOperatorChannelTarget({
+        channel: "email",
+        accountId: "acct_mail_primary",
+        conversationId: "operator-primary@example.com",
+      }),
+    ).toBe(true);
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "telegram",
+        accountId: "acct_tg_main",
+        senderId: "100000001",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(true);
+    expect(
+      isConfiguredOperatorChannelTarget({
+        channel: "telegram",
+        accountId: "acct_tg_main",
+        conversationId: "100000001",
+      }),
+    ).toBe(true);
+    // Telegram on a different bot account does not match account-scoped operator row (P3-2).
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "telegram",
+        accountId: "other_bot",
+        senderId: "100000001",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(false);
+  });
+
+  it("preserves non-owned contact card rows on operator_channel_config set/clear and operator.setConfig (P2-1)", async () => {
+    registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
+    registerNotificationChannel(makeConfiguredStub("email", "address"));
+    registerNotificationChannel(makeConfiguredStub("whatsapp", "phone"));
+
+    seedMaskedMaiOperatorCard();
+    writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
+    migrateOperatorJsonToContactCard(paths);
+
+    const tool = createOperatorChannelConfigTool("main", "sess:test");
+
+    // 1. operator_channel_config set email -> must NOT delete second email or WhatsApp.
+    await tool.execute("call-1", {
+      action: "set",
+      channels: {
+        email: {
+          to: "operator-primary@example.com",
+          label: "work-primary",
+          account: "acct_mail_primary",
+        },
+      },
+    });
+    let card = getContact("frank")!;
+    expect(card.channels.map((c) => c.id)).toEqual(
+      expect.arrayContaining([
+        "cch_mai_whatsapp",
+        "cch_mai_email_primary",
+        "cch_mai_email_secondary",
+        "cch_mai_telegram",
+      ]),
+    );
+    expect(card.channels.find((c) => c.id === "cch_mai_email_primary")?.label).toBe("work-primary");
+
+    // 2. operator_channel_config clear whatsapp -> must NOT delete Frank's WhatsApp card row.
+    await tool.execute("call-2", {
+      action: "clear",
+      channel: "whatsapp",
+    });
+    card = getContact("frank")!;
+    expect(card.channels.map((c) => c.id)).toEqual(
+      expect.arrayContaining([
+        "cch_mai_whatsapp",
+        "cch_mai_email_primary",
+        "cch_mai_email_secondary",
+        "cch_mai_telegram",
+      ]),
+    );
+
+    // 3. Alerts page operator.setConfig -> saving email / clearing whatsapp must NOT delete non-owned rows.
+    const respond = vi.fn();
+    await operatorHandlers["operator.setConfig"]({
+      params: {
+        channels: {
+          email: [
+            {
+              to: "operator-primary@example.com",
+              label: "alerts-primary",
+              account: "acct_mail_primary",
+            },
+          ],
+          whatsapp: null,
+        },
+        routing: {
+          critical: ["telegram", "in-app"],
+          normal: ["telegram", "in-app"],
+          fyi: ["telegram"],
+        },
+      },
+      respond,
+    } as never);
+    expect(respond).toHaveBeenCalledWith(true, expect.anything());
+    card = getContact("frank")!;
+    expect(card.channels.map((c) => c.id)).toEqual(
+      expect.arrayContaining([
+        "cch_mai_whatsapp",
+        "cch_mai_email_primary",
+        "cch_mai_email_secondary",
+        "cch_mai_telegram",
+      ]),
+    );
+    expect(card.channels.find((c) => c.id === "cch_mai_email_secondary")).toMatchObject({
+      address: "operator-secondary@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    expect(card.channels.find((c) => c.id === "cch_mai_whatsapp")).toMatchObject({
+      address: "+15550100001",
+      verified: false,
+      verifiedBy: null,
+    });
+  });
+
+  it("still records requests and delivers in-app (logging loudly) when operator.json is corrupt before migration (P2-2)", async () => {
+    seedMaskedMaiOperatorCard();
+    fs.mkdirSync(path.dirname(paths.canonical), { recursive: true });
+    fs.writeFileSync(paths.canonical, "{corrupt-before-migration", "utf8");
+
+    // N-06 seeding seam STILL throws and writes NO routing row.
+    expect(() => readMigratedOperatorRouting(paths)).toThrow(/failed to read legacy operator config/);
+    expect(hasMigratedOperatorRouting()).toBe(false);
+
+    const errorLogs: string[] = [];
+    const stubApi = {
+      id: "test-operator-channel",
+      logger: {
+        info: () => {},
+        warn: () => {},
+        error: (msg: string) => errorLogs.push(msg),
+        debug: () => {},
+      },
+      on: () => {},
+    } as never;
+    setupOperatorChannel(stubApi);
+
+    // notifyOperator and askOperator must NOT throw; they record the request, deliver in-app, and leave routing unmigrated.
+    const notified = await notifyOperator({
+      message: "Critical alert during corrupt operator.json",
+      source: { kind: "agent", agentId: "main" },
+      urgency: "critical",
+    });
+    expect(notified.notifiedChannels).toContain("in-app");
+    expect(getOperatorRequest(notified.requestId)).not.toBeNull();
+
+    const asked = await askOperator({
+      question: "Should we proceed?",
+      source: { kind: "agent", agentId: "main" },
+      urgency: "critical",
+      expectReply: true,
+    });
+    expect(asked.notifiedChannels).toContain("in-app");
+    expect(getOperatorRequest(asked.requestId)).not.toBeNull();
+
+    expect(errorLogs.some((line) => /failed to read operator channel config/i.test(line))).toBe(true);
+    expect(hasMigratedOperatorRouting()).toBe(false);
+  });
+
+  it("does not run live availability checks or attach capabilities on listContacts (P3-3)", () => {
+    let availabilityCalls = 0;
+    registerNotificationChannel({
+      ...makeConfiguredStub("telegram", "chat_id"),
+      canDeliverNow: () => {
+        availabilityCalls += 1;
+        return { ok: true };
+      },
+    });
+
+    for (let i = 0; i < 50; i += 1) {
+      const c = createContact({
+        listId: MAIN_LIST_ID,
+        displayName: `Contact ${i}`,
+        kind: "customer",
+      });
+      addChannel({ contactId: c.id, channel: "telegram", address: String(500000 + i) });
+    }
+
+    availabilityCalls = 0;
+    const contacts = listContacts({ listId: MAIN_LIST_ID, limit: 100 });
+    expect(contacts).toHaveLength(50);
+    // Zero availability probes during directory listing, and no ~690 B capabilities blob on ContactChannel.
+    expect(availabilityCalls).toBe(0);
+    for (const c of contacts) {
+      for (const ch of c.channels) {
+        expect("capabilities" in ch).toBe(false);
+      }
+    }
+
+    // Card-row reads evaluate availability ONCE per call and attach capabilities only there.
+    const cardRows = listContactCardChannelRows(contacts[0].id);
+    expect(availabilityCalls).toBe(1);
+    expect(cardRows[0]?.capabilities?.id).toBe("telegram");
+  });
+
+  it("preserves operator_channel_routing across a selective Main-list import (P3-4)", () => {
+    seedMaskedMaiOperatorCard();
+    writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
+    migrateOperatorJsonToContactCard(paths);
+    expect(hasMigratedOperatorRouting()).toBe(true);
+
+    // Mutate operator.json to stale values after migration, then simulate a selective Main-list import
+    // (`DELETE FROM contacts` + `INSERT OR REPLACE INTO contacts`) on `frank`.
+    writeOperatorJson(paths.canonical, { channels: {}, routing: { critical: ["email"] } });
+    const db = getOrchestrationDb();
+    const frankRow = db.prepare("SELECT * FROM contacts WHERE id = 'frank'").get() as Record<string, unknown>;
+    db.prepare("DELETE FROM contact_channels WHERE listId = ?").run(MAIN_LIST_ID);
+    db.prepare("DELETE FROM contacts WHERE listId = ?").run(MAIN_LIST_ID);
+    const cols = Object.keys(frankRow);
+    db.prepare(`INSERT OR REPLACE INTO contacts (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(
+      ...(cols.map((k) => frankRow[k]) as never[]),
+    );
+
+    // Migration marker and routing survive intact; stale operator.json is NOT re-migrated.
+    expect(hasMigratedOperatorRouting()).toBe(true);
+    expect(readMigratedOperatorRouting(paths)).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
+  });
+
+  it("skips self-registered in-app/push channels in operator.json during migration (M12)", () => {
+    registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
+    writeOperatorJson(paths.canonical, {
+      channels: {
+        "in-app": [{ address: "browser" }],
+        push: [{ device: "phone-1" }],
+        telegram: [{ chat_id: "777001" }],
+      },
+      routing: { critical: ["telegram", "in-app", "push"] },
+    });
+
+    const result = migrateOperatorJsonToContactCard(paths);
+    expect(result.addedChannels).toBe(1);
+
+    const db = getOrchestrationDb();
+    const storedChannels = db
+      .prepare("SELECT channel FROM contact_channels WHERE contactId = ?")
+      .all(result.contactId) as Array<{ channel: string }>;
+    expect(storedChannels.map((r) => r.channel)).toEqual(["telegram"]);
+    expect(readMigratedOperatorRouting(paths)).toEqual({
+      critical: ["telegram", "in-app", "push"],
+    });
+  });
+
+  it("skips operator.json addresses already held by another contact without aborting migration (M13)", () => {
+    registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
+    registerNotificationChannel(makeConfiguredStub("email", "address"));
+
+    const other = createContact({
+      listId: MAIN_LIST_ID,
+      displayName: "Other Person",
+      kind: "team",
+    });
+    addChannel({ contactId: other.id, channel: "telegram", address: "888002" });
+
+    writeOperatorJson(paths.canonical, {
+      channels: {
+        telegram: [{ chat_id: "888002" }],
+        email: [{ to: "ops-non-colliding@example.com" }],
+      },
+      routing: { critical: ["telegram", "email"] },
+    });
+
+    const result = migrateOperatorJsonToContactCard(paths);
+    expect(result.skippedCollisions).toBe(1);
+    expect(result.addedChannels).toBe(1);
+    expect(hasMigratedOperatorRouting()).toBe(true);
+
+    // Other contact still owns telegram:888002; operator got the non-colliding email row.
+    expect(getContact(other.id)?.channels.map((c) => c.address)).toEqual(["888002"]);
+    expect(readOperatorChannelConfig(paths).channels).toEqual({
+      email: [
+        {
+          to: "ops-non-colliding@example.com",
+          address: "ops-non-colliding@example.com",
+        },
+      ],
+    });
   });
 });

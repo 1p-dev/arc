@@ -15,21 +15,17 @@ import fs from "node:fs";
 import { playerOneConfigHomePath, playerOneStatePath } from "../../canon/paths.js";
 import { AGENT_CARD_CHANNEL } from "../../flowdown/runtime/agent-card-names.js";
 import { emitContactsChanged } from "../../flowdown/runtime/contact-events.js";
-import {
-  getPrimaryContact,
-  listOperatorCardChannelRows,
-  MAIN_LIST_ID,
-  OPERATOR_VERIFIER,
-} from "../../flowdown/runtime/contacts.js";
+import { getPrimaryContact, MAIN_LIST_ID, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import {
   contactRowToNotificationTarget,
   extractNotificationTargetFields,
+  getNotificationChannel,
   normalizeNotificationAddress,
   normalizeNotificationChannelId,
   normalizeTargetMetadata,
-  readNotificationChannelDeclaration,
   SELF_REGISTERED_CHANNEL_ADDRESS,
+  type NotificationChannelCapabilities,
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -193,11 +189,36 @@ function normaliseRoutingMap(raw: unknown): Record<string, string[]> {
   return out;
 }
 
+function readChannelAddressingCapabilities(
+  channelId: string,
+): Pick<NotificationChannelCapabilities, "addressing"> | null {
+  const registered = getNotificationChannel(channelId);
+  if (!registered) {
+    return null;
+  }
+  try {
+    return registered.declare();
+  } catch {
+    return null;
+  }
+}
+
 function isSelfRegisteredChannelId(channelId: string): boolean {
   if (SELF_REGISTERED_LEGACY_CHANNELS.has(channelId)) {
     return true;
   }
-  return readNotificationChannelDeclaration(channelId)?.addressing.kind === "self-registered";
+  return readChannelAddressingCapabilities(channelId)?.addressing.kind === "self-registered";
+}
+
+/**
+ * True when a persisted `contact_channels` row was vouched for by the operator
+ * (`verified = 1` and `verifiedBy = "operator"`). Only operator-owned rows
+ * count as operator identities (exec approval, reply-settles-request, delivery
+ * targets) and only operator-owned rows may be removed by legacy config writers
+ * (`operator_channel_config` / `operator.setConfig`).
+ */
+function isOperatorOwnedRow(row: Pick<PersistedRow, "verified" | "verifiedBy">): boolean {
+  return Number(row.verified) === 1 && row.verifiedBy === OPERATOR_VERIFIER;
 }
 
 function safeParseJsonObject(raw: unknown): Record<string, string> | null {
@@ -333,7 +354,11 @@ export function migrateOperatorJsonToContactCard(
 
     const listRows = db
       .prepare("SELECT contactId, channel, address FROM contact_channels WHERE listId = ? AND contactId != ?")
-      .all(...sqlParams(card.listId, card.id)) as Array<{ contactId: string; channel: string; address: string }>;
+      .all(...sqlParams(card.listId, card.id)) as Array<{
+      contactId: string;
+      channel: string;
+      address: string;
+    }>;
     const foreignAddressKeys = new Set<string>();
     for (const row of listRows) {
       const ch = normalizeNotificationChannelId(row.channel);
@@ -346,7 +371,7 @@ export function migrateOperatorJsonToContactCard(
       if (!channel || channel === AGENT_CARD_CHANNEL || isSelfRegisteredChannelId(channel)) {
         continue;
       }
-      const declaration = readNotificationChannelDeclaration(channel);
+      const declaration = readChannelAddressingCapabilities(channel);
       for (const target of targets) {
         const extracted = extractNotificationTargetFields(channel, target, declaration);
         if (!extracted) {
@@ -512,21 +537,56 @@ export function writeMigratedOperatorRouting(routing: Record<string, string[]>):
  * contact card (`contact_channels` + `operator_channel_routing`). Runs the
  * one-time migration from `operator.json` on first read; after migration,
  * `operator.json` is never read again.
+ *
+ * Only card rows vouched for by the operator (`verified = 1` and
+ * `verifiedBy = "operator"`) are surfaced as operator channel targets, so
+ * unverified or agent-filed contact rows never grant operator identity
+ * (exec approval, reply settlement) or become unexpected alert targets.
  */
 export function readOperatorChannelConfig(
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
 ): OperatorChannelConfigDocument {
-  ensureOperatorChannelConfigMigrated(paths);
-  const cardRows = listOperatorCardChannelRows();
+  const { contactId } = ensureOperatorChannelConfigMigrated(paths);
+  const rows = getDb()
+    .prepare(
+      `SELECT id, channel, account, address, label, targetMetadata, position, verified, verifiedBy, verifiedAt
+         FROM contact_channels
+        WHERE contactId = ?
+        ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC`,
+    )
+    .all(contactId) as PersistedRow[];
+
+  const capabilitiesByChannel = new Map<string, Pick<NotificationChannelCapabilities, "addressing"> | null>();
   const channels: Record<string, Array<Record<string, string>>> = {};
-  for (const row of cardRows) {
-    if (row.selfRegistered || row.channel === AGENT_CARD_CHANNEL) {
+  for (const row of rows) {
+    if (!isOperatorOwnedRow(row)) {
       continue;
     }
-    const target = contactRowToNotificationTarget(row, row.capabilities);
-    const list = channels[row.channel] ?? [];
+    const channel = normalizeNotificationChannelId(row.channel);
+    if (!channel || channel === AGENT_CARD_CHANNEL || row.address === SELF_REGISTERED_CHANNEL_ADDRESS) {
+      continue;
+    }
+    let declaration = capabilitiesByChannel.get(channel);
+    if (declaration === undefined) {
+      declaration = readChannelAddressingCapabilities(channel);
+      capabilitiesByChannel.set(channel, declaration);
+    }
+    if (SELF_REGISTERED_LEGACY_CHANNELS.has(channel) || declaration?.addressing.kind === "self-registered") {
+      continue;
+    }
+    const targetMetadata = safeParseJsonObject(row.targetMetadata);
+    const target = contactRowToNotificationTarget(
+      {
+        address: row.address,
+        account: row.account,
+        label: row.label,
+        targetMetadata,
+      },
+      declaration,
+    );
+    const list = channels[channel] ?? [];
     list.push(target);
-    channels[row.channel] = list;
+    channels[channel] = list;
   }
   const routing = readMigratedOperatorRouting(paths) ?? {};
   return { channels, routing };
@@ -536,9 +596,10 @@ export function readOperatorChannelConfig(
  * Persist operator channel targets and routing onto the primary operator
  * contact card (`contact_channels` + `operator_channel_routing`).
  *
- * Preserves existing row ids and verification state for unchanged rows (so
- * mode `row:<id>` references stay stable) and preserves self-registered order
- * marker rows. Never writes, moves, or deletes `operator.json`.
+ * Preserves existing row ids and positions, keeps self-registered order marker
+ * rows, and NEVER deletes non-operator-owned contact card rows (rows without
+ * `verified = 1, verifiedBy = "operator"`). Never writes, moves, or deletes
+ * `operator.json`.
  */
 export async function writeOperatorChannelConfig(
   document: OperatorChannelConfigDocument,
@@ -563,31 +624,36 @@ export async function writeOperatorChannelConfig(
         )
         .all(contactId) as PersistedRow[];
 
-      const preservedSpecialRows: PersistedRow[] = [];
+      let nextPosition = 0;
+      const keptIds = new Set<string>();
       const existingConfiguredByKey = new Map<string, PersistedRow>();
       for (const row of existingRows) {
+        if (row.position != null && Number.isFinite(Number(row.position)) && Number(row.position) >= nextPosition) {
+          nextPosition = Number(row.position) + 1;
+        }
         const ch = normalizeNotificationChannelId(row.channel);
         if (
           ch === AGENT_CARD_CHANNEL ||
           row.address === SELF_REGISTERED_CHANNEL_ADDRESS ||
           isSelfRegisteredChannelId(ch)
         ) {
-          preservedSpecialRows.push(row);
+          keptIds.add(row.id);
           continue;
+        }
+        // Only operator-owned rows (`verified=1, verifiedBy="operator"`) are
+        // managed by legacy config writers; every other card row is preserved.
+        if (!isOperatorOwnedRow(row)) {
+          keptIds.add(row.id);
         }
         existingConfiguredByKey.set(`${ch}\0${normalizeNotificationAddress(ch, row.address)}`, row);
       }
-
-      const keptIds = new Set<string>(preservedSpecialRows.map((r) => r.id));
-      const seenDesiredIds = new Set<string>();
-      const orderedDesiredIds: string[] = [];
 
       for (const [rawChannel, targets] of Object.entries(desiredChannels)) {
         const channel = normalizeNotificationChannelId(rawChannel);
         if (!channel || channel === AGENT_CARD_CHANNEL || isSelfRegisteredChannelId(channel)) {
           continue;
         }
-        const declaration = readNotificationChannelDeclaration(channel);
+        const declaration = readChannelAddressingCapabilities(channel);
         for (const target of targets) {
           const extracted = extractNotificationTargetFields(channel, target, declaration);
           if (!extracted) {
@@ -597,12 +663,9 @@ export async function writeOperatorChannelConfig(
           const existing = existingConfiguredByKey.get(key);
           if (existing) {
             keptIds.add(existing.id);
-            if (!seenDesiredIds.has(existing.id)) {
-              seenDesiredIds.add(existing.id);
-              orderedDesiredIds.push(existing.id);
-            }
             const existingMeta = safeParseJsonObject(existing.targetMetadata);
             const unchanged =
+              isOperatorOwnedRow(existing) &&
               existing.account === extracted.account &&
               existing.label === extracted.label &&
               shallowEqualRecord(existingMeta, extracted.targetMetadata);
@@ -622,15 +685,22 @@ export async function writeOperatorChannelConfig(
                   existing.id,
                 ),
               );
+              existing.account = extracted.account;
+              existing.label = extracted.label;
+              existing.targetMetadata = serializeMetadata(extracted.targetMetadata);
+              existing.verified = 1;
+              existing.verifiedBy = OPERATOR_VERIFIER;
+              existing.verifiedAt = now;
               channelsChanged = true;
             }
           } else {
             const id = `cch_${randomUUID().replace(/-/g, "")}`;
             const metaJson = serializeMetadata(extracted.targetMetadata);
+            const position = nextPosition++;
             db.prepare(
               `INSERT INTO contact_channels
                  (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, position, label, targetMetadata, createdAt, updatedAt)
-                 VALUES (?, ?, ?, ?, ?, ?, '[]', 0, 1, ?, ?, NULL, 0, ?, ?, ?, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, '[]', 0, 1, ?, ?, NULL, ?, ?, ?, ?, ?)`,
             ).run(
               ...sqlParams(
                 id,
@@ -641,6 +711,7 @@ export async function writeOperatorChannelConfig(
                 extracted.address,
                 OPERATOR_VERIFIER,
                 now,
+                position,
                 extracted.label,
                 metaJson,
                 now,
@@ -648,8 +719,6 @@ export async function writeOperatorChannelConfig(
               ),
             );
             keptIds.add(id);
-            seenDesiredIds.add(id);
-            orderedDesiredIds.push(id);
             existingConfiguredByKey.set(key, {
               id,
               channel,
@@ -657,7 +726,7 @@ export async function writeOperatorChannelConfig(
               address: extracted.address,
               label: extracted.label,
               targetMetadata: metaJson,
-              position: 0,
+              position,
               verified: 1,
               verifiedBy: OPERATOR_VERIFIER,
               verifiedAt: now,
@@ -672,12 +741,6 @@ export async function writeOperatorChannelConfig(
           db.prepare("DELETE FROM contact_channels WHERE id = ?").run(row.id);
           channelsChanged = true;
         }
-      }
-
-      const finalOrder = [...orderedDesiredIds, ...preservedSpecialRows.map((r) => r.id)];
-      const updatePos = db.prepare("UPDATE contact_channels SET position = ? WHERE id = ?");
-      for (let position = 0; position < finalOrder.length; position += 1) {
-        updatePos.run(position, finalOrder[position]);
       }
     }
 

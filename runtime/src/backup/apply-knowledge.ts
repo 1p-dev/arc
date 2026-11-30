@@ -267,6 +267,14 @@ export const contactListApplier: EntityApplier = {
       carried: bundle.pictures,
       targetIdOf: (sourceId) => contactIdMap.get(sourceId) ?? sourceId,
     });
+    const priorPrimaryOperator =
+      targetId === "list_main"
+        ? (db
+            .prepare(
+              "SELECT id FROM contacts WHERE listId = 'list_main' AND kind = 'operator' AND isPrimary = 1 LIMIT 1",
+            )
+            .get() as { id: string } | undefined)
+        : undefined;
     db.prepare("DELETE FROM contact_channels WHERE listId = ? AND contactId != ?").run(
       ...sqlParams(targetId, keptCardId ?? ""),
     );
@@ -286,6 +294,21 @@ export const contactListApplier: EntityApplier = {
           : {}),
         ...avatars.get(sourceId),
       });
+    }
+    if (priorPrimaryOperator) {
+      const restoredPrimaryOperator = db
+        .prepare("SELECT id FROM contacts WHERE listId = 'list_main' AND kind = 'operator' AND isPrimary = 1 LIMIT 1")
+        .get() as { id: string } | undefined;
+      if (restoredPrimaryOperator && restoredPrimaryOperator.id !== priorPrimaryOperator.id) {
+        const existingForRestored = db
+          .prepare("SELECT 1 FROM operator_channel_routing WHERE contactId = ? LIMIT 1")
+          .get(...sqlParams(restoredPrimaryOperator.id));
+        if (!existingForRestored) {
+          db.prepare("UPDATE operator_channel_routing SET contactId = ? WHERE contactId = ?").run(
+            ...sqlParams(restoredPrimaryOperator.id, priorPrimaryOperator.id),
+          );
+        }
+      }
     }
     for (const channel of channels) {
       const sourceId = textFromUnknown(channel.id ?? "");

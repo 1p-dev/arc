@@ -73,12 +73,23 @@ import { readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
+  // Delivery path fails open to in-app only when operator config migration or
+  // read fails (e.g. corrupt operator.json before migration), logging loudly
+  // without writing an empty routing row so D5 ("the inbox always records")
+  // still holds while N-06's `readMigratedOperatorRouting` continues to throw.
   setOperatorConfigReader((): OperatorConfig => {
-    const parsed = readOperatorChannelConfig();
-    return {
-      channels: opNormaliseChannelTargets(parsed.channels),
-      routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
-    };
+    try {
+      const parsed = readOperatorChannelConfig();
+      return {
+        channels: opNormaliseChannelTargets(parsed.channels),
+        routing: (parsed.routing ?? {}) as OperatorConfig["routing"],
+      };
+    } catch (err) {
+      api.logger.error(
+        `[operator-channel] failed to read operator channel config; falling back to in-app delivery only: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { channels: {}, routing: {} };
+    }
   });
 
   // -- requests raised in a pretend project ---------------------------------

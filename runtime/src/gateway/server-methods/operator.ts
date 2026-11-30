@@ -34,7 +34,7 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * box, the one-click nudges, and the Communication settings page.
  *
  * Fourteen methods over the request registry in `channels/operator/registry.ts`
- * and its `operator.json` config store:
+ * and its contact-card-backed config store (`channels/operator/store.ts`):
  *
  *   ask / respondToRequest / cancelRequest       the two-way lifecycle
  *   explainRequest                               "Explain more": not an answer
