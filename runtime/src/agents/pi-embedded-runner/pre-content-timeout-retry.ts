@@ -17,6 +17,7 @@ import {
 
 export {
   assistantMessageHasOutputOrToolCall,
+  attachRetryBudgetRestore,
   createAttemptRetryBudgetCoordinator,
   DEFAULT_FAST_UPSTREAM_TIMEOUT_MAX_ELAPSED_MS,
   DEFAULT_FAST_UPSTREAM_TIMEOUT_MAX_RETRIES,
@@ -25,6 +26,7 @@ export {
   isFastUpstreamTimeoutError,
   isHttp408TimeoutMessage,
   type AttemptRetryBudgetCoordinator,
+  type RetryBudgetLifecycleSessionLike,
   type RetryBudgetSettingsManagerLike,
 } from "./pre-content-timeout-retry-policy.js";
 
@@ -66,6 +68,12 @@ function combineAbortSignals(a: AbortSignal | undefined, b: AbortSignal | undefi
  * pre-output upstream timeouts retry the same model/provider/account 1-2 times
  * with short abortable backoff while the 180s first-content and 5-minute
  * mid-stream stall guards keep immediate failover unchanged.
+ *
+ * Output/tool-call detection is scoped to the failing call itself: a call that
+ * already streamed output or a tool call never silently retries, while a later
+ * call in the same turn (after a prior call completed cleanly) still gets its
+ * fresh fast-timeout retry budget. The wrapper's retry counter resets after
+ * each successful call.
  */
 export function wrapStreamFnPreContentTimeoutRetry(
   baseFn: StreamFn,
@@ -76,6 +84,7 @@ export function wrapStreamFnPreContentTimeoutRetry(
     now?: () => number;
     computeDelayMs?: (attempt: number) => number;
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+    onCallStart?: () => void;
     onRetry?: (event: PreContentTimeoutRetryEvent) => void;
     onRetryExhausted?: (event: PreContentTimeoutRetryExhaustedEvent) => void;
     onTimeoutAfterOutput?: (event: PreContentTimeoutAfterOutputEvent) => void;
@@ -89,9 +98,8 @@ export function wrapStreamFnPreContentTimeoutRetry(
     opts.computeDelayMs ?? ((attempt: number) => computeBackoff(FAST_UPSTREAM_TIMEOUT_BACKOFF_POLICY, attempt));
   const sleep = opts.sleep ?? sleepWithAbort;
 
-  // Turn-scoped: once ANY subcall in this attempt emits text, thinking, or a
-  // tool call (including a tool-call-only response), never silently retry.
-  let turnEmittedOutputOrToolCall = false;
+  // Resets after each successful call so follow-up calls in a multi-step turn
+  // get a fresh budget while consecutive failed calls stay bounded.
   let fastTimeoutRetriesUsed = 0;
 
   const notifySafely = (fn: (() => void) | undefined) => {
@@ -106,6 +114,7 @@ export function wrapStreamFnPreContentTimeoutRetry(
   };
 
   return (model, context, options) => {
+    notifySafely(opts.onCallStart);
     const output = createAssistantMessageEventStream();
     const signal = combineAbortSignals(options?.signal, opts.runAbortSignal);
     const callOptions = signal ? { ...options, signal } : options;
@@ -129,10 +138,7 @@ export function wrapStreamFnPreContentTimeoutRetry(
       if (signal?.aborted) {
         return "abort";
       }
-      const emitted =
-        turnEmittedOutputOrToolCall ||
-        failure.callEmitted ||
-        assistantMessageHasOutputOrToolCall(failure.assistantMessage);
+      const emitted = failure.callEmitted || assistantMessageHasOutputOrToolCall(failure.assistantMessage);
       const fastTimeout = isFastUpstreamTimeoutError({
         error: failure.error,
         message: failure.message,
@@ -141,7 +147,6 @@ export function wrapStreamFnPreContentTimeoutRetry(
       });
 
       if (emitted) {
-        turnEmittedOutputOrToolCall = true;
         if (fastTimeout) {
           notifySafely(() =>
             opts.onTimeoutAfterOutput?.({
@@ -227,7 +232,6 @@ export function wrapStreamFnPreContentTimeoutRetry(
               }
               if (eventEmitsOutputOrToolCall(event)) {
                 callEmitted = true;
-                turnEmittedOutputOrToolCall = true;
               }
               const action = await decideRetry({
                 message: event.error.errorMessage ?? "",
@@ -250,10 +254,7 @@ export function wrapStreamFnPreContentTimeoutRetry(
             }
 
             if (event.type === "done") {
-              if (eventEmitsOutputOrToolCall(event)) {
-                callEmitted = true;
-                turnEmittedOutputOrToolCall = true;
-              }
+              fastTimeoutRetriesUsed = 0;
               flushPending();
               output.push(event);
               output.end();
@@ -262,14 +263,13 @@ export function wrapStreamFnPreContentTimeoutRetry(
 
             if (eventEmitsOutputOrToolCall(event)) {
               callEmitted = true;
-              turnEmittedOutputOrToolCall = true;
               streamedToOutput = true;
               flushPending();
               output.push(event);
               continue;
             }
 
-            if (streamedToOutput || turnEmittedOutputOrToolCall || fastTimeoutRetriesUsed >= maxRetries) {
+            if (streamedToOutput || fastTimeoutRetriesUsed >= maxRetries) {
               streamedToOutput = true;
               flushPending();
               output.push(event);
@@ -286,7 +286,6 @@ export function wrapStreamFnPreContentTimeoutRetry(
           if (result.stopReason === "error" && !signal?.aborted) {
             if (assistantMessageHasOutputOrToolCall(result)) {
               callEmitted = true;
-              turnEmittedOutputOrToolCall = true;
             }
             const action = await decideRetry({
               message: result.errorMessage ?? "",
@@ -301,8 +300,8 @@ export function wrapStreamFnPreContentTimeoutRetry(
               finishAborted();
               return;
             }
-          } else if (assistantMessageHasOutputOrToolCall(result)) {
-            turnEmittedOutputOrToolCall = true;
+          } else if (result.stopReason !== "aborted") {
+            fastTimeoutRetriesUsed = 0;
           }
           flushPending();
           output.end(result);

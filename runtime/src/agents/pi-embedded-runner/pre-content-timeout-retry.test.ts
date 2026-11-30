@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback } from "../model-fallback.js";
 import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
 import {
+  attachRetryBudgetRestore,
   createAttemptRetryBudgetCoordinator,
   isFastUpstreamTimeoutError,
   wrapStreamFnPreContentTimeoutRetry,
@@ -144,14 +145,16 @@ async function createRealPiRetrySession(params: {
   });
 
   const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
-  const onRetry = vi.fn(() => retryBudget.onRetry());
-  const onRetryExhausted = vi.fn(() => retryBudget.onRetryExhausted());
-  const onTimeoutAfterOutput = vi.fn(() => retryBudget.onTimeoutAfterOutput());
+  const cleanupRestore = attachRetryBudgetRestore(session, retryBudget);
+  const onRetry = vi.fn();
+  const onRetryExhausted = vi.fn(() => retryBudget.suppressPiRetryForCurrentCall());
+  const onTimeoutAfterOutput = vi.fn(() => retryBudget.suppressPiRetryForCurrentCall());
 
   const retryWrapped = wrapStreamFnPreContentTimeoutRetry(params.baseStreamFn, {
     maxRetries: retryBudget.maxFastTimeoutRetries,
     computeDelayMs: params.computeDelayMs ?? (() => 1),
     ...(params.sleep ? { sleep: params.sleep } : {}),
+    onCallStart: () => retryBudget.restore(),
     onRetry,
     onRetryExhausted,
     onTimeoutAfterOutput,
@@ -171,15 +174,23 @@ async function createRealPiRetrySession(params: {
     }
   });
 
+  const dispose = () => {
+    cleanupRestore();
+    retryBudget.restore();
+    session.dispose();
+  };
+
   return {
     session,
     settingsManager,
+    retryBudget,
     retryEvents,
     onRetry,
     onRetryExhausted,
     onTimeoutAfterOutput,
     onTimeout,
     onStall,
+    dispose,
   };
 }
 
@@ -264,22 +275,61 @@ describe("isFastUpstreamTimeoutError", () => {
 });
 
 describe("createAttemptRetryBudgetCoordinator", () => {
-  it("caps fast-timeout retries at 2 and never touches settings until a fast-timeout hook fires", () => {
-    const applyOverrides = vi.fn();
-    const coordinator = createAttemptRetryBudgetCoordinator({
-      getRetrySettings: () => ({ enabled: true, maxRetries: 3 }),
-      applyOverrides,
-    });
+  it("suppresses Pi retries only for the failing call and restores the exact original budget", () => {
+    const settingsManager = SettingsManager.inMemory({ retry: { enabled: true, maxRetries: 3 } });
+    const applySpy = vi.spyOn(settingsManager, "applyOverrides");
+    const coordinator = createAttemptRetryBudgetCoordinator(settingsManager);
 
     expect(coordinator.maxFastTimeoutRetries).toBe(2);
-    expect(applyOverrides).not.toHaveBeenCalled();
+    expect(applySpy).not.toHaveBeenCalled();
 
-    coordinator.onRetry();
-    expect(applyOverrides).toHaveBeenLastCalledWith({ retry: { maxRetries: 2 } });
-    coordinator.onRetry();
-    expect(applyOverrides).toHaveBeenLastCalledWith({ retry: { maxRetries: 1 } });
-    coordinator.onRetryExhausted();
-    expect(applyOverrides).toHaveBeenLastCalledWith({ retry: { maxRetries: 0 } });
+    coordinator.suppressPiRetryForCurrentCall();
+    expect(settingsManager.getRetrySettings().maxRetries).toBe(0);
+
+    coordinator.restore();
+    expect(settingsManager.getRetrySettings().maxRetries).toBe(3);
+
+    // Idempotent when not currently suppressed.
+    const callsAfterRestore = applySpy.mock.calls.length;
+    coordinator.restore();
+    expect(applySpy).toHaveBeenCalledTimes(callsAfterRestore);
+  });
+
+  it("restores Pi retry budget on compaction_start and agent_settled lifecycle events", () => {
+    const settingsManager = SettingsManager.inMemory({ retry: { enabled: true, maxRetries: 2 } });
+    const coordinator = createAttemptRetryBudgetCoordinator(settingsManager);
+    const listeners: Array<(event: { type?: string }) => void> = [];
+    const unsubscribe = attachRetryBudgetRestore(
+      {
+        subscribe: (listener) => {
+          listeners.push(listener);
+          return () => {
+            const index = listeners.indexOf(listener);
+            if (index >= 0) {
+              listeners.splice(index, 1);
+            }
+          };
+        },
+      },
+      coordinator,
+    );
+
+    coordinator.suppressPiRetryForCurrentCall();
+    expect(settingsManager.getRetrySettings().maxRetries).toBe(0);
+    for (const listener of listeners) {
+      listener({ type: "compaction_start" });
+    }
+    expect(settingsManager.getRetrySettings().maxRetries).toBe(2);
+
+    coordinator.suppressPiRetryForCurrentCall();
+    expect(settingsManager.getRetrySettings().maxRetries).toBe(0);
+    for (const listener of listeners) {
+      listener({ type: "agent_settled" });
+    }
+    expect(settingsManager.getRetrySettings().maxRetries).toBe(2);
+
+    unsubscribe();
+    expect(listeners).toHaveLength(0);
   });
 
   it("honors explicit disabled or zero retry settings", () => {
@@ -343,7 +393,7 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
     }
   });
 
-  it("exhausts its bounded retry budget then triggers one normal model fallback", async () => {
+  it("exhausts its bounded retry budget (at most 3 calls) then triggers one normal model fallback", async () => {
     const delays: number[] = [];
     const onRetryExhausted = vi.fn();
     const baseFn = vi.fn<StreamFn>(() => makeErrorStream("408 Request timed out."));
@@ -460,7 +510,7 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
     }
   });
 
-  it("never retries after partial text output has been emitted", async () => {
+  it("never retries a 408 mid-stream in the same call after partial text output", async () => {
     const onRetry = vi.fn();
     const onTimeoutAfterOutput = vi.fn();
     const baseFn = vi.fn<StreamFn>(() => {
@@ -494,7 +544,7 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
     expect(events.at(-1)?.type).toBe("error");
   });
 
-  it("never retries after a mid-stream tool call with no text", async () => {
+  it("never retries a 408 mid-stream in the same call after a tool call with no text", async () => {
     const onRetry = vi.fn();
     const onTimeoutAfterOutput = vi.fn();
     const toolPartial = makeToolCallOnlyMessage();
@@ -528,23 +578,25 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
     expect(events.at(-1)?.type).toBe("error");
   });
 
-  it("never retries a follow-up subcall after a tool-call-only response in the same turn", async () => {
+  it("retries a fast pre-content 408 on call 2 after call 1 completed with text", async () => {
     const onRetry = vi.fn();
     const onTimeoutAfterOutput = vi.fn();
     let callCount = 0;
     const baseFn = vi.fn<StreamFn>(() => {
       callCount += 1;
       if (callCount === 1) {
-        const stream = createAssistantMessageEventStream();
-        stream.push({ type: "done", reason: "toolUse", message: makeToolCallOnlyMessage() });
-        stream.end();
-        return stream;
+        return makeTextStream("FIRST_DONE");
       }
-      return makeErrorStream("408 Request timed out.");
+      if (callCount === 2) {
+        return makeErrorStream("408 Request timed out.");
+      }
+      return makeTextStream("SECOND_RECOVERED");
     });
 
     const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
       maxRetries: 2,
+      computeDelayMs: () => 1,
+      sleep: async () => {},
       onRetry,
       onTimeoutAfterOutput,
     });
@@ -553,10 +605,59 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
     expect(firstEvents.at(-1)?.type).toBe("done");
 
     const secondEvents = await collectEvents(wrapped(model, { messages: [] }));
-    expect(secondEvents.at(-1)?.type).toBe("error");
-    expect(baseFn).toHaveBeenCalledTimes(2);
-    expect(onRetry).not.toHaveBeenCalled();
-    expect(onTimeoutAfterOutput).toHaveBeenCalledOnce();
+    const secondDone = secondEvents.at(-1);
+    expect(secondDone?.type).toBe("done");
+    if (secondDone?.type === "done") {
+      expect(secondDone.message.content).toEqual([{ type: "text", text: "SECOND_RECOVERED" }]);
+    }
+    expect(baseFn).toHaveBeenCalledTimes(3);
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(onTimeoutAfterOutput).not.toHaveBeenCalled();
+  });
+
+  it("retries a fast pre-content 408 on call 2 after call 1 completed with a tool-call-only response and resets retry count on success", async () => {
+    const onRetry = vi.fn();
+    const onTimeoutAfterOutput = vi.fn();
+    let callCount = 0;
+    const baseFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      // Call 1: 408 once, then succeeds with tool-call-only response (uses 1 retry, then resets).
+      if (callCount === 1) {
+        return makeErrorStream("408 Request timed out.");
+      }
+      if (callCount === 2) {
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: "done", reason: "toolUse", message: makeToolCallOnlyMessage() });
+        stream.end();
+        return stream;
+      }
+      // Call 2: 408 twice, then succeeds on retry 2 (proving retry counter reset after call 1).
+      if (callCount === 3 || callCount === 4) {
+        return makeErrorStream("408 Request timed out.");
+      }
+      return makeTextStream("AFTER_TOOL_OK");
+    });
+
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      maxRetries: 2,
+      computeDelayMs: () => 1,
+      sleep: async () => {},
+      onRetry,
+      onTimeoutAfterOutput,
+    });
+
+    const firstEvents = await collectEvents(wrapped(model, { messages: [] }));
+    expect(firstEvents.at(-1)?.type).toBe("done");
+
+    const secondEvents = await collectEvents(wrapped(model, { messages: [] }));
+    const secondDone = secondEvents.at(-1);
+    expect(secondDone?.type).toBe("done");
+    if (secondDone?.type === "done") {
+      expect(secondDone.message.content).toEqual([{ type: "text", text: "AFTER_TOOL_OK" }]);
+    }
+    expect(baseFn).toHaveBeenCalledTimes(5);
+    expect(onRetry).toHaveBeenCalledTimes(3);
+    expect(onTimeoutAfterOutput).not.toHaveBeenCalled();
   });
 
   it("cancels immediately during backoff without retrying or falling over", async () => {
@@ -594,10 +695,11 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
 });
 
 describe("bounded retries across layers with real Pi AgentSession", () => {
-  it("bounds fast pre-content 408 retries to 2 across wrapper and Pi AgentSession, then falls over once", async () => {
+  it("bounds total calls per candidate to at most 3 on persistent fast 408, falls over once, and restores Pi budget", async () => {
     const baseStreamFn = vi.fn<StreamFn>(() => makeErrorStream("408 Request timed out."));
     const candidateCalls: string[] = [];
     let observedRetryEvents: AgentSessionEvent[] = [];
+    let maxRetriesAfterPrompt: number | undefined;
 
     const result = await runWithModelFallback({
       cfg: undefined,
@@ -616,13 +718,15 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
         try {
           await harness.session.prompt("hello");
           observedRetryEvents = harness.retryEvents;
+          // agent_settled restores Pi's budget right after _prepareRetry declines.
+          maxRetriesAfterPrompt = harness.settingsManager.getRetrySettings().maxRetries;
           const lastMessage = harness.session.agent.state.messages.at(-1);
           if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
             throw new Error(lastMessage.errorMessage);
           }
           throw new Error("expected exhausted 408 error");
         } finally {
-          harness.session.dispose();
+          harness.dispose();
         }
       },
     });
@@ -632,6 +736,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
     // 1 initial + 2 fast-timeout retries = 3 total calls (never multiplied by Pi's auto-retry).
     expect(baseStreamFn).toHaveBeenCalledTimes(3);
     expect(observedRetryEvents).toEqual([]);
+    expect(maxRetriesAfterPrompt).toBe(2);
     expect(result.attempts).toHaveLength(1);
     expect(result.attempts[0]).toMatchObject({
       provider: model.provider,
@@ -640,7 +745,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
     });
   });
 
-  it("prevents Pi AgentSession from silently replaying a 408 after partial text output", async () => {
+  it("prevents Pi AgentSession from silently replaying a 408 mid-stream after partial text, then restores Pi budget", async () => {
     const baseStreamFn = vi.fn<StreamFn>(() => {
       const stream = createAssistantMessageEventStream();
       const partial = makeAssistantMessage({ content: [{ type: "text", text: "Half answer" }] });
@@ -669,12 +774,13 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
       expect(harness.onRetry).not.toHaveBeenCalled();
       expect(harness.onTimeoutAfterOutput).toHaveBeenCalledOnce();
       expect(harness.retryEvents).toEqual([]);
+      expect(harness.settingsManager.getRetrySettings().maxRetries).toBe(2);
     } finally {
-      harness.session.dispose();
+      harness.dispose();
     }
   });
 
-  it("prevents silent replay after a tool-call-only response when the next call hits 408", async () => {
+  it("retries a pre-content 408 on call 2 after a completed tool-call-only call 1 without replaying the tool", async () => {
     const probeExecute = vi.fn(async () => ({
       content: [{ type: "text" as const, text: "TOOL_DONE" }],
       details: {},
@@ -696,7 +802,10 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
         stream.end();
         return stream;
       }
-      return makeErrorStream("408 Request timed out.");
+      if (callCount === 2) {
+        return makeErrorStream("408 Request timed out.");
+      }
+      return makeTextStream("FINAL_AFTER_TOOL_OK");
     });
 
     const harness = await createRealPiRetrySession({
@@ -707,12 +816,79 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
     try {
       await harness.session.prompt("run probe");
       expect(probeExecute).toHaveBeenCalledOnce();
-      expect(baseStreamFn).toHaveBeenCalledTimes(2);
-      expect(harness.onRetry).not.toHaveBeenCalled();
-      expect(harness.onTimeoutAfterOutput).toHaveBeenCalledOnce();
+      expect(baseStreamFn).toHaveBeenCalledTimes(3);
+      expect(harness.onRetry).toHaveBeenCalledOnce();
+      expect(harness.onTimeoutAfterOutput).not.toHaveBeenCalled();
       expect(harness.retryEvents).toEqual([]);
+      expect(harness.settingsManager.getRetrySettings().maxRetries).toBe(2);
+      expect(harness.session.agent.state.messages.at(-1)).toMatchObject({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "FINAL_AFTER_TOOL_OK" }],
+      });
     } finally {
-      harness.session.dispose();
+      harness.dispose();
+    }
+  });
+
+  it("gives a later 429 Pi's full 2 retries after an earlier call recovered via wrapper retry", async () => {
+    const probeExecute = vi.fn(async () => ({
+      content: [{ type: "text" as const, text: "TOOL_DONE" }],
+      details: {},
+    }));
+    const probeTool = {
+      name: "probe_tool",
+      label: "probe_tool",
+      description: "Deterministic tool call",
+      parameters: Type.Object({}),
+      execute: async () => await probeExecute(),
+    } satisfies ToolDefinition;
+
+    let callCount = 0;
+    const baseStreamFn = vi.fn<StreamFn>(() => {
+      callCount += 1;
+      // Call 1: fast 408 recovered via wrapper retry -> emits tool call.
+      if (callCount === 1) {
+        return makeErrorStream("408 Request timed out.");
+      }
+      if (callCount === 2) {
+        const stream = createAssistantMessageEventStream();
+        stream.push({ type: "done", reason: "toolUse", message: makeToolCallOnlyMessage("probe_tool") });
+        stream.end();
+        return stream;
+      }
+      // Call 2: transient 429 twice -> Pi AgentSession must still have its full 2 retries.
+      if (callCount === 3 || callCount === 4) {
+        return makeErrorStream("429 Too Many Requests");
+      }
+      return makeTextStream("RECOVERED_AFTER_429_PI_RETRIES");
+    });
+
+    const harness = await createRealPiRetrySession({
+      baseStreamFn,
+      customTools: [probeTool],
+      retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+    });
+    try {
+      await harness.session.prompt("run probe");
+      expect(probeExecute).toHaveBeenCalledOnce();
+      expect(baseStreamFn).toHaveBeenCalledTimes(5);
+      expect(harness.onRetry).toHaveBeenCalledOnce();
+      expect(harness.onRetryExhausted).not.toHaveBeenCalled();
+      expect(harness.settingsManager.getRetrySettings().maxRetries).toBe(2);
+      const retryStarts = harness.retryEvents.filter((event) => event.type === "auto_retry_start");
+      expect(retryStarts).toHaveLength(2);
+      expect(retryStarts).toMatchObject([
+        { type: "auto_retry_start", attempt: 1, maxAttempts: 2 },
+        { type: "auto_retry_start", attempt: 2, maxAttempts: 2 },
+      ]);
+      expect(harness.session.agent.state.messages.at(-1)).toMatchObject({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "RECOVERED_AFTER_429_PI_RETRIES" }],
+      });
+    } finally {
+      harness.dispose();
     }
   });
 
@@ -748,7 +924,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
         content: [{ type: "text", text: "CONTINUED_OK" }],
       });
     } finally {
-      harness.session.dispose();
+      harness.dispose();
     }
   });
 
@@ -774,7 +950,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
       expect(harness.onTimeoutAfterOutput).not.toHaveBeenCalled();
       expect(harness.retryEvents.map((event) => event.type)).toEqual(["auto_retry_start", "auto_retry_end"]);
     } finally {
-      harness.session.dispose();
+      harness.dispose();
     }
   });
 });

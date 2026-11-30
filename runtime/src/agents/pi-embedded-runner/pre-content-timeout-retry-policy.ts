@@ -34,21 +34,37 @@ export type RetryBudgetSettingsManagerLike = {
   applyOverrides?: (overrides: { retry: { maxRetries?: number } }) => void;
 };
 
+export type RetryBudgetLifecycleSessionLike = {
+  subscribe?: (listener: (event: { type?: string }) => void) => (() => void) | void;
+};
+
 export type AttemptRetryBudgetCoordinator = {
   readonly maxFastTimeoutRetries: number;
-  onRetry: () => void;
-  onRetryExhausted: () => void;
-  onTimeoutAfterOutput: () => void;
+  /**
+   * Temporarily suppress Pi's in-memory `AgentSession` auto-retry for the
+   * current failing call only (after fast-timeout exhaustion or a mid-stream
+   * fast timeout in that same call). Never called on recovered calls or other
+   * error classes.
+   */
+  suppressPiRetryForCurrentCall: () => void;
+  /**
+   * Restore Pi's original in-memory `retry.maxRetries` immediately once the
+   * suppressed failing call has handed off (before compaction, branch
+   * summaries, or any subsequent provider call).
+   */
+  restore: () => void;
 };
 
 /**
- * Coordinates the attempt's fast pre-content timeout retries with Pi's
- * in-memory `AgentSession` retry budget so retries stay strictly bounded across
- * layers without touching any other error class or writing to disk.
+ * Coordinates the fast pre-content timeout wrapper with Pi's in-memory
+ * `AgentSession` retry budget so retries stay strictly bounded for the failing
+ * call without reducing retries for later 429/503 calls, compaction, or branch
+ * summaries.
  *
- * `settingsManager.applyOverrides` is only called when this attempt actually
- * consumes/exhausts a fast-timeout retry or suppresses a post-output timeout
- * retry; non-timeout errors never modify Pi's retry settings.
+ * `settingsManager.applyOverrides` is only called when a failing call needs
+ * Pi's retry suppressed (`suppressPiRetryForCurrentCall`) and then restored
+ * (`restore`); calls that succeed (including after a wrapper retry) and
+ * non-timeout errors never touch Pi's retry settings.
  */
 export function createAttemptRetryBudgetCoordinator(
   settingsManager: RetryBudgetSettingsManagerLike | undefined,
@@ -63,27 +79,64 @@ export function createAttemptRetryBudgetCoordinator(
       ? Math.max(0, Math.floor(rawSettings.maxRetries))
       : cap;
   const maxFastTimeoutRetries = retryEnabled ? Math.min(cap, configuredMaxRetries) : 0;
-  let remainingPiRetries = retryEnabled ? configuredMaxRetries : 0;
 
-  const setPiMaxRetries = (next: number) => {
-    remainingPiRetries = Math.max(0, next);
-    if (typeof settingsManager?.applyOverrides === "function") {
-      settingsManager.applyOverrides({ retry: { maxRetries: remainingPiRetries } });
-    }
-  };
+  let savedMaxRetries: number | undefined;
 
   return {
     maxFastTimeoutRetries,
-    onRetry: () => {
-      setPiMaxRetries(remainingPiRetries - 1);
+    suppressPiRetryForCurrentCall: () => {
+      if (typeof settingsManager?.applyOverrides !== "function") {
+        return;
+      }
+      if (savedMaxRetries === undefined) {
+        const current =
+          typeof settingsManager.getRetrySettings === "function" ? settingsManager.getRetrySettings() : undefined;
+        if (current?.enabled === false) {
+          return;
+        }
+        const currentMax =
+          typeof current?.maxRetries === "number" && Number.isFinite(current.maxRetries)
+            ? Math.max(0, Math.floor(current.maxRetries))
+            : configuredMaxRetries;
+        if (currentMax === 0) {
+          return;
+        }
+        savedMaxRetries = currentMax;
+      }
+      settingsManager.applyOverrides({ retry: { maxRetries: 0 } });
     },
-    onRetryExhausted: () => {
-      setPiMaxRetries(0);
-    },
-    onTimeoutAfterOutput: () => {
-      setPiMaxRetries(0);
+    restore: () => {
+      if (savedMaxRetries === undefined) {
+        return;
+      }
+      const toRestore = savedMaxRetries;
+      savedMaxRetries = undefined;
+      if (typeof settingsManager?.applyOverrides === "function") {
+        settingsManager.applyOverrides({ retry: { maxRetries: toRestore } });
+      }
     },
   };
+}
+
+/**
+ * Restores a suppressed Pi retry budget on session lifecycle boundaries that
+ * run immediately after `_prepareRetry` declines a retry: before Pi's
+ * auto-compaction reads `getRetrySettings()` (`compaction_start`) and as soon
+ * as the agent run settles (`agent_settled`).
+ */
+export function attachRetryBudgetRestore(
+  session: RetryBudgetLifecycleSessionLike | undefined,
+  coordinator: Pick<AttemptRetryBudgetCoordinator, "restore">,
+): () => void {
+  if (typeof session?.subscribe !== "function") {
+    return () => {};
+  }
+  const unsubscribe = session.subscribe((event) => {
+    if (event?.type === "compaction_start" || event?.type === "agent_settled") {
+      coordinator.restore();
+    }
+  });
+  return typeof unsubscribe === "function" ? unsubscribe : () => {};
 }
 
 function readHttpStatusFromText(raw: string): number | undefined {
