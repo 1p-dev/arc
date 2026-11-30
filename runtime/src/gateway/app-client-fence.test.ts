@@ -261,6 +261,7 @@ describe("an Arc app's connection at the method gate", () => {
       "providers.confirmPlaces",
       "providers.setAccountPlace",
       "providers.setAgentUse",
+      "providers.retarget",
       "providers.setBilling",
       "providers.setModelBilling",
       "routers.panel.status",

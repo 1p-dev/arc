@@ -454,6 +454,7 @@ const ADVERTISED = [
   "providers.confirmPlaces",
   "providers.probe",
   "providers.redeemPlaceGrant",
+  "providers.retarget",
   "providers.set",
   "providers.setAccountDisabled",
   "providers.setAccountName",

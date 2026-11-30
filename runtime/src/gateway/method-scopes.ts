@@ -1114,6 +1114,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // method too, since an agent's tool reaches the gateway over the loopback with this scope. Agents set it through
     // the `providers` tool's confirm step instead.
     "providers.setAgentUse",
+    // Moving one connection's references onto another (router plan B-7): it moves where chats bill, so the operator's
+    // own connection alone, checked inside the method too; agents move them through the `providers` tool's retarget,
+    // which asks them to confirm.
+    "providers.retarget",
     // Owner-set router/custom connection billing (A-1129-01, D-1130): strictly operator-only, also checked via
     // `isOperatorCaller(client)` inside the handlers so loopback agent tools and non-owner apps are refused.
     "providers.setBilling",
