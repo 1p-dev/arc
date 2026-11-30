@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ollamaPlugin from "../../../extensions/ollama/index.js";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { __resetUsageFormatCachesForTest, resolveModelCostConfig } from "../../utils/usage-format.js";
@@ -11,6 +14,17 @@ import {
 import { discoveredModelFromRaw, parseOpenAICompatModelEntry } from "../models-config.providers.discovery.js";
 import { clearDiscoveredModelMetadata, setDiscoveredModelMetadata } from "../providers/router-feature-carry.js";
 import { flushRouterCaches, resolveProviderFlagships } from "./router.js";
+
+// Bundled plugins through vitest's own import, not the plugin loader: loadModelCatalog's
+// provider hooks reach the loader, which would jiti-transpile the runtime's source
+// graph behind ollama and player-one-models, 110 s alone on a light runner
+// (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([ollamaPlugin, playerOneModelsPlugin]);
 
 afterEach(() => {
   clearDiscoveredModelMetadata();
