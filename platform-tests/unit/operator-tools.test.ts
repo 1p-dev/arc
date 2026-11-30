@@ -471,7 +471,7 @@ describe("operator_open_chat (B3)", () => {
     expect(sent).toEqual([]);
     expect(getOperatorRequest(answer.requestId)).toMatchObject({
       question: "Learn the memory systems",
-      urgency: "fyi",
+      urgency: "low",
       channels: ["in-app"],
       status: "pending",
       source: { kind: "agent", agentId: "main" },

@@ -20,7 +20,6 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { ProgramIcon } from "@/components/permissions/PermissionModeBadge";
 import {
-  isUrgentNotificationLevel,
   useJobsApi,
   useOperatorInbox,
   useOperatorRequests,
@@ -28,6 +27,7 @@ import {
   type OperatorRequest,
   type Run,
 } from "@/gateway/jobsApi";
+import { isUrgentNotificationLevel } from "@/lib/notification-level";
 import { useGateway } from "@/gateway/hooks";
 import {
   approvalProgramsOf,

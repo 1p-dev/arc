@@ -85,8 +85,11 @@ describe("the questions tool's contract", () => {
       "answered_here",
       "remind",
     ]);
-    expect(tool.parameters.properties.urgency.enum).toEqual(["quiet", "normal", "urgent"]);
-    expect(tool.parameters.properties.reason.enum).toEqual(["answered_in_chat", "out_of_date"]);
+    expect(tool.parameters.properties.urgency.enum).toEqual(["urgent", "normal", "low", "critical", "quiet", "fyi"]);
+    expect(tool.parameters.properties.reason).toEqual({
+      type: "string",
+      description: expect.stringContaining("answered_in_chat"),
+    });
   });
 
   it("offers no way to switch a reminder off or to name the channels", () => {

@@ -501,7 +501,7 @@ describe("a chat replaces a question with a new one", () => {
       urgency: "quiet",
     });
 
-    expect(replaced).toMatchObject({ ok: true, replaced: old, urgency: "quiet" });
+    expect(replaced).toMatchObject({ ok: true, replaced: old, urgency: "normal" });
     const fresh = (replaced as { requestId: string }).requestId;
     expect(fresh).not.toBe(old);
     expect(getOperatorRequest(old)).toMatchObject({

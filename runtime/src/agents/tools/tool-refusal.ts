@@ -496,6 +496,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unauthorized",
   "address_in_use",
   "artifact_unavailable",
+  // operator_ask / operator_notify / questions: urgency outside urgent/normal/low and legacy aliases (N-08).
+  "bad_urgency",
   "flowdown_build_caller_inactive",
   "flowdown_build_caller_invalid",
   "flowdown_build_scope_mismatch",

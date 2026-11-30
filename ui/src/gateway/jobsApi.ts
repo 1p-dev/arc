@@ -12,6 +12,7 @@ import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
 import { describeCooldownReason } from "@/lib/cooldown-copy";
 import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
+import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
@@ -2198,13 +2199,6 @@ export type OperatorRequestAction =
       kind: "restore_settings";
       label?: string;
     };
-
-export type NotificationLevel = "urgent" | "normal" | "low";
-
-export function isUrgentNotificationLevel(value: string | undefined): boolean {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === "urgent" || normalized === "critical";
-}
 
 export type OperatorRequest = {
   id: string;

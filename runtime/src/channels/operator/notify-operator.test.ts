@@ -61,7 +61,9 @@ async function call(method: string, params: Record<string, unknown>, client?: un
 
 function rows(): Array<Record<string, unknown>> {
   return getOrchestrationDb()
-    .prepare("SELECT question, source, status, cancelReason, answeredVia, answeredFrom FROM operator_requests")
+    .prepare(
+      "SELECT question, source, urgency, reason, status, cancelReason, answeredVia, answeredFrom FROM operator_requests",
+    )
     .all() as Array<Record<string, unknown>>;
 }
 

@@ -734,11 +734,14 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       if (!reasonCheck.ok) {
         throw new Error(`${reasonCheck.error}: ${reasonCheck.message}`);
       }
-      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message, reasonCheck.reason], {
-        agentId: run.agentId,
-        sessionId: run.sessionId,
-        projectId: run.projectId,
-      });
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
+        reasonCheck.reason ? [message, reasonCheck.reason] : [message],
+        {
+          agentId: run.agentId,
+          sessionId: run.sessionId,
+          projectId: run.projectId,
+        },
+      );
       if (!wsCheck.ok) {
         throw new Error(`workspace_access_denied: ${wsCheck.message}`);
       }
@@ -786,11 +789,14 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
         throw new Error(`${reasonCheck.error}: ${reasonCheck.message}`);
       }
       const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
-      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([question, context, reasonCheck.reason], {
-        agentId: run.agentId,
-        sessionId: run.sessionId,
-        projectId: run.projectId,
-      });
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
+        reasonCheck.reason ? [question, context, reasonCheck.reason] : [question, context],
+        {
+          agentId: run.agentId,
+          sessionId: run.sessionId,
+          projectId: run.projectId,
+        },
+      );
       if (!wsCheck.ok) {
         throw new Error(`workspace_access_denied: ${wsCheck.message}`);
       }

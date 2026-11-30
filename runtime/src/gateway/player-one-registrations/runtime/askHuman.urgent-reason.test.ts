@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addChannel, addContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
+import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
 import { createRun } from "../../../flowdown/store/runs.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { registerAskHumanVerbs } from "./askHuman.js";
 
-const mockSend = vi.fn(async () => ({ ok: true as const, messageId: "m-1" }));
+const mockSend = vi.fn<(...args: unknown[]) => Promise<{ ok: true; messageId: string }>>(async () => ({
+  ok: true,
+  messageId: "m-1",
+}));
 
 vi.mock("../../../channels/runtime-channel-send.js", () => ({
   sendRuntimeChannelMessage: (...args: unknown[]) => mockSend(...args),
@@ -25,16 +28,21 @@ function makeApi() {
   const api = {
     registerGatewayMethod: (
       name: string,
-      handler: (opts: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => void,
+      handler: (opts: {
+        params?: Record<string, unknown>;
+        respond: (ok: boolean, payload?: unknown) => void;
+      }) => Promise<void> | void,
     ) => {
       methods.set(name, async (params) => {
         let out: unknown;
-        await handler({
-          params,
-          respond: (ok, payload) => {
-            out = ok ? payload : { ok: false, payload };
-          },
-        });
+        await Promise.resolve(
+          handler({
+            params,
+            respond: (ok, payload) => {
+              out = ok ? payload : { ok: false, payload };
+            },
+          }),
+        );
         return out;
       });
     },
@@ -59,12 +67,16 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
     const { call } = makeApi();
     const run = createRun({
       flowName: "billing-alerts",
+      flowPath: "/tmp/billing-alerts/FLOW.md",
       workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
-      input: {},
+      projectId: "proj-test",
+      agentId: "main",
+      sessionId: "sess-test",
+      inputs: {},
       triggeredBy: { kind: "manual", ref: "test" },
     });
 
-    const contact = addContact({
+    const contact = createContact({
       displayName: "Ops On-Call",
       kind: "operator",
       isPrimary: true,
