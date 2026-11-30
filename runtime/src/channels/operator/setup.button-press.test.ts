@@ -156,12 +156,16 @@ afterEach(() => {
 });
 
 describe("operator channel unified button press seam", () => {
-  it("registers opr, opx, and exa once for every channel", () => {
-    for (const channel of ["telegram", "slack", "discord", "future-channel"]) {
+  it("registers opr, opx, and exa once for interactive-dispatch channels and not non-dispatch channels", () => {
+    for (const channel of ["telegram", "slack", "discord"]) {
       expect(hasCoreInteractiveHandler(channel, `${OPERATOR_CHOICE_PREFIX}:req-1:0`)).toBe(true);
       expect(hasCoreInteractiveHandler(channel, `${OPERATOR_EXPLAIN_PREFIX}:req-1`)).toBe(true);
       expect(hasCoreInteractiveHandler(channel, `${EXEC_APPROVAL_CHOICE_PREFIX}:app-1:allow-once`)).toBe(true);
       expect(hasPluginInteractiveHandler(channel, `${OPERATOR_CHOICE_PREFIX}:req-1:0`)).toBe(true);
+    }
+    for (const channel of ["whatsapp", "signal", "email"]) {
+      expect(hasCoreInteractiveHandler(channel, `${OPERATOR_CHOICE_PREFIX}:req-1:0`)).toBe(false);
+      expect(hasPluginInteractiveHandler(channel, `${OPERATOR_CHOICE_PREFIX}:req-1:0`)).toBe(false);
     }
   });
 
@@ -327,6 +331,24 @@ describe("operator channel unified button press seam", () => {
         isForum: false,
         auth: { isAuthorizedSender: true },
         callbackMessage: { messageId: 2, chatId: "1001" },
+      },
+      respond: makeTelegramRespond(tgAck),
+    });
+
+    // Telegram group press EVEN WHEN pressed by the operator `1001`
+    await dispatchPluginInteractiveHandler({
+      channel: "telegram",
+      data: `${OPERATOR_CHOICE_PREFIX}:${requestId}:0`,
+      callbackId: "cb-tg-group",
+      ctx: {
+        accountId: "tg-main",
+        callbackId: "cb-tg-group",
+        conversationId: "-100999",
+        senderId: "1001",
+        isGroup: true,
+        isForum: false,
+        auth: { isAuthorizedSender: true },
+        callbackMessage: { messageId: 3, chatId: "-100999" },
       },
       respond: makeTelegramRespond(tgAck),
     });
@@ -522,6 +544,33 @@ describe("operator channel unified button press seam", () => {
         isGroup: false,
         answerPress: expect.any(Function),
         settlePress: expect.any(Function),
+      }),
+    );
+
+    // Telegram group -> isGroup: true, conversationId stays group id `-100999`
+    await dispatchPluginInteractiveHandler({
+      channel: "telegram",
+      data: `${EXEC_APPROVAL_CHOICE_PREFIX}:app-3:allow-once`,
+      callbackId: "cb-exa-tg-group",
+      ctx: {
+        accountId: "tg-main",
+        callbackId: "cb-exa-tg-group",
+        conversationId: "-100999",
+        senderId: "1001",
+        isGroup: true,
+        isForum: false,
+        auth: { isAuthorizedSender: true },
+        callbackMessage: { messageId: 9, chatId: "-100999" },
+      },
+      respond: makeTelegramRespond(),
+    });
+    expect(mocks.answerExecApprovalChoice).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channel: "telegram",
+        conversationId: "-100999",
+        senderId: "1001",
+        isGroup: true,
+        answerPress: expect.any(Function),
       }),
     );
   });

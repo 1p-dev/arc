@@ -2756,6 +2756,12 @@ export type PluginHookInboundClaimEvent = {
    * that acts on who sent a message must not act on this one's sender.
    */
   senderIdentityUnverified?: true;
+  /**
+   * When true (`MsgContext.RequireNativeReplyForAnswer`), operator answer
+   * matching must match a delivered message id (e.g. email `In-Reply-To` or
+   * `References`) and never fall back to bare-sender sole-pending matching.
+   */
+  requireNativeReplyForAnswer?: true;
   metadata?: Record<string, unknown>;
 };
 

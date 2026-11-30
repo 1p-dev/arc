@@ -81,6 +81,19 @@ export type MsgContext = {
   PressedMessageId?: string;
   ReplyToId?: string;
   /**
+   * Ordered candidate parent/thread message ids for native reply correlation
+   * when a channel carries a thread chain (e.g. email `In-Reply-To` followed
+   * by `References`, newest first).
+   */
+  ReplyToIds?: string[];
+  /**
+   * When true, inbound answer matching must require a native reply correlation
+   * against a delivered message id rather than falling back to sole-pending
+   * sender matching (for example, email where bare `From` can be forged when
+   * DMARC is absent).
+   */
+  RequireNativeReplyForAnswer?: boolean;
+  /**
    * Root message id for thread reconstruction (used by Feishu for root_id).
    * When a message is part of a thread, this is the id of the first message.
    */

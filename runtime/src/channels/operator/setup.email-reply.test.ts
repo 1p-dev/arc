@@ -1,9 +1,10 @@
 /**
  * End-to-end tests for email as an operator alert channel: outbound delivery
- * recording `<Message-ID>`, inbound reply matching via `In-Reply-To` and sole
- * pending fallback, clean `PlainBody` choice resolution without disturbing
- * header-prefixed flow trigger payloads, unverified sender rejection, and
- * legacy fallback `messageId` preservation.
+ * recording `<Message-ID>`, native-reply-only matching via `In-Reply-To` or
+ * `References`, bare-From rejection (no sole-pending fallback), clean
+ * `PlainBody` choice resolution without disturbing header-prefixed flow
+ * trigger payloads, unverified sender rejection, per-correspondent flow
+ * conversation locking, and legacy fallback `messageId` preservation.
  */
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
@@ -30,6 +31,7 @@ import { finalizeInboundContext } from "../../auto-reply/reply/inbound-context.j
 import { deriveInboundMessageHookContext, toPluginInboundClaimEvent } from "../../hooks/message-hook-mappers.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { clearCoreInteractiveHandlersForTests, clearPluginInteractiveHandlers } from "../../plugins/interactive.js";
+import { acquireConversationLock, clearAllConversationLocks } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import {
   askOperator,
@@ -81,6 +83,7 @@ function buildEmailInboundClaimEvent(params: {
   plainBody: string;
   rawBody?: string;
   inReplyTo?: string;
+  references?: string[];
   messageId?: string;
   senderIdentityUnverified?: boolean;
 }) {
@@ -92,6 +95,15 @@ function buildEmailInboundClaimEvent(params: {
     "",
     params.plainBody,
   ].join("\n");
+  const replyToIds: string[] = [];
+  if (params.inReplyTo) {
+    replyToIds.push(params.inReplyTo);
+  }
+  for (const ref of [...(params.references ?? [])].reverse()) {
+    if (!replyToIds.includes(ref)) {
+      replyToIds.push(ref);
+    }
+  }
   const finalized = finalizeInboundContext({
     Body: agentBody,
     BodyForAgent: agentBody,
@@ -108,7 +120,9 @@ function buildEmailInboundClaimEvent(params: {
     AccountId: params.accountId ?? "assistant",
     SenderId: params.from,
     MessageSid: params.messageId ?? `in-${Math.random().toString(36).slice(2)}@mail.example.com`,
-    ...(params.inReplyTo ? { ReplyToId: params.inReplyTo } : {}),
+    ...(replyToIds[0] ? { ReplyToId: replyToIds[0] } : {}),
+    ...(replyToIds.length > 0 ? { ReplyToIds: replyToIds } : {}),
+    RequireNativeReplyForAnswer: true,
     ...(params.senderIdentityUnverified ? { SenderIdentityUnverified: true } : {}),
   });
   return toPluginInboundClaimEvent(deriveInboundMessageHookContext(finalized));
@@ -142,7 +156,8 @@ beforeEach(() => {
   installOperatorChannel();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await clearAllConversationLocks().catch(() => {});
   stopOperatorTimeoutSweep();
   stopOperatorDeadlineTimer();
   clearCoreInteractiveHandlersForTests();
@@ -199,28 +214,59 @@ describe("email operator alerts and inbound replies", () => {
     expect(emitted.payload.message.text).toContain("Auth: dmarc=pass spf=pass dkim=pass");
   });
 
-  it("matches a sole pending email question without In-Reply-To using stripped plain reply text", async () => {
+  it("matches via References when In-Reply-To points to a later message in the thread", async () => {
     const { requestId } = await askOperator({
-      question: "What name for the new bucket?",
+      question: "Deploy release 4.0.45?",
+      options: ["Ship it", "Hold"],
       source: { kind: "agent", agentId: "ops" },
       channels: ["email"],
     });
 
     const claimEvent = buildEmailInboundClaimEvent({
       from: "frank@example.com",
-      plainBody: "arc-backups-eu",
-      rawBody: "arc-backups-eu\n\n> On Mon, Assistant wrote:\n> What name for the new bucket?",
+      inReplyTo: "followup-2@mail.example.org",
+      references: ["alert-1@mail.example.org", "followup-2@mail.example.org"],
+      plainBody: "2",
     });
 
     await expect(claimHandler(claimEvent as unknown as Record<string, unknown>)).resolves.toEqual({ handled: false });
     expect(getOperatorRequest(requestId)).toMatchObject({
       status: "answered",
-      answer: "arc-backups-eu",
+      answer: "Hold",
       answeredVia: "email",
     });
   });
 
-  it("rejects unverified email senders and strangers", async () => {
+  it("refuses bare-From email replies without a matching In-Reply-To or References (no sole-pending fallback)", async () => {
+    const { requestId } = await askOperator({
+      question: "Approve production deploy?",
+      options: ["Approve", "Deny"],
+      source: { kind: "agent", agentId: "ops" },
+      channels: ["email"],
+    });
+
+    // Bare From with no In-Reply-To or References must NOT answer the sole pending question.
+    const bareFrom = buildEmailInboundClaimEvent({
+      from: "frank@example.com",
+      plainBody: "1",
+    });
+    await expect(claimHandler(bareFrom as unknown as Record<string, unknown>)).resolves.toEqual({ handled: false });
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+
+    // Unrelated In-Reply-To / References must also NOT answer.
+    const unrelatedThread = buildEmailInboundClaimEvent({
+      from: "frank@example.com",
+      inReplyTo: "other-thread@mail.example.org",
+      references: ["other-root@mail.example.org"],
+      plainBody: "1",
+    });
+    await expect(claimHandler(unrelatedThread as unknown as Record<string, unknown>)).resolves.toEqual({
+      handled: false,
+    });
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+  });
+
+  it("rejects unverified email senders and strangers even when In-Reply-To matches", async () => {
     const { requestId } = await askOperator({
       question: "Approve wire transfer?",
       options: ["Approve", "Deny"],
@@ -246,6 +292,34 @@ describe("email operator alerts and inbound replies", () => {
     });
     await claimHandler(stranger as unknown as Record<string, unknown>);
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
+  });
+
+  it("routes a reply in a flow-locked email conversation to the flow, scoped per correspondent", async () => {
+    acquireConversationLock({
+      channel: "email",
+      accountId: "assistant",
+      conversationId: "frank@example.com",
+      flowName: "invoice-review",
+      runId: "run-1",
+    });
+
+    const lockedCorrespondent = buildEmailInboundClaimEvent({
+      from: "frank@example.com",
+      plainBody: "Approved",
+    });
+    expect(lockedCorrespondent.conversationId).toBe("frank@example.com");
+    await expect(claimHandler(lockedCorrespondent as unknown as Record<string, unknown>)).resolves.toEqual({
+      handled: true,
+    });
+
+    const otherCorrespondent = buildEmailInboundClaimEvent({
+      from: "other@example.com",
+      plainBody: "Hello",
+    });
+    expect(otherCorrespondent.conversationId).toBe("other@example.com");
+    await expect(claimHandler(otherCorrespondent as unknown as Record<string, unknown>)).resolves.toEqual({
+      handled: false,
+    });
   });
 
   it("preserves messageId when falling back to the legacy email runtime", async () => {

@@ -12,6 +12,7 @@ import {
   hasCoreInteractiveHandler,
   hasPluginInteractiveHandler,
   registerCoreButtonPressHandler,
+  registerCoreInteractiveHandler,
   registerPluginInteractiveHandler,
   type CoreButtonPress,
 } from "./interactive.js";
@@ -855,8 +856,9 @@ describe("core button press handlers (channel-agnostic seam)", () => {
     expect(hasCoreInteractiveHandler("telegram", "opr:req-1:0")).toBe(true);
     expect(hasCoreInteractiveHandler("slack", "opr:req-1:0")).toBe(true);
     expect(hasCoreInteractiveHandler("discord", "opr:req-1:0")).toBe(true);
-    expect(hasCoreInteractiveHandler("mattermost", "opr:req-1:0")).toBe(true);
+    expect(hasCoreInteractiveHandler("whatsapp", "opr:req-1:0")).toBe(false);
     expect(hasPluginInteractiveHandler("telegram", "opr:req-1:0")).toBe(true);
+    expect(hasPluginInteractiveHandler("whatsapp", "opr:req-1:0")).toBe(false);
     expect(hasCoreInteractiveHandler("discord", "other:req-1:0")).toBe(false);
 
     // Telegram
@@ -1089,5 +1091,75 @@ describe("core button press handlers (channel-agnostic seam)", () => {
     });
     expect(handler).toHaveBeenCalledTimes(1);
     second.clearCoreInteractiveHandlersForTests();
+  });
+
+  it("enforces handler precedence: channel-specific core > core button-press > plugin", async () => {
+    const order: string[] = [];
+
+    // Pre-existing plugin handler registered before core handlers arrive.
+    expect(
+      registerPluginInteractiveHandler("plugin-a", {
+        channel: "telegram",
+        namespace: "prio",
+        handler: async () => {
+          order.push("plugin");
+          return { handled: true };
+        },
+      }),
+    ).toEqual({ ok: true });
+
+    const dispatch = (callbackId: string) =>
+      dispatchPluginInteractiveHandler({
+        channel: "telegram",
+        data: "prio:item-1",
+        callbackId,
+        ctx: {
+          accountId: "default",
+          callbackId,
+          conversationId: "100",
+          senderId: "100",
+          isGroup: false,
+          isForum: false,
+          auth: { isAuthorizedSender: true },
+          callbackMessage: { messageId: 1, chatId: "100" },
+        },
+        respond: {
+          reply: vi.fn(async () => {}),
+          editMessage: vi.fn(async () => {}),
+          editButtons: vi.fn(async () => {}),
+          clearButtons: vi.fn(async () => {}),
+          deleteMessage: vi.fn(async () => {}),
+        },
+      });
+
+    await dispatch("cb-prio-1");
+    expect(order).toEqual(["plugin"]);
+
+    // Channel-agnostic core button-press handler overrides the pre-existing plugin handler.
+    expect(
+      registerCoreButtonPressHandler("core-buttons", {
+        namespace: "prio",
+        handler: async () => {
+          order.push("core-button-press");
+          return { handled: true };
+        },
+      }),
+    ).toEqual({ ok: true });
+    await dispatch("cb-prio-2");
+    expect(order).toEqual(["plugin", "core-button-press"]);
+
+    // Channel-specific core handler takes highest precedence over core button-press handler.
+    expect(
+      registerCoreInteractiveHandler("core-channel", {
+        channel: "telegram",
+        namespace: "prio",
+        handler: async () => {
+          order.push("core-channel");
+          return { handled: true };
+        },
+      }),
+    ).toEqual({ ok: true });
+    await dispatch("cb-prio-3");
+    expect(order).toEqual(["plugin", "core-button-press", "core-channel"]);
   });
 });

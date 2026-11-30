@@ -29,6 +29,8 @@ export type CanonicalInboundMessageHookContext = {
   conversationId?: string;
   messageId?: string;
   replyToMessageId?: string;
+  /** Ordered candidate parent/thread message ids (`MsgContext.ReplyToIds`). */
+  replyToMessageIds?: string[];
   /** Set only for a button press: the message whose button was pressed. */
   pressedMessageId?: string;
   senderId?: string;
@@ -48,6 +50,8 @@ export type CanonicalInboundMessageHookContext = {
   groupId?: string;
   /** The channel could not verify the sender (`MsgContext.SenderIdentityUnverified`). */
   senderIdentityUnverified?: boolean;
+  /** Answer matching requires native reply correlation (`MsgContext.RequireNativeReplyForAnswer`). */
+  requireNativeReplyForAnswer?: boolean;
 };
 
 export type CanonicalSentMessageHookContext = {
@@ -108,6 +112,7 @@ export function deriveInboundMessageHookContext(
     messageId:
       overrides?.messageId ?? ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast,
     replyToMessageId: ctx.ReplyToIdFull ?? ctx.ReplyToId,
+    ...(Array.isArray(ctx.ReplyToIds) && ctx.ReplyToIds.length > 0 ? { replyToMessageIds: ctx.ReplyToIds } : {}),
     ...(ctx.PressedMessageId ? { pressedMessageId: ctx.PressedMessageId } : {}),
     senderId: ctx.SenderId,
     senderName: ctx.SenderName,
@@ -125,6 +130,7 @@ export function deriveInboundMessageHookContext(
     isGroup,
     groupId: isGroup ? conversationId : undefined,
     ...(ctx.SenderIdentityUnverified === true ? { senderIdentityUnverified: true } : {}),
+    ...(ctx.RequireNativeReplyForAnswer === true ? { requireNativeReplyForAnswer: true } : {}),
   };
 }
 
@@ -283,6 +289,7 @@ export function toPluginInboundClaimEvent(
     ...(extras?.senderIdentityUnverified === true || canonical.senderIdentityUnverified === true
       ? { senderIdentityUnverified: true as const }
       : {}),
+    ...(canonical.requireNativeReplyForAnswer === true ? { requireNativeReplyForAnswer: true as const } : {}),
     metadata: {
       from: canonical.from,
       to: canonical.to,
@@ -297,6 +304,7 @@ export function toPluginInboundClaimEvent(
       channelName: canonical.channelName,
       groupId: canonical.groupId,
       replyToMessageId: canonical.replyToMessageId,
+      ...(canonical.replyToMessageIds ? { replyToMessageIds: canonical.replyToMessageIds } : {}),
       ...(canonical.pressedMessageId ? { pressedMessageId: canonical.pressedMessageId } : {}),
     },
   };

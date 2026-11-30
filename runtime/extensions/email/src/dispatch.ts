@@ -94,6 +94,37 @@ function oneLine(text: string | null | undefined): string {
 }
 
 /**
+ * Strip a trailing RFC 3676 signature block (`--` or `-- ` on its own line)
+ * when preparing plain sender-written reply text so short answers like
+ * `1\n-- \nName` still resolve cleanly.
+ */
+function stripEmailSignature(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const sigIndex = lines.findIndex((line, i) => i > 0 && /^--\s*$/.test(line));
+  if (sigIndex < 0) return text;
+  const kept = lines.slice(0, sigIndex).join("\n").replace(/\s+$/, "");
+  return kept.length > 0 ? kept : text;
+}
+
+/** Ordered candidate parent Message-IDs: `In-Reply-To` first, then `References` newest-first. */
+function collectReplyToIds(email: NormalisedInboundEmail): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (id: string | null | undefined) => {
+    const trimmed = id?.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  };
+  push(email.inReplyTo);
+  for (let i = email.references.length - 1; i >= 0; i--) {
+    push(email.references[i]);
+  }
+  return out;
+}
+
+/**
  * Is this address one of the gateway's configured owners
  * (`commands.ownerAllowFrom`, bare or `email:`-prefixed)? The account
  * allowlist is the other way an email address becomes the owner, and the
@@ -160,15 +191,16 @@ export async function dispatchAcceptedEmail(params: {
   }
 
   const agentBody = composeAgentBody(email, downgraded ? { senderUnverifiedReason: trust.reason } : {});
-  const plainBody = email.strippedBodyText || email.bodyText || "";
+  const plainBody = stripEmailSignature(email.strippedBodyText || email.bodyText || "");
+  const replyToIds = collectReplyToIds(email);
 
   // Build the legacy MsgContext shape. finalizeInboundContext fills in the
   // BodyForAgent / BodyForCommands derived fields and normalises types.
   // The header-prefixed body goes to Body / BodyForAgent / CommandBody so
   // agents, flow triggers (text/textRegex), and command parsers all see
   // Subject / From / Auth. RawBody keeps the original unprefixed body, and
-  // PlainBody carries the freshly written reply text without headers or
-  // quoted thread history for answer matchers.
+  // PlainBody carries the freshly written reply text without headers,
+  // quoted thread history, or trailing signature for answer matchers.
   const ctx = runtime.channel.reply.finalizeInboundContext({
     Body: agentBody,
     BodyForAgent: agentBody,
@@ -187,7 +219,12 @@ export async function dispatchAcceptedEmail(params: {
     Surface: "email" as const,
     MessageSid: email.messageId,
     MessageSidFull: email.messageId,
-    ReplyToId: email.inReplyTo ?? undefined,
+    ReplyToId: replyToIds[0],
+    ...(replyToIds.length > 0 ? { ReplyToIds: replyToIds } : {}),
+    // Email answers require a native reply (`In-Reply-To` or `References`
+    // matching our delivered Message-ID): a bare `From` can be forged where
+    // DMARC is absent or unavailable, so never fall back to sole-pending.
+    RequireNativeReplyForAnswer: true,
     RootMessageId: email.threadRoot,
     Timestamp: email.date instanceof Date ? email.date.getTime() : Date.now(),
     OriginatingChannel: "email" as const,

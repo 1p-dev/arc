@@ -312,6 +312,11 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
                 },
               }));
         if (adapter?.enabled()) {
+          const rawReplyToIds = Array.isArray(event?.metadata?.replyToMessageIds)
+            ? (event.metadata.replyToMessageIds as unknown[]).filter(
+                (value): value is string => typeof value === "string" && value.trim().length > 0,
+              )
+            : undefined;
           const result = await adapter.onInbound({
             channel,
             content: answerContent ?? "",
@@ -321,6 +326,8 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             messageId: typeof event.messageId === "string" ? event.messageId : undefined,
             replyToMessageId:
               typeof event?.metadata?.replyToMessageId === "string" ? event.metadata.replyToMessageId : undefined,
+            ...(rawReplyToIds && rawReplyToIds.length > 0 ? { replyToMessageIds: rawReplyToIds } : {}),
+            ...(event?.requireNativeReplyForAnswer === true ? { requireNativeReply: true } : {}),
             isGroup: !!event?.isGroup,
             raw: event,
           });

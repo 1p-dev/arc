@@ -33,6 +33,16 @@ export interface OperatorChannelInboundEvent {
   messageId?: string;
   /** For quote-reply channels: the id of the message being replied to. */
   replyToMessageId?: string;
+  /**
+   * Ordered candidate parent/thread message ids when a channel carries a reply
+   * chain (for example, email `In-Reply-To` followed by `References`).
+   */
+  replyToMessageIds?: readonly string[];
+  /**
+   * When true, only a native reply matching a delivered message id may match;
+   * bare follow-up messages never fall back to sole-pending matching.
+   */
+  requireNativeReply?: boolean;
   /** True if the inbound is in a group / multi-person context. */
   isGroup?: boolean;
   /** Any platform-specific fields the adapter may need. */

@@ -4,6 +4,7 @@ import {
   coreButtonPressHandlers,
   coreInteractiveHandlers,
   interactiveNamespaceOf,
+  isInteractivePressDispatchChannel,
   toInteractiveRegistryKey as toRegistryKey,
   type RegisteredCoreButtonPressHandler,
   type RegisteredInteractiveHandler,
@@ -97,9 +98,11 @@ function resolveNamespaceMatch(channel: string, data: string): NamespaceMatch | 
     return { kind: "channel", registration: coreChannelHandler, namespace, payload };
   }
 
-  const coreButtonHandler = coreButtonPressHandlers.get(namespace);
-  if (coreButtonHandler) {
-    return { kind: "button-press", registration: coreButtonHandler, namespace, payload };
+  if (isInteractivePressDispatchChannel(channel)) {
+    const coreButtonHandler = coreButtonPressHandlers.get(namespace);
+    if (coreButtonHandler) {
+      return { kind: "button-press", registration: coreButtonHandler, namespace, payload };
+    }
   }
 
   const pluginHandler = interactiveHandlers.get(key);
@@ -121,7 +124,10 @@ export function registerPluginInteractiveHandler(
     return { ok: false, error: validationError };
   }
   const key = toRegistryKey(registration.channel, namespace);
-  if (coreInteractiveHandlers.has(key) || coreButtonPressHandlers.has(namespace)) {
+  if (
+    coreInteractiveHandlers.has(key) ||
+    (isInteractivePressDispatchChannel(registration.channel) && coreButtonPressHandlers.has(namespace))
+  ) {
     return { ok: false, error: `Interactive handler namespace "${namespace}" is the runtime's own` };
   }
   const existing = interactiveHandlers.get(key);

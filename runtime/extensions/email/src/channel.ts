@@ -474,19 +474,6 @@ export const emailChannelPlugin = {
   },
   outbound: emailOutbound,
   messaging: {
-    normalizeTarget(raw: string): string | undefined {
-      const stripped = raw
-        .trim()
-        .replace(/^email:/i, "")
-        .trim();
-      if (!stripped) return undefined;
-      // Preserve multi-recipient lists as written so outbound parsing keeps display names.
-      if (/[,;]/.test(stripped)) return stripped;
-      const angle = stripped.match(/<([^>\s]+@[^>\s]+)>/);
-      if (angle?.[1]) return angle[1].trim().toLowerCase();
-      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(stripped)) return stripped.toLowerCase();
-      return stripped;
-    },
     targetResolver: {
       // An email address IS a direct recipient -- accept it as-is rather than
       // falling through to the contacts directory (which only knows SAVED

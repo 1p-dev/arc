@@ -1,6 +1,5 @@
 import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
-import { emailChannelPlugin } from "../src/channel.js";
 import { dispatchAcceptedEmail } from "../src/dispatch.js";
 import type { AcceptedInbound } from "../src/inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "../src/types.js";
@@ -114,11 +113,13 @@ describe("dispatchAcceptedEmail", () => {
     expect(harness.dispatchReplyFromConfig).not.toHaveBeenCalled();
   });
 
-  it("sets PlainBody to the stripped reply text while keeping headers on Body and CommandBody", async () => {
+  it("sets PlainBody without signature, sets RequireNativeReplyForAnswer, and orders ReplyToIds", async () => {
     const harness = fakeRuntime({ agentId: "ali", accountId: "support" });
     const outcome = acceptedOutcome();
-    outcome.message.bodyText = "1\n\nOn Mon, Bot wrote:\n> Deploy to prod?";
-    outcome.message.strippedBodyText = "1";
+    outcome.message.bodyText = "1\n-- \nAlice\n\nOn Mon, Bot wrote:\n> Deploy to prod?";
+    outcome.message.strippedBodyText = "1\n-- \nAlice";
+    outcome.message.inReplyTo = "followup@example.org";
+    outcome.message.references = ["alert-root@example.org", "followup@example.org"];
 
     await dispatchAcceptedEmail({
       runtime: harness.runtime,
@@ -128,24 +129,11 @@ describe("dispatchAcceptedEmail", () => {
 
     const context = harness.finalizeInboundContext.mock.calls[0]?.[0];
     expect(context.PlainBody).toBe("1");
-    expect(context.RawBody).toBe("1\n\nOn Mon, Bot wrote:\n> Deploy to prod?");
+    expect(context.RawBody).toBe("1\n-- \nAlice\n\nOn Mon, Bot wrote:\n> Deploy to prod?");
     expect(context.CommandBody).toContain("Subject: Help");
     expect(context.CommandBody).toContain("\n\n1");
-  });
-});
-
-describe("emailChannelPlugin.messaging.normalizeTarget", () => {
-  const normalize = emailChannelPlugin.messaging.normalizeTarget!;
-
-  it("strips email: prefix, extracts angle-bracket addresses, and lowercases single addresses", () => {
-    expect(normalize("Frank@Example.COM")).toBe("frank@example.com");
-    expect(normalize("email:Frank@Example.COM")).toBe("frank@example.com");
-    expect(normalize("EMAIL:  Alice <Alice@Example.ORG> ")).toBe("alice@example.org");
-    expect(normalize("  ")).toBeUndefined();
-  });
-
-  it("preserves multi-recipient lists and saved contact names", () => {
-    expect(normalize("Alice <a@example.com>, b@example.com")).toBe("Alice <a@example.com>, b@example.com");
-    expect(normalize("Frank")).toBe("Frank");
+    expect(context.RequireNativeReplyForAnswer).toBe(true);
+    expect(context.ReplyToId).toBe("followup@example.org");
+    expect(context.ReplyToIds).toEqual(["followup@example.org", "alert-root@example.org"]);
   });
 });
