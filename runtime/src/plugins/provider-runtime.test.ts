@@ -93,6 +93,7 @@ describe("provider-runtime", () => {
       resolveAllSignInPluginScope: (params: unknown) => resolveAllSignInPluginScopeMock(params as never),
       resolveBundledUsagePluginIdsForProvider: (params: unknown) =>
         resolveBundledUsagePluginIdsForProviderMock(params as never),
+      resolveProviderUsagePluginScope: () => undefined,
       resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
       resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
       resolveMessagesForwardPluginScope: (params: unknown) => resolveMessagesForwardPluginScopeMock(params as never),

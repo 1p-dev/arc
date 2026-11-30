@@ -305,6 +305,22 @@ async function resolveOAuthTokens(params: {
   return auths;
 }
 
+/**
+ * Scope the helper callbacks' `providerIds` lookup to `ownerProvider` and its
+ * normalized aliases (for example `z-ai` -> `zai`, `kimi-coding` -> `kimi`).
+ * This shapes the `resolveApiKey` / `resolveApiKeyFromConfigAndStore` helper
+ * contract against cross-provider lookups; it is not an isolation boundary
+ * against in-process plugin code, which also receives `config`, `env`, and
+ * `agentDir` on `ProviderResolveUsageAuthContext`.
+ */
+function scopeUsageAuthProviderIds(ownerProvider: string, requested?: readonly string[]): string[] {
+  const normalizedOwner = normalizeProviderId(ownerProvider);
+  if (!requested || requested.length === 0) {
+    return [ownerProvider];
+  }
+  return requested.filter((id) => normalizeProviderId(id) === normalizedOwner);
+}
+
 async function resolveProviderUsageAuthViaPlugin(params: {
   state: UsageAuthState;
   provider: UsageProviderId;
@@ -321,12 +337,12 @@ async function resolveProviderUsageAuthViaPlugin(params: {
       resolveApiKeyFromConfigAndStore: (options) =>
         resolveProviderApiKeyFromConfigAndStore({
           state: params.state,
-          providerIds: options?.providerIds ?? [params.provider],
+          providerIds: scopeUsageAuthProviderIds(params.provider, options?.providerIds),
         }),
       resolveApiKey: async (options) =>
         await resolveProviderApiKeyIncludingRefs({
           state: params.state,
-          providerIds: options?.providerIds ?? [params.provider],
+          providerIds: scopeUsageAuthProviderIds(params.provider, options?.providerIds),
         }),
       resolveOAuthToken: async () => {
         // The plugin SDK contract is single-token; hand it the primary account.

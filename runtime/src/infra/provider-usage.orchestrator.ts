@@ -1,5 +1,5 @@
 import type { ProviderAuth } from "./provider-usage.auth.js";
-import { PROVIDER_LABELS } from "./provider-usage.shared.js";
+import { resolveUsageProviderLabel } from "./provider-usage.shared.js";
 import type {
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
@@ -226,7 +226,7 @@ function stripCoordinatorMetadata(snapshot: ProviderUsageSnapshot): ProviderUsag
 function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
   return {
     provider: state.auth.provider,
-    displayName: PROVIDER_LABELS[state.auth.provider],
+    displayName: resolveUsageProviderLabel(state.auth.provider),
     windows: [],
     profileId: state.auth.profileId,
     accountId: state.auth.accountId,
