@@ -193,12 +193,14 @@ async function sendViaLegacyEmailRuntime(params: {
         error: `email send failed: ${(outcome as { error?: string }).error ?? "unknown"}`,
       };
     }
+    const metadata = extractSendMetadata(outcome);
     return {
       ok: true,
       channel: "email",
       to: params.to,
       accountId: params.accountId,
       conversationId: params.to,
+      ...(metadata.messageId ? { messageId: metadata.messageId } : {}),
     };
   } catch (error) {
     return {

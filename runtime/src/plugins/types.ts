@@ -2126,6 +2126,43 @@ export type PluginInteractiveHandlerRegistration =
   | PluginInteractiveDiscordHandlerRegistration
   | PluginInteractiveSlackHandlerRegistration;
 
+/**
+ * A pressed interactive button normalized across channels that deliver presses
+ * through the interactive dispatcher rather than as inbound messages.
+ */
+export type CoreButtonPress = {
+  channel: string;
+  /** The full pressed value (`<namespace>:<payload>`). */
+  data: string;
+  /** Namespace before the first colon. */
+  namespace: string;
+  /** Remainder after the first colon, or empty string. */
+  payload: string;
+  /** The conversation pressed in, named as the channel's inbound messages name it. */
+  conversationId: string;
+  accountId: string | undefined;
+  senderId: string | undefined;
+  isGroup: boolean;
+  /** Tells the presser alone (callback answer or ephemeral reply) how a closed one ended. */
+  notice?: (text: string) => Promise<void>;
+  /** The longest answer the notice can show, when the channel caps it. */
+  noticeAnswerLimit?: number;
+  /**
+   * Rewrites the pressed message as settled, buttons gone. Present only on
+   * channels whose plain text edit leaves buttons or components live.
+   */
+  settle?: (text: string) => Promise<void>;
+};
+
+export type CoreButtonPressHandlerResult = {
+  handled?: boolean;
+} | void;
+
+export type CoreButtonPressHandlerRegistration = {
+  namespace: string;
+  handler: (press: CoreButtonPress) => Promise<CoreButtonPressHandlerResult> | CoreButtonPressHandlerResult;
+};
+
 export type PlayerOnePluginHttpRouteAuth = "gateway" | "plugin";
 export type PlayerOnePluginHttpRouteMatch = "exact" | "prefix";
 
@@ -2691,6 +2728,12 @@ export type PluginHookInboundClaimContext = PluginHookMessageContext & {
 
 export type PluginHookInboundClaimEvent = {
   content: string;
+  /**
+   * Sender's own message text without channel-prepended envelope headers or
+   * quoted reply history (`MsgContext.PlainBody`), when `content` carries
+   * those for agents or flow triggers.
+   */
+  plainBody?: string;
   body?: string;
   bodyForAgent?: string;
   transcript?: string;

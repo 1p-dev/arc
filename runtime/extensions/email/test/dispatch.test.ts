@@ -1,5 +1,6 @@
 import type { PluginRuntime } from "player-one/plugin-sdk/core";
 import { describe, expect, it, vi } from "vitest";
+import { emailChannelPlugin } from "../src/channel.js";
 import { dispatchAcceptedEmail } from "../src/dispatch.js";
 import type { AcceptedInbound } from "../src/inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "../src/types.js";
@@ -111,5 +112,40 @@ describe("dispatchAcceptedEmail", () => {
       }),
     ).rejects.toThrow("matched binding agent is unavailable");
     expect(harness.dispatchReplyFromConfig).not.toHaveBeenCalled();
+  });
+
+  it("sets PlainBody to the stripped reply text while keeping headers on Body and CommandBody", async () => {
+    const harness = fakeRuntime({ agentId: "ali", accountId: "support" });
+    const outcome = acceptedOutcome();
+    outcome.message.bodyText = "1\n\nOn Mon, Bot wrote:\n> Deploy to prod?";
+    outcome.message.strippedBodyText = "1";
+
+    await dispatchAcceptedEmail({
+      runtime: harness.runtime,
+      accountId: "support",
+      outcome,
+    });
+
+    const context = harness.finalizeInboundContext.mock.calls[0]?.[0];
+    expect(context.PlainBody).toBe("1");
+    expect(context.RawBody).toBe("1\n\nOn Mon, Bot wrote:\n> Deploy to prod?");
+    expect(context.CommandBody).toContain("Subject: Help");
+    expect(context.CommandBody).toContain("\n\n1");
+  });
+});
+
+describe("emailChannelPlugin.messaging.normalizeTarget", () => {
+  const normalize = emailChannelPlugin.messaging.normalizeTarget!;
+
+  it("strips email: prefix, extracts angle-bracket addresses, and lowercases single addresses", () => {
+    expect(normalize("Frank@Example.COM")).toBe("frank@example.com");
+    expect(normalize("email:Frank@Example.COM")).toBe("frank@example.com");
+    expect(normalize("EMAIL:  Alice <Alice@Example.ORG> ")).toBe("alice@example.org");
+    expect(normalize("  ")).toBeUndefined();
+  });
+
+  it("preserves multi-recipient lists and saved contact names", () => {
+    expect(normalize("Alice <a@example.com>, b@example.com")).toBe("Alice <a@example.com>, b@example.com");
+    expect(normalize("Frank")).toBe("Frank");
   });
 });

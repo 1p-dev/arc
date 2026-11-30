@@ -160,16 +160,20 @@ export async function dispatchAcceptedEmail(params: {
   }
 
   const agentBody = composeAgentBody(email, downgraded ? { senderUnverifiedReason: trust.reason } : {});
+  const plainBody = email.strippedBodyText || email.bodyText || "";
 
   // Build the legacy MsgContext shape. finalizeInboundContext fills in the
   // BodyForAgent / BodyForCommands derived fields and normalises types.
   // The header-prefixed body goes to Body / BodyForAgent / CommandBody so
   // agents, flow triggers (text/textRegex), and command parsers all see
-  // Subject / From / Auth. RawBody keeps the original unprefixed body.
+  // Subject / From / Auth. RawBody keeps the original unprefixed body, and
+  // PlainBody carries the freshly written reply text without headers or
+  // quoted thread history for answer matchers.
   const ctx = runtime.channel.reply.finalizeInboundContext({
     Body: agentBody,
     BodyForAgent: agentBody,
     RawBody: email.bodyText || "",
+    PlainBody: plainBody,
     CommandBody: agentBody,
     Subject: email.subject || "",
     From: fromAddress,

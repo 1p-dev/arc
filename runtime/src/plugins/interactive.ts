@@ -1,20 +1,29 @@
 import { createDedupeCache, resolveGlobalDedupeCache } from "../infra/dedupe.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
+  coreButtonPressHandlers,
   coreInteractiveHandlers,
   interactiveNamespaceOf,
   toInteractiveRegistryKey as toRegistryKey,
+  type RegisteredCoreButtonPressHandler,
   type RegisteredInteractiveHandler,
 } from "./interactive-core.js";
 import {
+  dispatchCoreButtonPressHandler,
   dispatchDiscordInteractiveHandler,
   dispatchSlackInteractiveHandler,
   dispatchTelegramInteractiveHandler,
+  toDiscordCoreButtonPress,
+  toSlackCoreButtonPress,
+  toTelegramCoreButtonPress,
   type DiscordInteractiveDispatchContext,
   type SlackInteractiveDispatchContext,
   type TelegramInteractiveDispatchContext,
 } from "./interactive-dispatch-adapters.js";
 import type {
+  CoreButtonPress,
+  CoreButtonPressHandlerRegistration,
+  CoreButtonPressHandlerResult,
   PluginInteractiveDiscordHandlerContext,
   PluginInteractiveDiscordHandlerRegistration,
   PluginInteractiveHandlerRegistration,
@@ -25,6 +34,7 @@ import type {
 } from "./types.js";
 
 export { hasCoreInteractiveHandler } from "./interactive-core.js";
+export type { CoreButtonPress, CoreButtonPressHandlerRegistration, CoreButtonPressHandlerResult };
 
 type InteractiveRegistrationResult = {
   ok: boolean;
@@ -67,10 +77,11 @@ function validateNamespace(namespace: string): string | null {
   return null;
 }
 
-function resolveNamespaceMatch(
-  channel: string,
-  data: string,
-): { registration: RegisteredInteractiveHandler; namespace: string; payload: string } | null {
+type NamespaceMatch =
+  | { kind: "channel"; registration: RegisteredInteractiveHandler; namespace: string; payload: string }
+  | { kind: "button-press"; registration: RegisteredCoreButtonPressHandler; namespace: string; payload: string };
+
+function resolveNamespaceMatch(channel: string, data: string): NamespaceMatch | null {
   const trimmedData = data.trim();
   if (!trimmedData) {
     return null;
@@ -78,17 +89,25 @@ function resolveNamespaceMatch(
 
   const separatorIndex = trimmedData.indexOf(":");
   const namespace = interactiveNamespaceOf(trimmedData);
+  const payload = separatorIndex >= 0 ? trimmedData.slice(separatorIndex + 1) : "";
   const key = toRegistryKey(channel, namespace);
-  const registration = coreInteractiveHandlers.get(key) ?? interactiveHandlers.get(key);
-  if (!registration) {
-    return null;
+
+  const coreChannelHandler = coreInteractiveHandlers.get(key);
+  if (coreChannelHandler) {
+    return { kind: "channel", registration: coreChannelHandler, namespace, payload };
   }
 
-  return {
-    registration,
-    namespace,
-    payload: separatorIndex >= 0 ? trimmedData.slice(separatorIndex + 1) : "",
-  };
+  const coreButtonHandler = coreButtonPressHandlers.get(namespace);
+  if (coreButtonHandler) {
+    return { kind: "button-press", registration: coreButtonHandler, namespace, payload };
+  }
+
+  const pluginHandler = interactiveHandlers.get(key);
+  if (pluginHandler) {
+    return { kind: "channel", registration: pluginHandler, namespace, payload };
+  }
+
+  return null;
 }
 
 export function registerPluginInteractiveHandler(
@@ -102,7 +121,7 @@ export function registerPluginInteractiveHandler(
     return { ok: false, error: validationError };
   }
   const key = toRegistryKey(registration.channel, namespace);
-  if (coreInteractiveHandlers.has(key)) {
+  if (coreInteractiveHandlers.has(key) || coreButtonPressHandlers.has(namespace)) {
     return { ok: false, error: `Interactive handler namespace "${namespace}" is the runtime's own` };
   }
   const existing = interactiveHandlers.get(key);
@@ -154,8 +173,32 @@ export function registerCoreInteractiveHandler(
   return { ok: true };
 }
 
+/**
+ * Register a channel-agnostic button-press namespace the runtime itself owns.
+ * Every channel that routes interactive button presses through this dispatcher
+ * delivers normalized presses to the handler without per-channel registration.
+ * Survives plugin table clears, and a repeat replaces the earlier registration.
+ */
+export function registerCoreButtonPressHandler(
+  ownerId: string,
+  registration: CoreButtonPressHandlerRegistration,
+): InteractiveRegistrationResult {
+  const namespace = normalizeNamespace(registration.namespace);
+  const validationError = validateNamespace(namespace);
+  if (validationError) {
+    return { ok: false, error: validationError };
+  }
+  coreButtonPressHandlers.set(namespace, {
+    ...registration,
+    namespace,
+    ownerId,
+  });
+  return { ok: true };
+}
+
 export function clearCoreInteractiveHandlersForTests(): void {
   coreInteractiveHandlers.clear();
+  coreButtonPressHandlers.clear();
 }
 
 /**
@@ -229,10 +272,40 @@ export async function dispatchPluginInteractiveHandler(params: {
   await params.onMatched?.();
 
   let result:
+    | ReturnType<CoreButtonPressHandlerRegistration["handler"]>
     | ReturnType<PluginInteractiveTelegramHandlerRegistration["handler"]>
     | ReturnType<PluginInteractiveDiscordHandlerRegistration["handler"]>
     | ReturnType<PluginInteractiveSlackHandlerRegistration["handler"]>;
-  if (params.channel === "telegram") {
+  if (match.kind === "button-press") {
+    const press =
+      params.channel === "telegram"
+        ? toTelegramCoreButtonPress({
+            data: params.data,
+            namespace: match.namespace,
+            payload: match.payload,
+            ctx: params.ctx as TelegramInteractiveDispatchContext,
+            respond: params.respond as PluginInteractiveTelegramHandlerContext["respond"],
+          })
+        : params.channel === "discord"
+          ? toDiscordCoreButtonPress({
+              data: params.data,
+              namespace: match.namespace,
+              payload: match.payload,
+              ctx: params.ctx as DiscordInteractiveDispatchContext,
+              respond: params.respond as PluginInteractiveDiscordHandlerContext["respond"],
+            })
+          : toSlackCoreButtonPress({
+              data: params.data,
+              namespace: match.namespace,
+              payload: match.payload,
+              ctx: params.ctx as SlackInteractiveDispatchContext,
+              respond: params.respond as PluginInteractiveSlackHandlerContext["respond"],
+            });
+    result = dispatchCoreButtonPressHandler({
+      registration: match.registration,
+      press,
+    });
+  } else if (params.channel === "telegram") {
     result = dispatchTelegramInteractiveHandler({
       registration: match.registration as RegisteredInteractiveHandler & PluginInteractiveTelegramHandlerRegistration,
       data: params.data,

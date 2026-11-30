@@ -10,7 +10,7 @@
  */
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { PluginInteractiveHandlerRegistration } from "./types.js";
+import type { CoreButtonPressHandlerRegistration, PluginInteractiveHandlerRegistration } from "./types.js";
 
 export type RegisteredInteractiveHandler = PluginInteractiveHandlerRegistration & {
   pluginId: string;
@@ -18,9 +18,23 @@ export type RegisteredInteractiveHandler = PluginInteractiveHandlerRegistration 
   pluginRoot?: string;
 };
 
+export type RegisteredCoreButtonPressHandler = CoreButtonPressHandlerRegistration & {
+  ownerId: string;
+};
+
 export const coreInteractiveHandlers = resolveGlobalSingleton<Map<string, RegisteredInteractiveHandler>>(
   Symbol.for("player-one.coreInteractiveHandlers"),
   () => new Map<string, RegisteredInteractiveHandler>(),
+);
+
+/**
+ * Channel-agnostic runtime button-press handlers, keyed by trimmed namespace.
+ * Every channel that dispatches interactive button presses resolves into this
+ * table automatically without per-channel registration in notification code.
+ */
+export const coreButtonPressHandlers = resolveGlobalSingleton<Map<string, RegisteredCoreButtonPressHandler>>(
+  Symbol.for("player-one.coreButtonPressHandlers"),
+  () => new Map<string, RegisteredCoreButtonPressHandler>(),
 );
 
 export function toInteractiveRegistryKey(channel: string, namespace: string): string {
@@ -42,5 +56,9 @@ export function interactiveNamespaceOf(data: string): string {
  */
 export function hasCoreInteractiveHandler(channel: string, data: string): boolean {
   const namespace = interactiveNamespaceOf(data);
-  return namespace.length > 0 && coreInteractiveHandlers.has(toInteractiveRegistryKey(channel, namespace));
+  return (
+    namespace.length > 0 &&
+    (coreButtonPressHandlers.has(namespace) ||
+      coreInteractiveHandlers.has(toInteractiveRegistryKey(channel, namespace)))
+  );
 }

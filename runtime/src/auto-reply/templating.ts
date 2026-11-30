@@ -41,6 +41,12 @@ export type MsgContext = {
    */
   RawBody?: string;
   /**
+   * Plain sender-written message text without channel-prepended envelope
+   * headers or quoted reply history, when `Body`/`CommandBody` carries those
+   * for agents or flow triggers (e.g. email's `Subject:`/`From:`/`Auth:` block).
+   */
+  PlainBody?: string;
+  /**
    * Prefer for command detection; RawBody is treated as legacy alias.
    */
   CommandBody?: string;

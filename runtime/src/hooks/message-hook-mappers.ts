@@ -18,6 +18,8 @@ export type CanonicalInboundMessageHookContext = {
   from: string;
   to?: string;
   content: string;
+  /** Plain sender-written text when `content` carries synthetic channel headers (`MsgContext.PlainBody`). */
+  plainBody?: string;
   body?: string;
   bodyForAgent?: string;
   transcript?: string;
@@ -95,6 +97,7 @@ export function deriveInboundMessageHookContext(
     from: ctx.From ?? "",
     to: ctx.To,
     content,
+    ...(typeof ctx.PlainBody === "string" ? { plainBody: ctx.PlainBody } : {}),
     body: ctx.Body,
     bodyForAgent: ctx.BodyForAgent,
     transcript: ctx.Transcript,
@@ -186,6 +189,12 @@ function deriveParentConversationId(canonical: CanonicalInboundMessageHookContex
 }
 
 function deriveConversationId(canonical: CanonicalInboundMessageHookContext): string | undefined {
+  // Email's `to`/`originatingTo` is our own mailbox, not the correspondent.
+  // `deriveInboundMessageHookContext` already resolved `conversationId` to
+  // `from`, so keep the correspondent here instead of falling back to `to`.
+  if (canonical.channelId === "email") {
+    return stripChannelPrefix(canonical.conversationId ?? canonical.from, "email");
+  }
   if (canonical.channelId === "discord") {
     const rawTarget = canonical.to ?? canonical.originatingTo ?? canonical.conversationId;
     const rawSender = canonical.from;
@@ -254,6 +263,7 @@ export function toPluginInboundClaimEvent(
   const context = toPluginInboundClaimContext(canonical);
   return {
     content: canonical.content,
+    ...(typeof canonical.plainBody === "string" ? { plainBody: canonical.plainBody } : {}),
     body: canonical.body,
     bodyForAgent: canonical.bodyForAgent,
     transcript: canonical.transcript,
