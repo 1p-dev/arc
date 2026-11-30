@@ -204,6 +204,70 @@ describe("router-model-map", () => {
     expect(mystery.billing).toBeUndefined();
   });
 
+  it("never takes a superseded successor's identity, whatever the map or its flag says", () => {
+    // A lookup that follows `superseded` whenever it is allowed to, as the curated one does.
+    const supersessionLookup: RouterCatalogueLookup = {
+      findRow: (provider, id, opts) => {
+        const direct = catalogLookup.findRow(provider, id);
+        if (direct || opts?.followSupersession === false) {
+          return direct;
+        }
+        return id === "claude-opus-4-7" ? catalogLookup.findRow("anthropic", "claude-sonnet-5-5") : undefined;
+      },
+      findByBareId: (id, opts) => {
+        const direct = catalogLookup.findByBareId(id);
+        if (direct.length > 0 || opts?.followSupersession === false) {
+          return direct;
+        }
+        return id === "claude-opus-4-7" ? CANONICAL_ROWS.filter((r) => r.id === "claude-sonnet-5-5") : [];
+      },
+    };
+    const optedIn: RouterModelMapConfig = {
+      version: 1,
+      matchers: { followCatalogueSupersession: true },
+      entries: [{ routerId: "pinned-old", canonical: "anthropic/claude-opus-4-7", wire: "anthropic-messages" }],
+    };
+
+    for (const rawModel of [
+      { id: "claude-opus-4-7", ownedBy: "anthropic" },
+      { id: "anthropic/claude-opus-4-7" },
+      { id: "pinned-old", ownedBy: "anthropic" },
+    ] satisfies DiscoveredRouterModelRaw[]) {
+      const row = resolveRouterModelMapping({
+        rawModel,
+        defaultApi: "openai-completions",
+        operatorOverride: optedIn,
+        catalogLookup: supersessionLookup,
+      });
+      expect(row.canonicalRef === "anthropic/claude-sonnet-5-5").toBe(false);
+      expect(row.name).toBe(rawModel.id);
+      expect(row.contextWindowKnown).toBe(false);
+      expect(row.capabilities).toBeUndefined();
+    }
+  });
+
+  it("maps a router id through an identity hint to the maker's own row, and only to an exact row", () => {
+    const hinted = resolveRouterModelMapping({
+      rawModel: { id: "claude-opus-4-6-high", ownedBy: "antigravity" },
+      defaultApi: "openai-completions",
+      catalogLookup,
+      identityHint: { baseId: "claude-opus-4-6", makerProvider: "anthropic" },
+    });
+    expect(hinted.id).toBe("claude-opus-4-6-high");
+    expect(hinted.canonicalRef).toBe("anthropic/claude-opus-4-6");
+    expect(hinted.mappingStatus).toBe("catalogue-match");
+    expect(hinted.name).toBe("Claude Opus 4.6");
+
+    const unknownBase = resolveRouterModelMapping({
+      rawModel: { id: "claude-opus-9-high", ownedBy: "antigravity" },
+      defaultApi: "openai-completions",
+      catalogLookup,
+      identityHint: { baseId: "claude-opus-9", makerProvider: "anthropic" },
+    });
+    expect(unknownBase.mappingStatus).toBe("unmapped");
+    expect(unknownBase.name).toBe("claude-opus-9-high");
+  });
+
   it("rejects path traversal in operator override provider ids and fails open on malformed JSON", () => {
     const stateDir = makeTempStateDir();
     expect(operatorRouterModelMapPath("../escape", stateDir)).toBeUndefined();
