@@ -45,6 +45,7 @@ import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
+import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { type HarnessContextFillDeps, HarnessContextFillRecorder } from "./context-fill.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
@@ -110,6 +111,8 @@ export type LiveSessionDeps = {
   computer?: HarnessComputerDeps;
   /** Where the session's context fill is read and written; its row by default (`context-fill.ts`). */
   contextFill?: HarnessContextFillDeps;
+  /** How a memory nudge is steered into its running turn (`acp/harness-nudge/deliver.ts`); none sends no nudges. */
+  nudge?: HarnessNudgeDeliver;
   /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
   ownTurns?: HarnessOwnTurnRecorder;
   /**
@@ -140,6 +143,15 @@ type Opened = {
   unlisten: () => void;
 };
 
+/** A tool call ending (`completed` or `failed`): with none left running, a seam a nudge may be steered in at. */
+function endsToolCall(update: unknown): boolean {
+  if (typeof update !== "object" || update === null) {
+    return false;
+  }
+  const fields = update as Record<string, unknown>;
+  return fields.sessionUpdate === "tool_call_update" && (fields.status === "completed" || fields.status === "failed");
+}
+
 export class HarnessLiveSession {
   private opened: Opened | undefined;
   private state: HarnessSessionState = { configOptions: [] };
@@ -152,6 +164,8 @@ export class HarnessLiveSession {
   private readonly subagents: HarnessSubagentSessions;
   /** How full its context is and when it last searched memory, for the memory nudges (`context-fill.ts`). */
   private readonly contextFill: HarnessContextFillRecorder;
+  /** Arc's memory nudges, steered in at a seam of its turns (`acp/harness-nudge/engine.ts`). */
+  private readonly nudges: HarnessNudges | undefined;
   /** While it opens (a load replays its history), what it hears is no turn. */
   private opening = false;
   /** The folders its listener holds it to, which its subagents' approval prompts follow too. */
@@ -201,6 +215,12 @@ export class HarnessLiveSession {
     }
     this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
     this.contextFill = new HarnessContextFillRecorder(plan.sessionKey, plan.definition, deps.contextFill);
+    this.nudges = deps.nudge
+      ? new HarnessNudges(plan.sessionKey, plan.definition, {
+          deliver: deps.nudge,
+          callsInFlight: () => (this.sink ? this.turnToolCalls.count : 0),
+        })
+      : undefined;
     this.ownTurns = new HarnessOwnTurns({
       sessionKey: plan.sessionKey,
       definition: plan.definition,
@@ -345,6 +365,7 @@ export class HarnessLiveSession {
   setSink(sink: TurnSink | undefined): void {
     if (sink) {
       this.ownTurns.end("prompt");
+      this.nudges?.jobStarted();
     }
     this.turnToolCalls.clear();
     this.sink = sink;
@@ -736,10 +757,14 @@ export class HarnessLiveSession {
         const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
         if (!this.opening) {
           this.contextFill.heard(update);
+          this.nudges?.heard(update);
         }
         if (this.sink) {
           this.turnToolCalls.heard(update);
           this.sink.update(update);
+          if (this.nudges && endsToolCall(update) && this.turnToolCalls.count === 0) {
+            void this.nudges.atSeam();
+          }
         } else if (!this.opening) {
           this.ownTurns.heard(update);
         }

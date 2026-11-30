@@ -56,6 +56,19 @@ export function readHarnessContextFill(entry: Pick<SessionEntry, "harnessContext
   } satisfies HarnessContextFill;
 }
 
+/**
+ * Whether an ACP session update is the harness's call to Arc's `context_search`, by the title its definition declares
+ * (`acp.memorySearchCall`); the memory nudges read the same (`acp/harness-nudge/observer.ts`).
+ */
+export function isMemorySearchCall(definition: Pick<HarnessDefinition, "acp">, update: unknown): boolean {
+  const title = definition.acp.memorySearchCall?.title;
+  if (!title || !isFields(update)) {
+    return false;
+  }
+  const call = update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
+  return call && typeof update.title === "string" && update.title.trim() === title;
+}
+
 export type HarnessContextFillDeps = {
   now?: () => number;
   /** Writes the fill on the session's row; the row's store by default. */
@@ -136,9 +149,7 @@ export class HarnessContextFillRecorder {
       }
       return;
     }
-    const title = this.definition.acp.memorySearchCall?.title;
-    const call = update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
-    if (title && call && typeof update.title === "string" && update.title.trim() === title) {
+    if (isMemorySearchCall(this.definition, update)) {
       this.fill = { ...this.current(), memorySearchAt: this.now() };
     }
   }

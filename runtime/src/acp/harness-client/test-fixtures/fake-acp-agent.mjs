@@ -455,6 +455,10 @@ async function prompt(id, params) {
   if (text.includes("#steerable")) {
     // A turn that runs until a message is steered into it, then says what it got and ends as usual. With
     // `#tool-done` its tool call has finished by then; without, it still runs when the message arrives.
+    // `#near-full`: its context is close to where Claude Code compacts on its own (a memory nudge's R4).
+    if (text.includes("#near-full")) {
+      update(params.sessionId, { sessionUpdate: "usage_update", used: 990_000, size: 1_000_000 });
+    }
     if (text.includes("#tool-done")) {
       update(params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" });
     }

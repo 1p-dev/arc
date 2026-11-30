@@ -29,10 +29,11 @@ import {
   readHarnessSessionEndpointAccess,
   resetHarnessSessionKeysForTests,
 } from "../../seat-keys/harness-session-registry.js";
+import type { HarnessNudge } from "../harness-nudge/engine.js";
 import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { decodeHarnessHandle } from "./handle.js";
 import type { HarnessOwnTurnEnd } from "./own-turn.js";
-import { ArcHarnessRuntime } from "./runtime.js";
+import { ArcHarnessRuntime, type ArcHarnessRuntimeDeps } from "./runtime.js";
 
 const refusedSpy = vi.hoisted(() => ({ tellLeadOfRefusedPermission: vi.fn(async (_params: unknown) => true) }));
 vi.mock("../harness-permission-refused-notice.js", () => ({
@@ -77,8 +78,10 @@ function makeRuntime(
   definitions: Record<string, HarnessDefinition>,
   cancelGraceMs = 400,
   recordAtStop: (sessions: StoppedHarnessSession[]) => void = () => {},
+  nudge?: ArcHarnessRuntimeDeps["nudge"],
 ): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
+    ...(nudge ? { nudge } : {}),
     recordAtStop,
     reporting: () => reportingNow,
     subagents: (params) => {
@@ -1153,6 +1156,38 @@ describe("steering a message into a running turn", () => {
       },
     ]);
     expect(logged("session/prompt")).toHaveLength(1);
+  });
+
+  // Memory-nudge step C: a nudge due at a seam (its one call ended, none running) is steered into the running turn by
+  // the session itself, under Arc's notice tag; no nudge goes while the call still runs.
+  it("steers a due memory nudge into the running turn at a seam, and none while a call runs", async () => {
+    const nudges: HarnessNudge[] = [];
+    let nudgeHandle: AcpRuntimeHandle | undefined;
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--steering") }, 400, () => {}, async (nudge) => {
+      nudges.push(nudge);
+      return await runtime.steer({ handle: nudgeHandle!, text: nudge.harnessText });
+    });
+    nudgeHandle = await ensureOpen({
+      sessionKey: "agent:claude:acp:nudge",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const running = watchedTurn(nudgeHandle, "#steerable #near-full");
+    await running.working;
+    expect(nudges).toEqual([]);
+    await runtime.steer({ handle: nudgeHandle, text: "end it" });
+    await running.done;
+
+    const watched = watchedTurn(nudgeHandle, "#steerable #near-full #tool-done");
+    const events = await watched.done;
+
+    expect(nudges.map((nudge) => nudge.rule)).toEqual(["R4"]);
+    expect(nudges[0]?.harnessText).toMatch(/^\[System notice from Arc \(compaction-near\)\. Not the operator/);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "text_delta", text: `steered: ${nudges[0]?.harnessText}` }),
+    );
+    expect(logged("session/cancel")).toEqual([]);
   });
 
   // A-1125-27: Claude Code stops a call still running to take a steered message, and answers it with its own
