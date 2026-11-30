@@ -76,6 +76,21 @@ export function readCliProxyTraceFromHeaders(headers: unknown): CliProxyRouterTr
 
 type MessageWithTrace = AssistantMessage & { routerTrace?: CliProxyRouterTrace };
 
+/**
+ * The `routerTrace` field of a message, checked, as an object to spread into a
+ * message rebuilt from it; empty when it has none. For wrappers that replace a
+ * finished or partial message with one of their own.
+ */
+export function routerTraceOf(message: unknown): { routerTrace?: CliProxyRouterTrace } {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return {};
+  }
+  const trace = (message as { routerTrace?: unknown }).routerTrace;
+  return isCliProxyRouterTrace(trace)
+    ? { routerTrace: { authIndex: trace.authIndex, requestId: trace.requestId } }
+    : {};
+}
+
 function attachTrace(message: unknown, trace: CliProxyRouterTrace | undefined): void {
   if (!trace || !message || typeof message !== "object" || Array.isArray(message)) {
     return;
@@ -94,12 +109,17 @@ function attachTrace(message: unknown, trace: CliProxyRouterTrace | undefined): 
  * pi-ai calls `onResponse` with the response headers before the body is read,
  * on the anthropic-messages, openai-completions and openai-responses wires. The
  * google-generative-ai wire never calls it, so turns there carry no trace. An
- * outer `onResponse` still runs first. The message is changed in place, on the
- * `done` and `error` events and on `result()`, because the agent loop persists
- * whatever `result()` returns and the wrappers outside this one hold the same
- * object. A later response in the same call (pi-ai's own retry) replaces the
- * trace, and one without a valid header clears it, so a turn never names an
- * account that did not answer it.
+ * outer `onResponse` still runs first. pi-ai 0.82 calls it once per call, after
+ * its own retries have succeeded, so the trace names the response whose body
+ * becomes the turn; error responses never reach it. Should a second call ever
+ * come, the last one decides, and one without a valid header clears the trace.
+ *
+ * The message is changed in place, on the `done` and `error` events and on
+ * `result()`, because the agent loop persists whatever `result()` returns and the
+ * wrappers outside this one hold the same object. It is also put on the partial
+ * of the `start` event, which pi-ai pushes right after the headers and which is
+ * the object that becomes the final message, so an outer wrapper that ends the
+ * turn early from the latest partial (a stall after the headers) still has it.
  */
 export function createCliProxyTraceCaptureWrapper(baseStreamFn: StreamFn): StreamFn {
   return (model, context, options) => {
@@ -151,7 +171,9 @@ function decorateStream<TStream>(stream: TStream, readTrace: () => CliProxyRoute
           const step = await iterator.next();
           if (!step.done && step.value && typeof step.value === "object") {
             const event = step.value as { type?: unknown; message?: unknown; error?: unknown };
-            if (event.type === "done") {
+            if (event.type === "start") {
+              attachTrace((step.value as { partial?: unknown }).partial, readTrace());
+            } else if (event.type === "done") {
               attachTrace(event.message, readTrace());
             } else if (event.type === "error") {
               attachTrace(event.error, readTrace());
