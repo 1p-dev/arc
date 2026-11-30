@@ -879,6 +879,7 @@ export async function applySessionsPatchToStore(params: {
       level: next.thinkingLevel as ThinkLevel,
       provider: effectiveProvider,
       model: effectiveModel,
+      cfg,
     });
     if (reconciled.changed) {
       if (patch.rejectUnsupportedThinkingLevel === true && "thinkingLevel" in patch) {

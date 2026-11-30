@@ -7,7 +7,7 @@ import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/
 import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
-import { clampEffortLevel, effortSpecForModel } from "../../catalog/curated-models.js";
+import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
@@ -120,6 +120,7 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
@@ -2648,7 +2649,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (!aborted && !timedOut && thinkingSpentAt === undefined && isOutputSpentOnThinking(lastAssistant)) {
                   // The level as the row's spec sent it, and the lower ones it
                   // offers: one it does not offer would be clamped back.
-                  const effortSpec = effortSpecForModel({ provider, id: modelId, reasoning: model.reasoning });
+                  const effortSpec = resolveEffectiveEffortSpecOrDerived({
+                    provider,
+                    modelId,
+                    reasoning: model.reasoning,
+                    cfg: params.config,
+                  });
                   const ranAt = clampEffortLevel(thinkLevel, effortSpec);
                   const lowerEffort = lowerEffortAfterThinkingSpent(ranAt, effortSpec.levels);
                   if (lowerEffort) {
@@ -3176,7 +3182,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 if (!aborted && isOutputSpentOnThinking(lastAssistant)) {
                   const ranAt = clampEffortLevel(
                     thinkLevel,
-                    effortSpecForModel({ provider, id: modelId, reasoning: model.reasoning }),
+                    resolveEffectiveEffortSpecOrDerived({
+                      provider,
+                      modelId,
+                      reasoning: model.reasoning,
+                      cfg: params.config,
+                    }),
                   );
                   const message = describeOutputSpentOnThinking({
                     efforts: thinkingSpentAt ? [thinkingSpentAt, ranAt] : [ranAt],

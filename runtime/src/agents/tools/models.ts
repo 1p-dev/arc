@@ -58,7 +58,6 @@ import { MODEL_DEFAULT_SETTINGS, MODEL_DEFAULT_SETTING_PHRASES } from "../../can
 import { isRoutingKind, ROUTING_KIND_LABELS, ROUTING_KINDS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { VOICE_GENDERS } from "../../catalog/catalogue-format.js";
 import {
-  curatedEffortSpec,
   curatedModelGrades,
   GRADE_MAX,
   NEED_POWER_FLOOR,
@@ -78,6 +77,7 @@ import { modelKey } from "../model-key.js";
 import { configuredModelPick } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
+import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
 import { isListedKind, LISTED_KINDS, type ListedKind, turnedOffRefusal } from "../routing/kind-resolver.js";
@@ -1398,7 +1398,7 @@ export function describeModelLevels(catalog: CatalogModel[], requested: string) 
   // list otherwise), so the levels named here are the levels that will run.
   const provider = requested.slice(0, slash);
   const model = requested.slice(slash + 1);
-  const spec = curatedEffortSpec(provider, model);
+  const spec = resolveEffectiveEffortSpec({ provider, modelId: model });
   return {
     model: requested,
     catalogueStatus: "not_live",

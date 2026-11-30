@@ -1,9 +1,9 @@
 import {
   CURATED,
   type EffortSpec,
-  effortSpecForModel,
   type GlobalGrades,
   isCuratedManualOnly,
+  isCuratedProvider,
   type ProjectedGrades,
   type ProviderGrades,
   toModelEntry,
@@ -14,7 +14,14 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
 import { ensurePlayerOneModelsJson } from "./models-config.js";
-import { getDiscoveredModelMetadata } from "./providers/router-feature-carry.js";
+import { normalizeProviderId } from "./provider-id.js";
+import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
+import {
+  clearConfiguredModelMetadata,
+  getDiscoveredModelMetadata,
+  normalizeVerifiedCanonicalRef,
+  syncConfiguredModelMetadata,
+} from "./providers/router-feature-carry.js";
 import { splitCanonicalRef } from "./providers/router-model-map.js";
 import type { RouterModelBilling, RouterModelMappingStatus } from "./providers/router-provider.types.js";
 import { testHarnessCatalogEntries } from "./test-harness/catalog.js";
@@ -309,7 +316,9 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
       const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
-      const canonicalRef = normalizeConfiguredText((configuredModel as { canonicalRef?: unknown }).canonicalRef);
+      const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
+        ? undefined
+        : normalizeVerifiedCanonicalRef((configuredModel as { canonicalRef?: unknown }).canonicalRef);
       const faultInjection =
         (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
@@ -379,6 +388,7 @@ export function resetModelCatalogCacheForTest() {
   hasLoggedModelCatalogError = false;
   importPiSdk = defaultImportPiSdk;
   augmentCatalog = augmentModelCatalogWithProviderPlugins;
+  clearConfiguredModelMetadata();
 }
 
 // Test seam for the provider-plugin augmentation boundary. vi.mock cannot
@@ -397,6 +407,7 @@ export function __setModelCatalogAugmentForTest(fn?: typeof augmentModelCatalogW
 export function resetModelCatalogCache() {
   modelCatalogPromise = null;
   hasLoggedModelCatalogError = false;
+  clearConfiguredModelMetadata();
 }
 
 // Test-only escape hatch: allow mocking the dynamic import to simulate transient failures.
@@ -438,6 +449,7 @@ export async function loadModelCatalog(params?: {
       });
     try {
       const cfg = params?.config ?? loadConfig();
+      syncConfiguredModelMetadata(cfg);
       await ensurePlayerOneModelsJson(cfg);
       logStage("models-json-ready");
       // IMPORTANT: keep the dynamic import *inside* the try/catch.
@@ -563,7 +575,10 @@ export async function loadModelCatalog(params?: {
         }
         const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
         const discoveredMeta = getDiscoveredModelMetadata(provider, id);
-        const canonicalRef = curated?.canonicalRef ?? discoveredMeta?.canonicalRef;
+        const canonicalRef = isCuratedProvider(normalizeProviderId(provider) || provider)
+          ? normalizeVerifiedCanonicalRef(curated?.canonicalRef)
+          : (normalizeVerifiedCanonicalRef(curated?.canonicalRef) ??
+            normalizeVerifiedCanonicalRef(discoveredMeta?.canonicalRef));
         const canonicalParts = canonicalRef ? splitCanonicalRef(canonicalRef) : undefined;
         const canonicalMeta = canonicalParts
           ? metaByKey.get(`${canonicalParts.provider.toLowerCase()}::${canonicalParts.modelId.toLowerCase()}`)
@@ -723,14 +738,17 @@ export async function loadModelCatalog(params?: {
 
       // Stamp the per-model effort surface once, at the end, so every entry —
       // curated, discovered or configured — carries it over the wire (curated
-      // rows get their spec, dated snapshots resolve fuzzily, everything else
-      // derives a generic surface from `reasoning`).
+      // rows get their spec, delegated router and configured anthropic-messages
+      // Claude rows follow their canonical spec, dated snapshots resolve fuzzily,
+      // everything else derives a generic surface from `reasoning`).
       for (const entry of models) {
-        const canonicalParts = entry.canonicalRef ? splitCanonicalRef(entry.canonicalRef) : undefined;
-        entry.effort ??= effortSpecForModel({
-          provider: canonicalParts?.provider ?? entry.provider,
-          id: canonicalParts?.modelId ?? entry.id,
+        entry.effort ??= resolveEffectiveEffortSpecOrDerived({
+          provider: entry.provider,
+          modelId: entry.id,
+          api: entry.api,
+          canonicalRef: entry.canonicalRef,
           reasoning: entry.reasoning,
+          cfg,
         });
       }
 
