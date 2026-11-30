@@ -47,6 +47,7 @@ import {
   readProviders,
   setProviderEnabled,
   upsertProvider,
+  type ProviderRecord,
 } from "../../agents/providers/store.js";
 import { resetKeptOutProviderCache } from "../../agents/routing/kept-out-providers.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
@@ -549,6 +550,15 @@ export function resolveUpsertEnabled(params: {
   return params.requested ?? params.existing ?? true;
 }
 
+/**
+ * A providers.list row, marked `needsAddress` when its provider's connect card takes a user-set router address
+ * (`isUserAddressProvider`, CLIProxyAPI today) and the row holds none, so no request can reach the router. Accounts
+ * reads it to say "Needs address" rather than look connected.
+ */
+export function withNeedsAddress(record: ProviderRecord): ProviderRecord & { needsAddress?: true } {
+  return isUserAddressProvider(record.id) && !record.baseUrl?.trim() ? { ...record, needsAddress: true } : record;
+}
+
 export const providersHandlers: GatewayRequestHandlers = {
   "providers.list": async ({ params, respond }) => {
     if (!validateProvidersListParams(params)) {
@@ -562,7 +572,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    respond(true, { providers: readProviders() }, undefined);
+    respond(true, { providers: readProviders().map(withNeedsAddress) }, undefined);
   },
 
   "providers.get": async ({ params, respond }) => {
