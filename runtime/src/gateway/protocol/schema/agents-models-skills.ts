@@ -693,6 +693,20 @@ export const ProvidersSetAgentUseParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Moves every place that names one provider connection onto another (router plan B-7, `agents/providers/retarget/`).
+ * Without `fingerprint` it is the dry run and changes nothing; with the fingerprint a dry run returned it applies
+ * exactly that plan. `from` may name a connection that is already removed.
+ */
+export const ProvidersRetargetParamsSchema = Type.Object(
+  {
+    from: NonEmptyString,
+    to: NonEmptyString,
+    fingerprint: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 const OwnerBillingModeSchema = Type.Union([
   Type.Literal("pay_per_use"),
   Type.Literal("flat_rate"),
