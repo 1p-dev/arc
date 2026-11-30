@@ -249,7 +249,9 @@ describe("resolveProviderAuths key normalization", () => {
           "minimax:default": { type: "api_key", provider: "minimax", key: "profile-minimax-key" }, // secret-scan-ok: inert fixture
         });
       },
-      expected: [{ provider: "minimax", token: "profile-minimax-key", profileId: "minimax:default", credentialType: "api_key" }], // secret-scan-ok: inert fixture
+      expected: [
+        { provider: "minimax", token: "profile-minimax-key", profileId: "minimax:default", credentialType: "api_key" }, // secret-scan-ok: inert fixture
+      ],
     });
   });
 
