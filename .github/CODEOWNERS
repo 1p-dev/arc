@@ -1,0 +1,12 @@
+# Who reviews changes to what runs on our runners and what publishes releases
+# (A-1130-01, 30 Nov 2026). GitHub asks the owner below for a review on every
+# pull request that touches these paths. It is advisory until branch protection
+# turns on "Require review from Code Owners", which is the operator's call.
+# runtime/src/scripts/ci-workflow-runners.test.ts pins this list.
+
+/.github/            @operator
+/scripts/ci/         @operator
+/scripts/runners/    @operator
+/ops/ci-runner/      @operator
+/runtime/src/scripts/ci-workflow-runners.test.ts  @operator
+/platform-tests/unit/ci-*.test.ts                 @operator
