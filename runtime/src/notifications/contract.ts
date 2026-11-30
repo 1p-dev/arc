@@ -91,14 +91,17 @@ export function validateUrgentReason(level: NotificationLevel, raw: unknown): Ur
       message: URGENT_REASON_TOO_LONG_MESSAGE,
     };
   }
-  if (level === "urgent" && !reason) {
+  if (level !== "urgent") {
+    return { ok: true };
+  }
+  if (!reason) {
     return {
       ok: false,
       error: URGENT_REASON_REQUIRED_CODE,
       message: URGENT_REASON_REQUIRED_MESSAGE,
     };
   }
-  return reason ? { ok: true, reason } : { ok: true };
+  return { ok: true, reason };
 }
 
 /**
@@ -111,6 +114,96 @@ export function formatTextWithUrgentReason(text: string, level: NotificationLeve
     return text;
   }
   return `Urgent: ${line}\n\n${text}`;
+}
+
+/**
+ * Read one level's routing list from an `operator.json` routing map.
+ * Accepts canonical keys (`urgent`, `normal`, `low`) and falls back to legacy
+ * aliases (`critical` for `urgent`, `fyi` for `low`) only when the canonical
+ * key is absent (`undefined`).
+ */
+export function readOperatorRoutingForLevel(
+  routing: Readonly<Record<string, readonly string[] | undefined>> | undefined,
+  level: NotificationLevel,
+): readonly string[] | undefined {
+  if (!routing) {
+    return undefined;
+  }
+  const canonical = routing[level];
+  if (canonical !== undefined) {
+    return canonical;
+  }
+  if (level === "urgent") {
+    return routing.critical;
+  }
+  if (level === "low") {
+    return routing.fyi;
+  }
+  return undefined;
+}
+
+function canonicalRoutingKey(key: string): string {
+  switch (key) {
+    case "critical":
+      return "urgent";
+    case "fyi":
+      return "low";
+    default:
+      return key;
+  }
+}
+
+/**
+ * Return a routing map with at most one canonical key per level (`urgent`,
+ * `normal`, `low`, plus `default` or other non-legacy keys). Legacy `critical`
+ * and `fyi` keys are migrated onto `urgent` / `low` when the canonical key is
+ * absent and always cleared from the output.
+ */
+export function canonicalizeOperatorRouting(
+  routing: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!routing) {
+    return out;
+  }
+  // Apply legacy keys first so canonical keys always win if both are present.
+  for (const [key, value] of Object.entries(routing)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    if (key === "critical" || key === "fyi") {
+      out[canonicalRoutingKey(key)] = value.map(String);
+    }
+  }
+  for (const [key, value] of Object.entries(routing)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    if (key !== "critical" && key !== "fyi") {
+      out[key] = value.map(String);
+    }
+  }
+  return out;
+}
+
+/**
+ * Merge a routing patch onto an existing routing table, writing only canonical
+ * level keys (`urgent`, `normal`, `low`) and clearing legacy `critical`/`fyi`
+ * keys so no level ever has two competing keys.
+ */
+export function mergeOperatorRouting(
+  existing: Readonly<Record<string, unknown>> | undefined,
+  incoming: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string[]> {
+  const merged = canonicalizeOperatorRouting(existing);
+  if (!incoming) {
+    return merged;
+  }
+  const normalizedIncoming = canonicalizeOperatorRouting(incoming);
+  for (const [key, value] of Object.entries(normalizedIncoming)) {
+    merged[key] = value;
+  }
+  return merged;
 }
 
 export type NotificationTarget = Record<string, string>;

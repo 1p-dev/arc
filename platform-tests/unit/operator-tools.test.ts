@@ -557,7 +557,7 @@ describe("operator_channel_config (B4)", () => {
         slack: [{ user_id: "u" }],
         telegram: [{ chat_id: "999", muted: "false" }],
       },
-      routing: { default: ["slack"], critical: ["telegram", "slack"] },
+      routing: { default: ["slack"], urgent: ["telegram", "slack"] },
       message: "Operator channel config updated.",
     });
     expect(mocks.writeOperatorChannelConfig).toHaveBeenCalledTimes(1);
@@ -585,7 +585,7 @@ describe("operator_channel_config (B4)", () => {
     expect(payload(await tool().execute("id", { action: "clear", channel: "telegram" }))).toEqual({
       removed: "telegram",
       channels: { slack: [{ user_id: "u" }] },
-      routing: { default: ["slack"], critical: [] },
+      routing: { default: ["slack"], urgent: [] },
     });
   });
 

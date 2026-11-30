@@ -40,6 +40,7 @@ import {
   normalizeNotificationLevel,
   notificationChannelCanUpdate,
   readNotificationChannelDeclaration,
+  readOperatorRoutingForLevel,
   resolveNotificationTargetAddress,
   validateUrgentReason,
   WEB_UI_NOTIFICATION_CHANNEL_ID,
@@ -676,11 +677,9 @@ function resolveChannelList(urgency: UrgencyInput, override?: string[], expectRe
   }
   const level = normalizeNotificationLevel(urgency);
   const { routing } = readConfig();
-  const canonicalList = routing[level];
-  const legacyList = level === "urgent" ? routing.critical : level === "low" ? routing.fyi : undefined;
-  const urgencyList = canonicalList && canonicalList.length > 0 ? canonicalList : legacyList;
+  const urgencyList = readOperatorRoutingForLevel(routing, level);
   const defaultList = routing.default;
-  const list = (urgencyList && urgencyList.length > 0 ? urgencyList : defaultList) ?? [];
+  const list = (urgencyList && urgencyList.length > 0 ? [...urgencyList] : defaultList) ?? [];
   return withInAppMirror(withPhonePush(list, { urgency: level, expectReply }));
 }
 

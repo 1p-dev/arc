@@ -18,14 +18,17 @@ export {
 
 export {
   ACCEPTED_NOTIFICATION_LEVELS,
+  canonicalizeOperatorRouting,
   formatTextWithUrgentReason,
   isAcceptedNotificationLevel,
   LEGACY_NOTIFICATION_LEVEL_ALIASES,
   MAX_URGENT_REASON_LENGTH,
+  mergeOperatorRouting,
   NOTIFICATION_KINDS,
   NOTIFICATION_LEVELS,
   normalizeNotificationLevel,
   normalizeUrgentReason,
+  readOperatorRoutingForLevel,
   URGENT_REASON_REQUIRED_CODE,
   URGENT_REASON_REQUIRED_MESSAGE,
   URGENT_REASON_TOO_LONG_CODE,

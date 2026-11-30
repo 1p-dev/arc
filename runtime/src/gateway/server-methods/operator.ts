@@ -25,6 +25,7 @@ import {
   getNotificationChannel,
   isAcceptedNotificationLevel,
   isNotificationChannelTestable,
+  mergeOperatorRouting,
   normalizeNotificationLevel,
   normalizeNotificationTagFilter,
   parseFreeFormNotificationTags,
@@ -397,14 +398,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
         }
       }
 
-      const mergedRouting: Record<string, string[]> = { ...existing.routing } as Record<string, string[]>;
-      if (params?.routing && typeof params.routing === "object") {
-        for (const [k, v] of Object.entries(params.routing)) {
-          if (Array.isArray(v)) {
-            mergedRouting[k] = v as string[];
-          }
-        }
-      }
+      const mergedRouting = mergeOperatorRouting(
+        existing.routing,
+        params?.routing && typeof params.routing === "object" ? (params.routing as Record<string, unknown>) : undefined,
+      );
 
       const next = { channels: mergedChannels, routing: mergedRouting };
       await writeOperatorChannelConfig(next);
