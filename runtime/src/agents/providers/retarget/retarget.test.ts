@@ -85,7 +85,7 @@ describe("providers.retarget dry run", () => {
     expect(routeModels(CHAT_ROUTE)?.[0]).toBe("1p-provider/claude-opus-5-5");
     expect(install.config()).toEqual(configBefore);
     expect(install.session(PINNED)).toEqual(pinnedBefore);
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
   });
 
   it("keeps the connection and its accounts, and lists a cron job's model for the cron tool", async () => {
@@ -98,6 +98,7 @@ describe("providers.retarget dry run", () => {
     expect(kept.some((where) => where.startsWith("cron job Morning summary"))).toBe(true);
     expect(kept).toContain("model switch image-description 1p-provider/claude-opus-5-5 (always)");
     expect(kept).toContain("pin grant 1p-provider/claude-haiku-5-5");
+    expect(kept).toContain("harness agent coder (1p-provider/claude-opus-5-5)");
   });
 
   it("names models the target does not list", async () => {
@@ -156,7 +157,7 @@ describe("providers.retarget apply", () => {
     const install = await maiShapedInstall();
     const result = await applyRetarget(install.stores, MOVE);
     expect(result).toMatchObject({ ok: false, error: "dry_run_required" });
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
     expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });
 
@@ -169,7 +170,7 @@ describe("providers.retarget apply", () => {
     });
     const result = await applyRetarget(install.stores, { ...MOVE, fingerprint: plan.fingerprint });
     expect(result).toMatchObject({ ok: false, error: "plan_changed" });
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
     expect(readHarnessPoolValue("claude")).toMatchObject({ out: ["1p-provider:default"] });
   });
 
@@ -212,7 +213,8 @@ describe("providers.retarget apply", () => {
     expect(install.session(AUTO_CHOICE).autoModelChoice?.model).toBe("player-one-provider/claude-sonnet-5-5");
     expect(install.session(HARNESS_CHAT).harnessAccounts).toEqual({});
     expect(install.session(UNRELATED)).toMatchObject({ providerOverride: "anthropic" });
-    expect(install.harnessAgent("coder")).toMatchObject({ model: "player-one-provider/claude-opus-5-5" });
+    // A harness agent's models are listed for its own settings, never written here.
+    expect(install.harnessAgent("coder")).toMatchObject({ model: "1p-provider/claude-opus-5-5" });
 
     const config = install.config() as {
       agents: { defaults: { model: { fallbacks: string[] }; models: Record<string, unknown> } };
@@ -249,20 +251,20 @@ describe("providers.retarget apply", () => {
     const install = await maiShapedInstall();
     const stores = {
       ...install.stores,
-      writeHarnessAgent: async () => {
+      writeSession: async () => {
         throw new Error("disk full");
       },
     };
     const plan = await planRetarget(stores, MOVE);
     const result = await applyRetarget(stores, { ...MOVE, fingerprint: plan.fingerprint });
     expect(result).toMatchObject({ ok: false, error: "partial" });
-    expect(result.ok ? "" : result.message).toContain("the harness agents pass failed (disk full)");
+    expect(result.ok ? "" : result.message).toContain("the chats pass failed (disk full)");
     const moved = result.applied.map((ref) => ref.kind);
     expect(moved).toContain("routing-rule");
-    expect(moved).toContain("chat-pin");
-    expect(moved).not.toContain("harness-agent-model");
+    expect(moved).toContain("config-model-key");
+    expect(moved.some((kind) => kind.startsWith("chat-") && kind !== "chat-route")).toBe(false);
     const left = await planRetarget(install.stores, MOVE);
-    expect(left.references.map((ref) => ref.kind)).toEqual(["harness-agent-model"]);
+    expect(new Set(left.references.map((ref) => ref.kind.split("-")[0]))).toEqual(new Set(["chat"]));
   });
 
   it("moves nothing in the routing store when it changed between the dry run's check and its write", async () => {
@@ -282,7 +284,7 @@ describe("providers.retarget apply", () => {
     expect(result.ok ? "" : result.message).toContain("the routing store changed since the dry run");
     expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
     expect(readHarnessPoolValue("claude")).toMatchObject({ out: ["1p-provider:default"] });
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
   });
 
   it("moves nothing in 1p.json when it changed between the dry run's check and its write", async () => {

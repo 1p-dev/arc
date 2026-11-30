@@ -12,7 +12,7 @@ import type { SessionEntry } from "../../../config/sessions/types.js";
 import { loadCronStore, resolveCronStorePath } from "../../../cron/store.js";
 import { loadGatewayModelCatalog } from "../../../gateway/server-model-catalog.js";
 import { resolveLineageBackfillStorePaths } from "../../../sessions/session-lineage-backfill.js";
-import { listAgentHarnesses, setAgentHarness } from "../../agent-harness/store.js";
+import { listAgentHarnesses } from "../../agent-harness/store.js";
 import { listProfilesForProvider } from "../../auth-profiles/profiles.js";
 import { billingPhraseOfStoredProfile, isPlaceStepOpen, readAccountPlace } from "../../auth-profiles/routability.js";
 import { loadAuthProfileStore } from "../../auth-profiles/store.js";
@@ -91,12 +91,6 @@ export function liveRetargetStores(): RetargetStores {
       });
     },
     harnessAgents: () => listAgentHarnesses().map(({ agentId, model, models }) => ({ agentId, model, models })),
-    writeHarnessAgent: async (agentId, change) => {
-      const row = listAgentHarnesses().find((candidate) => candidate.agentId === agentId);
-      if (row) {
-        await setAgentHarness({ ...row, ...change });
-      }
-    },
     cronJobs: async () => {
       try {
         const store = await loadCronStore(resolveCronStorePath(loadConfig().cron?.store));

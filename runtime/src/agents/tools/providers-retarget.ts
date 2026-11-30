@@ -1,7 +1,8 @@
 /**
  * `providers` action=retarget (router plan B-7): the agent equivalent of `providers.retarget`. Moves every place that
  * names one provider connection (routing chains, the provider order, harness pools, chat pins and their accounts,
- * 1p.json model values and keys, harness agents' models) onto another, in one step.
+ * 1p.json model values and keys) onto another, in one step. Cron jobs and harness agents' models are listed for their
+ * own writers.
  *
  * Open to every agent but a sandboxed session. The first call is the dry run: the plan, and `confirm_required` with a
  * token bound to it (`agents/providers/retarget/confirm.ts`). The same call with `confirm` and `reason` applies exactly

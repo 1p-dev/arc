@@ -45,7 +45,7 @@ export type Fixture = {
   config: () => Record<string, unknown>;
   session: (key: string) => SessionEntry;
   harnessAgent: (id: string) => RetargetHarnessAgent;
-  writes: { config: number; sessions: number; harnessAgents: number };
+  writes: { config: number; sessions: number };
   /** Make `mutate` change the config once, between a dry run and an apply. */
   changeConfig: (mutate: (config: Record<string, unknown>) => void) => void;
 };
@@ -209,7 +209,7 @@ export async function maiShapedInstall(): Promise<Fixture> {
     "player-one-provider": ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-neon"],
     cliproxy: ["gemini-4-neon-xhigh", "claude-opus-5-5"],
   };
-  const writes = { config: 0, sessions: 0, harnessAgents: 0 };
+  const writes = { config: 0, sessions: 0 };
 
   const stores: RetargetStores = {
     targetAccounts: (to) => accounts[to] ?? [],
@@ -244,13 +244,6 @@ export async function maiShapedInstall(): Promise<Fixture> {
       }
     },
     harnessAgents: () => [...harnessAgents.values()].map((row) => structuredClone(row)),
-    writeHarnessAgent: async (agentId, change) => {
-      const row = harnessAgents.get(agentId);
-      if (row) {
-        harnessAgents.set(agentId, { ...row, ...change });
-        writes.harnessAgents += 1;
-      }
-    },
     cronJobs: async () => cron,
   };
 

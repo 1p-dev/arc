@@ -33,8 +33,7 @@ export const RETARGET_REFERENCE_KINDS = [
   "chat-last-model",
   "chat-auto-choice",
   "chat-harness-account",
-  // harness agents (1p.db agent_harness). A cron job's model is listed under `kept`: the cron service writes its jobs.
-  "harness-agent-model",
+  // A cron job's model and a harness agent's models are listed under `kept`: their own writers change them.
 ] as const;
 
 export type RetargetReferenceKind = (typeof RETARGET_REFERENCE_KINDS)[number];

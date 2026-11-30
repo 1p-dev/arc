@@ -3,7 +3,7 @@
 // dry run and the write (through the config transaction) share one walk.
 //
 // - Every model value naming `from` (`from/model`, with a level or an account)
-//   moves, wherever it sits: agents.defaults.model, each agent's model,
+//   moves, wherever it sits: the default model and its fallbacks, each agent's model,
 //   modelPicks, channel and heartbeat models, cron-like slots, fallbacks. A
 //   list that would name one model twice keeps the earlier entry.
 // - The per-model maps (`agents.defaults.models`, an agent's `models`) move

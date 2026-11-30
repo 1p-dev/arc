@@ -50,7 +50,7 @@ describe("providers.retarget", () => {
     const [ok, dry] = await call(OPERATOR, { from: "1p-provider", to: "player-one-provider" });
     expect(ok).toBe(true);
     expect(dry).toMatchObject({ dryRun: true });
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
     const plan = dry?.plan as { fingerprint: string } | undefined;
     const fingerprint = plan?.fingerprint;
     expect(fingerprint).toBeTruthy();
@@ -69,7 +69,7 @@ describe("providers.retarget", () => {
     });
     expect(ok).toBe(false);
     expect(error?.message).toContain("plan_changed");
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
   });
 
   it("points an agent's tool over the loopback at the providers tool, writing nothing", async () => {

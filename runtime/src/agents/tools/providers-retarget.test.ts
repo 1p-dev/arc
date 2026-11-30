@@ -56,7 +56,7 @@ describe("providers retarget", () => {
     expect(tokenOf(answer)).toMatch(/^confirm-/);
     // The confirm says what the move costs: how the target's account bills and where it stands for chat.
     expect(String(answer.message)).toContain("player-one-provider:default bills as Included");
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
     expect(defaultModels()).toContain("1p-provider/claude-sonnet-5-5[high]");
   });
 
@@ -105,7 +105,7 @@ describe("providers retarget", () => {
     )) as Record<string, unknown>;
     expect(again).toMatchObject({ error: "confirm_required" });
     expect(String(again.message)).toContain("references changed");
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
   });
 
   it("does not take a token issued to another chat's run", async () => {
@@ -124,7 +124,7 @@ describe("providers retarget", () => {
     const install = await maiShapedInstall();
     const answer = await executeRetarget({ ...CALL, dryRun: true }, CTX, install.stores);
     expect(answer).toMatchObject({ status: "ok", plan: { from: "1p-provider", to: "player-one-provider" } });
-    expect(install.writes).toEqual({ config: 0, sessions: 0, harnessAgents: 0 });
+    expect(install.writes).toEqual({ config: 0, sessions: 0 });
   });
 
   it("is not available to a sandboxed session", async () => {

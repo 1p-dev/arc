@@ -27,7 +27,6 @@ import {
   retargetChain,
   retargetHarnessPool,
   retargetKindSeed,
-  retargetModelRef,
   retargetProviderOrder,
   retargetRowKey,
   sameProvider,
@@ -71,7 +70,6 @@ export type RetargetStores = {
     mutate: (entry: SessionEntry) => SessionEntry | undefined,
   ) => Promise<void>;
   harnessAgents: () => RetargetHarnessAgent[];
-  writeHarnessAgent: (agentId: string, change: { model: string | null; models: string[] }) => Promise<void>;
   cronJobs: () => Promise<RetargetCronJob[]>;
 };
 
@@ -98,22 +96,11 @@ function routingRewrite(ids: RetargetIds): RoutingReferenceRewrite {
   };
 }
 
-function harnessAgentChange(ids: RetargetIds, row: RetargetHarnessAgent) {
-  const model = row.model ? (retargetModelRef(ids, row.model) ?? row.model) : row.model;
-  const models = retargetChain(ids, row.models) ?? row.models;
-  return model === row.model && models === row.models ? undefined : { model, models };
-}
-
-function harnessAgentReference(ids: RetargetIds, row: RetargetHarnessAgent): RetargetReference | undefined {
-  const change = harnessAgentChange(ids, row);
-  return change
-    ? {
-        kind: "harness-agent-model",
-        where: `harness agent ${row.agentId}`,
-        before: JSON.stringify({ model: row.model, models: row.models }),
-        after: JSON.stringify(change),
-      }
-    : undefined;
+/** A harness agent's own models that name `from`. */
+function harnessAgentModelsNaming(ids: RetargetIds, row: RetargetHarnessAgent): string[] {
+  return [row.model, ...row.models].filter(
+    (ref): ref is string => typeof ref === "string" && namesProviderRef(ids, ref),
+  );
 }
 
 /** The models a reference names under `from`: `from/<model>` in any value it moves. */
@@ -218,10 +205,15 @@ async function collect(stores: RetargetStores, request: RetargetRequest): Promis
     }
   }
 
+  // A harness agent's models are changed through its settings (`agent-harness/update.ts`), which check that the
+  // account offers them and keep its one writer: listed, never written here.
   for (const row of stores.harnessAgents()) {
-    const ref = harnessAgentReference(ids, row);
-    if (ref) {
-      found.references.push(ref);
+    const named = harnessAgentModelsNaming(ids, row);
+    if (named.length > 0) {
+      found.kept.push({
+        where: `harness agent ${row.agentId} (${[...new Set(named)].join(", ")})`,
+        why: "a harness agent's models are its settings' to change (harness_agent_update or its page): change them there",
+      });
     }
   }
 
@@ -328,19 +320,6 @@ async function write(stores: RetargetStores, plan: RetargetPlan): Promise<Retarg
       }
     }
 
-    step = "harness agents";
-    const agentsListed = of((ref) => ref.kind === "harness-agent-model");
-    for (const row of stores.harnessAgents()) {
-      const ref = harnessAgentReference(ids, row);
-      if (!ref || !agentsListed.some((listed) => referenceKey(listed) === referenceKey(ref))) {
-        continue;
-      }
-      const change = harnessAgentChange(ids, row);
-      if (change) {
-        await stores.writeHarnessAgent(row.agentId, change);
-        applied.push(ref);
-      }
-    }
     if (changedChats.length > 0) {
       return stop(
         `${changedChats.length} chat(s) changed since the dry run and were left as they are (${changedChats.join(", ")}); a new dry run lists what is still left`,
