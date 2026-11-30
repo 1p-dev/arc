@@ -54,6 +54,17 @@ export function formatProviderStreamStallMessage(timeoutMs: number): string {
   return `Provider response stalled mid-stream (no events for ${seconds}s).`;
 }
 
+const PROVIDER_STALL_GUARD_MESSAGE_RE = /provider response stalled (?:before first content|mid-stream)/i;
+
+/**
+ * Matches either of this module's long stall guards: the 180s first-content
+ * deadline or the 5-minute mid-stream silence deadline. Kept here so callers
+ * (such as fast pre-content timeout retry) never restate the stall phrasing.
+ */
+export function isProviderStallGuardErrorMessage(raw: string | undefined): boolean {
+  return typeof raw === "string" && PROVIDER_STALL_GUARD_MESSAGE_RE.test(raw);
+}
+
 // pi 0.61.1 turned an instantly-closed empty 200 stream into an error ("...
 // without sending any chunks"), which classified as a retryable timeout. pi
 // 0.8x returns an empty successful message instead, which would end the turn
