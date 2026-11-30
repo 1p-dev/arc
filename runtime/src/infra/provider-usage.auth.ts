@@ -24,10 +24,7 @@ import { resolvePlayerOneStateDir } from "../canon/paths.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { resolveRouterManagementUsageKey } from "../gateway/router-panel/usage-key.js";
 import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.js";
-import {
-  resolveProviderUsageMetadataFromManifests,
-  resolveRouterManagementUsageOwner,
-} from "../plugins/providers.js";
+import { resolveProviderUsageMetadataFromManifests, resolveRouterManagementUsageOwner } from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import type { UsageProviderId } from "./provider-usage.types.js";
