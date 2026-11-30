@@ -14,6 +14,7 @@ import { normalizeCliProxyBaseUrl } from "./cliproxy-wire.js";
 import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { isCuratedKnownProvider } from "./known-providers.js";
 import { clearRouterManagementViews, setRouterManagementView } from "./router-management-view.js";
+import { dropRouterPrefixedCopies } from "./router-prefixed-ids.js";
 import type { DiscoveredRouterModelRaw, RouterManagementView } from "./router-provider.types.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
@@ -443,7 +444,7 @@ export function refreshProviderDiscovery(opts?: {
       try {
         const resolved = apiKeys[normalizeProviderId(rec.id)];
         let failure: ProviderDiscoveryFailure | undefined;
-        const { models, rawModels, credentialSent } = await discoverForProvider(
+        const discovered = await discoverForProvider(
           rec,
           discover,
           resolved?.apiKey,
@@ -451,6 +452,13 @@ export function refreshProviderDiscovery(opts?: {
             failure ??= reported;
           },
         );
+        const { credentialSent } = discovered;
+        // A CLIProxyAPI router lists every model again per prefixed account (`a1/<id>`); the pooled list keeps one row
+        // per model (router full integration S4).
+        const cliproxy = isCliProxyRecord(rec);
+        const models = cliproxy ? dropRouterPrefixedCopies(discovered.models) : discovered.models;
+        const rawModels =
+          cliproxy && discovered.rawModels ? dropRouterPrefixedCopies(discovered.rawModels) : discovered.rawModels;
         if (models.length > 0) {
           cache.set(rec.id, { models, ...(rawModels ? { rawModels } : {}), fetchedAt: stamp });
           backoff.delete(rec.id);

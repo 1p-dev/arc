@@ -97,4 +97,16 @@ describe("discoverProviderModels", () => {
     expect(result.error).toMatch(/no operator endpoint/);
     expect(result.models).toEqual([]);
   });
+
+  it("lists a CLIProxyAPI router's models once, without its per-account prefixed copies (router S4)", async () => {
+    const data = { data: [{ id: "claude-opus-5-5" }, { id: "a1/claude-opus-5-5" }, { id: "meta/llama-3" }] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(data)),
+    );
+    const router = await discoverProviderModels({ type: "cliproxy", api: "openai-completions", baseUrl: "http://h/v1" });
+    expect(router.models).toEqual(["claude-opus-5-5", "meta/llama-3"]);
+    const other = await discoverProviderModels({ type: "openai_compat", api: "openai-completions", baseUrl: "http://h/v1" });
+    expect(other.models).toEqual(["claude-opus-5-5", "a1/claude-opus-5-5", "meta/llama-3"]);
+  });
 });
