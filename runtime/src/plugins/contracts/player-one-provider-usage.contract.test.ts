@@ -90,6 +90,7 @@ describe("player-one-provider usage hook contract", () => {
     expect(snapshot).toEqual({
       provider: "player-one-provider",
       displayName: "Player One",
+      usageKind: "cpa-key-billing",
       plan: "Pro",
       windows: [
         {
@@ -139,6 +140,7 @@ describe("player-one-provider usage hook contract", () => {
       expect(snapshot, badBaseUrl).toEqual({
         provider: "player-one-provider",
         displayName: "Player One",
+        usageKind: "cpa-key-billing",
         windows: [],
       });
     }

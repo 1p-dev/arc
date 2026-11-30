@@ -6,6 +6,7 @@ import {
   resolveProviderUsageSnapshotWithPlugin,
   resolveRouterManagementUsageSnapshotWithPlugin,
 } from "../plugins/provider-runtime.js";
+import { resolveProviderUsageMetadataFromManifests } from "../plugins/providers.js";
 import { resolveFetch } from "./fetch.js";
 import { type ProviderAuth, resolveProviderAuths } from "./provider-usage.auth.js";
 import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
@@ -38,8 +39,9 @@ type UsageSummaryOptions = {
  * for both the plugin and fallback paths.
  */
 function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAuth): ProviderUsageSnapshot {
+  const usageKind = snapshot.usageKind ?? auth.usageKind;
   if (!auth.profileId && !auth.account) {
-    return snapshot;
+    return usageKind && snapshot.usageKind !== usageKind ? { ...snapshot, usageKind } : snapshot;
   }
   return {
     ...snapshot,
@@ -47,6 +49,7 @@ function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAut
     accountLabel: snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
     plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
+    ...(usageKind ? { usageKind } : {}),
   };
 }
 
@@ -204,7 +207,7 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     throw new Error("fetch is not available");
   }
 
-  const auths = await resolveProviderAuths({
+  const resolvedAuths = await resolveProviderAuths({
     providers:
       opts.providers ??
       listUsageProviders({
@@ -217,9 +220,24 @@ export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): 
     config,
     env,
   });
-  if (auths.length === 0) {
+  if (resolvedAuths.length === 0) {
     return { updatedAt: now, providers: [] };
   }
+
+  // Stamp manifest-declared usageKind on every auth (including caller-supplied auths in tests)
+  // so orchestrator placeholder snapshots, outer Timeouts, thrown reads and unsupported fallbacks keep it.
+  const auths = resolvedAuths.map((auth) => {
+    if (auth.usageKind) {
+      return auth;
+    }
+    const usageKind = resolveProviderUsageMetadataFromManifests({
+      provider: auth.provider,
+      config,
+      workspaceDir: opts.workspaceDir,
+      env,
+    })?.usageKind;
+    return usageKind ? { ...auth, usageKind } : auth;
+  });
 
   const summary = await providerUsageOrchestrator.load({
     auths,

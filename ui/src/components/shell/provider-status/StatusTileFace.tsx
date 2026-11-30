@@ -12,21 +12,48 @@ import { VolumeX } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AnthropicBurst, OpenAISwirl } from "@/components/icons/ProviderIcons";
+import type { ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import type { ProviderAlertMuteMode } from "@/lib/provider-alert-mutes";
+import { PROVIDER_LOGOS } from "@/lib/providerLogos";
 import { cn } from "@/lib/utils";
-import type { HeaderChip, HeaderStatusTab } from "./header-chips";
+import { headerChipProviderId, type HeaderChip, type HeaderStatusTab } from "./header-chips";
 import { tileCaptionText, tileValueIsQuiet, tileValueText, type HeaderTileState } from "./tile-state";
 
-export function ProviderStatusGlyph({ family, providerId }: { family: HeaderChip["family"]; providerId?: string }) {
-  if (family === "Router") {
+export function ProviderStatusGlyph({
+  family,
+  providerId,
+  usageKind,
+}: {
+  family: HeaderChip["family"];
+  providerId?: string;
+  usageKind?: ProviderUsageSnapshot["usageKind"];
+}) {
+  if (family === "Router" || usageKind === "router-accounts") {
     // A router's own logo from the shared brand map (CLIProxyAPI's), else its initials.
-    return <ProviderLogo providerId={providerId} name={providerId ?? "Router"} className="h-3.5 w-3.5 rounded-sm text-[7px]" />;
-  }
-  if (family === "Player One") {
     return (
-      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm">
-        <img src="/icon-192.png" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
-      </span>
+      <ProviderLogo
+        providerId={providerId}
+        name={providerId ?? "Router"}
+        className="h-3.5 w-3.5 rounded-sm text-[7px]"
+      />
+    );
+  }
+  if (usageKind === "cpa-key-billing") {
+    const logo = providerId ? PROVIDER_LOGOS[providerId] : undefined;
+    if (logo) {
+      // Keep the bare brand image without adding a white plate/ring around full-bleed marks (e.g. Player One).
+      return (
+        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm">
+          <img src={logo.src} alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
+        </span>
+      );
+    }
+    return (
+      <ProviderLogo
+        providerId={providerId}
+        name={family || providerId || "Provider"}
+        className="h-3.5 w-3.5 rounded-sm text-[7px]"
+      />
     );
   }
   if (family === "Claude") {
@@ -56,10 +83,19 @@ export function ProviderStatusGlyph({ family, providerId }: { family: HeaderChip
       </span>
     );
   }
+  if (family === "Grok") {
+    return (
+      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
+        <img src="/grok-logo.png" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
-      <img src="/grok-logo.png" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
-    </span>
+    <ProviderLogo
+      providerId={providerId}
+      name={family || providerId || "Provider"}
+      className="h-3.5 w-3.5 rounded-sm text-[7px]"
+    />
   );
 }
 
@@ -178,7 +214,13 @@ export function ProviderStatusTileFace({
     ) : null;
   return (
     <StatusTileRows
-      glyph={<ProviderStatusGlyph family={tab.chip.family} providerId={tab.chip.provider?.provider} />}
+      glyph={
+        <ProviderStatusGlyph
+          family={tab.chip.family}
+          providerId={tab.chip.provider?.provider ?? headerChipProviderId(tab.chip)}
+          usageKind={tab.chip.provider?.usageKind ?? tab.chip.usageKind}
+        />
+      }
       name={tab.label}
       selected={selected}
       mark={mark}

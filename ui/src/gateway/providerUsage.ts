@@ -141,9 +141,13 @@ export type ProviderUsageSnapshot = {
   signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
   /** The sign-in is at its limit until `until` (its own resting state, not Arc's cooldown). */
   resting?: { until: number; reason: string };
-  /** A router's one tile: `windows` holds one window per plan behind it, at that plan's best account (the router
-   *  rotates between a plan's accounts), and `routerAccounts` lists every account (runtime, router plan v2 B-5a). */
-  usageKind?: "router-accounts";
+  /**
+   * `"router-accounts"`: a router's one tile (`windows` holds one window per plan behind it, at that plan's best
+   * account, and `routerAccounts` lists every account; runtime, router plan v2 B-5a).
+   * `"cpa-key-billing"`: per-key billing allowance (remaining-% meters, per-key plan, "No plan"/"Unlimited" states,
+   * one tile per key; router plan v2 B-5d).
+   */
+  usageKind?: "router-accounts" | "cpa-key-billing";
   routerAccounts?: RouterUsageAccount[];
 };
 

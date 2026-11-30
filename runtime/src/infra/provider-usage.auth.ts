@@ -27,7 +27,7 @@ import { resolveProviderUsageAuthWithPlugin } from "../plugins/provider-runtime.
 import { resolveProviderUsageMetadataFromManifests, resolveRouterManagementUsageOwner } from "../plugins/providers.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
-import type { UsageProviderId } from "./provider-usage.types.js";
+import type { ProviderUsageSnapshot, UsageProviderId } from "./provider-usage.types.js";
 
 /**
  * Identity for a single connected account, sourced from the plugin's foreign
@@ -61,6 +61,11 @@ export type ProviderAuth = {
    * a failure REASON proves one dispatch failed, nothing more.
    */
   refreshFailure?: Pick<OAuthRefreshFailureState, "kind" | "retryAt">;
+  /**
+   * Snapshot usage kind declared in the provider's manifest (`providerUsage[id].usageKind`),
+   * carried so core synthetic snapshots (placeholder, Timeout, thrown read, unsupported) keep it.
+   */
+  usageKind?: ProviderUsageSnapshot["usageKind"];
   /**
    * `"router-management"` reads only: `token` is the router's management key, which goes only to the usage fetch of
    * the bundled plugin named here, and only to `routerRoot`, the root of the provider row the key was linked on.

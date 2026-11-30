@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GatewayClient } from "./client";
 import {
+  allAccountsOperatorDisabled,
   getCachedProviderAccounts,
   invalidateProviderAccounts,
   loadProviderAccounts,
@@ -77,6 +78,58 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
       profileSource: "api_key",
       customName: "Work router",
     });
+  });
+
+  it("tracks EVERY stored profile (including unnamed and disabled API keys) and usageKinds in profiles/usageKinds", async () => {
+    const now = Date.UTC(2026, 10, 30, 22, 0, 0);
+    const gw = fakeGw([
+      {
+        id: "player-one-provider:default",
+        provider: "player-one-provider",
+        source: "profile",
+        type: "api_key",
+        preview: "Vault key",
+        usageKind: "cpa-key-billing",
+        usageLabel: "Player One",
+      },
+      {
+        id: "player-one-provider:work",
+        provider: "player-one-provider",
+        source: "profile",
+        type: "api_key",
+        customName: "Work key",
+        disabled: { until: null, setAt: now - 1000 },
+        preview: "Vault key",
+        usageKind: "cpa-key-billing",
+        usageLabel: "Player One",
+      },
+      {
+        id: "kimi:default",
+        provider: "kimi",
+        source: "profile",
+        type: "api_key",
+        preview: "Vault key",
+      },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+
+    expect(Object.keys(data!.profiles ?? {}).sort()).toEqual([
+      "kimi:default",
+      "player-one-provider:default",
+      "player-one-provider:work",
+    ]);
+    // Unnamed keys stay out of byProfile (unchanged contract), but are present in profiles.
+    expect(data!.byProfile["player-one-provider:default"]).toBeUndefined();
+    expect(data!.byProfile["player-one-provider:work"]?.customName).toBe("Work key");
+    expect(data!.usageKinds?.["player-one-provider"]).toEqual({
+      usageKind: "cpa-key-billing",
+      displayName: "Player One",
+    });
+    // Because profiles includes the live unnamed key, disabling only the named sibling is NOT all-disabled.
+    expect(
+      allAccountsOperatorDisabled(data, (provider) => provider === "player-one-provider", now),
+    ).toBe(false);
   });
 
   it("captures EVERY configured provider id (incl. keyless/account-less) in providerIds", async () => {
