@@ -1993,25 +1993,26 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
 
 /**
  * Populate fixed system tags for operator_requests rows created before the
- * `tags` column existed. Runs in a single transaction (one fsync regardless of
- * row count) and touches only `tags IS NULL` rows.
+ * `tags` column existed. Runs the read and updates inside one `BEGIN IMMEDIATE`
+ * transaction (one fsync regardless of row count) and touches only `tags IS NULL` rows.
  */
 function backfillOperatorRequestTags(db: DatabaseSync): void {
-  const rows = db
-    .prepare("SELECT id, source, expectsReply, action, channels FROM operator_requests WHERE tags IS NULL")
-    .all() as Array<{
-    id: string;
-    source: string;
-    expectsReply: number | null;
-    action: string | null;
-    channels: string;
-  }>;
-  if (rows.length === 0) {
+  const hasUntagged = db.prepare("SELECT 1 FROM operator_requests WHERE tags IS NULL LIMIT 1").get();
+  if (!hasUntagged) {
     return;
   }
-  const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ?");
   db.exec("BEGIN IMMEDIATE");
   try {
+    const rows = db
+      .prepare("SELECT id, source, expectsReply, action, channels FROM operator_requests WHERE tags IS NULL")
+      .all() as Array<{
+      id: string;
+      source: string;
+      expectsReply: number | null;
+      action: string | null;
+      channels: string;
+    }>;
+    const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ? AND tags IS NULL");
     for (const row of rows) {
       let sourceKind = "agent";
       try {
