@@ -123,6 +123,8 @@ export type ModelCatalogEntry = {
   billing?: RouterModelBilling;
   /** The service behind a router that serves this id, when it is not the maker (for example Antigravity). */
   upstream?: RouterModelUpstream;
+  /** Ids of the router's upstreams that serve this id (`models.list` sends the declarations in `routers`). */
+  upstreams?: string[];
   /** Per-model effort surface. Stamped once at catalog assembly from the
    *  curated EffortSpec (uncurated models get the derived generic surface),
    *  so pickers and validators share one truth over the wire. */
@@ -667,6 +669,7 @@ export async function loadModelCatalog(params?: {
           ...(discoveredMeta?.mappingStatus ? { mappingStatus: discoveredMeta.mappingStatus } : {}),
           ...(discoveredMeta?.billing ? { billing: discoveredMeta.billing } : {}),
           ...(discoveredMeta?.upstream ? { upstream: discoveredMeta.upstream } : {}),
+          ...(discoveredMeta?.upstreams?.length ? { upstreams: discoveredMeta.upstreams } : {}),
           tokenizerFamily: curated?.tokenizerFamily ?? canonicalMeta?.tokenizerFamily,
         });
       }

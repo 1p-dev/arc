@@ -19,6 +19,7 @@ import {
   createCliProxyStreamWrapper,
   resolveCliProxyAffinityKey,
 } from "./src/stream-wrappers.js";
+import { describeCliProxyUpstreams } from "./src/upstreams.js";
 import {
   buildCliProxyWireBaseUrls,
   CLIPROXY_DEFAULT_BASE_URL,
@@ -122,6 +123,7 @@ export default definePluginEntry({
         enrichCliProxyDiscoveredModels(ctx, {
           pluginConfig,
         }),
+      describeUpstreams: (ctx) => describeCliProxyUpstreams(ctx),
       probeRouterCapabilities: (ctx) =>
         probeRouterCapabilitiesDefault({
           ...ctx,

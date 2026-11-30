@@ -8,6 +8,7 @@
 export type {
   DiscoveredRouterModelRaw,
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   ProviderRouterCapabilities,
@@ -21,6 +22,10 @@ export type {
   RouterModelMapMatchers,
   RouterModelMappingStatus,
   RouterModelUpstream,
+  RouterUpstream,
+  RouterUpstreamAccount,
+  RouterUpstreamKind,
+  RouterUpstreamSource,
 } from "../agents/providers/router-provider.types.js";
 export {
   exportCliProxyModelAliases,

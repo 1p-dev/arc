@@ -1172,7 +1172,11 @@ export function resolveNonBundledProviderPluginIds(params: {
  * neither hook (`catalogue-hook-owners.contract.test.ts`), so the catalogue
  * build no longer loads every bundled provider plugin to ask them.
  */
-export type ProviderRouterCapability = "wireBaseUrls" | "enrichDiscoveredModels" | "probeRouterCapabilities";
+export type ProviderRouterCapability =
+  | "wireBaseUrls"
+  | "enrichDiscoveredModels"
+  | "probeRouterCapabilities"
+  | "describeUpstreams";
 
 export type RouterPluginScope = {
   /** All plugin ids owning `provider` that may carry the requested router hook. */

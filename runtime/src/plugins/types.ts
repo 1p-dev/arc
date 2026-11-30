@@ -18,10 +18,12 @@ import type { ProviderCapabilities } from "../agents/provider-capabilities.js";
 import type { ProviderAccountTest } from "../agents/providers/account-test/contract.js";
 import type {
   EnrichedRouterModel,
+  ProviderDescribeUpstreamsContext,
   ProviderEnrichDiscoveredModelsContext,
   ProviderProbeRouterCapabilitiesContext,
   ProviderRouterWireBaseUrlsFn,
   RouterCapabilityReport,
+  RouterUpstream,
 } from "../agents/providers/router-provider.types.js";
 import type { SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
@@ -1560,6 +1562,12 @@ export type ProviderPlugin = {
   probeRouterCapabilities?: (
     ctx: ProviderProbeRouterCapabilitiesContext,
   ) => Promise<RouterCapabilityReport | null | undefined>;
+  /**
+   * Declares what is behind a router: each company and plan, its accounts when
+   * known, and the router model ids it serves. Core sanitises and caches the
+   * answer per provider with discovery; the picker, usage and Accounts read it.
+   */
+  describeUpstreams?: (ctx: ProviderDescribeUpstreamsContext) => RouterUpstream[] | null | undefined;
   /**
    * Provider-owned binary thinking toggle.
    *

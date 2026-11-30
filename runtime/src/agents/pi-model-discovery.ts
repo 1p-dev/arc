@@ -17,7 +17,11 @@ import {
   type CuratedRegistryProvider,
 } from "../catalog/register-curated-providers.js";
 import type { ModelApi, ModelDefinitionConfig } from "../config/types.models.js";
-import { enrichProviderDiscoveredModels, resolveProviderWireBaseUrls } from "../plugins/provider-runtime.js";
+import {
+  describeProviderRouterUpstreams,
+  enrichProviderDiscoveredModels,
+  resolveProviderWireBaseUrls,
+} from "../plugins/provider-runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
@@ -41,6 +45,13 @@ import {
   resolveSameOriginUrl,
 } from "./providers/router-origin-guard.js";
 import type { DiscoveredRouterModelRaw, EnrichedRouterModel } from "./providers/router-provider.types.js";
+import {
+  clearRouterUpstreams,
+  sanitizeRouterUpstreams,
+  setRouterUpstreams,
+  upstreamIdsForModel,
+  upstreamTagForModel,
+} from "./providers/router-upstreams.js";
 import { isCredentialKey } from "./providers/schema.js";
 import { readProviders } from "./providers/store.js";
 import { registerTestHarnessProvider } from "./test-harness/registry.js";
@@ -399,25 +410,6 @@ function isRouterEffortCeiling(value: unknown): value is NonNullable<EnrichedRou
   return typeof value === "string" && ROUTER_EFFORT_CEILINGS.has(value);
 }
 
-const UPSTREAM_KIND_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const UPSTREAM_LABEL_RE = /^[\p{L}\p{N}][\p{L}\p{N} .()+-]{0,39}$/u;
-
-/** A hook's upstream label reaches the picker: a short plain id and a short plain label, or nothing. */
-function sanitizeRouterUpstream(value: unknown): EnrichedRouterModel["upstream"] | undefined {
-  if (!value || typeof value !== "object") {
-    return undefined;
-  }
-  const { kind, label } = value as { kind?: unknown; label?: unknown };
-  if (typeof kind !== "string" || typeof label !== "string") {
-    return undefined;
-  }
-  const trimmedLabel = label.trim();
-  if (!UPSTREAM_KIND_RE.test(kind) || !UPSTREAM_LABEL_RE.test(trimmedLabel)) {
-    return undefined;
-  }
-  return { kind, label: trimmedLabel };
-}
-
 function lookupVerifiedCuratedRow(
   canonicalRef: string | undefined,
 ): { canonicalRef: string; row: CuratedModel } | undefined {
@@ -549,7 +541,6 @@ export function sanitizeEnrichedRouterModels(params: {
     );
     const name =
       (typeof model.name === "string" && model.name.trim()) || rawModel.displayName || rawModel.name || rawModel.id;
-    const upstream = sanitizeRouterUpstream(model.upstream);
     out.push({
       id: rawModel.id,
       name,
@@ -579,7 +570,6 @@ export function sanitizeEnrichedRouterModels(params: {
       // A ceiling only means something on a matched row, whose canonical ladder it cuts.
       ...(canonicalRef && isRouterEffortCeiling(model.effortCeiling) ? { effortCeiling: model.effortCeiling } : {}),
       ...(canonicalRef && model.effortWithoutOff === true ? { effortWithoutOff: true } : {}),
-      ...(upstream ? { upstream } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
       ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
@@ -597,6 +587,8 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
   } catch {
     return;
   }
+  // Every pass reads every router afresh, so a disabled or removed router keeps no declaration.
+  clearRouterUpstreams();
   for (const rec of providers) {
     if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
       continue;
@@ -649,9 +641,30 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
           })
         : undefined;
     clearDiscoveredModelMetadata(rec.id);
+    // What is behind the router (plan-v2 B0), checked and kept with discovery;
+    // each row's upstreams and its tag come from it, never from the row hook.
+    // A declaration that throws costs only this router's declaration.
+    let upstreams: ReturnType<typeof sanitizeRouterUpstreams> = [];
+    try {
+      upstreams =
+        rawModels.length > 0
+          ? sanitizeRouterUpstreams(
+              describeProviderRouterUpstreams({
+                provider: rec.id,
+                context: { provider: rec.id, baseUrl: rec.baseUrl, models: rawModels },
+              }),
+              rawModels.map((raw) => raw.id),
+            )
+          : [];
+    } catch {
+      upstreams = [];
+    }
+    setRouterUpstreams(rec.id, upstreams);
     try {
       if (enriched && enriched.length > 0) {
         for (const model of enriched) {
+          const servedBy = upstreamIdsForModel(upstreams, model.id);
+          const upstreamTag = upstreamTagForModel(upstreams, model.id);
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
@@ -663,7 +676,8 @@ export function registerDiscoveredProviders(registry: Pick<ModelRegistry, "regis
             ...(model.pinnedEffort ? { pinnedEffort: model.pinnedEffort } : {}),
             ...(model.effortCeiling ? { effortCeiling: model.effortCeiling } : {}),
             ...(model.effortWithoutOff ? { effortWithoutOff: true } : {}),
-            ...(model.upstream ? { upstream: model.upstream } : {}),
+            ...(servedBy.length > 0 ? { upstreams: servedBy } : {}),
+            ...(upstreamTag ? { upstream: upstreamTag } : {}),
             ...(model.capabilities ? { capabilities: model.capabilities } : {}),
             ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
           });
