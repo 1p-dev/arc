@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HarnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
+import { writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
 import { createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../../config/config.js";
 import { clearSessionStoreCacheForTest, SessionStore } from "../../config/sessions.js";
@@ -66,6 +68,10 @@ function makeRuntime(): AcpRuntime {
     runTurn: vi.fn(async function* () {
       yield { type: "done" as const };
     }),
+    getCapabilities: vi.fn(async () => ({
+      controls: ["session/set_mode" as const, "session/set_config_option" as const],
+    })),
+    setConfigOption: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     routesThroughEndpoint: () => true,
@@ -292,5 +298,180 @@ describe("harness chat start model pin", () => {
     expect(row?.acp?.runtimeOptions?.model).toBe("gemini-4-neon");
     expect(row?.providerOverride).toBeUndefined();
     expect(row?.modelOverride).toBeUndefined();
+  });
+
+  it("persists pinModel and effortFromAgentDefault together at start", async () => {
+    const sessionKey = "agent:robin:acp:pin-and-default-effort";
+    await makeManager().initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      model: "anthropic/claude-opus-5-5",
+      pinModel: true,
+      effort: "high",
+      effortFromAgentDefault: true,
+    });
+
+    const row = readRow(sessionKey);
+    expect(row?.acp?.runtimeOptions?.model).toBe("anthropic/claude-opus-5-5");
+    expect(row?.acp?.runtimeOptions?.backendExtras?.thought_level).toBe("high");
+    expect(row?.acp?.effortFromAgentDefault).toBe(true);
+    expect(row?.providerOverride).toBe("anthropic");
+    expect(row?.modelOverride).toBe("claude-opus-5-5");
+    expect(row?.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("clears modelInitiatedBy 'agent' when an operator later picks a model", async () => {
+    const sessionKey = "agent:agy-pc:acp:operator-takeover";
+    await makeManager().initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "antigravity",
+      mode: "persistent",
+      model: "antigravity/gemini-4-neon",
+      pinModel: true,
+      modelInitiatedBy: "agent",
+    });
+    expect(readRow(sessionKey)?.modelInitiatedBy).toBe("agent");
+
+    const models: HarnessChatModels = {
+      agentId: "agy-pc",
+      harness: "antigravity",
+      models: ["antigravity/gemini-4-neon", "antigravity/gemini-4-pro"],
+      source: "harness",
+    };
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey, cfg: CFG });
+    await SessionStore.mutate(storePath, sessionKey, (current) => {
+      if (!current) {
+        return undefined;
+      }
+      const next = structuredClone(current);
+      const outcome = writeHarnessChatModel({
+        next,
+        models,
+        model: "antigravity/gemini-4-pro",
+      });
+      expect(outcome).toMatchObject({ kind: "applied", ref: "antigravity/gemini-4-pro" });
+      return next;
+    });
+
+    const updated = readRow(sessionKey);
+    expect(updated?.acp?.runtimeOptions?.model).toBe("antigravity/gemini-4-pro");
+    expect(updated?.providerOverride).toBe("antigravity");
+    expect(updated?.modelOverride).toBe("gemini-4-pro");
+    expect(updated?.modelInitiatedBy).toBeUndefined();
+
+    const composer = await resolveChatActivitySnapshot(sessionKey, gatewayContext());
+    expect(composer).toMatchObject({
+      providerOverride: "antigravity",
+      modelOverride: "gemini-4-pro",
+      modelInitiatedBy: null,
+      modelChosenBy: { by: "you" },
+    });
+  });
+
+  it("syncs the session pin on /acp model (setSessionConfigOption) and leaves it intact on non-model options", async () => {
+    const sessionKey = "agent:agy-pc:acp:set-config-model";
+    const manager = makeManager();
+    await manager.initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "antigravity",
+      mode: "persistent",
+      model: "antigravity/gemini-4-neon",
+      pinModel: true,
+      modelInitiatedBy: "agent",
+    });
+
+    await manager.setSessionConfigOption({
+      cfg: CFG,
+      sessionKey,
+      key: "thought_level",
+      value: "high",
+    });
+    expect(readRow(sessionKey)).toMatchObject({
+      providerOverride: "antigravity",
+      modelOverride: "gemini-4-neon",
+      modelInitiatedBy: "agent",
+    });
+
+    await manager.setSessionConfigOption({
+      cfg: CFG,
+      sessionKey,
+      key: "model",
+      value: "antigravity/gemini-4-pro",
+    });
+
+    const afterModel = readRow(sessionKey);
+    expect(afterModel?.acp?.runtimeOptions?.model).toBe("antigravity/gemini-4-pro");
+    expect(afterModel?.providerOverride).toBe("antigravity");
+    expect(afterModel?.modelOverride).toBe("gemini-4-pro");
+    expect(afterModel?.modelInitiatedBy).toBeUndefined();
+
+    const who = await runWhoami(sessionKey);
+    expect(who).toMatchObject({
+      status: "ok",
+      provider: "antigravity",
+      model: "gemini-4-pro",
+    });
+
+    const composer = await resolveChatActivitySnapshot(sessionKey, gatewayContext());
+    expect(composer).toMatchObject({
+      providerOverride: "antigravity",
+      modelOverride: "gemini-4-pro",
+      modelInitiatedBy: null,
+      modelChosenBy: { by: "you" },
+    });
+
+    // A bare model id without provider clears the stale pin rather than leaving the old model pinned.
+    await manager.setSessionConfigOption({
+      cfg: CFG,
+      sessionKey,
+      key: "model",
+      value: "gemini-4-flash",
+    });
+    const afterBare = readRow(sessionKey);
+    expect(afterBare?.acp?.runtimeOptions?.model).toBe("gemini-4-flash");
+    expect(afterBare?.providerOverride).toBeUndefined();
+    expect(afterBare?.modelOverride).toBeUndefined();
+    expect(afterBare?.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("clears providerOverride, modelOverride, and modelInitiatedBy on /acp reset-options", async () => {
+    const sessionKey = "agent:agy-pc:acp:reset-options";
+    const manager = makeManager();
+    await manager.initializeSession({
+      cfg: CFG,
+      sessionKey,
+      agent: "antigravity",
+      mode: "persistent",
+      model: "antigravity/gemini-4-neon",
+      pinModel: true,
+      modelInitiatedBy: "agent",
+    });
+
+    await manager.resetSessionRuntimeOptions({ cfg: CFG, sessionKey });
+
+    const resetRow = readRow(sessionKey);
+    expect(resetRow?.acp?.runtimeOptions).toBeUndefined();
+    expect(resetRow?.providerOverride).toBeUndefined();
+    expect(resetRow?.modelOverride).toBeUndefined();
+    expect(resetRow?.modelInitiatedBy).toBeUndefined();
+
+    const who = await runWhoami(sessionKey);
+    expect(who).toMatchObject({
+      status: "ok",
+      provider: null,
+      model: null,
+    });
+
+    const composer = await resolveChatActivitySnapshot(sessionKey, gatewayContext());
+    expect(composer).toMatchObject({
+      providerOverride: null,
+      modelOverride: null,
+      modelInitiatedBy: null,
+      modelChosenBy: null,
+    });
   });
 });

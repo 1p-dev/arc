@@ -153,6 +153,21 @@ export function applyModelOverrideToSessionEntry(params: {
   return { updated };
 }
 
+/** Split a `provider/model` ref on its first `/`, or return undefined when either side is empty. */
+export function splitExplicitModelRef(ref: string): { provider: string; model: string } | undefined {
+  const trimmed = ref.trim();
+  const slash = trimmed.indexOf("/");
+  if (slash <= 0 || slash === trimmed.length - 1) {
+    return undefined;
+  }
+  const provider = trimmed.slice(0, slash).trim();
+  const model = trimmed.slice(slash + 1).trim();
+  if (!provider || !model) {
+    return undefined;
+  }
+  return { provider, model };
+}
+
 /**
  * Parse an explicit `provider/model` ref on its first `/` and write it as the
  * session's pin (`providerOverride`/`modelOverride`) through the single override
@@ -164,19 +179,13 @@ export function applyModelRefOverrideToSessionEntry(params: {
   ref: string;
   initiatedBy?: ModelInitiatedBy;
 }): { updated: boolean } {
-  const trimmed = params.ref.trim();
-  const slash = trimmed.indexOf("/");
-  if (slash <= 0 || slash === trimmed.length - 1) {
-    return { updated: false };
-  }
-  const provider = trimmed.slice(0, slash).trim();
-  const model = trimmed.slice(slash + 1).trim();
-  if (!provider || !model) {
+  const selection = splitExplicitModelRef(params.ref);
+  if (!selection) {
     return { updated: false };
   }
   return applyModelOverrideToSessionEntry({
     entry: params.entry,
-    selection: { provider, model },
+    selection,
     ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
   });
 }

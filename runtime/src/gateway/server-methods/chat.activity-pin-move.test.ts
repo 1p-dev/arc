@@ -180,4 +180,48 @@ describe("opening a chat brings its pin up to date", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.updates).toBe(2);
   });
+
+  it("skips ACP harness sessions so providerOverride/modelOverride never drift from acp.runtimeOptions.model", async () => {
+    const supersededKey = "agent:robin:acp:superseded-pin";
+    state.stored[supersededKey] = {
+      ...pinned("anthropic", "claude-opus-4-8"),
+      acp: {
+        backend: "acpx",
+        agent: "claude",
+        runtimeSessionName: `${supersededKey}:runtime`,
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+        runtimeOptions: { model: "anthropic/claude-opus-4-8" },
+      },
+    } as SessionEntry;
+
+    const apiPinSessionKey = "agent:robin:acp:api-pin";
+    state.stored[apiPinSessionKey] = {
+      ...pinned("openai", "gpt-6-sol"),
+      acp: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: `${apiPinSessionKey}:runtime`,
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+        runtimeOptions: { model: "openai/gpt-6-sol" },
+      },
+    } as SessionEntry;
+    state.alternative = { provider: "openai-codex", model: "gpt-6-sol" };
+
+    const supersededOpen = await resolveChatActivitySnapshot(supersededKey, context());
+    expect(supersededOpen.providerOverride).toBe("anthropic");
+    expect(supersededOpen.modelOverride).toBe("claude-opus-4-8");
+
+    const apiOpen = await resolveChatActivitySnapshot(apiPinSessionKey, context());
+    expect(apiOpen.providerOverride).toBe("openai");
+    expect(apiOpen.modelOverride).toBe("gpt-6-sol");
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.stored[supersededKey].modelOverride).toBe("claude-opus-4-8");
+    expect(state.stored[apiPinSessionKey].providerOverride).toBe("openai");
+    expect(state.updates).toBe(0);
+  });
 });

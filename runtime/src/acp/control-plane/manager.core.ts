@@ -1114,6 +1114,7 @@ export class AcpSessionManager {
         clearEffortDefault: ["thought_level", "reasoning_effort", "effort"].some((effortKey) =>
           Boolean(inferredPatch.backendExtras?.[effortKey]),
         ),
+        ...(inferredPatch.model ? { modelPin: { ref: inferredPatch.model, clearIfUnqualified: true } } : {}),
       });
       return nextOptions;
     });
@@ -1186,6 +1187,7 @@ export class AcpSessionManager {
         sessionKey,
         options: {},
         clearEffortDefault: true,
+        modelPin: { clear: true },
       });
       return {};
     });
@@ -2310,12 +2312,14 @@ export class AcpSessionManager {
     sessionKey: string;
     options: AcpSessionRuntimeOptions;
     clearEffortDefault?: boolean;
+    modelPin?: AcpSessionModelPin;
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
     await this.writeSessionMeta({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
+      ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       mutate: (current, entry) => {
         if (!entry) {
           return null;

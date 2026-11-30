@@ -125,6 +125,7 @@ describe("opening a chat with a harness agent", () => {
       expect(using.initialize).toHaveBeenCalledWith(
         expect.objectContaining({ model: "anthropic/claude-opus-4-7", effort: "max" }),
       );
+      expect(using.initialize).toHaveBeenCalledWith(expect.not.objectContaining({ pinModel: expect.anything() }));
     });
 
     // Hostile: a level the model does not take starts nothing.
