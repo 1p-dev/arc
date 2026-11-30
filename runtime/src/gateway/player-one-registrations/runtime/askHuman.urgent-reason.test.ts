@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
 import { createRun } from "../../../flowdown/store/runs.js";
+import { switchContactMode } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { registerAskHumanVerbs } from "./askHuman.js";
@@ -81,7 +82,7 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       kind: "operator",
       isPrimary: true,
     });
-    // Legacy contact row configured with ["critical"] must match canonical urgency: "urgent".
+    // Operator-vouched Telegram row routed via Work mode (`urgent: ["*"]`).
     addChannel({
       contactId: contact.id,
       channel: "telegram",
@@ -89,7 +90,9 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
       urgencies: ["critical"],
       priority: 10,
       verified: true,
+      verifiedBy: "operator",
     });
+    switchContactMode({ contactId: contact.id, modeId: "work" });
 
     const missingNotify = await call("flow.runtime.notifyHuman", {
       target: { kind: "contact", id: contact.id },
