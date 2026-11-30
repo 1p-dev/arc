@@ -20,8 +20,13 @@ import {
   endOperatorInlineWait,
   getOperatorRequest,
   type OperatorRequest,
-  type Urgency,
 } from "../../../channels/operator/registry.js";
+import {
+  ACCEPTED_NOTIFICATION_LEVELS,
+  isAcceptedNotificationLevel,
+  normalizeNotificationLevel,
+  validateUrgentReason,
+} from "../../../notifications/index.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import {
   checkOperatorTextWorkspaceLinksAccess,
@@ -54,8 +59,14 @@ const OperatorAskInput = {
     },
     urgency: {
       type: "string",
-      enum: ["critical", "normal", "fyi"],
-      description: "Routing hint. 'critical' fans out to every configured urgent-tier channel. Default: normal.",
+      enum: [...ACCEPTED_NOTIFICATION_LEVELS],
+      description:
+        "How important this is: 'urgent' (requires a one-line reason), 'normal' (default), or 'low'. Legacy aliases ('critical', 'quiet', 'fyi') are still accepted for two releases.",
+    },
+    reason: {
+      type: "string",
+      description:
+        "Required when urgency is 'urgent' (or legacy 'critical'): a one-line reason explaining why this needs the operator now (shown to them, max 200 characters).",
     },
     timeoutMs: {
       type: "number",
@@ -86,15 +97,29 @@ export function createOperatorAskTool(
         context?: string;
         options?: string[];
         recommendation?: unknown;
-        urgency?: Urgency;
+        urgency?: unknown;
+        reason?: unknown;
         timeoutMs?: number;
       };
+      if (input.urgency !== undefined && !isAcceptedNotificationLevel(input.urgency)) {
+        return ok({
+          ok: false,
+          error: "bad_urgency",
+          message:
+            "urgency must be 'urgent', 'normal', or 'low' (legacy aliases 'critical', 'quiet', 'fyi' are also accepted).",
+        });
+      }
+      const level = normalizeNotificationLevel(typeof input.urgency === "string" ? input.urgency : undefined);
+      const reasonCheck = validateUrgentReason(level, input.reason);
+      if (!reasonCheck.ok) {
+        return ok({ ok: false, error: reasonCheck.error, message: reasonCheck.message });
+      }
       const recommendation = typeof input.recommendation === "string" ? input.recommendation : undefined;
       if (recommendationTooLong(recommendation)) {
         return ok({ ok: false, error: "recommendation_too_long", message: RECOMMENDATION_TOO_LONG });
       }
       const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
-        [input.question, input.context],
+        [input.question, input.context, reasonCheck.reason],
         caller ?? { agentId, sessionKey },
         checkWorkspaceLink,
       );
@@ -108,7 +133,8 @@ export function createOperatorAskTool(
         ...(Array.isArray(input.options) ? { options: input.options } : {}),
         ...(recommendation?.trim() ? { recommendation } : {}),
         source: { kind: "agent", agentId: agentId ?? "unknown", sessionKey },
-        urgency: input.urgency ?? "normal",
+        urgency: level,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         timeoutMs: input.timeoutMs,
         // While this call waits, it returns the answer itself; after, the
         // answer goes to the chat instead. Never both.

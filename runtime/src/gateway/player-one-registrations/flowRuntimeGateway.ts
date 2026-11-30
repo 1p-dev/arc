@@ -61,6 +61,11 @@ import {
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
+import {
+  ACCEPTED_NOTIFICATION_LEVELS,
+  normalizeNotificationLevel,
+  validateUrgentReason,
+} from "../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
@@ -156,8 +161,14 @@ const RUNTIME_TOOL_DESCRIPTORS = {
         message: { type: "string", description: "Notification text." },
         urgency: {
           type: "string",
-          enum: ["critical", "normal", "fyi"],
-          description: "Routing hint. Default: normal.",
+          enum: [...ACCEPTED_NOTIFICATION_LEVELS],
+          description:
+            "How important this is: 'urgent' (requires a one-line reason), 'normal' (default), or 'low'. Legacy aliases ('critical', 'quiet', 'fyi') are still accepted.",
+        },
+        reason: {
+          type: "string",
+          description:
+            "Required when urgency is 'urgent' (or legacy 'critical'): one-line reason written in the flow, shown to the operator (max 200 characters).",
         },
       },
     },
@@ -180,8 +191,14 @@ const RUNTIME_TOOL_DESCRIPTORS = {
         context: { type: "string", description: "Optional supporting context." },
         urgency: {
           type: "string",
-          enum: ["critical", "normal", "fyi"],
-          description: "Routing hint. Default: normal.",
+          enum: [...ACCEPTED_NOTIFICATION_LEVELS],
+          description:
+            "How important this is: 'urgent' (requires a one-line reason), 'normal' (default), or 'low'. Legacy aliases ('critical', 'quiet', 'fyi') are still accepted.",
+        },
+        reason: {
+          type: "string",
+          description:
+            "Required when urgency is 'urgent' (or legacy 'critical'): one-line reason written in the flow, shown to the operator (max 200 characters).",
         },
         timeoutMs: { type: "number", description: "Optional operator request deadline." },
       },
@@ -624,7 +641,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           dispatchId: "tool-probe",
           stepName: "operator_notify probe",
         },
-        urgency: "fyi",
+        urgency: "low",
         expectReply: false,
       });
       await cancelOperatorRequest({ requestId, reason: "runtime_tool_probe" });
@@ -648,7 +665,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           dispatchId: "tool-probe",
           stepName: "operator_ask probe",
         },
-        urgency: "fyi",
+        urgency: "low",
         timeoutMs: 60_000,
       });
       return {
@@ -713,7 +730,11 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (tool.name === "operator_notify") {
       const message = requiredString(input.message, "message");
       const urgency = parseUrgency(input.urgency);
-      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message], {
+      const reasonCheck = validateUrgentReason(urgency, input.reason);
+      if (!reasonCheck.ok) {
+        throw new Error(`${reasonCheck.error}: ${reasonCheck.message}`);
+      }
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message, reasonCheck.reason], {
         agentId: run.agentId,
         sessionId: run.sessionId,
         projectId: run.projectId,
@@ -730,6 +751,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           failedChannels: [],
           message,
           urgency,
+          ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         };
       }
       const { requestId, notifiedChannels, failedChannels } = await askOperator({
@@ -741,6 +763,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           stepName: "operator_notify",
         },
         urgency,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         expectReply: false,
       });
       await cancelOperatorRequest({ requestId, reason: "notify_only" });
@@ -758,8 +781,12 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       const question = requiredString(input.question, "question");
       const context = typeof input.context === "string" ? input.context : undefined;
       const urgency = parseUrgency(input.urgency);
+      const reasonCheck = validateUrgentReason(urgency, input.reason);
+      if (!reasonCheck.ok) {
+        throw new Error(`${reasonCheck.error}: ${reasonCheck.message}`);
+      }
       const timeoutMs = input.timeoutMs == null ? undefined : numberParam(input.timeoutMs, "timeoutMs");
-      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([question, context], {
+      const wsCheck = await checkOperatorTextWorkspaceLinksAccess([question, context, reasonCheck.reason], {
         agentId: run.agentId,
         sessionId: run.sessionId,
         projectId: run.projectId,
@@ -778,6 +805,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           question,
           context,
           urgency,
+          ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         };
       }
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
@@ -790,6 +818,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           stepName: "operator_ask",
         },
         urgency,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         timeoutMs,
       });
       return {
@@ -1185,7 +1214,7 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
   };
 }
 function parseUrgency(value: unknown): Urgency {
-  return value === "critical" || value === "fyi" || value === "normal" ? value : "normal";
+  return normalizeNotificationLevel(typeof value === "string" ? value : undefined);
 }
 /**
  * A gateway caller's params, without what only the local bridge may say: `__grantValidated` marks a call whose runtime

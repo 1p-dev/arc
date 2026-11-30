@@ -23,9 +23,12 @@ import {
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
 import {
   getNotificationChannel,
+  isAcceptedNotificationLevel,
   isNotificationChannelTestable,
+  normalizeNotificationLevel,
   normalizeNotificationTagFilter,
   parseFreeFormNotificationTags,
+  validateUrgentReason,
 } from "../../notifications/index.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
@@ -122,12 +125,6 @@ function readParams(raw: unknown): Record<string, any> {
   return (raw ?? {}) as Record<string, any>;
 }
 
-const URGENCIES: ReadonlySet<string> = new Set<Urgency>(["critical", "normal", "fyi"]);
-
-function isUrgency(value: unknown): value is Urgency {
-  return typeof value === "string" && URGENCIES.has(value);
-}
-
 /**
  * Who answered, as the request records it. A harness is its key's contact and
  * name, on `via: "mcp"`, whatever the params say: the answer is its word, not
@@ -159,6 +156,20 @@ function resolveAnswerer(
 export const operatorHandlers: GatewayRequestHandlers = {
   "operator.ask": async ({ params: raw, respond }) => {
     const params = readParams(raw);
+    if (params?.urgency !== undefined && !isAcceptedNotificationLevel(params.urgency)) {
+      return respond(false, {
+        error: "bad_urgency",
+        message:
+          "urgency must be 'urgent', 'normal', or 'low' (legacy aliases 'critical', 'quiet', 'fyi' are also accepted).",
+      });
+    }
+    const urgency: Urgency = normalizeNotificationLevel(
+      typeof params?.urgency === "string" ? params.urgency : undefined,
+    );
+    const reasonCheck = validateUrgentReason(urgency, params?.reason);
+    if (!reasonCheck.ok) {
+      return respond(false, { error: reasonCheck.error, message: reasonCheck.message });
+    }
     const parsedTags =
       params?.tags === undefined
         ? { ok: true as const, tags: undefined }
@@ -173,7 +184,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
         question: String(params?.question ?? ""),
         context: params?.context,
         source: (params?.source as OperatorRequestSource) ?? { kind: "agent", agentId: "ui" },
-        urgency: params?.urgency as Urgency | undefined,
+        urgency,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
         channels: Array.isArray(params?.channels) ? params.channels : undefined,
         ...(Array.isArray(params?.options) ? { options: params.options } : {}),
@@ -425,9 +437,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
       const { notifiedChannels, failedChannels } = await notifyOperator({
         message: `Test notification from Communication page at ${ts}`,
         source: { kind: "agent", agentId: "ui" },
-        urgency: "fyi",
+        urgency: "low",
         channels: [channel],
-        reason: "test_send",
+        cancelReason: "test_send",
         kind: "test",
         // Testing another channel mirrors to in-app as every send does, and
         // that copy is no news for the bell; testing in-app, the bell is the
@@ -457,11 +469,17 @@ export const operatorHandlers: GatewayRequestHandlers = {
       if (!message) {
         return respond(false, { error: "missing_param", message: "message is required" });
       }
-      const urgency: Urgency = isUrgency(params?.urgency) ? params.urgency : "normal";
+      const urgency: Urgency = normalizeNotificationLevel(
+        typeof params?.urgency === "string" ? params.urgency : undefined,
+      );
+      const reasonCheck = validateUrgentReason(urgency, params?.reason);
+      if (!reasonCheck.ok) {
+        return respond(false, { error: reasonCheck.error, message: reasonCheck.message });
+      }
       const identity = resolveCallerIdentity(client);
       if (identity.kind === "api-key") {
         // Check workspace:// links against the API-key caller's own access (no agent/project principal).
-        const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message], {});
+        const wsCheck = await checkOperatorTextWorkspaceLinksAccess([message, reasonCheck.reason], {});
         if (!wsCheck.ok) {
           return respond(false, { error: "workspace_access_denied", message: wsCheck.message });
         }
@@ -470,7 +488,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
         identity.kind === "api-key"
           ? { kind: "harness", contactId: identity.caller.contactId, displayName: identity.caller.displayName }
           : { kind: "agent", agentId: "ui" };
-      const { requestId, notifiedChannels, failedChannels } = await notifyOperator({ message, source, urgency });
+      const { requestId, notifiedChannels, failedChannels } = await notifyOperator({
+        message,
+        source,
+        urgency,
+        ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
+      });
       respond(true, {
         requestId,
         notified: notifiedChannels.length > 0,

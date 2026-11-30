@@ -16,7 +16,7 @@ import {
   askOwnQuestion,
   QUESTION_URGENCIES,
   replaceOwnQuestion,
-  type QuestionUrgency,
+  type QuestionUrgencyInput,
 } from "../../../channels/operator/ask-own-question.js";
 import { MAX_RECOMMENDATION_LENGTH } from "../../../channels/operator/choices.js";
 import {
@@ -32,6 +32,11 @@ import {
 } from "../../../channels/operator/own-questions.js";
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../channels/operator/question.js";
 import type { OperatorRequest } from "../../../channels/operator/registry.js";
+import {
+  normalizeNotificationLevel,
+  URGENT_REASON_REQUIRED_MESSAGE,
+  URGENT_REASON_TOO_LONG_MESSAGE,
+} from "../../../notifications/index.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import {
   checkOperatorTextWorkspaceLinksAccess,
@@ -85,7 +90,7 @@ const QuestionsInput = {
       type: "string",
       enum: [...QUESTION_URGENCIES],
       description:
-        "quiet: their Now page and bell only. normal: also their channels. urgent: their channels at once. Default normal.",
+        "How important this is: normal (default), urgent (requires a one-line reason), or low. Legacy aliases (quiet, critical, fyi) are still accepted for two releases.",
     },
     expiresInMinutes: {
       type: "number",
@@ -93,7 +98,7 @@ const QuestionsInput = {
     },
     remindAfterMinutes: {
       type: "number",
-      description: `For a quiet question: how long it may stay unanswered before it is pushed to their channels. For remind: the new wait. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
+      description: `For a legacy quiet question or remind: the wait before pushing to channels. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
     },
     answer: {
       type: "string",
@@ -102,9 +107,8 @@ const QuestionsInput = {
     },
     reason: {
       type: "string",
-      enum: [...WITHDRAW_REASONS],
       description:
-        "For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date. Default out_of_date.",
+        "For ask and replace when urgency is urgent (or legacy critical): required one-line reason explaining why this needs the operator now (shown to them, max 200 characters). For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date (default out_of_date).",
     },
   },
 } as const;
@@ -137,7 +141,9 @@ const MESSAGES: Record<string, string> = {
   missing_answer: "Give what the operator said as the answer.",
   answer_too_long: "That answer is too long. Give a short version of what the operator said.",
   recommendation_too_long: RECOMMENDATION_TOO_LONG,
-  bad_urgency: "urgency is quiet, normal or urgent.",
+  urgent_reason_required: URGENT_REASON_REQUIRED_MESSAGE,
+  urgent_reason_too_long: URGENT_REASON_TOO_LONG_MESSAGE,
+  bad_urgency: "urgency is urgent, normal or low (legacy aliases critical, quiet and fyi are also accepted).",
   bad_expiry: "expiresInMinutes must be more than 0 and at most 43200 (30 days).",
   no_chat: "questions works only from a chat, so the answer has somewhere to go.",
   too_many_open_questions: `This chat already has ${MAX_OPEN_QUESTIONS_PER_CHAT} open questions. Withdraw or answer some before asking more.`,
@@ -154,7 +160,7 @@ export function createQuestionsTool(
     name: "questions",
     label: "Questions",
     description:
-      "Ask the operator questions and manage the ones you have open, from this chat. ask puts a question on their Now page: urgency quiet keeps it off their channels (it is pushed to them once if still unanswered after remindAfterMinutes), normal also sends it to their channels, urgent pings them at once. It returns at once, and the answer arrives in this chat. list shows your open questions. update changes a question's wording or choices before it reaches a channel. replace asks a new question in place of an old one. withdraw takes a question off because it was answered or is out of date. answered_here records an answer the operator gave you in this chat, so its card comes off. remind moves when a quiet question is pushed. You can only act on questions this chat asked.",
+      "Ask the operator questions and manage the ones you have open, from this chat. ask puts a question in the inbox at urgency normal (default), urgent (requires a one-line reason, shown to the operator), or low (legacy aliases quiet, critical and fyi are still accepted for two releases). It returns at once, and the answer arrives in this chat. list shows your open questions. update changes a question's wording or choices before it reaches a channel. replace asks a new question in place of an old one. withdraw takes a question off because it was answered or is out of date. answered_here records an answer the operator gave you in this chat, so its card comes off. remind moves when a waiting reminder is pushed. You can only act on questions this chat asked.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
@@ -195,6 +201,7 @@ async function run(
         ? ok({
             requestId: asked.requestId,
             urgency: asked.urgency,
+            ...(asked.reason ? { reason: asked.reason } : {}),
             reachedChannels: asked.notifiedChannels.filter((channel) => channel !== "in-app"),
             ...(asked.failedChannels.length > 0 ? { failedChannels: asked.failedChannels } : {}),
             ...(asked.remindAt ? { remindAt: asked.remindAt } : {}),
@@ -239,6 +246,7 @@ async function run(
         ? ok({
             requestId: replaced.requestId,
             urgency: replaced.urgency,
+            ...(replaced.reason ? { reason: replaced.reason } : {}),
             ...(replaced.replaced ? { replaced: replaced.replaced } : {}),
             ...(replaced.old ? { oldQuestion: { error: replaced.old.error, answer: replaced.old.answer } } : {}),
             ...(replaced.remindAt ? { remindAt: replaced.remindAt } : {}),
@@ -267,7 +275,8 @@ function askFields(input: Input) {
     ...(typeof input.context === "string" ? { context: input.context } : {}),
     ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
     ...(typeof input.recommendation === "string" ? { recommendation: input.recommendation } : {}),
-    ...(typeof input.urgency === "string" ? { urgency: input.urgency as QuestionUrgency } : {}),
+    ...(typeof input.urgency === "string" ? { urgency: input.urgency as QuestionUrgencyInput } : {}),
+    ...(typeof input.reason === "string" ? { reason: input.reason } : {}),
     ...optional("expiresInMs", minutes(input.expiresInMinutes)),
     ...optional("remindAfterMs", minutes(input.remindAfterMinutes)),
   };
@@ -283,7 +292,8 @@ function summary(request: OperatorRequest) {
   return {
     requestId: request.id,
     question: request.question,
-    urgency: request.urgency === "critical" ? "urgent" : request.remindAt ? "quiet" : "normal",
+    urgency: normalizeNotificationLevel(request.urgency),
+    ...(request.reason ? { reason: request.reason } : {}),
     sentToChannels: questionReachedAChannel(request),
     ...(waitingForReminder ? { remindAt: request.remindAt } : {}),
     ...(request.deadline ? { expiresAt: request.deadline } : {}),

@@ -198,6 +198,7 @@ describe("operator.ask (A1)", () => {
       context: "ctx",
       source: { kind: "job", jobId: "j-1" },
       urgency: "critical",
+      reason: "Job deadline is now.",
       timeoutMs: "soon",
       channels: "telegram",
     });
@@ -206,11 +207,22 @@ describe("operator.ask (A1)", () => {
     expect(request).toMatchObject({
       question: "42",
       context: "ctx",
-      urgency: "critical",
+      urgency: "urgent",
+      reason: "Job deadline is now.",
       source: { kind: "job", jobId: "j-1" },
       channels: ["in-app"],
     });
     expect(request?.deadline).toBeUndefined();
+  });
+
+  it("refuses urgent operator.ask when reason is missing with a helpful missing-field message", async () => {
+    const { ok, payload } = await call("operator.ask", {
+      question: "Wake up?",
+      urgency: "urgent",
+    });
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ error: "urgent_reason_required" });
+    expect(String((payload as { message?: string }).message)).toContain("reason");
   });
 
   it("answers a missing question as the empty string rather than refusing", async () => {
