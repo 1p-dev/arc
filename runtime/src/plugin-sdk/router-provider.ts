@@ -56,3 +56,8 @@ export {
   normalizeCliProxyRootUrl,
   resolveCliProxyAffinityKey,
 } from "../agents/providers/cliproxy-wire.js";
+export {
+  createCliProxyTraceCaptureWrapper,
+  parseCliProxyTraceId,
+  type CliProxyRouterTrace,
+} from "../agents/providers/cliproxy-trace.js";

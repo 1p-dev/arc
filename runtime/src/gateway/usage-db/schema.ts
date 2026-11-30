@@ -47,6 +47,27 @@ function ensureTurnColumns(db: DatabaseSync): void {
 }
 
 /**
+ * Additive columns naming the router account that served a turn (router plan
+ * B-5c).
+ *
+ * A CLIProxyAPI router answers with `X-CPA-TRACE-ID`; the auth index in it is
+ * which upstream account behind the router took the call, and the request id is
+ * the router's own handle for it. Both are null for every other provider, for a
+ * turn on a wire that hands over no headers, and for rows written before this.
+ * Events only: per-account figures are read from the 30-day event window, so no
+ * rollup carries them.
+ */
+function ensureRouterTraceColumns(db: DatabaseSync): void {
+  const events = columnNames(db, "usage_events");
+  if (!events.has("router_auth_index")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN router_auth_index TEXT");
+  }
+  if (!events.has("router_request_id")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN router_request_id TEXT");
+  }
+}
+
+/**
  * Stamp the moment this instance started metering system model calls.
  *
  * Figures before and after are not measured the same way -- compaction and its
@@ -211,6 +232,7 @@ export function migrateUsageDb(db: DatabaseSync): void {
   `);
 
   ensureTurnColumns(db);
+  ensureRouterTraceColumns(db);
   ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }
