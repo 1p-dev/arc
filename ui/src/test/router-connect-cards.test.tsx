@@ -304,7 +304,9 @@ describe("CLIProxyAPI and Player One Provider connect cards", () => {
     });
     const addressInput = (await screen.findByLabelText("Router address")) as HTMLInputElement;
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "cpa-client-key" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
+    // The data terms may already be ticked from the card's last use: tick them only when they are not.
+    const terms = screen.getByRole("checkbox", { name: /I understand/ }) as HTMLInputElement;
+    if (!terms.checked) fireEvent.click(terms);
     const saveButton = screen.getByRole("button", { name: "Save provider" });
 
     // The same address moves nothing: no question, Save is ready.
