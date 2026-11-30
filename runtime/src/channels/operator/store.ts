@@ -62,30 +62,37 @@ export function resolveOperatorChannelConfigPaths(): OperatorChannelConfigPaths 
   };
 }
 
-type ParsedDocument = { status: "valid"; document: OperatorChannelConfigDocument } | { status: "missing" | "invalid" };
+type ParsedDocument =
+  | { status: "valid"; document: OperatorChannelConfigDocument }
+  | { status: "missing" }
+  | { status: "error"; error: Error };
 
 function parseDocument(file: string): ParsedDocument {
   try {
     const raw = fs.readFileSync(file, "utf8");
     if (!raw.trim()) {
-      return { status: "invalid" };
+      return { status: "error", error: new Error(`operator config file is empty: ${file}`) };
     }
     const parsed = JSON.parse(raw) as unknown;
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? { status: "valid", document: parsed as OperatorChannelConfigDocument }
-      : { status: "invalid" };
+      : { status: "error", error: new Error(`operator config file is not a JSON object: ${file}`) };
   } catch (error) {
-    return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
-      ? { status: "missing" }
-      : { status: "invalid" };
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return { status: "missing" };
+    }
+    return {
+      status: "error",
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
   }
 }
 
 /**
  * Read the legacy `operator.json` document strictly read-only. Checks the
  * canonical state copy first, falling back to the historical config-home copy
- * when canonical is missing or malformed. Never writes, moves, or deletes
- * either file.
+ * when canonical is missing or malformed. Returns `{}` if neither copy is
+ * readable. Never writes, moves, or deletes either file.
  */
 export function readLegacyOperatorJsonDocument(
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
@@ -97,6 +104,36 @@ export function readLegacyOperatorJsonDocument(
   const legacy = parseDocument(paths.legacy);
   if (legacy.status === "valid") {
     return legacy.document;
+  }
+  return {};
+}
+
+/**
+ * Strict read of legacy `operator.json` for migration (P2-2): returns `{}` only
+ * when both canonical and historical files are absent (`ENOENT`). If a file
+ * exists on disk but fails to read or parse and no valid fallback exists,
+ * throws so the migration does not permanently freeze empty routing.
+ */
+function readLegacyOperatorJsonDocumentStrict(
+  paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
+): OperatorChannelConfigDocument {
+  const canonical = parseDocument(paths.canonical);
+  if (canonical.status === "valid") {
+    return canonical.document;
+  }
+  const legacy = parseDocument(paths.legacy);
+  if (legacy.status === "valid") {
+    return legacy.document;
+  }
+  if (canonical.status === "error") {
+    throw new Error(`failed to read legacy operator config (${paths.canonical}): ${canonical.error.message}`, {
+      cause: canonical.error,
+    });
+  }
+  if (legacy.status === "error") {
+    throw new Error(`failed to read legacy operator config (${paths.legacy}): ${legacy.error.message}`, {
+      cause: legacy.error,
+    });
   }
   return {};
 }
@@ -247,7 +284,7 @@ export function migrateOperatorJsonToContactCard(
     };
   }
 
-  const doc = readLegacyOperatorJsonDocument(paths);
+  const doc = readLegacyOperatorJsonDocumentStrict(paths);
   const rawChannels = normaliseRawChannels(doc.channels);
   const routing = normaliseRoutingMap(doc.routing);
   const now = new Date().toISOString();
@@ -431,6 +468,10 @@ export function ensureOperatorChannelConfigMigrated(
 /**
  * Read the migrated operator routing map from `orchestration.db` (never from
  * `operator.json` after migration). Consumed by N-06 to seed `Current` mode.
+ *
+ * Fails closed (P2-2): ensures migration has completed first and throws on any
+ * read or JSON parse error rather than returning empty routing, so a failed
+ * read can never freeze `Current` without the operator's existing channels.
  */
 export function readMigratedOperatorRouting(
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
@@ -438,15 +479,18 @@ export function readMigratedOperatorRouting(
   const { contactId } = ensureOperatorChannelConfigMigrated(paths);
   const row = getDb()
     .prepare("SELECT routing FROM operator_channel_routing WHERE contactId = ? LIMIT 1")
-    .get(contactId) as { routing?: string } | undefined;
-  if (!row || typeof row.routing !== "string") {
+    .get(contactId) as { routing?: unknown } | undefined;
+  if (!row) {
     return null;
   }
-  try {
-    return normaliseRoutingMap(JSON.parse(row.routing));
-  } catch {
-    return {};
+  if (typeof row.routing !== "string") {
+    throw new Error(`operator_channel_routing.routing for '${contactId}' is not a JSON string`);
   }
+  const parsed = JSON.parse(row.routing) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`operator_channel_routing.routing for '${contactId}' is not a JSON object`);
+  }
+  return normaliseRoutingMap(parsed);
 }
 
 /** Persist the operator routing map to `orchestration.db` (never writing `operator.json`). */

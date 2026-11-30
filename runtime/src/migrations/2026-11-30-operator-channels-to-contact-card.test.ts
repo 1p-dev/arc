@@ -30,13 +30,21 @@ import {
   type OperatorConfig,
 } from "../channels/operator/registry.js";
 import {
+  ensureOperatorChannelConfigMigrated,
+  hasMigratedOperatorRouting,
   migrateOperatorJsonToContactCard,
   readLegacyOperatorJsonDocument,
   readMigratedOperatorRouting,
   readOperatorChannelConfig,
   type OperatorChannelConfigPaths,
 } from "../channels/operator/store.js";
-import { createContact, getContact, MAIN_LIST_ID } from "../flowdown/runtime/contacts.js";
+import {
+  createContact,
+  getContact,
+  listContactCardChannelRows,
+  MAIN_LIST_ID,
+  reorderChannels,
+} from "../flowdown/runtime/contacts.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import {
   clearNotificationChannelsForTests,
@@ -533,5 +541,69 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       },
       routing: { critical: ["telegram", "discord"], normal: ["telegram"] },
     });
+  });
+
+  it("fails closed on unreadable/corrupt operator.json or corrupt stored routing so Current is never frozen empty (P2-2)", () => {
+    seedMaskedMaiOperatorCard();
+    fs.mkdirSync(path.dirname(paths.canonical), { recursive: true });
+    fs.writeFileSync(paths.canonical, "{not-valid-json", "utf8");
+
+    // Corrupt operator.json with no valid legacy fallback MUST throw and write NO row in operator_channel_routing.
+    expect(() => readMigratedOperatorRouting(paths)).toThrow(/failed to read legacy operator config/);
+    expect(hasMigratedOperatorRouting()).toBe(false);
+
+    // Once the file is repaired, ensureOperatorChannelConfigMigrated + readMigratedOperatorRouting succeeds and keeps Telegram.
+    writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
+    expect(ensureOperatorChannelConfigMigrated(paths).alreadyMigrated).toBe(false);
+    expect(ensureOperatorChannelConfigMigrated(paths).alreadyMigrated).toBe(true);
+    expect(readMigratedOperatorRouting(paths)).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
+
+    // Corrupt stored routing JSON in SQLite MUST throw rather than returning empty routing.
+    getOrchestrationDb()
+      .prepare("UPDATE operator_channel_routing SET routing = ? WHERE contactId = 'frank'")
+      .run("{corrupt");
+    expect(() => readMigratedOperatorRouting(paths)).toThrow();
+  });
+
+  it("reads channel declarations once per listContactCardChannelRows call and preserves offline availability on persisted push markers", () => {
+    let declareCalls = 0;
+    let availabilityCalls = 0;
+    let phoneRegistered = true;
+
+    registerNotificationChannel({
+      ...makeConfiguredStub("telegram", "chat_id"),
+      declare: () => {
+        declareCalls += 1;
+        return makeConfiguredStub("telegram", "chat_id").declare();
+      },
+      canDeliverNow: () => {
+        availabilityCalls += 1;
+        return { ok: true };
+      },
+    });
+    registerNotificationChannel(
+      createPhoneNotificationChannel({
+        hasPhone: () => phoneRegistered,
+        notify: async () => true,
+      }),
+    );
+
+    seedMaskedMaiOperatorCard();
+    // Reorder push while phone is registered so a persisted marker row exists, then disconnect the phone.
+    const reordered = reorderChannels("frank", ["self:push", "cch_mai_telegram"])!;
+    expect(reordered[0]).toMatchObject({ channel: "push", selfRegistered: true });
+
+    phoneRegistered = false;
+    declareCalls = 0;
+    availabilityCalls = 0;
+
+    const rows = listContactCardChannelRows("frank");
+    // Even across 5 persisted rows (push marker + 4 mai rows), telegram's declaration/availability was evaluated ONCE.
+    expect(declareCalls).toBe(1);
+    expect(availabilityCalls).toBe(1);
+    // Persisted push marker carries live capabilities.availability { ok: false } so N-06 warnings fire accurately.
+    const pushRow = rows.find((r) => r.channel === "push");
+    expect(pushRow?.selfRegistered).toBe(true);
+    expect(pushRow?.capabilities?.availability).toEqual({ ok: false, reason: "no_phone_registered" });
   });
 });

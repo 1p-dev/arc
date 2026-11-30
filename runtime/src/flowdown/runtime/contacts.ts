@@ -32,11 +32,14 @@ import {
   buildContactCardChannelRows,
   isSelfRegisteredCardRowId,
   LEGACY_PRIMARY_ADDRESS_KEYS,
+  listNotificationChannelDeclarations,
+  normalizeNotificationChannelId,
   normalizeTargetMetadata,
   parseSelfRegisteredCardRowId,
   readNotificationChannelDeclaration,
   SELF_REGISTERED_CHANNEL_ADDRESS,
   type ContactChannelCardRow,
+  type NotificationChannelDeclaration,
 } from "../../notifications/index.js";
 import {
   getOrchestrationDb as getDb,
@@ -446,7 +449,7 @@ function handleOf(row: Row): string {
   return typeof stored?.handle === "string" ? stored.handle : "";
 }
 
-function rowToChannel(row: Row): ContactChannel {
+function rowToChannel(row: Row, declarationMap?: ReadonlyMap<string, NotificationChannelDeclaration>): ContactChannel {
   const urgencies = (() => {
     const parsed = safeJson(row.urgencies);
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
@@ -456,7 +459,9 @@ function rowToChannel(row: Row): ContactChannel {
   const label = typeof row.label === "string" && row.label.trim() ? row.label.trim() : null;
   const targetMetadata = normalizeTargetMetadata(safeJson(row.targetMetadata)) ?? null;
   const position = row.position == null || !Number.isFinite(Number(row.position)) ? 0 : Number(row.position);
-  const capabilities = readNotificationChannelDeclaration(channel) ?? undefined;
+  const capabilities = declarationMap
+    ? declarationMap.get(normalizeNotificationChannelId(channel))
+    : (readNotificationChannelDeclaration(channel) ?? undefined);
   const selfRegistered =
     address === SELF_REGISTERED_CHANNEL_ADDRESS || capabilities?.addressing.kind === "self-registered";
   return {
@@ -1588,19 +1593,37 @@ export function getChannel(id: string): ContactChannel | null {
   return row ? rowToChannel(row) : null;
 }
 
-function listChannelsForContact(contactId: string): ContactChannel[] {
+function buildDeclarationMap(
+  declarations: readonly NotificationChannelDeclaration[],
+): Map<string, NotificationChannelDeclaration> {
+  const map = new Map<string, NotificationChannelDeclaration>();
+  for (const decl of declarations) {
+    map.set(normalizeNotificationChannelId(decl.id), decl);
+  }
+  return map;
+}
+
+function listChannelsForContact(
+  contactId: string,
+  declarationMap?: ReadonlyMap<string, NotificationChannelDeclaration>,
+): ContactChannel[] {
   const rows = getDb()
     .prepare(
       "SELECT * FROM contact_channels WHERE contactId = ? ORDER BY COALESCE(position, 2147483647) ASC, priority DESC, createdAt ASC, id ASC",
     )
     .all(contactId) as Row[];
-  return rows.map(rowToChannel);
+  if (rows.length === 0) {
+    return [];
+  }
+  const map = declarationMap ?? buildDeclarationMap(listNotificationChannelDeclarations({ includeHidden: true }));
+  return rows.map((r) => rowToChannel(r, map));
 }
 
 /**
  * Return the ordered `ContactChannelCardRow[]` for a contact (by id or handle).
- * On the primary operator contact card, self-registered channels (`in-app`,
- * `push`, etc.) from registered declarations are merged alongside persisted rows.
+ * Reads registered notification channel declarations once per call (avoiding
+ * per-row runtime snapshot walks) and, on the primary operator contact card,
+ * merges self-registered channels (`in-app`, `push`, etc.).
  */
 export function listContactCardChannelRows(contactId: string): ContactChannelCardRow[] {
   const row = readLiveContactRow(contactId);
@@ -1608,10 +1631,13 @@ export function listContactCardChannelRows(contactId: string): ContactChannelCar
     return [];
   }
   const resolvedId = String(row.id);
+  const declarations = listNotificationChannelDeclarations({ includeHidden: true });
+  const declarationMap = buildDeclarationMap(declarations);
   return buildContactCardChannelRows({
     contactId: resolvedId,
     isOperatorCard: rowIsOperatorCard(row),
-    persistedRows: listChannelsForContact(resolvedId),
+    persistedRows: listChannelsForContact(resolvedId, declarationMap),
+    declarations,
   });
 }
 
