@@ -273,7 +273,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
   it("keeps a placeholder tile before usage.status answers and renders core Timeout/Unsupported/placeholder snapshots (P2-1)", async () => {
     const one = await accountsFromOnboard([p1OnboardRow("player-one-provider:default")]);
 
-    // Before usage.status first answers (providers: []): placeholder tile matches base ("Player One", Idle).
+    // Before usage.status first answers (providers: []): placeholder tile reads "Not read yet" for both unnamed and named keys.
     const loadingChips = chipsFor([], one);
     expect(loadingChips).toHaveLength(1);
     expect(loadingChips[0]).toMatchObject({
@@ -285,7 +285,18 @@ describe("Player One usage card (cpa-key-billing)", () => {
     });
     expect(headerChipSuppliesUsage(loadingChips[0])).toBe(true);
     expect(headerChipProviderId(loadingChips[0])).toBe("player-one-provider");
-    expect(tileValueText(headerChipTileState(loadingChips[0], null))).toBe("Idle");
+    expect(tileValueText(headerChipTileState(loadingChips[0], null))).toBe("Not read yet");
+    const twoLoading = chipsFor(
+      [],
+      await accountsFromOnboard([
+        p1OnboardRow("player-one-provider:default"),
+        p1OnboardRow("player-one-provider:work", { customName: "Work key" }),
+      ]),
+    );
+    expect(twoLoading.map((chip) => tileValueText(headerChipTileState(chip, null)))).toEqual([
+      "Not read yet",
+      "Not read yet",
+    ]);
     const loadingGlyph = renderToStaticMarkup(
       <ProviderStatusGlyph
         family={loadingChips[0].family}

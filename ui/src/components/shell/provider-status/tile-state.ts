@@ -89,7 +89,7 @@ export function headerChipTileState(
     return count > 0 ? { kind: "tokens", count } : { kind: "idle" };
   }
   const provider = chip.provider;
-  if (!provider) return chip.account ? { kind: "waiting" } : { kind: "idle" };
+  if (!provider) return chip.account || chip.usageKind ? { kind: "waiting" } : { kind: "idle" };
   const window = mostUsedWindow(chip);
   if (window) {
     if (window.blocked) {

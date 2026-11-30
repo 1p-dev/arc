@@ -1,7 +1,11 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OnboardStatus } from "../agents/auth-profiles/onboard-status.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withUsageMetadata } from "../gateway/server-methods/onboard.js";
+import { loadPluginManifest } from "../plugins/manifest.js";
 import type { ProviderAuth } from "./provider-usage.auth.js";
 import { loadProviderUsageSummary, resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
 import { ProviderUsageOrchestrator } from "./provider-usage.orchestrator.js";
@@ -173,5 +177,35 @@ describe("core usageKind stamping from manifest metadata (B-5d P2-1)", () => {
     });
     expect(enriched.providers[2].usageKind).toBeUndefined();
     expect(enriched.providers[3].usageKind).toBeUndefined();
+  });
+
+  it("preserves providerUsage.usageKind when loading a plugin manifest from disk", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifest-usage-kind-"));
+    try {
+      fs.writeFileSync(
+        path.join(dir, "1p.plugin.json"),
+        JSON.stringify({
+          id: "disk-usage-kind",
+          configSchema: { type: "object", additionalProperties: false, properties: {} },
+          providerUsage: {
+            "disk-billing": { authMode: "api-key", cooldownMeter: false, usageKind: "cpa-key-billing" },
+            "disk-router": { authMode: "router-management", cooldownMeter: false, usageKind: "router-accounts" },
+            "disk-invalid": { authMode: "api-key", usageKind: "unknown-kind" },
+          },
+        }),
+      );
+      const loaded = loadPluginManifest(dir);
+      expect(loaded.ok).toBe(true);
+      if (!loaded.ok) {
+        return;
+      }
+      expect(loaded.manifest.providerUsage).toEqual({
+        "disk-billing": { authMode: "api-key", cooldownMeter: false, usageKind: "cpa-key-billing" },
+        "disk-router": { authMode: "router-management", cooldownMeter: false, usageKind: "router-accounts" },
+        "disk-invalid": { authMode: "api-key" },
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

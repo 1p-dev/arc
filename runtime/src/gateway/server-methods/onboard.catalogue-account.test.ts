@@ -199,4 +199,17 @@ describe("onboard.status rows, for the provider panel", () => {
     const [row] = withCatalogueAccounts({ hasCredentials: true, sources: [], providers: [envRow] }).providers;
     expect(row.catalogueAccount?.termsNote).toBe("The fixture's terms allow evaluation use only.");
   });
+
+  it("attach manifest usageKind and usageLabel through the onboard.status handler", async () => {
+    state.store.profiles = {
+      "player-one-provider:default": apiKey("player-one-provider"),
+      "kimi:default": apiKey("kimi"),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    expect(rows.get("player-one-provider:default")).toMatchObject({
+      usageKind: "cpa-key-billing",
+      usageLabel: "Player One",
+    });
+    expect(rows.get("kimi:default")?.usageKind).toBeUndefined();
+  });
 });
