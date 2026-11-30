@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 
 export const MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES = 15;
@@ -762,7 +763,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       escalatedAt   TEXT,
       recommendation TEXT,
       explainRequestedAt TEXT,
-      pretend       INTEGER
+      pretend       INTEGER,
+      tags          TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1402,6 +1404,11 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // cards say so. NULL until they press it, and again once the asker updates
   // the question.
   migrateAddColumn(db, "operator_requests", "explainRequestedAt", "TEXT");
+  // Fixed system tags (`source:*`, `kind:*`, `recipient:*`, `channel:*`, `project:*`)
+  // plus validated free-form tags, stored as a JSON array so every inbox view can
+  // filter from one store (A1, 30 Nov 2026). Existing NULL rows are backfilled once.
+  migrateAddColumnChecked(db, "operator_requests", "tags", "TEXT");
+  backfillOperatorRequestTags(db);
   // The bell asks for these every few seconds; only a handful are ever unread.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",
@@ -1981,6 +1988,75 @@ function backfillMemorySystemIdentity(db: DatabaseSync): void {
     if (memoryId !== row.memory_id || bindingVersion !== parsedVersion) {
       update.run(memoryId, bindingVersion, row.rowid);
     }
+  }
+}
+
+/**
+ * Populate fixed system tags for operator_requests rows created before the
+ * `tags` column existed. Runs the read and updates inside one `BEGIN IMMEDIATE`
+ * transaction (one fsync regardless of row count) and touches only `tags IS NULL` rows.
+ */
+function backfillOperatorRequestTags(db: DatabaseSync): void {
+  const hasUntagged = db.prepare("SELECT 1 FROM operator_requests WHERE tags IS NULL LIMIT 1").get();
+  if (!hasUntagged) {
+    return;
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = db
+      .prepare("SELECT id, source, expectsReply, action, channels FROM operator_requests WHERE tags IS NULL")
+      .all() as Array<{
+      id: string;
+      source: string;
+      expectsReply: number | null;
+      action: string | null;
+      channels: string;
+    }>;
+    const update = db.prepare("UPDATE operator_requests SET tags = ? WHERE id = ? AND tags IS NULL");
+    for (const row of rows) {
+      let sourceKind = "agent";
+      try {
+        const parsed = JSON.parse(row.source) as { kind?: unknown };
+        if (typeof parsed?.kind === "string" && parsed.kind.trim()) {
+          sourceKind = parsed.kind;
+        }
+      } catch {
+        // Keep default sourceKind when legacy row JSON is malformed.
+      }
+      let channels: string[] = [];
+      try {
+        const parsed = JSON.parse(row.channels) as unknown;
+        if (Array.isArray(parsed)) {
+          channels = parsed.filter((c): c is string => typeof c === "string");
+        }
+      } catch {
+        channels = [];
+      }
+      let projectId: string | undefined;
+      if (row.action) {
+        try {
+          const parsedAction = JSON.parse(row.action) as { kind?: unknown; projectId?: unknown };
+          if (parsedAction?.kind === "open_chat" && typeof parsedAction.projectId === "string") {
+            projectId = parsedAction.projectId;
+          }
+        } catch {
+          // Ignore malformed legacy action JSON.
+        }
+      }
+      const kind = row.expectsReply === 0 || Boolean(row.action) ? "notice" : "question";
+      const tags = buildNotificationTags({
+        sourceKind,
+        kind,
+        recipientRole: "operator",
+        channels,
+        projectId,
+      });
+      update.run(JSON.stringify(tags), row.id);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
 }
 
