@@ -1,0 +1,331 @@
+/**
+ * Where every GitHub workflow job runs, and who can make it run.
+ *
+ * Two rules, read from the parsed workflow files (A-1130-01, 30 Nov 2026):
+ *
+ * 1. OUR OWN BUILD SERVER BY DEFAULT. Frank, 27 Nov 2026: "as much CI as
+ *    possible should run on the build server", and GitHub-hosted runners only
+ *    for what the box cannot do. Every job runs on the box's labels, except a
+ *    short named list that is hosted by design (the Vault build, the npm
+ *    publish) or that runs on another of our machines (models.1p.dev's
+ *    publish). A job may leave the box only through the one dispatch-only
+ *    form, so a tag push or any other event stays on the box whatever an
+ *    input says:
+ *      ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "<box label>"]') }}
+ *
+ * 2. NO FORK PULL REQUEST REACHES OUR RUNNERS. Self-hosted runners must never
+ *    run code from someone else's fork (Frank, 27 Nov 2026). A workflow may
+ *    start on push, workflow_dispatch, workflow_call or schedule, which only
+ *    people with write access can cause. pull_request is allowed only when
+ *    every job that is not hosted carries the own-branch guard. The triggers
+ *    that run with this repository's secrets on an outsider's event
+ *    (pull_request_target, workflow_run, issue_comment and the rest) are
+ *    refused outright.
+ *
+ * What this cannot see: a workflow file a fork PR brings with it. On a public
+ * repository GitHub runs the PR's own workflow files for pull_request, so the
+ * fence for those is in the settings (the runner group limited to private
+ * repositories, no repository-level runners, approval for outside
+ * contributors), not here.
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const WORKFLOWS = [resolve(process.cwd(), ".github/workflows"), resolve(process.cwd(), "../.github/workflows")].find(
+  (dir) => existsSync(dir),
+);
+
+const BOX_LABELS = new Set(["runner-host", "runner-host"]);
+/** Jobs that are GitHub-hosted on purpose: they hold publishing rights the box must never have. */
+const HOSTED_BY_DESIGN = new Set(["player-one-vault-build.yml:build_and_publish", "web-sdk-publish.yml:publish"]);
+/** Jobs on another machine of ours, by its own label. */
+const OTHER_SELF_HOSTED = new Map([["models-publish.yml:publish", "runner-host"]]);
+const DISPATCH_HOSTED =
+  /^\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.runner == 'hosted' && 'ubuntu-24\.04' \|\| fromJSON\('\["self-hosted", "([a-z0-9-]+)"\]'\) \}\}$/;
+const SAFE_TRIGGERS = new Set(["push", "workflow_dispatch", "workflow_call", "schedule"]);
+const OWN_BRANCH_GUARD =
+  "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
+
+type Job = { "runs-on"?: unknown; uses?: string; if?: string; with?: Record<string, unknown> };
+type Workflow = { on?: unknown; jobs?: Record<string, Job> };
+
+function triggers(workflow: Workflow): string[] {
+  const on = workflow.on;
+  if (typeof on === "string") return [on];
+  if (Array.isArray(on)) return on.map(String);
+  return on && typeof on === "object" ? Object.keys(on) : [];
+}
+
+function inputsOf(workflow: Workflow, trigger: string): Record<string, Record<string, unknown>> {
+  const on = workflow.on as Record<string, { inputs?: Record<string, Record<string, unknown>> } | null> | undefined;
+  return (on && typeof on === "object" && !Array.isArray(on) && on[trigger]?.inputs) || {};
+}
+
+/** The workflow's `runner` input is the dispatch-only choice, defaulting to the box. */
+function runnerInputProblems(workflow: Workflow): string[] {
+  const problems: string[] = [];
+  for (const trigger of ["workflow_dispatch", "workflow_call"]) {
+    const input = inputsOf(workflow, trigger).runner;
+    if (!input) continue;
+    if (input.default !== "runner-host") problems.push(`${trigger} input runner must default to runner-host`);
+    if (trigger === "workflow_dispatch" && JSON.stringify(input.options) !== JSON.stringify(["runner-host", "hosted"])) {
+      problems.push("workflow_dispatch input runner must offer exactly runner-host and hosted");
+    }
+  }
+  if (!inputsOf(workflow, "workflow_dispatch").runner && !inputsOf(workflow, "workflow_call").runner) {
+    problems.push("a job asks for inputs.runner but the workflow has no runner input");
+  }
+  return problems;
+}
+
+type Placement = { kind: "box" | "dispatch-hosted" | "hosted" | "other-self-hosted" | "unknown"; detail: string };
+
+function placementOf(runsOn: unknown): Placement {
+  const labels = Array.isArray(runsOn) ? runsOn.map(String) : typeof runsOn === "string" ? [runsOn] : [];
+  if (labels.length === 0) return { kind: "unknown", detail: JSON.stringify(runsOn) };
+  if (labels.length === 1 && labels[0].includes("${{")) {
+    const match = DISPATCH_HOSTED.exec(labels[0]);
+    if (match && BOX_LABELS.has(match[1])) return { kind: "dispatch-hosted", detail: match[1] };
+    return { kind: "unknown", detail: labels[0] };
+  }
+  if (labels.length === 1 && /^ubuntu-\d{2}\.\d{2}$/.test(labels[0])) return { kind: "hosted", detail: labels[0] };
+  if (labels.length === 2 && labels[0] === "self-hosted") {
+    return { kind: BOX_LABELS.has(labels[1]) ? "box" : "other-self-hosted", detail: labels[1] };
+  }
+  return { kind: "unknown", detail: labels.join(", ") };
+}
+
+/** Every job off the box, other than by the dispatch-only form or the named lists. */
+function runnerProblems(name: string, workflow: Workflow): string[] {
+  const problems: string[] = [];
+  let asksForRunner = false;
+  for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    const key = `${name}:${id}`;
+    if (job.uses) {
+      // A call passes the runner choice on, or nothing (the callee's default: the box).
+      const passed = job.with?.runner;
+      if (passed !== undefined) {
+        if (passed !== "${{ inputs.runner || 'runner-host' }}") problems.push(`${key}: passes runner ${String(passed)}`);
+        asksForRunner = true;
+      }
+      continue;
+    }
+    const placement = placementOf(job["runs-on"]);
+    switch (placement.kind) {
+      case "box":
+        break;
+      case "dispatch-hosted":
+        asksForRunner = true;
+        break;
+      case "hosted":
+        if (!HOSTED_BY_DESIGN.has(key)) problems.push(`${key}: runs on GitHub-hosted ${placement.detail}`);
+        break;
+      case "other-self-hosted":
+        if (OTHER_SELF_HOSTED.get(key) !== placement.detail) problems.push(`${key}: runs on [self-hosted, ${placement.detail}]`);
+        break;
+      default:
+        problems.push(`${key}: runs-on ${placement.detail} is neither the box nor the dispatch-only hosted form`);
+    }
+  }
+  if (asksForRunner) problems.push(...runnerInputProblems(workflow).map((p) => `${name}: ${p}`));
+  return problems;
+}
+
+function guarded(condition: string | undefined): boolean {
+  if (!condition) return false;
+  const bare = condition.replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "").trim();
+  return bare === OWN_BRANCH_GUARD || bare.startsWith(`(${OWN_BRANCH_GUARD}) && `);
+}
+
+/** Triggers an outsider can cause, and jobs a fork pull request could put on our runners. */
+function forkTrustProblems(name: string, workflow: Workflow): string[] {
+  const problems: string[] = [];
+  const on = triggers(workflow);
+  if (on.length === 0) problems.push(`${name}: no trigger`);
+  for (const trigger of on) {
+    if (!SAFE_TRIGGERS.has(trigger) && trigger !== "pull_request") problems.push(`${name}: trigger ${trigger} is refused`);
+  }
+  if (on.includes("pull_request")) {
+    for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+      // A called workflow runs in the caller's context, so the call needs the guard too.
+      const hosted = !job.uses && placementOf(job["runs-on"]).kind === "hosted";
+      if (!hosted && !guarded(job.if)) problems.push(`${name}:${id}: reachable from a fork pull request without the own-branch guard`);
+    }
+  }
+  return problems;
+}
+
+function workflowFiles(): Array<[string, Workflow]> {
+  return readdirSync(WORKFLOWS!)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .map((name) => [name, parse(readFileSync(join(WORKFLOWS!, name), "utf8")) as Workflow]);
+}
+
+const fixture = (text: string) => parse(text) as Workflow;
+
+describe("every workflow job runs on the build box unless a dispatch asks for hosted", () => {
+  it("finds the workflows", () => {
+    expect(WORKFLOWS, "could not find .github/workflows").toBeDefined();
+    expect(workflowFiles().length).toBeGreaterThan(0);
+  });
+
+  it("has no job off the box outside the named lists and the dispatch-only form", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => runnerProblems(name, workflow))).toEqual([]);
+  });
+
+  it("gives every release image build and the release check the dispatch-only hosted choice", () => {
+    const all = new Map(workflowFiles());
+    for (const name of ["gateway-build.yml", "ui-build.yml", "voice-bot-build.yml", "search-indexer-build.yml"]) {
+      const workflow = all.get(name)!;
+      expect(placementOf(workflow.jobs!["build-and-push"]["runs-on"]), name).toEqual({ kind: "dispatch-hosted", detail: "runner-host" });
+      expect(workflow.jobs!.release_on_main.with?.runner, name).toBe("${{ inputs.runner || 'runner-host' }}");
+      expect(inputsOf(workflow, "workflow_dispatch").runner?.default, name).toBe("runner-host");
+    }
+    const gate = all.get("release-on-main.yml")!;
+    expect(placementOf(gate.jobs!.on_main["runs-on"])).toEqual({ kind: "dispatch-hosted", detail: "runner-host" });
+    expect(inputsOf(gate, "workflow_call").runner).toMatchObject({ type: "string", required: false, default: "runner-host" });
+    // The npm publish is hosted by design and calls the check with the default: the box.
+    expect(all.get("web-sdk-publish.yml")!.jobs!.release_on_main.with).toBeUndefined();
+  });
+
+  it("refuses a hosted choice that a tag push, or any event but a dispatch, could take", () => {
+    const box = `fromJSON('["self-hosted", "runner-host"]')`;
+    const wrong = [
+      // No event check: a tag push carries no inputs today, but nothing would keep it so.
+      `\${{ inputs.runner == 'hosted' && 'ubuntu-24.04' || ${box} }}`,
+      `\${{ github.event.inputs.runner == 'hosted' && 'ubuntu-24.04' || ${box} }}`,
+      // Hosted by default, the box only when asked.
+      `\${{ inputs.runner == 'runner-host' && ${box} || 'ubuntu-24.04' }}`,
+      `\${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-latest' || ${box} }}`,
+      `\${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "mai-battery"]') }}`,
+      `\${{ inputs.runners == 'box' && fromJSON('["self-hosted", "runner-host"]') || matrix.entry.pool == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "mai-battery"]') }}`,
+    ];
+    for (const runsOn of wrong) {
+      const workflow: Workflow = {
+        on: { workflow_dispatch: { inputs: { runner: { type: "choice", default: "runner-host", options: ["runner-host", "hosted"] } } } },
+        jobs: { build: { "runs-on": runsOn } },
+      };
+      expect(runnerProblems("x.yml", workflow), runsOn).toEqual([
+        `x.yml:build: runs-on ${runsOn} is neither the box nor the dispatch-only hosted form`,
+      ]);
+    }
+  });
+
+  it("refuses a runner input that defaults to hosted, and a hosted job outside the named list", () => {
+    const workflow = fixture(`
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        default: hosted
+        options: [hosted, runner-host]
+jobs:
+  build:
+    runs-on: \${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
+  lint:
+    runs-on: ubuntu-24.04
+  deploy:
+    runs-on: [self-hosted, runner-host]
+`);
+    expect(runnerProblems("x.yml", workflow)).toEqual([
+      "x.yml:lint: runs on GitHub-hosted ubuntu-24.04",
+      "x.yml:deploy: runs on [self-hosted, runner-host]",
+      "x.yml: workflow_dispatch input runner must default to runner-host",
+      "x.yml: workflow_dispatch input runner must offer exactly runner-host and hosted",
+    ]);
+  });
+});
+
+describe("no fork pull request reaches our runners", () => {
+  it("has no workflow an outsider can start, and none a fork pull request reaches unguarded", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => forkTrustProblems(name, workflow))).toEqual([]);
+  });
+
+  it("refuses the triggers that run on an outsider's event", () => {
+    for (const trigger of [
+      "pull_request_target",
+      "workflow_run",
+      "issue_comment",
+      "issues",
+      "pull_request_review",
+      "pull_request_review_comment",
+      "discussion_comment",
+      "merge_group",
+      "repository_dispatch",
+    ]) {
+      expect(forkTrustProblems("x.yml", { on: { [trigger]: null }, jobs: { a: { "runs-on": "ubuntu-24.04" } } }), trigger).toEqual([
+        `x.yml: trigger ${trigger} is refused`,
+      ]);
+      expect(forkTrustProblems("x.yml", { on: [trigger], jobs: {} }), trigger).toEqual([`x.yml: trigger ${trigger} is refused`]);
+      expect(forkTrustProblems("x.yml", { on: trigger, jobs: {} }), trigger).toEqual([`x.yml: trigger ${trigger} is refused`]);
+    }
+  });
+
+  it("lets pull_request reach the box only through the own-branch guard", () => {
+    const workflow = fixture(`
+on: [pull_request, workflow_dispatch]
+jobs:
+  guarded:
+    if: \${{ ${OWN_BRANCH_GUARD} }}
+    runs-on: [self-hosted, runner-host]
+  guarded_and_more:
+    if: (${OWN_BRANCH_GUARD}) && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, runner-host]
+  hosted:
+    runs-on: ubuntu-24.04
+  unguarded:
+    runs-on: [self-hosted, runner-host]
+  widened:
+    if: ${OWN_BRANCH_GUARD} || github.actor == 'someone'
+    runs-on: [self-hosted, runner-host]
+  only_named_repo:
+    if: github.repository == '1p-dev/arc'
+    runs-on: [self-hosted, runner-host]
+  steerable:
+    if: \${{ ${OWN_BRANCH_GUARD} }}x
+    runs-on: \${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
+  called:
+    uses: ./.github/workflows/release-on-main.yml
+`);
+    expect(forkTrustProblems("x.yml", workflow)).toEqual([
+      "x.yml:unguarded: reachable from a fork pull request without the own-branch guard",
+      "x.yml:widened: reachable from a fork pull request without the own-branch guard",
+      "x.yml:only_named_repo: reachable from a fork pull request without the own-branch guard",
+      "x.yml:steerable: reachable from a fork pull request without the own-branch guard",
+      "x.yml:called: reachable from a fork pull request without the own-branch guard",
+    ]);
+  });
+
+  it("names pull_request in the map form and checks it there too", () => {
+    const workflow = fixture(`
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  test:
+    runs-on: [self-hosted, runner-host]
+`);
+    expect(forkTrustProblems("x.yml", workflow)).toEqual([
+      "x.yml:test: reachable from a fork pull request without the own-branch guard",
+    ]);
+  });
+});
+
+describe("the workflow and runner files have a code owner", () => {
+  it("names an owner for the workflows, the scripts they run and the runners' own code", () => {
+    const owners = new Map(
+      readFileSync(join(WORKFLOWS!, "../CODEOWNERS"), "utf8")
+        .split("\n")
+        .filter((line) => line.trim() && !line.trimStart().startsWith("#"))
+        .map((line) => line.trim().split(/\s+/))
+        .map(([path, ...who]) => [path, who] as const),
+    );
+    for (const path of ["/.github/", "/scripts/ci/", "/scripts/runners/", "/ops/ci-runner/"]) {
+      expect(owners.get(path)?.length, path).toBeGreaterThan(0);
+      for (const owner of owners.get(path) ?? []) expect(owner, path).toMatch(/^@[\w-]+(\/[\w-]+)?$/);
+    }
+  });
+});
