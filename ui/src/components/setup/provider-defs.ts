@@ -97,6 +97,8 @@ export interface ProviderDef {
   defaultBaseUrl?: string;
   /** Free-text router/endpoint address input for providers whose address is user-supplied (e.g. CLIProxyAPI). */
   baseUrlField?: ConnectBaseUrlField;
+  /** Hide from the Add an account chooser while keeping reconnect/edit flows working. */
+  hiddenFromAdd?: boolean;
 }
 
 /** What a provider has said publicly about a way of connecting: a heading and plain lines, each with its source. */
@@ -407,6 +409,7 @@ export function genericProviderDefs(rows: readonly ConnectableProvider[]): Provi
           ? { endpoints: card.endpoints, defaultBaseUrl: defaultEndpoint(card.endpoints, row.baseUrl) }
           : {}),
         ...(card.baseUrlField ? { baseUrlField: card.baseUrlField } : {}),
+        ...(card.hiddenFromAdd ? { hiddenFromAdd: true } : {}),
       },
     ];
   });

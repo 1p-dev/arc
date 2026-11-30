@@ -264,6 +264,12 @@ function AddAccountSteps({
     () => [...providerChoices(rows), ...memoryProviderChoices(memory.providers)],
     [rows, memory.providers],
   );
+  // Hidden cards (e.g. CLIProxyAPI) stay out of the Add an account chooser, while
+  // existing accounts of that provider still resolve their header when reconnecting.
+  const allChoices = useMemo(
+    () => [...providerChoices(rows, { includeHidden: true }), ...memoryProviderChoices(memory.providers)],
+    [rows, memory.providers],
+  );
   const connected = useMemo(() => {
     const counts = connectedByChoice(accounts);
     for (const account of memory.accounts) {
@@ -362,7 +368,7 @@ function AddAccountSteps({
     );
   }
 
-  const choice = choices.find((entry) => entry.id === step.providerId);
+  const choice = allChoices.find((entry) => entry.id === step.providerId);
   const reconnecting = Boolean(step.profileId);
   return (
     <div
