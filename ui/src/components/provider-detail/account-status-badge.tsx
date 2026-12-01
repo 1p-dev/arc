@@ -8,6 +8,7 @@ export interface AccountStatusBadgeInput {
   profileId: string;
   operatorDisabled?: { until: number | null; note?: string } | null;
   routerSwitchedOff?: boolean;
+  routerNotServing?: boolean;
   providerSwitchedOff?: boolean;
   needsAddress?: boolean;
   signedOut?: boolean;
@@ -27,13 +28,14 @@ export interface AccountStatusBadgeInput {
 /**
  * Single winning abnormal status pill for an account row or modal subtitle.
  * Follows the availability precedence ladder: Off > Disabled in CLIProxyAPI >
- * Needs address > Signed out > Cooling > Finish setup > Account issue >
- * Sign-in failed.
+ * Not serving > Needs address > Signed out > Cooling > Finish setup >
+ * Account issue > Sign-in failed.
  */
 export function AccountStatusBadge({
   profileId,
   operatorDisabled,
   routerSwitchedOff,
+  routerNotServing,
   providerSwitchedOff,
   needsAddress,
   signedOut,
@@ -90,6 +92,23 @@ export function AccountStatusBadge({
       >
         <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className={textClass}>Disabled in CLIProxyAPI</span>
+      </span>
+    );
+  }
+
+  if (routerNotServing && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("automatic"),
+        )}
+        title="The router lists no models for this account right now. Nothing routes to it until it serves models again."
+        data-router-not-serving={profileId}
+      >
+        <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Not serving</span>
       </span>
     );
   }

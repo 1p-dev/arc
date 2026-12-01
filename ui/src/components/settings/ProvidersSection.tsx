@@ -1572,9 +1572,10 @@ export function ProvidersSection({
   const accountStatusOf = (p: ProviderInfo) => {
     const operatorDisabled = standingOperatorDisable(p);
     const routerSwitchedOff = !operatorDisabled && p.routerAccount?.disabledInRouter === true;
+    const routerNotServing = !operatorDisabled && !routerSwitchedOff && p.routerAccount?.notServing === true;
     const providerSwitchedOff = p.providerSwitchedOff === true;
     const accountIssue =
-      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || providerSwitchedOff
+      signedOutAccounts[p.id] || operatorDisabled || routerSwitchedOff || routerNotServing || providerSwitchedOff
         ? undefined
         : accountIssues[p.id];
     const cooldownSaysIt =
@@ -1586,6 +1587,7 @@ export function ProvidersSection({
     return {
       operatorDisabled,
       routerSwitchedOff,
+      routerNotServing,
       providerSwitchedOff,
       accountIssue: cooldownSaysIt ? undefined : accountIssue,
       stepOffered,
@@ -1602,7 +1604,8 @@ export function ProvidersSection({
    */
   const accountRowParts = (p: ProviderInfo) => {
     const providerName = providerDisplayName(p.provider);
-    const { operatorDisabled, routerSwitchedOff, providerSwitchedOff, accountIssue, stepOffered } = accountStatusOf(p);
+    const { operatorDisabled, routerSwitchedOff, routerNotServing, providerSwitchedOff, accountIssue, stepOffered } =
+      accountStatusOf(p);
     const group = groupOf.get(p.id);
     const isGroupHead = group?.position === "start";
     const sharedGroupBilling = groupBillingPhrase(group);
@@ -1683,6 +1686,7 @@ export function ProvidersSection({
           profileId={p.id}
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
+          routerNotServing={routerNotServing}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}
@@ -1767,7 +1771,8 @@ export function ProvidersSection({
     const p = detailProvider;
     const providerName = providerDisplayName(p.provider);
     const name = accountName(p);
-    const { operatorDisabled, routerSwitchedOff, providerSwitchedOff, accountIssue, stepOffered } = accountStatusOf(p);
+    const { operatorDisabled, routerSwitchedOff, routerNotServing, providerSwitchedOff, accountIssue, stepOffered } =
+      accountStatusOf(p);
     const machine = p.machineSignIn;
     const machineUsage = machine
       ? machineSignInUsage(providerUsage?.providers, { profileId: p.id, nodeId: machine.nodeId })
@@ -1800,6 +1805,7 @@ export function ProvidersSection({
           profileId={p.id}
           operatorDisabled={operatorDisabled}
           routerSwitchedOff={routerSwitchedOff}
+          routerNotServing={routerNotServing}
           providerSwitchedOff={providerSwitchedOff}
           needsAddress={p.needsAddress}
           signedOut={Boolean(signedOutAccounts[p.id])}

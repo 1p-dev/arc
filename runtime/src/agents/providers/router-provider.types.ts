@@ -297,6 +297,8 @@ export type RouterDerivedAccount = {
   plan?: string;
   /** The router itself has switched the account off; Arc shows it read-only and routes nothing to it. */
   disabledInRouter: boolean;
+  /** The router still lists this credential with zero models right now; nothing routes to it until models return. */
+  notServing?: true;
   /** The account's own model ids, without the prefix. */
   models: string[];
 };

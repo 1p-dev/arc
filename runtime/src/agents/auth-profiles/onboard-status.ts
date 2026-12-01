@@ -485,6 +485,8 @@ export type ProviderInfo = {
     label?: string;
     plan?: string;
     disabledInRouter?: true;
+    /** The router still lists this account with zero models right now; nothing routes to it until models return. */
+    notServing?: true;
     /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
     from: string;
     /** Its billing as this row shows it (`routerAccountBillingDigest`): the router's In your plan confirm sends it back. */
@@ -1124,7 +1126,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
           type: account.type,
           ...(account.label ? { label: account.label } : {}),
           ...(account.plan ? { plan: account.plan } : {}),
-          ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...(account.disabledInRouter
+            ? { disabledInRouter: true as const }
+            : account.notServing || account.models.length === 0
+              ? { notServing: true as const }
+              : {}),
           ...link,
         }
       : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
