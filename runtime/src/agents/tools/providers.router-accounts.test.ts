@@ -23,7 +23,7 @@ const VIEW: RouterAccountsView = {
   ],
 };
 
-const mocks = vi.hoisted(() => ({ readRouterAccounts: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readRouterAccounts: vi.fn(), onboardRows: [] as Array<Record<string, unknown>> }));
 
 vi.mock("../../gateway/router-panel/accounts.js", () => ({ readRouterAccounts: mocks.readRouterAccounts }));
 
@@ -47,7 +47,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
           };
         }
         if (method === "onboard.status") {
-          return { providers: [], accountOrder: {} };
+          return { providers: mocks.onboardRows, accountOrder: {} };
         }
         return {};
       },
@@ -79,5 +79,65 @@ describe("providers list: the accounts behind each router", () => {
     expect(result).not.toHaveProperty("routerAccounts");
     expect(JSON.stringify(result)).not.toContain("two@example.test"); // pii-ok: fake address
     expect(mocks.readRouterAccounts).not.toHaveBeenCalled();
+  });
+});
+
+// S6, review P2-1: onboard.status rows carry the owner's addresses (a derived router account's router label, an OAuth
+// account's email, a computer sign-in's email); the list passes them on to a trusted agent only.
+describe("providers list: account emails", () => {
+  const DERIVED = "derived@example.test"; // pii-ok: fake address
+  const OAUTH = "oauth@example.test"; // pii-ok: fake address
+  const MACHINE = "machine@example.test"; // pii-ok: fake address
+  const ROWS = [
+    {
+      id: "cliproxy:a1",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerAccount: { prefix: "a1", type: "claude", label: DERIVED, plan: "max" },
+    },
+    {
+      id: "anthropic:me",
+      provider: "anthropic",
+      source: "profile",
+      type: "oauth",
+      account: { provider: "anthropic", profileSource: "oauth", email: OAUTH, plan: "max" },
+      // Set to Free, the row keeps its identity in `account` rather than the kind's word.
+      ownerBilling: { default: { mode: "free" } },
+    },
+    {
+      id: "google-antigravity:pc",
+      provider: "google-antigravity",
+      source: "profile",
+      type: "machine",
+      machineSignIn: { nodeId: "n1", status: "signed-in", statusAt: 1, email: MACHINE, emailUnchecked: true },
+    },
+  ];
+
+  async function listWithRows(sandboxed: boolean) {
+    mocks.onboardRows = ROWS;
+    try {
+      return JSON.stringify(await list({ sandboxed }));
+    } finally {
+      mocks.onboardRows = [];
+    }
+  }
+
+  it("gives a trusted agent every account's email", async () => {
+    const text = await listWithRows(false);
+    for (const address of [DERIVED, OAUTH, MACHINE]) {
+      expect(text).toContain(address);
+    }
+  });
+
+  it("gives a sandboxed session none, and keeps the rest of each row", async () => {
+    const text = await listWithRows(true);
+    for (const address of [DERIVED, OAUTH, MACHINE]) {
+      expect(text).not.toContain(address);
+    }
+    const accounts = (JSON.parse(text) as { accounts: Array<Record<string, unknown>> }).accounts;
+    expect(accounts.map((row) => row.id)).toEqual(["cliproxy:a1", "anthropic:me", "google-antigravity:pc"]);
+    expect(accounts[0]?.routerAccount).toEqual({ prefix: "a1", type: "claude", plan: "max" });
+    expect(accounts[2]?.machineSignIn).toEqual({ nodeId: "n1", status: "signed-in", statusAt: 1 });
   });
 });
