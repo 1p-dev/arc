@@ -49,6 +49,8 @@ export type UsageEventInput = {
   eventKey?: string;
   /** Which account behind a CLIProxyAPI router served the call (`X-CPA-TRACE-ID`), validated by the caller. */
   routerTrace?: { authIndex: string; requestId: string };
+  /** The provider (router connection) the turn went through, recorded beside `routerTrace`. */
+  routerProvider?: string;
   now?: number;
 };
 
@@ -151,8 +153,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
-          router_auth_index, router_request_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          router_auth_index, router_request_id, router_provider)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -178,6 +180,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       nullableText(input.eventKey),
       nullableText(input.routerTrace?.authIndex),
       nullableText(input.routerTrace?.requestId),
+      input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
     );
 
     if (Number(inserted.changes ?? 0) === 0) {
@@ -436,12 +439,15 @@ export type RouterAccountUsage = {
  * `USAGE_EVENT_RETENTION_DAYS` are pruned, and no rollup keeps the account.
  */
 export function readRouterAccountUsage(params: {
+  /** The router connection (provider id) the accounts are behind: an auth index is only unique within one router. */
+  provider: string;
   refs: readonly string[];
   sinceMs: number;
 }): Map<string, RouterAccountUsage> {
+  const provider = params.provider.trim().toLowerCase();
   const refs = [...new Set(params.refs.map((ref) => ref.trim()).filter((ref) => ref.length > 0))];
   const out = new Map<string, RouterAccountUsage>();
-  if (refs.length === 0) {
+  if (refs.length === 0 || !provider) {
     return out;
   }
   const rows = getUsageDb()
@@ -452,10 +458,10 @@ export function readRouterAccountUsage(params: {
               SUM(cost_usd) AS cost
          FROM usage_events
         WHERE router_auth_index IN (${refs.map(() => "?").join(", ")})
-          AND ts >= ? AND outcome = 'ok'
+          AND router_provider = ? AND ts >= ? AND outcome = 'ok'
         GROUP BY router_auth_index`,
     )
-    .all(...refs, params.sinceMs) as Array<Record<string, unknown>>;
+    .all(...refs, provider, params.sinceMs) as Array<Record<string, unknown>>;
   for (const row of rows) {
     const input = Number(row.input ?? 0);
     const output = Number(row.output ?? 0);

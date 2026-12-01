@@ -49,6 +49,8 @@ import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credent
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { isUserAddressProvider } from "../providers/known-providers.js";
+import { getRouterDerivedAccounts, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import type { RouterDerivedAccount } from "../providers/router-provider.types.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -59,6 +61,7 @@ import {
   chatRoutabilityOfProfile,
   isPlaceStepOpen,
 } from "./routability.js";
+import { routerAccountBillingDigest } from "./router-billing-digest.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
@@ -469,6 +472,22 @@ export type ProviderInfo = {
     label: string;
     plan?: string;
   }>;
+  /**
+   * The account is derived from one account behind a router (`cliproxy:a1`, full-integration S3/S6): the router's own
+   * label for it (an email, operator-only surfaces), its type and plan, and whether the router has switched it off.
+   * Only the prefix when the router's latest read doesn't list it. Such an account is removed in the router, not here.
+   */
+  routerAccount?: {
+    prefix: string;
+    type?: string;
+    label?: string;
+    plan?: string;
+    disabledInRouter?: true;
+    /** The router connection's own account it comes from (`metadata.routerDerivedFrom`). */
+    from: string;
+    /** Its billing as this row shows it (`routerAccountBillingDigest`): the router's In your plan confirm sends it back. */
+    billingDigest: string;
+  };
 };
 
 /** What the Accounts row of a sign-in held on a computer shows. */
@@ -749,6 +768,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   const sources: string[] = [];
   const providers: ProviderInfo[] = [];
   const seenProfileIds = new Set<string>();
+  // Accounts derived from the accounts behind a router (full-integration S3), by profile id, as stored.
+  const derivedProfiles: Record<string, unknown> = {};
+  // Every stored profile, as the router's list is read against them: a derived account's marker names its connection.
+  const storedProfiles: Record<string, unknown> = {};
   // Per-provider account failover order (store.order), merged across agent dirs
   // (first store with an entry wins; single-store has just one). Returned so the
   // UI can render + persist accounts in the same order the fallback engine uses.
@@ -830,6 +853,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       const c = cred as Record<string, unknown>;
       if (!c || typeof c !== "object") {
         continue;
+      }
+      storedProfiles[profileId] = c;
+      if (isRouterDerivedProfile(store.profiles, profileId)) {
+        derivedProfiles[profileId] = c;
       }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
       if (!provider) {
@@ -1066,5 +1093,51 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     }
   }
 
+  // Each account derived from one behind a router names itself as the router does, says when the router has switched
+  // it off, and that it is removed in the router (full-integration S6).
+  const derivedByProvider = new Map<string, RouterDerivedAccount[]>();
+  for (const row of providers) {
+    if (row.source !== "profile" || !Object.hasOwn(derivedProfiles, row.id)) {
+      continue;
+    }
+    const provider = row.provider.trim().toLowerCase();
+    let listed = derivedByProvider.get(provider);
+    if (!listed) {
+      try {
+        listed = getRouterDerivedAccounts(provider, { storedProfiles });
+      } catch {
+        listed = [];
+      }
+      derivedByProvider.set(provider, listed);
+    }
+    const account = listed.find((candidate) => candidate.profileId === row.id);
+    const link = {
+      from: readRouterDerivedFrom(derivedProfiles[row.id]),
+      billingDigest: routerAccountBillingDigest(row.id, row.ownerBilling),
+    };
+    row.routerAccount = account
+      ? {
+          prefix: account.prefix,
+          type: account.type,
+          ...(account.label ? { label: account.label } : {}),
+          ...(account.plan ? { plan: account.plan } : {}),
+          ...(account.disabledInRouter ? { disabledInRouter: true as const } : {}),
+          ...link,
+        }
+      : { prefix: readRouterPrefix(derivedProfiles[row.id]), ...link };
+  }
+
   return { hasCredentials: sources.length > 0, sources, providers, accountOrder, lastGood };
+}
+
+/** The connection a derived account's profile comes from (`metadata.routerDerivedFrom`, S3). */
+function readRouterDerivedFrom(stored: unknown): string {
+  const metadata = (stored as { metadata?: { routerDerivedFrom?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerDerivedFrom === "string" ? metadata.routerDerivedFrom.trim() : "";
+}
+
+/** The prefix a derived account's profile was made for (`metadata.routerPrefix`, S3), or "" when it says none. */
+function readRouterPrefix(stored: unknown): string {
+  const metadata = (stored as { metadata?: { routerPrefix?: unknown } } | undefined)?.metadata;
+  return typeof metadata?.routerPrefix === "string" ? metadata.routerPrefix : "";
 }

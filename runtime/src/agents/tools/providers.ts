@@ -45,6 +45,7 @@ import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeRetarget } from "./providers-retarget.js";
 import { routerAccountsForAgent } from "./providers-router-accounts.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
+import { withoutAccountEmails } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
@@ -682,7 +683,10 @@ export function createProvidersTool(ctx?: {
             return ok({
               ...result,
               accounts: result.accounts.map((account) => ({
-                ...withMachineSignInLine(withBillingWords(withAccountKind(account))),
+                // A sandboxed session reads no account email (S6, review P2-1), the sign-in line built without it.
+                ...withMachineSignInLine(
+                  withBillingWords(withAccountKind(ctx?.sandboxed === true ? withoutAccountEmails(account) : account)),
+                ),
                 usage: usageOf(account),
               })),
               ...routerAccountsForAgent(result.providers, { sandboxed: ctx?.sandboxed === true }),

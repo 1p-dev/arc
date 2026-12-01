@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePlayerOneCanonicalAuthDir } from "../../canon/paths.js";
+import { clearRouterManagementViews, setRouterManagementView } from "../providers/router-management-view.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { checkOnboardStatus, displayableRouterAddress } from "./onboard-status.js";
 
@@ -124,6 +125,71 @@ describe("onboard.status: a router's address", () => {
     expect(named?.routerType).toBe("cliproxy");
     expect(named).not.toHaveProperty("needsAddress");
     expect(rowOf(CUSTOM_PROFILE)).not.toHaveProperty("routerType");
+  });
+
+  // Full-integration S6: an account derived from one behind a router carries the router's own facts for it.
+  it("gives a derived account the router's label, type, plan and switch-off, and only the prefix once unlisted", () => {
+    const authFile = path.join(resolvePlayerOneCanonicalAuthDir(), "auth-profiles.json");
+    const store = JSON.parse(fs.readFileSync(authFile, "utf-8")) as { profiles: Record<string, unknown> };
+    const derived = (prefix: string) => ({
+      type: "api_key",
+      provider: "cliproxy",
+      key: ROUTER_KEY,
+      metadata: { routerDerivedFrom: ROUTER_PROFILE, routerPrefix: prefix },
+    });
+    store.profiles["cliproxy:a1"] = derived("a1");
+    store.profiles["cliproxy:a2"] = derived("a2");
+    // A marker naming no stored connection doesn't make a router account (S6, review P3-5).
+    store.profiles["cliproxy:a3"] = {
+      ...derived("a3"),
+      metadata: { routerDerivedFrom: "cliproxy:gone", routerPrefix: "a3" },
+    };
+    fs.writeFileSync(authFile, JSON.stringify(store), "utf-8");
+    upsertProvider(
+      { id: "cliproxy", type: "cliproxy", baseUrl: "https://a.example.com/v1", enabled: true, discovery: true },
+      "seed",
+    );
+    const account = (ref: string, prefix: string, extra: Record<string, unknown> = {}) => ({
+      ref,
+      type: "claude",
+      signIn: true,
+      label: `label-${prefix}`,
+      plan: "max",
+      disabled: false,
+      unavailable: false,
+      requiresSignIn: false,
+      quotaBlocked: false,
+      cooldowns: [],
+      models: [{ id: "claude-opus-5-5" }],
+      prefix,
+      ...extra,
+    });
+    setRouterManagementView("cliproxy", {
+      observedAt: 1,
+      accounts: [account("8640a1b2c3d4e5f6", "a1", { disabled: true })],
+    } as never);
+    try {
+      expect(rowOf("cliproxy:a1")?.routerAccount).toEqual({
+        prefix: "a1",
+        type: "claude",
+        label: "label-a1",
+        plan: "max",
+        disabledInRouter: true,
+        from: ROUTER_PROFILE,
+        billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      });
+      // The router's latest read doesn't list a2 (yet, or any more): only its prefix, and where it comes from.
+      expect(rowOf("cliproxy:a2")?.routerAccount).toEqual({
+        prefix: "a2",
+        from: ROUTER_PROFILE,
+        billingDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      });
+      // The connection's own account is not derived.
+      expect(rowOf(ROUTER_PROFILE)).not.toHaveProperty("routerAccount");
+      expect(rowOf("cliproxy:a3")).not.toHaveProperty("routerAccount");
+    } finally {
+      clearRouterManagementViews();
+    }
   });
 
   it("says nothing about the address while the providers store has no router row", () => {

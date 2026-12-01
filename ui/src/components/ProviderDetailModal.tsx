@@ -141,6 +141,7 @@ export function ProviderDetailModal({
   onClearModelOwnerBilling,
   settingOwnerBilling,
   settingOwnerBillingModel,
+  routerBilling,
   showRouterPanelControls,
   routerType,
   address,
@@ -192,6 +193,8 @@ export function ProviderDetailModal({
   onClearModelOwnerBilling?: () => void;
   settingOwnerBilling?: boolean;
   settingOwnerBillingModel?: string | null;
+  /** The router connection's own account: the billing offered for the accounts behind it, under its own billing. */
+  routerBilling?: ReactNode;
   /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
   showRouterPanelControls?: boolean;
   /** The account is a CLIProxyAPI router's under another id (a named instance, `cliproxy-2`), by its stored type. */
@@ -325,6 +328,7 @@ export function ProviderDetailModal({
                       {...(onSetModelOwnerBilling ? { onSetModel: onSetModelOwnerBilling } : {})}
                       {...(onClearModelOwnerBilling ? { onClearModelOverrides: onClearModelOwnerBilling } : {})}
                     />
+                    {routerBilling}
                   </div>
                 ) : null}
                 <CapabilitiesSection serves={uses?.map((use) => use.kind) ?? []} onlyHarness={onlyHarness} />

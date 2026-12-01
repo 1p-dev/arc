@@ -56,7 +56,7 @@ function client(id: string, displayName?: string, internal?: GatewayClient["inte
 }
 
 async function callMethod(
-  method: "providers.setBilling" | "providers.setModelBilling",
+  method: "providers.setBilling" | "providers.setModelBilling" | "providers.setRouterBilling",
   who: GatewayClient | null,
   params: Record<string, unknown>,
 ) {
@@ -86,6 +86,7 @@ describe("providers.setBilling & providers.setModelBilling (owner-only)", () => 
     for (const method of [
       "providers.setBilling",
       "providers.setModelBilling",
+      "providers.setRouterBilling",
       "routers.panel.status",
       "routers.panel.setManagementKey",
       "routers.panel.clearManagementKey",
@@ -149,6 +150,15 @@ describe("providers.setBilling & providers.setModelBilling (owner-only)", () => 
         mode: "free",
       });
       expect(okModel).toBe(false);
+
+      const [okRouter, , routerError] = await callMethod("providers.setRouterBilling", who, {
+        connectionProfileId: "cliproxy:default",
+        shown: [{ profileId: "cliproxy:a1", digest: "d" }],
+        set: ["cliproxy:a1"],
+      });
+      expect(okRouter).toBe(false);
+      // Refused as not the operator, before the batch reads anything (review P3-8).
+      expect(routerError?.message).toContain("this is the operator's own setting");
     }
     expect(store.setAccountOwnerBilling).not.toHaveBeenCalled();
     expect(store.setModelOwnerBilling).not.toHaveBeenCalled();

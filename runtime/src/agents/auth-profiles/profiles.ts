@@ -1345,6 +1345,10 @@ export async function deleteAuthProfilesForProvider(params: {
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
+      // Read before any removal: a derived account's connection may be removed first in this same loop.
+      const derivedBefore = new Set(
+        Object.keys(store.profiles).filter((profileId) => isRouterDerivedProfile(store.profiles, profileId)),
+      );
       for (const [profileId, cred] of Object.entries(store.profiles)) {
         if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
           // Record the removal so the external CLI sync cannot resurrect the
@@ -1365,7 +1369,7 @@ export async function deleteAuthProfilesForProvider(params: {
               },
             };
           }
-          if (isRouterDerivedProfile(cred)) {
+          if (derivedBefore.has(profileId)) {
             derived.push(profileId);
           }
           delete store.profiles[profileId];

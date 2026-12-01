@@ -25,6 +25,7 @@ type TranscriptMessage = {
   content?: unknown;
   timestamp?: unknown;
   routerTrace?: unknown;
+  provider?: unknown;
 };
 
 function readCostTotal(usage: unknown): number {
@@ -139,6 +140,8 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
     routerTrace: isCliProxyRouterTrace(typed.routerTrace)
       ? { authIndex: typed.routerTrace.authIndex, requestId: typed.routerTrace.requestId }
       : undefined,
+    // The router the trace's auth index belongs to: an auth index is only unique within one router.
+    ...(typeof typed.provider === "string" && typed.provider.trim() ? { routerProvider: typed.provider } : {}),
     now: input.now ?? readTimestamp(typed.timestamp),
   });
 }

@@ -214,3 +214,64 @@ describe("usage.status: the accounts behind a router", () => {
     expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(ROUTER);
   });
 });
+
+// A harness's own sign-in carries the email the person told: like a router account's label, only the operator's own
+// client keeps it (T-49ef6bd6b11d follow-up).
+describe("usage.status: a sign-in's told email", () => {
+  const TOLD = "told@example.test"; // pii-ok: fake address
+  const ENTRY = {
+    provider: "antigravity",
+    profileId: "google-antigravity:node-pc",
+    displayName: "Google · pc",
+    windows: [],
+    signIn: {
+      harness: "antigravity",
+      nodeId: "node-pc",
+      computerName: "pc",
+      agentIds: ["agy-pc"],
+      email: TOLD,
+      emailTold: true as const,
+    },
+  };
+  function who(kind: "operator" | "read-only" | "agent"): GatewayClient {
+    if (kind === "agent") {
+      return {
+        connect: { client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME } },
+      } as unknown as GatewayClient;
+    }
+    return {
+      connect: {
+        role: "operator",
+        scopes: kind === "operator" ? [ADMIN_SCOPE] : [READ_SCOPE],
+        client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+      },
+    } as unknown as GatewayClient;
+  }
+  async function signInFor(client: GatewayClient | undefined) {
+    mocks.antigravityUsageEntries.mockReturnValue([ENTRY]);
+    const { respond } = await invokeUsageStatus({}, client);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    return { payload, entry: payload.providers.find((p) => p.provider === "antigravity") as typeof ENTRY | undefined };
+  }
+
+  it("keeps it for the operator's own client", async () => {
+    const { entry } = await signInFor(who("operator"));
+    expect(entry?.signIn).toMatchObject({ email: TOLD, emailTold: true });
+  });
+
+  it.each([
+    ["a read-only client", who("read-only")],
+    ["an agent over the loopback gateway (trusted or sandboxed)", who("agent")],
+    ["a caller with no client", undefined],
+  ])("drops it for %s, keeping the rest of the entry", async (_label, client) => {
+    const { payload, entry } = await signInFor(client);
+    expect(entry?.signIn).toEqual({
+      harness: "antigravity",
+      nodeId: "node-pc",
+      computerName: "pc",
+      agentIds: ["agy-pc"],
+    });
+    expect(entry?.profileId).toBe("google-antigravity:node-pc");
+    expect(JSON.stringify(payload)).not.toContain("@example.test");
+  });
+});

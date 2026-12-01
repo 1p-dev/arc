@@ -152,7 +152,7 @@ export async function handleOnboardAuthRemove(params: {
   // A router's derived account (router full integration, S3) is the router's: it goes when the router stops listing
   // the account, or with the whole connection, never on its own.
   if (
-    agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles[profileId]))
+    agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles, profileId))
   ) {
     return { ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED };
   }
