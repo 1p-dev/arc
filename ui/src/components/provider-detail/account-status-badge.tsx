@@ -1,0 +1,182 @@
+import { Ban, MapPinOff, PowerOff, Snowflake, UserX, AlertCircle } from "lucide-react";
+import { cooldownSentence } from "@/lib/cooldown-copy";
+import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { cn } from "@/lib/utils";
+import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+
+export interface AccountStatusBadgeInput {
+  profileId: string;
+  operatorDisabled?: { until: number | null; note?: string } | null;
+  routerSwitchedOff?: boolean;
+  providerSwitchedOff?: boolean;
+  needsAddress?: boolean;
+  signedOut?: boolean;
+  stepOffered?: boolean;
+  cooldown?: Pick<ProviderAccountCooldown, "reason" | "until"> | null;
+  accountIssue?: Pick<ProviderAccountIssue, "reason" | "title" | "message"> | null;
+  nowMs?: number;
+  /** Compact pill for modal subtitle vs standard row pill. */
+  compact?: boolean;
+  /** Keep text always visible (e.g. phone wrapped status line or modal subtitle). */
+  alwaysShowText?: boolean;
+  formatRemaining: (until: number, now: number) => string;
+}
+
+/**
+ * Single winning abnormal status pill for an account row or modal subtitle.
+ * Follows the availability precedence ladder: Off > Disabled in CLIProxyAPI >
+ * Needs address > Signed out > Cooling > Finish setup > Account issue.
+ */
+export function AccountStatusBadge({
+  profileId,
+  operatorDisabled,
+  routerSwitchedOff,
+  providerSwitchedOff,
+  needsAddress,
+  signedOut,
+  stepOffered,
+  cooldown,
+  accountIssue,
+  nowMs = Date.now(),
+  compact = false,
+  alwaysShowText = false,
+  formatRemaining,
+}: AccountStatusBadgeInput) {
+  const sizeClass = compact ? "h-6 px-2 text-xs" : "h-6 px-2 text-xs";
+  const textClass = alwaysShowText ? "inline" : "inline";
+
+  if (operatorDisabled && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("intent"),
+        )}
+        title={
+          (operatorDisabled.until === null
+            ? "You turned this account off. It stays off until you turn it back on."
+            : `You turned this account off until ${formatAvailabilityUntil(operatorDisabled.until)}. It comes back on by itself then.`) +
+          " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
+          (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
+        }
+      >
+        <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>
+          {operatorDisabled.until === null ? "Off" : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
+        </span>
+      </span>
+    );
+  }
+
+  if (routerSwitchedOff && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("automatic"),
+        )}
+        title="Switched off in the router's own panel. Turn it back on there."
+        data-router-disabled={profileId}
+      >
+        <PowerOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Disabled in CLIProxyAPI</span>
+      </span>
+    );
+  }
+
+  if (needsAddress && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] font-medium text-destructive",
+          sizeClass,
+        )}
+        title="This router was saved without its address, so nothing can reach it. Set its address to use it."
+        data-needs-address={profileId}
+      >
+        <MapPinOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Needs address</span>
+      </span>
+    );
+  }
+
+  if (signedOut && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--destructive))_12%,hsl(var(--card)))] font-medium text-destructive",
+          sizeClass,
+        )}
+        title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
+      >
+        <UserX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Signed out</span>
+      </span>
+    );
+  }
+
+  if (cooldown && !providerSwitchedOff) {
+    return (
+      <>
+        {accountIssue ? (
+          <span
+            className={cn(
+              "inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+              sizeClass,
+              availabilityToneClasses("intent"),
+            )}
+            title={`${accountIssue.title}. ${accountIssue.message}`}
+          >
+            <span className="truncate">{accountIssue.title}</span>
+          </span>
+        ) : null}
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+            sizeClass,
+            availabilityToneClasses("intent"),
+          )}
+          title={`${cooldownSentence(cooldown.reason, cooldown.until, nowMs)} Routing is skipping this account.`}
+        >
+          <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className={textClass}>Cooling {formatRemaining(cooldown.until, nowMs)}</span>
+        </span>
+      </>
+    );
+  }
+
+  if (stepOffered && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--card)))] font-medium text-[hsl(var(--status-warn))]",
+          sizeClass,
+        )}
+        title="Not finished: anything it can bill for stays off until you choose what it is used for."
+        data-step-offered-chip={profileId}
+      >
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={textClass}>Finish setup</span>
+      </span>
+    );
+  }
+
+  if (accountIssue && !providerSwitchedOff) {
+    return (
+      <span
+        className={cn(
+          "inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md font-medium",
+          sizeClass,
+          availabilityToneClasses("intent"),
+        )}
+        title={`${accountIssue.title}. ${accountIssue.message}`}
+      >
+        <span className="truncate">{accountIssue.title}</span>
+      </span>
+    );
+  }
+
+  return null;
+}

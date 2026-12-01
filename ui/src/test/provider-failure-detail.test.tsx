@@ -95,7 +95,13 @@ vi.mock("@/components/setup/ProviderSetupScreen", () => ({
 vi.mock("@/components/ProviderLogo", () => ({
   ProviderLogo: ({ name }: { name: string }) => <span>{name} logo</span>,
 }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { AccountActionBar } = await import("@/components/provider-detail/AccountActionBar");
+  return {
+    ProviderDetailModal: ({ actions }: { actions?: Parameters<typeof AccountActionBar>[0]["actions"] }) =>
+      actions ? <div data-test-modal><AccountActionBar actions={actions} /></div> : null,
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({
   isModelFresh: () => true,
   modelVersion: () => 1,
@@ -129,7 +135,7 @@ function busyIssue(overrides: Partial<Issue> = {}): Issue {
 
 /** Run a Test and wait for the failure block to settle. */
 async function runFailingTest(): Promise<void> {
-  fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Test" }));
   await waitFor(() => {
     expect(
@@ -289,7 +295,7 @@ describe("providers: a failing account says it once", () => {
     });
 
     render(<ProvidersSection />);
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /: details$/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Test" }));
 
     const ok = await screen.findByText(/openai-codex\/gpt-test/);
