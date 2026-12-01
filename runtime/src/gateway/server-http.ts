@@ -76,6 +76,7 @@ import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
 import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { handlePublicUrlHttpRequest } from "./public-url-http.js";
+import { handlePushGatewayKeyHttpRequest } from "./push-gateway-key-http.js";
 import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
 import { authorizeCanvasRequest, enforcePluginRouteGatewayAuth, isCanvasPath } from "./server/http-auth.js";
@@ -1193,6 +1194,11 @@ export function createGatewayHttpServer(opts: {
               allowRealIpFallback,
               rateLimiter,
             }),
+        },
+        {
+          // The gateway's public key, read by the push relay without credentials.
+          name: "push-gateway-key",
+          run: () => Promise.resolve(handlePushGatewayKeyHttpRequest(req, res)),
         },
         {
           name: "public-url",

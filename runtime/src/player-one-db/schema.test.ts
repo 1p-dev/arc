@@ -346,6 +346,9 @@ describe("1p.db schema", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
     migratePlayerOneDb(db);
+    // The table as it was before these columns: without the prune pick's
+    // partial index too, which names reportState.
+    db.exec("DROP INDEX idx_session_locator_state_report_pruning");
     for (const column of [
       "reportState",
       "reportCursorBytes",
@@ -380,6 +383,13 @@ describe("1p.db schema", () => {
         expect.objectContaining({ name: "reportPruneThroughRowId" }),
       ]),
     );
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_locator_state_report_pruning'",
+        )
+        .get(),
+    ).toEqual({ name: "idx_session_locator_state_report_pruning" });
     expect(db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get()).toEqual({
       value: String(PLAYER_ONE_DB_SCHEMA_VERSION),
     });
@@ -1282,8 +1292,10 @@ describe("1p.db schema", () => {
       "idx_session_index_leads_recency",
       "idx_session_index_pinned_recency",
       "idx_session_index_project_recency",
+      "idx_session_index_project_sort_recency",
       "idx_session_index_root_depth_recency",
       "idx_session_index_root_lead",
+      "idx_session_index_sort_recency",
       "idx_session_index_unread_recency",
       "idx_session_index_updated_recency",
       "idx_trash_index_type_date_key",

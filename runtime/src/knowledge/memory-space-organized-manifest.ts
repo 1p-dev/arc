@@ -20,8 +20,17 @@
  * that size is already more than it can write.
  */
 
-import { join } from "node:path";
-import { readSafeExistingFileAsync } from "./memory-space-safe-read.js";
+import { join, resolve } from "node:path";
+import { MEMORY_SPACE_READ_MAX_BYTES, readOpenedAsync } from "./memory-space-bounded-read.js";
+import { descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import {
+  deleteCachedOrganizedManifest,
+  getCachedOrganizedManifest,
+  matchesFileStamp,
+  memorySpacePendingCacheCounters,
+  setCachedOrganizedManifest,
+} from "./memory-space-pending-cache.js";
+import { readSafeExistingFileAsync, withSafeExistingFileAsync } from "./memory-space-safe-read.js";
 import type { ZoneTarget } from "./memory-space-zone-walk.js";
 
 /** The most values a manifest may hold, counted as its commas and its opened arrays and objects. */
@@ -95,17 +104,7 @@ function collectStrings(root: unknown): Set<string> {
  *  past either limit is unreadable with an EFBIG cause, which the provider
  *  classifies as a transient fault of that Space
  *  (`memory-space-unreadable-fault.ts`). */
-export async function readOrganizedManifest(systemRoot: string, target: ZoneTarget): Promise<Set<string>> {
-  const unreadableCode = `engram_pending_manifest_unreadable:${target.zone}`;
-  const raw = await readSafeExistingFileAsync(
-    systemRoot,
-    join(target.lexicalRoot, ".organized.json"),
-    `engram_pending_manifest_unsafe:${target.zone}`,
-    unreadableCode,
-  );
-  if (raw === null) {
-    return new Set();
-  }
+function parseOrganizedManifest(raw: string, zone: string, unreadableCode: string): Set<string> {
   if (!withinValueLimit(raw, ORGANIZED_MANIFEST_MAX_VALUES)) {
     const cause = Object.assign(new Error(`more than ${ORGANIZED_MANIFEST_MAX_VALUES} values`), { code: "EFBIG" });
     throw new Error(unreadableCode, { cause });
@@ -115,9 +114,71 @@ export async function readOrganizedManifest(systemRoot: string, target: ZoneTarg
     parsed = JSON.parse(raw);
   } catch (error) {
     if (error instanceof SyntaxError) {
-      throw new Error(`engram_pending_manifest_invalid:${target.zone}`, { cause: error });
+      throw new Error(`engram_pending_manifest_invalid:${zone}`, { cause: error });
     }
     throw new Error(unreadableCode, { cause: error });
   }
   return collectStrings(parsed);
+}
+
+/**
+ * Descriptor-validated cached manifest read returning both the handled path set
+ * and an opaque content stamp (`"absent"` or file-stat stamp) that zone-dir
+ * cache entries bind to.
+ */
+export async function readOrganizedManifestWithStamp(
+  systemRoot: string,
+  target: ZoneTarget,
+  options?: { allowCache?: boolean },
+): Promise<{ strings: ReadonlySet<string>; stamp: string }> {
+  const unsafeCode = `engram_pending_manifest_unsafe:${target.zone}`;
+  const unreadableCode = `engram_pending_manifest_unreadable:${target.zone}`;
+  const manifestPath = join(target.lexicalRoot, ".organized.json");
+  const allowCache = options?.allowCache !== false && descriptorWalkAvailable();
+
+  if (!allowCache) {
+    memorySpacePendingCacheCounters.manifestReads += 1;
+    const raw = await readSafeExistingFileAsync(systemRoot, manifestPath, unsafeCode, unreadableCode);
+    if (raw === null) {
+      return { strings: new Set(), stamp: "absent" };
+    }
+    return { strings: parseOrganizedManifest(raw, target.zone, unreadableCode), stamp: "uncached" };
+  }
+
+  const cacheKey = `${resolve(systemRoot)}\0${resolve(manifestPath)}`;
+  try {
+    const loaded = await withSafeExistingFileAsync(
+      systemRoot,
+      manifestPath,
+      unsafeCode,
+      unreadableCode,
+      async (opened) => {
+        if (opened.stats.size <= MEMORY_SPACE_READ_MAX_BYTES) {
+          const cached = getCachedOrganizedManifest(cacheKey);
+          if (cached && matchesFileStamp(cached, opened.stats)) {
+            memorySpacePendingCacheCounters.manifestCacheHits += 1;
+            return { strings: cached.strings, stamp: cached.stamp };
+          }
+        }
+        memorySpacePendingCacheCounters.manifestReads += 1;
+        const bytes = await readOpenedAsync(opened, unreadableCode, MEMORY_SPACE_READ_MAX_BYTES);
+        const strings = parseOrganizedManifest(bytes.toString("utf8"), target.zone, unreadableCode);
+        const stored = setCachedOrganizedManifest(cacheKey, opened.stats, Date.now(), strings);
+        return { strings: stored.strings, stamp: stored.stamp };
+      },
+    );
+    if (loaded === null) {
+      deleteCachedOrganizedManifest(cacheKey);
+      return { strings: new Set(), stamp: "absent" };
+    }
+    return loaded;
+  } catch (error) {
+    deleteCachedOrganizedManifest(cacheKey);
+    throw error;
+  }
+}
+
+export async function readOrganizedManifest(systemRoot: string, target: ZoneTarget): Promise<Set<string>> {
+  const { strings } = await readOrganizedManifestWithStamp(systemRoot, target);
+  return new Set(strings);
 }

@@ -9,7 +9,7 @@ import {
   prioritizeSessionLocator,
   readHistoryPage,
   resetSessionLocatorCatchupRuntimeForTests,
-  runSessionLocatorCatchupSliceForTests,
+  runSessionLocatorCatchupSlice,
   setSessionLocatorForegroundReadForTests,
 } from "./chat-history-index.js";
 import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.js";
@@ -118,7 +118,7 @@ describe("session locator background catch-up", () => {
 
     try {
       prioritizeSessionLocator(sessionKey, "watched");
-      expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+      expect(runSessionLocatorCatchupSlice()).toEqual({
         status: "indexing",
         sessionKey,
         cursorSeq: 16,
@@ -135,13 +135,13 @@ describe("session locator background catch-up", () => {
         .run(sessionId);
       resetSessionLocatorCatchupRuntimeForTests();
 
-      expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+      expect(runSessionLocatorCatchupSlice()).toEqual({
         status: "indexing",
         sessionKey,
         cursorSeq: 32,
         rows: 16,
       });
-      expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+      expect(runSessionLocatorCatchupSlice()).toEqual({
         status: "ready",
         sessionKey,
         cursorSeq: 40,
@@ -184,14 +184,14 @@ describe("session locator background catch-up", () => {
     prioritizeSessionLocator(sessionKey, "surface");
     setSessionLocatorForegroundReadForTests(sessionId, true);
 
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({
+    expect(runSessionLocatorCatchupSlice()).toEqual({
       status: "skipped_foreground",
       sessionKey,
     });
     expect(locatorState(sessionKey)).toMatchObject({ state: "unindexed", cursorSeq: 0 });
 
     setSessionLocatorForegroundReadForTests(sessionId, false);
-    expect(runSessionLocatorCatchupSliceForTests()).toMatchObject({
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({
       status: "indexing",
       sessionKey,
       cursorSeq: 16,
@@ -214,7 +214,7 @@ describe("session locator background catch-up", () => {
     });
 
     prioritizeSessionLocator(watchedKey, "watched");
-    expect(runSessionLocatorCatchupSliceForTests()).toMatchObject({
+    expect(runSessionLocatorCatchupSlice()).toMatchObject({
       status: "indexing",
       sessionKey: watchedKey,
     });
@@ -232,7 +232,7 @@ describe("session locator background catch-up", () => {
     fs.appendFileSync(transcriptPath, `${JSON.stringify(transcriptEntry(21))}\n`, "utf8");
 
     prioritizeSessionLocator(sessionKey, "resolver");
-    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "stale", sessionKey });
+    expect(runSessionLocatorCatchupSlice()).toEqual({ status: "stale", sessionKey });
     expect(locatorState(sessionKey)).toMatchObject({ state: "stale", cursorSeq: 0 });
 
     const page = readHistoryPage(sessionId, transcriptPath, { limit: 1, sessionKey });

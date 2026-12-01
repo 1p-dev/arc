@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
@@ -57,16 +57,117 @@ describe("RouterPanelOpen (/admin/routers/:instanceId)", () => {
     expect(h.request.mock.calls).toEqual([["routers.panel.signin", { instanceId: "cliproxy" }]]);
   });
 
-  it("shows an error when the gateway refuses sign-in (e.g. isolated origin unset)", async () => {
-    h.request.mockResolvedValue({
-      ok: false,
-      error: { code: "UNAVAILABLE", message: "Set PLAYER_ONE_ROUTER_URL to open the router panel." },
-    });
+  it("offers the router's own management page in one plain line when the built-in panel is off", async () => {
+    h.request.mockImplementation(async (method: string) =>
+      method === "routers.panel.signin"
+        ? { ok: false, error: { code: "UNAVAILABLE", message: "Set PLAYER_ONE_ROUTER_URL to open the router panel." } }
+        : {
+            ok: true,
+            payload: {
+              instanceId: "cliproxy",
+              supported: true,
+              ready: false,
+              reason: "router_origin_not_configured",
+              links: {
+                management: "https://providers.1p.dev/management.html",
+                priorityList: "https://providers.1p.dev/management.html#/routing",
+              },
+            },
+          },
+    );
+
+    open("cliproxy");
+
+    const link = await screen.findByRole("link", { name: /Open management/i });
+    expect(link).toHaveAttribute("href", "https://providers.1p.dev/management.html");
+    expect(screen.getByText("This opens the router's own management page.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/PLAYER_ONE_|unavailable/i);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["javascript://providers.1p.dev/management.html", "a non-http scheme"],
+    ["https://providers.1p.dev/management.html?key=abc", "a query string"],
+    ["https://u:p@providers.1p.dev/management.html", "user info"], // secret-scan-ok: fake
+  ])("shows the error, not a link, when the router's page link has %s (%s)", async (management) => {
+    h.request.mockImplementation(async (method: string) =>
+      method === "routers.panel.signin"
+        ? { ok: false, error: { code: "UNAVAILABLE", message: "The built-in panel is off here." } }
+        : {
+            ok: true,
+            payload: {
+              instanceId: "cliproxy",
+              supported: true,
+              ready: false,
+              reason: "router_origin_not_configured",
+              links: { management, priorityList: "" },
+            },
+          },
+    );
 
     open("cliproxy");
 
     expect(await screen.findByText("Router management panel unavailable")).toBeInTheDocument();
-    expect(screen.getByText(/PLAYER_ONE_ROUTER_URL/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it("clears the previous instance's fallback link when the instance changes", async () => {
+    h.request.mockImplementation(async (method: string, params: { instanceId: string }) => {
+      if (method === "routers.panel.signin") {
+        return params.instanceId === "cliproxy-b"
+          ? { ok: false, error: { code: "INVALID_REQUEST", message: "Enable this provider first." } }
+          : { ok: false, error: { code: "UNAVAILABLE", message: "The built-in panel is off here." } };
+      }
+      return params.instanceId === "cliproxy-b"
+        ? { ok: true, payload: { instanceId: "cliproxy-b", supported: true, ready: false, reason: "provider_disabled" } }
+        : {
+            ok: true,
+            payload: {
+              instanceId: "cliproxy",
+              supported: true,
+              ready: false,
+              reason: "router_origin_not_configured",
+              links: { management: "https://providers.1p.dev/management.html", priorityList: "" },
+            },
+          };
+    });
+    function GoToB() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate("/admin/routers/cliproxy-b")}>
+          go-b
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={["/admin/routers/cliproxy"]}>
+        <GoToB />
+        <Routes>
+          <Route path="/admin/routers/:instanceId" element={<RouterPanelOpen />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("link", { name: /Open management/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "go-b" }));
+
+    expect(await screen.findByText("Enable this provider first.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
+  });
+
+  it("shows the gateway's error when sign-in is refused for another reason", async () => {
+    h.request.mockImplementation(async (method: string) =>
+      method === "routers.panel.signin"
+        ? { ok: false, error: { code: "UNAVAILABLE", message: "Vault is locked." } }
+        : { ok: true, payload: { instanceId: "cliproxy", supported: true, ready: false, reason: "vault_unavailable" } },
+    );
+
+    open("cliproxy");
+
+    expect(await screen.findByText("Router management panel unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Vault is locked.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open management/i })).not.toBeInTheDocument();
     expect(h.replace).not.toHaveBeenCalled();
   });
 

@@ -22,6 +22,7 @@ import {
   triggerEffortText,
   type EffortShape,
 } from "@/lib/effort";
+import { billingCostLabel } from "@/lib/billingPhrase";
 
 /**
  * Everything the composer's model and effort picker shows about the chat's
@@ -72,6 +73,11 @@ export interface ModelEffortState {
   pendingApply: boolean;
   /** "Selected X, running on Y", with display names, or null. */
   fallback: (ModelFallbackNotice & { selectedLabel: string; activeLabel: string }) | null;
+  /**
+   * "Pay per use" while the model serving the chat (the fallback's while one serves, else the chat's own) bills for
+   * each use, from its `models.get` billing phrase; absent otherwise. A turn never bills silently (T-01ba3cb8b672).
+   */
+  servedBilling?: string;
   /** The level the route sets for any model (entry levels only), for rows
    *  and the effort area. */
   routeLevelFor: (ref: string) => string | null;
@@ -445,6 +451,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     fast: ctx.activeFast === true && spec?.toggles?.fast === true,
     pendingApply: ctx.pendingApply,
     fallback,
+    ...servedBillingField(fallback ? fallbackLookup.model : lookup.model),
     routeLevelFor,
     levelOn,
     pickModel,
@@ -462,4 +469,9 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       routed: ctx.routedChosenBy ?? null,
     }),
   };
+}
+
+function servedBillingField(model: { billing?: unknown } | null | undefined): { servedBilling?: string } {
+  const servedBilling = billingCostLabel(model?.billing);
+  return servedBilling ? { servedBilling } : {};
 }
