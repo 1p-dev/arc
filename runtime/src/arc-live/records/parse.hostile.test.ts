@@ -98,7 +98,11 @@ describe("text that hides or reorders is dropped from every field", () => {
   it("refuses a file whose name carries a character that reorders it", () => {
     expect(task("# T\n", "T-aaaaaaaaaaaa-\u202egpj.md")).toBeNull();
     expect(task("# T\n", "T-aaaaaaaaaaaa-\u001b[2Jx.md")).toBeNull();
+    expect(task("# T\n", "T-1201-\u202egpj.md")).toBeNull();
+    expect(task("# T\n", "T-1201-\u001b[2Jx.md")).toBeNull();
+    expect(task("# T\n", `T-1201-${"a".repeat(250)}.md`)).toBeNull();
     expect(task("# T\n", "T-aaaaaaaaaaaa-plain.md")).not.toBeNull();
+    expect(task("# T\n", "T-1201-plain.md")).not.toBeNull();
   });
 });
 

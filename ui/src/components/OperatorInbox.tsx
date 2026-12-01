@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Bell,
@@ -73,6 +73,47 @@ function isNotice(req: OperatorRequest): boolean {
 }
 
 const NO_NOTICES: OperatorRequest[] = [];
+const WEB_UI_ALERT_EVENT = "notification.web.alert";
+const MAX_REPLY_ALERTS = 20;
+
+type ReplyAlertItem = {
+  chatId: string;
+  agentId?: string;
+  projectId?: string;
+  ts: number;
+};
+
+function parseReplyAlertPayload(raw: unknown): ReplyAlertItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const payload = raw as {
+    type?: unknown;
+    kind?: unknown;
+    chatId?: unknown;
+    senderAgentId?: unknown;
+    tags?: unknown;
+    ts?: unknown;
+  };
+  if (payload.type !== "deliver" || payload.kind !== "reply") return null;
+  const chatId = typeof payload.chatId === "string" ? payload.chatId.trim() : "";
+  if (!chatId) return null;
+  const explicitAgentId = typeof payload.senderAgentId === "string" ? payload.senderAgentId.trim() : "";
+  const keyMatch = /^agent:([^:]+):/.exec(chatId);
+  const agentId = explicitAgentId || keyMatch?.[1] || undefined;
+  let projectId: string | undefined;
+  if (Array.isArray(payload.tags)) {
+    for (const tag of payload.tags) {
+      if (typeof tag === "string" && tag.startsWith("project:")) {
+        const value = tag.slice("project:".length).trim();
+        if (value) {
+          projectId = value;
+          break;
+        }
+      }
+    }
+  }
+  const ts = typeof payload.ts === "number" && Number.isFinite(payload.ts) ? payload.ts : Date.now();
+  return { chatId, ...(agentId ? { agentId } : {}), ...(projectId ? { projectId } : {}), ts };
+}
 
 /** Open-chat nudge: a notification whose click opens a chat and starts a prompt. */
 function isOpenChatNudge(req: OperatorRequest): boolean {
@@ -272,6 +313,7 @@ const runPriority: Record<Run["status"], number> = {
 export default function OperatorInbox({ status }: { status?: BellStatus } = {}) {
   const phone = useIsMobile();
   const gateway = useGateway();
+  const location = useLocation();
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
   const selectProjectForNavigation = useSelectProjectForNavigation();
@@ -409,6 +451,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   const [open, setOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [hasFreshUnread, setHasFreshUnread] = useState(false);
+  const [replyAlerts, setReplyAlerts] = useState<ReplyAlertItem[]>([]);
   // Counts the arrivals that flash the bell, so each one replays its three
   // beats (B50): the animated pieces are keyed on it.
   const [flashRun, setFlashRun] = useState(0);
@@ -416,6 +459,37 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     setHasFreshUnread(true);
     setFlashRun((run) => run + 1);
   }, []);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  // Routed reply alerts (`notification.web.alert`, kind: "reply", N-10):
+  // ephemeral chat pointers (never stored in the inbox) that light the bell
+  // when the active mode routes Normal alerts to the web UI.
+  useEffect(() => {
+    if (typeof gateway?.on !== "function") return;
+    return gateway.on(WEB_UI_ALERT_EVENT, (raw: unknown) => {
+      const alert = parseReplyAlertPayload(raw);
+      if (!alert) return;
+      setReplyAlerts((current) => [
+        alert,
+        ...current.filter((entry) => entry.chatId !== alert.chatId),
+      ].slice(0, MAX_REPLY_ALERTS));
+      if (!openRef.current) flagFresh();
+      if (soundEnabledRef.current) void playAlertSound("positive");
+    });
+  }, [gateway, flagFresh]);
+
+  // Opening a chat directly clears any pending reply alert pointing to it.
+  useEffect(() => {
+    const pathname = location.pathname;
+    if (!pathname) return;
+    setReplyAlerts((current) => {
+      const next = current.filter((alert) => chatPathForSessionKey(alert.chatId) !== pathname);
+      return next.length === current.length ? current : next;
+    });
+  }, [location.pathname]);
   const [acknowledgedNotificationKeys, setAcknowledgedNotificationKeys] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -447,7 +521,12 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
   const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
   const siteAssistRequests = pendingRequests.filter(isSiteAssistNudge);
   const effectiveUnread =
-    activeMessages.length + pendingRequests.length + unreadNotices.length + execApprovals.length + shareJoinRequests.length;
+    activeMessages.length +
+    pendingRequests.length +
+    unreadNotices.length +
+    execApprovals.length +
+    shareJoinRequests.length +
+    replyAlerts.length;
   const bellRequests = useMemo(() => [...pendingRequests, ...shownNotices], [pendingRequests, shownNotices]);
   const notificationGroups = useMemo(
     () => groupNotificationsByProject(bellRequests, messages, projects),
@@ -481,7 +560,8 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     activeMessages.length -
     negativeUnreadMessages.length +
     nudgeRequests.length +
-    (unreadNotices.length - criticalNoticeCount);
+    (unreadNotices.length - criticalNoticeCount) +
+    replyAlerts.length;
   const negativeUnread =
     negativeUnreadMessages.length +
     replyRequests.length +
@@ -495,6 +575,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     ...unreadNotices.map((notice) => `notice:${notice.id}`),
     ...execApprovals.map((approval) => `approval:${approval.id}`),
     ...shareJoinRequests.map((request) => `share-request:${request.requestId}`),
+    ...replyAlerts.map((alert) => `reply:${alert.chatId}:${alert.ts}`),
   ];
   const hasUnseenNotifications = notificationKeys.some(
     (key) => !acknowledgedNotificationKeys.has(key),
@@ -998,7 +1079,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
     <>
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
-        {activeMessages.length + pendingRequests.length > 0 && (
+        {activeMessages.length + pendingRequests.length + replyAlerts.length > 0 && (
           <button
             onClick={() => {
               // "Mark all read" should map to the operator's mental model:
@@ -1007,6 +1088,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
               // cancel each pending operator_request so a stale unanswered
               // ask doesn't leave the bell red indefinitely.
               void markAllRead();
+              setReplyAlerts([]);
               for (const req of pendingRequests) {
                 void cancelRequest(req.id).catch(() => {});
               }
@@ -1231,10 +1313,52 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
         </section>
         ) : null,
       )}
+      {replyAlerts.length > 0 ? (
+        <section className="border-b border-border" data-reply-alerts-section>
+          {replyAlerts.map((alert) => {
+            const sender = agentNameOf(alert.agentId) ?? "Agent";
+            return (
+              <div
+                key={alert.chatId}
+                data-reply-alert={alert.chatId}
+                className="flex items-center gap-2 border-b border-border/50 px-4 py-2 transition-colors hover:bg-muted/40 last:border-b-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyAlerts((current) => current.filter((entry) => entry.chatId !== alert.chatId));
+                    setOpen(false);
+                    navigateInProject(chatPathForSessionKey(alert.chatId), alert.projectId);
+                  }}
+                  className="-my-2 -ml-4 flex min-w-0 flex-1 items-center gap-2 self-stretch py-2 pl-4 text-left focus-visible:outline-offset-[-2px]"
+                >
+                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
+                  <span className="flex-1 truncate text-xs text-foreground">{sender} replied</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {timeAgo(new Date(alert.ts).toISOString())}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyAlerts((current) => current.filter((entry) => entry.chatId !== alert.chatId));
+                  }}
+                  className="shrink-0 rounded p-0.5 transition-colors hover:bg-muted"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <X aria-hidden="true" className="h-3 w-3 text-muted-foreground" />
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
       {notificationGroups.length === 0 &&
       execApprovals.length === 0 &&
       expiredExecApprovals.length === 0 &&
-      shareJoinRequests.length === 0 ? (
+      shareJoinRequests.length === 0 &&
+      replyAlerts.length === 0 ? (
         <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
       ) : (
         notificationGroups.map((group) => (

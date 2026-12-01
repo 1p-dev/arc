@@ -11,11 +11,10 @@
 
   var model = window.ArcLiveModel;
 
-  // A record's id as the method answers it (`arc-live/records/parse.ts`): a task's `T-<hex>`, a decision's `D-<hex>`,
-  // or, for a decision named in prose (`D-1125-arc-skills-plan-approved.md`), its whole name (A-1125-60: the page
-  // dropped every one of those). Anchored, each part one bounded class: linear on any line, timed in
-  // `arc-live-record-ids.test.ts`.
-  var RECORD_ID = /^(?:[TD]-[0-9a-f]{6,64}|D-[0-9A-Za-z][0-9A-Za-z._-]{0,249})$/;
+  // A record's id as the method answers it (`arc-live/records/parse.ts`): a task's `T-<hex>` or date-prefixed whole
+  // name (`T-1201-<slug>`), a decision's `D-<hex>`, or a decision named in prose (`D-1125-arc-skills-plan-approved.md`,
+  // A-1125-60). Anchored, each part one bounded class: linear on any line.
+  var RECORD_ID = /^(?:[TD]-[0-9a-f]{6,64}|D-[0-9A-Za-z][0-9A-Za-z._-]{0,249}|T-(?:\d{4}-[0-9A-Za-z][0-9A-Za-z._-]{0,244}|\d{6}-[0-9A-Za-z][0-9A-Za-z._-]{0,242}|\d{8}-[0-9A-Za-z][0-9A-Za-z._-]{0,240}))$/;
   /** A hex id, from the start of a token, ending where the token does or at a `-` or `_` before its slug. */
   var HEX_ID = /^[TD]-[0-9a-f]{6,64}(?![0-9A-Za-z])/;
   /** An id as someone writes it in words: one bounded run of name characters after the letter, each start tried once. */

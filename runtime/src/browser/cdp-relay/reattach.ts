@@ -13,8 +13,6 @@
  * consent denial) is never retried; it is the answer.
  */
 
-import { normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
-
 /** Waits before each re-attach; the length is the number of tries. */
 export const RELAY_REATTACH_DELAYS_MS: readonly number[] = [100, 250, 500];
 
@@ -42,11 +40,7 @@ export function relayWasTakenBack(endpoint: Pick<RelaySessionLike["endpoint"], "
     return false;
   }
   const code = /^([A-Z][A-Z0-9_]+):\s/.exec(reason)?.[1];
-  return (
-    code !== undefined &&
-    normalizeLegacySidekickErrorCode(code) === "SIDEKICK_TARGET_NOT_FOUND" &&
-    /not attached/i.test(reason)
-  );
+  return code === "SIDEKICK_TARGET_NOT_FOUND" && /not attached/i.test(reason);
 }
 
 /**

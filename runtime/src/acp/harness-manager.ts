@@ -17,6 +17,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { cleanHarnessTagLabel, harnessSessionStarter } from "../mcp-server/harness-session/standing.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { resolvePairedPeer } from "../sessions/paired-session.js";
 import { buildHarnessManagerModelMarker, type TeamChatRecord } from "../sessions/team-chat.js";
 import { readAcpSessionEntry } from "./runtime/session-meta.js";
 
@@ -44,6 +45,42 @@ export function teamChatFromHarnessManager(params: {
     return undefined;
   }
   return managerNameIfSender(params.entry, record.fromSessionKey, params.readEntry);
+}
+
+/**
+ * When this delivered team-chat message is from a teammate paired with this
+ * harness session by its own current lead (`sessions/paired-session.ts`),
+ * returns the peer's and manager's names; else undefined. Checked strictly
+ * against stored rows (never message text, never remote authors).
+ */
+export function teamChatFromPairedPeer(params: {
+  /** The harness session's own key. */
+  recipientKey: string | undefined;
+  /** The harness session's own row. */
+  entry: SessionEntry | undefined;
+  record: TeamChatRecord;
+  readEntry?: ReadEntry;
+}): { peerName: string; managerName: string } | undefined {
+  const { record } = params;
+  const recipientKey = params.recipientKey?.trim() || record.toSessionKey?.trim();
+  if (!recipientKey || record.direction !== "incoming" || record.remoteAuthor) {
+    return undefined;
+  }
+  const readEntry = params.readEntry ?? readStoredEntry;
+  const senderEntry = readEntry(record.fromSessionKey);
+  const pair = resolvePairedPeer({
+    senderKey: record.fromSessionKey,
+    senderEntry,
+    recipientKey,
+    recipientEntry: params.entry,
+  });
+  if (!pair) {
+    return undefined;
+  }
+  return {
+    peerName: harnessManagerName(record.fromSessionKey, readEntry),
+    managerName: harnessManagerName(pair.pairedBy, readEntry),
+  };
 }
 
 /**

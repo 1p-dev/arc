@@ -89,8 +89,7 @@ const QuestionsInput = {
     urgency: {
       type: "string",
       enum: [...QUESTION_URGENCIES],
-      description:
-        "How important this is: normal (default), urgent (requires a one-line reason), or low. Legacy aliases (quiet, critical, fyi) are still accepted for two releases.",
+      description: "How important this is: normal (default), urgent (requires a one-line reason), or low.",
     },
     expiresInMinutes: {
       type: "number",
@@ -108,7 +107,7 @@ const QuestionsInput = {
     reason: {
       type: "string",
       description:
-        "For ask and replace when urgency is urgent (or legacy critical): required one-line reason explaining why this needs the operator now (shown to them, max 200 characters). For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date (default out_of_date).",
+        "For ask and replace when urgency is urgent: required one-line reason explaining why this needs the operator now (shown to them, max 200 characters). For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date (default out_of_date).",
     },
   },
 } as const;
@@ -160,7 +159,7 @@ export function createQuestionsTool(
     name: "questions",
     label: "Questions",
     description:
-      "Ask the operator questions and manage the ones you have open, from this chat. ask puts a question in the inbox at urgency normal (default), urgent (requires a one-line reason, shown to the operator), or low (legacy aliases quiet, critical and fyi are still accepted for two releases). It returns at once, and the answer arrives in this chat. list shows your open questions. update changes a question's wording or choices before it reaches a channel. replace asks a new question in place of an old one. withdraw takes a question off because it was answered or is out of date. answered_here records an answer the operator gave you in this chat, so its card comes off. remind moves when a waiting reminder is pushed. You can only act on questions this chat asked.",
+      "Ask the operator questions and manage the ones you have open, from this chat. ask puts a question in the inbox at urgency normal (default), urgent (requires a one-line reason, shown to the operator), or low. It returns at once, and the answer arrives in this chat. list shows your open questions. update changes a question's wording or choices before it reaches a channel. replace asks a new question in place of an old one. withdraw takes a question off because it was answered or is out of date. answered_here records an answer the operator gave you in this chat, so its card comes off. remind moves when a waiting reminder is pushed. You can only act on questions this chat asked.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;

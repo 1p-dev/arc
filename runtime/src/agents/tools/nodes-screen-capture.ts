@@ -26,11 +26,6 @@
  */
 
 import * as path from "node:path";
-import {
-  LEGACY_SIDEKICK_DRIVER_NAME,
-  LEGACY_SIDEKICK_ERROR_CODE_PREFIXES,
-  normalizeLegacySidekickErrorCode,
-} from "../../canon/legacy-names.js";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { writeBase64ToFile } from "../../cli/nodes-camera.js";
 import { asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
@@ -339,48 +334,25 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
  * SIDEKICK_DRIVER_UNAVAILABLE, and the sentence here sent the owner to Screen
  * Recording for a day (engram, 2026-09-12). The remaining reasons -- a helper
  * that would not start, stopped listening or exited -- are faults rather than
- * absences, and get the other sentence.
- *
- * An Easy Rider build, still installed while Sidekick waits for its signing
- * keys, names its helper by the old name (`LEGACY_SIDEKICK_DRIVER_NAME`), and
- * on Windows either build names the `.exe`.
+ * absences, and get the other sentence. On Windows the helper carries `.exe`.
  */
-const NO_DESKTOP_DRIVER = new RegExp(
-  `no (?:sidekick-driver|${escapeRegExp(LEGACY_SIDEKICK_DRIVER_NAME)})(?:\\.exe)? beside|has no desktop driver on`,
-  "i",
-);
+const NO_DESKTOP_DRIVER = /no sidekick-driver(?:\.exe)? beside|has no desktop driver on/i;
 
 function noDesktopDriver(reason: string | undefined): boolean {
   return NO_DESKTOP_DRIVER.test(reason ?? "");
 }
 
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * A Sidekick refusal code, trimmed, in this build's spelling, or undefined for
- * anything that is not one. An Easy Rider build answers the same refusals under
- * its old prefix (`LEGACY_SIDEKICK_ERROR_CODE_PREFIXES`), and each reads as the
- * `SIDEKICK_*` code it now is.
- */
+/** A Sidekick refusal code, trimmed, or undefined for anything that is not one. */
 export function sidekickRefusalCode(code: string | undefined): string | undefined {
-  const normalized = normalizeLegacySidekickErrorCode(code?.trim() ?? "");
-  return normalized.startsWith("SIDEKICK_") ? normalized : undefined;
+  const trimmed = code?.trim() ?? "";
+  return trimmed.startsWith("SIDEKICK_") ? trimmed : undefined;
 }
 
 /**
- * The first Sidekick refusal code inside a message, in either spelling. A
- * thrown gateway error carries the node's code in its text (`<code>: <message>`).
- * An Easy Rider build's old prefix is matched only at the start of a word, so a
- * longer name that merely ends in it is not read as one.
+ * The first Sidekick refusal code inside a message. A thrown gateway error
+ * carries the node's code in its text (`<code>: <message>`).
  */
-const SIDEKICK_CODE_IN_MESSAGE = new RegExp(
-  [
-    "SIDEKICK_[A-Z_]+",
-    ...Object.keys(LEGACY_SIDEKICK_ERROR_CODE_PREFIXES).map((prefix) => `\\b${escapeRegExp(prefix)}[A-Z_]+`),
-  ].join("|"),
-);
+const SIDEKICK_CODE_IN_MESSAGE = /\bSIDEKICK_[A-Z_]+/;
 
 export function sidekickCodeInMessage(message: string): RegExpMatchArray | null {
   return message.match(SIDEKICK_CODE_IN_MESSAGE);

@@ -225,7 +225,7 @@ export const TaskSpawnWorkerInput = {
     model: {
       type: "string",
       description:
-        "Optional, and OMITTED for nearly every task. Name a model only when the operator asked for a particular one, or when a skill, job brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off: taskType already routes the worker to a model strong at that domain, under the operator's own routing rules, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: this pins the worker's session to the named model (provider/model-id, a bare id, or an alias) above taskType, exactly as an operator pinning it from the dashboard would. Strict -- a model this instance's catalogue does not carry is refused by name and no worker is spawned; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
+        "OMIT by default (taskType and routing decide); pass only if the operator or your instructions (skill, job brief, AGENTS.md or team page) name a model, never because the task feels hard or a dearer model might do better. Pins the worker's session (provider/model-id, bare id or alias). Unknown models fail before claim; unavailable ones fall back. See models(action=list).",
     },
     assignmentReason: {
       type: "string",
@@ -236,12 +236,12 @@ export const TaskSpawnWorkerInput = {
       type: "string",
       enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
       description:
-        "Optional. The reasoning effort this worker runs at. Travels with `model`, is equally strict, and is omitted on the same rule: name a level only when the operator asked for one or your instructions require it, otherwise let the model's routing entry and the instance defaults decide.",
+        "Reasoning effort (omit by default, same rule as `model`). Strict: unknown levels fail before claim.",
     },
     auto: {
       type: "boolean",
       description:
-        "Optional. Start the worker on Auto: before its first turn the decision model reads the brief and picks the worker's model and effort, from the connected models and the operator's routing. Use it when the operator asked for Auto, or the job brief, a skill, AGENTS.md or a team page you are following says to; otherwise leave it off and let taskType route. Never with `model` or `effort`. Refused, before the claim, when no decision model is connected.",
+        "Pick model and effort automatically from `brief` (only when asked by the operator or your instructions, never with `model` or `effort`; refused before claim if no decision model is connected).",
     },
   },
 } as const;

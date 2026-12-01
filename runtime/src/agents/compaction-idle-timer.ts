@@ -42,7 +42,9 @@ export type IdleNotArmedReason =
   | "no_last_request"
   | "under_threshold"
   /** The request is older than the cut counts on: a compaction now would read nothing from the cache. */
-  | "cache_cold";
+  | "cache_cold"
+  /** An earlier idle compaction check for this request failed; held until a new turn replaces the request. */
+  | "previous_attempt_failed";
 
 export type IdleCheckPlan =
   | ({ arm: true; /** From this instant the cut counts on the cache no more. */ coldAt: number } & IdleNextCheck)

@@ -75,7 +75,10 @@ export interface ProviderRecord {
  * than optional: a default would silently attribute the seeder to whatever the
  * default said.
  */
-export type ProviderWriteSource = "operator" | "seed" | "connect" | "migration" | "import";
+export type ProviderWriteSource = "operator" | "seed" | "connect" | "migration" | "import" | "plan-check";
+// `plan-check`: the Player One AI plan check writing its marker (`agents/providers/player-one-plans.ts`) on a row no
+// operator wrote. Like `seed` and `migration` it is the platform's write, so the backup fresh check does not count it
+// as a connection the operator made.
 
 type StoreState = {
   db: DatabaseSync;
@@ -413,6 +416,80 @@ export function setProviderEnabled(id: string, enabled: boolean, source: Provide
     .prepare(`UPDATE providers SET enabled = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
     .run(enabled ? 1 : 0, Date.now(), source, id);
   bump(s);
+}
+
+/**
+ * A full restore's staged copy of providers.db takes THIS install's `meta[metaKey]` on row `providerId`, not the
+ * source's: the target's own value from `liveFile` replaces the staged one, or is dropped when the target has none.
+ * When the staged copy has no such row and the target's carries the key, the target's row is added as it is. Opens the
+ * staged copy (which nothing else has open) and the live file read-only; both are closed before it returns.
+ */
+export function keepTargetProviderMetaKey(
+  stagedFile: string,
+  liveFile: string,
+  providerId: string,
+  metaKey: string,
+): void {
+  const sqlite = requireNodeSqlite();
+  // Either file may come from another schema version: read whole rows, and write only columns the staged copy has.
+  const columnsOf = (db: DatabaseSync): Set<string> =>
+    new Set((db.prepare(`PRAGMA table_info(providers)`).all() as Array<{ name: string }>).map((c) => c.name));
+  let liveRow: Record<string, unknown> | undefined;
+  if (fs.existsSync(liveFile)) {
+    const live = new sqlite.DatabaseSync(liveFile, { readOnly: true });
+    try {
+      if (columnsOf(live).has("meta_json")) {
+        liveRow = live.prepare(`SELECT * FROM providers WHERE id = ?`).get(providerId) as
+          | Record<string, unknown>
+          | undefined;
+      }
+    } finally {
+      live.close();
+    }
+  }
+  const liveMeta = parseMeta(typeof liveRow?.meta_json === "string" ? liveRow.meta_json : null);
+  const liveValue = liveMeta && Object.hasOwn(liveMeta, metaKey) ? liveMeta[metaKey] : undefined;
+  const staged = new sqlite.DatabaseSync(stagedFile);
+  try {
+    const columns = columnsOf(staged);
+    if (!columns.has("meta_json")) {
+      return;
+    }
+    const stagedRow = staged.prepare(`SELECT meta_json FROM providers WHERE id = ?`).get(providerId) as
+      | { meta_json: string | null }
+      | undefined;
+    if (stagedRow) {
+      const meta = { ...parseMeta(stagedRow.meta_json) };
+      delete meta[metaKey];
+      if (liveValue !== undefined) {
+        meta[metaKey] = liveValue;
+      }
+      const metaJson = Object.keys(meta).length > 0 ? JSON.stringify(meta) : null;
+      if (metaJson !== stagedRow.meta_json) {
+        staged.prepare(`UPDATE providers SET meta_json = ? WHERE id = ?`).run(metaJson, providerId);
+      }
+      return;
+    }
+    if (!liveRow || liveValue === undefined) {
+      return;
+    }
+    const position = (
+      staged.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM providers`).get() as { pos: number }
+    ).pos;
+    const row: Record<string, unknown> = { ...liveRow, position };
+    const names = Object.keys(row).filter((name) => columns.has(name));
+    const values = names.map((name) => {
+      const value = row[name];
+      return typeof value === "string" || typeof value === "number" || typeof value === "bigint" ? value : null;
+    });
+    staged
+      .prepare(
+        `INSERT INTO providers (${names.map((name) => `"${name}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+      )
+      .run(...values);
+  } finally {
+    staged.close();
+  }
 }
 
 export function countProviders(): number {

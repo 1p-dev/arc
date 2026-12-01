@@ -1,6 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
 import { isChildProgramSteeringEnvVarName } from "../../infra/child-program-env.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -172,6 +173,15 @@ function sanitizeSkillEnvOverrides(params: {
   return { allowed, blocked: [...blocked], warnings };
 }
 
+function summarizeSkillEnvError(error: unknown): string {
+  // Never log credential references (e.g. `SecretRef "vault:..."`) or raw tokens.
+  const sanitized = formatErrorMessage(error)
+    .replace(/SecretRef\s+"[^"]*"/g, "SecretRef")
+    .replace(/\s+/g, " ")
+    .trim();
+  return sanitized.length > 240 ? `${sanitized.slice(0, 239)}…` : sanitized;
+}
+
 function applySkillConfigEnvOverrides(params: {
   updates: EnvUpdate[];
   skillConfig: SkillConfig;
@@ -180,66 +190,77 @@ function applySkillConfigEnvOverrides(params: {
   skillKey: string;
 }) {
   const { updates, skillConfig, primaryEnv, requiredEnv, skillKey } = params;
-  const allowedSensitiveKeys = new Set<string>();
-  const normalizedPrimaryEnv = primaryEnv?.trim();
-  if (normalizedPrimaryEnv) {
-    allowedSensitiveKeys.add(normalizedPrimaryEnv);
+  // Disabled skills are skipped by collectSkillAssignments, leaving their
+  // SecretRefs intentionally unresolved in the active runtime snapshot, and
+  // must not inject process.env overrides.
+  if (skillConfig.enabled === false) {
+    return;
   }
-  for (const envName of requiredEnv ?? []) {
-    const trimmedEnv = envName.trim();
-    if (trimmedEnv) {
-      allowedSensitiveKeys.add(trimmedEnv);
+  try {
+    const allowedSensitiveKeys = new Set<string>();
+    const normalizedPrimaryEnv = primaryEnv?.trim();
+    if (normalizedPrimaryEnv) {
+      allowedSensitiveKeys.add(normalizedPrimaryEnv);
     }
-  }
+    for (const envName of requiredEnv ?? []) {
+      const trimmedEnv = envName.trim();
+      if (trimmedEnv) {
+        allowedSensitiveKeys.add(trimmedEnv);
+      }
+    }
 
-  const pendingOverrides: Record<string, string> = {};
-  if (skillConfig.env) {
-    for (const [rawKey, envValue] of Object.entries(skillConfig.env)) {
-      const envKey = rawKey.trim();
-      const hasExternallyManagedValue = process.env[envKey] !== undefined && !activeSkillEnvEntries.has(envKey);
-      if (!envKey || !envValue || hasExternallyManagedValue) {
+    const pendingOverrides: Record<string, string> = {};
+    if (skillConfig.env) {
+      for (const [rawKey, envValue] of Object.entries(skillConfig.env)) {
+        const envKey = rawKey.trim();
+        const hasExternallyManagedValue = process.env[envKey] !== undefined && !activeSkillEnvEntries.has(envKey);
+        if (!envKey || !envValue || hasExternallyManagedValue) {
+          continue;
+        }
+        const resolved = normalizeResolvedSecretInputString({
+          value: envValue,
+          path: `skills.entries.${skillKey}.env.${envKey}`,
+        });
+        if (resolved) pendingOverrides[envKey] = resolved;
+      }
+    }
+
+    const resolvedApiKey =
+      normalizeResolvedSecretInputString({
+        value: skillConfig.apiKey,
+        path: `skills.entries.${skillKey}.apiKey`,
+      }) ?? "";
+    const canInjectPrimaryEnv =
+      normalizedPrimaryEnv &&
+      (process.env[normalizedPrimaryEnv] === undefined || activeSkillEnvEntries.has(normalizedPrimaryEnv));
+    if (canInjectPrimaryEnv && resolvedApiKey) {
+      if (!pendingOverrides[normalizedPrimaryEnv]) {
+        pendingOverrides[normalizedPrimaryEnv] = resolvedApiKey;
+      }
+    }
+
+    const sanitized = sanitizeSkillEnvOverrides({
+      overrides: pendingOverrides,
+      allowedSensitiveKeys,
+    });
+
+    if (sanitized.blocked.length > 0) {
+      log.warn(`Blocked skill env overrides for ${skillKey}: ${sanitized.blocked.join(", ")}`);
+    }
+    if (sanitized.warnings.length > 0) {
+      log.warn(`Suspicious skill env overrides for ${skillKey}: ${sanitized.warnings.join(", ")}`);
+    }
+
+    for (const [envKey, envValue] of Object.entries(sanitized.allowed)) {
+      if (!acquireActiveSkillEnvKey(envKey, envValue)) {
         continue;
       }
-      const resolved = normalizeResolvedSecretInputString({
-        value: envValue,
-        path: `skills.entries.${skillKey}.env.${envKey}`,
-      });
-      if (resolved) pendingOverrides[envKey] = resolved;
+      updates.push({ key: envKey });
+      process.env[envKey] = activeSkillEnvEntries.get(envKey)?.value ?? envValue;
     }
-  }
-
-  const resolvedApiKey =
-    normalizeResolvedSecretInputString({
-      value: skillConfig.apiKey,
-      path: `skills.entries.${skillKey}.apiKey`,
-    }) ?? "";
-  const canInjectPrimaryEnv =
-    normalizedPrimaryEnv &&
-    (process.env[normalizedPrimaryEnv] === undefined || activeSkillEnvEntries.has(normalizedPrimaryEnv));
-  if (canInjectPrimaryEnv && resolvedApiKey) {
-    if (!pendingOverrides[normalizedPrimaryEnv]) {
-      pendingOverrides[normalizedPrimaryEnv] = resolvedApiKey;
-    }
-  }
-
-  const sanitized = sanitizeSkillEnvOverrides({
-    overrides: pendingOverrides,
-    allowedSensitiveKeys,
-  });
-
-  if (sanitized.blocked.length > 0) {
-    log.warn(`Blocked skill env overrides for ${skillKey}: ${sanitized.blocked.join(", ")}`);
-  }
-  if (sanitized.warnings.length > 0) {
-    log.warn(`Suspicious skill env overrides for ${skillKey}: ${sanitized.warnings.join(", ")}`);
-  }
-
-  for (const [envKey, envValue] of Object.entries(sanitized.allowed)) {
-    if (!acquireActiveSkillEnvKey(envKey, envValue)) {
-      continue;
-    }
-    updates.push({ key: envKey });
-    process.env[envKey] = activeSkillEnvEntries.get(envKey)?.value ?? envValue;
+  } catch (error) {
+    // One bad skill's env or unresolved SecretRef must never block a turn or compaction.
+    log.warn(`Skipping skill env overrides for ${skillKey}: ${summarizeSkillEnvError(error)}`);
   }
 }
 

@@ -92,6 +92,11 @@ export interface RoutingListProps {
    * or rank, because there is nothing to order. Two rows, or any other list with a row in it, bring them all back.
    */
   plainWhenAlone?: boolean;
+  /**
+   * Split contiguous linked groups (`row.group`) into their own bounded surface cards separated by a gap, with runs of
+   * standalone rows in their own surface cards between them. Keeps one unified draggable list and drop zone.
+   */
+  separateGroupCards?: boolean;
   /** The rows' headings, hints and empty states, by place. Defaults are the section 05 words. */
   automaticHeading?: ReactNode;
   automaticHint?: ReactNode;

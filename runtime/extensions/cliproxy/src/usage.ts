@@ -143,6 +143,30 @@ function bucketLabel(group: string | undefined, window: string | undefined): str
 }
 
 /** Windows from the router's quota plugin (`QuotaFetchResponse.groups[].buckets[]`, a fraction remaining). */
+/**
+ * CLIProxyAPI marks a whole credential `quota_blocked` when one model group is spent (Antigravity's "Claude and GPT
+ * models" week while Gemini still serves). An account with a group that still serves is serving: it reads active, and
+ * the spent group's window keeps its block and retry time for the detail (4.0.47 soak, A-1201-10).
+ */
+export function servingGroupsLift(account: RouterUsageAccount): RouterUsageAccount {
+  if (account.status !== "blocked") {
+    return account;
+  }
+  const groups = new Map<string, boolean>();
+  for (const window of account.windows) {
+    if (window.accountWide !== false) {
+      return account;
+    }
+    const group = window.label.split(" · ")[0] ?? window.label;
+    groups.set(group, (groups.get(group) ?? false) || window.blocked === true);
+  }
+  if (groups.size < 2 || ![...groups.values()].some((blocked) => !blocked)) {
+    return account;
+  }
+  const { retryAt: _retryAt, ...rest } = account;
+  return { ...rest, status: "active" };
+}
+
 export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
   if (!isRecord(payload) || !Array.isArray(payload.groups)) {
     return [];
@@ -168,6 +192,9 @@ export function parseCliProxyQuotaFetch(payload: unknown): UsageWindow[] {
       windows.push({
         label: bucketLabel(groupName, text(bucket.window)),
         usedPercent,
+        // One model group's limit (Antigravity's "Claude and GPT models" beside "Gemini Models") stops that group,
+        // not the account: the other group still serves.
+        ...(several ? { accountWide: false } : {}),
         ...(resetAt !== undefined ? { resetAt } : {}),
         ...(blocked ? { blocked: true, ...(resetAt !== undefined ? { retryAt: resetAt } : {}) } : {}),
       });
@@ -227,6 +254,31 @@ function codexTier(entry: Record<string, unknown>): string | undefined {
  * an API-key account is named by its plan and number, because its `account` (and possibly its label) is the key.
  * Nothing else from an entry is kept: no `account`, `id_token` (beyond Codex's tier), path or project id.
  */
+/**
+ * A window as it stands now, from the router's last reading of it. The router keeps the vendor's figures from the
+ * account's last request, which can be hours old (A-1201-10): a window whose reset time has passed has reset since, so
+ * it reads 0% and not blocked, with no reset time (never "Now"); a blocked window with no reset time whose retry time
+ * has passed is no longer blocked.
+ */
+export function settlePassedWindows(windows: readonly UsageWindow[], now: number): UsageWindow[] {
+  return windows.map((window) => {
+    if (window.resetAt !== undefined && window.resetAt <= now) {
+      return {
+        label: window.label,
+        usedPercent: 0,
+        ...(window.accountWide !== undefined ? { accountWide: window.accountWide } : {}),
+      };
+    }
+    // Only a window with no reset time of its own: one whose reset is still ahead stays blocked until it resets, so a
+    // cooldown it holds is never lifted early (review-768 P2-2).
+    if (window.blocked && window.resetAt === undefined && window.retryAt !== undefined && window.retryAt <= now) {
+      const { blocked: _blocked, retryAt: _retryAt, ...rest } = window;
+      return rest;
+    }
+    return window;
+  });
+}
+
 export function parseCliProxyCredentials(payload: unknown, now: number): CredentialAccount[] | null {
   if (!isRecord(payload) || !Array.isArray(payload.files)) {
     return null;
@@ -257,12 +309,14 @@ export function parseCliProxyCredentials(payload: unknown, now: number): Credent
     }
     const quota = isRecord(entry.quota) ? entry.quota : undefined;
     const signals = isRecord(quota?.signals) ? quota.signals : {};
-    const windows =
+    const windows = settlePassedWindows(
       type === "claude"
         ? claudeSignalWindows(signals)
         : type === "codex"
           ? codexSignalWindows(signals, isoTime(quota?.observed_at))
-          : [];
+          : [],
+      now,
+    );
     const tier = type === "codex" ? codexTier(entry) : undefined;
     const requests = recentRequests(entry);
     accounts.push({
@@ -461,7 +515,9 @@ async function readCliProxyUsage(params: {
         ref: account.ref,
         now,
       });
-      return fetched.length > 0 ? { ...account, windows: fetched } : account;
+      return fetched.length > 0
+        ? servingGroupsLift({ ...account, windows: settlePassedWindows(fetched, now) })
+        : account;
     }),
   );
   return {

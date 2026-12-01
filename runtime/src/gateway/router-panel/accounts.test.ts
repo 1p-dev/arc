@@ -145,6 +145,46 @@ describe("readRouterAccounts", () => {
     ]);
   });
 
+  it("says which accounts without an Arc account Arc can name (A-1201-12)", () => {
+    const base = {
+      type: "claude",
+      signIn: true,
+      disabled: false,
+      unavailable: false,
+      requiresSignIn: false,
+      quotaBlocked: false,
+      cooldowns: [],
+    };
+    const view = readRouterAccounts("cliproxy", {
+      getUpstreams: () => UPSTREAMS,
+      getDerived: () => [
+        {
+          profileId: "cliproxy:a1",
+          ref: "8640a1b2c3d4e5f6",
+          prefix: "a1",
+          type: "claude",
+          disabledInRouter: false,
+          models: ["claude-opus-5-5"],
+        },
+      ],
+      getView: () => ({
+        observedAt: NOW,
+        accounts: [
+          { ...base, ref: "8640a1b2c3d4e5f6", prefix: "a1", models: [{ id: "m" }, { id: "a1/m" }] },
+          { ...base, ref: "5820a1b2c3d4e5f6", models: [{ id: "claude-opus-5-5" }] },
+          { ...base, ref: "0f0e0d0c0b0a0908", models: [] },
+        ],
+      }),
+      readUsage: () => new Map(),
+    });
+    const accounts = view?.upstreams.flatMap((u) => u.accounts) ?? [];
+    expect(accounts.map((a) => [a.ref, a.nameState ?? null])).toEqual([
+      ["8640a1b2c3d4e5f6", null],
+      ["5820a1b2c3d4e5f6", "unnamed"],
+      ["0f0e0d0c0b0a0908", "unknown"],
+    ]);
+  });
+
   it("reads every account as not named when the derived list can't be read", () => {
     const view = readRouterAccounts("cliproxy", {
       getUpstreams: () => UPSTREAMS,

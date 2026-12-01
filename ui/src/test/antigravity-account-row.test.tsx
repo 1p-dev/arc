@@ -50,7 +50,13 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
 vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
-vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ProviderDetailModal", async () => {
+  const { UsedForSection } = await import("@/components/provider-detail/UsedForSection");
+  return {
+    ProviderDetailModal: (props: { usedFor?: Parameters<typeof UsedForSection>[0] }) =>
+      props.usedFor ? <div data-test-modal><UsedForSection {...props.usedFor} /></div> : null,
+  };
+});
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
@@ -133,6 +139,12 @@ beforeEach(() => {
 const rowOf = (id: string) => document.querySelector(`[data-routing-row="${id}"]`);
 
 async function machineFooter(): Promise<HTMLElement> {
+  const row = await waitFor(() => {
+    const found = rowOf("google-antigravity:node-1");
+    if (!found) throw new Error("no antigravity row");
+    return found as HTMLElement;
+  });
+  fireEvent.click(within(row).getByRole("button", { name: /: details$/ }));
   return waitFor(() => {
     const found = document.querySelector("[data-machine-sign-in-footer]");
     if (!found) throw new Error("no machine sign-in footer");
@@ -240,14 +252,16 @@ describe("a Google Antigravity account on the Accounts page", () => {
     answer([CLAUDE, machineRow("signed-in")]);
     render(<ProvidersSection />);
     await machineFooter();
-    await waitFor(() => expect(document.querySelector('[data-used-for="anthropic:max"]')).not.toBeNull());
     // One status chip, one footer, one identity line: the Antigravity row's alone.
     expect(document.querySelectorAll("[data-machine-sign-in-status]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-machine-sign-in-footer]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-machine-identity]")).toHaveLength(1);
-    expect(document.querySelector('[data-used-for="anthropic:max"]')).toHaveTextContent("Used for Chat. All in your plan.");
     expect(rowOf("anthropic:max")).not.toBeNull();
     expect(rowOf("anthropic:max")?.querySelector("[data-machine-sign-in-status]")).toBeNull();
     expect(rowOf("google-antigravity:node-1")?.querySelector("[data-machine-sign-in-status]")).not.toBeNull();
+    // Opening Claude's window shows its Used for rows and no machine footer.
+    fireEvent.click(within(rowOf("anthropic:max") as HTMLElement).getByRole("button", { name: /: details$/ }));
+    await waitFor(() => expect(document.querySelector('[data-used-for="anthropic:max"]')).not.toBeNull());
+    expect(document.querySelector("[data-machine-sign-in-footer]")).toBeNull();
   });
 });

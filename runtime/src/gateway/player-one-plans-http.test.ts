@@ -109,6 +109,8 @@ describe("POST /platform/ai-plans/check", () => {
       { id: "x" },
       { id: "x", revision: -1 },
       { id: "x", revision: 1.5 },
+      { id: "x", revision: 2 ** 40 + 1 },
+      { id: "x", revision: Number.MAX_SAFE_INTEGER },
       { id: "", revision: 1 },
       { id: "a b", revision: 1 },
       [1],

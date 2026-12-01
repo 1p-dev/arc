@@ -8,12 +8,9 @@ metadata:
   player-one:
     emoji: "🔌"
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Sidekick, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Getting Sidekick connected
-
-Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Sidekick": when you point a person at something on their screen, use the name they will see there.
 
 **First check they do not already have it.** `oc_nodes` with `devices` lists every computer this instance has paired. A computer listed there but not connected is installed and paired already: it only needs waking, so name it and ask them to open Sidekick on it and sign in, rather than sending them to install anything. This skill is for a computer that has never been paired.
 
@@ -97,7 +94,7 @@ The server then appears on the Devices page like any computer, its line arrives 
 
 Sidekick also comes as a browser extension, which pairs the browser itself rather than the computer it runs on. It is a pairing of its own: a person can have both, or either, and page work belongs to the extension where there is one. One Chromium build serves Chrome, Brave and Edge.
 
-**It is in the Chrome Web Store**, as **Sidekick** (https://chromewebstore.google.com/detail/sidekick/ecdpgfpopkcokiccodcgangjmopnppnp, also linked from the download page), and the store keeps it up to date. Chrome and Brave install it from there as they would any extension; Edge installs it too once **Allow extensions from other stores** is on. Then they pin the Sidekick icon from the puzzle-piece menu and click it to open the side panel. The store's copy has the id `ecdpgfpopkcokiccodcgangjmopnppnp`, which is the id the approval page shows when they sign in; a copy installed from the earlier listing shows `flnabefpklgfgenlnjgkibgiieliholn` and still connects. An unpacked build (**Developer mode** and **Load unpacked** on `chrome://extensions`) is for development; do not offer it to a customer.
+**It is in the Chrome Web Store**, as **Sidekick** (https://chromewebstore.google.com/detail/sidekick/ecdpgfpopkcokiccodcgangjmopnppnp, also linked from the download page), and the store keeps it up to date. Chrome and Brave install it from there as they would any extension; Edge installs it too once **Allow extensions from other stores** is on. Then they pin the Sidekick icon from the puzzle-piece menu and click it to open the side panel. The store's copy has the id `ecdpgfpopkcokiccodcgangjmopnppnp`, which is the id the approval page shows when they sign in. An unpacked build (**Developer mode** and **Load unpacked** on `chrome://extensions`) is for development; do not offer it to a customer.
 
 The browser's install prompt names the **debugger** permission, and the browser shows "Sidekick started debugging this browser" for as long as Arc is on a page. That banner is the point: it is how they see when an agent is working in their tab, and cancelling it takes control back.
 

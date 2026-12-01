@@ -60,8 +60,20 @@ export class HarnessSearchRefusal extends Error {
   }
 }
 
-/** The agent tool's arguments no harness sends: the defaults actions' ids, public chats, and what to attach. */
-export const HARNESS_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set(["sourceIds", PUBLIC_CHATS_PARAM, "attach"]);
+/**
+ * The agent tool's arguments no harness sends: the defaults actions' ids, public
+ * chats, hydration-only knobs (`attach`, `budget`, `refresh`, no-ops when
+ * `attach: []` is forced), and Forge-only matching knobs (`verbose`, `relaxed`).
+ */
+export const HARNESS_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set([
+  "sourceIds",
+  PUBLIC_CHATS_PARAM,
+  "attach",
+  "budget",
+  "refresh",
+  "verbose",
+  "relaxed",
+]);
 
 /** What the operator's door also leaves out: the catalogues' and the raw-only knobs, and every action. */
 export const OPERATOR_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set([
@@ -69,11 +81,7 @@ export const OPERATOR_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set([
   "keywords",
   "providers",
   "types",
-  "verbose",
-  "relaxed",
   "detail",
-  "refresh",
-  "budget",
   "timeout",
   "action",
   "source",

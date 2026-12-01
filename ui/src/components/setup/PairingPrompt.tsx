@@ -1,6 +1,7 @@
 import { Loader2, Shield, Copy, Check } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useGateway } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { saveConfig, defaultConfig } from "@/gateway/settings";
 
 function CopyBox({ children }: { children: string }) {
@@ -37,12 +38,9 @@ export function PairingPrompt() {
     gateway.disconnect();
   }
 
-  // Poll silently every 5s to detect when pairing is approved.
+  // Poll silently every 5s while the tab is visible to detect when pairing is approved.
   // retryPairing() suppresses intermediate status changes so the UI stays stable.
-  useEffect(() => {
-    const timer = setInterval(() => gateway.retryPairing(), 5000);
-    return () => clearInterval(timer);
-  }, [gateway]);
+  useVisiblePolling(() => gateway.retryPairing(), true, 5000);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
