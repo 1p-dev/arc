@@ -272,7 +272,12 @@ describe("the report's caller chains", () => {
       nodes: [
         frame(1, "(root)", "", [2]),
         frame(2, "Kn", `${installed}/gateway-cli-7bSnmm-4.js`, [3]),
-        frame(3, "emit", "file:///home/op/.npm-global/lib/node_modules/player-one/node_modules/ws/lib/websocket.js", [4]),
+        frame(
+          3,
+          "emit",
+          "file:///home/op/.npm-global/lib/node_modules/player-one/node_modules/ws/lib/websocket.js",
+          [4],
+        ),
         frame(4, "Ot", `${installed}/pi-embedded-C1ddbpF1.js`, [5]),
         frame(5, "Tn", `${installed}/store-BVsQ3faE.js`, [6]),
         frame(6, "Ut", `${installed}/store-BVsQ3faE.js`, [7]),
