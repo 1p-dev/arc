@@ -64,7 +64,15 @@ async function refreshOnce(presented: string, held: boolean): Promise<SessionRef
     if (latest.sidecarToken !== presented) return followSibling(latest);
     // The session really is over. Clear the runtime credentials too, so the
     // login form shows rather than a connect to a URL nobody vouches for.
-    saveConfig({ ...latest, url: "", token: "", sidecarToken: "" });
+    saveConfig({
+      ...latest,
+      url: "",
+      token: "",
+      bootstrapToken: "",
+      sidecarToken: "",
+      sidecarIssuedAtMs: undefined,
+      sidecarExpiresAtMs: undefined,
+    });
     return { kind: "signed-out" };
   }
 
