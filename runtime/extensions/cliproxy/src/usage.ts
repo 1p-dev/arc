@@ -515,7 +515,9 @@ async function readCliProxyUsage(params: {
         ref: account.ref,
         now,
       });
-      return fetched.length > 0 ? servingGroupsLift({ ...account, windows: settlePassedWindows(fetched, now) }) : account;
+      return fetched.length > 0
+        ? servingGroupsLift({ ...account, windows: settlePassedWindows(fetched, now) })
+        : account;
     }),
   );
   return {
