@@ -10,9 +10,24 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profiles/onboard-status.js")>()),
   checkOnboardStatus: () => ({
     hasCredentials: true,
-    sources: ["profile:openai:default"],
+    sources: ["profile:openai:default", "profile:1p-provider:default"],
     providers: [
       { id: "openai:default", provider: "openai", type: "api_key", source: "profile", billing: "pay_per_use" },
+      {
+        id: "1p-provider:default",
+        provider: "1p-provider",
+        type: "api_key",
+        source: "profile",
+        billing: "in_your_plan",
+        ownerBilling: {
+          configurable: true,
+          default: { mode: "flat_rate", by: "operator", at: "2026-11-30T08:00:00.000Z" },
+          models: {
+            "claude-opus-4-6": { mode: "pay_per_use", by: "operator", at: "2026-11-30T08:01:00.000Z" },
+            "local-free-model": { mode: "free", by: "operator", at: "2026-11-30T08:02:00.000Z" },
+          },
+        },
+      },
     ],
     accountOrder: {},
   }),
@@ -49,6 +64,55 @@ describe("whoami: how the account bills", () => {
       provider: "openai",
       accountId: "openai:default",
       billing: "Pay per use",
+    });
+  });
+
+  it("reports connection-default In your plan and per-model Pay per use / Free overrides on routers", async () => {
+    const sonnetTool = createWhoamiTool({
+      sessionKey: "agent:main:main",
+      modelProvider: "1p-provider",
+      modelId: "claude-sonnet-4-6",
+    });
+    const sonnetResult = (await (
+      sonnetTool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>
+    )("call", {})) as Record<string, unknown>;
+    expect(sonnetResult).toMatchObject({
+      status: "ok",
+      provider: "1p-provider",
+      accountId: "1p-provider:default",
+      billing: "In your plan",
+    });
+
+    const opusTool = createWhoamiTool({
+      sessionKey: "agent:main:main",
+      modelProvider: "1p-provider",
+      modelId: "claude-opus-4-6",
+    });
+    const opusResult = (await (opusTool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
+      "call",
+      {},
+    )) as Record<string, unknown>;
+    expect(opusResult).toMatchObject({
+      status: "ok",
+      provider: "1p-provider",
+      accountId: "1p-provider:default",
+      billing: "Pay per use",
+    });
+
+    const freeTool = createWhoamiTool({
+      sessionKey: "agent:main:main",
+      modelProvider: "1p-provider",
+      modelId: "local-free-model",
+    });
+    const freeResult = (await (freeTool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
+      "call",
+      {},
+    )) as Record<string, unknown>;
+    expect(freeResult).toMatchObject({
+      status: "ok",
+      provider: "1p-provider",
+      accountId: "1p-provider:default",
+      billing: "Free",
     });
   });
 });

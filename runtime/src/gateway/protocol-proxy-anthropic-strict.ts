@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -8,14 +9,18 @@ import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import type { ProviderMessagesForward, ProviderMessagesForwardRoute } from "../plugins/types.js";
-import { harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
+import { type HarnessEndpointModels, harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import type { Refusal } from "./harness-pool/limit-signal.js";
 import { logHarnessModelMapped } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
-import { outsideProfileRefusal } from "./harness-pool/session-serving.js";
+import {
+  outsideProfileRefusal,
+  profiledSessionOfKey,
+  sessionProviderOfBareId,
+} from "./harness-pool/session-serving.js";
 import { sendJson } from "./http-common.js";
 import { attemptAccounts } from "./protocol-proxy-account-attempts.js";
 import { createAccountWalk } from "./protocol-proxy-account-walk.js";
@@ -173,15 +178,16 @@ export type StrictAnthropicTarget = {
   swapped: boolean;
 };
 
-/** A harness session's key, and the model its session was started on, when it is one. */
+/** A harness session's key, its session model, and its bound routing profile, when it is one. */
 function harnessOf(
   keyId: string | undefined,
-): { harness: { main?: { provider?: string; id: string } } } | Record<string, never> {
+): { harness: { main?: { provider?: string; id: string }; session?: HarnessEndpointModels } } | Record<string, never> {
   if (!keyId || resolveHarnessCaller(keyId)?.harness === undefined) {
     return {};
   }
   const main = harnessSessionModelOfKey(keyId);
-  return { harness: main ? { main } : {} };
+  const session = profiledSessionOfKey(keyId);
+  return { harness: { ...(main ? { main } : {}), ...(session ? { session } : {}) } };
 }
 
 /**
@@ -206,10 +212,11 @@ export async function resolveStrictAnthropicModel(params: {
   requested: string;
   cfg?: PlayerOneConfig;
   /**
-   * The caller is a harness session's key, started on `main` (`harnessSessionModelOfKey`): an id the endpoint does not
-   * serve is served as that model (`harness-pool/model-id.ts`), so the harness answers whatever its release names.
+   * The caller is a harness session's key, started on `main` (`harnessSessionModelOfKey`) and optionally bound to a
+   * routing profile (`profiledSessionOfKey`): a bare id resolves to the session's own provider before the canonical
+   * Anthropic default, and an id the endpoint does not serve is served as `main` (`harness-pool/model-id.ts`).
    */
-  harness?: { main?: { provider?: string; id: string } };
+  harness?: { main?: { provider?: string; id: string }; session?: HarnessEndpointModels };
 }): Promise<StrictAnthropicTarget> {
   const models = (await listProtocolProxyModels(params.cfg)).filter(isForwardableAnthropicWire);
   if (models.length === 0) {
@@ -245,7 +252,18 @@ export async function resolveStrictAnthropicModel(params: {
       `Requested model "${params.requested}" is unavailable on this endpoint. It serves Anthropic models only; use the translating endpoint for other families.`,
     );
   }
+  // A harness session's bare id resolves to its own provider first (its main provider, then the served entry in its
+  // routing profile via `sessionProviderOfBareId`), before falling back to the canonical `anthropic` default.
+  const mainProvider = main?.provider ? normalizeProviderId(main.provider) : undefined;
+  const sessionProvider = params.harness?.session
+    ? sessionProviderOfBareId(params.harness.session, params.requested)
+    : undefined;
+  const profileProvider = sessionProvider ? normalizeProviderId(sessionProvider) : undefined;
+  const byProvider = (provider: string | undefined) =>
+    provider ? candidates.find((entry) => normalizeProviderId(entry.model.provider) === provider) : undefined;
   const preferred =
+    byProvider(mainProvider) ??
+    byProvider(profileProvider) ??
     candidates.find((entry) => entry.model.provider === CANONICAL_ANTHROPIC_PROVIDER) ??
     (candidates.length === 1 ? candidates[0] : undefined);
   if (!preferred) {

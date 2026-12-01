@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   getBuiltInApiProvider: vi.fn(),
   resolveModelAuthMode: vi.fn(),
   authStore: undefined as AuthProfileStore | undefined,
+  storeLoads: 0,
 }));
 
 vi.mock("../agents/agent-paths.js", () => ({
@@ -42,7 +43,10 @@ vi.mock("../agents/model-auth.js", () => ({
 // catalogue declares the plan switch; everything else here never reaches it.
 vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
-  ensureAuthProfileStore: () => mocks.authStore,
+  ensureAuthProfileStore: () => {
+    mocks.storeLoads += 1;
+    return mocks.authStore;
+  },
 }));
 
 vi.mock("../agents/pi-api-registry.js", () => ({
@@ -588,5 +592,86 @@ describe("the proxy prices an account on a plan at zero", () => {
     }
     // The registry's own row is never changed: the next resolution starts from the listed price.
     expect(planModel.cost).toEqual(LISTED);
+  });
+  // T-1480b818ebe6: the strict Anthropic endpoint lists the models on every request, and the plan check read the
+  // auth store (a clone plus a file read on the gateway) once per row. It reads it once per list now, and every row
+  // is priced exactly as the per-row read priced it.
+  it("reads the auth store once per list, and prices every row exactly as a read per row did", async () => {
+    const plan = fixtureModel("plan-priced");
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      ...model(plan.provider, `${plan.id}-v${i}`),
+      cost: { ...LISTED },
+    }));
+    mocks.getAll.mockReturnValue(rows);
+    mocks.authStore = {
+      version: 1,
+      profiles: {
+        [`${plan.provider}:flat`]: { type: "api_key", provider: plan.provider, metadata: accountPlanMetadata(true) },
+        [`${plan.provider}:metered`]: {
+          type: "api_key",
+          provider: plan.provider,
+          metadata: accountPlanMetadata(false),
+        },
+      } as AuthProfileStore["profiles"],
+    };
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+    const { applyAccountPlanCost } = await import("../agents/account-plan-cost.js");
+    for (const account of ["flat", "metered"] as const) {
+      const auth = {
+        apiKey: "provider-secret", // secret-scan-ok: test fixture
+        source: `profile:${plan.provider}:${account}`,
+        mode: "api-key" as const,
+        profileId: `${plan.provider}:${account}`,
+      };
+      mocks.getApiKeyForModel.mockResolvedValue(auth);
+      // Before: each row priced on its own read of the store.
+      mocks.storeLoads = 0;
+      const perRow = rows.map((row) => applyAccountPlanCost(row, auth, { agentDir: "/test/agent" }));
+      expect(mocks.storeLoads, account).toBe(rows.length);
+      // Now: one read for the list.
+      mocks.storeLoads = 0;
+      const listed = await listProtocolProxyModels();
+      expect(mocks.storeLoads, account).toBe(1);
+      const byId = new Map(listed.map((entry) => [entry.model.id, entry.model]));
+      expect(JSON.stringify(rows.map((row) => byId.get(row.id))), account).toBe(JSON.stringify(perRow));
+    }
+  });
+
+  // Review of #699 (P3): a new wire's resolution awaits, and the store can change meanwhile. A row priced after that
+  // await reads the store again, as a read per row did, rather than the copy taken before it.
+  it("reads the store again after a new wire's resolution, so a row after it is priced on the store as it is then", async () => {
+    const plan = fixtureModel("plan-priced");
+    // A provider with no curated billing facts: the owner sets its billing, so its rows read the store too.
+    const router = "router-fixture";
+    const before = { ...model(plan.provider, `${plan.id}-a`), cost: { ...LISTED } };
+    const routed = { ...model(router, "routed-model"), cost: { ...LISTED } };
+    const after = { ...model(plan.provider, `${plan.id}-b`), cost: { ...LISTED } };
+    mocks.getAll.mockReturnValue([before, routed, after]);
+    const storeWith = (onPlan: boolean): AuthProfileStore => ({
+      version: 1,
+      profiles: {
+        [`${plan.provider}:main`]: { type: "api_key", provider: plan.provider, metadata: accountPlanMetadata(onPlan) },
+        [`${router}:key`]: { type: "api_key", provider: router },
+      } as AuthProfileStore["profiles"],
+    });
+    mocks.authStore = storeWith(true);
+    mocks.getApiKeyForModel.mockImplementation(async ({ model: asked }: { model: Model<Api> }) => {
+      if (asked.provider === router) {
+        // The operator takes the account off its plan while this wire's resolution awaits.
+        mocks.authStore = storeWith(false);
+        return { apiKey: "router-secret", source: "test", mode: "api-key", profileId: `${router}:key` }; // secret-scan-ok: test fixture
+      }
+      return { apiKey: "plan-secret", source: "test", mode: "api-key", profileId: `${plan.provider}:main` }; // secret-scan-ok: test fixture
+    });
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    mocks.storeLoads = 0;
+    const listed = await listProtocolProxyModels();
+    const costOf = (id: string) => listed.find((entry) => entry.model.id === id)?.model.cost;
+
+    expect(costOf(before.id)).toEqual(ZERO);
+    expect(costOf(after.id)).toEqual(LISTED);
+    // One read before the new wire, one after it: still not one per row.
+    expect(mocks.storeLoads).toBe(2);
   });
 });

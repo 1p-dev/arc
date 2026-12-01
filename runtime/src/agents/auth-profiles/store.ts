@@ -4,6 +4,7 @@ import { type AccountYes, isAccountPlace, isAccountYesVia } from "../../canon/ac
 import { parseAgentUseSetting } from "../../canon/agent-use.js";
 import { isBillingPhrase, PAID_EXTRA_METADATA_KEY } from "../../canon/billing-phrase.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
+import { parseOwnerBillingSetting } from "../../canon/owner-billing.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { coerceSecretRef, isValidEnvSecretRefId } from "../../config/types.secrets.js";
@@ -71,6 +72,7 @@ const GATEWAY_STORE_KEYS = new Set([
   "accountYes",
   "accountYesSince",
   "agentUse",
+  "ownerBilling",
 ]);
 
 /**
@@ -476,6 +478,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     accountYes: coerceAccountYes(record.accountYes),
     accountYesSince: coerceAccountYesSince(record.accountYesSince),
     agentUse: coerceAgentUse(record.agentUse),
+    ownerBilling: coerceOwnerBilling(record.ownerBilling),
   };
 }
 
@@ -534,6 +537,24 @@ export function coerceAgentUse(raw: unknown): AuthProfileStore["agentUse"] {
   const entries: NonNullable<AuthProfileStore["agentUse"]> = {};
   for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
     const setting = parseAgentUseSetting(value);
+    if (setting) {
+      entries[profileId] = setting;
+    }
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
+}
+
+/** Keep only well-formed owner billing settings; malformed values degrade to Not set (potentially billable). */
+export function coerceOwnerBilling(raw: unknown): AuthProfileStore["ownerBilling"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["ownerBilling"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (profileId === "__proto__" || profileId === "constructor" || profileId === "prototype") {
+      continue;
+    }
+    const setting = parseOwnerBillingSetting(value);
     if (setting) {
       entries[profileId] = setting;
     }
@@ -643,6 +664,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.accountKindPlaces &&
     !override.accountYes &&
     !override.agentUse &&
+    !override.ownerBilling &&
     override.accountYesSince === undefined
   ) {
     reconcileAuthProfileStoreReferences(base);
@@ -661,6 +683,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
     accountYes: mergeRecord(base.accountYes, override.accountYes),
     agentUse: mergeRecord(base.agentUse, override.agentUse),
+    ownerBilling: mergeRecord(base.ownerBilling, override.ownerBilling),
     // The upgrade records the main store's uses. An agent's own store (the single store switched off) that holds
     // accounts of its own is kept by its own mark: one the upgrade never recorded keeps the places' answer, as
     // before, rather than holding its keys for want of a yes nobody was asked for.
@@ -1236,6 +1259,8 @@ function overlayFreshAvailabilityState(
     target.accountYesSince = fresh.accountYesSince;
     // The agent-use switch is changed from a page and a tool while the runtime runs, as the place is.
     target.agentUse = fresh.agentUse;
+    // Owner-set router/custom billing changes from Admin -> Accounts while the runtime runs.
+    target.ownerBilling = fresh.ownerBilling;
     // An account's facts its provider's reads refresh while the runtime runs (GitHub Copilot's paid extra and the
     // models its plan is served); the frozen snapshot must not keep the facts read at activation. Only those facts,
     // and only while the account on disk is the snapshot's own credential: a different token reconnected under the
@@ -1309,6 +1334,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     accountYes: store.accountYes ?? undefined,
     accountYesSince: store.accountYesSince ?? undefined,
     agentUse: store.agentUse ?? undefined,
+    ownerBilling: store.ownerBilling ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

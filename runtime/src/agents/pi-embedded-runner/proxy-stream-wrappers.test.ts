@@ -2,9 +2,12 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, ProviderHeaders } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
+import { applyExtraParamsToAgent } from "./extra-params.js";
 import {
+  appliesAnthropicNativeCacheControl,
   createAnthropicNativeCacheControlWrapper,
   createAnthropicToolsCacheWrapper,
+  createInterimAnthropicMessagesCacheControlWrapper,
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
@@ -1179,6 +1182,227 @@ describe("proxy stream wrappers", () => {
         "audio_say",
         "web_search",
       ]);
+    });
+  });
+
+  describe("interim anthropic-messages cache control for custom providers serving curated Claude ids", () => {
+    it("applies 1h cache_control, system-block split, and tool-schema mark via applyExtraParamsToAgent without applying RunToolPlan", () => {
+      const payload = {
+        system: [
+          {
+            type: "text",
+            text: "Shared system prefix.\n\nAgent-only tail.",
+            cache_control: { type: "ephemeral" },
+          },
+        ],
+        tools: [{ name: "read" }, { name: "web_search" }, { name: "tools_search" }] as Array<Record<string, unknown>>,
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }],
+          },
+        ],
+      };
+      let observed: unknown;
+      const baseStreamFn: StreamFn = (model, _context, options) => {
+        options?.onPayload?.(payload, model);
+        return createAssistantMessageEventStream();
+      };
+      const agent = { streamFn: baseStreamFn };
+      const plan = createRunToolPlan({
+        kernel: ["tools_search"],
+        deferred: ["read", "web_search"],
+        enabled: true,
+        fingerprint: "interim-custom-cache-test",
+      });
+
+      applyExtraParamsToAgent(
+        agent,
+        undefined,
+        "1p-provider",
+        "claude-sonnet-5-5",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        plan,
+      );
+
+      const context = withFinalSystemContextForCache({ messages: [] } as Context, "Agent-only tail.");
+      void agent.streamFn(
+        {
+          api: "anthropic-messages",
+          provider: "1p-provider",
+          id: "claude-sonnet-5-5",
+        } as unknown as Model<"anthropic">,
+        context,
+        { onPayload: (p) => (observed = p) },
+      );
+
+      const out = observed as typeof payload;
+      expect(out.system).toEqual([
+        {
+          type: "text",
+          text: "Shared system prefix.",
+          cache_control: { type: "ephemeral", ttl: "1h" },
+        },
+        {
+          type: "text",
+          text: "Agent-only tail.",
+          cache_control: { type: "ephemeral", ttl: "1h" },
+        },
+      ]);
+      // Tool-schema cache breakpoint carries 1h TTL; RunToolPlan defer_loading stays off.
+      expect(out.tools.map((t) => t.name)).toEqual(["read", "web_search", "tools_search"]);
+      expect(out.tools.every((t) => t.defer_loading === undefined)).toBe(true);
+      expect(out.tools[2]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      expect(out.messages[0]?.content).toEqual([
+        { type: "text", text: "Hello", cache_control: { type: "ephemeral", ttl: "1h" } },
+      ]);
+      expect(appliesAnthropicNativeCacheControl("1p-provider", "claude-sonnet-5-5", "anthropic-messages")).toBe(true);
+    });
+
+    it("is a no-op on curated non-Anthropic providers (such as opencode), non-anthropic-messages transports, or non-Anthropic model ids", () => {
+      const makePayload = () => ({
+        system: [
+          {
+            type: "text",
+            text: "Shared system prefix.\n\nAgent-only tail.",
+            cache_control: { type: "ephemeral" },
+          },
+        ],
+        tools: [{ name: "read" }] as Array<Record<string, unknown>>,
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }],
+          },
+        ],
+      });
+
+      const runWrapper = (model: { api: string; provider: string; id: string }) => {
+        const payload = makePayload();
+        let observed: unknown;
+        const baseStreamFn: StreamFn = (m, _context, options) => {
+          options?.onPayload?.(payload, m);
+          return createAssistantMessageEventStream();
+        };
+        const wrapped = createInterimAnthropicMessagesCacheControlWrapper(baseStreamFn, undefined);
+        const context = withFinalSystemContextForCache({ messages: [] } as Context, "Agent-only tail.");
+        void wrapped(model as unknown as Model<"anthropic">, context, {
+          onPayload: (p) => (observed = p),
+        });
+        return observed as ReturnType<typeof makePayload>;
+      };
+
+      // Curated non-Anthropic provider sharing anthropic-messages + curated Anthropic id:
+      // must stay untouched both through applyExtraParamsToAgent and direct wrapper calls.
+      expect(appliesAnthropicNativeCacheControl("opencode", "claude-opus-5-5", "anthropic-messages")).toBe(false);
+      const opencodeDirect = runWrapper({
+        api: "anthropic-messages",
+        provider: "opencode",
+        id: "claude-opus-5-5",
+      });
+      expect(opencodeDirect.system).toHaveLength(1);
+      expect(opencodeDirect.system[0]?.cache_control).toEqual({ type: "ephemeral" });
+      expect(opencodeDirect.tools[0]?.cache_control).toBeUndefined();
+
+      const opencodePayload = makePayload();
+      let opencodeObserved: unknown;
+      const opencodeAgent = {
+        streamFn: ((m, _context, options) => {
+          options?.onPayload?.(opencodePayload, m);
+          return createAssistantMessageEventStream();
+        }) as StreamFn,
+      };
+      applyExtraParamsToAgent(opencodeAgent, undefined, "opencode", "claude-opus-5-5");
+      void opencodeAgent.streamFn(
+        { api: "anthropic-messages", provider: "opencode", id: "claude-opus-5-5" } as unknown as Model<"anthropic">,
+        withFinalSystemContextForCache({ messages: [] } as Context, "Agent-only tail."),
+        { onPayload: (p) => (opencodeObserved = p) },
+      );
+      const opencodeViaApply = opencodeObserved as ReturnType<typeof makePayload>;
+      expect(opencodeViaApply.system).toHaveLength(1);
+      expect(opencodeViaApply.system[0]?.cache_control).toEqual({ type: "ephemeral" });
+      expect(opencodeViaApply.tools[0]?.cache_control).toBeUndefined();
+
+      const wrongWire = runWrapper({ api: "openai-completions", provider: "1p-provider", id: "claude-sonnet-5-5" });
+      expect(wrongWire.system[0]?.cache_control).toEqual({ type: "ephemeral" });
+      expect(wrongWire.tools[0]?.cache_control).toBeUndefined();
+
+      const wrongModel = runWrapper({ api: "anthropic-messages", provider: "kimi", id: "k3" });
+      expect(wrongModel.system[0]?.cache_control).toEqual({ type: "ephemeral" });
+      expect(wrongModel.tools[0]?.cache_control).toBeUndefined();
+    });
+
+    it("honors explicit cacheRetention / cacheControlTtl overrides (none, short/5m, long/1h)", () => {
+      const runWith = (extraParams: Record<string, unknown>) => {
+        const payload = {
+          system: [
+            {
+              type: "text",
+              text: "Shared system prefix.\n\nAgent-only tail.",
+              cache_control: { type: "ephemeral" },
+            },
+          ] as Array<Record<string, unknown>>,
+          tools: [{ name: "read", cache_control: { type: "ephemeral" } }] as Array<Record<string, unknown>>,
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }] as Array<
+                Record<string, unknown>
+              >,
+            },
+          ],
+        };
+        let observed: unknown;
+        let seenCacheRetention: unknown;
+        const baseStreamFn: StreamFn = (model, _context, options) => {
+          seenCacheRetention = (options as Record<string, unknown> | undefined)?.cacheRetention;
+          options?.onPayload?.(payload, model);
+          return createAssistantMessageEventStream();
+        };
+        const wrapped = createInterimAnthropicMessagesCacheControlWrapper(baseStreamFn, extraParams);
+        const context = withFinalSystemContextForCache({ messages: [] } as Context, "Agent-only tail.");
+        void wrapped(
+          {
+            api: "anthropic-messages",
+            provider: "1p-provider",
+            id: "claude-sonnet-5-5",
+          } as unknown as Model<"anthropic">,
+          context,
+          { onPayload: (p) => (observed = p) },
+        );
+        return { out: observed as typeof payload, seenCacheRetention };
+      };
+
+      // "none" disables pi-ai caching and strips every cache_control block (wins over legacy 1h).
+      for (const params of [{ cacheRetention: "none" }, { cacheRetention: "none", cacheControlTtl: "1h" }]) {
+        const { out, seenCacheRetention } = runWith(params);
+        expect(seenCacheRetention).toBe("none");
+        expect(out.system[0]?.cache_control).toBeUndefined();
+        expect(out.tools[0]?.cache_control).toBeUndefined();
+        expect(out.messages[0]?.content[0]?.cache_control).toBeUndefined();
+      }
+
+      // "short" / "5m" leaves plain 5m markers untouched (no 1h upgrade or system split).
+      for (const params of [{ cacheRetention: "short" }, { cacheControlTtl: "5m" }]) {
+        const { out } = runWith(params);
+        expect(out.system).toHaveLength(1);
+        expect(out.system[0]?.cache_control).toEqual({ type: "ephemeral" });
+        expect(out.messages[0]?.content[0]?.cache_control).toEqual({ type: "ephemeral" });
+      }
+
+      // "long" / "1h" takes the interim 1h path (1h marks on system/messages/tools + system split).
+      for (const params of [{ cacheRetention: "long" }, { cacheControlTtl: "1h" }]) {
+        const { out } = runWith(params);
+        expect(out.system).toEqual([
+          { type: "text", text: "Shared system prefix.", cache_control: { type: "ephemeral", ttl: "1h" } },
+          { type: "text", text: "Agent-only tail.", cache_control: { type: "ephemeral", ttl: "1h" } },
+        ]);
+        expect(out.tools[0]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+        expect(out.messages[0]?.content[0]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      }
     });
   });
 });

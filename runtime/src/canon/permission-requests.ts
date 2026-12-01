@@ -103,6 +103,12 @@ import {
   type PermissionMode,
 } from "./exec-permission-modes.js";
 import {
+  type AccountBillingRequestChange,
+  describeAccountBillingChangeAsked,
+  describeAccountBillingRequestOutcome,
+  normalizeAccountBillingRequestChange,
+} from "./permission-requests-billing.js";
+import {
   describeHarnessPoolChangeAsked,
   describeHarnessPoolRequestOutcome,
   normalizeHarnessPoolRequestChange,
@@ -155,6 +161,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "model-pin",
   "model-allow",
   "account-place",
+  "account-billing",
   "memory",
   "harness-pool",
   "trash-purge",
@@ -355,6 +362,7 @@ export type PermissionRequestChange =
       label: string;
       accountKind?: AccountKind;
     } & AccountPlaceTerms)
+  | AccountBillingRequestChange
   | MemoryRequestChange
   | HarnessPoolRequestChange
   | TrashPurgeRequestChange
@@ -416,6 +424,7 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "model-pin" ||
     kind === "model-allow" ||
     kind === "account-place" ||
+    kind === "account-billing" ||
     kind === "memory" ||
     kind === "harness-pool" ||
     kind === "trash-purge" ||
@@ -796,6 +805,8 @@ export function normalizePermissionRequestChange(
     case "model-allow":
     case "account-place":
       return normalizeOutsideRoutingChange(raw);
+    case "account-billing":
+      return normalizeAccountBillingRequestChange(raw);
     case "memory":
       return normalizeMemoryRequestChange(raw);
     case "harness-pool":
@@ -879,6 +890,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`;
     case "account-place":
       return `let Player One use the account ${change.label} by itself for ${accountPlaceKindWords(change)}, which ${accountPlaceBillingWords(change)}`;
+    case "account-billing":
+      return describeAccountBillingChangeAsked(change);
     case "memory":
       return describeMemoryChangeAsked(change);
     case "harness-pool":
@@ -1005,6 +1018,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "trash-purge") {
     return describeTrashPurgeRequestOutcome(change, status, outcomeData);
+  }
+  if (change.kind === "account-billing") {
+    return describeAccountBillingRequestOutcome(change, status);
   }
   if (change.kind === "mcp-server") {
     return describeMcpServerRequestOutcome(change, status);

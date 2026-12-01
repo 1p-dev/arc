@@ -1,0 +1,423 @@
+/**
+ * Operator-only (`ADMIN_SCOPE` + `isOperatorCaller`) gateway RPCs for the
+ * isolated CLIProxyAPI Management UI (A-1128-06 Step 4):
+ * - `routers.panel.status`
+ * - `routers.panel.setManagementKey`
+ * - `routers.panel.clearManagementKey`
+ * - `routers.panel.signin`
+ */
+
+import { emitCatalogChanged } from "../../agents/providers/events.js";
+import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
+import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/types.js";
+import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
+import {
+  DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+  isCliProxyProviderRecord,
+  isValidRouterInstanceId,
+  normalizePinnedSha256,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+  routerManagementLinks,
+  type RouterManagementLinks,
+  withRouterPanelMeta,
+} from "./config.js";
+import { linkRouterManagementKey } from "./link.js";
+import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
+import {
+  type RouterManagementKeyCheck,
+  type RouterManagementKeySummary,
+  type RouterVaultValidationResult,
+  validateRouterManagementKeyVaultItem,
+} from "./vault-key.js";
+
+const log = createSubsystemLogger("router-panel-rpc");
+
+const OPERATOR_ONLY_MESSAGE =
+  "Router management panel controls are operator-only on Admin -> Accounts and cannot be called by agents or tools.";
+
+/**
+ * Authoritative operator-admin check for router management panel RPCs and
+ * security-sensitive edits to linked router providers. Blocks agents,
+ * local-runtime capabilities, non-operator apps, backend `gateway-client`
+ * connections, non-operator roles, and operator connections lacking `operator.admin`.
+ */
+export function isAuthoritativeRouterOperator(client: GatewayClient | null | undefined): boolean {
+  if (!isOperatorCaller(client)) {
+    return false;
+  }
+  const role = client?.connect?.role;
+  if (role !== undefined && role !== "operator") {
+    return false;
+  }
+  const scopes = client?.connect?.scopes;
+  if (scopes !== undefined && !scopes.includes(ADMIN_SCOPE)) {
+    return false;
+  }
+  return true;
+}
+
+export type RouterPanelUnavailableReason =
+  | "not_found"
+  | "not_router_provider"
+  | "provider_disabled"
+  | "missing_base_url"
+  | "router_origin_not_configured"
+  | "missing_management_key"
+  | "management_key_invalid"
+  | "vault_unavailable";
+
+export interface RouterPanelStatusResponse {
+  instanceId: string;
+  supported: boolean;
+  enabled: boolean;
+  hasBaseUrl: boolean;
+  routerOriginConfigured: boolean;
+  routerOrigin?: string;
+  managementKeyLinked: boolean;
+  managementKeyItem?: RouterManagementKeySummary;
+  pinnedSha256?: string;
+  defaultPinnedSha256: readonly string[];
+  ready: boolean;
+  reason?: RouterPanelUnavailableReason;
+  reasonDetail?: string;
+  /** Links to the router's own Management Center and its priority list, from the stored address (B-6). */
+  links?: RouterManagementLinks;
+  /** The accounts behind the router by service, with 30-day turns and tokens, from core's cache (B-6). */
+  accounts?: RouterAccountsView;
+}
+
+export interface RouterPanelRpcDeps {
+  resolveRouterOrigin?: () => string | undefined;
+  getProvider?: (id: string) => ProviderRecord | undefined;
+  upsertProvider?: typeof upsertProvider;
+  validateVaultItem?: (itemId: string, check?: RouterManagementKeyCheck) => Promise<RouterVaultValidationResult>;
+  readAccounts?: (provider: string) => RouterAccountsView | undefined;
+  now?: () => number;
+}
+
+function readInstanceIdParam(params: unknown): string | null {
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    return null;
+  }
+  const raw = (params as Record<string, unknown>).instanceId;
+  return isValidRouterInstanceId(raw) ? raw : null;
+}
+
+async function computeRouterPanelStatus(
+  instanceId: string,
+  deps: Required<
+    Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">
+  >,
+): Promise<RouterPanelStatusResponse> {
+  const routerOrigin = deps.resolveRouterOrigin();
+  const base: RouterPanelStatusResponse = {
+    instanceId,
+    supported: false,
+    enabled: false,
+    hasBaseUrl: false,
+    routerOriginConfigured: Boolean(routerOrigin),
+    ...(routerOrigin ? { routerOrigin } : {}),
+    managementKeyLinked: false,
+    defaultPinnedSha256: DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
+    ready: false,
+  };
+
+  const record = deps.getProvider(instanceId);
+  if (!record) {
+    return { ...base, reason: "not_found", reasonDetail: `Provider "${instanceId}" was not found.` };
+  }
+  if (!isCliProxyProviderRecord(record)) {
+    return {
+      ...base,
+      enabled: record.enabled,
+      reason: "not_router_provider",
+      reasonDetail: `Provider "${instanceId}" is not a CLIProxyAPI router.`,
+    };
+  }
+
+  const upstreamRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
+  const meta = readRouterPanelMeta(record.meta);
+  const status: RouterPanelStatusResponse = {
+    ...base,
+    supported: true,
+    enabled: record.enabled,
+    hasBaseUrl: Boolean(upstreamRoot),
+    ...(meta?.pinnedSha256 ? { pinnedSha256: meta.pinnedSha256 } : {}),
+  };
+  const links = routerManagementLinks(record.baseUrl);
+  if (links) {
+    status.links = links;
+  }
+  const accounts = deps.readAccounts(instanceId);
+  if (accounts) {
+    status.accounts = accounts;
+  }
+
+  if (meta?.managementKeyVaultItemId) {
+    // Already linked: its provenance was checked when it was (an agent may have linked an owner-held item).
+    const validated = await deps.validateVaultItem(meta.managementKeyVaultItemId, { mode: "linked" });
+    if (validated.ok) {
+      status.managementKeyLinked = true;
+      status.managementKeyItem = validated.item;
+    } else if (validated.code === "locked" || validated.code === "unavailable") {
+      return {
+        ...status,
+        managementKeyLinked: true,
+        reason: "vault_unavailable",
+        reasonDetail: validated.message,
+      };
+    } else {
+      return {
+        ...status,
+        reason: "management_key_invalid",
+        reasonDetail: validated.message,
+      };
+    }
+  }
+
+  if (!record.enabled) {
+    return {
+      ...status,
+      reason: "provider_disabled",
+      reasonDetail: "Enable this provider before opening its router panel.",
+    };
+  }
+  if (!upstreamRoot) {
+    return {
+      ...status,
+      reason: "missing_base_url",
+      reasonDetail: "This router provider has no valid HTTP(S) base URL.",
+    };
+  }
+  if (!routerOrigin) {
+    return {
+      ...status,
+      reason: "router_origin_not_configured",
+      reasonDetail:
+        "Set PLAYER_ONE_ROUTER_URL to a dedicated isolated origin (separate from Arc UI and content origins) to open the router panel.",
+    };
+  }
+  if (!status.managementKeyLinked) {
+    return {
+      ...status,
+      reason: "missing_management_key",
+      reasonDetail: "Link this router's management key from the Vault before opening its panel.",
+    };
+  }
+
+  return { ...status, ready: true };
+}
+
+export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): GatewayRequestHandlers {
+  const resolvedDeps = {
+    resolveRouterOrigin: deps.resolveRouterOrigin ?? (() => resolveRouterOrigin()),
+    getProvider: deps.getProvider ?? getProvider,
+    upsertProvider: deps.upsertProvider ?? upsertProvider,
+    readAccounts: deps.readAccounts ?? ((provider: string) => readRouterAccounts(provider)),
+    validateVaultItem:
+      deps.validateVaultItem ??
+      ((itemId: string, check?: RouterManagementKeyCheck) => validateRouterManagementKeyVaultItem(itemId, {}, check)),
+    now: deps.now ?? (() => Date.now()),
+  };
+
+  return {
+    "routers.panel.status": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.status params: valid instanceId required"),
+        );
+        return;
+      }
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      respond(true, status, undefined);
+    },
+
+    "routers.panel.setManagementKey": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      const rawParams = params ?? {};
+      const vaultItemId = typeof rawParams.vaultItemId === "string" ? rawParams.vaultItemId.trim() : "";
+      if (!instanceId || !vaultItemId) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.setManagementKey params: instanceId and vaultItemId are required",
+          ),
+        );
+        return;
+      }
+      let nextPinnedSha256: string | null | undefined = undefined;
+      if (rawParams.pinnedSha256 !== undefined) {
+        if (rawParams.pinnedSha256 === null || rawParams.pinnedSha256 === "") {
+          nextPinnedSha256 = null;
+        } else {
+          const parsedSha = normalizePinnedSha256(rawParams.pinnedSha256);
+          if (!parsedSha) {
+            respond(
+              false,
+              undefined,
+              errorShape(
+                ErrorCodes.INVALID_REQUEST,
+                "pinnedSha256 must be a 64-character lowercase SHA-256 hex digest",
+              ),
+            );
+            return;
+          }
+          nextPinnedSha256 = parsedSha;
+        }
+      }
+
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider: ${instanceId}`));
+        return;
+      }
+      if (!isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+
+      const validated = await resolvedDeps.validateVaultItem(vaultItemId, { mode: "operator-link" });
+      if (!validated.ok) {
+        const code =
+          validated.code === "locked" || validated.code === "unavailable"
+            ? ErrorCodes.UNAVAILABLE
+            : ErrorCodes.INVALID_REQUEST;
+        respond(false, undefined, errorShape(code, validated.message));
+        return;
+      }
+
+      linkRouterManagementKey({
+        record,
+        vaultItemId: validated.item.id,
+        pinnedSha256: nextPinnedSha256,
+        upsertProvider: resolvedDeps.upsertProvider,
+        by: "operator",
+      });
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      respond(true, status, undefined);
+    },
+
+    "routers.panel.clearManagementKey": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.clearManagementKey params: valid instanceId required",
+          ),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider: ${instanceId}`));
+        return;
+      }
+      if (!isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      const existingMeta = readRouterPanelMeta(record.meta);
+      const updatedMeta = withRouterPanelMeta(
+        record.meta,
+        existingMeta?.pinnedSha256 ? { pinnedSha256: existingMeta.pinnedSha256 } : undefined,
+      );
+      resolvedDeps.upsertProvider(
+        {
+          id: record.id,
+          type: record.type,
+          baseUrl: record.baseUrl,
+          api: record.api,
+          enabled: record.enabled,
+          discovery: record.discovery,
+          meta: updatedMeta,
+        },
+        "operator",
+      );
+      forgetRouterPanelSessions(instanceId);
+      emitCatalogChanged("routers.panel.clearManagementKey");
+      log.info(`evt=router_panel_key_cleared instanceId=${instanceId}`);
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      respond(true, status, undefined);
+    },
+
+    "routers.panel.signin": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid routers.panel.signin params: valid instanceId required"),
+        );
+        return;
+      }
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      const upstreamRoot = normalizeRouterUpstreamRootUrl(resolvedDeps.getProvider(instanceId)?.baseUrl);
+      if (!status.ready || !status.routerOrigin || !status.managementKeyItem || !upstreamRoot) {
+        const errorCode =
+          status.reason === "router_origin_not_configured" ||
+          status.reason === "management_key_invalid" ||
+          status.reason === "vault_unavailable"
+            ? ErrorCodes.UNAVAILABLE
+            : ErrorCodes.INVALID_REQUEST;
+        respond(
+          false,
+          undefined,
+          errorShape(errorCode, status.reasonDetail ?? "Router management panel is not available.", {
+            details: { reason: status.reason },
+          }),
+        );
+        return;
+      }
+
+      const { code, expiresAt } = mintRouterSigninCode(
+        {
+          instanceId,
+          managementKeyVaultItemId: status.managementKeyItem.id,
+          upstreamRoot,
+        },
+        resolvedDeps.now(),
+      );
+      const url = `${status.routerOrigin}${ROUTER_PANEL_PATH_PREFIX}${instanceId}/signin?code=${encodeURIComponent(code)}`;
+      log.info(`evt=router_panel_signin_minted instanceId=${instanceId}`);
+      respond(true, { url, expiresAt, routerOrigin: status.routerOrigin }, undefined);
+    },
+  };
+}

@@ -237,7 +237,7 @@ describe("what a connectable row adds for the connect card", () => {
       hint: "then paste it.",
     });
     // A provider whose file declares no links keeps its card's own key link, and carries none.
-    expect(connectCardFields(notes).card?.keyHelp.url).toBe("https://notes.fixture.invalid/keys");
+    expect(connectCardFields(notes).card?.keyHelp?.url).toBe("https://notes.fixture.invalid/keys");
     expect(connectCardFields(notes)).not.toHaveProperty("links");
   });
 
@@ -246,11 +246,41 @@ describe("what a connectable row adds for the connect card", () => {
     if (fields.card?.endpoints) {
       (fields.card.endpoints as unknown as Array<{ label: string }>)[0].label = "changed";
     }
-    if (fields.card) {
+    if (fields.card?.keyHelp) {
       fields.card.keyHelp.url = "https://changed.invalid";
     }
     expect(KNOWN_PROVIDERS[plan].card?.endpoints?.[0].label).toBe("Region one");
-    expect(KNOWN_PROVIDERS[plan].card?.keyHelp.url).toBe("https://plan.fixture.invalid/keys");
+    expect(KNOWN_PROVIDERS[plan].card?.keyHelp?.url).toBe("https://plan.fixture.invalid/keys");
+  });
+
+  it("exposes connect cards for cliproxy (hidden from Add an account, with baseUrlField) and player-one-provider", () => {
+    const cliproxy = connectCardFields("cliproxy");
+    expect(cliproxy.card).toMatchObject({
+      auth: "api_key",
+      keyPlaceholder: expect.any(String),
+      logo: "cliproxy.png",
+      hiddenFromAdd: true,
+      baseUrlField: {
+        label: expect.any(String),
+        placeholder: expect.any(String),
+      },
+    });
+    // Defensive copy of baseUrlField too.
+    if (cliproxy.card?.baseUrlField) {
+      cliproxy.card.baseUrlField.placeholder = "changed";
+    }
+    expect(connectCardFields("cliproxy").card?.baseUrlField?.placeholder).not.toBe("changed");
+
+    const p1 = connectCardFields("player-one-provider");
+    expect(p1.card).toMatchObject({
+      auth: "api_key",
+      keyPlaceholder: expect.any(String),
+      keyHelp: {
+        url: expect.stringMatching(/^https:\/\//),
+        linkText: expect.any(String),
+      },
+    });
+    expect(p1.card?.hiddenFromAdd).toBeUndefined();
   });
 });
 

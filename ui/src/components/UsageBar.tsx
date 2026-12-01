@@ -49,11 +49,18 @@ export function formatResetTime(resetAt: number, now: number = Date.now()): stri
   return remaining ? `Resets in ${remaining}` : "Now";
 }
 
+export function formatRetryTime(retryAt: number, now: number = Date.now()): string {
+  const remaining = formatTimeUntil(retryAt, now);
+  return remaining ? `Retry in ${remaining}` : "Now";
+}
+
 export function UsageBar({
   label,
   percent,
   resetAt,
   reads = "used",
+  blocked = false,
+  retryAt,
 }: {
   label: string;
   /** How much of the window is used, whichever way the bar reads. */
@@ -65,20 +72,32 @@ export function UsageBar({
    * account held on a computer). The colour stays by what is used, so a window nearly spent is red either way.
    */
   reads?: "used" | "left";
+  /** True when the provider explicitly reports this window is blocked. */
+  blocked?: boolean;
+  /** Earliest retry instant reported for a blocked window, when present. */
+  retryAt?: number;
 }) {
-  const used = Math.max(0, Math.min(100, Math.round(percent)));
+  const used = blocked ? 100 : Math.max(0, Math.min(100, Math.round(percent)));
   const clamped = reads === "left" ? 100 - used : used;
-  const figure = reads === "left" ? `${clamped}% left` : `${clamped}%`;
-  const said = `${clamped}% ${reads}`;
+  const fillWidth = blocked ? 100 : clamped;
+  const figure = blocked ? "Blocked" : reads === "left" ? `${clamped}% left` : `${clamped}%`;
+  const said = blocked ? "blocked" : `${clamped}% ${reads}`;
   const now = useMinuteNow();
-  const reset = resetAt != null && resetAt > 0 ? formatResetTime(resetAt, now) : undefined;
+  const useRetry = blocked && retryAt != null && retryAt > 0;
+  const effectiveResetAt = useRetry ? retryAt : resetAt;
+  const reset =
+    effectiveResetAt != null && effectiveResetAt > 0
+      ? useRetry
+        ? formatRetryTime(effectiveResetAt, now)
+        : formatResetTime(effectiveResetAt, now)
+      : undefined;
   // "How long" on the face, "when" on hover -- the second is the question you
   // ask when deciding whether to wait up for it, and it is the one a relative
   // label cannot answer.
-  const resetTitle = resetAt != null && resetAt > 0 ? formatLocalInstant(resetAt) : undefined;
+  const resetTitle = effectiveResetAt != null && effectiveResetAt > 0 ? formatLocalInstant(effectiveResetAt) : undefined;
   // And "when" on the face too, in short: the day and time the window renews.
   // Only while there is something left to count down to.
-  const resetWhen = resetAt != null && resetAt > now ? formatLocalDayTime(resetAt) : undefined;
+  const resetWhen = effectiveResetAt != null && effectiveResetAt > now ? formatLocalDayTime(effectiveResetAt) : undefined;
 
   return (
     /* The title sits on the WHOLE meter, not just the relative-time line --
@@ -92,7 +111,15 @@ export function UsageBar({
         <span className="text-[13px] font-medium text-foreground" title={resetTitle}>
           {label}
         </span>
-        <span className="text-[13px] tabular-nums text-muted-foreground">{figure}</span>
+        <span
+          className={
+            blocked
+              ? "text-[13px] font-medium tabular-nums text-red-700 dark:text-red-400"
+              : "text-[13px] tabular-nums text-muted-foreground"
+          }
+        >
+          {figure}
+        </span>
       </div>
       {/* A bare div whose width encodes the number is invisible to a screen
           reader -- it reads as nothing at all, so the figure would exist only
@@ -110,7 +137,7 @@ export function UsageBar({
       >
         <div
           className={`h-full rounded-full transition-[width] ${usageBarColor(used)}`}
-          style={{ width: `${clamped}%` }}
+          style={{ width: `${fillWidth}%` }}
         />
       </div>
       {/* The line is always there, at its full height, whether or not there is

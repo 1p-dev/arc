@@ -6,8 +6,10 @@ export type {
   ProviderUsageLimitReached,
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
+  RouterUsageAccount,
   UsageProviderId,
   UsageWindow,
+  UsageWindowDimension,
 } from "../infra/provider-usage.types.js";
 export type { ProviderUsageAuthMode, ProviderUsageMetadata } from "../plugins/types.js";
 

@@ -23,6 +23,7 @@ import type { HeaderTileState } from "./tile-state";
  */
 const ACTIVE_BY_TILE_STATE: Record<HeaderTileState["kind"], boolean> = {
   meter: true,
+  blocked: false,
   tokens: true,
   balance: true,
   "no-limits": true,

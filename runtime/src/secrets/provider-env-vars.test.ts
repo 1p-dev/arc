@@ -89,7 +89,7 @@ describe("provider env vars", () => {
 
   it("keeps the transcription providers' environment keys on the scrub lists, and never as a provider's key", () => {
     // Deepgram and Groq transcribe on their provider's connection (one-provider-connection,
-    // phase 5); GROQ_API_KEY is the platform's key for Player One Provider. A host may
+    // phase 5); GROQ_API_KEY is the platform's key for Player One Voice. A host may
     // carry either, and a child process must not inherit it.
     for (const name of ["DEEPGRAM_API_KEY", "GROQ_API_KEY"]) {
       expect(listKnownSecretEnvVarNames()).toContain(name);

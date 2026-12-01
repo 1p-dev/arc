@@ -150,6 +150,12 @@ async function checkChange(
     const { checkInstructionsEditChange } = await import("../instructions/edit-request.js");
     return await checkInstructionsEditChange(change);
   }
+  if (change.kind === "account-billing") {
+    // The account as it is now: a router or custom connection, billing as the card shows it
+    // (gateway/owner-billing/request.ts). The card is the operator's yes on money, as account-place is.
+    const { checkAccountBillingChange } = await import("../gateway/owner-billing/request.js");
+    return checkAccountBillingChange(change);
+  }
   if (change.kind === "trash-purge") {
     // The runtime's own reading of the scope, so the card names the project and counts the chats as the Trash
     // holds them, whatever raised it (agents/tools/sessions/trash-purge.ts).
@@ -285,6 +291,13 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (written === "changed") {
             throw new Error(`Nothing was changed: ${change.label} changed since this was asked. Ask again.`);
           }
+          return;
+        }
+        case "account-billing": {
+          // Through the one shared path, as the agent's change the operator allowed; a setting that changed since the
+          // card was raised writes nothing and the card says so.
+          const { applyAccountBillingRequest } = await import("../gateway/owner-billing/request.js");
+          await applyAccountBillingRequest(change, record);
           return;
         }
         case "memory": {

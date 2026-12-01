@@ -300,3 +300,55 @@ describe("provider stream stall (#778)", () => {
     expect((await eventsPromise).at(-1)?.type).toBe("done");
   });
 });
+
+// Router plan B-5c: a turn through a CLIProxyAPI router carries which account
+// answered it (`routerTrace`). When this wrapper replaces the message with its
+// own error, the router still answered, so the trace stays on it.
+describe("provider first-content timeout keeps the router trace", () => {
+  const trace = { authIndex: "ca70a1b2c3d4e5f6", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" };
+
+  it("keeps it on the error that ends a stream gone silent after the headers", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness();
+    const eventsPromise = collectEvents(harness.output);
+    const partial = { ...assistantMessage([{ type: "text", text: "Hel" }]), routerTrace: trace };
+
+    harness.upstream.push({ type: "start", partial });
+    harness.upstream.push({ type: "text_delta", contentIndex: 0, delta: "Hel", partial });
+    await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS);
+    const last = (await eventsPromise).at(-1);
+
+    expect(last?.type).toBe("error");
+    expect(last?.type === "error" ? (last.error as { routerTrace?: unknown }).routerTrace : undefined).toEqual(trace);
+  });
+
+  it("keeps it on the error that replaces an empty answer", async () => {
+    const harness = createHarness(60_000);
+    const eventsPromise = collectEvents(harness.output);
+    const empty = {
+      ...assistantMessage(),
+      usage: { ...usage, input: 0, output: 0, totalTokens: 0 },
+      routerTrace: trace,
+    };
+
+    harness.upstream.push({ type: "done", reason: "stop", message: empty });
+    const last = (await eventsPromise).at(-1);
+
+    expect(last?.type).toBe("error");
+    expect(last?.type === "error" ? (last.error as { routerTrace?: unknown }).routerTrace : undefined).toEqual(trace);
+  });
+
+  it("adds none when the upstream message had none, or one of the wrong shape", async () => {
+    for (const routerTrace of [undefined, { authIndex: "NOT-HEX", requestId: "x" }]) {
+      vi.useFakeTimers();
+      const harness = createHarness();
+      const eventsPromise = collectEvents(harness.output);
+      harness.upstream.push({ type: "start", partial: { ...assistantMessage(), routerTrace } as AssistantMessage });
+      await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS);
+      const last = (await eventsPromise).at(-1);
+      expect(last?.type).toBe("error");
+      expect(last?.type === "error" ? last.error : {}).not.toHaveProperty("routerTrace");
+      vi.useRealTimers();
+    }
+  });
+});

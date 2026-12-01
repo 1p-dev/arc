@@ -31,10 +31,12 @@ describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
     expect(flaggedRows().length).toBeGreaterThan(0);
   });
 
-  it("rides only direct anthropic-messages rows, never Vertex or Bedrock", () => {
+  it("rides only direct anthropic-messages rows or routers inheriting from anthropic, never Vertex or Bedrock", () => {
     for (const row of flaggedRows()) {
-      expect(row.provider, row.id).toBe("anthropic");
-      expect(row.api, row.id).toBe("anthropic-messages");
+      const isDirectAnthropic = row.provider === "anthropic";
+      const inheritsFromAnthropic = row.inheritsFrom?.startsWith("anthropic/") === true;
+      expect(isDirectAnthropic || inheritsFromAnthropic, `${row.provider}/${row.id}`).toBe(true);
+      expect(row.api, `${row.provider}/${row.id}`).toBe("anthropic-messages");
     }
   });
 
@@ -67,17 +69,27 @@ describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
     const forwarded = anthropic.filter((m) => m.compat?.supportsDeferredToolUniverse === true).map((m) => m.id);
     expect(forwarded.toSorted()).toEqual(
       flaggedRows()
-        .filter((row) => row.api !== undefined && row.cost !== undefined)
+        .filter((row) => row.provider === "anthropic" && row.api !== undefined && row.cost !== undefined)
         .map((row) => row.id)
         .toSorted(),
     );
-    // No other provider's dispatch rows pick it up through the shared builder.
+    // No other provider's dispatch rows pick it up through the shared builder
+    // unless the catalogue row itself explicitly inherits from anthropic/*.
     for (const [providerId, config] of providers) {
       if (providerId === "anthropic") {
         continue;
       }
+      const allowedInherited = new Set(
+        flaggedRows()
+          .filter((row) => row.provider === providerId && row.inheritsFrom?.startsWith("anthropic/"))
+          .map((row) => row.id),
+      );
       for (const m of config.models ?? []) {
-        expect(m.compat?.supportsDeferredToolUniverse, `${providerId}/${m.id}`).toBeUndefined();
+        if (allowedInherited.has(m.id)) {
+          expect(m.compat?.supportsDeferredToolUniverse, `${providerId}/${m.id}`).toBe(true);
+        } else {
+          expect(m.compat?.supportsDeferredToolUniverse, `${providerId}/${m.id}`).toBeUndefined();
+        }
       }
     }
   });

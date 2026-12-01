@@ -26,6 +26,8 @@ import { resolveModelWithRegistry } from "./pi-embedded-runner/model.js";
 import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import { resolveRouterAccountRouteForAgent } from "./providers/router-account-route.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
@@ -267,6 +269,13 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     agentDir: params.agentDir,
   });
 
+  const routerAccount = resolveRouterAccountRouteForAgent({
+    provider: model.provider,
+    profileId: apiKeyInfo.profileId,
+    modelId: model.id,
+    agentDir: params.agentDir,
+  });
+
   const chunker =
     params.opts?.onBlockReply && params.blockReplyChunking
       ? new EmbeddedBlockChunker(params.blockReplyChunking)
@@ -330,6 +339,8 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
         apiKey,
         reasoning: resolveSimpleThinkingLevel(params.resolvedThinkLevel),
         signal: params.opts?.abortSignal,
+        // A derived router account (cliproxy:a1) answers on its own account (full-integration S5).
+        ...(routerAccount ? withRouterAccountPrefix({}, routerAccount.route) : {}),
       },
     );
 

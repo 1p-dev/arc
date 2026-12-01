@@ -124,4 +124,37 @@ describe("flow runtime operator_notify and operator_ask workspace:// link gate (
     expect(allowed).toMatchObject({ tool: "operator_ask", status: "pending" });
     expect(mocks.askOperator).toHaveBeenCalledTimes(1);
   });
+
+  it("refuses urgent operator_notify and operator_ask without a reason before calling askOperator (N-08 S7)", async () => {
+    await expect(
+      callHandler()({
+        ...RUN,
+        name: "operator_notify",
+        input: { message: "Primary down", urgency: "urgent" },
+      }),
+    ).rejects.toThrow(/urgent_reason_required/);
+    expect(mocks.askOperator).not.toHaveBeenCalled();
+
+    await expect(
+      callHandler()({
+        ...RUN,
+        name: "operator_ask",
+        input: { question: "Fail over?", urgency: "critical" },
+      }),
+    ).rejects.toThrow(/urgent_reason_required/);
+    expect(mocks.askOperator).not.toHaveBeenCalled();
+
+    const sent = await callHandler()({
+      ...RUN,
+      name: "operator_notify",
+      input: { message: "Primary down", urgency: "urgent", reason: "Zero healthy replicas" },
+    });
+    expect(sent).toMatchObject({ tool: "operator_notify", status: "sent" });
+    expect(mocks.askOperator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        urgency: "urgent",
+        reason: "Zero healthy replicas",
+      }),
+    );
+  });
 });

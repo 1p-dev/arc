@@ -80,22 +80,36 @@ async function listedByTheRpc(params: Record<string, unknown>): Promise<string[]
 }
 
 describe("a question raised in a pretend project reaches no channel of the operator's", () => {
-  it.each(["fyi", "normal", "critical"] as const)(
-    "at %s urgency, whatever channels the caller names",
-    async (urgency) => {
-      const asked = await askOperator({ question: "Ship it?", source: PRETEND, urgency, channels: ["telegram"] });
-      expect(sends).toEqual([]);
-      expect(asked.notifiedChannels).toEqual(["in-app"]);
-      expect(asked.failedChannels).toEqual([]);
-      expect(getOperatorRequest(asked.requestId)).toMatchObject({ status: "pending", channels: ["in-app"], urgency });
-    },
-  );
+  it.each([
+    ["fyi", "low"],
+    ["low", "low"],
+    ["normal", "normal"],
+    ["critical", "urgent"],
+    ["urgent", "urgent"],
+  ] as const)("at %s urgency, whatever channels the caller names", async (urgency, expected) => {
+    const asked = await askOperator({
+      question: "Ship it?",
+      source: PRETEND,
+      urgency,
+      ...(expected === "urgent" ? { reason: "Pretend test urgent reason." } : {}),
+      channels: ["telegram"],
+    });
+    expect(sends).toEqual([]);
+    expect(asked.notifiedChannels).toEqual(["in-app"]);
+    expect(asked.failedChannels).toEqual([]);
+    expect(getOperatorRequest(asked.requestId)).toMatchObject({
+      status: "pending",
+      channels: ["in-app"],
+      urgency: expected,
+    });
+  });
 
   it("and a notice raised there goes to none, and is not on the bell", async () => {
     const notified = await notifyOperator({
       message: "Done",
       source: PRETEND,
       urgency: "critical",
+      reason: "Pretend urgent notice.",
       channels: ["telegram"],
     });
     expect(sends).toEqual([]);

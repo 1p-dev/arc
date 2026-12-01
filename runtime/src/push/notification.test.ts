@@ -234,3 +234,83 @@ describe("the collapse id", () => {
     expect(id).toMatch(/^[0-9a-f]{32}$/);
   });
 });
+
+describe("additive notification channel fields (N-04)", () => {
+  const urgentRequest: PushNotification = {
+    ...request,
+    itemId: "op_123",
+    level: "urgent",
+    reason: "**Production** deploy blocked on approval\nExtra details",
+    request: { kind: "choice", options: ["Approve", "Hold"] },
+  };
+
+  it("adds itemId and level alongside today's APNs categories and FCM channel ids", () => {
+    const apns = buildApnsPushMessage(urgentRequest, noPreview, closed);
+    expect(apns.payload).toMatchObject({
+      aps: { category: "requests" },
+      requestId: "op_123",
+      itemId: "op_123",
+      kind: "request",
+      level: "urgent",
+    });
+    expect(apns.payload).not.toHaveProperty("reason");
+
+    const fcm = buildFcmPushMessage(urgentRequest, noPreview, closed);
+    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });
+    expect(fcm.message.data).toMatchObject({
+      requestId: "op_123",
+      itemId: "op_123",
+      kind: "request",
+      level: "urgent",
+    });
+    expect(fcm.message.data).not.toHaveProperty("reason");
+  });
+
+  it("gates the Urgent reason line behind the same two preview toggles on APNs and FCM", () => {
+    const apnsOpen = buildApnsPushMessage(urgentRequest, wantsPreview, open);
+    expect(apnsOpen.payload).toMatchObject({
+      aps: { category: "request.op:op_123" },
+      itemId: "op_123",
+      level: "urgent",
+      reason: "Production deploy blocked on approval",
+    });
+
+    const fcmOpen = buildFcmPushMessage(urgentRequest, wantsPreview, open).message as {
+      data: Record<string, unknown>;
+    };
+    expect(fcmOpen.data).toMatchObject({
+      itemId: "op_123",
+      level: "urgent",
+      reason: "Production deploy blocked on approval",
+    });
+    expect(Object.values(fcmOpen.data).every((value) => typeof value === "string")).toBe(true);
+
+    for (const [registration, facts] of [
+      [noPreview, open],
+      [wantsPreview, closed],
+      [noPreview, closed],
+    ] as const) {
+      expect(buildApnsPushMessage(urgentRequest, registration, facts).payload).not.toHaveProperty("reason");
+      expect(
+        (buildFcmPushMessage(urgentRequest, registration, facts).message as { data: Record<string, unknown> }).data,
+      ).not.toHaveProperty("reason");
+    }
+  });
+
+  it("never emits reason when the level is not urgent", () => {
+    for (const level of ["normal", "low", undefined] as const) {
+      const notif: PushNotification = { ...urgentRequest, level };
+      expect(buildApnsPushMessage(notif, wantsPreview, open).payload).not.toHaveProperty("reason");
+      expect(
+        (buildFcmPushMessage(notif, wantsPreview, open).message as { data: Record<string, unknown> }).data,
+      ).not.toHaveProperty("reason");
+    }
+  });
+
+  it("truncates an overly long Urgent reason to PUSH_PREVIEW_MAX_CHARS", () => {
+    const notif: PushNotification = { ...urgentRequest, reason: "urgent ".repeat(60) };
+    const reason = buildApnsPushMessage(notif, wantsPreview, open).payload.reason as string;
+    expect(Array.from(reason)).toHaveLength(PUSH_PREVIEW_MAX_CHARS);
+    expect(reason.endsWith("…")).toBe(true);
+  });
+});

@@ -233,3 +233,118 @@ describe("the picker's reachability (routed)", () => {
     expect(routed.has(C)).toBe(false);
   });
 });
+
+describe("manualOnly catalogue rows", () => {
+  it("excludes manualOnly rows from implicit defaults while keeping explicit selection under controls", async () => {
+    freshStore();
+    connect("anthropic");
+    const MANUAL = "anthropic/model-manual";
+    _routerInternals.primedCatalogForTests = {
+      known: new Set([A, B, MANUAL]),
+      capabilities: new Map<string, Record<string, "native">>([
+        [A, { agentic: "native" }],
+        [B, { agentic: "native" }],
+        [MANUAL, { agentic: "native", coding: "native", reasoning: "native" }],
+      ]),
+      contextWindows: new Map(),
+      firstModelByProvider: new Map([["anthropic", "model-a"]]),
+      rankedModelsByProvider: new Map([["anthropic", ["model-a", "model-b"]]]),
+      manualOnlyKeys: new Set([MANUAL]),
+      signature: "manual-only-fixture",
+    };
+    const cfgWithManual: PlayerOneConfig = {
+      models: {
+        providers: {
+          anthropic: {
+            baseUrl: "https://api.anthropic.com",
+            models: [
+              {
+                id: "model-manual",
+                name: "Manual",
+                reasoning: true,
+                input: ["text"],
+                cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+                contextWindow: 1000000,
+                maxTokens: 128000,
+              },
+              {
+                id: "model-b",
+                name: "Model B",
+                reasoning: true,
+                input: ["text"],
+                cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 4 },
+                contextWindow: 1000000,
+                maxTokens: 128000,
+              },
+            ],
+          },
+        },
+      },
+    };
+    try {
+      // Implicit default never picks the manualOnly row, even if it leads configured models or the flagship is blocked.
+      expect(chainOf(resolveRoute({ cfg: cfgWithManual, context: {} }))).toEqual([B]);
+      setModelNotRoutable(A, true);
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual([B]);
+      setModelNotRoutable(B, true);
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).not.toContain(MANUAL);
+
+      // Explicit selection still routes to the manualOnly model and remains subject to operator controls.
+      await setSessionRoute("agent:main:chat-manual", { models: [MANUAL] }, "operator");
+      const explicit = resolveRoute({ cfg: {}, context: { agentId: "main", sessionId: "agent:main:chat-manual" } });
+      expect(explicit.source).toBe("session");
+      expect(chainOf(explicit)).toEqual([MANUAL]);
+
+      setModelIgnored(MANUAL, true);
+      const ignored = resolveRoute({ cfg: {}, context: { agentId: "main", sessionId: "agent:main:chat-manual" } });
+      expect(chainOf(ignored)).not.toContain(MANUAL);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("skips curated manualOnly rows, otherIds aliases, and configured manualOnly flags when unprimed", () => {
+    freshStore();
+    connect("anthropic");
+    _routerInternals.primedCatalogForTests = null;
+    const baseModel = {
+      reasoning: true,
+      input: ["text"] as Array<"text">,
+      cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+      contextWindow: 1000000,
+      maxTokens: 128000,
+    };
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: {
+            baseUrl: "https://api.anthropic.com",
+            models: [
+              { id: "claude-opus-4-6", name: "Claude Opus 4.6", ...baseModel },
+              { id: "opus-4.6", name: "Opus 4.6 Alias", ...baseModel },
+              { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
+              { id: "model-b", name: "Model B", ...baseModel },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    expect(chainOf(resolveRoute({ cfg, context: {} }))).toEqual([B]);
+
+    const onlyManualCfg = {
+      models: {
+        providers: {
+          anthropic: {
+            baseUrl: "https://api.anthropic.com",
+            models: [
+              { id: "claude-opus-4-6", name: "Claude Opus 4.6", ...baseModel },
+              { id: "opus-4.6", name: "Opus 4.6 Alias", ...baseModel },
+              { id: "custom-manual", name: "Custom Manual", manualOnly: true, ...baseModel },
+            ],
+          },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    expect(chainOf(resolveRoute({ cfg: onlyManualCfg, context: {} }))).toEqual([]);
+  });
+});

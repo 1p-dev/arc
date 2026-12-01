@@ -15,6 +15,7 @@ export function createTestPluginApi(api: TestPluginApiInput): PlayerOnePluginApi
     registerCli() {},
     registerService() {},
     registerProvider() {},
+    registerProviderAttachment() {},
     registerSpeechProvider() {},
     registerMediaUnderstandingProvider() {},
     registerImageGenerationProvider() {},

@@ -109,6 +109,8 @@ function normalizePluginManifest(raw) {
     ...(normalizeObject(raw.providerLabels) ? { providerLabels: raw.providerLabels } : {}),
     ...(normalizeObject(raw.providerUsage) ? { providerUsage: raw.providerUsage } : {}),
     ...(normalizeObject(raw.providerSignIn) ? { providerSignIn: raw.providerSignIn } : {}),
+    ...(normalizeObject(raw.providerAgentUse) ? { providerAgentUse: raw.providerAgentUse } : {}),
+    ...(normalizeObject(raw.providerRouter) ? { providerRouter: raw.providerRouter } : {}),
     ...(Array.isArray(raw.providerAuthChoices) ? { providerAuthChoices: raw.providerAuthChoices } : {}),
     ...(normalizeStringList(raw.skills) ? { skills: normalizeStringList(raw.skills) } : {}),
     ...(typeof raw.name === "string" ? { name: raw.name.trim() } : {}),

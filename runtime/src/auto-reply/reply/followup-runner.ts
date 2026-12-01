@@ -437,16 +437,30 @@ export function createFollowupRunner(params: {
       const usage = runResult.meta?.agentMeta?.usage;
       const promptTokens = runResult.meta?.agentMeta?.promptTokens;
       const modelUsed = runResult.meta?.agentMeta?.model ?? fallbackModel ?? defaultModel;
-      const contextTokensUsed =
-        agentCfgContextTokens ??
-        resolveContextTokensForModel({
-          cfg: queued.run.config,
-          // The provider that served modelUsed, from the same run record (#589).
-          provider: runResult.meta?.agentMeta?.provider ?? fallbackProvider,
-          model: modelUsed,
-        }) ??
-        activeSessionEntry?.contextTokens ??
+      const providerUsed = runResult.meta?.agentMeta?.provider ?? fallbackProvider;
+      const prevModelForContext = activeSessionEntry?.usageModel ?? activeSessionEntry?.model;
+      const prevProviderForContext = activeSessionEntry?.usageModel
+        ? activeSessionEntry?.usageModelProvider
+        : activeSessionEntry?.modelProvider;
+      const sameModelAsActiveSession =
+        Boolean(modelUsed) &&
+        prevModelForContext === modelUsed &&
+        (prevProviderForContext ?? "").trim().toLowerCase() === (providerUsed ?? "").trim().toLowerCase();
+      const resolvedModelContextTokens = /* secret-scan-ok -- token count */ resolveContextTokensForModel({
+        // The provider that served modelUsed, from the same run record (#589).
+        cfg: queued.run.config,
+        // The provider that served modelUsed, from the same run record (#589).
+        provider: providerUsed,
+        model: modelUsed,
+      });
+      const baseContextTokensUsed =
+        resolvedModelContextTokens ??
+        (sameModelAsActiveSession ? activeSessionEntry?.contextTokens : undefined) ??
         DEFAULT_CONTEXT_TOKENS;
+      const contextTokensUsed =
+        typeof agentCfgContextTokens === "number" && agentCfgContextTokens > 0
+          ? Math.min(agentCfgContextTokens, baseContextTokensUsed)
+          : baseContextTokensUsed;
 
       if (storePath && sessionKey) {
         const persistedUsageEntry = await persistRunSessionUsage({

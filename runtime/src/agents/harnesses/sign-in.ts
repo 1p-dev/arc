@@ -1,27 +1,135 @@
 /**
- * The sign-in and usage hook of each harness on the person's own sign-in on a paired computer (`HarnessSignIn`,
- * `types.ts`), one per harness whose definition's login is `own-sign-in-on-machine`. Shared code reaches a harness's
- * sign-in only through `harnessSignIn(id)`, so the next such harness adds its hook here and no branch anywhere else.
+ * Generic dispatcher for extension-registered vendor-CLI own sign-in hooks (`ProviderPlugin.harnessSignIn`),
+ * reached through `harnessSignIn(id)` and `harnessSignIns()`.
  *
- * Kept apart from `behaviour.ts`: a hook reaches the account store, the machines and the agents' rows, which the
- * modules that read a harness's endpoint settings never need.
+ * Shared code reaches a harness's sign-in only through this module; extensions register `ProviderPlugin.harnessSignIn`
+ * and receive core's storage, machine-lookup, and ACP turn-usage helpers through `ProviderHarnessSignInRuntimeContext`
+ * so extensions stay leaf-only. Bundled plugins remain active when `plugins.enabled: false`; disabled non-bundled
+ * plugins are never loaded.
  */
 
-import { ANTIGRAVITY_SIGN_IN } from "../../acp/harness-client/antigravity/sign-in.js";
-import { harnessIdOf, type HarnessId } from "../../canon/harnesses/index.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import {
+  resolveAllProviderHarnessSignInsWithPlugin,
+  resolveProviderHarnessSignInWithPlugin,
+} from "../../plugins/provider-runtime.js";
+import type { ProviderHarnessSignIn, ProviderHarnessSignInRuntimeContext } from "../../plugins/types.js";
+import { harnessTurnUsageFromPromptResult } from "../../sessions/harness-turn-usage.js";
+import { loadAuthProfileStore } from "../auth-profiles/store.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { machineSignInAccountOf, ownSignInEmailWords, recordMachineSignIn } from "./machine-sign-in-account.js";
+import {
+  buildOwnSignInUsageEntry,
+  listHarnessSidekickComputers,
+  machineSignInAccountState,
+} from "./machine-sign-in-usage.js";
 import type { HarnessSignIn } from "./types.js";
 
-const SIGN_INS: Readonly<Partial<Record<HarnessId, HarnessSignIn>>> = {
-  antigravity: ANTIGRAVITY_SIGN_IN,
+export type HarnessSignInLookupOptions = {
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
 };
 
-/** The sign-in hook of the harness a routing name names, however it is cased; none for a harness that has none. */
-export function harnessSignIn(value: string | undefined): HarnessSignIn | undefined {
-  const id = harnessIdOf(value);
-  return id ? SIGN_INS[id] : undefined;
+function createRuntimeContext(provider: string, harness: string): ProviderHarnessSignInRuntimeContext {
+  return {
+    provider,
+    harness,
+    readAccount: (nodeId) => machineSignInAccountOf(loadAuthProfileStore(), nodeId, provider),
+    accountState: (nodeId, now) => machineSignInAccountState(loadAuthProfileStore(), nodeId, provider, now),
+    writeAccount: async (params) => await recordMachineSignIn({ provider, ...params }),
+    listHarnessComputers: () => listHarnessSidekickComputers(harness),
+    buildUsageEntry: (params) => buildOwnSignInUsageEntry({ provider, ...params }),
+    turnUsageFromPromptResult: harnessTurnUsageFromPromptResult,
+    formatToldEmail: ownSignInEmailWords,
+  };
 }
 
-/** Every harness's sign-in hook, with its id: for what reads all of them (the usage entries). */
-export function harnessSignIns(): Array<[HarnessId, HarnessSignIn]> {
-  return Object.entries(SIGN_INS) as Array<[HarnessId, HarnessSignIn]>;
+const boundHarnessSignInCache = new WeakMap<ProviderHarnessSignIn, Map<string, HarnessSignIn>>();
+
+/** Adapt an extension's `ProviderHarnessSignIn` registration onto core's bound `HarnessSignIn` contract. */
+export function bindProviderHarnessSignIn(provider: string, hook: ProviderHarnessSignIn): HarnessSignIn {
+  let byProvider = boundHarnessSignInCache.get(hook);
+  const cached = byProvider?.get(provider);
+  if (cached) {
+    return cached;
+  }
+  const ctx = createRuntimeContext(provider, hook.harness);
+  const bound: HarnessSignIn = {
+    provider,
+    accountWords: hook.accountWords,
+    ...(hook.expiredRefusalPrefix ? { expiredRefusalPrefix: hook.expiredRefusalPrefix } : {}),
+    ...(hook.capabilities ? { capabilities: hook.capabilities } : {}),
+    ...(hook.agentUseSwitch ? { agentUseSwitch: hook.agentUseSwitch } : {}),
+    restingRefusal: (params) => hook.restingRefusal(params, ctx),
+    watch: (params) => hook.watch(params, ctx),
+    sessionOpened: (params) => {
+      hook.sessionOpened?.(params, ctx);
+    },
+    turnUsage: (usage) => (hook.turnUsage ? hook.turnUsage(usage, ctx) : ctx.turnUsageFromPromptResult(usage)),
+    usageEntries: () => hook.usageEntries(ctx),
+    account: (nodeId) => (hook.accountFor ? hook.accountFor(nodeId, ctx) : ctx.readAccount(nodeId)),
+    tell: async (params) =>
+      hook.tell
+        ? await hook.tell(params, ctx)
+        : await ctx.writeAccount({
+            nodeId: params.nodeId,
+            computerName: params.computerName,
+            now: Date.now(),
+            change: {
+              kind: "told",
+              ...(params.told.email ? { email: params.told.email } : {}),
+              ...(params.told.status ? { status: params.told.status } : {}),
+            },
+          }),
+    setup: {
+      option: (harness) => hook.setupOption(harness),
+      accountCheck: (harness, row, read) => hook.checkAccount({ harness, row, read }, ctx),
+    },
+    ...(hook.formatAccountLine ? { formatAccountLine: hook.formatAccountLine } : {}),
+  };
+  if (!byProvider) {
+    byProvider = new Map();
+    boundHarnessSignInCache.set(hook, byProvider);
+  }
+  byProvider.set(provider, bound);
+  return bound;
+}
+
+/** The sign-in hook of the harness a routing name names, however it is cased; none for a harness that has none. */
+export function harnessSignIn(
+  value: string | undefined,
+  options?: HarnessSignInLookupOptions,
+): HarnessSignIn | undefined {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized) {
+    return undefined;
+  }
+  const resolved = resolveProviderHarnessSignInWithPlugin({
+    harness: normalized,
+    config: options?.config,
+    workspaceDir: options?.workspaceDir,
+    env: options?.env,
+  });
+  return resolved ? bindProviderHarnessSignIn(resolved.provider, resolved.harnessSignIn) : undefined;
+}
+
+/** Every registered harness sign-in hook, with its harness id: for what reads all of them (the usage entries). */
+export function harnessSignIns(options?: HarnessSignInLookupOptions): Array<[string, HarnessSignIn]> {
+  return resolveAllProviderHarnessSignInsWithPlugin(options).map(({ provider, harnessSignIn: hook }) => [
+    hook.harness.trim().toLowerCase(),
+    bindProviderHarnessSignIn(provider, hook),
+  ]);
+}
+
+/** The sign-in hook owning `provider`, if any. */
+export function harnessSignInForProvider(
+  provider: string | undefined,
+  options?: HarnessSignInLookupOptions,
+): HarnessSignIn | undefined {
+  const key = provider ? normalizeProviderIdForAuth(provider) : "";
+  if (!key) {
+    return undefined;
+  }
+  return harnessSignIns(options).find(([, signIn]) => normalizeProviderIdForAuth(signIn.provider) === key)?.[1];
 }

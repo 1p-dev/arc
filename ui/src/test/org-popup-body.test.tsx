@@ -192,7 +192,7 @@ describe("the organisation pop-up", () => {
 
   it("an answer goes to the request of the card tapped, and to no other", async () => {
     const first = need({ id: "req-1", question: "Merge #178 into main?", since: NOW - 10 * 60_000 });
-    const second = need({ id: "req-2", question: "Release v0.4.12 to tenants?", options: ["Release now", "Wait"], since: NOW - 5 * 60_000, urgency: "critical", sessionKey: UIM });
+    const second = need({ id: "req-2", question: "Release v0.4.12 to tenants?", options: ["Release now", "Wait"], since: NOW - 5 * 60_000, urgency: "urgent", reason: "Cutover window is open.", sessionKey: UIM });
     const { answers } = mount({ sessions: SESSIONS, waiting: [], needs: [second, first] });
     await screen.findByText("Release v0.4.12 to tenants?");
     expect(needTitles()).toEqual(["Merge #178 into main?", "Release v0.4.12 to tenants?"]);

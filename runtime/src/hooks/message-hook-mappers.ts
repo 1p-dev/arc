@@ -18,6 +18,8 @@ export type CanonicalInboundMessageHookContext = {
   from: string;
   to?: string;
   content: string;
+  /** Plain sender-written text when `content` carries synthetic channel headers (`MsgContext.PlainBody`). */
+  plainBody?: string;
   body?: string;
   bodyForAgent?: string;
   transcript?: string;
@@ -27,6 +29,8 @@ export type CanonicalInboundMessageHookContext = {
   conversationId?: string;
   messageId?: string;
   replyToMessageId?: string;
+  /** Ordered candidate parent/thread message ids (`MsgContext.ReplyToIds`). */
+  replyToMessageIds?: string[];
   /** Set only for a button press: the message whose button was pressed. */
   pressedMessageId?: string;
   senderId?: string;
@@ -46,6 +50,8 @@ export type CanonicalInboundMessageHookContext = {
   groupId?: string;
   /** The channel could not verify the sender (`MsgContext.SenderIdentityUnverified`). */
   senderIdentityUnverified?: boolean;
+  /** Answer matching requires native reply correlation (`MsgContext.RequireNativeReplyForAnswer`). */
+  requireNativeReplyForAnswer?: boolean;
 };
 
 export type CanonicalSentMessageHookContext = {
@@ -95,6 +101,7 @@ export function deriveInboundMessageHookContext(
     from: ctx.From ?? "",
     to: ctx.To,
     content,
+    ...(typeof ctx.PlainBody === "string" ? { plainBody: ctx.PlainBody } : {}),
     body: ctx.Body,
     bodyForAgent: ctx.BodyForAgent,
     transcript: ctx.Transcript,
@@ -105,6 +112,7 @@ export function deriveInboundMessageHookContext(
     messageId:
       overrides?.messageId ?? ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast,
     replyToMessageId: ctx.ReplyToIdFull ?? ctx.ReplyToId,
+    ...(Array.isArray(ctx.ReplyToIds) && ctx.ReplyToIds.length > 0 ? { replyToMessageIds: ctx.ReplyToIds } : {}),
     ...(ctx.PressedMessageId ? { pressedMessageId: ctx.PressedMessageId } : {}),
     senderId: ctx.SenderId,
     senderName: ctx.SenderName,
@@ -122,6 +130,7 @@ export function deriveInboundMessageHookContext(
     isGroup,
     groupId: isGroup ? conversationId : undefined,
     ...(ctx.SenderIdentityUnverified === true ? { senderIdentityUnverified: true } : {}),
+    ...(ctx.RequireNativeReplyForAnswer === true ? { requireNativeReplyForAnswer: true } : {}),
   };
 }
 
@@ -186,6 +195,12 @@ function deriveParentConversationId(canonical: CanonicalInboundMessageHookContex
 }
 
 function deriveConversationId(canonical: CanonicalInboundMessageHookContext): string | undefined {
+  // Email's `to`/`originatingTo` is our own mailbox, not the correspondent.
+  // `deriveInboundMessageHookContext` already resolved `conversationId` to
+  // `from`, so keep the correspondent here instead of falling back to `to`.
+  if (canonical.channelId === "email") {
+    return stripChannelPrefix(canonical.conversationId ?? canonical.from, "email");
+  }
   if (canonical.channelId === "discord") {
     const rawTarget = canonical.to ?? canonical.originatingTo ?? canonical.conversationId;
     const rawSender = canonical.from;
@@ -254,6 +269,7 @@ export function toPluginInboundClaimEvent(
   const context = toPluginInboundClaimContext(canonical);
   return {
     content: canonical.content,
+    ...(typeof canonical.plainBody === "string" ? { plainBody: canonical.plainBody } : {}),
     body: canonical.body,
     bodyForAgent: canonical.bodyForAgent,
     transcript: canonical.transcript,
@@ -273,6 +289,7 @@ export function toPluginInboundClaimEvent(
     ...(extras?.senderIdentityUnverified === true || canonical.senderIdentityUnverified === true
       ? { senderIdentityUnverified: true as const }
       : {}),
+    ...(canonical.requireNativeReplyForAnswer === true ? { requireNativeReplyForAnswer: true as const } : {}),
     metadata: {
       from: canonical.from,
       to: canonical.to,
@@ -287,6 +304,7 @@ export function toPluginInboundClaimEvent(
       channelName: canonical.channelName,
       groupId: canonical.groupId,
       replyToMessageId: canonical.replyToMessageId,
+      ...(canonical.replyToMessageIds ? { replyToMessageIds: canonical.replyToMessageIds } : {}),
       ...(canonical.pressedMessageId ? { pressedMessageId: canonical.pressedMessageId } : {}),
     },
   };

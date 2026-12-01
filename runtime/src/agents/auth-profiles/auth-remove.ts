@@ -29,7 +29,8 @@ import type { Logger } from "./account-identity.js";
 import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
 import { listAgentDirs } from "./onboard-status.js";
 import { deleteAuthProfile } from "./profiles.js";
-import { repairAuthProfileStoreReferences } from "./store.js";
+import { isRouterDerivedProfile, routerDerivedProfilesOf } from "./router-derived.js";
+import { loadAuthProfileStoreForAgent, repairAuthProfileStoreReferences } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 
 function removeProfileReferencesFromConfig(config: any, profileId: string): boolean {
@@ -64,17 +65,31 @@ function removeProfileReferencesFromConfig(config: any, profileId: string): bool
   return changed;
 }
 
+/** Why a router's derived account can't be removed on its own. */
+export const ROUTER_DERIVED_REMOVE_REFUSED =
+  "This account comes from the router: remove it in CLIProxyAPI (or take off its prefix there), or disconnect the router.";
+
+/** What the operator confirms when the router connection's own account still has derived accounts. */
+export function routerDerivedRemoveConfirmText(count: number): string {
+  const accounts = count === 1 ? "1 account" : `${count} accounts`;
+  return `This is the router's own account, and ${accounts} behind the router come from it. Remove it together with them? (Send the remove again with removeDerivedCount: ${count}.)`;
+}
+
 /**
  * Handle `onboard.auth.remove` RPC.
  *
  * Removes a profile from auth-profiles.json across all agents and from
  * runtime config files. Then restarts via SIGUSR1.
  */
+export type RouterDerivedRemoveConfirm = { derivedCount: number; derivedProfiles: string[] };
+
 export async function handleOnboardAuthRemove(params: {
   profileId?: unknown;
+  /** The operator's confirm to remove this many router accounts derived from the account with it (router S3). */
+  removeDerivedCount?: unknown;
   stateDir: string;
   log: Logger;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true } | { ok: false; error: string; confirm?: RouterDerivedRemoveConfirm }> {
   const { stateDir, log } = params;
 
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
@@ -134,11 +149,45 @@ export async function handleOnboardAuthRemove(params: {
   // resurrect divergent files for symlink-less agents. When opted out, remove
   // across all agent dirs.
   const agentDirs = isAuthSingleStore() ? [getCanonicalAuthDir()] : listAgentDirs(stateDir);
+  // A router's derived account (router full integration, S3) is the router's: it goes when the router stops listing
+  // the account, or with the whole connection, never on its own.
+  if (
+    agentDirs.some((agentDir) => isRouterDerivedProfile(loadAuthProfileStoreForAgent(agentDir).profiles, profileId))
+  ) {
+    return { ok: false, error: ROUTER_DERIVED_REMOVE_REFUSED };
+  }
+  // A router connection's own account takes its derived accounts with it, on the operator's confirm for them: left
+  // behind they would sit on a dead key.
+  // Each agent dir's own derived accounts: the write in each dir is held to that dir's count.
+  const derivedByDir = new Map(
+    agentDirs.map((agentDir) => [agentDir, routerDerivedProfilesOf(loadAuthProfileStoreForAgent(agentDir), profileId)]),
+  );
+  const derivedProfiles = [...new Set([...derivedByDir.values()].flat())];
+  const removeDerivedCount = typeof params.removeDerivedCount === "number" ? params.removeDerivedCount : undefined;
+  if (derivedProfiles.length > 0 && removeDerivedCount !== derivedProfiles.length) {
+    return {
+      ok: false,
+      error: routerDerivedRemoveConfirmText(derivedProfiles.length),
+      confirm: { derivedCount: derivedProfiles.length, derivedProfiles },
+    };
+  }
   let removed = 0;
   let removedProvider: string | undefined;
   for (const agentDir of agentDirs) {
     try {
-      const result = await deleteAuthProfile({ profileId, agentDir });
+      const result = await deleteAuthProfile({
+        profileId,
+        agentDir,
+        ...(derivedProfiles.length > 0 ? { withDerivedCount: derivedByDir.get(agentDir)?.length ?? 0 } : {}),
+      });
+      if (result.status === "derived_unconfirmed") {
+        // The router's accounts changed since the confirm was asked: ask again for the count there is now.
+        return {
+          ok: false,
+          error: routerDerivedRemoveConfirmText(result.derivedProfiles.length),
+          confirm: { derivedCount: result.derivedProfiles.length, derivedProfiles: result.derivedProfiles },
+        };
+      }
       if (result.status === "store_unavailable") {
         log.warn(`Failed to remove profile from ${agentDir}: auth profile storage unavailable`);
         return {

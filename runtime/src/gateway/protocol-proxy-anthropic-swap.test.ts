@@ -24,7 +24,12 @@ const world = vi.hoisted(() => ({
   /** The routing profile the harness key's session is bound to, with the providers it serves. */
   profiled: undefined as
     | undefined
-    | { profile: string; provider: string; served: Array<{ id: string; names: object }> },
+    | {
+        profile: string;
+        main?: string;
+        provider: string;
+        served: Array<{ id: string; provider?: string; names: object }>;
+      },
 }));
 const HARNESS_KEY = "ak_harness_session";
 
@@ -289,14 +294,16 @@ function makeRes(): FakeRes {
   return res;
 }
 
-/** Forwards `raw` through the strict endpoint as `keyId` and returns the body the upstream received. */
+/** Forwards `raw` through the strict endpoint as `keyId` and returns the body and URL the upstream received. */
 async function forward(
   raw: string,
   keyId?: string,
   route: "messages" | "count" = "messages",
-): Promise<{ sent: string; status: number }> {
+): Promise<{ sent: string; url: string; status: number }> {
   const sent: string[] = [];
-  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    urls.push(url);
     sent.push(typeof init.body === "string" ? init.body : "");
     return Promise.resolve({
       ok: true,
@@ -316,7 +323,7 @@ async function forward(
   const res = makeRes();
   await handle(makeReq(raw), res, keyId ? { apiKey: { id: keyId, name: "harness" } } : {});
   await res.settled;
-  return { sent: sent[0] ?? "", status: res.statusCode };
+  return { sent: sent[0] ?? "", url: urls[0] ?? "", status: res.statusCode };
 }
 
 describe("the strict endpoint holds a body to its row on a swap, and only then", () => {
@@ -391,5 +398,96 @@ describe("the strict endpoint holds a body to its row on a swap, and only then",
     expect((await forward(budgetBody(always().id), "ak_someone_else")).status).toBe(200);
     world.profiled = { profile: "claude-code", provider: always().provider, served: [{ id: always().id, names: {} }] };
     expect((await forward(budgetBody(always().id), HARNESS_KEY)).status).toBe(200);
+  });
+
+  it("routes a harness session's bare id to its custom provider profile, follows main on mixed profiles, and still 403s outside the profile", async () => {
+    const sharedId = always().id;
+    const anthropicOnlyId = "claude-anthropic-only-fixture";
+    const anthropicRow = {
+      ...served(always()),
+      id: `anthropic/${sharedId}`,
+      model: { ...served(always()).model, provider: "anthropic" },
+    };
+    const anthropicOnlyRow = {
+      ...served(always()),
+      id: `anthropic/${anthropicOnlyId}`,
+      model: { ...served(always()).model, provider: "anthropic", id: anthropicOnlyId },
+    };
+    const onePRow = {
+      ...served(always()),
+      id: `1p-provider/${sharedId}`,
+      model: {
+        ...served(always()).model,
+        provider: "1p-provider",
+        baseUrl: "https://providers.1p.dev",
+      },
+    };
+    inference.list.mockResolvedValue([anthropicRow, anthropicOnlyRow, onePRow]);
+
+    // 1p-provider-only profile: bare shared id forwards untouched to providers.1p.dev on messages and count_tokens.
+    world.main = { provider: "1p-provider", id: sharedId };
+    world.profiled = {
+      profile: "one-p",
+      main: sharedId,
+      provider: "1p-provider",
+      served: [{ id: sharedId, names: {} }],
+    };
+    const rawShared = budgetBody(sharedId);
+    const msg = await forward(rawShared, HARNESS_KEY, "messages");
+    expect(msg).toMatchObject({ status: 200, url: "https://providers.1p.dev/v1/messages", sent: rawShared });
+    const count = await forward(rawShared, HARNESS_KEY, "count");
+    expect(count).toMatchObject({
+      status: 200,
+      url: "https://providers.1p.dev/v1/messages/count_tokens",
+      sent: rawShared,
+    });
+
+    // Models outside the 1p-provider-only profile (both bare anthropic-only and qualified anthropic/*) still 403.
+    expect(await forward(budgetBody(anthropicOnlyId), HARNESS_KEY)).toMatchObject({ status: 403, url: "" });
+    expect(await forward(budgetBody(`anthropic/${sharedId}`), HARNESS_KEY)).toMatchObject({ status: 403, url: "" });
+
+    // Mixed profile follows the session's main provider.
+    world.main = { provider: "1p-provider", id: sharedId };
+    world.profiled = {
+      profile: "mixed",
+      main: sharedId,
+      provider: "1p-provider",
+      served: [
+        { id: sharedId, provider: "anthropic", names: {} },
+        { id: sharedId, provider: "1p-provider", names: {} },
+      ],
+    };
+    expect(await forward(rawShared, HARNESS_KEY)).toMatchObject({
+      status: 200,
+      url: "https://providers.1p.dev/v1/messages",
+    });
+
+    world.main = { provider: "anthropic", id: sharedId };
+    world.profiled = {
+      profile: "mixed",
+      main: sharedId,
+      provider: "anthropic",
+      served: [
+        { id: sharedId, provider: "1p-provider", names: {} },
+        { id: sharedId, provider: "anthropic", names: {} },
+      ],
+    };
+    expect(await forward(rawShared, HARNESS_KEY)).toMatchObject({
+      status: 200,
+      url: "https://api.anthropic.example/v1/messages",
+    });
+
+    // Anthropic-only profile is unchanged.
+    world.main = { provider: "anthropic", id: sharedId };
+    world.profiled = {
+      profile: "claude-code",
+      main: sharedId,
+      provider: "anthropic",
+      served: [{ id: sharedId, names: {} }],
+    };
+    expect(await forward(rawShared, HARNESS_KEY)).toMatchObject({
+      status: 200,
+      url: "https://api.anthropic.example/v1/messages",
+    });
   });
 });

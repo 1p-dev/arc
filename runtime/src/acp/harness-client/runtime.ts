@@ -106,6 +106,8 @@ export type ArcHarnessRuntimeDeps = {
   ownTurns?: LiveSessionDeps["ownTurns"];
   /** Where a harness's own subagents are kept as sessions (`subagent-sessions.ts`, the gateway's `harness-subagent-session.ts`). */
   subagents?: LiveSessionDeps["subagents"];
+  /** How a memory nudge is steered into a running turn (`acp/harness-nudge/deliver.ts`); none sends no nudges. */
+  nudge?: LiveSessionDeps["nudge"];
   /**
    * The clock of a harness on its own sign-in (its sign-in hook, `agents/harnesses/sign-in.ts`), and where what its
    * turns find of the sign-in is written (its account); tests give their own.
@@ -168,6 +170,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
+      ...(deps.nudge ? { nudge: deps.nudge } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
     };
@@ -584,6 +587,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     }
     if (!this.offersSteering(input)) {
       return "unsupported";
+    }
+    // Arc's own memory nudge never cuts a call: with one running as it would be written, it waits for the next seam.
+    if (session.nudgeRefusedNow(input.text)) {
+      log.info(`evt=harness-nudge-held session=${input.handle.sessionKey} calls=${session.toolCallsInFlight.length}`);
+      return "no-turn";
     }
     const text = steerTextWithCutNote({
       definition: session.plan.definition,

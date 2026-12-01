@@ -112,4 +112,28 @@ describe("dispatchAcceptedEmail", () => {
     ).rejects.toThrow("matched binding agent is unavailable");
     expect(harness.dispatchReplyFromConfig).not.toHaveBeenCalled();
   });
+
+  it("sets PlainBody without signature, sets RequireNativeReplyForAnswer, and orders ReplyToIds", async () => {
+    const harness = fakeRuntime({ agentId: "ali", accountId: "support" });
+    const outcome = acceptedOutcome();
+    outcome.message.bodyText = "1\n-- \nAlice\n\nOn Mon, Bot wrote:\n> Deploy to prod?";
+    outcome.message.strippedBodyText = "1\n-- \nAlice";
+    outcome.message.inReplyTo = "followup@example.org";
+    outcome.message.references = ["alert-root@example.org", "followup@example.org"];
+
+    await dispatchAcceptedEmail({
+      runtime: harness.runtime,
+      accountId: "support",
+      outcome,
+    });
+
+    const context = harness.finalizeInboundContext.mock.calls[0]?.[0];
+    expect(context.PlainBody).toBe("1");
+    expect(context.RawBody).toBe("1\n-- \nAlice\n\nOn Mon, Bot wrote:\n> Deploy to prod?");
+    expect(context.CommandBody).toContain("Subject: Help");
+    expect(context.CommandBody).toContain("\n\n1");
+    expect(context.RequireNativeReplyForAnswer).toBe(true);
+    expect(context.ReplyToId).toBe("followup@example.org");
+    expect(context.ReplyToIds).toEqual(["followup@example.org", "alert-root@example.org"]);
+  });
 });

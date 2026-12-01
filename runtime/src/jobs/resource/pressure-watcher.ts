@@ -2,7 +2,7 @@
 // episode-deduped pressure alerts into operator-channel deliveries.
 //
 //   notify      -> operator notification routed by urgency tier (external
-//                  channels via operator.json routing; in-app always).
+//                  channels via operator channel routing; in-app always).
 //   open-chat   -> the "a main chat spawns up" moment. The critical page is
 //                  sent FIRST (it must survive any guard-chat failure); then,
 //                  for memory, when openChatAtCritical is on (default), the
@@ -20,7 +20,7 @@ import {
   cancelOperatorRequest,
   notifyOpenChat,
   type OperatorRequestSource,
-  type Urgency,
+  type UrgencyInput,
 } from "../../channels/operator/registry.js";
 import {
   createLoopbackGatewaySubagentBackend,
@@ -32,6 +32,7 @@ import { formatMemoryPressureLine } from "../../infra/resource-memory-line.js";
 import { onResourceDiskAlert, onResourcePressureAlert } from "../../infra/resource-monitor.js";
 import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../../infra/resource-monitor.js";
 import { getSafeModeStatus } from "../../infra/resource-safe-mode.js";
+import { normalizeNotificationLevel } from "../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { startDiskSafeguardOrchestrationHandler } from "./disk-safeguard-orchestration.js";
 
@@ -240,8 +241,15 @@ function resolveConfiguredDefaultAgentId(api: PlayerOnePluginApi): string {
   }
 }
 
-async function notifyOnly(question: string, urgency: Urgency): Promise<void> {
-  const result = await askOperator({ question, source: SOURCE, urgency, expectReply: false });
+async function notifyOnly(question: string, urgency: UrgencyInput, reason?: string): Promise<void> {
+  const level = normalizeNotificationLevel(urgency);
+  const result = await askOperator({
+    question,
+    source: SOURCE,
+    urgency: level,
+    ...(level === "urgent" ? { reason: reason ?? "Resource pressure reached a critical level." } : {}),
+    expectReply: false,
+  });
   await cancelOperatorRequest({ requestId: result.requestId, reason: "notify_only" });
 }
 
@@ -285,7 +293,8 @@ async function postReduceLoadButton(api: PlayerOnePluginApi, event: ResourcePres
     agentId: resolveMainAgentId(api),
     buttonLabel: "Reduce load",
     source: SOURCE,
-    urgency: "critical",
+    urgency: "urgent",
+    reason: "Memory pressure requires immediate action to avoid an out-of-memory restart.",
   });
 }
 
@@ -296,7 +305,8 @@ async function postFreeDiskSpaceButton(api: PlayerOnePluginApi, event: ResourceD
     agentId: resolveConfiguredDefaultAgentId(api),
     buttonLabel: "Free disk space",
     source: SOURCE,
-    urgency: "critical",
+    urgency: "urgent",
+    reason: "Disk space is critically low and requires immediate cleanup.",
   });
 }
 
@@ -304,8 +314,12 @@ export async function handleAlert(api: PlayerOnePluginApi, event: ResourcePressu
   const { action } = event;
 
   if (action.kind === "notify" || action.kind === "recovered") {
-    const urgency: Urgency = action.kind === "recovered" ? "fyi" : action.tier;
-    await notifyOnly(noticeText(event), urgency);
+    const urgency: UrgencyInput = action.kind === "recovered" ? "low" : action.tier;
+    await notifyOnly(
+      noticeText(event),
+      urgency,
+      "Memory pressure reached a critical level and may interrupt running work.",
+    );
     return;
   }
 
@@ -314,7 +328,8 @@ export async function handleAlert(api: PlayerOnePluginApi, event: ResourcePressu
   if (event.openChatAtCritical) {
     await notifyOnly(
       `${openChatLead(event)}${topConsumerLine(event)} Starting a "resource guard" chat with the main agent to reduce load — see the chat list.`,
-      "critical",
+      "urgent",
+      "Memory pressure reached a critical level and a resource-guard chat is starting.",
     ).catch((err: unknown) => {
       api.logger.warn(`resource pressure page failed: ${String(err)}`);
     });
@@ -333,7 +348,8 @@ export async function handleAlert(api: PlayerOnePluginApi, event: ResourcePressu
   // is in-app only).
   await notifyOnly(
     `${openChatLead(event)}${topConsumerLine(event)} Open the app and use the "Reduce load" notification to engage the main agent.`,
-    "critical",
+    "urgent",
+    "Memory pressure requires immediate operator action to reduce load.",
   ).catch((err: unknown) => {
     api.logger.warn(`resource pressure page failed: ${String(err)}`);
   });
@@ -345,8 +361,8 @@ export async function handleDiskAlert(api: PlayerOnePluginApi, event: ResourceDi
   const { action } = event;
 
   if (action.kind === "notify" || action.kind === "recovered") {
-    const urgency: Urgency = action.kind === "recovered" ? "fyi" : action.tier;
-    await notifyOnly(diskNoticeText(event), urgency);
+    const urgency: UrgencyInput = action.kind === "recovered" ? "low" : action.tier;
+    await notifyOnly(diskNoticeText(event), urgency, "Disk space reached a critical level.");
     return;
   }
 
@@ -355,7 +371,8 @@ export async function handleDiskAlert(api: PlayerOnePluginApi, event: ResourceDi
   // auto-sends diskRecoveryPrompt as the operator's explicit authorisation.
   await notifyOnly(
     `${diskOpenChatLead(event)}${diskConsumersLine(event)} Open the app and use the "Free disk space" notification to engage the main agent.`,
-    "critical",
+    "urgent",
+    "Disk space is critically low and requires immediate operator action.",
   ).catch((err: unknown) => {
     api.logger.warn(`disk pressure page failed: ${String(err)}`);
   });

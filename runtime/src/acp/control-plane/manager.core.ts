@@ -37,6 +37,7 @@ import {
   resolveSessionIdentityFromMeta,
   resolveSessionIdentityReconcile,
 } from "../runtime/session-identity.js";
+import type { AcpSessionModelPin } from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -849,6 +850,7 @@ export class AcpSessionManager {
         identity: initializedIdentity,
         mode: input.mode,
         ...(Object.keys(effectiveRuntimeOptions).length > 0 ? { runtimeOptions: effectiveRuntimeOptions } : {}),
+        ...(input.effort && input.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
@@ -860,11 +862,22 @@ export class AcpSessionManager {
               packages: getOperatorExtensions().packages,
             })),
       };
+      // When the start named an explicit model, write the session's pin beside
+      // `acp.runtimeOptions.model` in the same row update so whoami and the
+      // composer read the started model immediately (T-adc7af567858).
+      const modelPin: AcpSessionModelPin | undefined =
+        input.pinModel && effectiveRuntimeOptions.model
+          ? {
+              ref: effectiveRuntimeOptions.model,
+              ...(input.modelInitiatedBy ? { initiatedBy: input.modelInitiatedBy } : {}),
+            }
+          : undefined;
       try {
         const persisted = await this.writeSessionMeta({
           cfg: input.cfg,
           sessionKey,
           mutate: () => meta,
+          ...(modelPin ? { modelPin } : {}),
           failOnError: true,
         });
         if (!persisted?.acp) {
@@ -1098,6 +1111,10 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: nextOptions,
+        clearEffortDefault: ["thought_level", "reasoning_effort", "effort"].some((effortKey) =>
+          Boolean(inferredPatch.backendExtras?.[effortKey]),
+        ),
+        ...(inferredPatch.model ? { modelPin: { ref: inferredPatch.model, clearIfUnqualified: true } } : {}),
       });
       return nextOptions;
     });
@@ -1129,6 +1146,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: nextOptions,
+        clearEffortDefault: validatedPatch.backendExtras !== undefined,
       });
       return nextOptions;
     });
@@ -1149,7 +1167,7 @@ export class AcpSessionManager {
         sessionKey,
       });
       const resolvedMeta = requireReadySessionMeta(resolution);
-      const { runtime, handle } = await this.ensureRuntimeHandle({
+      const { runtime, handle } = await this.resolveRuntimeHandleForClose({
         cfg: params.cfg,
         sessionKey,
         meta: resolvedMeta,
@@ -1168,6 +1186,8 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey,
         options: {},
+        clearEffortDefault: true,
+        modelPin: { clear: true },
       });
       return {};
     });
@@ -1922,7 +1942,7 @@ export class AcpSessionManager {
       let runtimeClosed = false;
       let runtimeNotice: string | undefined;
       try {
-        const { runtime, handle } = await this.ensureRuntimeHandle({
+        const { runtime, handle } = await this.resolveRuntimeHandleForClose({
           cfg: input.cfg,
           sessionKey,
           meta,
@@ -2014,6 +2034,37 @@ export class AcpSessionManager {
     });
   }
 
+  /**
+   * Resolves the runtime and handle for closing an existing session without calling `ensureSession` (avoiding
+   * spawning a new remote process stream just to close an uncached or already-ended session).
+   */
+  private async resolveRuntimeHandleForClose(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    meta: SessionAcpMeta;
+  }): Promise<{ runtime: AcpRuntime; handle: AcpRuntimeHandle }> {
+    const cached = this.getCachedRuntimeState(params.sessionKey);
+    if (cached) {
+      return { runtime: cached.runtime, handle: cached.handle };
+    }
+    const configuredBackend = (params.meta.backend || params.cfg.acp?.backend || "").trim();
+    const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey);
+    const runtimeOptions = resolveRuntimeOptionsFromMeta(params.meta);
+    const cwd = runtimeOptions.cwd ?? normalizeText(params.meta.cwd);
+    const ids = resolveRuntimeHandleIdentifiersFromIdentity(resolveSessionIdentityFromMeta(params.meta));
+    return {
+      runtime: backend.runtime,
+      handle: {
+        sessionKey: params.sessionKey,
+        backend: params.meta.backend || backend.id,
+        runtimeSessionName: params.meta.runtimeSessionName,
+        ...(cwd ? { cwd } : {}),
+        ...(ids.backendSessionId ? { backendSessionId: ids.backendSessionId } : {}),
+        ...(ids.agentSessionId ? { agentSessionId: ids.agentSessionId } : {}),
+      },
+    };
+  }
+
   private async ensureRuntimeHandle(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
@@ -2038,11 +2089,9 @@ export class AcpSessionManager {
       const agentMatches = cached.agent === agent;
       const modeMatches = cached.mode === mode;
       const cwdMatches = (cached.cwd ?? "") === (cwd ?? "");
+      const configMatches = backendMatches && agentMatches && modeMatches && cwdMatches;
       if (
-        backendMatches &&
-        agentMatches &&
-        modeMatches &&
-        cwdMatches &&
+        configMatches &&
         (await this.isCachedRuntimeHandleReusable({
           sessionKey: params.sessionKey,
           runtime: cached.runtime,
@@ -2057,6 +2106,11 @@ export class AcpSessionManager {
         };
       }
       this.clearCachedRuntimeState(params.sessionKey);
+      if (!configMatches) {
+        await cached.runtime.close({ handle: cached.handle, reason: "runtime-handle-replaced" }).catch((error) => {
+          logVerbose(`acp-manager: displaced runtime close failed for ${params.sessionKey}: ${String(error)}`);
+        });
+      }
     }
 
     this.enforceConcurrentSessionLimit({
@@ -2147,6 +2201,7 @@ export class AcpSessionManager {
       ...(nextIdentity ? { identity: nextIdentity } : {}),
       mode: params.meta.mode,
       ...(Object.keys(nextRuntimeOptions).length > 0 ? { runtimeOptions: nextRuntimeOptions } : {}),
+      ...(previousMeta.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
       ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
       state: previousMeta.state,
       lastActivityAt: now,
@@ -2256,12 +2311,15 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     options: AcpSessionRuntimeOptions;
+    clearEffortDefault?: boolean;
+    modelPin?: AcpSessionModelPin;
   }): Promise<void> {
     const normalized = normalizeRuntimeOptions(params.options);
     const hasOptions = Object.keys(normalized).length > 0;
     await this.writeSessionMeta({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
+      ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       mutate: (current, entry) => {
         if (!entry) {
           return null;
@@ -2277,6 +2335,11 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           runtimeOptions: hasOptions ? normalized : undefined,
+          ...(!params.clearEffortDefault &&
+          base.effortFromAgentDefault &&
+          normalized.backendExtras?.[HARNESS_EFFORT_CATEGORY]
+            ? { effortFromAgentDefault: true as const }
+            : {}),
           cwd: normalized.cwd,
           state: base.state,
           lastActivityAt: Date.now(),
@@ -2296,6 +2359,11 @@ export class AcpSessionManager {
     }
     if ((cached.cwd ?? "") !== (normalized.cwd ?? "")) {
       this.clearCachedRuntimeState(params.sessionKey);
+      await cached.runtime
+        .close({ handle: cached.handle, reason: "runtime-options-cwd-changed" })
+        .catch((error: unknown) => {
+          logVerbose(`acp-manager: runtime close after cwd change failed for ${params.sessionKey}: ${String(error)}`);
+        });
       return;
     }
     // Persisting options does not guarantee this process pushed all controls to the runtime.
@@ -2470,6 +2538,7 @@ export class AcpSessionManager {
           ...(base.identity ? { identity: base.identity } : {}),
           mode: base.mode,
           ...(base.runtimeOptions ? { runtimeOptions: base.runtimeOptions } : {}),
+          ...(base.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
           ...(base.cwd ? { cwd: base.cwd } : {}),
           state: params.state,
           lastActivityAt: Date.now(),
@@ -2519,6 +2588,7 @@ export class AcpSessionManager {
     cfg: PlayerOneConfig;
     sessionKey: string;
     mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
+    modelPin?: AcpSessionModelPin;
     failOnError?: boolean;
   }): Promise<SessionEntry | null> {
     try {
@@ -2526,6 +2596,7 @@ export class AcpSessionManager {
         cfg: params.cfg,
         sessionKey: params.sessionKey,
         mutate: params.mutate,
+        ...(params.modelPin ? { modelPin: params.modelPin } : {}),
       });
     } catch (error) {
       if (params.failOnError) {

@@ -1,7 +1,7 @@
 ---
 name: contacts-system
 tags: [contacts, contact, list, lists, directory, address-book, tags, admins, vips, reach, crud]
-description: "How the contacts directory (address book) is organized: named lists, contacts within each list, channel rows by priority and how the runtime picks which channel to reach someone on, free-form tags such as admins or VIPs, how inbound senders are matched to a contact, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
+description: "How the contacts directory (address book) is organized: named lists, contacts within each list, channel rows in order, and how a contact's mode picks which to reach them on, free-form tags such as admins or VIPs, how inbound senders are matched to a contact, and why one address cannot belong to two contacts in a list. For knowing who the system can reach or targeting a group; adding and editing contacts is contacts-manage."
 metadata:
   player-one:
     emoji: "📇"
@@ -33,12 +33,7 @@ Three things, in order:
    (list, kind) combination), free-form `metadata`, and a `tags`
    array for ad-hoc grouping.
 
-3. **Channel rows under each contact.** One row per way to reach the
-   person — telegram, email, whatsapp, slack, sms, web. Each row has
-   a `priority` (higher wins), an `urgencies` allowlist, an
-   `address` whose grammar depends on the channel
-   (`<chat_id>` / `<email>` / `session:<id>` / `new`), and an
-   optional `notifyVia` pointer for auto-mint web sessions.
+3. **Channel rows under each contact.** One row per way to reach the person — telegram, email, whatsapp, slack, sms, web. Each row has an `address` whose grammar depends on the channel, and shows what its channel can do. The rows' order is the order a mode tries them.
 
 ## Address uniqueness
 
@@ -75,21 +70,9 @@ differently.
 
 ## Routing — how the runtime picks a channel
 
-When a flow fires `rt.ask_human({target:{kind:"operator"}})` or
-`rt.notify_human({target:{kind:"contact", id:"..."}, urgency:"normal"})`,
-the runtime:
+Anything sent to a contact goes where that contact's mode in force says for its level. A contact with no modes of its own (most people other than the operator) gets the best one: the first row, in order, whose channel can deliver now. The operator is the primary operator contact and routes the same way.
 
-1. Looks up the contact (the primary operator of the list, or the
-   named contact).
-2. Filters that contact's channel rows to ones whose `urgencies`
-   accepts the ask's urgency (empty `urgencies` array = "any").
-3. Orders the survivors by `priority` descending.
-4. Picks the top row as the delivery destination.
-
-If no rows match the urgency, the call fails `no_route`. If no
-primary operator exists at all, the runtime falls back to
-"spawn-fresh mediator with no destination context" so the ask
-isn't blocked.
+If no channel can deliver (`no_route`), flow `ask_human` returns `no_destination` and `notify_human` returns `notify_no_destination`. If no primary operator exists at all, target resolution falls back to a fresh mediator with no destination context.
 
 ## Inbound enrichment
 

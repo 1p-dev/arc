@@ -184,7 +184,7 @@ describe("Deepgram's regions", () => {
 describe("the transcription providers' connections", () => {
   // Every provider the catalogue transcribes with can be connected from the
   // Accounts page (plan one-provider-connection, phase 5), since transcription
-  // takes its key from the connection and nothing else. Player One Provider is
+  // takes its key from the connection and nothing else. Player One Voice is
   // the platform's own, never connected by an operator.
   const NOT_CONNECTED_HERE = new Set(["player-one-voice"]);
 
@@ -207,7 +207,7 @@ describe("the transcription providers' connections", () => {
       expect(known, id).toBeDefined();
       expect(known.card?.auth, id).toBe("api_key");
       expect(known.agentConnectableAuth, id).toBe("api_key");
-      // GROQ_API_KEY is the platform's own key for Player One Provider, and no key in the environment calls a provider.
+      // GROQ_API_KEY is the platform's own key for Player One Voice, and no key in the environment calls a provider.
       expect(known.envVars, id).toBeUndefined();
       expect(knownProviderCardProblems(known), id).toEqual([]);
       expect(curatedDefaultFor(id, "transcription"), id).toBeDefined();

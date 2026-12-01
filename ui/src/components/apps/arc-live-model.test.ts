@@ -296,9 +296,9 @@ describe("Needs you", () => {
     expect(cards.map((card) => card.id)).toEqual(["oldest", "tie-a", "tie-b", "newest"]);
   });
 
-  it("is urgent only when the question is critical", () => {
-    const cards = model.needsOf(tree(), ["critical", "normal", "fyi", undefined, "major", "emergency"].map((urgency, i) => need("designer", 10 - i, { urgency })));
-    expect(cards.map((card) => card.urgent)).toEqual([true, false, false, false, false, false]);
+  it("is urgent for canonical urgent and legacy critical", () => {
+    const cards = model.needsOf(tree(), ["urgent", "critical", "normal", "low", "fyi", undefined, "major", "emergency"].map((urgency, i) => need("designer", 10 - i, { urgency })));
+    expect(cards.map((card) => card.urgent)).toEqual([true, true, false, false, false, false, false, false]);
   });
 
   it("is empty when the operator was asked nothing", () => {

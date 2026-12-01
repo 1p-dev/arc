@@ -43,20 +43,76 @@ export const NOTHING_KEPT_OUT: KeptOutProviders = new Map();
 export function resolveKeptOutProviders(params: {
   connectedIds: readonly string[];
   kind?: RoutableKind;
+  modelId?: string;
   now?: number;
 }): KeptOutProviders {
   const now = params.now ?? Date.now();
   const kind = params.kind ?? "chat";
-  const key = `${kind}:${[...params.connectedIds].toSorted().join("|")}`;
+  const modelKey = params.modelId?.trim().toLowerCase() ?? "";
+  const key = `${kind}:${modelKey}:${[...params.connectedIds].toSorted().join("|")}`;
   if (memo && memo.key === key && now - memo.at < KEPT_OUT_TTL_MS && now >= memo.at) {
     return memo.value;
   }
-  const value = readKeptOutProviders(params.connectedIds, kind, now);
+  const value = readKeptOutProviders(params.connectedIds, kind, now, params.modelId);
   memo = { key, at: now, value };
   return value;
 }
 
-function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKind, now: number): KeptOutProviders {
+/**
+ * Per-model kept-out lookup when a provider has per-model ownerBilling
+ * overrides (so a Pay per use model on a Flat rate connection is still held
+ * without billing consent). Returns `undefined` when the provider is routable
+ * for `modelId` or has no model-level override difference.
+ */
+export function resolveKeptOutForModel(params: {
+  provider: string;
+  modelId?: string;
+  kind?: RoutableKind;
+  now?: number;
+}): { hasModelOverride: boolean; keptOut?: KeptOutProvider } {
+  const kind = params.kind ?? "chat";
+  const now = params.now ?? Date.now();
+  try {
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    if (!store.ownerBilling || Object.keys(store.ownerBilling).length === 0) {
+      return { hasModelOverride: false };
+    }
+    const targetProvider = params.provider.trim().toLowerCase();
+    const hasOverride = Object.entries(store.ownerBilling).some(([profileId, setting]) => {
+      if (!setting?.models || Object.keys(setting.models).length === 0) {
+        return false;
+      }
+      const entry = store.profiles?.[profileId];
+      const owner =
+        typeof entry?.provider === "string" && entry.provider.trim()
+          ? entry.provider.trim().toLowerCase()
+          : profileId.split(":")[0]?.trim().toLowerCase();
+      return owner === targetProvider;
+    });
+    if (!hasOverride) {
+      return { hasModelOverride: false };
+    }
+    const answer = providerRoutability({
+      store,
+      provider: params.provider,
+      kind,
+      ...(params.modelId ? { modelId: params.modelId } : {}),
+      now,
+    });
+    return answer.routable
+      ? { hasModelOverride: true, keptOut: undefined }
+      : { hasModelOverride: true, keptOut: { reason: answer.reason, canBill: answer.canBill } };
+  } catch {
+    return { hasModelOverride: false };
+  }
+}
+
+function readKeptOutProviders(
+  connectedIds: readonly string[],
+  kind: RoutableKind,
+  now: number,
+  modelId?: string,
+): KeptOutProviders {
   try {
     const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
     const keptOut = new Map<string, KeptOutProvider>();
@@ -75,7 +131,13 @@ function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKin
       return keptOut.size > 0 ? keptOut : NOTHING_KEPT_OUT;
     }
     for (const provider of connectedIds) {
-      const answer = providerRoutability({ store, provider, kind, now });
+      const answer = providerRoutability({
+        store,
+        provider,
+        kind,
+        ...(modelId ? { modelId } : {}),
+        now,
+      });
       if (!answer.routable) {
         keptOut.set(provider, { reason: answer.reason, canBill: answer.canBill });
       }

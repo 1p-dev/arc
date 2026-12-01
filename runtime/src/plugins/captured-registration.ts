@@ -3,6 +3,7 @@ import type {
   ImageGenerationProviderPlugin,
   MediaUnderstandingProviderPlugin,
   PlayerOnePluginApi,
+  ProviderConnectionAttachment,
   ProviderPlugin,
   SpeechProviderPlugin,
   WebSearchProviderPlugin,
@@ -11,6 +12,7 @@ import type {
 export type CapturedPluginRegistration = {
   api: PlayerOnePluginApi;
   providers: ProviderPlugin[];
+  providerAttachments: ProviderConnectionAttachment[];
   speechProviders: SpeechProviderPlugin[];
   mediaUnderstandingProviders: MediaUnderstandingProviderPlugin[];
   imageGenerationProviders: ImageGenerationProviderPlugin[];
@@ -20,6 +22,7 @@ export type CapturedPluginRegistration = {
 
 export function createCapturedPluginRegistration(): CapturedPluginRegistration {
   const providers: ProviderPlugin[] = [];
+  const providerAttachments: ProviderConnectionAttachment[] = [];
   const speechProviders: SpeechProviderPlugin[] = [];
   const mediaUnderstandingProviders: MediaUnderstandingProviderPlugin[] = [];
   const imageGenerationProviders: ImageGenerationProviderPlugin[] = [];
@@ -28,6 +31,7 @@ export function createCapturedPluginRegistration(): CapturedPluginRegistration {
 
   return {
     providers,
+    providerAttachments,
     speechProviders,
     mediaUnderstandingProviders,
     imageGenerationProviders,
@@ -36,6 +40,9 @@ export function createCapturedPluginRegistration(): CapturedPluginRegistration {
     api: {
       registerProvider(provider: ProviderPlugin) {
         providers.push(provider);
+      },
+      registerProviderAttachment(attachment: ProviderConnectionAttachment) {
+        providerAttachments.push(attachment);
       },
       registerSpeechProvider(provider: SpeechProviderPlugin) {
         speechProviders.push(provider);

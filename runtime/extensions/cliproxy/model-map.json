@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "matchers": {
+    "stripThinkingSuffix": true,
+    "useOwnedByHint": true,
+    "normalizeClaudeDots": true
+  },
+  "entries": [
+    {
+      "routerId": "claude-opus-5-5",
+      "canonical": "anthropic/claude-opus-5-5",
+      "wire": "anthropic-messages"
+    },
+    {
+      "routerId": "claude-sonnet-5-5",
+      "canonical": "anthropic/claude-sonnet-5-5",
+      "wire": "anthropic-messages"
+    },
+    {
+      "routerId": "claude-haiku-5-5",
+      "canonical": "anthropic/claude-haiku-5-5",
+      "wire": "anthropic-messages"
+    },
+    {
+      "routerId": "claude-fable-5-2",
+      "canonical": "anthropic/claude-fable-5-2",
+      "wire": "anthropic-messages"
+    },
+    {
+      "routerId": "claude-fable-5-1",
+      "canonical": "anthropic/claude-fable-5-1",
+      "wire": "anthropic-messages"
+    },
+    {
+      "routerId": "gpt-6.2-astra",
+      "canonical": "openai/gpt-6.2-astra",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "gpt-6.2-sol",
+      "canonical": "openai/gpt-6.2-sol",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "gpt-6.1-terra",
+      "canonical": "openai/gpt-6.1-terra",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "gpt-6-sol",
+      "canonical": "openai/gpt-6-sol",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "gpt-6-luna",
+      "canonical": "openai/gpt-6-luna",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "gemini-4-neon",
+      "canonical": "google/gemini-4-neon",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "gemini-4-argon",
+      "canonical": "google/gemini-4-argon",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "gemini-4-carbon",
+      "canonical": "google/gemini-4-carbon",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "gemini-4-hydrogen",
+      "canonical": "google/gemini-4-hydrogen",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "gemini-3.8-flash",
+      "canonical": "google/gemini-3.8-flash",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "gemini-3.1-pro-preview",
+      "canonical": "google/gemini-3.1-pro-preview",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "gemini-3-flash-preview",
+      "canonical": "google/gemini-3-flash-preview",
+      "wire": "google-generative-ai"
+    },
+    {
+      "routerId": "grok-4.7",
+      "canonical": "xai/grok-4.7",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "grok-4.20-0309-reasoning",
+      "canonical": "xai/grok-4.20-0309-reasoning",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "grok-4.20-0309-non-reasoning",
+      "canonical": "xai/grok-4.20-0309-non-reasoning",
+      "wire": "openai-responses"
+    },
+    {
+      "routerId": "grok-build-0.1",
+      "canonical": "xai/grok-build-0.1",
+      "wire": "openai-completions"
+    }
+  ]
+}

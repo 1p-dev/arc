@@ -24,6 +24,11 @@ import {
   touchContactLastSeen,
 } from "../../../flowdown/runtime/contacts.js";
 import {
+  clearNotificationChannelsForTests,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+} from "../../../notifications/index.js";
+import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../player-one-db/orchestration-store.js";
@@ -463,5 +468,94 @@ describe("contacts.merge", () => {
       ok: false,
       data: { error: "missing_field" },
     });
+  });
+});
+
+describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
+  afterEach(() => {
+    clearNotificationChannelsForTests();
+  });
+
+  it("adds label/targetMetadata, reorders rows including self-registered channels, and refuses manual self-registered edits/deletes", async () => {
+    registerNotificationChannel(
+      createWebUiNotificationChannel({
+        hasConnectedBrowser: () => false,
+        emitAlert: () => {},
+      }),
+    );
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    expect(opRes.ok).toBe(true);
+    const opId = (opRes.data.contact as { id: string }).id;
+    expect(opRes.data.cardChannels).toEqual([
+      expect.objectContaining({ id: "self:in-app", channel: "in-app", selfRegistered: true }),
+    ]);
+
+    const add1 = await call(handlers, "contacts.channels.add", {
+      contactId: opId,
+      channel: "telegram",
+      address: "100000001",
+      label: "personal",
+      targetMetadata: { note: "main" },
+    });
+    expect(add1.ok).toBe(true);
+    const row1 = add1.data.channel as { id: string; label: string; targetMetadata: Record<string, string> };
+    expect(row1.label).toBe("personal");
+    expect(row1.targetMetadata).toEqual({ note: "main" });
+
+    const add2 = await call(handlers, "contacts.channels.add", {
+      contactId: opId,
+      channel: "email",
+      address: "op@example.com",
+    });
+    expect(add2.ok).toBe(true);
+    const row2 = add2.data.channel as { id: string };
+
+    // Manual add/update/delete on self-registered channel is refused cleanly.
+    expect(
+      await call(handlers, "contacts.channels.add", { contactId: opId, channel: "in-app", address: "browser" }),
+    ).toMatchObject({ ok: false, data: { error: "self_registered_channel_managed_by_device" } });
+    expect(await call(handlers, "contacts.channels.update", { id: "self:in-app", label: "x" })).toMatchObject({
+      ok: false,
+      data: { error: "self_registered_channel_managed_by_device" },
+    });
+    expect(await call(handlers, "contacts.channels.delete", { id: "self:in-app" })).toMatchObject({
+      ok: false,
+      data: { error: "self_registered_channel_managed_by_device" },
+    });
+
+    // Reorder puts self:in-app first, then email, then telegram.
+    const reordered = await call(handlers, "contacts.channels.reorder", {
+      contactId: opId,
+      orderedRowIds: ["self:in-app", row2.id, row1.id],
+    });
+    expect(reordered.ok, JSON.stringify(reordered.data)).toBe(true);
+    const channels = reordered.data.channels as Array<{
+      id: string;
+      channel: string;
+      position: number;
+      selfRegistered: boolean;
+    }>;
+    expect(channels.map((c) => ({ channel: c.channel, position: c.position, self: c.selfRegistered }))).toEqual([
+      { channel: "in-app", position: 0, self: true },
+      { channel: "email", position: 1, self: false },
+      { channel: "telegram", position: 2, self: false },
+    ]);
+
+    // Persisted self-registered marker row is still protected from edit/delete.
+    expect(await call(handlers, "contacts.channels.delete", { id: channels[0].id })).toMatchObject({
+      ok: false,
+      data: { error: "self_registered_channel_managed_by_device" },
+    });
+
+    // Foreign / unknown row id is refused cleanly.
+    const other = createContact({ displayName: "Other", kind: "customer" });
+    const otherRow = addChannel({ contactId: other.id, channel: "email", address: "other@example.com" });
+    expect(
+      await call(handlers, "contacts.channels.reorder", {
+        contactId: opId,
+        orderedRowIds: [otherRow.id],
+      }),
+    ).toMatchObject({ ok: false, data: { error: "not_found" } });
   });
 });

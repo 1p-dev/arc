@@ -3,6 +3,7 @@ import type { ProviderAccount } from "../catalog/catalogue-format.js";
 import { curatedProviderAccount } from "../catalog/curated-models.js";
 import { accountPlanZeroesCost } from "./account-plan-predicate.js";
 import { type AuthProfileStore, ensureAuthProfileStore } from "./auth-profiles.js";
+import { accountOwnerBillingSetting, supportsOwnerBillingProvider } from "./auth-profiles/owner-billing-read.js";
 
 /**
  * The cost seam for an account on a plan.
@@ -53,6 +54,14 @@ function zeroCost(): Model<Api>["cost"] {
 // every existing caller.
 export { accountPlanZeroesCost };
 
+/** Where the account-plan check reads the auth store from: a store in hand, a shared loader, or `agentDir`. */
+export type AccountPlanStoreSource = {
+  store?: AuthProfileStore;
+  /** Called only when the answer depends on the account; share one across rows to read the store once. */
+  loadStore?: () => AuthProfileStore;
+  agentDir?: string;
+};
+
 /** True when the answer for this provider depends on which account serves it. */
 function planDependsOnAccount(account: ProviderAccount | undefined): boolean {
   return account?.plan === "oauth" || account?.accountPlan === true || account?.planUnlessDeclined === true;
@@ -66,35 +75,46 @@ function planDependsOnAccount(account: ProviderAccount | undefined): boolean {
  *
  * `auth` is the resolution the call used; only its `profileId` is read. Pass
  * the auth store when the caller holds one; otherwise it is loaded from
- * `agentDir`, and only when the answer depends on the account.
+ * `agentDir`, and only when the answer depends on the account. A caller that
+ * prices many rows passes `loadStore` instead, a loader it shares across them,
+ * so the store is read once per list rather than once per row (T-1480b818ebe6).
  */
 export function accountServesOnPlan(
   provider: string,
   auth: { profileId?: string } | null | undefined,
-  source: { store?: AuthProfileStore; agentDir?: string } = {},
+  source: AccountPlanStoreSource = {},
+  modelId?: string,
 ): boolean {
   const account = curatedProviderAccount(provider);
   if (account?.plan === "always" && account.planUnlessDeclined !== true) {
     return true;
   }
   const profileId = auth?.profileId;
-  if (!profileId || !planDependsOnAccount(account)) {
+  const ownerConfigurable = supportsOwnerBillingProvider(provider);
+  if (!profileId || (!planDependsOnAccount(account) && !ownerConfigurable)) {
     // With no stored account to have declined (an env key), a provider on a
     // plan unless declined stays on it.
     return account?.plan === "always";
   }
-  const store = source.store ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
-  return accountPlanZeroesCost(provider, store?.profiles?.[profileId]);
+  const store =
+    source.store ?? source.loadStore?.() ?? ensureAuthProfileStore(source.agentDir, { allowKeychainPrompt: false });
+  return accountPlanZeroesCost(
+    provider,
+    store?.profiles?.[profileId],
+    accountOwnerBillingSetting(store, profileId),
+    modelId,
+  );
 }
 
 /**
  * The model to hand the provider call: with a zero cost when the account that
- * serves it is on a plan, otherwise the model unchanged (the same object).
+ * serves it is on a plan (or marked Flat rate / Free by the operator),
+ * otherwise the model unchanged (the same object).
  */
 export function applyAccountPlanCost<T extends Model<Api>>(
   model: T,
   auth: { profileId?: string } | null | undefined,
-  source: { store?: AuthProfileStore; agentDir?: string } = {},
+  source: AccountPlanStoreSource = {},
 ): T {
-  return accountServesOnPlan(model.provider, auth, source) ? { ...model, cost: zeroCost() } : model;
+  return accountServesOnPlan(model.provider, auth, source, model.id) ? { ...model, cost: zeroCost() } : model;
 }

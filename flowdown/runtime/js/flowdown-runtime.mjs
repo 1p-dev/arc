@@ -356,6 +356,7 @@ export class FlowdownRuntime {
       idleTimeoutMs: options.idleTimeoutMs ?? undefined,
       hardTimeoutMs: options.hardTimeoutMs ?? undefined,
       urgency: options.urgency ?? undefined,
+      reason: optionalString(options.reason) ?? undefined,
       metadata: options.metadata ?? null,
       greeting: optionalString(options.greeting) ?? undefined,
       idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
@@ -385,6 +386,7 @@ export class FlowdownRuntime {
       target: options.target,
       message: requiredString(options.message, "message"),
       urgency: options.urgency ?? undefined,
+      reason: optionalString(options.reason) ?? undefined,
       subject: optionalString(options.subject) ?? undefined,
       idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
     });

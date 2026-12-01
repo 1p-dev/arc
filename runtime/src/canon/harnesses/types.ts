@@ -195,6 +195,41 @@ export type HarnessSteeringMode = { via: "session-prompt"; seen: string };
 export type HarnessNoticeKind = "usage-limit" | "rate-limit";
 
 /**
+ * Capabilities a coding harness declares for Arc's central orchestration systems, such as the memory nudges
+ * (`acp/harness-nudge/`, T-f557a90b9645). Data-only declarations; optional everywhere.
+ */
+export type HarnessCapabilities = {
+  /** Whether/how the harness reports live context fill (e.g. ACP `usage_update { used, size }`). */
+  contextFill?: {
+    reports: boolean;
+    source?: string;
+  };
+  /**
+   * Whether the harness can compact its own context on demand, or exposes compaction lifecycle hooks; and, for the
+   * memory nudges (`acp/harness-nudge/`), how Arc sees that it compacted and where it compacts:
+   *
+   * - `call`: the title of the tool call it reports a compaction as (Claude Code's and Codex's adapters report one,
+   *   titled "Compact conversation", kind `think`, when the client declares no ACP compaction capability, as Arc
+   *   does not). Absent: a fall of `used` to under half of its last value is read as one.
+   * - `at`: where it compacts on its own, against the `size` it reports: `reserveTokens` short of it, or a `fraction`
+   *   of it. Absent: Arc does not know, and sends no notice before it compacts.
+   * - `seen`: where those were read.
+   */
+  compaction?: {
+    onDemand: boolean;
+    hooks?: readonly ("pre-compact" | "post-compact" | "session-start-compact")[];
+    call?: { title: string };
+    at?: { reserveTokens: number } | { fraction: number };
+    seen?: string;
+  };
+  /** How a mid-turn nudge can be delivered (reusing the harness's existing steer mechanism). */
+  steer?: {
+    mode: "acp-steering" | "session-prompt" | "stop-and-resume" | "next-prompt";
+    cutsToolCalls?: boolean;
+  };
+};
+
+/**
  * A model a harness on its own sign-in offers, by the value its session's model option takes (`value`, its base model:
  * the effort is a separate option) and its own name for it. `catalogue` is the catalogue row it is (`provider/model`),
  * only where the catalogue has a current row for that very model, and for display only: the picker shows that row's
@@ -367,6 +402,8 @@ export type HarnessDefinition = {
       limitRecord?: { metaKey: string; failureDataKey?: string };
       failureKind?: { field: string; kinds: Readonly<Partial<Record<string, HarnessNoticeKind>>> };
     };
+    /** Capabilities declared for central orchestration, such as the memory nudges (`acp/harness-nudge/`, T-f557a90b9645). */
+    capabilities?: HarnessCapabilities;
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };

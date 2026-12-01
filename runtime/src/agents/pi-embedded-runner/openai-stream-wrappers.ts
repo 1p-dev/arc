@@ -386,3 +386,69 @@ export function createOpenAICodexEffortWrapper(
     });
   };
 }
+
+/**
+ * Minimal placeholder sent in top-level `instructions` on `openai-codex-responses`.
+ * ChatGPT's Codex backend refuses calls whose `instructions` field is missing or empty,
+ * so the field stays present as this fixed stub while the real system prompt rides in
+ * `input[0]` as a `developer` message.
+ */
+export const OPENAI_CODEX_STUB_INSTRUCTIONS = "You are a helpful assistant.";
+
+function isMatchingDeveloperMessage(item: unknown, text: string): boolean {
+  if (!item || typeof item !== "object") {
+    return false;
+  }
+  const record = item as { role?: unknown; content?: unknown };
+  if (record.role !== "developer") {
+    return false;
+  }
+  if (typeof record.content === "string") {
+    return record.content === text;
+  }
+  if (!Array.isArray(record.content) || record.content.length !== 1) {
+    return false;
+  }
+  const block = record.content[0] as { type?: unknown; text?: unknown } | undefined;
+  return block?.type === "input_text" && block.text === text;
+}
+
+/**
+ * Move the standing system prompt out of top-level `instructions` and into
+ * `input[0]` as a `developer` message on `openai-codex-responses`.
+ *
+ * OpenAI's GPT-6.2 Responses pipeline evaluates top-level `instructions` after
+ * `input`, so any growth in `input` shifts the entire system prompt past the
+ * cached prefix and re-bills it uncached on every call (2026-11-29 live check
+ * on `openai-codex/gpt-6.2-sol`: 0% hit with `instructions`, 97.2% hit with a
+ * leading `developer` message). Because `onPayload` runs before pi-ai's
+ * WebSocket continuation snapshots `fullBody`, both SSE and WebSocket delta
+ * paths keep a matching prefix.
+ */
+export function createOpenAICodexDeveloperInstructionsWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    if (model.api !== "openai-codex-responses") {
+      return underlying(model, context, options);
+    }
+    return streamWithPayloadPatch(underlying, model, context, options, (payloadObj) => {
+      const instructions = payloadObj.instructions;
+      if (typeof instructions !== "string" || !instructions.trim() || instructions === OPENAI_CODEX_STUB_INSTRUCTIONS) {
+        return;
+      }
+      if (!Array.isArray(payloadObj.input)) {
+        return;
+      }
+      if (!isMatchingDeveloperMessage(payloadObj.input[0], instructions)) {
+        payloadObj.input = [
+          {
+            role: "developer",
+            content: [{ type: "input_text", text: instructions }],
+          },
+          ...payloadObj.input,
+        ];
+      }
+      payloadObj.instructions = OPENAI_CODEX_STUB_INSTRUCTIONS;
+    });
+  };
+}

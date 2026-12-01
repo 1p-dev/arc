@@ -34,6 +34,7 @@ import {
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
 import { writeNewAccountPlacements } from "./routability.js";
+import { isRouterDerivedProfile, routerDerivedProfilesOf } from "./router-derived.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -442,6 +443,8 @@ export async function upsertAuthProfileWithLock(params: {
   holdBillingUses?: boolean;
   /** The add is the operator's own: a new key's uses it switches on carry their yes (account-yes.ts). */
   yes?: YesSource;
+  /** Clear any operator-set ownerBilling on this profile (used when a non-operator replaces a key, A-1129-01). */
+  clearOwnerBilling?: boolean;
 }): Promise<AuthProfileStore | null> {
   return await upsertAuthProfileWithLockInternal(params);
 }
@@ -566,6 +569,7 @@ async function upsertAuthProfileWithLockInternal(params: {
   agentDir?: string;
   holdBillingUses?: boolean;
   yes?: YesSource;
+  clearOwnerBilling?: boolean;
 }): Promise<AuthProfileStore | null> {
   const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
@@ -574,6 +578,7 @@ async function upsertAuthProfileWithLockInternal(params: {
       applyAuthProfileUpdate(store, params.profileId, params.credential, {
         holdBillingUses: params.holdBillingUses,
         ...(params.yes ? { yes: params.yes } : {}),
+        ...(params.clearOwnerBilling ? { clearOwnerBilling: true } : {}),
       });
       return true;
     },
@@ -634,7 +639,7 @@ function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
   credential: AuthProfileCredential, // secret-scan-ok: credential shape only
-  options?: { holdBillingUses?: boolean; yes?: YesSource },
+  options?: { holdBillingUses?: boolean; yes?: YesSource; clearOwnerBilling?: boolean },
 ): void {
   const isNew = !(profileId in store.profiles);
   store.profiles[profileId] = carryForwardOperatorMetadata(
@@ -644,6 +649,15 @@ function applyAuthProfileUpdate(
   if (isNew) {
     appendNewProfileToExplicitOrder(store, profileId, credential.provider);
     placeNewApiKey(store, profileId, options);
+  }
+  if (options?.clearOwnerBilling && store.ownerBilling && profileId in store.ownerBilling) {
+    const next = { ...store.ownerBilling };
+    delete next[profileId];
+    if (Object.keys(next).length > 0) {
+      store.ownerBilling = next;
+    } else {
+      delete store.ownerBilling;
+    }
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[profileId];
@@ -1241,20 +1255,37 @@ export type DeletedAuthProfile = {
 export type DeleteAuthProfileResult =
   | { status: "deleted"; profile: DeletedAuthProfile }
   | { status: "not_found" }
-  | { status: "store_unavailable" };
+  | { status: "store_unavailable" }
+  /** A router connection's own account with derived accounts, and no confirm for that many (router S3). */
+  | { status: "derived_unconfirmed"; derivedProfiles: string[] };
 
 /** Delete one credential and every reference to it in one locked store update. */
 export async function deleteAuthProfile(params: {
   profileId: string;
   agentDir?: string;
+  /**
+   * Also remove, in the same write, the router accounts derived from this one (router full integration, S3): the
+   * caller has the operator's confirm for exactly this many. A different count removes nothing.
+   */
+  withDerivedCount?: number;
 }): Promise<DeleteAuthProfileResult> {
   let deleted: DeletedAuthProfile | null = null;
+  let unconfirmed: string[] | undefined;
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
       const credential = store.profiles[params.profileId];
       if (!credential) {
         return false;
+      }
+      const derived = routerDerivedProfilesOf(store, params.profileId);
+      if (derived.length > 0 && params.withDerivedCount !== derived.length) {
+        // The derived accounts would be left on a dead key: nothing is removed without the confirm for them.
+        unconfirmed = derived;
+        return false;
+      }
+      for (const profileId of derived) {
+        delete store.profiles[profileId];
       }
       if (credential.type === "oauth") {
         const account = readStoredAccounts(store)[params.profileId];
@@ -1284,6 +1315,9 @@ export async function deleteAuthProfile(params: {
   if (!updated) {
     return { status: "store_unavailable" };
   }
+  if (unconfirmed) {
+    return { status: "derived_unconfirmed", derivedProfiles: unconfirmed };
+  }
   if (!deleted) {
     return { status: "not_found" };
   }
@@ -1301,12 +1335,20 @@ export async function deleteAuthProfile(params: {
 export async function deleteAuthProfilesForProvider(params: {
   provider: string;
   agentDir?: string;
-}): Promise<{ status: "updated"; removedProfiles: string[] } | { status: "store_unavailable" }> {
+}): Promise<
+  { status: "updated"; removedProfiles: string[]; derivedProfiles: string[] } | { status: "store_unavailable" }
+> {
   const providerKey = normalizeProviderIdForAuth(params.provider);
   const removed: string[] = [];
+  // Router-derived accounts share the connection's key: no Vault item of their own (router full integration, S3).
+  const derived: string[] = [];
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
+      // Read before any removal: a derived account's connection may be removed first in this same loop.
+      const derivedBefore = new Set(
+        Object.keys(store.profiles).filter((profileId) => isRouterDerivedProfile(store.profiles, profileId)),
+      );
       for (const [profileId, cred] of Object.entries(store.profiles)) {
         if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
           // Record the removal so the external CLI sync cannot resurrect the
@@ -1326,6 +1368,9 @@ export async function deleteAuthProfilesForProvider(params: {
                 removedAt: Date.now(),
               },
             };
+          }
+          if (derivedBefore.has(profileId)) {
+            derived.push(profileId);
           }
           delete store.profiles[profileId];
           removed.push(profileId);
@@ -1374,7 +1419,7 @@ export async function deleteAuthProfilesForProvider(params: {
   if (!updated) {
     return { status: "store_unavailable" };
   }
-  return { status: "updated", removedProfiles: removed };
+  return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }
 
 export async function markAuthProfileGood(params: {

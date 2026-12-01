@@ -7,7 +7,8 @@ import type {
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import { clampEffortLevel, curatedTokenizerFamily, effortSpecForModel } from "../catalog/curated-models.js";
+import { clampEffortLevel, curatedTokenizerFamily } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { retryAsync } from "../infra/retry.js";
 import { resolveProviderMessagesForward } from "../plugins/provider-runtime.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
@@ -15,6 +16,9 @@ import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effort.js";
+import { withRouterAccountPrefix } from "./providers/router-account-prefix.js";
+import type { RouterAccountRoute } from "./providers/router-provider.types.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
 
@@ -33,11 +37,13 @@ import { reportSystemUsage } from "./usage-sink.js";
  * A model with no reasoning surface at all resolves to "off", which is correct
  * rather than a fallback.
  */
-export function resolveCompactorReasoningLevel(model: Model<Api>): string {
-  const spec = effortSpecForModel({
+export function resolveCompactorReasoningLevel(model: Model<Api>, cfg?: PlayerOneConfig): string {
+  const spec = resolveEffectiveEffortSpecOrDerived({
     provider: model.provider,
-    id: model.id,
+    modelId: model.id,
+    api: model.api,
     reasoning: model.reasoning,
+    ...(cfg !== undefined ? { cfg } : {}),
   });
   return clampEffortLevel("minimal", spec);
 }
@@ -159,8 +165,15 @@ export async function runPlayerOneCompactorCall(params: {
    */
   enforceSourcePreflight?: boolean;
   complete?: CompleteSimpleLike;
+  /** Optional config for resolving configured custom provider effort/thinking rows. */
+  cfg?: PlayerOneConfig;
   /** The session being compacted: the call's usage is recorded under it. */
   sessionKey?: string;
+  /**
+   * The compacted session's account is one derived from an account behind a router (full-integration S5): the call
+   * names `<prefix>/<model>` too, so the same account serves it and Arc books it where it ran.
+   */
+  routerAccount?: RouterAccountRoute;
 }): Promise<PlayerOneCompactorCallResult> {
   const budget = resolveCompactorInputBudget({
     contextWindowTokens: params.contextWindowTokens,
@@ -192,7 +205,7 @@ export async function runPlayerOneCompactorCall(params: {
     ],
   };
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
-  const reasoning = resolveCompactorReasoningLevel(params.model);
+  const reasoning = resolveCompactorReasoningLevel(params.model, params.cfg);
   // The request is shaped from the row at the compactor's level, as every
   // other one-shot call's is (simple-completion-transport.ts): pi-ai alone
   // sends an adaptive Claude row a thinking budget, which Opus 5.5 and the
@@ -206,7 +219,11 @@ export async function runPlayerOneCompactorCall(params: {
   const sendModel =
     params.model.api === "ollama"
       ? params.model
-      : prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel });
+      : prepareModelForSimpleCompletion({
+          model: params.model,
+          thinking: reasoning as ThinkLevel,
+          ...(params.cfg !== undefined ? { cfg: params.cfg } : {}),
+        });
   // Ask for the target, bounded only by what the model can physically emit.
   //
   // This used to shrink the answer by subtracting our ESTIMATE of the source
@@ -249,7 +266,7 @@ export async function runPlayerOneCompactorCall(params: {
   try {
     response = await retryAsync(
       async () => {
-        const attempt = await invoke(sendModel, context, {
+        const sendOptions: SimpleStreamOptions = {
           apiKey: params.apiKey,
           // The client version for this model, when the catalogue raises it.
           headers:
@@ -268,7 +285,12 @@ export async function runPlayerOneCompactorCall(params: {
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
           reasoning: reasoning as SimpleStreamOptions["reasoning"],
-        });
+        };
+        const attempt = await invoke(
+          sendModel,
+          context,
+          params.routerAccount ? withRouterAccountPrefix(sendOptions, params.routerAccount) : sendOptions,
+        );
         // completeSimple RESOLVES provider failures as a response with
         // stopReason "error" rather than throwing. Mapping that to a throw
         // used to happen AFTER this retry block, so the three attempts never
