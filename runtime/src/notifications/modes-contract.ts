@@ -6,7 +6,7 @@
  * or store imports so N-05, N-06, N-07, and N-09 can import cleanly.
  */
 
-import type { NotificationLevel } from "./contract.js";
+import { readOperatorRoutingForLevel, type NotificationLevel } from "./contract.js";
 
 export const ALL_CHANNELS_REF = "*";
 export const MODE_ROW_REF_PREFIX = "row:";
@@ -424,35 +424,6 @@ function appendUniqueChannelRefs(base: readonly string[], extras: readonly strin
   return result;
 }
 
-/**
- * Read one level's routing list from an `operator.json` routing map.
- * Accepts canonical keys (`urgent`, `normal`, `low`) first and falls back to legacy
- * aliases (`critical` for `urgent`, `fyi` for `low`) only when the canonical key is
- * absent (`undefined`).
- *
- * TODO(#681): replace this local helper with the shared `readOperatorRoutingForLevel`
- * exported from `./index.js` once #681 merges.
- */
-function readOperatorRoutingForLevelLocal(
-  routing: LegacyOperatorRouting | undefined,
-  level: NotificationLevel,
-): readonly string[] | undefined {
-  if (!routing) {
-    return undefined;
-  }
-  const canonical = routing[level];
-  if (canonical !== undefined) {
-    return canonical;
-  }
-  if (level === "urgent") {
-    return routing.critical;
-  }
-  if (level === "low") {
-    return routing.fyi;
-  }
-  return undefined;
-}
-
 function pickOperatorRoutingList(
   routing: LegacyOperatorRouting | undefined,
   level: NotificationLevel,
@@ -460,7 +431,7 @@ function pickOperatorRoutingList(
   if (!routing) {
     return [];
   }
-  const explicit = readOperatorRoutingForLevelLocal(routing, level);
+  const explicit = readOperatorRoutingForLevel(routing, level);
   if (Array.isArray(explicit) && explicit.length > 0) {
     return explicit;
   }

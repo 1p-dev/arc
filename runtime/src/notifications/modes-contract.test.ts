@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mergeOperatorRouting, readOperatorRoutingForLevel } from "./contract.js";
 import {
   ALL_CHANNELS_REF,
   buildCurrentModeRouting,
@@ -415,6 +416,23 @@ describe("starting set and real operator.json day-one parity", () => {
     expect(explicitEmptyCanonical).toEqual({
       urgent: { channels: ["telegram", "push", "in-app"], strategy: "all-at-once" },
       normal: { channels: ["telegram", "push", "in-app"], strategy: "all-at-once" },
+      low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
+    });
+  });
+
+  it("seeds Current via shared readOperatorRoutingForLevel after a canonical routing write (N-08 P3-10)", () => {
+    const afterToggle = mergeOperatorRouting(OPERATOR_JSON_FIXTURE.routing, {
+      urgent: ["telegram", "in-app", "slack"],
+    });
+    expect(afterToggle).not.toHaveProperty("critical");
+    expect(afterToggle).not.toHaveProperty("fyi");
+    expect(readOperatorRoutingForLevel(afterToggle, "urgent")).toEqual(["telegram", "in-app", "slack"]);
+    expect(readOperatorRoutingForLevel(afterToggle, "normal")).toEqual(["telegram", "in-app"]);
+    expect(readOperatorRoutingForLevel(afterToggle, "low")).toEqual(["telegram"]);
+
+    expect(buildCurrentModeRouting(afterToggle)).toEqual({
+      urgent: { channels: ["telegram", "in-app", "slack", "push"], strategy: "all-at-once" },
+      normal: { channels: ["telegram", "in-app", "push"], strategy: "all-at-once" },
       low: { channels: ["telegram", "in-app"], strategy: "all-at-once" },
     });
   });
