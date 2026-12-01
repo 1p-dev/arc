@@ -44,7 +44,7 @@ import {
   type UsageRollupRow,
 } from "../usage-db/store.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
-import { withRouterAccountLabelsFor } from "./usage-router-labels.js";
+import { withRouterAccountLabelsFor, withSignInEmailsFor } from "./usage-router-labels.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -533,7 +533,12 @@ export const usageHandlers: GatewayRequestHandlers = {
     }
     // A router's account labels are emails: only the operator's own client keeps them (T-49ef6bd6b11d).
     const shown = withRouterAccountLabelsFor(summary, client);
-    respond(true, signIns.length > 0 ? { ...shown, providers: [...shown.providers, ...signIns] } : shown, undefined);
+    const ownSignIns = withSignInEmailsFor(signIns, client);
+    respond(
+      true,
+      ownSignIns.length > 0 ? { ...shown, providers: [...shown.providers, ...ownSignIns] } : shown,
+      undefined,
+    );
   },
   "usage.clients": async ({ respond }) => {
     // Per-client call/token counters for external callers of the OpenAI-compat
