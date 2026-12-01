@@ -751,4 +751,30 @@ describe("createNodesTool on a Sidekick phone", () => {
       );
     }
   });
+
+  it("sends a raw invoke of the other phone verbs to their own actions, so who asks and why cannot be left out", async () => {
+    const tool = createNodesTool({ allowMediaInvokeCommands: true });
+    const verbs = {
+      "location.get": "location_get",
+      "calendar.events": "calendar_events",
+      "contacts.pick": "contacts_pick",
+      "reminders.list": "reminders_list",
+      "reminders.propose": "reminders_add",
+      "clipboard.read": "clipboard_read",
+      "place.watch": "place_watch",
+      "place.list": "place_list",
+      "Place.Unwatch": "place_unwatch",
+    };
+    for (const [invokeCommand, action] of Object.entries(verbs)) {
+      await expect(
+        tool.execute("call-1", {
+          action: "invoke",
+          node: "phone",
+          invokeCommand,
+          invokeParamsJson: '{"requestedBy":{"agentId":"other","sessionKey":"agent:other:main"}}',
+        }),
+      ).rejects.toThrow(`use action="${action}"`);
+    }
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
 });

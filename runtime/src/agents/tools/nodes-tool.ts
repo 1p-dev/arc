@@ -147,6 +147,7 @@ import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
 import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
 import {
+  PHONE_ACTION_COMMANDS,
   PHONE_GATEWAY_TIMEOUT_MS,
   PHONE_INVOKE_TIMEOUT_MS,
   phoneDocumentsResult,
@@ -251,6 +252,12 @@ const MEDIA_INVOKE_ACTIONS = {
   // base64. The dedicated action writes it to disk and hands back MEDIA:<path>.
   "screen.capture": "screen_capture",
 } as const;
+// A raw invoke of a phone verb would skip who is asking and why (and could
+// name another agent or chat as the asker), the checks on its params and the
+// person's two minutes to decide. Each one goes through its own action.
+const PHONE_INVOKE_ACTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PHONE_ACTION_COMMANDS).map(([action, command]) => [command, action]),
+);
 const NODE_READ_ACTION_COMMANDS = {
   camera_list: "camera.list",
   notifications_list: "notifications.list",
@@ -2412,6 +2419,12 @@ export function createNodesTool(options?: {
                 modelHasVision: options?.modelHasVision,
                 imageSanitization,
               });
+            }
+            const phoneAction = PHONE_INVOKE_ACTIONS[invokeCommandNormalized];
+            if (phoneAction && !(invokeCommandNormalized in MEDIA_INVOKE_ACTIONS)) {
+              throw new Error(
+                `invokeCommand "${invokeCommand}" asks the person on their phone and must say who asks and why; use action="${phoneAction}"`,
+              );
             }
             const node = readStringParam(params, "node", { required: true });
             const nodeId = await resolveNodeId(gatewayOpts, node);

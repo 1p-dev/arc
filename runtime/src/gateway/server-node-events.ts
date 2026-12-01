@@ -686,26 +686,33 @@ export const handleNodeEvent = async (
         ctx.logGateway.warn(`place event dropped node=${nodeId}: it names no chat or agent this instance has`);
         return { refusal: { code: "NOT_FOUND", message: "the agent that watches this place is not on this instance" } };
       }
-      void deliverSystemSessionInput({
-        sessionKey: target,
-        idempotencyKey: `place-event:${nodeId}:${place.id}`,
-        input: {
-          kind: "system",
-          type: "place-event",
-          text: placeEventText(place),
-          data: {
-            source: "sidekick-phone",
-            event: place.event,
-            nodeId,
-            placeId: place.placeId,
-            name: place.name,
-            at: place.at,
-            ...(place.radiusMeters !== undefined ? { radiusMeters: place.radiusMeters } : {}),
+      // Awaited, unlike the other node events: the phone keeps the event and
+      // resends it until it is acked, so the ack must wait for the durable
+      // enqueue (not the turn), and an enqueue that fails (the gateway is
+      // draining, the store is down) must reach the phone as an error.
+      try {
+        await deliverSystemSessionInput({
+          sessionKey: target,
+          idempotencyKey: `place-event:${nodeId}:${place.id}`,
+          input: {
+            kind: "system",
+            type: "place-event",
+            text: placeEventText(place),
+            data: {
+              source: "sidekick-phone",
+              event: place.event,
+              nodeId,
+              placeId: place.placeId,
+              name: place.name,
+              at: place.at,
+              ...(place.radiusMeters !== undefined ? { radiusMeters: place.radiusMeters } : {}),
+            },
           },
-        },
-      }).catch((error) => {
+        });
+      } catch (error) {
         ctx.logGateway.warn(`place event session input failed node=${nodeId}: ${formatForLog(error)}`);
-      });
+        throw error;
+      }
       return;
     }
     case "chat.subscribe": {

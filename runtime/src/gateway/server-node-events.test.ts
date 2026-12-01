@@ -984,6 +984,24 @@ describe("place events from a Sidekick phone", () => {
     loadConfigMock.mockReturnValue({ session: { mainKey: "agent:main:main" } } as PlayerOneConfig);
   });
 
+  it("acks only once the event is queued, and lets a failed enqueue reach the phone so it resends", async () => {
+    let queued = false;
+    deliverSystemSessionInputMock.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      queued = true;
+      return { deliveryId: "delivery-1", status: "queued" };
+    });
+    await handleNodeEvent(buildCtx(), "phone-1", event({ agentId: "main" }));
+    expect(queued).toBe(true);
+
+    const warn = vi.fn();
+    deliverSystemSessionInputMock.mockRejectedValueOnce(new Error("runtime is draining"));
+    await expect(
+      handleNodeEvent({ ...buildCtx(), logGateway: { warn } }, "phone-1", event({ agentId: "main" })),
+    ).rejects.toThrow("runtime is draining");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("place event session input failed node=phone-1"));
+  });
+
   it("does not wake an agent this instance does not have, and tells the phone", async () => {
     const outcome = await handleNodeEvent(buildCtx(), "phone-1", event({ agentId: "stranger" }));
     expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
