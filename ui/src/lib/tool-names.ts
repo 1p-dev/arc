@@ -157,7 +157,6 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   process: "Checking a process",
   cli_mirror: "Running CLI",
   timer: "Setting a timer",
-  call_user: "Ringing your phone",
   cron: "Scheduling",
   oc_cron: "Scheduling",
   reminder: "Setting a reminder",

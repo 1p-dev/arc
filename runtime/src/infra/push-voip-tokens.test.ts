@@ -9,6 +9,7 @@ import {
   pruneVoipToken,
   registerVoipToken,
   resolvePushVoipTokensPath,
+  setVoipPreviewForDevice,
   unregisterVoipToken,
 } from "./push-voip-tokens.js";
 
@@ -77,5 +78,28 @@ describe("VoIP tokens", () => {
     await voip("phone-2", VOIP_B);
     await removePairedDevice("phone-1", baseDir);
     expect((await listVoipTokens(baseDir)).map((row) => row.deviceId)).toEqual(["phone-2"]);
+  });
+});
+
+describe("the preview choice", () => {
+  it("is set on the device's VoIP token for that app only, writing only when it changed", async () => {
+    await registerVoipToken({
+      deviceId: "phone-1",
+      userId: "sam",
+      token: VOIP_A,
+      kind: "apns",
+      appId: APP,
+      preview: true,
+      baseDir,
+    }); // secret-scan-ok: a made-up value for the test
+    await voip("phone-2", VOIP_B);
+    expect(await setVoipPreviewForDevice({ deviceId: "phone-1", appId: APP, preview: false, baseDir })).toBe(true);
+    expect(await setVoipPreviewForDevice({ deviceId: "phone-1", appId: APP, preview: false, baseDir })).toBe(false);
+    const rows = await listVoipTokens(baseDir);
+    expect(rows.find((row) => row.deviceId === "phone-1")?.preview).toBe(false);
+    expect(rows.find((row) => row.deviceId === "phone-2")?.preview).toBe(false);
+    expect(await setVoipPreviewForDevice({ deviceId: "no-such-phone", appId: APP, preview: true, baseDir })).toBe(
+      false,
+    );
   });
 });

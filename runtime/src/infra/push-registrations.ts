@@ -230,6 +230,40 @@ export async function registerPushToken(params: RegisterPushTokenParams): Promis
 }
 
 /**
+ * Set the preview choice of a device's own APNs registrations for one app, as
+ * its VoIP token was just registered with (`push-voip-tokens.ts`): an iPhone
+ * has one preview choice, whichever of its two tokens said it last. Returns
+ * how many rows changed. An FCM row is never touched: an Android phone has no
+ * VoIP token.
+ */
+export async function setApnsPreviewForDevice(params: {
+  deviceId: string;
+  appId: PushAppId;
+  preview: boolean;
+  baseDir?: string;
+}): Promise<number> {
+  const deviceId = params.deviceId.trim();
+  return await withLock(async () => {
+    const all = await loadState(params.baseDir);
+    let changed = 0;
+    const next = all.map((row) => {
+      if (row.deviceId !== deviceId || row.appId !== params.appId || row.kind === "fcm") {
+        return row;
+      }
+      if (row.preview === params.preview) {
+        return row;
+      }
+      changed += 1;
+      return { ...row, preview: params.preview };
+    });
+    if (changed > 0) {
+      await persistState(next, params.baseDir);
+    }
+    return changed;
+  });
+}
+
+/**
  * Drop one device's own token. False for a token the device does not hold, so
  * one phone cannot switch off another's notifications by naming its token.
  */
@@ -262,16 +296,26 @@ export async function removePushRegistrationsForDevices(
   if (gone.size === 0) {
     return 0;
   }
-  await removeVoipTokensForDevices(gone, baseDir);
-  return await withLock(async () => {
-    const all = await loadState(baseDir);
-    const kept = all.filter((row) => !gone.has(row.deviceId));
-    const removed = all.length - kept.length;
-    if (removed > 0) {
-      await persistState(kept, baseDir);
-    }
-    return removed;
-  });
+  // Both files, each whatever the other does: a failure on one must not leave the other's tokens behind.
+  const [voip, own] = await Promise.allSettled([
+    removeVoipTokensForDevices(gone, baseDir),
+    withLock(async () => {
+      const all = await loadState(baseDir);
+      const kept = all.filter((row) => !gone.has(row.deviceId));
+      const removed = all.length - kept.length;
+      if (removed > 0) {
+        await persistState(kept, baseDir);
+      }
+      return removed;
+    }),
+  ]);
+  if (own.status === "rejected") {
+    throw own.reason;
+  }
+  if (voip.status === "rejected") {
+    throw voip.reason;
+  }
+  return own.value;
 }
 
 /**

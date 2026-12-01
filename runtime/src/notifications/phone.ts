@@ -15,14 +15,24 @@
  * - `canDeliverNow()`: true iff at least one phone is registered right now
  *
  * `deliver` only queues onto `PushService`'s outbox and returns immediately.
+ *
+ * RINGING. An Urgent inbox item with its one-line reason, for a chat, that
+ * the operator's mode in force routed here (`routedByOperatorMode`, which only
+ * the router sets) also rings the phones like a phone call (`port.ring`,
+ * `push/incoming-call.ts`). Nothing else rings: not Normal or Low, not a test
+ * or a reply alert, not an explicit channel list, not a contact's item. When a
+ * phone could be rung and none took the ring, the delivery fails, so the
+ * router fails over (best one, one after another) as for any failed send; the
+ * ordinary notification is queued all the same.
  */
 
 import { PUSH_MAX_OPTION_BUTTONS } from "../push/notification.js";
-import type {
-  NotificationChannel,
-  NotificationChannelCapabilities,
-  NotificationDeliveryInput,
-  NotificationDeliveryResult,
+import {
+  normalizeUrgentReason,
+  type NotificationChannel,
+  type NotificationChannelCapabilities,
+  type NotificationDeliveryInput,
+  type NotificationDeliveryResult,
 } from "./contract.js";
 
 export const PHONE_NOTIFICATION_CHANNEL_ID = "push";
@@ -32,7 +42,45 @@ export type PhoneNotificationPort = {
   hasPhone: () => boolean;
   /** Queue the notification. Returns false when no phone was registered to take it. */
   notify: (input: NotificationDeliveryInput) => Promise<boolean>;
+  /**
+   * Ring the phones for an item `shouldRingPhone` passed. `no-phone`: no phone
+   * here can take a call (none registered for calls), so only the ordinary
+   * notification goes. Left out: this phone channel never rings.
+   */
+  ring?: (input: PhoneRingInput) => Promise<PhoneRingOutcome>;
 };
+
+/** What a ring is made of, once `shouldRingPhone` said yes. */
+export type PhoneRingInput = {
+  readonly itemId: string;
+  readonly chatId: string;
+  readonly reason: string;
+  readonly senderAgentId?: string;
+};
+
+export type PhoneRingOutcome = { readonly rung: number; readonly phones: number } | "no-phone";
+
+/**
+ * Whether this delivery rings the phones: an Urgent inbox item (a question,
+ * approval or notice, with its item id) carrying its one-line reason, raised
+ * from a chat, that the operator's mode in force routed here. Anything else is
+ * an ordinary notification.
+ */
+export function shouldRingPhone(input: NotificationDeliveryInput): PhoneRingInput | null {
+  if (input.routedByOperatorMode !== true || input.level !== "urgent") {
+    return null;
+  }
+  if (input.kind !== "question" && input.kind !== "approval" && input.kind !== "notice") {
+    return null;
+  }
+  const reason = normalizeUrgentReason(input.reason);
+  const itemId = input.itemId?.trim();
+  const chatId = input.chatId?.trim();
+  if (!reason || !itemId || !chatId) {
+    return null;
+  }
+  return { itemId, chatId, reason, ...(input.senderAgentId ? { senderAgentId: input.senderAgentId } : {}) };
+}
 
 const PHONE_CAPABILITIES: NotificationChannelCapabilities = {
   id: PHONE_NOTIFICATION_CHANNEL_ID,
@@ -61,7 +109,16 @@ export function createPhoneNotificationChannel(port: PhoneNotificationPort): Not
       return port.hasPhone() ? { ok: true } : { ok: false, reason: "no_phone_registered" };
     },
     async deliver(input: NotificationDeliveryInput): Promise<NotificationDeliveryResult> {
+      const ring = port.ring ? shouldRingPhone(input) : null;
+      let rang: PhoneRingOutcome | null = null;
+      if (ring && port.ring) {
+        // A ring that throws is a ring nobody took; the notification still goes.
+        rang = await port.ring(ring).catch(() => ({ rung: 0, phones: 0 }));
+      }
       const queued = await port.notify(input);
+      if (rang && rang !== "no-phone" && rang.rung === 0) {
+        return { ok: false, error: "call_not_rung" };
+      }
       return queued ? { ok: true } : { ok: false, error: "no_phone_registered" };
     },
   };

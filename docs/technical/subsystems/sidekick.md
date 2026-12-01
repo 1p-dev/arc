@@ -61,7 +61,7 @@ Sidekick iOS and Sidekick Android are chat clients (`player-one-ios`, `player-on
 
 ### What the apps send
 
-Three operator-role methods, each needing `operator.write` and each acting on the calling connection's own paired device and no other. All three are in the hello frame's `features.methods`, so an app on an older instance can tell they are missing.
+Four operator-role methods, each needing `operator.write` and each acting on the calling connection's own paired device and no other. All four are in the hello frame's `features.methods`, so an app on an older instance can tell they are missing.
 
 | Method | Params | Answer |
 | --- | --- | --- |
@@ -169,14 +169,21 @@ Both answer with JSON: `{ "ok": boolean, "status": number, "reason"?: string }`,
 
 ### Incoming calls
 
-An agent can ring the person's phone like a phone call, even locked; answering starts the phone's existing voice call with that agent on that chat (`voice.session.start`). The one way in is `ringUser({ userId?, chatId, agentId?, reason, reasonInChat?, source })` in `runtime/src/push/incoming-call.ts`, which the instance's notification system can call as a `call` channel. It writes the reason into the chat as a system notice first (unless the caller says it is already there), then sends, in parallel:
+The phone rings like a phone call, even locked, for an Urgent item the person's mode sends to it; answering starts the phone's existing voice call with that agent on that chat (`voice.session.start`). There is no agent tool and no method that rings: an agent or a flow says a thing is Urgent with its one-line reason (`operator_notify`, `operator_ask`), the inbox records it, and the mode in force on the operator's card decides where it goes (`runtime/src/notifications/router.ts`). The phone channel (`runtime/src/notifications/phone.ts`) rings only when all of these hold:
 
-- to every iPhone that registered a PushKit VoIP token (`push.register` with `voip: true`, APNs only, kept in `devices/push-voip-tokens.json` apart from the phone's own token and removed with its pairing): an APNs push with `apns-push-type: voip` on the topic `playerone.sidekick.voip`, priority 10, expiring after 30 seconds, no `aps` and no collapse id. Through the relay it is the same `POST /v1/push/send` with `"pushType": "voip"` and that topic, which the relay must accept;
+- the router chose the phone from the operator's mode in force (`routedByOperatorMode`, which only the router sets): not an explicit channel list, a channel test, the router's fallback, or another contact's item;
+- the item is Urgent and carries its reason, and is a question, an approval or a notice, raised from a chat (the chat the call joins).
+
+It then sends the ordinary notification as well, and calls `ring` in `runtime/src/push/incoming-call.ts`, which sends, in parallel:
+
+- to every iPhone that registered a PushKit VoIP token (`push.register` with `voip: true`, APNs only, kept in `devices/push-voip-tokens.json` apart from the phone's own token, removed with its pairing, and a secret path for backups) and also holds its own APNs registration for the app: an APNs push with `apns-push-type: voip` on the topic `playerone.sidekick.voip`, priority 10, expiring after 30 seconds, no `aps` and no collapse id. Through the relay it is the same `POST /v1/push/send` with `"pushType": "voip"`, that topic and the phone's `deviceId`, which the relay must accept. A VoIP token whose phone has no APNs registration for the app is not rung: there is no `refKey` to name the chat by;
 - to every Android phone's own FCM token: a data-only message with `android.priority` `HIGH` and a `ttl` of `30s`.
 
-Both carry `kind: "call"`, `instance`, `chatId`, `callId`, `agentId`, `agentName`, and `reason` only when the phone asked for previews and `gateway.push.allowPreviews` is on (its first line, as for any push). With `userId`, only that person's phones and those whose person the instance could not tell are rung. The phones ring for 30 seconds. The phone says a decline or a ring that ran out with `push.declineCall { chatId, callId, missed? }`, which writes it into the chat for a call this instance remembers ringing (ten minutes).
+Both carry, all as strings: `kind: "call"`, `instance` (when a public origin is configured), `chatRef` (the chat, as in every notification: under the phone's own `refKey`, the one its APNs or FCM registration answered with; never the session key), `callId`, `itemId` (the inbox item), `level: "urgent"`, `agentId`, `agentName`, and `reason` only when previews are on for the instance and the phone (its first line, as for any push). An iPhone has one preview choice: registering either of its tokens sets `preview` on the other, and a ring needs both to be on. The phones ring for 30 seconds.
 
-Agents ring with `call_user { reason }` (`agents/tools/call-user-tool.ts`), loadable by every active agent and never force-loaded: it names no person or phone, rings on the calling chat when it is the person's own chat here and otherwise on the agent's main chat, is refused to a sandboxed, remote-peer or outside turn (`inside-turn.ts`), and is held to one ring per chat a minute and ten an hour. An operator rings with `push.ringUser { chatId, reason, agentId? }` (a paired caller rings its own person), which is also the way to try a ring: `player-one gateway call push.ringUser --params '{"chatId":"agent:main:main","reason":"Test ring"}'`.
+When a phone could be rung and no provider took the ring, the phone channel's delivery fails (`call_not_rung`), so the router fails over as for any failed send; the ordinary notification is queued all the same. Nothing is written into the chat before a provider took a ring; after, and only when the reason was shown on a phone that took it, the chat gets `<agent> is calling you: <reason>` as a system notice. The phone says a decline or a ring that ran out with `push.declineCall { chatId, callId, missed? }` (the chat it matched `chatRef` to), which writes it into the chat for a call this instance remembers ringing (ten minutes) and only from a phone that call rang.
+
+Which modes ring is the mode table's: a mode that sends Urgent to the phone (Work's `*`, and Home, Travelling and Sleep as seeded) rings for an Urgent item routed by it. To try a ring, ask an agent in a chat to send an Urgent notice with a reason, with a mode in force that sends Urgent to the phone.
 
 ### Not proven
 

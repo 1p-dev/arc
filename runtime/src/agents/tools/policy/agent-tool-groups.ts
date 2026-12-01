@@ -577,10 +577,6 @@ export const TOOLS_ANY_ACTIVE = [
   // (run-notice/): loadable by every active agent by name or search, never force-loaded or hinted. NOT in
   // SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn, as lock is.
   "run_notice",
-  // Ringing the person's phone like a phone call (push/incoming-call.ts): loadable by every active agent
-  // by name or search, never force-loaded or hinted. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS, and
-  // refused in-tool to a sandboxed, remote-peer or outside turn, as pins is.
-  "call_user",
   // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
   // active agent through the `machines` toolset, never force-loaded or hinted. NOT in SUPPORT_TOOLS
   // or SANDBOX_BUILTINS; refused in-tool to a sandboxed, passthrough or remote-peer turn and open to

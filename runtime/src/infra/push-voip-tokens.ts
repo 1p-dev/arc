@@ -10,7 +10,12 @@ import { isPushAppId, type PushAppId, type PushKind } from "./push-apps.js";
  * and the app must report a call to CallKit for every one it gets. So it is
  * kept apart from `push-registrations.ts`, where a reply or a request is
  * never sent to it, in a file of its own beside it: the same directory,
- * atomic writes, mode 0600 and backup rule.
+ * atomic writes, mode 0600 and backup rule (a secret path,
+ * `backup/pack-files.ts`).
+ *
+ * One preview choice per iPhone: registering either token sets `preview` on
+ * the other too (`push.register`), and a ring reads both and needs both
+ * (`push/incoming-call.ts`), so a stale `true` on one can never show a reason.
  *
  * The rules are the registrations' own: one VoIP token per device and app (a
  * new one replaces it), a token belongs to one device, and a row never
@@ -127,6 +132,36 @@ export async function registerVoipToken(params: RegisterVoipTokenParams): Promis
     };
     await persist([...all.filter((row) => !sameSlot(row) && !sameToken(row)), next], params.baseDir);
     return next;
+  });
+}
+
+/**
+ * Set the preview choice of a device's VoIP token for one app, as its own APNs
+ * registration was just registered with (`push-registrations.ts`): an iPhone
+ * has one preview choice, whichever of its two tokens said it last. True when
+ * the row changed.
+ */
+export async function setVoipPreviewForDevice(params: {
+  deviceId: string;
+  appId: PushAppId;
+  preview: boolean;
+  baseDir?: string;
+}): Promise<boolean> {
+  const deviceId = params.deviceId.trim();
+  return await withLock(async () => {
+    const all = await load(params.baseDir);
+    let changed = false;
+    const next = all.map((row) => {
+      if (row.deviceId !== deviceId || row.appId !== params.appId || row.preview === params.preview) {
+        return row;
+      }
+      changed = true;
+      return { ...row, preview: params.preview };
+    });
+    if (changed) {
+      await persist(next, params.baseDir);
+    }
+    return changed;
   });
 }
 

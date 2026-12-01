@@ -80,10 +80,11 @@ export const PushUnregisterResultSchema = Type.Object(
 );
 
 /**
- * `push.declineCall`: the phone the instance rang (`push/incoming-call.ts`)
- * says the person declined, or let it ring out (`missed`). Written into the
- * chat so the agent knows; `recorded` is false for a call this instance does
- * not remember ringing.
+ * `push.declineCall`: a phone the instance rang (`push/incoming-call.ts`)
+ * says the person declined, or let it ring out (`missed`). `chatId` is the
+ * chat the phone matched the call's `chatRef` to. Written into the chat so the
+ * agent knows; `recorded` is false for a call this instance does not remember
+ * ringing, for another chat, or from a device the call did not ring.
  */
 export const PushDeclineCallParamsSchema = Type.Object(
   {
@@ -95,29 +96,6 @@ export const PushDeclineCallParamsSchema = Type.Object(
 );
 
 export const PushDeclineCallResultSchema = Type.Object({ recorded: Type.Boolean() }, { additionalProperties: false });
-
-/**
- * `push.ringUser`: an operator rings the person's phones like a phone call,
- * for an agent's chat (a test ring, or a caller that is not an agent). The
- * agent's own way is the `call_user` tool; both go through `ringUser`.
- */
-export const PushRingUserParamsSchema = Type.Object(
-  {
-    chatId: Type.String({ minLength: 1, maxLength: 512 }),
-    reason: Type.String({ minLength: 1, maxLength: 500 }),
-    agentId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
-  },
-  { additionalProperties: false },
-);
-
-export const PushRingUserResultSchema = Type.Object(
-  {
-    callId: Type.String(),
-    rung: Type.Integer({ minimum: 0 }),
-    phones: Type.Integer({ minimum: 0 }),
-  },
-  { additionalProperties: false },
-);
 
 /** `push.selfTest` takes nothing: the phone it tests is the calling connection's own. */
 export const PushSelfTestParamsSchema = Type.Object({}, { additionalProperties: false });

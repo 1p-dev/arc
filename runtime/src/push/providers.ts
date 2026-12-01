@@ -50,8 +50,14 @@ export type PushSendOutcome =
       gone: boolean;
     };
 
-/** What a send needs of a token's row: a phone's own registration, or a VoIP token's. */
-export type PushSendTarget = Pick<PushRegistration, "deviceId" | "token" | "kind" | "appId" | "updatedAtMs">;
+/**
+ * What a send needs of a token's row: a phone's own registration, or a VoIP
+ * token's with the relay device id of the same phone's own registration.
+ */
+export type PushSendTarget = Pick<
+  PushRegistration,
+  "deviceId" | "token" | "kind" | "appId" | "updatedAtMs" | "platformDeviceId"
+>;
 
 export type PushSender = {
   transport: PushTransport;

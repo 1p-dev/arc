@@ -1,8 +1,8 @@
 import { companionKeyUserIdForDevice } from "../../infra/companion-keys.js";
 import { getPairedDevice } from "../../infra/device-pairing.js";
 import { checkPushToken, isPushAppId, isPushKind, PUSH_APPS, pushAppTakesKind } from "../../infra/push-apps.js";
-import { registerPushToken, unregisterPushToken } from "../../infra/push-registrations.js";
-import { registerVoipToken, unregisterVoipToken } from "../../infra/push-voip-tokens.js";
+import { registerPushToken, setApnsPreviewForDevice, unregisterPushToken } from "../../infra/push-registrations.js";
+import { registerVoipToken, setVoipPreviewForDevice, unregisterVoipToken } from "../../infra/push-voip-tokens.js";
 import { type IncomingCalls, peekProcessIncomingCalls } from "../../push/incoming-call.js";
 import { peekProcessPushService } from "../../push/process.js";
 import type { PushService } from "../../push/service.js";
@@ -12,7 +12,6 @@ import {
   errorShape,
   validatePushDeclineCallParams,
   validatePushRegisterParams,
-  validatePushRingUserParams,
   validatePushSelfTestParams,
   validatePushUnregisterParams,
 } from "../protocol/index.js";
@@ -32,9 +31,12 @@ import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.j
  *
  * With `voip` the token is the iPhone's PushKit VoIP token, for incoming calls
  * (`infra/push-voip-tokens.ts`): kept apart, so a reply is never sent to it,
- * and taken back by the same `push.unregister`. `push.declineCall` and
- * `push.ringUser` are the calls' own (`push/incoming-call.ts`): the phone
- * saying the person did not take one, and an operator ringing the person.
+ * and taken back by the same `push.unregister`. An iPhone has one preview
+ * choice: registering either of its tokens sets it on the other too.
+ * `push.declineCall` is the calls' own (`push/incoming-call.ts`): a phone the
+ * call rang saying the person did not take it. Nothing here rings: only an
+ * Urgent item the operator's mode routes to the phone channel does
+ * (`notifications/phone.ts`).
  *
  * Registering succeeds whether or not this instance can send: a phone should
  * not be told to try again because an Apple key is missing on the server. What
@@ -50,6 +52,9 @@ export type PushRegistrationHandlerDeps = {
   unregister: typeof unregisterPushToken;
   registerVoip: typeof registerVoipToken;
   unregisterVoip: typeof unregisterVoipToken;
+  /** Keep an iPhone's one preview choice on both its tokens. */
+  setApnsPreview: typeof setApnsPreviewForDevice;
+  setVoipPreview: typeof setVoipPreviewForDevice;
   pushService: () => PushService | null;
   incomingCalls: () => IncomingCalls | null;
 };
@@ -62,6 +67,8 @@ const defaultDeps: PushRegistrationHandlerDeps = {
   unregister: unregisterPushToken,
   registerVoip: registerVoipToken,
   unregisterVoip: unregisterVoipToken,
+  setApnsPreview: setApnsPreviewForDevice,
+  setVoipPreview: setVoipPreviewForDevice,
   pushService: peekProcessPushService,
   incomingCalls: peekProcessIncomingCalls,
 };
@@ -126,6 +133,8 @@ export function createPushRegistrationHandlers(
             appId,
             preview: params.preview,
           });
+          // The phone's own APNs registration takes the same preview choice.
+          await deps.setApnsPreview({ deviceId, appId, preview: row.preview });
           // Never the token.
           context.logGateway.info(
             `voip token registered device=${deviceId} kind=${kind} preview=${row.preview ? "yes" : "no"}`,
@@ -144,6 +153,10 @@ export function createPushRegistrationHandlers(
           preview: params.preview,
           platformDeviceId: params.platformDeviceId,
         });
+        if (kind !== "fcm") {
+          // The iPhone's VoIP token, if it has one, takes the same preview choice.
+          await deps.setVoipPreview({ deviceId, appId, preview: registration.preview });
+        }
         // Never the token: it is the address a notification is sent to.
         context.logGateway.info(
           `push token registered device=${deviceId} kind=${kind} appId=${appId} ` +
@@ -167,11 +180,12 @@ export function createPushRegistrationHandlers(
         const token = params.token.trim(); // secret-scan-ok: the caller's value passed on, no literal
         // An APNs token is stored lower-cased, and the caller does not say which kind it is dropping.
         const lower = token.toLowerCase(); // secret-scan-ok: the caller's value passed on, no literal
-        const unregistered =
-          (await deps.unregister({ deviceId, token })) ||
-          (token !== lower && (await deps.unregister({ deviceId, token: lower }))) || // secret-scan-ok: the caller's value passed on, no literal
-          // A VoIP token is APNs, stored lower-cased.
-          (await deps.unregisterVoip({ deviceId, token: lower })); // secret-scan-ok: the caller's value passed on, no literal
+        // Every store, whatever one of them answered: a token is dropped wherever the device holds it.
+        const own = await deps.unregister({ deviceId, token });
+        const ownLower = token !== lower && (await deps.unregister({ deviceId, token: lower })); // secret-scan-ok: the caller's value passed on, no literal
+        // A VoIP token is APNs, stored lower-cased.
+        const voip = await deps.unregisterVoip({ deviceId, token: lower }); // secret-scan-ok: the caller's value passed on, no literal
+        const unregistered = own || ownLower || voip;
         if (unregistered) {
           context.logGateway.info(`push token unregistered device=${deviceId}`);
         }
@@ -191,38 +205,14 @@ export function createPushRegistrationHandlers(
         }
         const calls = deps.incomingCalls();
         const recorded = calls
-          ? await calls.declined({ chatId: params.chatId, callId: params.callId, missed: params.missed === true })
+          ? await calls.declined({
+              chatId: params.chatId,
+              callId: params.callId,
+              missed: params.missed === true,
+              deviceId,
+            })
           : false;
         respond(true, { recorded }, undefined);
-      });
-    },
-
-    "push.ringUser": async ({ params, respond, client }) => {
-      if (!validatePushRingUserParams(params)) {
-        respondInvalidParams({ respond, method: "push.ringUser", validator: validatePushRingUserParams });
-        return;
-      }
-      await respondUnavailableOnThrow(respond, async () => {
-        const calls = deps.incomingCalls();
-        if (!calls) {
-          respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "phone calls are not running"));
-          return;
-        }
-        // A paired phone or browser rings its own person; a connection with no device, every phone here.
-        const deviceId = client?.connect?.device?.id?.trim();
-        const userId = deviceId ? await deps.userIdOf(deviceId) : null;
-        const result = await calls.ringUser({
-          chatId: params.chatId,
-          reason: params.reason,
-          ...(params.agentId ? { agentId: params.agentId } : {}),
-          ...(userId ? { userId } : {}),
-          source: "operator",
-        });
-        if (!result.ok) {
-          refuse(respond, result.error);
-          return;
-        }
-        respond(true, { callId: result.callId, rung: result.rung, phones: result.phones }, undefined);
       });
     },
 

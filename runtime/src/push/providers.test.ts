@@ -208,7 +208,15 @@ describe("APNs, direct", () => {
   it("rings an iPhone with a VoIP push on the app's .voip topic, no collapse id and the ring's short life", async () => {
     const { requestSender, providers } = directApns({ status: 200 });
     const message = buildVoipCallPush(
-      { kind: "call", chatId: "agent:main:main", callId: "call-1", agentId: "main", agentName: "Main" },
+      {
+        kind: "call",
+        chatRef: "r".repeat(22),
+        callId: "call-1",
+        itemId: "req-1",
+        level: "urgent",
+        agentId: "main",
+        agentName: "Main",
+      },
       NOW_MS,
     );
     await (await senderFor(providers, "apns")).send(iphone(), message);
@@ -218,7 +226,7 @@ describe("APNs, direct", () => {
       pushType: "voip",
       priority: "10",
       expiresAtSec: Math.floor(NOW_MS / 1000) + 30,
-      payload: { kind: "call", chatId: "agent:main:main", callId: "call-1", agentId: "main", agentName: "Main" },
+      payload: { kind: "call", chatRef: "r".repeat(22), callId: "call-1", itemId: "req-1", level: "urgent" },
     });
     expect(sent?.collapseId).toBeUndefined();
   });
@@ -325,7 +333,7 @@ describe("APNs, through the relay", () => {
     expect(calls).toEqual([]);
   });
 
-  it("hands the relay a VoIP push with its topic and push type", async () => {
+  it("hands the relay a VoIP push with its topic, push type and the phone's platform device, never a session key", async () => {
     const { calls, fetchImpl } = fakeFetch({
       "https://relay.example.com/v1/push/send": { body: { ok: true, status: 200 } },
     });
@@ -333,15 +341,33 @@ describe("APNs, through the relay", () => {
       env: { PLAYER_ONE_APNS_RELAY_BASE_URL: "https://relay.example.com" } as NodeJS.ProcessEnv,
       fetchImpl,
       gatewayIdentity,
+      relayToken,
     });
     const message = buildVoipCallPush(
-      { kind: "call", chatId: "agent:main:main", callId: "call-1", agentId: "main", agentName: "Main" },
+      {
+        kind: "call",
+        chatRef: "r".repeat(22),
+        callId: "call-1",
+        itemId: "req-1",
+        level: "urgent",
+        agentId: "main",
+        agentName: "Main",
+      },
       NOW_MS,
     );
-    await (await senderFor(providers, "apns")).send(iphone(), message);
+    // A VoIP token's target carries the platform device of the phone's own registration (`incoming-call.ts`).
+    await (await senderFor(providers, "apns")).send({ ...iphone(), platformDeviceId: "dev_7Hq2" }, message);
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer push-audience-token");
     const body = JSON.parse(calls[0]?.body ?? "{}");
-    expect(body).toMatchObject({ topic: "playerone.sidekick.voip", pushType: "voip", priority: 10 });
+    expect(body).toMatchObject({
+      deviceId: "dev_7Hq2",
+      topic: "playerone.sidekick.voip",
+      pushType: "voip",
+      priority: 10,
+      payload: { kind: "call", chatRef: "r".repeat(22), callId: "call-1" },
+    });
     expect(body.collapseId).toBeUndefined();
+    expect(body.payload).not.toHaveProperty("chatId");
   });
 });
 

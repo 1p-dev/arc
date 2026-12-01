@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PRODUCT_NAME } from "../canon/product-name.js";
+import type { IncomingCalls } from "../push/incoming-call.js";
 import { buildApnsPushMessage, buildFcmPushMessage, pushCollapseId } from "../push/notification.js";
 import { setProcessPlayerOneAuthServiceForTest } from "./player-one-auth-process.js";
 import type { PlayerOneAuthService } from "./player-one-auth-service.js";
@@ -9,6 +10,7 @@ import {
   listChatViewers,
   type PushGatewayConnection,
   readPushChatFacts,
+  ringForPhoneChannel,
 } from "./server-push.js";
 
 /**
@@ -269,5 +271,40 @@ describe("mapping a notification delivery to a phone push request", () => {
       requestKind: "text",
     });
     expect(apnsText.payload).not.toHaveProperty("options");
+  });
+});
+
+describe("the phone channel's ring over the gateway's ringer", () => {
+  const ringInput = { itemId: "req-1", chatId: "agent:main:main", reason: "Production is down", senderAgentId: "ops" };
+
+  it("hands the item, chat, reason and calling agent to the ringer and answers how many took it", async () => {
+    const ring = vi.fn<IncomingCalls["ring"]>(async () => ({
+      ok: true as const,
+      callId: "call-1",
+      rung: 1,
+      phones: 2,
+      reasonWritten: false,
+    }));
+    const calls: IncomingCalls = { ring, declined: vi.fn() };
+    expect(await ringForPhoneChannel(calls, ringInput)).toEqual({ rung: 1, phones: 2 });
+    expect(ring).toHaveBeenCalledWith({
+      itemId: "req-1",
+      chatId: "agent:main:main",
+      reason: "Production is down",
+      agentId: "ops",
+    });
+  });
+
+  it("says no-phone when nothing can take a call, and a failed ring otherwise", async () => {
+    const noPhone: IncomingCalls = {
+      ring: async () => ({ ok: false, reason: "no-phone", error: "none" }),
+      declined: vi.fn(),
+    };
+    expect(await ringForPhoneChannel(noPhone, ringInput)).toBe("no-phone");
+    const invalid: IncomingCalls = {
+      ring: async () => ({ ok: false, reason: "invalid", error: "bad" }),
+      declined: vi.fn(),
+    };
+    expect(await ringForPhoneChannel(invalid, ringInput)).toEqual({ rung: 0, phones: 0 });
   });
 });

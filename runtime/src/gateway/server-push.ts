@@ -9,6 +9,8 @@ import {
   createPhoneNotificationChannel,
   registerNotificationChannel,
   type NotificationDeliveryInput,
+  type PhoneRingInput,
+  type PhoneRingOutcome,
 } from "../notifications/index.js";
 import { createIncomingCalls, type IncomingCalls, setProcessIncomingCalls } from "../push/incoming-call.js";
 import { createPushOutbox } from "../push/outbox.js";
@@ -101,8 +103,10 @@ function unreadChatCount(): number | undefined {
 
 /**
  * The ringer for incoming calls (`push/incoming-call.ts`) with this gateway's
- * facts. Its lines go into the chat as a system notice, without starting a
- * turn: joined to a running one when there is one, else recorded.
+ * facts. The phone channel is its only caller: an Urgent item the operator's
+ * mode routed to the phone (`notifications/phone.ts`). Its lines go into the
+ * chat as a system notice, without starting a turn: joined to a running one
+ * when there is one, else recorded.
  */
 export function createGatewayIncomingCalls(providers: ReturnType<typeof createPushProviders>): IncomingCalls {
   return createIncomingCalls({
@@ -130,6 +134,20 @@ export function createGatewayIncomingCalls(providers: ReturnType<typeof createPu
     now: Date.now,
     log,
   });
+}
+
+/** The phone channel's ring (`PhoneNotificationPort.ring`) over the gateway's ringer. */
+export async function ringForPhoneChannel(calls: IncomingCalls, ring: PhoneRingInput): Promise<PhoneRingOutcome> {
+  const result = await calls.ring({
+    itemId: ring.itemId,
+    chatId: ring.chatId,
+    reason: ring.reason,
+    ...(ring.senderAgentId ? { agentId: ring.senderAgentId } : {}),
+  });
+  if (!result.ok) {
+    return result.reason === "no-phone" ? "no-phone" : { rung: 0, phones: 0 };
+  }
+  return { rung: result.rung, phones: result.phones };
 }
 
 /**
@@ -191,10 +209,12 @@ export function startGatewayPush(params: GatewayPushParams): PushService {
     log,
   });
   setProcessPushService(service);
-  setProcessIncomingCalls(createGatewayIncomingCalls(providers));
+  const calls = createGatewayIncomingCalls(providers);
+  setProcessIncomingCalls(calls);
   registerNotificationChannel(
     createPhoneNotificationChannel({
       hasPhone: () => (peekPushRegistrationCount() ?? 0) > 0,
+      ring: async (ring) => await ringForPhoneChannel(calls, ring),
       notify: async (input) =>
         await service.operatorRequest(
           buildPhoneOperatorPushRequest(input, (agentId) => resolveOwnAgentName(loadConfig(), agentId)),

@@ -2,35 +2,47 @@ import { randomUUID } from "node:crypto";
 import type { PushRegistration } from "../infra/push-registrations.js";
 import type { PushVoipToken } from "../infra/push-voip-tokens.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { type ApnsPushMessage, type FcmPushMessage, previewLine, type PushInstanceFacts } from "./notification.js";
+import {
+  type ApnsPushMessage,
+  type FcmPushMessage,
+  previewLine,
+  type PushInstanceFacts,
+  pushChatRef,
+} from "./notification.js";
 import type { PushProviders, PushSendOutcome, PushSendTarget } from "./providers.js";
 
 /**
- * Ringing the person: an agent (the `call_user` tool), an operator
- * (`push.ringUser`) or the instance's notification system rings the person's
- * phones like a phone call, even locked. Answering starts the phone's
- * existing voice call on that chat (`voice.session.start`), so nothing here
- * knows about audio.
+ * Ringing the person's phones like a phone call, even locked. Answering starts
+ * the phone's existing voice call on that chat (`voice.session.start`), so
+ * nothing here knows about audio.
  *
- * `ringUser` is the one way in, and it is meant to be called as a `call`
- * channel by whatever decides that the person must be reached now:
+ * THE ONE WAY IN is the phone notification channel (`notifications/phone.ts`):
+ * an Urgent inbox item with its one-line reason that the operator's mode in
+ * force routed to the phone. There is no agent tool and no RPC that rings; the
+ * sender says how important a thing is and the person's mode decides whether
+ * it rings, as for every notification.
  *
- * 1. The reason is written into the chat first, as a system notice the agent
- *    and the person both see, so the call that follows has its context. An
- *    agent ringing from its own turn already has it there (its tool call), and
- *    says so with `reasonInChat`.
- * 2. Every iPhone with a PushKit VoIP token (`infra/push-voip-tokens.ts`) gets
+ * 1. Every iPhone with a PushKit VoIP token (`infra/push-voip-tokens.ts`) gets
  *    an APNs `voip` push on `<app id>.voip` at priority 10 that expires in
  *    thirty seconds (a ring nobody can answer any more is worse than none),
  *    and every Android phone a high-priority FCM data message with `kind`
  *    `call` and the same short life. The phones ring for thirty seconds.
- * 3. PRIVACY AS FOR EVERY PUSH (`notification.ts`): the payload names the
- *    instance, the chat, the call and the agent, and carries the reason only
- *    when the phone asked for previews and the instance allows them.
+ * 2. NO SESSION KEY LEAVES THE INSTANCE (as for every push, `notification.ts`):
+ *    the chat is named by `chatRef`, the digest under the phone's own `refKey`.
+ *    An iPhone's VoIP token is rung with the `refKey`, the relay device id and
+ *    the preview choice of the same phone's own registration (same device and
+ *    app); a VoIP token with no such registration is not rung, since the phone
+ *    could not tell which chat the call is for.
+ * 3. The reason rides only when the instance allows previews and the phone
+ *    does, on both of an iPhone's tokens (`preview` is false when either is).
+ * 4. Nothing is written into the chat before a provider took a ring. Then,
+ *    and only when the reason was shown on a phone that took it, the chat gets
+ *    "<agent> is calling you: <reason>" as a system notice; with previews off
+ *    nothing is written (the inbox item is the record).
  *
  * The phone answers a decline or a ring that ran out with `push.declineCall`,
- * which writes that into the chat (`declined`), so the agent knows the person
- * did not take it.
+ * which writes that into the chat, so the agent knows the person did not take
+ * it. Only a phone the call rang can say so.
  */
 
 /** How long a ring lasts on the phones, and how long Apple and Google keep it for a phone that is off. */
@@ -39,28 +51,18 @@ export const CALL_RING_SECONDS = 30;
 const CALL_REMEMBER_MS = 10 * 60_000;
 const CALL_REMEMBER_MAX = 200;
 
-/** Who may be rung: an agent from its own turn is held to the limits below; the others are not. */
-export type RingSource = "agent" | "operator" | "notification";
-
-export type RingUserRequest = {
-  /**
-   * The person to ring: only their phones, and the phones whose person the
-   * instance could not tell. Left out: every phone registered here, which on
-   * an instance with one person is that person's.
-   */
-  userId?: string | null;
-  /** The chat the call joins: its session key. */
+export type RingRequest = {
+  /** The inbox item that rings (Urgent, routed by the operator's mode). */
+  itemId: string;
+  /** The chat the call joins: its session key. Never sent: the phones get `chatRef`. */
   chatId: string;
   /** The agent calling. Left out: the chat's own agent. */
   agentId?: string;
-  /** Why the agent calls, in the person's words: written into the chat, and on the phone only with previews. */
+  /** The item's one-line Urgent reason: on the phone only with previews. */
   reason: string;
-  /** The reason is already in the chat (an agent's own tool call shows it): it is not written again. */
-  reasonInChat?: boolean;
-  source: RingSource;
 };
 
-export type RingUserResult =
+export type RingResult =
   | {
       ok: true;
       callId: string;
@@ -70,7 +72,7 @@ export type RingUserResult =
       phones: number;
       reasonWritten: boolean;
     }
-  | { ok: false; reason: "no-phone" | "rate-limited" | "invalid"; error: string; retryAfterMs?: number };
+  | { ok: false; reason: "no-phone" | "invalid"; error: string };
 
 export type IncomingCallLogger = {
   info: (message: string, meta?: Record<string, unknown>) => void;
@@ -78,7 +80,7 @@ export type IncomingCallLogger = {
 };
 
 export type IncomingCallDeps = {
-  /** Every phone's own registration: the Android phones are rung through theirs. */
+  /** Every phone's own registration: the Android phones are rung through theirs, the iPhones' keys come from theirs. */
   listRegistrations: () => Promise<PushRegistration[]>;
   listVoipTokens: () => Promise<PushVoipToken[]>;
   pruneToken: (registration: Pick<PushRegistration, "token" | "kind">) => Promise<boolean>; // secret-scan-ok: the caller's value passed on, no literal
@@ -101,33 +103,43 @@ export type IncomingCallDeps = {
   log: IncomingCallLogger;
 };
 
-/** The calls an agent may make from its own turns: one per chat a minute, and so many an hour on the instance. */
-export const AGENT_RING_LIMITS = { perChatMs: 60_000, perHour: 10 } as const;
-
-const MAX_REASON_CHARS = 500;
-
 export type IncomingCallFields = {
   kind: "call";
   instance?: string;
-  chatId: string;
+  chatRef: string;
   callId: string;
+  itemId: string;
+  level: "urgent";
   agentId: string;
   agentName: string;
   reason?: string;
 };
 
+/** One phone a call is sent to, with the registration facts its payload is built from. */
+export type CallTarget = {
+  send: PushSendTarget;
+  /** The phone's own `refKey` (`push.register`'s answer), which `chatRef` is a digest under. */
+  refKey: string;
+  /** Previews allowed by the phone: on an iPhone, by both its registration and its VoIP token. */
+  preview: boolean;
+  family: "apns" | "fcm";
+  prune: () => Promise<boolean>;
+};
+
 /** The fields both phones read (`parse_incoming_call` in the engine), all strings as FCM requires. */
 export function incomingCallFields(
-  call: { chatId: string; callId: string; agentId: string; agentName: string; reason: string },
-  row: Pick<PushRegistration, "preview">,
+  call: { chatId: string; callId: string; itemId: string; agentId: string; agentName: string; reason: string },
+  phone: Pick<CallTarget, "preview" | "refKey">,
   facts: Pick<PushInstanceFacts, "instanceOrigin" | "allowPreviews">,
 ): IncomingCallFields {
-  const reason = facts.allowPreviews && row.preview ? previewLine(call.reason) : "";
+  const reason = facts.allowPreviews && phone.preview ? previewLine(call.reason) : "";
   return {
     kind: "call",
     ...(facts.instanceOrigin ? { instance: facts.instanceOrigin } : {}),
-    chatId: call.chatId,
+    chatRef: pushChatRef(phone.refKey, call.chatId),
     callId: call.callId,
+    itemId: call.itemId,
+    level: "urgent",
     agentId: call.agentId,
     agentName: call.agentName,
     ...(reason ? { reason } : {}),
@@ -156,50 +168,80 @@ export function buildFcmCallPush(fields: IncomingCallFields, token: string): Fcm
   };
 }
 
-function byPerson<T extends { userId: string | null }>(rows: readonly T[], userId: string | null | undefined): T[] {
-  return userId ? rows.filter((row) => row.userId === userId || row.userId === null) : [...rows];
+/**
+ * The phones a call goes to. An Android phone through its own FCM
+ * registration. An iPhone through its VoIP token, with the `refKey`, relay
+ * device id and preview choice of its own APNs registration for the same app;
+ * without one it is left out (fail closed: no key to name the chat by).
+ */
+export function callTargets(
+  registrations: readonly PushRegistration[],
+  voipTokens: readonly PushVoipToken[],
+  prune: Pick<IncomingCallDeps, "pruneToken" | "pruneVoipToken">,
+): CallTarget[] {
+  const targets: CallTarget[] = [];
+  for (const voip of voipTokens) {
+    const own = registrations.find(
+      (row) => row.deviceId === voip.deviceId && row.appId === voip.appId && row.kind !== "fcm",
+    );
+    if (!own) {
+      continue;
+    }
+    targets.push({
+      send: {
+        deviceId: voip.deviceId,
+        token: voip.token, // secret-scan-ok: the caller's value passed on, no literal
+        kind: voip.kind,
+        appId: voip.appId,
+        updatedAtMs: voip.updatedAtMs,
+        ...(own.platformDeviceId ? { platformDeviceId: own.platformDeviceId } : {}),
+      },
+      refKey: own.refKey,
+      preview: own.preview && voip.preview,
+      family: "apns",
+      prune: async () => await prune.pruneVoipToken(voip.token),
+    });
+  }
+  for (const row of registrations) {
+    if (row.kind !== "fcm") {
+      continue;
+    }
+    targets.push({
+      send: row,
+      refKey: row.refKey,
+      preview: row.preview,
+      family: "fcm",
+      prune: async () => await prune.pruneToken(row),
+    });
+  }
+  return targets;
 }
 
 export type IncomingCalls = {
-  ringUser: (request: RingUserRequest) => Promise<RingUserResult>;
-  /** The phone said no, or let it ring out. False for a call this instance does not remember ringing. */
-  declined: (params: { chatId: string; callId: string; missed: boolean }) => Promise<boolean>;
+  ring: (request: RingRequest) => Promise<RingResult>;
+  /**
+   * The phone said no, or let it ring out. False for a call this instance does
+   * not remember ringing, for another chat, or from a device it did not ring.
+   */
+  declined: (params: { chatId: string; callId: string; missed: boolean; deviceId: string }) => Promise<boolean>;
 };
 
-export function createIncomingCalls(deps: IncomingCallDeps): IncomingCalls {
-  /** callId -> the chat it rang for, and when. */
-  const recent = new Map<string, { chatId: string; agentName: string; at: number }>();
-  /** When an agent last rang each chat, and every agent ring in the last hour. */
-  const agentRingsByChat = new Map<string, number>();
-  let agentRings: number[] = [];
+type RememberedCall = { chatId: string; agentName: string; at: number; devices: ReadonlySet<string> };
 
-  const remember = (callId: string, chatId: string, agentName: string, at: number) => {
+export function createIncomingCalls(deps: IncomingCallDeps): IncomingCalls {
+  /** callId -> the chat it rang for, the phones that took it, and when. */
+  const recent = new Map<string, RememberedCall>();
+
+  const remember = (callId: string, call: RememberedCall) => {
     for (const [id, entry] of recent) {
-      if (at - entry.at > CALL_REMEMBER_MS || recent.size >= CALL_REMEMBER_MAX) {
+      if (call.at - entry.at > CALL_REMEMBER_MS || recent.size >= CALL_REMEMBER_MAX) {
         recent.delete(id);
       }
     }
-    recent.set(callId, { chatId, agentName, at });
+    recent.set(callId, call);
   };
 
-  /** Undefined when an agent may ring this chat now; otherwise how long until it may. */
-  const agentWait = (chatId: string, now: number): number | undefined => {
-    agentRings = agentRings.filter((at) => now - at < 3_600_000);
-    const last = agentRingsByChat.get(chatId);
-    if (last !== undefined && now - last < AGENT_RING_LIMITS.perChatMs) {
-      return AGENT_RING_LIMITS.perChatMs - (now - last);
-    }
-    if (agentRings.length >= AGENT_RING_LIMITS.perHour) {
-      return 3_600_000 - (now - (agentRings[0] ?? now));
-    }
-    return undefined;
-  };
-
-  const sendOne = async (
-    target: PushSendTarget,
-    message: ApnsPushMessage | FcmPushMessage,
-    prune: () => Promise<boolean>,
-  ): Promise<boolean> => {
+  const sendOne = async (target: CallTarget, message: ApnsPushMessage | FcmPushMessage): Promise<boolean> => {
     const sender = await deps.providers.resolve(message.family);
     if (!sender.ok) {
       deps.log.warn("incoming call not sent: no provider", { evt: "call-unconfigured", family: message.family });
@@ -207,21 +249,21 @@ export function createIncomingCalls(deps: IncomingCallDeps): IncomingCalls {
     }
     let outcome: PushSendOutcome;
     try {
-      outcome = await sender.value.send(target, message);
+      outcome = await sender.value.send(target.send, message);
     } catch (err) {
       deps.log.warn("incoming call failed", {
         evt: "call-failed",
-        device: target.deviceId,
+        device: target.send.deviceId,
         error: err instanceof Error ? err.message : String(err),
       });
       return false;
     }
     if (!outcome.ok) {
-      const pruned = outcome.gone ? await prune() : false;
+      const pruned = outcome.gone ? await target.prune() : false;
       deps.log.warn("incoming call refused by the provider", {
         evt: "call-refused",
-        device: target.deviceId,
-        kind: target.kind,
+        device: target.send.deviceId,
+        kind: target.send.kind,
         status: outcome.status,
         reason: (outcome.reason ?? "").slice(0, 120),
         pruned,
@@ -231,79 +273,61 @@ export function createIncomingCalls(deps: IncomingCallDeps): IncomingCalls {
   };
 
   return {
-    ringUser: async (request) => {
+    ring: async (request) => {
       const chatId = request.chatId.trim();
-      const reason = request.reason.trim().slice(0, MAX_REASON_CHARS);
-      if (!chatId || !reason) {
-        return { ok: false, reason: "invalid", error: "a call needs a chat and a reason" };
-      }
-      const now = deps.now();
-      if (request.source === "agent") {
-        const wait = agentWait(chatId, now);
-        if (wait !== undefined) {
-          return {
-            ok: false,
-            reason: "rate-limited",
-            error: `the person was rung too recently; try again in ${Math.ceil(wait / 1000)} seconds`,
-            retryAfterMs: wait,
-          };
-        }
+      const itemId = request.itemId.trim();
+      const reason = request.reason.trim();
+      if (!chatId || !itemId || !reason) {
+        return { ok: false, reason: "invalid", error: "a call needs an item, a chat and a reason" };
       }
       const [registrations, voipTokens] = await Promise.all([deps.listRegistrations(), deps.listVoipTokens()]);
-      const androids = byPerson(
-        registrations.filter((row) => row.kind === "fcm"),
-        request.userId,
-      );
-      const iphones = byPerson(voipTokens, request.userId);
-      if (androids.length + iphones.length === 0) {
+      const targets = callTargets(registrations, voipTokens, deps);
+      if (targets.length === 0) {
         return { ok: false, reason: "no-phone", error: "no phone here can be rung: none has registered for calls" };
       }
-      if (request.source === "agent") {
-        agentRingsByChat.set(chatId, now);
-        agentRings.push(now);
-      }
+      const now = deps.now();
       const agentId = request.agentId?.trim() || deps.agentIdOf(chatId);
       const agentName = deps.agentName(agentId);
       const callId = (deps.newCallId ?? randomUUID)();
-      remember(callId, chatId, agentName, now);
-      // The reason first, so the call has its context however it ends.
-      let reasonWritten = false;
-      if (!request.reasonInChat) {
-        reasonWritten = await deps
-          .writeToChat({ chatId, callId, event: "ringing", text: `${agentName} is calling you: ${reason}` })
-          .catch(() => false);
-      }
       const facts = { instanceOrigin: deps.instanceOrigin(), allowPreviews: deps.allowPreviews() };
-      const call = { chatId, callId, agentId, agentName, reason };
-      const sends = [
-        ...iphones.map(
-          async (row) =>
-            await sendOne(row, buildVoipCallPush(incomingCallFields(call, row, facts), now), () =>
-              deps.pruneVoipToken(row.token),
-            ),
-        ),
-        ...androids.map(
-          async (row) =>
-            await sendOne(row, buildFcmCallPush(incomingCallFields(call, row, facts), row.token), () =>
-              deps.pruneToken(row),
-            ),
-        ),
-      ];
-      const rung = (await Promise.all(sends)).filter(Boolean).length;
+      const call = { chatId, callId, itemId, agentId, agentName, reason };
+      const outcomes = await Promise.all(
+        targets.map(async (target) => {
+          const fields = incomingCallFields(call, target, facts);
+          const message =
+            target.family === "apns" ? buildVoipCallPush(fields, now) : buildFcmCallPush(fields, target.send.token); // secret-scan-ok: the caller's value passed on, no literal
+          return { target, took: await sendOne(target, message), showedReason: fields.reason !== undefined };
+        }),
+      );
+      const took = outcomes.filter((outcome) => outcome.took);
+      let reasonWritten = false;
+      if (took.length > 0) {
+        remember(callId, {
+          chatId,
+          agentName,
+          at: now,
+          devices: new Set(took.map((outcome) => outcome.target.send.deviceId)),
+        });
+        // Only after a provider took it, and only when a phone that took it was shown the reason.
+        if (took.some((outcome) => outcome.showedReason)) {
+          reasonWritten = await deps
+            .writeToChat({ chatId, callId, event: "ringing", text: `${agentName} is calling you: ${reason}` })
+            .catch(() => false);
+        }
+      }
       // Never the reason, the chat or a token: a chat's key can carry a person's words.
       deps.log.info("incoming call rung", {
         evt: "call-rung",
-        source: request.source,
-        phones: sends.length,
-        rung,
+        phones: targets.length,
+        rung: took.length,
         written: reasonWritten,
       });
-      return { ok: true, callId, rung, phones: sends.length, reasonWritten };
+      return { ok: true, callId, rung: took.length, phones: targets.length, reasonWritten };
     },
 
-    declined: async ({ chatId, callId, missed }) => {
+    declined: async ({ chatId, callId, missed, deviceId }) => {
       const call = recent.get(callId);
-      if (!call || call.chatId !== chatId) {
+      if (!call || call.chatId !== chatId || !call.devices.has(deviceId)) {
         return false;
       }
       recent.delete(callId);
@@ -321,7 +345,7 @@ const slot = resolveGlobalSingleton<{ calls: IncomingCalls | null }>(
   () => ({ calls: null }),
 );
 
-/** The gateway's one ringer, for the callers that cannot be handed it: the `push.*` handlers and `call_user`. */
+/** The gateway's one ringer, for the callers that cannot be handed it: the phone channel and `push.declineCall`. */
 export function setProcessIncomingCalls(calls: IncomingCalls | null): void {
   slot.calls = calls;
 }

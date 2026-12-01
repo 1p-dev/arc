@@ -18,6 +18,7 @@ import {
   registerPushToken,
   removePushRegistrationsForDevices,
   resolvePushRegistrationsPath,
+  setApnsPreviewForDevice,
   unregisterPushToken,
 } from "./push-registrations.js";
 
@@ -303,6 +304,46 @@ describe("a registration never outlives its pairing", () => {
     const { forgotten } = await forgetStaleDevices({ connectedDeviceIds: [], now: longAfter, baseDir });
     expect(forgotten).toEqual(["phone-1"]);
     expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+});
+
+describe("an iPhone's preview choice", () => {
+  it("is set on the device's own APNs rows for the app, never an FCM row or another device's", async () => {
+    await registerPushToken({
+      deviceId: "phone-1",
+      userId: null,
+      token: APNS_A,
+      kind: "apns",
+      appId: APP,
+      preview: true,
+      baseDir,
+    }); // secret-scan-ok: a made-up value for the test
+    await registerPushToken({
+      deviceId: "phone-1",
+      userId: null,
+      token: FCM_A,
+      kind: "fcm",
+      appId: APP,
+      preview: true,
+      baseDir,
+    }); // secret-scan-ok: a made-up value for the test
+    await registerPushToken({
+      deviceId: "phone-2",
+      userId: null,
+      token: APNS_B,
+      kind: "apns",
+      appId: APP,
+      preview: true,
+      baseDir,
+    }); // secret-scan-ok: a made-up value for the test
+    expect(await setApnsPreviewForDevice({ deviceId: "phone-1", appId: APP, preview: false, baseDir })).toBe(1);
+    const rows = await listPushRegistrations(baseDir);
+    expect(rows.map((row) => [row.deviceId, row.kind, row.preview])).toEqual([
+      ["phone-1", "apns", false],
+      ["phone-1", "fcm", true],
+      ["phone-2", "apns", true],
+    ]);
+    expect(await setApnsPreviewForDevice({ deviceId: "phone-1", appId: APP, preview: false, baseDir })).toBe(0);
   });
 });
 

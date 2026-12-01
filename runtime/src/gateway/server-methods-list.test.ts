@@ -477,7 +477,6 @@ const ADVERTISED = [
   "providers.usedFor",
   "push.declineCall",
   "push.register",
-  "push.ringUser",
   "push.selfTest",
   "push.test",
   "push.unregister",
