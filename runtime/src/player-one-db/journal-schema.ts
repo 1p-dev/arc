@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { JOURNAL_RUNTIME_ROWS } from "../journal/runtime-notes.js";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 6;
+export const JOURNAL_DB_SCHEMA_VERSION = 7;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -71,6 +71,13 @@ export const JOURNAL_DB_SCHEMA_VERSION = 6;
  * Version 6 (headlines): `headline` is the entry's short human line
  * (`shared/headline.ts`), nullable, and null on every entry written before,
  * which reads with none.
+ *
+ * Version 7 (named waits): `wait_kind` and `wait_ref` are what a waiting or
+ * blocked status waits on (`journal/fields.ts`, `waitsOn`), both null on an
+ * entry that names nothing and on every entry written before, with a partial
+ * index so the runtime finds the waits naming one thing (a session, a task, a
+ * report) without walking the rest. Additive: a build before it opens the
+ * file, reads it and writes to it as it did, leaving both null.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -87,6 +94,8 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   addColumnIfMissing(db, "project", COLUMN_DEFINITIONS.project);
   addRuntimeColumn(db);
   addColumnIfMissing(db, "headline", COLUMN_DEFINITIONS.headline);
+  addColumnIfMissing(db, "wait_kind", COLUMN_DEFINITIONS.wait_kind);
+  addColumnIfMissing(db, "wait_ref", COLUMN_DEFINITIONS.wait_ref);
   rebuildEntriesForStatuses(db);
   ensureEntriesIndexesAndTriggers(db);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
@@ -143,6 +152,9 @@ function ensureEntriesIndexesAndTriggers(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_journal_entries_runtime
       ON journal_entries(session_key, id) WHERE runtime = 1;
+
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_wait
+      ON journal_entries(wait_kind, wait_ref, id) WHERE wait_kind IS NOT NULL;
   `);
   db.exec(`
     CREATE TABLE IF NOT EXISTS journal_teams (
@@ -182,6 +194,8 @@ const COLUMN_DEFINITIONS = {
   project: "TEXT",
   runtime: "INTEGER NOT NULL DEFAULT 0 CHECK (runtime IN (0, 1))",
   headline: "TEXT",
+  wait_kind: "TEXT",
+  wait_ref: "TEXT",
 } as const;
 
 /** The status CHECK, with every status `journal/fields.ts` takes. */
@@ -220,7 +234,9 @@ const ENTRIES_COLUMNS = `
       arc         ${COLUMN_DEFINITIONS.arc},
       project     ${COLUMN_DEFINITIONS.project},
       runtime     ${COLUMN_DEFINITIONS.runtime},
-      headline    ${COLUMN_DEFINITIONS.headline}
+      headline    ${COLUMN_DEFINITIONS.headline},
+      wait_kind   ${COLUMN_DEFINITIONS.wait_kind},
+      wait_ref    ${COLUMN_DEFINITIONS.wait_ref}
     `;
 
 /**

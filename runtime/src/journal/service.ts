@@ -118,6 +118,8 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
         fields.files,
         // Only when given, so a write without one keeps the key it had before headlines existed.
         ...(fields.headline ? [fields.headline] : []),
+        // The same: a write naming no wait keeps the key it had before waits existed.
+        ...(fields.waitsOn ? [fields.waitsOn.kind, fields.waitsOn.ref] : []),
       ]),
     )
     .digest("base64url")
@@ -132,7 +134,8 @@ function entryOf(
   params: WriteParams,
   deps: JournalServiceDeps,
 ): { ok: true; entry: NewJournalEntry; identity: JournalIdentity; warning: string | null } | JournalRefusal {
-  const fields = parseJournalWrite(params.raw);
+  const at = deps.now();
+  const fields = parseJournalWrite(params.raw, { nowMs: at });
   if (!fields.ok) {
     return { ok: false, code: "invalid_field", field: fields.field, message: fields.message };
   }
@@ -141,7 +144,7 @@ function entryOf(
     return unknownSession(params.sessionKey);
   }
   const entry: NewJournalEntry = {
-    at: deps.now(),
+    at,
     who: identity.who,
     sessionKey: identity.sessionKey,
     managerKey: identity.managerKey,
@@ -160,6 +163,7 @@ function entryOf(
     project: identity.project,
     runtime: false,
     headline: fields.value.headline ?? null,
+    waitsOn: fields.value.waitsOn ?? null,
   };
   return { ok: true, entry, identity, warning: fields.value.warning };
 }

@@ -1,7 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
-import type { JournalCursor, JournalKind, JournalScale, JournalStatus, JournalUrgency } from "./fields.js";
+import type {
+  JournalCursor,
+  JournalKind,
+  JournalScale,
+  JournalStatus,
+  JournalUrgency,
+  JournalWait,
+} from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
 import { readJournalPage, type JournalPage, type JournalReadParams } from "./read-page.js";
 import { inWriteTransaction, insertJournalEntry, latestRuntimeStatusOf } from "./write-entry.js";
@@ -42,6 +49,8 @@ export type NewJournalEntry = {
   runtime: boolean;
   /** The entry's short human line; absent or null when it has none. */
   headline?: string | null;
+  /** What a waiting or blocked status waits on (`fields.ts`); absent or null when it names nothing. */
+  waitsOn?: JournalWait | null;
 };
 
 export type JournalStoreDeps = {

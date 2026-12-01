@@ -9,6 +9,7 @@ import {
   JOURNAL_SCOPES,
   JOURNAL_STATUSES,
   JOURNAL_URGENCIES,
+  JOURNAL_WAIT_KINDS,
 } from "../../journal/fields.js";
 import type { JournalEntryView } from "../../journal/read-page.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "../../journal/service.js";
@@ -44,6 +45,7 @@ export const JOURNAL_TOOL_DESCRIPTION =
   "scale says what it is about: step (a micro-task inside a task), task (one agent's task), milestone (a team's or division's deliverable) or goal (the arc's or project's direction). " +
   "urgency is routine, notable, major or emergency. " +
   "Give every write a headline too: plain words, no ids, hashes or paths. " +
+  "A waiting or blocked status names what will wake you in waitsOn ({ kind, ref }: a session key, another session's taskId, a run_notice endpoint id, an operator question id, a lock name, an ISO time, or a report name), and you are woken when it ends or arrives; a wait that names nothing will be put back to you to name or to close. " +
   "Put the detail of your work here rather than in messages up the tree. " +
   "action=read returns entries newest first, from your own branch (you and every session below you) unless scope says tree or all; filter by since, until or withinMinutes, status, kind, minScale (that scale and everything above it: goal is the board view, step shows all), minUrgency (that urgency and above), file (a file name or the tail of a path), taskId, who (a label or session key), division, arc, role and text. " +
   "Read at the resolution you need: minScale milestone for a summary, minUrgency major for what needs attention. " +
@@ -100,6 +102,21 @@ export const JournalInput = Type.Object(
         maxLength: JOURNAL_LIMITS.noteInputChars,
         description: `write: a few plain words a person reads in a list, e.g. Delete guard fix ready for review; at most ${HEADLINE_MAX_CHARS} characters (longer is cut, with a warning).`,
       }),
+    ),
+    waitsOn: Type.Optional(
+      Type.Object(
+        {
+          kind: stringEnum(JOURNAL_WAIT_KINDS, {
+            description:
+              "session, task (another session's taskId), run (a run_notice endpoint id), question (an operator question id), lock, time (ISO 8601, at most 7 days ahead) or report (steady-block).",
+          }),
+          ref: Type.String({ maxLength: JOURNAL_LIMITS.waitRefChars, description: "What the kind names." }),
+        },
+        {
+          additionalProperties: false,
+          description: "write: on a waiting or blocked status, what will wake you when it ends or arrives.",
+        },
+      ),
     ),
     taskId: Type.Optional(
       Type.String({
@@ -166,7 +183,7 @@ export const JournalInput = Type.Object(
   { additionalProperties: false },
 );
 
-const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline"];
+const WRITE_ONLY: readonly string[] = ["note", "files", "scale", "urgency", "headline", "waitsOn"];
 const READ_ONLY: readonly string[] = [
   "minScale",
   "minUrgency",
@@ -228,6 +245,7 @@ function entryForModel(entry: JournalEntryView, show: { root: boolean; project: 
     ...(entry.taskId ? { taskId: entry.taskId } : {}),
     ...(entry.files.length > 0 ? { files: entry.files } : {}),
     ...(entry.headline ? { headline: entry.headline } : {}),
+    ...(entry.waitsOn ? { waitsOn: entry.waitsOn } : {}),
     note: entry.note,
   };
 }
