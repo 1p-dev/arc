@@ -818,6 +818,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               provider,
               modelId,
               profileIds: profileCandidates,
+              storedProfiles: authStore.profiles as Record<string, unknown>,
             });
             for (const refusing of profilesRefusingThisModel) {
               triedProfiles.add(refusing);

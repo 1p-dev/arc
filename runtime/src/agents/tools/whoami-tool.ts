@@ -138,11 +138,8 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           sessionKey ? loadSessionMeta(sessionKey).catch(() => undefined) : Promise.resolve(undefined),
         ]);
         // Started beside the provider read: a bounded transcript tail plus an in-memory lookup, never throws.
-        const servedByRead = readWhoamiServedBy({
-          sessionKey,
-          meta,
-          sandboxed: ctx?.sandboxed === true || registrationCtx?.sandboxed === true,
-        });
+        const sandboxed = ctx?.sandboxed === true || registrationCtx?.sandboxed === true;
+        const servedByRead = readWhoamiServedBy({ sessionKey, meta, sandboxed });
         const status = await loadProviderStatus();
         const servedBy = await servedByRead;
 
@@ -247,7 +244,15 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           match = findProvider(status, provider);
           accountSource = match ? "first-match" : null;
         }
-        const account = match?.account ?? null;
+        // A sandboxed session reads no account email, and no router label or ref (review-768 P2-3): an email hashes to
+        // the router's ref offline.
+        const ownAccount = match?.account ?? null;
+        const account = sandboxed && ownAccount ? { ...ownAccount, email: undefined } : ownAccount;
+        const routerAccount = match?.routerAccount
+          ? sandboxed
+            ? (({ label: _label, ref: _ref, ...rest }) => rest)(match.routerAccount)
+            : match.routerAccount
+          : undefined;
         const providerAccountCount = provider
           ? status.providers.filter(
               (x) => x.provider.toLowerCase() === provider.toLowerCase() && x.source === "profile",
@@ -355,7 +360,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           accountLabel: match
             ? match.routerAccount && !match.customName
               ? // An account derived from one behind a router (cliproxy:a1) is named as the router names it.
-                `${match.routerAccount.label ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
+                `${(sandboxed ? undefined : match.routerAccount.label) ?? `${providerConsumerLabel(match.provider)} ${match.routerAccount.prefix}`} (via ${providerConsumerLabel(match.provider)})`
               : accountDisplayName({
                   accountName: match.customName,
                   email: account?.email,
@@ -363,7 +368,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
                 })
             : null,
           // That account's place behind the router: its prefix, type and plan, and whether the router switched it off.
-          ...(match?.routerAccount ? { routerAccount: match.routerAccount } : {}),
+          ...(routerAccount ? { routerAccount } : {}),
           accountSource,
           // The row's override (the user's pin or the placer's account) when the account named above served instead:
           // the account the next turn tries first.

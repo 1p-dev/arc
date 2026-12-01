@@ -40,13 +40,14 @@ function line(entry: unknown): string {
   return JSON.stringify(entry);
 }
 
-function assistant(provider: string, authIndex?: string): string {
+function assistant(provider: string, authIndex?: string, stopReason?: string): string {
   return line({
     type: "message",
     id: `m-${authIndex ?? "none"}`,
     message: {
       role: "assistant",
       provider,
+      ...(stopReason ? { stopReason } : {}),
       model: "gpt-5.5",
       content: [{ type: "text", text: "hi" }],
       ...(authIndex ? { routerTrace: { authIndex, requestId: "0190aaaa-bbbb-7ccc-8ddd-eeeeffff0000" } } : {}),
@@ -78,7 +79,7 @@ describe("readWhoamiServedBy", () => {
       assistant("cliproxy", "aaaa000000000002"),
       user("and again"),
       // A later turn with no trace (a wrapper-built error) does not hide the routed one.
-      assistant("cliproxy"),
+      assistant("cliproxy", undefined, "error"),
       "",
     ].join("\n");
     const { injected, asked } = deps(tail);
@@ -95,14 +96,14 @@ describe("readWhoamiServedBy", () => {
   it("gives a sandboxed session the plan and number, never the email", async () => {
     const { injected } = deps(assistant("cliproxy", "aaaa000000000002"));
     const servedBy = await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: true }, injected);
-    expect(servedBy).toEqual({ router: "cliproxy", ref: "aaaa000000000002", account: "plus account 2", plan: "plus" });
+    expect(servedBy).toEqual({ router: "cliproxy", account: "plus account 2", plan: "plus" });
     expect(JSON.stringify(servedBy)).not.toContain("@");
   });
 
   it("falls back to the upstream's label when the router names no plan (sandboxed)", async () => {
     const { injected } = deps(assistant("cliproxy", "bbbb000000000001"));
     const servedBy = await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: true }, injected);
-    expect(servedBy).toEqual({ router: "cliproxy", ref: "bbbb000000000001", account: "Claude Code account 1" });
+    expect(servedBy).toEqual({ router: "cliproxy", account: "Claude Code account 1" });
   });
 
   it("says when the router no longer lists the account, with its ref", async () => {
@@ -163,5 +164,21 @@ describe("readWhoamiServedBy", () => {
       },
     };
     expect(await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: false }, injected)).toBeUndefined();
+  });
+
+  // review-768 P2-3: a sandboxed session never gets the ref, which an email can be matched to offline.
+  it("gives a sandboxed session no ref", async () => {
+    const { injected } = deps(assistant("cliproxy", "aaaa000000000001"));
+    const servedBy = await readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: true }, injected);
+    expect(servedBy && "ref" in servedBy).toBe(false);
+  });
+
+  // review-768 P3-1: a newer turn served by a direct provider means no router account served the latest turn.
+  it("is omitted when a direct provider served a turn after the routed one", async () => {
+    const tail = [assistant("cliproxy", "aaaa000000000001"), user("again"), assistant("anthropic"), ""].join("\n");
+    const { injected } = deps(tail);
+    await expect(
+      readWhoamiServedBy({ sessionKey: SESSION, meta: META, sandboxed: false }, injected),
+    ).resolves.toBeUndefined();
   });
 });

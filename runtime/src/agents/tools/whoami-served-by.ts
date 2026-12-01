@@ -25,8 +25,8 @@ import { getRouterUpstreams } from "../providers/router-upstreams.js";
 export type WhoamiServedBy = {
   /** The router's provider id, e.g. "cliproxy". */
   router: string;
-  /** The router's handle for the account (CLIProxyAPI's `auth_index`). */
-  ref: string;
+  /** The router's handle for the account (CLIProxyAPI's `auth_index`); never for a sandboxed session. */
+  ref?: string;
   /** The account's label, or its plan and number for a sandboxed session. */
   account: string;
   plan?: string;
@@ -55,8 +55,8 @@ export function latestRoutedTurn(tail: string): { router: string; trace: CliProx
   const lines = tail.split("\n");
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i];
-    // Cheap filter first: only a line naming the field can hold a trace.
-    if (!line.includes('"routerTrace"')) {
+    // Cheap filter first: only an assistant message can end the walk.
+    if (!line.includes('"assistant"')) {
       continue;
     }
     let entry: unknown;
@@ -75,7 +75,12 @@ export function latestRoutedTurn(tail: string): { router: string; trace: CliProx
       continue;
     }
     if (!isCliProxyRouterTrace(message.routerTrace)) {
-      continue;
+      // A wrapper-built error turn carries no trace and serves nothing: look past it. Any other turn without a trace
+      // (a direct provider's, say) is the latest served one, so no router account served it (review-768 P3-1).
+      if ((message as { stopReason?: unknown }).stopReason === "error") {
+        continue;
+      }
+      return undefined;
     }
     const router = typeof message.provider === "string" ? message.provider.trim() : "";
     if (!router) {
@@ -130,7 +135,9 @@ export async function readWhoamiServedBy(
       return undefined;
     }
     const ref = turn.trace.authIndex;
-    return { router: turn.router, ref, ...routerAccountWords(deps.getUpstreams(turn.router), ref, params.sandboxed) };
+    const words = routerAccountWords(deps.getUpstreams(turn.router), ref, params.sandboxed);
+    // A sandboxed session gets no ref: it is a hash of the account's file, which an email can be matched to offline.
+    return params.sandboxed ? { router: turn.router, ...words } : { router: turn.router, ref, ...words };
   } catch {
     return undefined;
   }

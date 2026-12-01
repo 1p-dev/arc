@@ -64,12 +64,17 @@ vi.mock("../../sessions/session-files.js", async (importOriginal) => ({
 
 const { createWhoamiTool } = await import("./whoami-tool.js");
 
-async function whoami(modelProvider = "anthropic", authProfileId?: string): Promise<Record<string, unknown>> {
+async function whoami(
+  modelProvider = "anthropic",
+  authProfileId?: string,
+  sandboxed = false,
+): Promise<Record<string, unknown>> {
   const tool = createWhoamiTool({
     sessionKey: "agent:main:subagent:x",
     modelProvider,
     modelId: "claude-x",
     ...(authProfileId ? { authProfileId } : {}),
+    ...(sandboxed ? { sandboxed: true } : {}),
   });
   return (await (tool.execute as (id: string, params: Record<string, unknown>) => Promise<unknown>)(
     "call",
@@ -177,6 +182,15 @@ describe("whoami: a derived router account", () => {
       label: "router-label-a1",
       plan: "Claude Code",
     });
+  });
+
+  // review-768 P2-3: a sandboxed session reads no router label or ref, and no account email.
+  it("gives a sandboxed session the account by plan and prefix, with no label, ref or email", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:a1" };
+    const answer = await whoami("cliproxy", undefined, true);
+    expect(String(answer.accountLabel)).not.toContain("router-label-a1");
+    expect(answer.routerAccount).toEqual({ prefix: "a1", type: "claude", plan: "Claude Code" });
+    expect((answer.account as { email?: unknown } | null)?.email).toBeUndefined();
   });
 
   it("names one the router no longer lists by its prefix", async () => {

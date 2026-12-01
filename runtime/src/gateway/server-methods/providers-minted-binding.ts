@@ -51,7 +51,7 @@ export async function liveItemOf(
     .catch((error: unknown) => {
       // Gone (or never this Vault's): no key bound anywhere. Anything else, a locked Vault included, refuses the move
       // rather than letting a bound key follow the row (review-750 P3-5).
-      if (error instanceof VaultAccessDeniedError) {
+      if (error instanceof VaultAccessDeniedError && error.reason === "not_visible") {
         return undefined;
       }
       throw error;

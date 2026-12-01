@@ -109,7 +109,7 @@ describe("mintedKeyMoveProblem", () => {
   it("reads an item the Vault no longer has as no key bound", async () => {
     const gone = async () => ({
       getManagedItem: async () => {
-        throw new VaultAccessDeniedError("item_missing");
+        throw new VaultAccessDeniedError("not_visible");
       },
     });
     await expect(
