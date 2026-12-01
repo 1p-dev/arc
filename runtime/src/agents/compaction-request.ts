@@ -69,6 +69,8 @@ export type SessionCompactionRequest = {
   joinRunningTurn?: boolean;
   /** Summary instructions (`/compact <instructions>`): only the separate compactor applies them. */
   instructions?: string;
+  /** Pin ids confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
 };
 
 export type SessionCompactionOutcome =
@@ -344,6 +346,7 @@ async function runRegisteredCompactOnly(params: {
       requestSource: request.source,
       ...(request.requestedBy ? { requestedBy: request.requestedBy } : {}),
       ...(request.autoCause ? { autoCause: request.autoCause } : {}),
+      ...(request.confirmedPins?.length ? { confirmedPins: request.confirmedPins } : {}),
       ...(request.onlyRoute ? { onlyRoute: true } : {}),
     },
   });

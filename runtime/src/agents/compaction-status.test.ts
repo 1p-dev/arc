@@ -131,7 +131,9 @@ describe("the completed entry is what the model resumes from", () => {
       ],
     );
     expect(withPins.startsWith(`${base}\n\n`)).toBe(true);
-    expect(withPins).toContain("Pre-compaction pinned directives due for this compaction");
+    expect(withPins).toContain(
+      "This compaction came without the usual reminder beforehand. These pinned directives were due to be confirmed before it; read them in your pins and run now any check you missed:",
+    );
     expect(withPins).toContain("- file:arc/WORKING.md (id file:a1b2c3d4)");
     expect(withPins).toContain('- text:9b1e22aa: "Trim the working note and write the journal entry."');
   });

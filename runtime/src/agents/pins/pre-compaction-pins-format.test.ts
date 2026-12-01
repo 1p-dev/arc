@@ -88,18 +88,43 @@ describe("selectDuePreCompactionPinsForCompletedNotice", () => {
     ).toEqual([]);
   });
 
-  it.each(["user", "agent"] as const)(
-    "names every active pre-compaction pin on an asked-for (%s) compaction",
-    (requestSource) => {
-      const due = selectDuePreCompactionPinsForCompletedNotice({
+  it("names every active pre-compaction pin on a user-requested compaction", () => {
+    const due = selectDuePreCompactionPinsForCompletedNotice({
+      pins: [pinA, pinB],
+      requestSource: "user",
+      // Even if an earlier 80% notice fired, an operator-asked compaction still names its due pins.
+      branchEntries: [contextNoticeEntry(80, [pinA.id, pinB.id]), assistantEntry("a1")],
+    });
+    expect(due).toEqual([pinA, pinB]);
+  });
+
+  it("excludes pins already confirmed at the oc_subagents compact gate on an agent-requested compaction", () => {
+    // All confirmed -> no reminder.
+    expect(
+      selectDuePreCompactionPinsForCompletedNotice({
         pins: [pinA, pinB],
-        requestSource,
-        // Even if an earlier 80% notice fired, an asked-for compaction still names its due pins.
-        branchEntries: [contextNoticeEntry(80, [pinA.id, pinB.id]), assistantEntry("a1")],
-      });
-      expect(due).toEqual([pinA, pinB]);
-    },
-  );
+        requestSource: "agent",
+        confirmedPins: [pinA.id, pinB.id],
+      }),
+    ).toEqual([]);
+
+    // Partially confirmed (e.g. another pin added afterwards) -> only the unconfirmed pin remains.
+    expect(
+      selectDuePreCompactionPinsForCompletedNotice({
+        pins: [pinA, pinB],
+        requestSource: "agent",
+        confirmedPins: [pinA.id],
+      }),
+    ).toEqual([pinB]);
+
+    // No confirmedPins passed -> every active pre-compaction pin is named.
+    expect(
+      selectDuePreCompactionPinsForCompletedNotice({
+        pins: [pinA, pinB],
+        requestSource: "agent",
+      }),
+    ).toEqual([pinA, pinB]);
+  });
 
   it("names all due pins on an automatic compaction with no reminder (lowered ceiling or idle)", () => {
     const due = selectDuePreCompactionPinsForCompletedNotice({
@@ -188,8 +213,10 @@ describe("formatPostCompactionDuePinsReminder", () => {
       filePin("file:aaaa1111", "arc/WORKING.md"),
       textPin("text:bbbb2222", "Update working note."),
     ]);
-    expect(text).toContain("Pre-compaction pinned directives due for this compaction");
-    expect(text).toContain("- file:arc/WORKING.md (id file:aaaa1111)");
-    expect(text).toContain('- text:bbbb2222: "Update working note."');
+    expect(text).toBe(
+      "This compaction came without the usual reminder beforehand. These pinned directives were due to be confirmed before it; read them in your pins and run now any check you missed:\n" +
+        "- file:arc/WORKING.md (id file:aaaa1111)\n" +
+        '- text:bbbb2222: "Update working note."',
+    );
   });
 });

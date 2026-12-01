@@ -354,6 +354,8 @@ export type CompactEmbeddedPiSessionParams = {
    * is a request that did not fit and any other leaves it unrecorded.
    */
   autoCause?: CompactionAutoCause;
+  /** Pin ids already confirmed at the `oc_subagents compact` gate for an agent-asked compaction. */
+  confirmedPins?: readonly string[];
   /**
    * A summary the live attempt already made from the turn's own request, and
    * the entry its kept part starts at. Supplied, the cut policy is not
@@ -1558,6 +1560,7 @@ export async function compactEmbeddedPiSessionDirect(
           pins: activePreCompactionPins,
           requestSource: requestOrigin(params, trigger).requestSource,
           branchEntries: typeof sessionManager.getBranch === "function" ? sessionManager.getBranch() : [],
+          confirmedPins: params.confirmedPins,
         });
         durableCompactionStarted = writeDurableCompactionStatus("running");
         const { hookSessionKey, missingSessionKey } = await runBeforeCompactionHooks({
@@ -2276,6 +2279,7 @@ export async function compactEmbeddedPiSession(
                 pins: enginePins,
                 requestSource: engineRequestSource,
                 branchEntries: engineBranchEntries,
+                confirmedPins: params.confirmedPins,
               });
             }
           }

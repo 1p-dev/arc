@@ -2956,19 +2956,23 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // a request on this attempt's scheduler, compacted at the next safe seam
       // by the same path as every other. A run that only compacts has no seam.
       if (!engramCompactionSession && !params.compactOnly) {
-        agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey, sandboxSessionKey], (cause) => {
-          const offer = requestAgentCompaction({
-            switchPending: modelSwitchPending !== undefined,
-            scheduler: playerOneCompactionScheduler,
-            boundaries: compactionBoundaries,
-            cause,
-          });
-          log.info(
-            `agent compaction requested: cause=${cause} accepted=${offer.accepted}` +
-              `${offer.accepted ? "" : ` reason=${offer.reason}`} runId=${params.runId}`,
-          );
-          return offer;
-        });
+        agentCompactionCleanup = registerRunAgentCompaction(
+          [params.sessionKey, sandboxSessionKey],
+          (cause, confirmedPins) => {
+            const offer = requestAgentCompaction({
+              switchPending: modelSwitchPending !== undefined,
+              scheduler: playerOneCompactionScheduler,
+              boundaries: compactionBoundaries,
+              cause,
+              confirmedPins,
+            });
+            log.info(
+              `agent compaction requested: cause=${cause} accepted=${offer.accepted}` +
+                `${offer.accepted ? "" : ` reason=${offer.reason}`} runId=${params.runId}`,
+            );
+            return offer;
+          },
+        );
       }
       let fallbackSystemEntry = params.resumeFailedTurn
         ? undefined

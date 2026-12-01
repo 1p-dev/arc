@@ -76,7 +76,7 @@ export function formatPostCompactionDuePinsReminder(pins: readonly SessionPin[] 
     return undefined;
   }
   return (
-    "Pre-compaction pinned directives due for this compaction (review or read them in your pins and run any missed checks now):\n" +
+    "This compaction came without the usual reminder beforehand. These pinned directives were due to be confirmed before it; read them in your pins and run now any check you missed:\n" +
     formatPreCompactionPinsList(pins)
   );
 }
@@ -107,9 +107,13 @@ function readTriggeredPinIds(data: Record<string, unknown> | undefined): string[
  * Decide which active `pre-compaction` pins must be named on the
  * completed-compaction notice.
  *
- * - An asked-for compaction (`user` — Compact button or `/compact` — or `agent`)
+ * - An operator-requested compaction (`user` — Compact button or `/compact`)
  *   gets no automatic 80%/90%/warning turn ahead of it, so every active
  *   `pre-compaction` pin is named.
+ * - An agent-requested compaction (`agent` — `oc_subagents` action `compact`)
+ *   has already confirmed its `confirmedPins` at the tool gate, so those are
+ *   excluded; any active `pre-compaction` pin not in `confirmedPins` is named,
+ *   and if none remain there is no reminder.
  * - An automatic compaction (`auto`: trigger, idle, overflow) names every active
  *   `pre-compaction` pin that did NOT receive an 80%/90% `context-notice` or a
  *   `compaction-warning` followed by an assistant reply in the generation that
@@ -125,12 +129,18 @@ export function selectDuePreCompactionPinsForCompletedNotice(params: {
   pins: readonly SessionPin[];
   requestSource: CompactionRequestSource;
   branchEntries?: readonly unknown[];
+  /** Pin ids already confirmed at the `oc_subagents compact` gate for this compaction. */
+  confirmedPins?: readonly string[];
 }): SessionPin[] {
   if (params.pins.length === 0) {
     return [];
   }
-  if (params.requestSource === "user" || params.requestSource === "agent") {
+  if (params.requestSource === "user") {
     return [...params.pins];
+  }
+  if (params.requestSource === "agent") {
+    const confirmed = new Set((params.confirmedPins ?? []).map((id) => id.trim()).filter((id) => id.length > 0));
+    return params.pins.filter((pin) => !confirmed.has(pin.id));
   }
   const remindedIds = new Set<string>();
   const entries = params.branchEntries ?? [];

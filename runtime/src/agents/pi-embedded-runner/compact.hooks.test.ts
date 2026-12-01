@@ -1004,6 +1004,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       requestSource: "user" | "agent" | "auto";
       trigger: "manual" | "local_player_one";
       branch: unknown[];
+      confirmedPins?: string[];
     }) => {
       writeLive.mockClear();
       getSessionEntryMock.mockReturnValue({
@@ -1024,6 +1025,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
         workspaceDir: "/tmp",
         trigger: opts.trigger,
         requestSource: opts.requestSource,
+        ...(opts.confirmedPins ? { confirmedPins: opts.confirmedPins } : {}),
         force: true,
         tokenBudget: 32_000,
       });
@@ -1035,9 +1037,22 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     const userCompleted = await runCase({ requestSource: "user", trigger: "manual", branch: remindedBranch });
     expect(userCompleted?.duePreCompactionPins).toEqual([duePin]);
 
-    // Asked-for (agent oc_subagents compact): names due pins.
-    const agentCompleted = await runCase({ requestSource: "agent", trigger: "local_player_one", branch: baseBranch });
-    expect(agentCompleted?.duePreCompactionPins).toEqual([duePin]);
+    // Asked-for (agent oc_subagents compact) after confirming its pins at the gate: omits confirmed pins.
+    const agentConfirmed = await runCase({
+      requestSource: "agent",
+      trigger: "local_player_one",
+      branch: baseBranch,
+      confirmedPins: [duePin.id],
+    });
+    expect(agentConfirmed?.duePreCompactionPins).toBeUndefined();
+
+    // Asked-for (agent) with an unconfirmed pin: still names it.
+    const agentUnconfirmed = await runCase({
+      requestSource: "agent",
+      trigger: "local_player_one",
+      branch: baseBranch,
+    });
+    expect(agentUnconfirmed?.duePreCompactionPins).toEqual([duePin]);
 
     // Auto with no reminder (lowered ceiling or idle): names due pins.
     const autoUnreminded = await runCase({ requestSource: "auto", trigger: "local_player_one", branch: baseBranch });
