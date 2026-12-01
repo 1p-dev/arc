@@ -4,7 +4,7 @@
 // are here the import's own phases are the tab's. Mounted by `move-mount.tsx`,
 // which draws the section's heading.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -15,6 +15,7 @@ import {
   useBackupApi,
   type MoveRefusal,
 } from "@/gateway/backupApi";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import {
   MOVE_REFUSAL_WORDS,
   PREVIEW_BLOCKER_WORDS,
@@ -48,23 +49,28 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
 
   // The pull's own progress, while the old instance can still change it.
   const open = Boolean(importId && (reopened || (pull && OPEN_PULL_STATES.has(pull.state))));
+  const pollGenRef = useRef(0);
+  const pollPullStatus = useCallback(() => {
+    if (!importId) return;
+    const gen = pollGenRef.current;
+    void api.pullStatus({ importId }).then(
+      (status) => {
+        if (pollGenRef.current === gen) dispatch({ type: "pull/status", status });
+      },
+      () => undefined,
+    );
+  }, [api, dispatch, importId]);
+
   useEffect(() => {
+    pollGenRef.current += 1;
     if (!open || !importId) return;
-    let alive = true;
-    const tick = () =>
-      api.pullStatus({ importId }).then(
-        (status) => {
-          if (alive) dispatch({ type: "pull/status", status });
-        },
-        () => undefined,
-      );
-    void tick();
-    const timer = window.setInterval(() => void tick(), STATUS_POLL_MS);
+    pollPullStatus();
     return () => {
-      alive = false;
-      window.clearInterval(timer);
+      pollGenRef.current += 1;
     };
-  }, [api, dispatch, importId, open]);
+  }, [importId, open, pollPullStatus]);
+
+  useVisiblePolling(pollPullStatus, open && Boolean(importId), STATUS_POLL_MS);
 
   const startPull = useCallback(async () => {
     const pasted = code.trim();
