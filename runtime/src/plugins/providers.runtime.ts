@@ -51,6 +51,7 @@ function resolveProviderCompatConfig(params: ProviderCompatParams): PluginLoadOp
     ? withBundledPluginAllowlistCompat({
         config: params.config,
         pluginIds: bundledProviderCompatPluginIds,
+        stripInjectedEntryConfig: true,
       })
     : params.config;
   const maybeVitestCompat = params.bundledProviderVitestCompat
@@ -67,6 +68,10 @@ function resolveProviderCompatConfig(params: ProviderCompatParams): PluginLoadOp
       })
     : maybeVitestCompat;
 }
+
+export const __testing = {
+  resolveProviderCompatConfig,
+} as const;
 
 export function resolvePluginProviders(
   params: ProviderCompatParams & {

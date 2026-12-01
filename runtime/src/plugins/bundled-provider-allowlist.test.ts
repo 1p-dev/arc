@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { withBundledPluginAllowlistCompat } from "./bundled-compat.js";
 import { resolveBundledProviderCompatPluginIds } from "./providers.js";
+import { __testing as providersRuntimeTesting } from "./providers.runtime.js";
 
 /**
  * WHY player-one-models needs no `plugins.allow` entry, pinned against the mechanism
@@ -89,6 +90,43 @@ describe("withBundledPluginAllowlistCompat", () => {
       const input = config(allow);
       expect(withBundledPluginAllowlistCompat({ config: input, pluginIds: ["player-one-models"] })).toBe(input);
     }
+  });
+
+  it("drops entries.<id>.config for plugins injected only by compat when stripInjectedEntryConfig is set", () => {
+    const input = {
+      plugins: {
+        allow: ["openrouter"],
+        entries: {
+          openrouter: { config: { kept: true } },
+          cliproxy: { config: { baseUrl: "https://providers.1p.dev" } },
+        },
+      },
+    } as never;
+    const next = withBundledPluginAllowlistCompat({
+      config: input,
+      pluginIds: ["cliproxy"],
+      stripInjectedEntryConfig: true,
+    } as Parameters<typeof withBundledPluginAllowlistCompat>[0]);
+    expect(next?.plugins?.entries?.openrouter?.config).toEqual({ kept: true });
+    expect(next?.plugins?.entries?.cliproxy?.config).toBeUndefined();
+  });
+
+  it("providers.runtime compat config drops disabled plugin entry config for plugins outside plugins.allow", () => {
+    const compat = providersRuntimeTesting.resolveProviderCompatConfig({
+      config: {
+        plugins: {
+          allow: ["openrouter"],
+          entries: {
+            openrouter: { config: { kept: true } },
+            cliproxy: { config: { baseUrl: "https://providers.1p.dev" } },
+          },
+        },
+      } as never,
+      bundledProviderAllowlistCompat: true,
+    });
+    expect(compat?.plugins?.entries?.openrouter?.config).toEqual({ kept: true });
+    expect(compat?.plugins?.entries?.cliproxy?.config).toBeUndefined();
+    expect(compat?.plugins?.entries?.cliproxy?.enabled).toBe(true);
   });
 });
 

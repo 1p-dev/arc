@@ -4,6 +4,8 @@ import type { PluginLoadOptions } from "./loader.js";
 export function withBundledPluginAllowlistCompat(params: {
   config: PluginLoadOptions["config"];
   pluginIds: readonly string[];
+  /** Drop `plugins.entries[id].config` for plugins injected only by compat (outside `plugins.allow`). */
+  stripInjectedEntryConfig?: boolean;
 }): PluginLoadOptions["config"] {
   const allow = params.config?.plugins?.allow;
   if (!Array.isArray(allow) || allow.length === 0) {
@@ -11,16 +13,33 @@ export function withBundledPluginAllowlistCompat(params: {
   }
 
   const allowSet = new Set(allow.map((entry) => entry.trim()).filter(Boolean));
-  let changed = false;
+  const injected = new Set<string>();
   for (const pluginId of params.pluginIds) {
     if (!allowSet.has(pluginId)) {
       allowSet.add(pluginId);
-      changed = true;
+      injected.add(pluginId);
     }
   }
 
-  if (!changed) {
+  if (injected.size === 0) {
     return params.config;
+  }
+
+  // A plugin outside `plugins.allow` is disabled in the operator's config.
+  // Compat injection keeps its bundled provider code discoverable, but must
+  // not read a disabled plugin entry's `config` (such as a stale
+  // `plugins.entries.cliproxy.config.baseUrl`) into models.json rebuilds.
+  const existingEntries = params.stripInjectedEntryConfig ? params.config?.plugins?.entries : undefined;
+  let nextEntries: Record<string, PluginEntryConfig> | undefined;
+  if (existingEntries) {
+    for (const pluginId of injected) {
+      const entry = Object.hasOwn(existingEntries, pluginId) ? existingEntries[pluginId] : undefined;
+      if (entry && entry.config !== undefined) {
+        nextEntries ??= { ...existingEntries };
+        const { config: _disabledConfig, ...rest } = entry;
+        nextEntries[pluginId] = rest;
+      }
+    }
   }
 
   return {
@@ -28,6 +47,7 @@ export function withBundledPluginAllowlistCompat(params: {
     plugins: {
       ...params.config?.plugins,
       allow: [...allowSet],
+      ...(nextEntries ? { entries: nextEntries } : {}),
     },
   };
 }
