@@ -73,10 +73,10 @@ export async function resolvePlatformTokenConnect(params: {
   rateLimit?: PlatformTokenRateLimit;
 }): Promise<PlatformTokenConnect> {
   const answer = await decide(params);
+  // A taken token does not clear the count here: the handshake clears it once the device's signature and nonce are
+  // checked too, so a good token replayed under a bad signature does not wipe an address's failures.
   if (answer.kind === "refused" && COUNTED_REFUSALS.has(answer.reason)) {
     params.rateLimit?.recordFailure();
-  } else if (answer.kind === "authenticated") {
-    params.rateLimit?.reset();
   }
   return answer;
 }

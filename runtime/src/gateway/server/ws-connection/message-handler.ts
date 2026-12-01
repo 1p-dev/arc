@@ -20,6 +20,7 @@ import {
   markDevicePairingConnected,
   findPlatformDeviceRecord,
   platformDeviceRevocationId,
+  removePairedDevice,
   requestDevicePairing,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
@@ -625,6 +626,14 @@ export function attachGatewayWsMessageHandler(params: {
           });
           close(1008, refusal.message);
         };
+        const platformTokenRateLimit = authRateLimiter
+          ? {
+              check: () => authRateLimiter.check(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
+              recordFailure: () =>
+                authRateLimiter.recordFailure(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
+              reset: () => authRateLimiter.reset(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
+            }
+          : undefined;
         const platformConnect = await resolvePlatformTokenConnect({
           auth: connectParams.auth,
           deviceId: device?.id,
@@ -633,14 +642,7 @@ export function attachGatewayWsMessageHandler(params: {
           verifier: platformTokenVerifier,
           isPlatformDeviceRevoked: (platformDeviceId) => isDeviceRevoked(platformDeviceRevocationId(platformDeviceId)),
           platformDeviceRecord: (platformDeviceId) => findPlatformDeviceRecord(platformDeviceId),
-          rateLimit: authRateLimiter
-            ? {
-                check: () => authRateLimiter.check(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
-                recordFailure: () =>
-                  authRateLimiter.recordFailure(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
-                reset: () => authRateLimiter.reset(browserRateLimitClientIp, AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN),
-              }
-            : undefined,
+          rateLimit: platformTokenRateLimit,
         });
         if (platformConnect.kind === "refused") {
           refusePlatformToken(platformConnect.reason, platformConnect);
@@ -862,9 +864,13 @@ export function attachGatewayWsMessageHandler(params: {
 
         // The person goes into the roster only now that the device's signature and nonce have been checked, so a frame
         // that fails them, or replays a good token under a stale signature, writes nothing.
-        if (platformSignIn && signInPlatformTokenUser(platformSignIn) === null) {
-          refusePlatformToken("account-refused");
-          return;
+        if (platformSignIn) {
+          // The token and the device's own proof are both good: only now is the address's count of failures cleared.
+          platformTokenRateLimit?.reset();
+          if (signInPlatformTokenUser(platformSignIn) === null) {
+            refusePlatformToken("account-refused");
+            return;
+          }
         }
 
         if (!appSession && !platformSignIn) {
@@ -943,6 +949,9 @@ export function attachGatewayWsMessageHandler(params: {
             sharedAuthOk,
             authMethod,
           }) || shouldSkipControlUiPairing(controlUiAuthPolicy, role, trustedProxyAuthOk, resolvedAuth.mode);
+        // Whether this connect paired its device for the first time, so a platform binding it then loses can take the
+        // record away again rather than leave an approved row bound to nothing (below, before hello-ok).
+        let pairedByThisConnect = false;
         if (device && devicePublicKey && !skipPairing) {
           const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
           const formatAuditList = (items: string[] | undefined): string => {
@@ -1163,6 +1172,7 @@ export function attachGatewayWsMessageHandler(params: {
             if (!ok) {
               return;
             }
+            pairedByThisConnect = !paired;
           } else {
             const claimedPlatform = connectParams.client.platform;
             const pairedPlatform = isInternalNetworkDevice ? undefined : paired.platform;
@@ -1254,7 +1264,7 @@ export function attachGatewayWsMessageHandler(params: {
           connectParams.scopes = scopes;
         }
         // A device on an instance token is handed one too, for the HTTP routes it uses (uploads, signed file links): it
-        // opens no connection on a hosted gateway, and it dies with the device's last operator connection (contract
+        // opens no connection on a hosted gateway, and it dies with the device's last connection in its role (contract
         // v1.1, `ws-connection.ts` and `platform-device-binding.ts`).
         const deviceToken = device ? await ensureDeviceToken({ deviceId: device.id, role, scopes }) : null;
         // The handshake has been decided by here, so this stamps only devices
@@ -1383,6 +1393,66 @@ export function attachGatewayWsMessageHandler(params: {
           return;
         }
         clearHandshakeTimer();
+        // Only now that every check has passed, and on a socket still open, is the record this key paired under the
+        // platform device's: a connect that failed or closed before this leaves a record paired the old way as it was,
+        // its device token and renewal key still good. It is written before the connection is registered and hello-ok
+        // goes out, so no connection serves a request or hears an event on an instance token without its binding. The
+        // record that holds a platform device keeps it, so when another key bound the same platform device in the moment
+        // since the handshake checked (two connects at once), this one is refused: the record this connect paired is
+        // taken away again, unrevoked, or for a record paired before, the token it was just handed is rotated away. The
+        // first time, the renewal key a device-code sign-in left goes too, since it could only mint a bootstrap this
+        // device may no longer use.
+        if (platformSignIn && device) {
+          if (isClosed()) {
+            return;
+          }
+          // Refused like a token refused at the start, so the phone hears the same answer, with nothing left behind.
+          const refuseBinding = async (reason: "device-bound-elsewhere" | "unavailable") => {
+            try {
+              if (pairedByThisConnect) {
+                await removePairedDevice(device.id, undefined, { revoke: false });
+              } else {
+                await retirePlatformDeviceToken(device.id, undefined, role);
+              }
+            } catch (err) {
+              logGateway.warn(`undoing ${device.id}'s refused platform connect failed: ${formatForLog(err)}`);
+            }
+            refusePlatformToken(reason);
+          };
+          try {
+            const binding = await bindPairedDeviceToPlatform({
+              deviceId: device.id,
+              binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
+            });
+            if (!binding.ok) {
+              if (binding.reason === "bound-elsewhere") {
+                platformTokenLog().info({
+                  evt: PLATFORM_TOKEN_REFUSED_EVT,
+                  conn: connId,
+                  device: device.id,
+                  reason: "device-bound-elsewhere",
+                  heldBy: binding.heldBy,
+                });
+              } else {
+                logGateway.warn(`binding ${device.id} to its platform device failed: its record is gone`);
+              }
+              await refuseBinding(binding.reason === "bound-elsewhere" ? "device-bound-elsewhere" : "unavailable");
+              return;
+            }
+            if (!binding.previous) {
+              await revokeCompanionKeysForRemovedDevice(device.id);
+            }
+          } catch (err) {
+            logGateway.warn(`binding ${device.id} to its platform device failed: ${formatForLog(err)}`);
+            await refuseBinding("unavailable");
+            return;
+          }
+          // The phone gave up while the binding was written: the record stays bound, which is what its next connect
+          // with the same key and an instance token asks for anyway, but no connection is registered for a closed socket.
+          if (isClosed()) {
+            return;
+          }
+        }
         // These mutations belong to the runtime's own lifecycle, not to every
         // client that happens to arrive over loopback. Bind them to the verified
         // canonical Ed25519 device identity. `isLocalClient` is deliberately not
@@ -1511,41 +1581,6 @@ export function attachGatewayWsMessageHandler(params: {
         void refreshGatewayHealthSnapshot({ probe: true }).catch((err) =>
           logHealth.error(`post-connect health refresh failed: ${formatError(err)}`),
         );
-        // Only now that hello-ok went out on an open socket is the record this key paired under the platform device's: a
-        // connect that failed or closed before this leaves a record paired the old way as it was, its device token and
-        // renewal key still good. The record that holds a platform device keeps it, so when another key bound the same
-        // platform device in the moment since the handshake checked (two connects at once), this one is closed and the
-        // token it was just handed is rotated away, rather than taking the other's place. The first time, the renewal
-        // key a device-code sign-in left goes too, since it could only mint a bootstrap this device may no longer use. A
-        // binding that cannot be written closes the connection, so none lives on an instance token without one.
-        if (platformSignIn && device && !isClosed()) {
-          try {
-            const binding = await bindPairedDeviceToPlatform({
-              deviceId: device.id,
-              binding: { deviceId: platformSignIn.deviceId, subject: platformSignIn.subject },
-            });
-            if (!binding.ok) {
-              platformTokenLog().info({
-                evt: PLATFORM_TOKEN_REFUSED_EVT,
-                conn: connId,
-                device: device.id,
-                reason: binding.reason === "bound-elsewhere" ? "device-bound-elsewhere" : "record-missing",
-                ...(binding.reason === "bound-elsewhere" ? { heldBy: binding.heldBy } : {}),
-              });
-              await retirePlatformDeviceToken(device.id, undefined, role);
-              setCloseCause("platform-binding-refused", { deviceId: device.id });
-              close(1008, "platform device bound to another key");
-              return;
-            }
-            if (!binding.previous) {
-              await revokeCompanionKeysForRemovedDevice(device.id);
-            }
-          } catch (err) {
-            logGateway.warn(`binding ${device.id} to its platform device failed: ${formatForLog(err)}`);
-            setCloseCause("platform-binding-failed", { deviceId: device.id });
-            close(1011, "platform sign-in not recorded");
-          }
-        }
         return;
       }
 

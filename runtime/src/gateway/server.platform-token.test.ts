@@ -5,7 +5,9 @@ import { WebSocket } from "ws";
 import { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
 import {
   approveDevicePairing,
+  bindPairedDeviceToPlatformDevice,
   getPairedDevice,
+  isDeviceRevoked,
   listDevicePairing,
   requestDevicePairing,
 } from "../infra/device-pairing.js";
@@ -156,7 +158,7 @@ describe("a phone signed in to the platform", () => {
     const node = await connectPhone(await socket(), "platform-phone", { platformToken: "token-1" }, "node");
     expect(node.ok, node.error?.message).toBe(true);
 
-    // Bound once hello-ok has gone out, so the record is read when that has been written.
+    // Bound before hello-ok goes out.
     await expect
       .poll(async () => (await getPairedDevice(deviceId))?.platformSignIn, { timeout: 10_000 })
       .toEqual({ deviceId: "platform-device-1", subject: "person-1" });
@@ -169,7 +171,7 @@ describe("a phone signed in to the platform", () => {
       role: "admin",
     });
 
-    // The operator token dies with the phone's last operator connection (contract v1.1).
+    // The operator token dies with the phone's last operator connection (contract v1.1); the node's with its own.
     const chatClosed = closed(chatWs);
     chatWs.close();
     await chatClosed;
@@ -319,6 +321,77 @@ describe("a phone signed in to the platform", () => {
     const renew = await rpcReq(phone, "auth.renew", { platformToken: "token-10" }); // secret-scan-ok: a stand-in name
     expect(renew.ok, renew.error?.message).toBe(true);
     expect(phoneClose).toBeUndefined();
+  });
+
+  test("refuses the loser of two keys binding one platform device at once, with no window and no record left", async () => {
+    hosted();
+    verdicts.set("token-12", { ok: true, claims: claims({ deviceId: "platform-device-12" }) });
+    const { identity: winner } = await pairOldWay("race-winner");
+    const loserId = loadOrCreateDeviceIdentity(identityPath("race-loser")).deviceId;
+    // The other key binds the platform device in the moment after this connect's handshake found it unheld: from inside
+    // the person's sign-in, which runs after that check and before this connect pairs its key.
+    const auth = peekProcessPlayerOneAuthService();
+    expect(auth).toBeDefined();
+    const upsert = auth!.upsertPlatformUser.bind(auth);
+    let racing: Promise<unknown> | undefined;
+    auth!.upsertPlatformUser = (params) => {
+      racing ??= bindPairedDeviceToPlatformDevice(winner.deviceId, {
+        deviceId: "platform-device-12",
+        subject: "person-1",
+      });
+      return upsert(params);
+    };
+    try {
+      const loser = await socket();
+      const loserClosed = closed(loser);
+      const res = await connectPhone(loser, "race-loser", { platformToken: "token-12" });
+      // Refused in the connect's own answer: no hello-ok, so no request is served and no event heard on this socket.
+      expect(res.ok).toBe(false);
+      expect(res.error?.details).toEqual({ code: "PLATFORM_TOKEN_INVALID", reason: "device-bound-elsewhere" });
+      expect((await loserClosed).code).toBe(1008);
+    } finally {
+      auth!.upsertPlatformUser = upsert;
+    }
+    expect(racing).toBeDefined();
+    await racing;
+    // The record this connect paired is gone again, not left approved and bound to nothing, and it was not
+    // denylisted; the platform device stays with the key that bound it.
+    expect(await getPairedDevice(loserId)).toBeNull();
+    expect(await isDeviceRevoked(loserId)).toBe(false);
+    expect((await getPairedDevice(winner.deviceId))?.platformSignIn).toEqual({
+      deviceId: "platform-device-12",
+      subject: "person-1",
+    });
+  });
+
+  test("leaves a phone no working node token once the gateway restarts with device sign-in off", async () => {
+    hosted();
+    verdicts.set("token-13", { ok: true, claims: claims({ deviceId: "platform-device-13" }) });
+    const deviceId = loadOrCreateDeviceIdentity(identityPath("node-phone")).deviceId;
+    const node = await connectPhone(await socket(), "node-phone", { platformToken: "token-13" }, "node");
+    expect(node.ok, node.error?.message).toBe(true);
+    const nodeToken = (node.payload as { auth?: { deviceToken?: string } }).auth?.deviceToken ?? ""; // secret-scan-ok: read off the test's own hello
+    expect(nodeToken).toBeTruthy();
+    await expect.poll(async () => (await getPairedDevice(deviceId))?.platformSignIn, { timeout: 10_000 }).toBeDefined();
+
+    // `gateway.auth.platformDeviceSignIn: false`: the restarted gateway holds no check, so it no longer asks a bound
+    // record for an instance token, and the token the phone kept is all that could let it in.
+    for (const ws of sockets.splice(0)) {
+      ws.close();
+    }
+    started.ws.close();
+    await started.server.close();
+    started.envSnapshot.restore();
+    started = await startServerWithClient("secret");
+    setProcessPlatformTokenVerifier(null);
+
+    const kept = await connectPhone(await socket(), "node-phone", { deviceToken: nodeToken }, "node");
+    expect(kept.ok).toBe(false);
+    // The record's current node token still connects, so it is the kept copy that no longer works.
+    const current = (await getPairedDevice(deviceId))?.tokens?.node?.token ?? "";
+    expect(current).not.toBe(nodeToken);
+    const fresh = await connectPhone(await socket(), "node-phone", { deviceToken: current }, "node");
+    expect(fresh.ok, fresh.error?.message).toBe(true);
   });
 
   test("pairs a new phone with a person's approval beside platform sign-in, and a paired phone reconnects after a restart", async () => {

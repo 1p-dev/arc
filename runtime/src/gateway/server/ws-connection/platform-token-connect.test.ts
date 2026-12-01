@@ -142,9 +142,10 @@ describe("refused instance tokens and the auth rate limiter", () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
-  it("clear the address's count on a token that is taken", async () => {
+  it("leave the address's count to the handshake on a token that is taken, until the device's signature is checked", async () => {
     const { result, rateLimit } = resolve({});
-    await result;
-    expect(rateLimit.reset).toHaveBeenCalledTimes(1);
+    expect((await result).kind).toBe("authenticated");
+    expect(rateLimit.recordFailure).not.toHaveBeenCalled();
+    expect(rateLimit.reset).not.toHaveBeenCalled();
   });
 });
