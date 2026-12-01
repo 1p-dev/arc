@@ -4,10 +4,7 @@ import {
   type OwnAccountPlanRemoval,
   removePlayerOnePlansForOwnAccount,
 } from "../agents/providers/player-one-plans-own-account.js";
-import {
-  isRoutableOwnChatAccount,
-  readSwitchedOffProviderIds,
-} from "../agents/providers/player-one-plans-own-chat.js";
+import { isRoutableOwnChatAccount, readSwitchedOffProviderIds } from "../agents/providers/player-one-plans-own-chat.js";
 import { PLAYER_ONE_AI_DISPLAY_NAME, PLAYER_ONE_PLANS_REMOVED_TEXT } from "../canon/player-one-plans.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
