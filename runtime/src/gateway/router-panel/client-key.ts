@@ -3,8 +3,7 @@
  * T-ed83194ae649): the one write Arc makes to a router's config. Arc makes the client key itself, so nobody types it.
  *
  * - The key goes to the router root alone: https, or http to a loopback address; no credentials, query or fragment.
- *   A redirect is an error, never followed. This is the rule the cliproxy plugin's reads keep
- *   (`extensions/cliproxy/src/management-api.ts`).
+ *   A redirect is an error, never followed. This is the rule the cliproxy plugin's own management reads keep.
  * - The management key is read from the Vault here, server-side, and goes nowhere but the router root: the agent tool
  *   hands over the item's id, never the value.
  * - Every request goes through `guardRouterManagementFetch`, so a management key the router refused recently sends
