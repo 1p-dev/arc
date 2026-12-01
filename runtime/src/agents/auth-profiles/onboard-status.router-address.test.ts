@@ -171,6 +171,7 @@ describe("onboard.status: a router's address", () => {
     try {
       expect(rowOf("cliproxy:a1")?.routerAccount).toEqual({
         prefix: "a1",
+        ref: "8640a1b2c3d4e5f6",
         type: "claude",
         label: "label-a1",
         plan: "max",

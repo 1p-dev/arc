@@ -479,6 +479,8 @@ export type ProviderInfo = {
    */
   routerAccount?: {
     prefix: string;
+    /** The router's own handle for the account (CLIProxyAPI's `auth_index`), as `usage.status` keys its accounts. */
+    ref?: string;
     type?: string;
     label?: string;
     plan?: string;
@@ -1118,6 +1120,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     row.routerAccount = account
       ? {
           prefix: account.prefix,
+          ref: account.ref,
           type: account.type,
           ...(account.label ? { label: account.label } : {}),
           ...(account.plan ? { plan: account.plan } : {}),
