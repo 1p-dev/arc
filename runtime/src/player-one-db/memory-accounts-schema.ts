@@ -42,4 +42,14 @@ export function ensureMemoryAccountsSchema(db: DatabaseSync): void {
   `);
   // One account for each address of a provider: adding the same server again reaches the account it already has.
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_accounts_address ON memory_accounts(provider, url)");
+  // Targeted lookup for vault deletion checks: finds accounts referencing a vault item without scanning every row.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_memory_accounts_vault_item
+       ON memory_accounts(json_extract(credential_ref, '$.id'))
+       WHERE credential_ref IS NOT NULL
+         AND json_valid(credential_ref)
+         AND json_extract(credential_ref, '$.source') = 'vault'
+         AND json_extract(credential_ref, '$.provider') = 'player-one'
+         AND json_extract(credential_ref, '$.id') IS NOT NULL`,
+  );
 }

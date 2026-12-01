@@ -1,6 +1,8 @@
+import { findProvidersByRouterManagementKey } from "../agents/providers/store.js";
 import { dynamicToolSecretSlotOf } from "../agents/tools/dynamic/secret-slot-alias.js";
 import { listManualFoldSources } from "../context-sources/store.js";
 import { getAllFlowTriggerSubscriptions } from "../flowdown/list.js";
+import { findStoredMemoryAccountsByVaultItemId } from "../memory-providers/accounts/store.js";
 import {
   findNativePlayerOneVaultReferencePaths,
   registerVaultItemReferenceSource,
@@ -22,9 +24,25 @@ type FlowTriggerReferenceRecord = {
   declaration: Record<string, unknown>;
 };
 
+type RouterManagementKeyProviderRecord = {
+  id: string;
+  type: string;
+  baseUrl?: string;
+  meta?: Record<string, unknown>;
+};
+
+type MemoryAccountReferenceRecord = {
+  id: string;
+  name: string;
+  provider: string;
+  url: string;
+};
+
 export type VaultReferenceSourceDependencies = {
   listFoldSources: () => readonly FoldSourceReferenceRecord[];
   listFlowTriggers: () => Promise<readonly FlowTriggerReferenceRecord[]>;
+  findProvidersByRouterManagementKey?: (itemId: string) => readonly RouterManagementKeyProviderRecord[];
+  findMemoryAccountsByVaultItemId?: (itemId: string) => readonly MemoryAccountReferenceRecord[];
 };
 
 function nativeReference(
@@ -98,6 +116,36 @@ export function createPlayerOneVaultReferenceSource(
         );
       }
 
+      for (const provider of dependencies.findProvidersByRouterManagementKey?.(item.id) ?? []) {
+        const label =
+          typeof provider.meta?.label === "string" && provider.meta.label.trim()
+            ? provider.meta.label.trim()
+            : undefined;
+        const display = label && label !== provider.id ? `${label} (${provider.id})` : provider.id;
+        references.push(
+          nativeReference(
+            `router-management-key:${provider.id}`,
+            "router-management-key",
+            `Router ${display} · management key`,
+            `provider:${provider.id}`,
+            "Authenticate the router management panel and account sync",
+            "integration-link",
+          ),
+        );
+      }
+
+      for (const account of dependencies.findMemoryAccountsByVaultItemId?.(item.id) ?? []) {
+        references.push(
+          nativeReference(
+            `memory-account:${account.id}`,
+            "memory-accounts",
+            `Memory account ${account.name} (${account.provider}) · ${account.url}`,
+            `memory-account:${account.id}`,
+            "Authenticate a connected memory account",
+          ),
+        );
+      }
+
       return references;
     },
   };
@@ -108,6 +156,8 @@ export function registerPlayerOneVaultReferenceSources(): void {
     createPlayerOneVaultReferenceSource({
       listFoldSources: () => listManualFoldSources(),
       listFlowTriggers: () => getAllFlowTriggerSubscriptions(),
+      findProvidersByRouterManagementKey: (itemId) => findProvidersByRouterManagementKey(itemId),
+      findMemoryAccountsByVaultItemId: (itemId) => findStoredMemoryAccountsByVaultItemId(itemId),
     }),
   );
 }

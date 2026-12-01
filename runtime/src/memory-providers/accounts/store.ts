@@ -99,6 +99,22 @@ export function findStoredMemoryAccount(provider: MemoryProviderId, url: string)
   return row ? accountOf(row) : null;
 }
 
+/** Targeted indexed lookup of memory accounts whose `credential_ref` names `itemId`. */
+export function findStoredMemoryAccountsByVaultItemId(itemId: string): StoredMemoryAccount[] {
+  const rows = getPlayerOneDb()
+    .prepare(
+      `${SELECT}
+       WHERE credential_ref IS NOT NULL
+         AND json_valid(credential_ref)
+         AND json_extract(credential_ref, '$.source') = 'vault'
+         AND json_extract(credential_ref, '$.provider') = 'player-one'
+         AND json_extract(credential_ref, '$.id') = ?
+       ORDER BY created_at, id`,
+    )
+    .all(itemId) as Row[];
+  return rows.flatMap((row) => accountOf(row) ?? []);
+}
+
 export type MemoryAccountWrite = Omit<StoredMemoryAccount, "confirmed" | "createdAt" | "updatedAt"> & {
   confirmed: boolean;
 };

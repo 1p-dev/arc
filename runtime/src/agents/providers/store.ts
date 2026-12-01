@@ -140,6 +140,11 @@ function migrate(db: DatabaseSync): void {
       updated_by TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_providers_position ON providers(position);
+    CREATE INDEX IF NOT EXISTS idx_providers_router_mgmt_key
+      ON providers(json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId'))
+      WHERE meta_json IS NOT NULL
+        AND json_valid(meta_json)
+        AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') IS NOT NULL;
     CREATE TABLE IF NOT EXISTS providers_settings (
       key TEXT PRIMARY KEY,
       value_json TEXT NOT NULL
@@ -343,6 +348,28 @@ export function getProvider(id: string): ProviderRecord | undefined {
        FROM providers WHERE id = ?`,
   ).get(id) as ProviderRow | undefined;
   return row ? rowToRecord(row) : undefined;
+}
+
+/**
+ * Targeted indexed lookup of providers whose server-owned router management key
+ * names `vaultItemId` (uses `idx_providers_router_mgmt_key`). Throws when the
+ * store cannot open so deletion checks fail closed instead of reading "unused".
+ */
+export function findProvidersByRouterManagementKey(vaultItemId: string): ProviderRecord[] {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  const rows = stmt(
+    s,
+    `SELECT id, type, base_url, api, enabled, discovery, meta_json, position, updated_at, updated_by
+       FROM providers
+      WHERE meta_json IS NOT NULL
+        AND json_valid(meta_json)
+        AND json_extract(meta_json, '$.routerPanel.managementKeyVaultItemId') = ?
+      ORDER BY position, id`,
+  ).all(vaultItemId) as ProviderRow[];
+  return rows.map(rowToRecord);
 }
 
 /**
