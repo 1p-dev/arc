@@ -351,6 +351,164 @@ describe("routers.panel.* RPCs & scopes", () => {
     expect(cleared.ok).toBe(true);
     expect((cleared.payload as RouterPanelStatusResponse).managementKeyLinked).toBe(false);
   });
+
+  it("exposes needsAutoNamingConsent on routers.panel.status only for linked routers with unnamed accounts and no saved or carried consent", async () => {
+    const unnamedAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude",
+          label: "Claude",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "r1",
+              type: "claude",
+              signIn: true,
+              label: "claude-1",
+              disabled: false,
+              unavailable: false,
+              requiresSignIn: false,
+              quotaBlocked: false,
+              nameState: "unnamed" as const,
+            },
+          ],
+        },
+      ],
+    };
+    const namedAccountsView = {
+      usageDays: 30,
+      upstreams: [
+        {
+          id: "claude",
+          label: "Claude",
+          modelCount: 2,
+          accounts: [
+            {
+              ref: "r1",
+              type: "claude",
+              signIn: true,
+              label: "claude-1",
+              disabled: false,
+              unavailable: false,
+              requiresSignIn: false,
+              quotaBlocked: false,
+              profileId: "cliproxy:a1",
+            },
+          ],
+        },
+      ],
+    };
+
+    let record: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: "http://127.0.0.1:8317/v1",
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } },
+    };
+    let accountsView: typeof unnamedAccountsView | typeof namedAccountsView | undefined = unnamedAccountsView;
+    let profiles: Record<string, unknown> = {};
+    let vaultLocked = false;
+
+    const handlers = createRouterPanelRpcHandlers({
+      resolveRouterOrigin: () => undefined,
+      getProvider: (id) => (id === "cliproxy" ? record : undefined),
+      upsertProvider: (rec) => {
+        record = { ...record, ...rec, enabled: rec.enabled ?? true, discovery: rec.discovery ?? false };
+        return record;
+      },
+      readAccounts: () => accountsView,
+      storedProfiles: () => profiles,
+      validateVaultItem: async (itemId) =>
+        vaultLocked
+          ? { ok: false, code: "locked", message: "Vault locked" }
+          : itemId === VAULT_ITEM_ID || itemId === "vault-item-2"
+            ? { ok: true, item: { id: itemId, name: "cliproxy-mgmt", title: "CLIProxy Management Key" } }
+            : { ok: false, code: "unsafe_provenance", message: "unsafe" },
+    });
+
+    const getStatus = async () => {
+      let payload: RouterPanelStatusResponse | undefined;
+      await handlers["routers.panel.status"]({
+        params: { instanceId: "cliproxy" },
+        respond: (_ok, res) => {
+          payload = res as RouterPanelStatusResponse;
+        },
+        client: makeOperatorClient(),
+        req: { type: "req", id: "1", method: "routers.panel.status" },
+      } as never);
+      return payload!;
+    };
+
+    // Pre-existing never-named router with linked key & unnamed accounts (even without PLAYER_ONE_ROUTER_URL) -> true.
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+
+    // No unnamed accounts -> falsy.
+    accountsView = namedAccountsView;
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    accountsView = unnamedAccountsView;
+
+    // Vault locked -> falsy.
+    vaultLocked = true;
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    vaultLocked = false;
+
+    // Disabled router -> falsy.
+    record = { ...record, enabled: false };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+    record = { ...record, enabled: true };
+
+    // Carried consent via nextAccountNumber > 1 (mai shape) -> falsy.
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    // Carried consent via stored derived cliproxy:a1 profile -> falsy.
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID } } };
+    profiles = {
+      "cliproxy:default": { type: "api_key", provider: "cliproxy" },
+      "cliproxy:a1": {
+        type: "api_key",
+        provider: "cliproxy",
+        metadata: { routerDerivedFrom: "cliproxy:default", routerPrefix: "a1" },
+      },
+    };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    // After clearManagementKey + unconfirmed setManagementKey (even with counter > 1 and derived profiles) -> true!
+    record = { ...record, meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, nextAccountNumber: 7 } } };
+    await handlers["routers.panel.clearManagementKey"]({
+      params: { instanceId: "cliproxy" },
+      respond: () => {},
+      client: makeOperatorClient(),
+      req: { type: "req", id: "2", method: "routers.panel.clearManagementKey" },
+    } as never);
+    // Unlinked -> falsy.
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+
+    await handlers["routers.panel.setManagementKey"]({
+      params: { instanceId: "cliproxy", vaultItemId: "vault-item-2" },
+      respond: () => {},
+      client: makeOperatorClient(),
+      req: { type: "req", id: "3", method: "routers.panel.setManagementKey" },
+    } as never);
+    expect((await getStatus()).needsAutoNamingConsent).toBe(true);
+
+    // Explicit saved consent for the active root + key -> falsy.
+    record = {
+      ...record,
+      meta: {
+        routerPanel: {
+          managementKeyVaultItemId: "vault-item-2",
+          nextAccountNumber: 7,
+          namingConsent: { routerRoot: "http://127.0.0.1:8317", managementKeyVaultItemId: "vault-item-2" },
+        },
+      },
+    };
+    expect((await getStatus()).needsAutoNamingConsent).toBeFalsy();
+  });
 });
 
 describe("router-panel HTTP proxy end-to-end & hostile security suite", () => {
