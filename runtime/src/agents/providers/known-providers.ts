@@ -1147,7 +1147,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     fixedOrigin: true,
     card: {
       auth: "api_key",
-      description: "AI included with your Player One plan",
+      description: "AI that comes with your Player One plan.",
       keyPlaceholder: "Player One Provider client key",
       keyHelp: {
         url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",

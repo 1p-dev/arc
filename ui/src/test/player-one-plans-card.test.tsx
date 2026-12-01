@@ -47,7 +47,7 @@ const ROWS = [
     authKinds: ["api_key"],
     card: {
       auth: "api_key",
-      description: "AI included with your Player One plan",
+      description: "AI that comes with your Player One plan.",
       keyPlaceholder: "Player One Provider client key",
       keyHelp: {
         url: "https://providers.1p.dev/v0/resource/plugins/cpa-key-billing/ui#account",
@@ -125,7 +125,7 @@ describe("the chooser entry", () => {
     await waitFor(() => expect(hasCard("player-one-provider")).toBe(true));
     const card = cardOf("player-one-provider");
     expect(within(card).getByText("Player One Provider")).toBeInTheDocument();
-    expect(within(card).getByText("AI included with your Player One plan")).toBeInTheDocument();
+    expect(within(card).getByText("AI that comes with your Player One plan.")).toBeInTheDocument();
     expect(within(card).getByText("Included")).toBeInTheDocument();
     expect(card).not.toHaveTextContent("API key");
     expect(card.querySelector("[data-billing]")).toBeNull();
@@ -138,7 +138,9 @@ describe("the Player One Provider card", () => {
     checkAnswers = [() => new Promise<never>(() => {})];
     await openCard();
     expect(screen.getByRole("heading", { name: "Player One Provider" })).toBeInTheDocument();
-    expect(screen.getByText("AI that comes with your Player One plan.")).toBeInTheDocument();
+    // The card's subtitle, under its title (the connect step's header says the same line).
+    const section = screen.getByRole("heading", { name: "Player One Provider" }).closest("section") as HTMLElement;
+    expect(within(section).getByText("AI that comes with your Player One plan.")).toBeInTheDocument();
     expect(cardState()).toBe("checking");
     expect(screen.getByRole("status")).toHaveTextContent("Checking your Player One plans…");
     expect(within(footer()).getByRole("button", { name: "Check again" })).toBeDisabled();
