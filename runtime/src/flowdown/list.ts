@@ -19,6 +19,8 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { workspaceList } from "../workspaces/manager.js";
 import { parseFlow } from "./lib/parser.js";
@@ -100,6 +102,8 @@ type CachedFlowFile = {
   readAt: number;
   parsed?: ParsedFlow;
   parseError?: string;
+  /** The trigger rows last built from this parse, and the database state they were built at. */
+  triggers?: { stamp: string; workspaceId: string; rows: FlowTriggerSubscription[] };
 };
 
 type FlowsTreeCache = {
@@ -111,13 +115,75 @@ type FlowsTreeCache = {
 const flowsTreeCache = new Map<string, FlowsTreeCache>();
 
 /** Disk work done by `listFlows`, for tests and probes that hold it to what changed. */
-export const flowListingCounters = { folderReads: 0, fileParses: 0 };
+export const flowListingCounters = { folderReads: 0, fileParses: 0, triggerBuilds: 0 };
 
 /** Forget every kept listing and parse (tests). */
 export function resetFlowListingCacheForTests(): void {
   flowsTreeCache.clear();
   flowListingCounters.folderReads = 0;
   flowListingCounters.fileParses = 0;
+  flowListingCounters.triggerBuilds = 0;
+  flowStateWatch = null;
+}
+
+// ---------------------------------------------------------------------------
+// Trigger rows, kept while the flow tables are unwritten
+// ---------------------------------------------------------------------------
+
+/**
+ * A flow's trigger rows come from its parse AND from two tables: its latest
+ * accepted build (`flow_builds`) and each row's runtime state, fire history
+ * included (`flow_trigger_state`). Building them costs a realpath, a few
+ * hashes and several queries per row, which was most of a listing's cost once
+ * the parses were kept. So they are kept too, until either table is written.
+ *
+ * Every write to them, by any code on the shared connection, bumps a counter
+ * through temporary triggers (they live only on this connection and never
+ * touch the store file); a commit by another connection moves SQLite's
+ * `data_version`. The stamp is both. Any doubt (no database, a reopened
+ * connection, a failed query) gives no stamp, and the rows are built fresh.
+ */
+const FLOW_STATE_TABLES = ["flow_builds", "flow_trigger_state"] as const;
+
+let flowStateWatch: { db: DatabaseSync; read: () => string } | null = null;
+
+function watchFlowState(db: DatabaseSync): { db: DatabaseSync; read: () => string } {
+  db.exec(
+    "CREATE TEMP TABLE IF NOT EXISTS flow_listing_writes (n INTEGER NOT NULL);" +
+      "INSERT INTO temp.flow_listing_writes (n) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM temp.flow_listing_writes);",
+  );
+  for (const table of FLOW_STATE_TABLES) {
+    for (const op of ["INSERT", "UPDATE", "DELETE"]) {
+      db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS flow_listing_${table}_${op.toLowerCase()} AFTER ${op} ON ${table} ` +
+          "BEGIN UPDATE flow_listing_writes SET n = n + 1; END;",
+      );
+    }
+  }
+  const writes = db.prepare("SELECT n FROM temp.flow_listing_writes");
+  const version = db.prepare("PRAGMA data_version");
+  return {
+    db,
+    read: () => {
+      const n = (writes.get() as { n?: number } | undefined)?.n;
+      const v = (version.get() as { data_version?: number } | undefined)?.data_version;
+      return `${n ?? "?"}:${v ?? "?"}`;
+    },
+  };
+}
+
+/** The flow tables' write stamp, or null when it cannot be read (rows are then built fresh). */
+function flowStateStamp(): string | null {
+  try {
+    const db = getOrchestrationDb();
+    if (flowStateWatch?.db !== db) {
+      flowStateWatch = watchFlowState(db);
+    }
+    return flowStateWatch.read();
+  } catch {
+    flowStateWatch = null;
+    return null;
+  }
 }
 
 function isRacy(readAt: number, mtimeMs: number): boolean {
@@ -142,7 +208,12 @@ function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, n
       return;
     }
     let folder = previous?.folders.get(dir);
-    if (!folder || folder.ino !== stat.ino || folder.mtimeMs !== stat.mtimeMs || isRacy(folder.readAt, folder.mtimeMs)) {
+    if (
+      !folder ||
+      folder.ino !== stat.ino ||
+      folder.mtimeMs !== stat.mtimeMs ||
+      isRacy(folder.readAt, folder.mtimeMs)
+    ) {
       let entries: nodeFs.Dirent[];
       try {
         entries = nodeFs.readdirSync(dir, { withFileTypes: true });
@@ -180,7 +251,7 @@ function readFlowFile(
   flowPath: string,
   previous: FlowsTreeCache | undefined,
   next: FlowsTreeCache,
-): { modifiedAt: number; parsed?: ParsedFlow; parseError?: string } {
+): { modifiedAt: number; parsed?: ParsedFlow; parseError?: string; entry?: CachedFlowFile } {
   let stat: nodeFs.Stats | undefined;
   try {
     stat = nodeFs.statSync(flowPath);
@@ -198,7 +269,7 @@ function readFlowFile(
     !isRacy(kept.readAt, kept.mtimeMs)
   ) {
     next.files.set(flowPath, kept);
-    return { modifiedAt: kept.mtimeMs, parsed: kept.parsed, parseError: kept.parseError };
+    return { modifiedAt: kept.mtimeMs, parsed: kept.parsed, parseError: kept.parseError, entry: kept };
   }
   const readAt = Date.now();
   let parsed: ParsedFlow | undefined;
@@ -209,8 +280,9 @@ function readFlowFile(
   } catch (err) {
     parseError = err instanceof Error ? err.message : String(err);
   }
+  let entry: CachedFlowFile | undefined;
   if (stat) {
-    next.files.set(flowPath, {
+    entry = {
       ino: stat.ino,
       size: stat.size,
       mtimeMs: stat.mtimeMs,
@@ -218,9 +290,10 @@ function readFlowFile(
       readAt,
       parsed,
       parseError,
-    });
+    };
+    next.files.set(flowPath, entry);
   }
-  return { modifiedAt: stat?.mtimeMs ?? 0, parsed, parseError };
+  return { modifiedAt: stat?.mtimeMs ?? 0, parsed, parseError, entry };
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +311,9 @@ export async function listFlows(
   const workspaces = await workspaceList();
   const out: FlowSummary[] = [];
   const seenFlowsDirs = new Set<string>();
+  // Read before any row is built: a write during this call leaves the rows
+  // built after it tagged with this older stamp, so the next call rebuilds them.
+  const stamp = flowStateStamp();
 
   for (const ws of workspaces) {
     // On an instance with hundreds of Workspaces even the stats add up, so
@@ -264,7 +340,7 @@ export async function listFlows(
 
     for (const flowPath of flowPaths) {
       await yieldTurnIfDue();
-      const { modifiedAt, parsed, parseError } = readFlowFile(flowPath, previous, next);
+      const { modifiedAt, parsed, parseError, entry } = readFlowFile(flowPath, previous, next);
 
       try {
         if (parseError !== undefined || !parsed) {
@@ -274,17 +350,28 @@ export async function listFlows(
           continue;
         }
 
-        const triggerCandidates = buildFlowTriggerSubscriptions({
-          workspaceId: ws.id,
-          flowName: parsed.name,
-          flowPath,
-          triggerText: parsed.trigger ?? "",
-          // The parse is kept between calls and a subscription carries its
-          // declaration by reference, so each call gets its own copy: a caller
-          // that edits a row must not edit the kept parse.
-          declarations: structuredClone(parsed.triggers),
-          modifiedAt,
-        });
+        let rows =
+          stamp !== null && entry?.triggers?.stamp === stamp && entry.triggers.workspaceId === ws.id
+            ? entry.triggers.rows
+            : undefined;
+        if (!rows) {
+          flowListingCounters.triggerBuilds++;
+          rows = buildFlowTriggerSubscriptions({
+            workspaceId: ws.id,
+            flowName: parsed.name,
+            flowPath,
+            triggerText: parsed.trigger ?? "",
+            declarations: parsed.triggers,
+            modifiedAt,
+          });
+          if (entry && stamp !== null) {
+            entry.triggers = { stamp, workspaceId: ws.id, rows };
+          }
+        }
+        // The rows are kept between calls and carry the parse's declarations by
+        // reference, so each call hands out its own copy: a caller that edits a
+        // row must not edit what is kept.
+        const triggerCandidates = structuredClone(rows);
         const registeredTriggers = triggerCandidates.filter((trigger) => trigger.state !== "unregistered");
         const triggers = params.includeUnregisteredTriggers ? triggerCandidates : registeredTriggers;
 

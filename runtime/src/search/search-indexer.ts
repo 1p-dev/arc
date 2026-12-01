@@ -194,10 +194,7 @@ type PendingWorkspaceReindex = {
  * (a job folder, a link, a move's source), so their events count as naming
  * nothing.
  */
-export function watcherChangedPaths(event: {
-  type: string;
-  payload?: Record<string, unknown>;
-}): string[] | null {
+export function watcherChangedPaths(event: { type: string; payload?: Record<string, unknown> }): string[] | null {
   const payload = event.payload;
   if (event.type !== "workspace.files.updated" || payload?.origin !== "watcher" || payload.pathsTruncated === true) {
     return null;

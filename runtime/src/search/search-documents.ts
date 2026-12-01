@@ -1,6 +1,7 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { isWithin } from "../canon/paths.js";
 import { listActivities } from "../jobs/store/activities.js";
 import { getJob } from "../jobs/store/jobs.js";
 import { listRuns } from "../jobs/store/runs.js";
@@ -144,10 +145,13 @@ export type WorkspaceFileScope = {
  * What the caller knows changed since the last crawl of this workspace.
  *
  * `changedPaths` are paths relative to the workspace root, as the workspace
- * watcher reports them. With them, a file whose folder did not change is
- * re-stat'ed only when it is named (or sits under a named folder). Without them
- * every kept file is re-stat'ed, which is what a sync, a tool write or any
- * event that does not name its paths needs.
+ * watcher reports them, and must be the whole of what changed. With them a
+ * crawl checks only those paths (their folders, their parents, the files at or
+ * below them) and trusts the rest of what it kept. Without them it sweeps:
+ * one stat per folder and per kept file, and a listing only of a folder whose
+ * mtime moved. That is what a sync, a tool write or any event that does not
+ * name its paths needs, and what a crawl does at least every
+ * FULL_RESTAT_EVERY_MS whatever it is told.
  */
 export type WorkspaceCrawlHint = {
   changedPaths?: readonly string[];
@@ -395,12 +399,12 @@ const YIELD_EVERY_ENTRIES = 256;
 const RACY_WINDOW_MS = 2_000;
 
 /**
- * However complete the hints look, every kept file is re-stat'ed at least this
- * often. The workspace watcher holds one entry budget for the whole workspace
- * base (`WATCH_MAX_ENTRIES`), and an install whose workspaces hold more files
- * than that raises no event for most of them, so an in-place edit there may
- * never be named. Its folder's listing does not move either, so this is what
- * eventually sees it.
+ * However complete the hints look, a crawl sweeps at least this often. The
+ * workspace watcher holds one entry budget for the whole workspace base
+ * (`WATCH_MAX_ENTRIES`, 50,000), and an install whose workspaces hold more
+ * than that (mai: 337k files) raises no event for most of them. A change
+ * there is seen by the next crawl that sweeps: the next event that names
+ * nothing, or this.
  */
 const FULL_RESTAT_EVERY_MS = 10 * 60_000;
 
@@ -480,13 +484,12 @@ function isHinted(relativePath: string, hinted: ReadonlySet<string>): boolean {
  * with their size and mtime.
  *
  * The first crawl of a workspace reads every folder. Later crawls keep what the
- * disk says is unchanged: each folder is stat'ed and listed again only when its
- * inode or mtime moved (an entry was added, removed or renamed in it), and each
- * kept file is stat'ed again only when its folder was listed again, the hint
- * names it, or the hint names nothing (`WorkspaceCrawlHint`). A crawl of an
- * unchanged tree therefore costs one stat per folder rather than a listing of
- * every file and a stat of every kept one; a crawl after one edit adds the
- * work of that edit.
+ * disk says is unchanged: a folder is listed again only when its inode or mtime
+ * moved (an entry was added, removed or renamed in it), and a kept file is
+ * stat'ed again only when its folder was listed again or it was checked
+ * (`WorkspaceCrawlHint` says what is checked). A crawl after a watcher event
+ * therefore costs the paths it named; a sweep costs one stat per folder and per
+ * kept file, never a listing of an unchanged folder.
  */
 async function crawlWorkspaceFiles(
   workspaceId: string,
@@ -497,6 +500,22 @@ async function crawlWorkspaceFiles(
   const root = path.resolve(workspaceRoot);
   const previous = keptCrawls.get(workspaceId);
   const kept = previous && previous.root === root ? previous : undefined;
+  const now = Date.now();
+  // A sweep checks every folder and every kept file. Without one, only what
+  // the hint names is checked: a named path's own folder and its parent (which
+  // gained, lost or renamed it), and every file at or below a named path.
+  const sweep = !kept || !hint.changedPaths || now - kept.fullRestatAt >= FULL_RESTAT_EVERY_MS;
+  const hinted = new Set(
+    (hint.changedPaths ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")).filter(Boolean),
+  );
+  const foldersToCheck = new Set<string>();
+  for (const relativePath of hinted) {
+    const abs = path.resolve(root, relativePath);
+    if (isWithin(root, abs)) {
+      foldersToCheck.add(abs);
+      foldersToCheck.add(path.dirname(abs));
+    }
+  }
   const folders = new Map<string, KeptFolder>();
   const changedFolders = new Set<string>();
   let scanned = 0;
@@ -509,6 +528,17 @@ async function crawlWorkspaceFiles(
     }
 
     let folder = kept?.folders.get(current);
+    if (folder && !sweep && !foldersToCheck.has(current) && !isRacy(folder.readAt, folder.mtimeMs)) {
+      // Trusted without a stat: nothing named it, and the next sweep checks it.
+      folders.set(current, folder);
+      for (const name of folder.subfolders) {
+        stack.push(path.join(current, name));
+      }
+      if (++scanned % YIELD_EVERY_ENTRIES === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      continue;
+    }
     let stat: fs.Stats | undefined;
     try {
       stat = await fs.promises.stat(current);
@@ -593,15 +623,12 @@ async function crawlWorkspaceFiles(
     selected = candidates.slice(0, MAX_WORKSPACE_FILES);
   }
 
-  const now = Date.now();
-  const restatAll = !kept || !hint.changedPaths || now - kept.fullRestatAt >= FULL_RESTAT_EVERY_MS;
-  const hinted = new Set((hint.changedPaths ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.?\/+|\/+$/g, "")));
   const stats = new Map<string, KeptFileStat>();
   const results: CrawledFile[] = [];
   for (const candidate of selected) {
     const keptStat = kept?.stats.get(candidate.relativePath);
     const mustStat =
-      restatAll ||
+      sweep ||
       !keptStat ||
       isRacy(keptStat.readAt, keptStat.mtimeMs) ||
       changedFolders.has(path.dirname(candidate.abs)) ||
@@ -652,7 +679,7 @@ async function crawlWorkspaceFiles(
     folders,
     stats,
     selected,
-    fullRestatAt: restatAll ? now : (kept?.fullRestatAt ?? now),
+    fullRestatAt: sweep ? now : (kept?.fullRestatAt ?? now),
   });
   if (keptCrawls.size > MAX_KEPT_CRAWLS) {
     const oldest = keptCrawls.keys().next().value;

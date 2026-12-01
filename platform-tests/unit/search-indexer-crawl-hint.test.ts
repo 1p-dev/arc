@@ -1,9 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
-
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DomainEvent } from "../../runtime/src/infra/domain-events/types.js";
 
 // The search indexer's sink passes the paths the workspace watcher named on to
@@ -27,7 +26,11 @@ vi.mock("../../runtime/src/infra/boot-profiler.js", async (importOriginal) => ({
   bootTime: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
 
-type Post = { scopeKey: string; documents?: Array<{ id: string; updated_at?: string }>; upserts?: Array<{ id: string; updated_at?: string }> };
+type Post = {
+  scopeKey: string;
+  documents?: Array<{ id: string; updated_at?: string }>;
+  upserts?: Array<{ id: string; updated_at?: string }>;
+};
 
 let server: http.Server;
 let received: Post[] = [];
@@ -61,9 +64,8 @@ afterAll(async () => {
 });
 
 const { createSearchIndexerSink, watcherChangedPaths } = await import("../../runtime/src/search/search-indexer.js");
-const { workspaceCrawlCounters, resetWorkspaceCrawlsForTests } = await import(
-  "../../runtime/src/search/search-documents.js"
-);
+const { workspaceCrawlCounters, resetWorkspaceCrawlsForTests } =
+  await import("../../runtime/src/search/search-documents.js");
 
 function writeFile(relative: string, contents: string, mtimeMs = OLD): void {
   const abs = path.join(root, relative);
@@ -137,14 +139,14 @@ describe("watcherChangedPaths", () => {
   });
 
   it("names nothing for a cut batch, another publisher, a pathless event or a workspace update", () => {
-    expect(
-      watcherChangedPaths(filesEvent({ origin: "watcher", paths: ["a.md"], pathsTruncated: true })),
-    ).toBeNull();
+    expect(watcherChangedPaths(filesEvent({ origin: "watcher", paths: ["a.md"], pathsTruncated: true }))).toBeNull();
     expect(watcherChangedPaths(filesEvent({ action: "upload", origin: "user", path: "a.md" }))).toBeNull();
     expect(watcherChangedPaths(filesEvent({ action: "sync_all", origin: "sync" }))).toBeNull();
     expect(watcherChangedPaths(filesEvent({ origin: "watcher" }))).toBeNull();
     expect(watcherChangedPaths(filesEvent())).toBeNull();
-    expect(watcherChangedPaths({ ...filesEvent({ origin: "watcher", path: "a.md" }), type: "workspace.updated" })).toBeNull();
+    expect(
+      watcherChangedPaths({ ...filesEvent({ origin: "watcher", path: "a.md" }), type: "workspace.updated" }),
+    ).toBeNull();
   });
 });
 

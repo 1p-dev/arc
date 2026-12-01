@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The workspace scope is crawled on every `workspace.files.updated`, and mai
 // logged 2,388 crawls on 30 Nov 2026, some of workspaces holding 39k-125k
@@ -26,9 +26,8 @@ vi.mock("../../runtime/src/jobs/store/activities.js", () => ({ listActivities: a
 vi.mock("../../runtime/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
 vi.mock("../../runtime/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
 
-const { buildWorkspaceFileSearchScope, resetWorkspaceCrawlsForTests, workspaceCrawlCounters } = await import(
-  "../../runtime/src/search/search-documents.js"
-);
+const { buildWorkspaceFileSearchScope, resetWorkspaceCrawlsForTests, workspaceCrawlCounters } =
+  await import("../../runtime/src/search/search-documents.js");
 
 let root = "";
 const OLD = 1_700_000_000_000;
@@ -97,40 +96,31 @@ afterEach(() => {
 });
 
 describe("kept workspace crawl", () => {
-  it("lists no folder again and stats nothing a hint does not name when the tree is unchanged", async () => {
+  it("touches nothing when the event names no change, and lists no folder again on a sweep", async () => {
     const first = await buildWorkspaceFileSearchScope("ws-i");
     expect(first.fileCount).toBe(FOLDERS * FILES_PER_FOLDER);
 
     const before = counters();
     const again = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
-    const work = since(before);
-
     expect(again.fingerprint).toBe(first.fingerprint);
-    expect(work.folderReads).toBe(0);
-    expect(work.fileStats).toBe(0);
-    // One stat per folder: the root, three areas and twelve folders.
-    expect(work.folderStats).toBe(1 + 3 + FOLDERS);
+    expect(since(before)).toEqual({ folderReads: 0, folderStats: 0, fileStats: 0 });
+
+    const beforeSweep = counters();
+    await buildWorkspaceFileSearchScope("ws-i");
+    // A sweep: one stat per folder (the root, three areas, twelve folders) and per kept file.
+    expect(since(beforeSweep)).toEqual({ folderReads: 0, folderStats: 1 + 3 + FOLDERS, fileStats: FOLDERS * FILES_PER_FOLDER });
   });
 
-  it("re-stats every kept file but lists no folder when the event names nothing", async () => {
-    await buildWorkspaceFileSearchScope("ws-i");
-    const before = counters();
-    await buildWorkspaceFileSearchScope("ws-i");
-    const work = since(before);
-
-    expect(work.folderReads).toBe(0);
-    expect(work.fileStats).toBe(FOLDERS * FILES_PER_FOLDER);
-  });
-
-  it("sees a new file at once, listing only its folder and stat'ing only that folder's files", async () => {
+  it("sees a named new file at once, listing only its folder and stat'ing only that folder's files", async () => {
     await buildWorkspaceFileSearchScope("ws-i");
     writeFile("area-1/folder-4/new.md", "fresh");
 
     const before = counters();
-    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
+    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: ["area-1/folder-4/new.md"] });
     const work = since(before);
 
     expect(scope.files.has("area-1/folder-4/new.md")).toBe(true);
+    // The folder is checked as the new file's parent and listed because its mtime moved.
     expect(work.folderReads).toBe(1);
     expect(work.fileStats).toBe(FILES_PER_FOLDER + 1);
     expect(summary(scope)).toEqual(summary(await freshScope()));
@@ -145,7 +135,9 @@ describe("kept workspace crawl", () => {
     const work = since(before);
 
     expect(scope.fingerprint).not.toBe(first.fingerprint);
-    expect(scope.files.get("area-2/folder-5/note-3.md")).toBe(`${"a longer rewrite of the note".length}:${new Date(OLD + 60_000).toISOString()}`);
+    expect(scope.files.get("area-2/folder-5/note-3.md")).toBe(
+      `${"a longer rewrite of the note".length}:${new Date(OLD + 60_000).toISOString()}`,
+    );
     expect(work.folderReads).toBe(0);
     expect(work.fileStats).toBe(1);
     expect(summary(scope)).toEqual(summary(await freshScope()));
@@ -176,7 +168,9 @@ describe("kept workspace crawl", () => {
     fs.rmSync(path.join(root, "area-1/folder-1/note-2.md"));
     fs.rmSync(path.join(root, "area-2/folder-2"), { recursive: true });
 
-    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
+    const scope = await buildWorkspaceFileSearchScope("ws-i", {
+      changedPaths: ["area-1/folder-1/note-2.md", "area-2/folder-2"],
+    });
     expect(scope.files.has("area-1/folder-1/note-2.md")).toBe(false);
     expect([...scope.files.keys()].some((p) => p.startsWith("area-2/folder-2/"))).toBe(false);
     expect(summary(scope)).toEqual(summary(await freshScope()));
@@ -189,9 +183,46 @@ describe("kept workspace crawl", () => {
     fs.writeFileSync(tmp, "replaced through a rename, the way editors save");
     fs.renameSync(tmp, path.join(root, "area-1/folder-7/note-0.md"));
 
-    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
+    // As the watcher reports it: the new folders, the new file, and the rename's target.
+    const scope = await buildWorkspaceFileSearchScope("ws-i", {
+      changedPaths: ["area-0/brand-new", "area-0/brand-new/deep", "area-0/brand-new/deep/inside.md", "area-1/folder-7/note-0.md"],
+    });
     expect(scope.files.has("area-0/brand-new/deep/inside.md")).toBe(true);
     expect(summary(scope)).toEqual(summary(await freshScope()));
+  });
+
+  it("finds a change nobody named at the next sweep: an event naming nothing, or ten minutes on", async () => {
+    await buildWorkspaceFileSearchScope("ws-i");
+    // Where the watcher's budget does not reach, a change raises no event at all.
+    writeFile("area-2/folder-8/unwatched.md", "no event for this");
+    writeFile("area-0/folder-9/note-4.md", "edited in place, unwatched", OLD + 7_000);
+
+    const named = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: ["area-1/folder-1/note-0.md"] });
+    expect(named.files.has("area-2/folder-8/unwatched.md")).toBe(false);
+
+    const swept = await buildWorkspaceFileSearchScope("ws-i");
+    expect(swept.files.has("area-2/folder-8/unwatched.md")).toBe(true);
+    expect(summary(swept)).toEqual(summary(await freshScope()));
+
+    // And with only named events arriving, the sweep still comes round.
+    await buildWorkspaceFileSearchScope("ws-i");
+    writeFile("area-2/folder-11/later.md", "still no event");
+    const realNow = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(realNow + 11 * 60_000);
+    try {
+      const late = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
+      expect(late.files.has("area-2/folder-11/later.md")).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("ignores a hint that climbs out of the workspace", async () => {
+    await buildWorkspaceFileSearchScope("ws-i");
+    const before = counters();
+    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: ["../../etc/passwd", "../outside"] });
+    expect(since(before)).toEqual({ folderReads: 0, folderStats: 0, fileStats: 0 });
+    expect(scope.fileCount).toBe(FOLDERS * FILES_PER_FOLDER);
   });
 
   it("starts afresh when the workspace moves to another folder", async () => {
