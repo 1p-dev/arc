@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   catalog: [] as Record<string, unknown>[],
   purposes: {} as Record<string, unknown>,
   liveVoice: undefined as Record<string, unknown> | undefined,
+  pdfReading: undefined as Record<string, unknown> | undefined,
   refuseSwitch: undefined as string | undefined,
   requests: [] as Array<{ method: string; params: Record<string, unknown> }>,
 }));
@@ -28,7 +29,12 @@ vi.mock("../../gateway/loopback/client.js", () => ({
           return { models: state.catalog };
         }
         if (method === "models.purposes") {
-          return { revision: 1, purposes: state.purposes, ...(state.liveVoice ? { liveVoice: state.liveVoice } : {}) };
+          return {
+            revision: 1,
+            purposes: state.purposes,
+            ...(state.liveVoice ? { liveVoice: state.liveVoice } : {}),
+            ...(state.pdfReading ? { pdfReading: state.pdfReading } : {}),
+          };
         }
         if (method === "routing.model.setSwitch") {
           if (state.refuseSwitch) {
@@ -155,6 +161,7 @@ beforeEach(() => {
   state.catalog = CHAT_ROWS;
   state.purposes = {};
   state.liveVoice = undefined;
+  state.pdfReading = undefined;
   state.refuseSwitch = undefined;
   state.requests = [];
 });
@@ -199,10 +206,12 @@ describe("models tool: block, and no way up", () => {
     }
     state.purposes.speech = { providers: [], lists: listsWith("spoken") };
     state.liveVoice = { lists: listsWith("live") };
+    state.pdfReading = { lists: listsWith("pdf") };
     const kinds: Array<[string, string]> = [
       ...[...LISTED_SETTINGS, "web-search"].map((kind): [string, string] => [kind, kind]),
       ["spoken-replies", "spoken"],
       ["live-voice", "live"],
+      ["pdf-reading", "pdf"],
     ];
     for (const [kind, prefix] of kinds) {
       state.requests = [];

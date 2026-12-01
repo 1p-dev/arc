@@ -1011,6 +1011,66 @@ describe("models.purposes on the real catalogue", () => {
       slot.client = previous;
     }
   });
+  it("lists openai-codex vision and PDF models as In your plan with its recommended model leading", () => {
+    const media = () => [...BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS];
+    const codexImageRows = realCatalogue
+      .all()
+      .filter(
+        (entry) =>
+          entry.provider === "openai-codex" &&
+          Boolean(entry.row.api) &&
+          entry.row.input.includes("image") &&
+          entry.row.capabilities?.chat !== "unsupported",
+      );
+    const recommended = codexImageRows.find((entry) => entry.row.recommended === true);
+    expect(recommended).toBeDefined();
+
+    const payload = modelPurposesPayload({
+      ...deps({ connected: ["openai-codex"] }),
+      mediaProviders: media,
+      accountKind: (id) => (id === "openai-codex" ? accountKindForCredential(id, { type: "oauth" }) : undefined),
+    });
+
+    const imageProvider = provider(payload, "image-description", "openai-codex");
+    expect(imageProvider).toMatchObject({
+      usable: true,
+      accountKind: "subscription",
+      default: recommended!.id,
+    });
+    expect(imageProvider.rows.map((row) => row.id)).toEqual(codexImageRows.map((entry) => entry.id));
+
+    const imageLists = payload.purposes["image-description"].lists;
+    expect(imageLists?.routable.find((row) => row.provider === "openai-codex")).toMatchObject({
+      key: `openai-codex/${recommended!.id}`,
+      accountKind: "subscription",
+      billing: "in_your_plan",
+      usable: true,
+    });
+    const offeredImageKeys = (imageLists?.notRoutable ?? [])
+      .filter((row) => row.provider === "openai-codex")
+      .map((row) => ({ key: row.key, billing: row.billing }));
+    expect(offeredImageKeys).toEqual(
+      codexImageRows
+        .filter((entry) => entry.id !== recommended!.id)
+        .map((entry) => ({ key: `openai-codex/${entry.id}`, billing: "in_your_plan" })),
+    );
+
+    const pdfLists = payload.pdfReading?.lists;
+    expect(pdfLists?.routable.find((row) => row.provider === "openai-codex")).toMatchObject({
+      key: `openai-codex/${recommended!.id}`,
+      accountKind: "subscription",
+      billing: "in_your_plan",
+      usable: true,
+    });
+    const offeredPdfKeys = (pdfLists?.notRoutable ?? [])
+      .filter((row) => row.provider === "openai-codex")
+      .map((row) => ({ key: row.key, billing: row.billing }));
+    expect(offeredPdfKeys).toEqual(
+      codexImageRows
+        .filter((entry) => entry.id !== recommended!.id)
+        .map((entry) => ({ key: `openai-codex/${entry.id}`, billing: "in_your_plan" })),
+    );
+  });
 });
 
 describe("models.purposes: judgement choices on the real catalogue", () => {

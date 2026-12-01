@@ -588,7 +588,7 @@ export function createModelsTool(registrationCtx?: {
           type: "string",
           enum: [...new Set<string>([...MODEL_LIST_KINDS, ...ROUTING_KINDS])],
           description:
-            "Kind for list (default chat), reorder (spoken-replies, realtime, call-listening), block (default chat), or ask_pin (any listed kind except chat). List values: chat, image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement, live-voice (order unused), realtime, call-listening. Block values: chat, judgement, web-search, image-generation, image-description, video-description, transcription, spoken-replies, live-voice, realtime, call-listening, embedding.",
+            "Kind for list (default chat), reorder (spoken-replies, realtime, call-listening), block (default chat), or ask_pin (any listed kind except chat). List values: chat, image-generation, image-description, video-description, pdf-reading, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search, judgement, live-voice (order unused), realtime, call-listening. Block values: chat, judgement, web-search, image-generation, image-description, video-description, pdf-reading, transcription, spoken-replies, live-voice, realtime, call-listening, embedding.",
         },
         order: {
           type: "array",
