@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +36,15 @@ vi.mock("@/site-assist/AssistPrompt", () => ({
 }));
 
 vi.mock("@/components/PageShell", () => ({
-  default: ({ children, pageHeader, stickyHeader }: any) => (
+  default: ({
+    children,
+    pageHeader,
+    stickyHeader,
+  }: {
+    children?: ReactNode;
+    pageHeader?: ReactNode;
+    stickyHeader?: ReactNode;
+  }) => (
     <div>
       {stickyHeader}
       {pageHeader}
@@ -49,8 +58,10 @@ vi.mock("@/components/PageHeader", () => ({
 }));
 
 vi.mock("@/components/ui/responsive-tab-header", () => ({
-  ResponsiveTabHeader: ({ children }: any) => <div>{children}</div>,
-  ResponsiveTab: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
+  ResponsiveTabHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  ResponsiveTab: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => (
+    <button onClick={onClick}>{children}</button>
+  ),
 }));
 
 vi.mock("@/lib/tab-routes", () => ({
