@@ -4,10 +4,14 @@
  * The management key can reset quotas, cooldowns and usage counts (`POST /v0/management/quota/reset`, `DELETE` and
  * `POST .../plugins/:id/quota/reset`, `POST /v8/management/routing/cooldown/reset`; cpa-key-billing declares
  * `supports_reset`), and `GET .../observability/usage/queue` pops and destroys the usage queue. So a request names a
- * route from this table, never a path, and the table holds three reads:
+ * route from this table, never a path, and the table holds four reads:
  * - `GET /v8/management/credentials`: every account behind the router, its health, cooldowns, request counts and the
  *   vendor's own rate-limit headers from its last answer (`quota.signals`).
  * - `GET /v8/management/credentials/models?name=`: the models one account serves (B-2 reads it).
+ * - `GET /v8/management/routing/model-definitions/antigravity`: the effort levels Antigravity's own ids take, and
+ *   whether each can switch thinking off (B-4). The channel is fixed in the path: no caller names one. A static
+ *   registry read (`model_definitions.go` GetStaticModelDefinitions); its sibling `POST .../model-definitions/refresh`
+ *   refetches the catalogue and is never called.
  * - `POST /v0/management/quota/fetch {auth_index}`: one account's windows from the router's quota plugin. A POST only
  *   because the route takes a body; it changes nothing (CLIProxyAPI v8.0.52, `plugin_quota.go` FetchCredentialQuota).
  *
@@ -18,6 +22,10 @@
 export const CLIPROXY_MANAGEMENT_ROUTES = Object.freeze({
   credentials: Object.freeze({ method: "GET", path: "/v8/management/credentials" }), // secret-scan-ok: a route name, not a credential
   credentialModels: Object.freeze({ method: "GET", path: "/v8/management/credentials/models" }),
+  antigravityModelDefinitions: Object.freeze({
+    method: "GET",
+    path: "/v8/management/routing/model-definitions/antigravity",
+  }),
   quotaFetch: Object.freeze({ method: "POST", path: "/v0/management/quota/fetch" }),
 } as const);
 

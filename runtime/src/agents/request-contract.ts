@@ -22,7 +22,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai";
 import { curatedRequestContract } from "../catalog/curated-models.js";
-import { capEffortSpec } from "../catalog/effort-ladder.js";
+import { hasRouterEffortLimits, limitEffortSpecForRouterId } from "../catalog/effort-ladder.js";
 import { type ContractChange, holdOptions, holdRequest, type RequestContract } from "../catalog/request-contract.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
@@ -75,13 +75,11 @@ function resolveContractForModel(model: ModelRef): RequestContract | undefined {
     }
     const contract = curatedRequestContract(identity.effectiveProvider, identity.effectiveModelId, model.api);
     // A router id that serves its model only up to a level (an upstream channel's
-    // own id) is held to the canonical ladder cut there, as the picker offers it.
+    // own id) is held to the canonical ladder cut there, and one that pins its
+    // level in the id (`model(high)`) to that level, as the picker offers it.
     const meta = getDiscoveredModelMetadata(model.provider, model.id);
-    return contract && (meta?.effortCeiling || meta?.effortWithoutOff)
-      ? {
-          ...contract,
-          effort: capEffortSpec(contract.effort, meta.effortCeiling, { withoutOff: meta.effortWithoutOff === true }),
-        }
+    return contract && hasRouterEffortLimits(meta)
+      ? { ...contract, effort: limitEffortSpecForRouterId(contract.effort, meta) }
       : contract;
   }
   if (model.api !== "anthropic-messages") {

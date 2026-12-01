@@ -136,6 +136,23 @@ export type ProviderEnrichDiscoveredModelsContext = {
   models: readonly DiscoveredRouterModelRaw[];
   wireBaseUrls?: Partial<Record<ModelApi, string>>;
   routerCapabilities?: RouterCapabilityReport;
+  /**
+   * The router's own names for its ids, checked by core (`router-model-names.ts`): each spells the id it names, so it
+   * can't pass for another model, and none reads like a key. From the management API when a key is linked, else from
+   * the router's Claude-shaped model list (`claude-*` ids only). A name brings no grades, price or effort.
+   */
+  routerNames?: Readonly<Record<string, string>>;
+  /**
+   * The effort the router itself defines for an id that only one channel serves (CLIProxyAPI's
+   * `model-definitions/<channel>`), checked by core: its levels, and whether thinking can be switched off.
+   */
+  routerEffort?: Readonly<Record<string, RouterModelEffortDefinition>>;
+};
+
+/** One id's effort as the router defines it: its discrete levels, and whether a zero budget (Off) runs. */
+export type RouterModelEffortDefinition = {
+  levels: EffortLevel[];
+  zeroAllowed: boolean;
 };
 
 export type ProviderProbeRouterCapabilitiesContext = {
@@ -287,10 +304,21 @@ export type RouterAccountRoute = {
   prefix: string;
 };
 
+/** One model as a channel's definitions list it (CLIProxyAPI `model-definitions/<channel>`), stripped. */
+export type RouterManagementModelDefinition = {
+  id: string;
+  /** Its discrete effort levels; empty when it has a budget only, or no thinking at all. */
+  levels: EffortLevel[];
+  /** True only when the router says a zero budget (thinking off) is allowed. */
+  zeroAllowed: boolean;
+};
+
 /** Everything core read from a router's management API, stripped (see `RouterManagementAccount`). */
 export type RouterManagementView = {
   observedAt: number;
   accounts: RouterManagementAccount[];
+  /** Per channel (an account `type`), the models it defines, when the router was asked (B-4: Antigravity only). */
+  modelDefinitions?: Record<string, RouterManagementModelDefinition[]>;
 };
 
 /**
@@ -298,7 +326,13 @@ export type RouterManagementView = {
  * account ref, that account's models. Core never hands this on as it is.
  */
 export type RouterManagementRead =
-  | { ok: true; credentials: unknown; modelsByRef: Record<string, unknown> }
+  | {
+      ok: true;
+      credentials: unknown;
+      modelsByRef: Record<string, unknown>;
+      /** Per channel, that channel's model definitions answer (B-4), when the plugin read it. */
+      modelDefinitions?: Record<string, unknown>;
+    }
   | { ok: false; error: string };
 
 /**

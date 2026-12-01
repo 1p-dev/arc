@@ -43,6 +43,15 @@ const CEILING_SUFFIXES: Readonly<Record<string, NonNullable<EnrichedRouterModel[
   xhigh: "xhigh",
 };
 
+/**
+ * What a ceiling suffix reads as after the maker's name, when a variant needs telling apart from the bare id beside it
+ * (`claude-opus-5-5-high` next to `claude-opus-5-5`): the router's own form, "Claude Opus 5.5 (High)".
+ */
+const CEILING_NAMES: Readonly<Record<string, string>> = {
+  high: "High",
+  xhigh: "XHigh",
+};
+
 const VARIANT_NAMES: Readonly<Record<string, string>> = {
   medium: "Medium",
   tiered: "Tiered",
@@ -51,6 +60,10 @@ const VARIANT_NAMES: Readonly<Record<string, string>> = {
 
 export type CliProxyChannelReading = {
   upstream: RouterModelUpstream;
+  /** The id without its channel suffix (`claude-opus-5-5` for `claude-opus-5-5-high`). */
+  baseId: string;
+  /** For a ceiling suffix, what it reads as after the maker's name (`High`), when the bare id is listed too. */
+  ceilingName?: string;
   /** Which maker row the id stands for, when its prefix names a maker. */
   identityHint?: RouterIdentityHint;
   /** The level the id's ladder stops at (`-high`, `-xhigh`). */
@@ -76,8 +89,11 @@ export function readCliProxyUpstreamChannel(raw: { id: string; ownedBy?: string 
   const maker = MAKER_BY_PREFIX.find(([prefix]) => lowerBase.startsWith(prefix))?.[1];
   const effortCeiling = CEILING_SUFFIXES[suffix];
   const variantName = VARIANT_NAMES[suffix];
+  const ceilingName = CEILING_NAMES[suffix];
   return {
     upstream: ANTIGRAVITY,
+    baseId: base,
+    ...(ceilingName ? { ceilingName } : {}),
     ...(maker ? { identityHint: { baseId: base, makerProvider: maker } } : {}),
     ...(effortCeiling ? { effortCeiling } : {}),
     ...(variantName ? { variantName } : {}),

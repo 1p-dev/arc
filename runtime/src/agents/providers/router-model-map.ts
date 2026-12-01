@@ -66,6 +66,18 @@ const OWNED_BY_TO_PROVIDER: ReadonlyMap<string, string> = new Map<string, string
   ["zhipu", "zai"],
 ]);
 
+/** What a person reads for a level pinned in a router id (`model(xhigh)`). */
+const PINNED_EFFORT_LABELS: Readonly<Record<string, string>> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+  adaptive: "Auto",
+};
+
 const DEFAULT_MATCHERS: Required<RouterModelMapMatchers> = {
   stripThinkingSuffix: true,
   useOwnedByHint: true,
@@ -321,10 +333,15 @@ export function resolveRouterModelMapping(params: {
           ? defaultApi
           : "openai-completions";
   const wireBaseUrl = getOwnWireBaseUrl(wireBaseUrls, chosenApi);
-  const displayName =
+  const routerGivenName =
     rawModel.displayName?.trim() ||
-    (rawModel.name && rawModel.name.trim() !== routerId ? rawModel.name.trim() : undefined) ||
-    canonicalRow?.name ||
+    (rawModel.name && rawModel.name.trim() !== routerId ? rawModel.name.trim() : undefined);
+  // A pinned id (`claude-opus-5-5(high)`) named from its canonical row says its level, so it never reads as the
+  // adjustable row beside it.
+  const pinnedLabel = stripped.pinnedEffort ? PINNED_EFFORT_LABELS[stripped.pinnedEffort] : undefined;
+  const displayName =
+    routerGivenName ||
+    (canonicalRow?.name && pinnedLabel ? `${canonicalRow.name} (${pinnedLabel})` : canonicalRow?.name) ||
     routerId;
 
   const routerContext =
