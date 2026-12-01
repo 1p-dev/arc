@@ -33,7 +33,7 @@ Arc connects one `cliproxy` router row (`connect_router` accepts only `provider:
 5. **Poll or cancel:** poll `GET <router-root>/v8/management/oauth/status?state=…` until `ok`. To cancel a pending sign-in immediately (for example, a link made by mistake), call `DELETE <router-root>/v8/management/oauth/session?state=<state>` with the management key (`{"status": "ok", "cancelled": true}`). Never sign in for the operator.
 6. **Confirm and name the account:** Arc names accounts: `connect_router` does it inside its confirm, or run `providers name_router_accounts` (it asks first) — always run `providers name_router_accounts` after new sign-ins (including on a fresh local install where step 6 ran with 0 accounts), because credential files exist only once signed in. Tell the operator other apps on the router will see the names. Never PATCH prefixes by hand.
 
-With a router panel origin configured (`PLAYER_ONE_ROUTER_URL`), the operator can do sign-ins in CLIProxyAPI's own panel from the account's window without typing a key. When the built-in panel is off, the operator can reach the router's own management page only by typing the management key (directly or over an SSH tunnel to loopback): agents never reveal the key — enabling the panel or handling key access is the operator's call.
+**The built-in router panel:** the operator's way into CLIProxyAPI's Management Center is **Accounts → the router → Open management** — signed in by their Arc login, with no key typed (the gateway injects the Vault management key server-side). If the built-in panel is not enabled yet, enable it as part of setup (step 6); if it cannot be enabled on this install (for example, no panel address is available), say so and ask the operator — never offer the management key or an SSH tunnel.
 
 One line, neutral, once: each vendor's terms apply to how its accounts are used (Anthropic, OpenAI, Google, xAI, Moonshot: link each).
 
@@ -123,7 +123,9 @@ Local or remote, connect with `providers connect_router`: `baseUrl` set to the r
 
 **If a router is already connected:** `connect_router` returns `router_elsewhere` when `cliproxy` points at another router — moving the row moves every account on it, so only the operator can change the router's address in Admin → Accounts. Once they move it (and disconnect the old `cliproxy:default` account if Arc minted its key), run `connect_router` again with the new address and management key; run `providers link_router_key` only if the result says it was not linked.
 
-*Why: one connect path avoids cross-agent Vault refusals, keeps Arc's inference key endpoint-bound with zero agent access, and ensures Arc sends the management key only over https or loopback for the router panel and usage reads.*
+**Built-in router panel:** enable it by default as part of connecting a router so **Accounts → the router → Open management** works with the operator's Arc login and no key typed. The panel is ready once `cliproxy` is enabled with a linked management key, the served `management.html` matches the pinned digest, and the gateway has `PLAYER_ONE_ROUTER_URL` set to a dedicated non-loopback `http(s)` origin (distinct from `PLAYER_ONE_PUBLIC_URL` and `PLAYER_ONE_CONTENT_URL`, routed to the gateway). Check that **Open management** opens; if this install cannot enable it (for example, no panel address is available), say so and ask the operator — never offer the management key or an SSH tunnel.
+
+*Why: one connect path avoids cross-agent Vault refusals, keeps Arc's inference key endpoint-bound with zero agent access, ensures Arc sends the management key only over https or loopback for the router panel and usage reads, and keeps the built-in panel signed in by Arc's login so the operator never types a key.*
 
 ## 7 & 8. Sign-ins and prefixes
 
@@ -141,6 +143,7 @@ Using `<router-root>` from the `cliproxy` connection (or local `config.yaml`):
 - With a client key (on a local install, the bootstrap `cliproxy-client-key` via `player-one-vault`), `/v1/models` lists every account's models and their `aN/` copies.
 - One one-token request through each `aN/` returns that account's `X-CPA-TRACE-ID` index.
 - Accounts shows one account per router account, and its usage fills after the first request.
+- Accounts → the router → **Open management** opens the built-in router panel with no key typed (or report why the panel could not be enabled).
 
 Report what passed and what didn't.
 
