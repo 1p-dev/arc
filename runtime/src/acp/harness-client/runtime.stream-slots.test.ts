@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CODEX_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import { openNodeProcessStream, type NodeProcessStreamDeps } from "../../infra/node-process-stream-client.js";
 import {
@@ -293,6 +293,37 @@ describe("a paired computer's process streams, held by harness sessions", () => 
     expect(logged("session/load")).toHaveLength(1);
     expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:third", "agent:codex:acp:older"]);
     expect(sidekick.live.size).toBe(2);
+  });
+
+  it("never lets go of a session in a turn, however long ago it started", async () => {
+    start(2);
+    const busy = await onPc("agent:codex:acp:busy");
+    const stop = new AbortController();
+    const busyTurn = (async () => {
+      const events: AcpRuntimeEvent[] = [];
+      for await (const event of runtime.runTurn({
+        handle: busy,
+        text: "work #hang",
+        mode: "prompt",
+        requestId: "r-busy",
+        signal: stop.signal,
+      })) {
+        events.push(event);
+      }
+      return events.at(-1);
+    })();
+    await vi.waitFor(() => expect(logged("session/prompt")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const idle = await onPc("agent:codex:acp:idle");
+    expect(await turn(idle)).toEqual({ type: "done", stopReason: "end_turn" });
+
+    const third = await onPc("agent:codex:acp:third");
+    expect(await turn(third)).toEqual({ type: "done", stopReason: "end_turn" });
+
+    // The idle one went for it; the one in its turn kept its process.
+    expect(nodeProcessStreamSlots()[0]?.owners).toEqual(["agent:codex:acp:busy", "agent:codex:acp:third"]);
+    stop.abort();
+    expect(await busyTurn).toMatchObject({ type: "done", stopReason: "cancelled" });
   });
 
   it("ends every stream the runtime holds when the gateway stops", async () => {
