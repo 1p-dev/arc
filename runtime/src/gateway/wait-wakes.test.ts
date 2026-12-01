@@ -133,10 +133,11 @@ function setup(options: { now?: () => number; liveSessions?: Set<string>; aliase
 }
 
 describe("shouldWakeTaskWaiters", () => {
-  it("skips runtime rows, taskless entries, same-status repeats, and non-terminal transitions", () => {
+  it("skips runtime rows, taskless entries, same-status repeats, step scale, and non-terminal transitions", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "event",
+        scale: "task",
         status: "completed",
         taskId: "T-1",
         runtime: true,
@@ -146,6 +147,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "completed",
         taskId: null,
         runtime: false,
@@ -155,6 +157,17 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "step",
+        status: "completed",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: "active",
+      }),
+    ).toBe(false);
+    expect(
+      shouldWakeTaskWaiters({
+        kind: "status",
+        scale: "task",
         status: "active",
         taskId: "T-1",
         runtime: false,
@@ -164,6 +177,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "blocked",
         taskId: "T-1",
         runtime: false,
@@ -173,6 +187,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "completed",
         taskId: "T-1",
         runtime: false,
@@ -181,11 +196,19 @@ describe("shouldWakeTaskWaiters", () => {
     ).toBe(false);
     // Non-terminal statuses (active, waiting, blocked) never wake task waiters.
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "active", taskId: "T-1", runtime: false, previousStatus: null }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        scale: "task",
+        status: "active",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: null,
+      }),
     ).toBe(false);
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "active",
         taskId: "T-1",
         runtime: false,
@@ -195,6 +218,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "waiting",
         taskId: "T-1",
         runtime: false,
@@ -204,6 +228,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "waiting",
         taskId: "T-1",
         runtime: false,
@@ -213,6 +238,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "blocked",
         taskId: "T-1",
         runtime: false,
@@ -222,6 +248,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "blocked",
         taskId: "T-1",
         runtime: false,
@@ -230,10 +257,11 @@ describe("shouldWakeTaskWaiters", () => {
     ).toBe(false);
   });
 
-  it("wakes only when a task enters a terminal status (completed, stopped, or failed)", () => {
+  it("wakes only when a task, milestone, or goal enters a terminal status (completed, stopped, or failed)", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "completed",
         taskId: "T-1",
         runtime: false,
@@ -243,6 +271,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "milestone",
         status: "stopped",
         taskId: "T-1",
         runtime: false,
@@ -252,6 +281,7 @@ describe("shouldWakeTaskWaiters", () => {
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "goal",
         status: "completed",
         taskId: "T-1",
         runtime: false,
@@ -259,11 +289,19 @@ describe("shouldWakeTaskWaiters", () => {
       }),
     ).toBe(true);
     expect(
-      shouldWakeTaskWaiters({ kind: "status", status: "failed", taskId: "T-1", runtime: false, previousStatus: null }),
+      shouldWakeTaskWaiters({
+        kind: "status",
+        scale: "task",
+        status: "failed",
+        taskId: "T-1",
+        runtime: false,
+        previousStatus: null,
+      }),
     ).toBe(true);
     expect(
       shouldWakeTaskWaiters({
         kind: "status",
+        scale: "task",
         status: "completed",
         taskId: "T-1",
         runtime: false,
@@ -388,6 +426,44 @@ describe("task wakes", () => {
           status: "completed",
         },
       },
+    });
+  });
+
+  it("does not treat a step-scale completion as the task ending, then wakes on the real task completion (P2-3)", async () => {
+    const ctx = setup();
+    // Case A (PROBE_STEP_END): step completed -> active -> task completed.
+    const waitA = await ctx.write(MANAGER, {
+      taskId: "T-lead-a",
+      status: "waiting",
+      waitsOn: { kind: "task", ref: "T-step-a" },
+    });
+    await ctx.write(SESSION_B, { taskId: "T-step-a", scale: "step", status: "completed", note: "part 1 drafted" });
+    expect(ctx.delivered).toHaveLength(0);
+    await ctx.write(SESSION_B, { taskId: "T-step-a", scale: "task", status: "active", note: "part 2 started" });
+    expect(ctx.delivered).toHaveLength(0);
+    await ctx.write(SESSION_B, { taskId: "T-step-a", scale: "task", status: "completed", note: "all done" });
+    expect(ctx.delivered).toHaveLength(1);
+    expect(ctx.delivered[0]).toMatchObject({
+      sessionKey: MANAGER,
+      idempotencyKey: waitEndedIdempotencyKey(waitA.id),
+      input: { data: { waitKind: "task", waitRef: "T-step-a", status: "completed" } },
+    });
+
+    // Case B: step completed immediately followed by task completed (no intervening active row)
+    // must still wake — previousTaskStatusBefore ignores step rows.
+    const waitB = await ctx.write(MANAGER, {
+      taskId: "T-lead-b",
+      status: "waiting",
+      waitsOn: { kind: "task", ref: "T-step-b" },
+    });
+    await ctx.write(SESSION_B, { taskId: "T-step-b", scale: "step", status: "completed", note: "final step" });
+    expect(ctx.delivered).toHaveLength(1);
+    await ctx.write(SESSION_B, { taskId: "T-step-b", scale: "task", status: "completed", note: "task done" });
+    expect(ctx.delivered).toHaveLength(2);
+    expect(ctx.delivered[1]).toMatchObject({
+      sessionKey: MANAGER,
+      idempotencyKey: waitEndedIdempotencyKey(waitB.id),
+      input: { data: { waitKind: "task", waitRef: "T-step-b", status: "completed" } },
     });
   });
 

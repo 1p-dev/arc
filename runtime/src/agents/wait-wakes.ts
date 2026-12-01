@@ -1,4 +1,4 @@
-import type { JournalKind, JournalStatus } from "../journal/fields.js";
+import { JOURNAL_SCALES, type JournalKind, type JournalScale, type JournalStatus } from "../journal/fields.js";
 import type { OpenWaitSubscriber } from "../journal/wait-subscribers.js";
 import type { DurableWakeInput } from "./durable-wake-ledger.js";
 import { quoteSessionName } from "./session-branch-halt.js";
@@ -22,15 +22,19 @@ export const WAIT_ENDED_SYSTEM_ENTRY_TYPE = "wait-ended" as const;
 export const JOURNAL_WAIT_WAKE_KIND = "journal-wait" as const;
 
 /**
- * Task statuses that wake peers waiting on `taskId`: terminal outcomes only.
- * Non-terminal transitions (`active`, `waiting`, `blocked`) never wake waiters:
- * otherwise a busy worker wakes its lead on every flip, a peer's `blocked`
- * spends the wait's single `wait-ended:<entryId>` key so the real completion is
- * later dropped as a duplicate, and two sessions waiting on each other's tasks
- * with `waiting` or `blocked` form an unbounded wake loop (review-754.md,
- * P1-1 / P2-1 / P2-2).
+ * Task statuses and scales that wake peers waiting on `taskId`: terminal
+ * outcomes at task scale or above (`task`, `milestone`, `goal` — matching
+ * `task-status.ts`'s `ENDING_SCALES`, where a `step`'s end is progress within
+ * the task, not the task's own end). Non-terminal transitions (`active`,
+ * `waiting`, `blocked`) and `step`-scale completions never wake waiters:
+ * otherwise a busy worker wakes its lead on every flip, a peer's `blocked` or
+ * `step` completion spends the wait's single `wait-ended:<entryId>` key so the
+ * real task completion is later dropped as a duplicate, and two sessions
+ * waiting on each other's tasks with `waiting` or `blocked` form an unbounded
+ * wake loop (review-754.md, P1-1 / P2-1 / P2-2 / P2-3).
  */
 const TASK_END_STATUSES: ReadonlySet<JournalStatus> = new Set(["completed", "stopped", "failed"]);
+const TASK_END_SCALES: ReadonlySet<JournalScale> = new Set(JOURNAL_SCALES.slice(JOURNAL_SCALES.indexOf("task")));
 const MAX_LINE = 160;
 
 /** The one idempotency key for waking a wait entry, shared by live wakes and ledger reloads. */
@@ -43,11 +47,13 @@ export function waitEndedIdempotencyKey(entryId: number): string {
  *
  * - Runtime rows and entries without a task id never wake.
  * - Only moving into a terminal status (`completed`, `stopped`, or `failed`)
- *   wakes; `active`, `waiting`, and `blocked` transitions never wake.
+ *   at `task`, `milestone`, or `goal` scale wakes; `step` entries and
+ *   `active`/`waiting`/`blocked` transitions never wake.
  * - Repeating the same status (`previousStatus === status`) never wakes.
  */
 export function shouldWakeTaskWaiters(params: {
   kind: JournalKind;
+  scale: JournalScale;
   status: JournalStatus;
   taskId: string | null;
   runtime: boolean;
@@ -56,7 +62,7 @@ export function shouldWakeTaskWaiters(params: {
   if (params.runtime || !params.taskId) {
     return false;
   }
-  if (!TASK_END_STATUSES.has(params.status)) {
+  if (!TASK_END_SCALES.has(params.scale) || !TASK_END_STATUSES.has(params.status)) {
     return false;
   }
   return params.previousStatus !== params.status;

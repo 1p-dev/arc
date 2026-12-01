@@ -319,6 +319,7 @@ export async function notifyJournalWriteWaiters(
   if (
     !shouldWakeTaskWaiters({
       kind: entry.kind,
+      scale: entry.scale,
       status: entry.status,
       taskId: entry.taskId,
       runtime: entry.runtime,
