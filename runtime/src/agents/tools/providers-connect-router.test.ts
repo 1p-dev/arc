@@ -111,8 +111,8 @@ function harness(
       };
       return { profileId: "cliproxy:default" };
     },
-    link: (params: { vaultItemId: string; by: string }) => {
-      log.push(`link ${params.vaultItemId} ${params.by}`);
+    link: (params: { vaultItemId: string; by: string; grantNamingConsent?: boolean }) => {
+      log.push(`link ${params.vaultItemId} ${params.by}${params.grantNamingConsent ? " consent" : ""}`);
       if (over.linkThrows) {
         throw new Error("store write failed");
       }
@@ -174,7 +174,12 @@ describe("providers connect_router", () => {
     expect(String(done.note)).toContain("Named 1 account behind the router (a1)");
     expect(String(done.note)).toContain("1 account were left as they are");
     expect(done).toMatchObject({ status: "ok", profile: "cliproxy:default", baseUrl: ENDPOINT });
-    expect(log).toEqual(["store", "add https://router.example.test true mgmt-1", "connect", "link mgmt-1 agent:main"]);
+    expect(log).toEqual([
+      "store",
+      "add https://router.example.test true mgmt-1",
+      "connect",
+      "link mgmt-1 agent:main consent",
+    ]);
     expect(stores).toEqual([
       { provider: "cliproxy", label: "default", value: FAKE_CLIENT, boundEndpoint: ENDPOINT, projectId: "project-a" },
     ]);
@@ -203,7 +208,7 @@ describe("providers connect_router", () => {
     const { deps, log, namings } = harness({ record });
     const done = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
     expect(done).toMatchObject({ status: "ok" });
-    expect(log).not.toContain("link mgmt-1 agent:main");
+    expect(log.some((entry) => entry.startsWith("link "))).toBe(false);
     // No confirm was asked, so nothing is named: the agent is pointed at name_router_accounts, which asks.
     expect(namings).toEqual([]);
     expect(String(done.note)).toContain("providers name_router_accounts names them (it asks first)");
@@ -345,7 +350,7 @@ describe("providers connect_router", () => {
     const done = await confirmed(deps);
     expect(done).toMatchObject({ status: "error", error: "connect_failed" });
     expect(log.slice(-3)).toEqual(["connect", "remove true", "discard"]);
-    expect(log).not.toContain("link mgmt-1 agent:main");
+    expect(log.some((entry) => entry.startsWith("link "))).toBe(false);
   });
 
   it("asks again when the router's address changes after the token was issued", async () => {
