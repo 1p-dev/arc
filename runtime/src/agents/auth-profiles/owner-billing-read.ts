@@ -10,6 +10,7 @@
 
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import {
+  type OwnerBillingEntry,
   type OwnerBillingSetting,
   type OwnerBillingView,
   type ResolvedOwnerBilling,
@@ -17,8 +18,40 @@ import {
 } from "../../canon/owner-billing.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { getRouterManagementView, isRouterDerivedProfile } from "../providers/router-management-view.js";
+import type { RouterManagementAccount } from "../providers/router-provider.types.js";
+import { routerDerivedProfileId } from "../providers/router-upstreams.js";
 
-type StoredProfileLike = { type?: unknown; provider?: unknown };
+type StoredProfileLike = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
+
+/**
+ * Router account service types whose OAuth sign-ins represent a subscription
+ * plan (moved from `suggestedRouterBilling`, accounts-rework-plan slice 3).
+ * API-key accounts (`signIn !== true`), unknown services, and key-only services
+ * never inherit billing from their router and stay pay per use unless explicitly
+ * set on the account itself.
+ */
+export const ROUTER_SUBSCRIPTION_SERVICES: ReadonlySet<string> = new Set([
+  "claude",
+  "codex",
+  "antigravity",
+  "xai",
+  "grok",
+  "kimi",
+]);
+
+/**
+ * True when one account behind a router is a subscription sign-in that may
+ * inherit its router's billing setting (`claude`, `codex`, `antigravity`,
+ * `xai`, `grok`, `kimi` with `signIn === true`). Key-type accounts and any
+ * other service stay pay per use unless explicitly set.
+ */
+export function isRouterSubscriptionAccount(account: { type?: unknown; signIn?: unknown } | undefined): boolean {
+  if (!account || account.signIn !== true || typeof account.type !== "string") {
+    return false;
+  }
+  return ROUTER_SUBSCRIPTION_SERVICES.has(account.type.trim().toLowerCase());
+}
 
 export type OwnerBillingStoreView = {
   profiles?: Readonly<Record<string, unknown>>;
@@ -54,7 +87,99 @@ function profileProviderOf(entry: StoredProfileLike | undefined, profileId: stri
   return colon > 0 ? profileId.slice(0, colon).trim() : "";
 }
 
-/** Stored ownerBilling entry for `profileId`, or undefined when absent or not eligible. */
+function findDerivedRouterManagementAccount(provider: string, profileId: string): RouterManagementAccount | undefined {
+  const view = getRouterManagementView(provider);
+  if (!view) {
+    return undefined;
+  }
+  const counts = new Map<string, number>();
+  for (const account of view.accounts) {
+    if (account.prefix) {
+      counts.set(account.prefix, (counts.get(account.prefix) ?? 0) + 1);
+    }
+  }
+  for (const account of view.accounts) {
+    const prefix = account.prefix;
+    if (!prefix || prefix === "default" || counts.get(prefix) !== 1) {
+      continue;
+    }
+    if (routerDerivedProfileId(provider, prefix) === profileId) {
+      return account;
+    }
+  }
+  return undefined;
+}
+
+function inheritedRouterBillingSetting(
+  store: OwnerBillingStoreView,
+  profileId: string,
+  entry: StoredProfileLike,
+): OwnerBillingSetting | undefined {
+  const profiles = store.profiles as Record<string, unknown> | undefined;
+  if (!isRouterDerivedProfile(profiles, profileId)) {
+    return undefined;
+  }
+  const from = typeof entry.metadata?.routerDerivedFrom === "string" ? entry.metadata.routerDerivedFrom.trim() : "";
+  const routerRaw = from ? profiles?.[from] : undefined;
+  if (!routerRaw || typeof routerRaw !== "object") {
+    return undefined;
+  }
+  const routerEntry = routerRaw as StoredProfileLike;
+  if (!supportsOwnerBillingProvider(profileProviderOf(routerEntry, from), routerEntry)) {
+    return undefined;
+  }
+  const routerSetting = store.ownerBilling?.[from];
+  if (!routerSetting?.default && !routerSetting?.models) {
+    return undefined;
+  }
+  const account = findDerivedRouterManagementAccount(profileProviderOf(entry, profileId), profileId);
+  if (!isRouterSubscriptionAccount(account)) {
+    return undefined;
+  }
+  return {
+    ...(routerSetting.default ? { default: routerSetting.default } : {}),
+    ...(routerSetting.models ? { models: routerSetting.models } : {}),
+  };
+}
+
+function mergeOwnerBillingSettings(
+  inherited: OwnerBillingSetting,
+  own: OwnerBillingSetting | undefined,
+): OwnerBillingSetting | undefined {
+  const mergedDefault = own?.default ?? inherited.default;
+  const ownModels = own?.models;
+  const inheritedModels = inherited.models;
+  let mergedModels: Record<string, OwnerBillingEntry> | undefined;
+  if (inheritedModels || ownModels) {
+    const out: Record<string, OwnerBillingEntry> = {};
+    const ownLower = new Set(Object.keys(ownModels ?? {}).map((key) => key.trim().toLowerCase()));
+    for (const [key, value] of Object.entries(inheritedModels ?? {})) {
+      if (!ownLower.has(key.trim().toLowerCase())) {
+        out[key] = value;
+      }
+    }
+    for (const [key, value] of Object.entries(ownModels ?? {})) {
+      out[key] = value;
+    }
+    if (Object.keys(out).length > 0) {
+      mergedModels = out;
+    }
+  }
+  if (!mergedDefault && !mergedModels) {
+    return undefined;
+  }
+  return {
+    ...(mergedDefault ? { default: mergedDefault } : {}),
+    ...(mergedModels ? { models: mergedModels } : {}),
+  };
+}
+
+/**
+ * Effective ownerBilling entry for `profileId`, or undefined when absent or not
+ * eligible. A router-derived subscription sign-in with no default (or agent
+ * clear) of its own inherits its router connection's setting; an explicit
+ * setting on the account always wins, and key-type accounts stay pay per use.
+ */
 export function accountOwnerBillingSetting(
   store: OwnerBillingStoreView | undefined,
   profileId: string,
@@ -70,7 +195,15 @@ export function accountOwnerBillingSetting(
   if (!supportsOwnerBillingProvider(profileProviderOf(entry, profileId), entry)) {
     return undefined;
   }
-  return store.ownerBilling?.[profileId];
+  const own = store.ownerBilling?.[profileId];
+  // An explicit account default always wins; an agent's Not-set clear trace
+  // also blocks inheritance so clearing a pay-per-use account can never
+  // silently fall back to flat rate without the operator's approval card.
+  if (own?.default || own?.cleared) {
+    return own;
+  }
+  const inherited = inheritedRouterBillingSetting(store, profileId, entry);
+  return inherited ? mergeOwnerBillingSettings(inherited, own) : own;
 }
 
 /** Resolved effective owner billing mode for one stored profile (and optional model id). */
@@ -98,11 +231,12 @@ export function accountOwnerBillingView(
   if (!supportsOwnerBillingProvider(profileProviderOf(entry, profileId), entry)) {
     return undefined;
   }
-  const setting = store.ownerBilling?.[profileId];
+  const setting = accountOwnerBillingSetting(store, profileId);
+  const ownCleared = store.ownerBilling?.[profileId]?.cleared;
   return {
     configurable: true,
     ...(setting?.default ? { default: setting.default } : {}),
     models: { ...setting?.models },
-    ...(setting?.cleared && !setting.default ? { cleared: setting.cleared } : {}),
+    ...(ownCleared && !setting?.default ? { cleared: ownCleared } : {}),
   };
 }
