@@ -1477,11 +1477,7 @@ export const PanelCommandInput = {
     },
     templateId: {
       type: "string",
-      description:
-        "For 'forge.select_template': id of the template to load directly into preview. Use this whenever the operator " +
-        "has named or pointed at one specific template ('Logan', 'the deal strategist', 'show me that one'). " +
-        "Works from any state (filter active or not) -- skips the gallery and loads the preview card. " +
-        "Template ids are kebab-case slugs as returned by the forge_templates search (e.g. 'account-executive', 'blog-writer').",
+      description: "For 'forge.select_template': kebab-case template slug to open in preview (see `forge` skill).",
     },
     domains: {
       type: "array",
@@ -1492,10 +1488,7 @@ export const PanelCommandInput = {
     templateIds: {
       type: "array",
       items: { type: "string" },
-      description:
-        "For 'forge.gallery.filter': the primary matching surface. Pass the ids you picked from the verbose forge_templates " +
-        "search results after reasoning about the operator's intent. Keep the list small (3-6 ids) and ordered by best fit. " +
-        "If only one template clearly fits, use 'forge.select_template' instead to jump straight to preview.",
+      description: "For 'forge.gallery.filter': ordered list of curated template slugs from the `forge` skill search.",
     },
   },
 } as const;
