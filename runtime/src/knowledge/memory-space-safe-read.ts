@@ -272,29 +272,41 @@ export async function readSafeExistingFileAsync(
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
 ): Promise<string | null> {
   if (!descriptorWalkAvailable()) {
-    const bytes = await readSafeExistingFileBytesAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes);
+    const bytes = await readSafeExistingFileBytesAsync(
+      boundaryRoot,
+      candidatePath,
+      unsafeCode,
+      unreadableCode,
+      maxBytes,
+    );
     return bytes?.toString("utf8") ?? null;
   }
   const cacheKey = `${resolve(boundaryRoot)}\0${resolve(candidatePath)}`;
   try {
-    const result = await withSafeExistingFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, async (opened) => {
-      if (opened.stats.size <= maxBytes) {
-        const cached = getCachedSafeFileText(cacheKey);
-        if (cached && matchesFileStamp(cached, opened.stats)) {
-          memorySpacePendingCacheCounters.safeFileCacheHits += 1;
-          return cached.text;
+    const result = await withSafeExistingFileAsync(
+      boundaryRoot,
+      candidatePath,
+      unsafeCode,
+      unreadableCode,
+      async (opened) => {
+        if (opened.stats.size <= maxBytes) {
+          const cached = getCachedSafeFileText(cacheKey);
+          if (cached && matchesFileStamp(cached, opened.stats)) {
+            memorySpacePendingCacheCounters.safeFileCacheHits += 1;
+            return cached.text;
+          }
         }
-      }
-      memorySpacePendingCacheCounters.safeFileReads += 1;
-      const bytes = await readOpenedAsync(opened, unreadableCode, maxBytes);
-      const text = bytes.toString("utf8");
-      if (bytes.byteLength <= MAX_CACHED_SAFE_FILE_BYTES) {
-        setCachedSafeFileText(cacheKey, opened.stats, Date.now(), text);
-      } else {
-        deleteCachedSafeFileText(cacheKey);
-      }
-      return text;
-    });
+        memorySpacePendingCacheCounters.safeFileReads += 1;
+        const bytes = await readOpenedAsync(opened, unreadableCode, maxBytes);
+        const text = bytes.toString("utf8");
+        if (bytes.byteLength <= MAX_CACHED_SAFE_FILE_BYTES) {
+          setCachedSafeFileText(cacheKey, opened.stats, Date.now(), text);
+        } else {
+          deleteCachedSafeFileText(cacheKey);
+        }
+        return text;
+      },
+    );
     if (result === null) {
       deleteCachedSafeFileText(cacheKey);
     }

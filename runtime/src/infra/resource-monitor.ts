@@ -47,6 +47,7 @@ import {
   type DiskSafeguardUpdate,
   type DiskSnapshot,
   type DiskUsageEntry,
+  type measureDiskAttribution,
   type StatfsFn,
 } from "./resource-disk.js";
 import {
@@ -720,8 +721,7 @@ export function startResourceMonitor(opts: {
   const npxPruneFn = opts.npxPrune ?? (process.env.VITEST ? null : pruneNpxInstallTrees);
   const attributionSampler: DiskAttributionSampler | null =
     opts.diskAttribution === undefined && !process.env.VITEST ? createDiskAttributionSampler() : null;
-  const attributionFn =
-    opts.diskAttribution ?? (attributionSampler ? () => attributionSampler.sample() : null);
+  const attributionFn = opts.diskAttribution ?? (attributionSampler ? () => attributionSampler.sample() : null);
 
   const markerPath = opts.markerPath ?? path.join(resolveStateDir(), "resource-monitor", PRESSURE_MARKER_FILENAME);
 
@@ -904,10 +904,7 @@ export function startResourceMonitor(opts: {
         : underPressure
           ? DISK_ATTRIBUTION_TTL_MS
           : DISK_ATTRIBUTION_HEALTHY_TTL_MS;
-      if (
-        attributionFn !== null &&
-        (attribution === undefined || atMs - (attributionAtMs ?? 0) >= attributionTtlMs)
-      ) {
+      if (attributionFn !== null && (attribution === undefined || atMs - (attributionAtMs ?? 0) >= attributionTtlMs)) {
         attribution = await attributionFn();
         if (token !== diskSampleToken) {
           return null;

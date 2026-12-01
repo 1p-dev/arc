@@ -147,20 +147,26 @@ export async function readOrganizedManifestWithStamp(
 
   const cacheKey = `${resolve(systemRoot)}\0${resolve(manifestPath)}`;
   try {
-    const loaded = await withSafeExistingFileAsync(systemRoot, manifestPath, unsafeCode, unreadableCode, async (opened) => {
-      if (opened.stats.size <= MEMORY_SPACE_READ_MAX_BYTES) {
-        const cached = getCachedOrganizedManifest(cacheKey);
-        if (cached && matchesFileStamp(cached, opened.stats)) {
-          memorySpacePendingCacheCounters.manifestCacheHits += 1;
-          return { strings: cached.strings, stamp: cached.stamp };
+    const loaded = await withSafeExistingFileAsync(
+      systemRoot,
+      manifestPath,
+      unsafeCode,
+      unreadableCode,
+      async (opened) => {
+        if (opened.stats.size <= MEMORY_SPACE_READ_MAX_BYTES) {
+          const cached = getCachedOrganizedManifest(cacheKey);
+          if (cached && matchesFileStamp(cached, opened.stats)) {
+            memorySpacePendingCacheCounters.manifestCacheHits += 1;
+            return { strings: cached.strings, stamp: cached.stamp };
+          }
         }
-      }
-      memorySpacePendingCacheCounters.manifestReads += 1;
-      const bytes = await readOpenedAsync(opened, unreadableCode, MEMORY_SPACE_READ_MAX_BYTES);
-      const strings = parseOrganizedManifest(bytes.toString("utf8"), target.zone, unreadableCode);
-      const stored = setCachedOrganizedManifest(cacheKey, opened.stats, Date.now(), strings);
-      return { strings: stored.strings, stamp: stored.stamp };
-    });
+        memorySpacePendingCacheCounters.manifestReads += 1;
+        const bytes = await readOpenedAsync(opened, unreadableCode, MEMORY_SPACE_READ_MAX_BYTES);
+        const strings = parseOrganizedManifest(bytes.toString("utf8"), target.zone, unreadableCode);
+        const stored = setCachedOrganizedManifest(cacheKey, opened.stats, Date.now(), strings);
+        return { strings: stored.strings, stamp: stored.stamp };
+      },
+    );
     if (loaded === null) {
       deleteCachedOrganizedManifest(cacheKey);
       return { strings: new Set(), stamp: "absent" };

@@ -833,12 +833,7 @@ function finalizeUnitCycle(walk: TargetWalk, budget: WalkBudget): void {
   };
 }
 
-function cacheDirSummary(
-  walk: TargetWalk,
-  dir: string,
-  entry: CachedAttributionDir,
-  budget: WalkBudget,
-): void {
+function cacheDirSummary(walk: TargetWalk, dir: string, entry: CachedAttributionDir, budget: WalkBudget): void {
   if (walk.dirs.has(dir)) {
     walk.dirs.set(dir, entry);
     return;
@@ -990,12 +985,7 @@ async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
     } else if (dirent.isFile()) {
       files.push(childPath);
       budget.pending += 1;
-    } else if (
-      !dirent.isBlockDevice() &&
-      !dirent.isCharacterDevice() &&
-      !dirent.isFIFO() &&
-      !dirent.isSocket()
-    ) {
+    } else if (!dirent.isBlockDevice() && !dirent.isCharacterDevice() && !dirent.isFIFO() && !dirent.isSocket()) {
       // Filesystems returning DT_UNKNOWN: classify via lstat on the pending path.
       diskAttributionCounters.lstats += 1;
       try {

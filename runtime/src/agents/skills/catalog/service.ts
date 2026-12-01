@@ -15,13 +15,7 @@ import * as path from "node:path";
 import { relativeWithin } from "../../../canon/paths.js";
 import { mayDeclareLinks, readSkillLinksFromFrontmatter } from "../pairings/links.js";
 import { overrideChain, pickWinner } from "./precedence.js";
-import {
-  computeSourceSignature,
-  sameRootDirStamp,
-  scanSourceRoot,
-  statSourceRoot,
-  type RootDirStamp,
-} from "./scan.js";
+import { computeSourceSignature, sameRootDirStamp, scanSourceRoot, statSourceRoot, type RootDirStamp } from "./scan.js";
 import type { CatalogEntry, CatalogSnapshotFile, NoteHome, ResolveContext, SourceId, SourceScan } from "./types.js";
 
 /** Slow safety reconcile for unwatched in-place edits during dirty-only sweeps. */
