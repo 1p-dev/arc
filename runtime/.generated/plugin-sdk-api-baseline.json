@@ -433,7 +433,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 2274,
+            "line": 2297,
             "path": "src/plugins/types.ts"
           }
         },
@@ -2782,7 +2782,7 @@
           "exportName": "resolveStoredModelOverride",
           "kind": "function",
           "source": {
-            "line": 117,
+            "line": 119,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         },
@@ -3025,7 +3025,7 @@
           "exportName": "StoredModelOverride",
           "kind": "type",
           "source": {
-            "line": 75,
+            "line": 77,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         }
@@ -3144,7 +3144,7 @@
           "exportName": "definePluginEntry",
           "kind": "function",
           "source": {
-            "line": 94,
+            "line": 96,
             "path": "src/plugin-sdk/plugin-entry.ts"
           }
         },
@@ -3477,7 +3477,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 2274,
+            "line": 2297,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
-            "line": 2258,
+            "line": 2281,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3927,7 +3927,7 @@
           "exportName": "UsageProviderId",
           "kind": "type",
           "source": {
-            "line": 200,
+            "line": 213,
             "path": "src/infra/provider-usage.types.ts"
           }
         },
@@ -4446,7 +4446,7 @@
           "exportName": "definePluginEntry",
           "kind": "function",
           "source": {
-            "line": 94,
+            "line": 96,
             "path": "src/plugin-sdk/plugin-entry.ts"
           }
         },
@@ -4491,7 +4491,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 2274,
+            "line": 2297,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4518,7 +4518,25 @@
           "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
-            "line": 2258,
+            "line": 2281,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type PlayerOnePluginPreListenContext = PlayerOnePluginPreListenContext;",
+          "exportName": "PlayerOnePluginPreListenContext",
+          "kind": "type",
+          "source": {
+            "line": 2254,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type PlayerOnePluginPreListenTask = PlayerOnePluginPreListenTask;",
+          "exportName": "PlayerOnePluginPreListenTask",
+          "kind": "type",
+          "source": {
+            "line": 2267,
             "path": "src/plugins/types.ts"
           }
         },
