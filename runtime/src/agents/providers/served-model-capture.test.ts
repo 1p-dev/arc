@@ -15,6 +15,7 @@ import { listUsageEvents, listUsageRollups, summariseCostUsageRollups } from "..
 import { mapTranscriptEntryForDebug } from "../../sessions/transcript-read.js";
 import { getApiProvider, registerBuiltInApiProviders } from "../pi-api-registry.js";
 import { sanitizeHistoryMessage } from "../tools/sessions-history-format.js";
+import { createWhoamiTool } from "../tools/whoami-tool.js";
 import {
   applyPlayerOnePlanModel,
   type PlayerOnePlanModelFacts,
@@ -45,6 +46,7 @@ afterEach(() => {
   closeUsageDb();
   setUsageDbPathForTests(null);
   rmSync(usageDir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -305,8 +307,52 @@ describe("Player One AI plan row: servedModel recorded internally, real id never
       expect(
         JSON.stringify(mapTranscriptEntryForDebug({ type: "message", message: persisted as never }, 0)),
       ).not.toContain(servedName);
+
+      // whoami stays on player-one-ai and never leaks the real served model or wire id.
+      vi.stubEnv("PLAYER_ONE_STATE_DIR", usageDir);
+      const whoami = await createWhoamiTool({
+        modelProvider: message.provider,
+        modelId: message.model,
+        authProfileId: "player-one-provider:plan-trial",
+      }).execute("whoami-1", {});
+      expect(whoami).toMatchObject({ status: "ok", provider: P1, model: PLAYER_ONE_AI_MODEL_ID });
+      expect(JSON.stringify(whoami)).not.toContain(servedName);
+      expect(JSON.stringify(whoami)).not.toContain(wireId);
     },
   );
+
+  it("on openai-completions still records the real wire id in served_model when the server echoes the dispatched wire id", async () => {
+    applyPlayerOnePlanModel({
+      planId: "trial",
+      displayName: "Player One AI",
+      model: { ref: "house-model-7", wire: "openai-completions", tools: [] },
+    });
+    const wireId = playerOnePlanWireModelId({ provider: P1, id: PLAYER_ONE_AI_MODEL_ID })!;
+    expect(wireId).toBe("house-model-7");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => sseResponseForWire("openai-completions", wireId, "resp-echo-wire")),
+    );
+
+    const stream = getApiProvider("openai-completions")!.stream(
+      buildModel(P1, PLAYER_ONE_AI_MODEL_ID, "openai-completions", `${PLAYER_ONE_PROVIDER_BASE_URL}/v1`),
+      CONTEXT,
+      { apiKey: KEY },
+    );
+    for await (const event of stream) {
+      expect(JSON.stringify(event)).not.toContain(wireId);
+    }
+    const message = await stream.result();
+    expect(message.model).toBe(PLAYER_ONE_AI_MODEL_ID);
+    expect(message.responseModel).toBeUndefined();
+    expect(JSON.stringify(message)).not.toContain(wireId);
+
+    expect(recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-echo-wire", message })).toBe(true);
+    expect(readDbTurnRows()).toEqual([
+      { event_key: "turn:msg-echo-wire", model: PLAYER_ONE_AI_MODEL_ID, served_model: wireId },
+    ]);
+  });
 
   it("strips a stray responseModel on a plan-row transcript message in chat.history, sessions_history and debug_session_read", () => {
     const leakyRow = {
