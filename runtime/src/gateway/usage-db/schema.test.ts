@@ -73,6 +73,8 @@ describe("usage.db router trace columns", () => {
     const cols = columns();
     expect(cols.get("router_auth_index")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
     expect(cols.get("router_request_id")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    // Full-integration S6: which router the auth index belongs to, additive and nullable too.
+    expect(cols.get("router_provider")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
 
     const old = getUsageDb()
       .prepare("SELECT event_key, input_tokens, cost_usd, router_auth_index, router_request_id FROM usage_events")
@@ -90,7 +92,11 @@ describe("usage.db router trace columns", () => {
     migrateUsageDb(getUsageDb());
     migrateUsageDb(getUsageDb());
     expect([...columns().keys()]).toEqual(before);
-    expect(before.filter((name) => name.startsWith("router_"))).toEqual(["router_auth_index", "router_request_id"]);
+    expect(before.filter((name) => name.startsWith("router_"))).toEqual([
+      "router_auth_index",
+      "router_request_id",
+      "router_provider",
+    ]);
   });
 
   it("gives a fresh store the columns too, and a write fills them", () => {
