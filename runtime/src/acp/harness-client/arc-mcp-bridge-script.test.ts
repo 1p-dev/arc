@@ -6,7 +6,12 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it } from "vitest";
 import { HARNESS_ARC_MCP_RELAY_ENV } from "../../canon/harnesses/index.js";
-import { ARC_MCP_BRIDGE_SCRIPT, ARC_MCP_SERVER_NAME, arcMcpBridgeServer } from "./arc-mcp-bridge-script.js";
+import {
+  ARC_MCP_ATTACHED_NOTIFICATION,
+  ARC_MCP_BRIDGE_SCRIPT,
+  ARC_MCP_SERVER_NAME,
+  arcMcpBridgeServer,
+} from "./arc-mcp-bridge-script.js";
 
 /**
  * Arc's MCP bridge (`arc-mcp-bridge-script.ts`), run as the harness runs it, `node --input-type=module -e <script>`,
@@ -144,8 +149,51 @@ describe("Arc's MCP bridge", () => {
     });
     expect(answers[1]).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: CATALOGUE.tools } });
     expect(answers[2]).toEqual({ jsonrpc: "2.0", id: 3, result: { echoed: "tools/list" } });
-    // The relay saw neither the opening nor the first listing, and no `notifications/initialized`: the server is stateless.
-    expect(relay.seen.map((message) => message.method)).toEqual(["tools/list"]);
+    // The relay saw neither the opening nor the first listing, and no `notifications/initialized`: the server is
+    // stateless; it only received the attach notice when the first listing was served from the catalogue.
+    expect(relay.seen.map((message) => message.method)).toEqual([ARC_MCP_ATTACHED_NOTIFICATION, "tools/list"]);
+  });
+
+  it("answers server/discover and the first listing from the greeting at once, without reaching the relay", async () => {
+    const relay = await standInRelay(CATALOGUE);
+    const meta = {
+      "io.modelcontextprotocol/clientInfo": { name: "antigravity-client", version: "v1.0.0" },
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    };
+    const { answers } = await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [
+      { jsonrpc: "2.0", id: 1, method: "server/discover", params: { _meta: meta } },
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: { _meta: meta } },
+      { jsonrpc: "2.0", id: 3, method: "tools/list", params: { _meta: meta } },
+    ]);
+    expect(answers[0]).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        supportedVersions: ["2026-07-28"],
+        capabilities: { tools: {} },
+        instructions: "Report to your manager.",
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "player-one", version: "1" } },
+      },
+    });
+    expect(answers[1]).toEqual({ jsonrpc: "2.0", id: 2, result: { tools: CATALOGUE.tools } });
+    expect(answers[2]).toEqual({ jsonrpc: "2.0", id: 3, result: { echoed: "tools/list" } });
+    expect(relay.seen.map((message) => message.method)).toEqual([ARC_MCP_ATTACHED_NOTIFICATION, "tools/list"]);
+  });
+
+  it("does not emit the attach notification if the harness stops before listing tools", async () => {
+    const relay = await standInRelay(CATALOGUE);
+    await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [
+      { jsonrpc: "2.0", id: 1, method: "server/discover", params: {} },
+    ]);
+    expect(relay.seen).toEqual([]);
+  });
+
+  it("relays server/discover when the greeting carries no catalogue", async () => {
+    const relay = await standInRelay({});
+    const { answers } = await runBridge({ [HARNESS_ARC_MCP_RELAY_ENV]: relay.socketPath }, [
+      { jsonrpc: "2.0", id: 1, method: "server/discover", params: {} },
+    ]);
+    expect(answers).toEqual([{ jsonrpc: "2.0", id: 1, result: { echoed: "server/discover" } }]);
   });
 
   it("relays initialize itself when the greeting carries no catalogue", async () => {

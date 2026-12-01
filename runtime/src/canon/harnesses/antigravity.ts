@@ -231,7 +231,7 @@ export const ANTIGRAVITY_HARNESS = {
   // Its `plan` mode is not yet seen to refuse a write, so it has no read-only flag; nor a sandbox for `folder` reach.
   reach: {},
   runsOn: ["linux", "macos", "windows"],
-  mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, quirks: [] },
+  mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
   reporting: {
     maker: "Google",
     // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.
