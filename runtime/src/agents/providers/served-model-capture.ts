@@ -319,7 +319,10 @@ const tap = resolveGlobalSingleton<FetchTapState>(Symbol.for("player-one.servedM
 }));
 
 function makeWrappedFetch(): typeof globalThis.fetch {
-  const wrapped: typeof globalThis.fetch = async (input, init) => {
+  const wrapped = async (
+    input: Parameters<typeof globalThis.fetch>[0],
+    init?: Parameters<typeof globalThis.fetch>[1],
+  ): Promise<Response> => {
     const underlying = tap.baseFetch;
     if (!underlying) {
       throw new Error("fetch unavailable");
@@ -349,7 +352,7 @@ function makeWrappedFetch(): typeof globalThis.fetch {
     }
     return forwarded;
   };
-  return wrapped;
+  return Object.assign(wrapped, globalThis.fetch);
 }
 
 function acquireFetchTap(): () => void {
