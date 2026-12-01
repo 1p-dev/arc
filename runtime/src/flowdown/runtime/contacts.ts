@@ -1330,6 +1330,26 @@ function serializeTargetMetadata(meta: Record<string, string> | null | undefined
   return cleaned ? JSON.stringify(cleaned) : null;
 }
 
+function sameTargetMetadata(
+  a: Record<string, string> | null | undefined,
+  b: Record<string, string> | null | undefined,
+): boolean {
+  const normA = normalizeTargetMetadata(a) ?? null;
+  const normB = normalizeTargetMetadata(b) ?? null;
+  if (normA === normB) {
+    return true;
+  }
+  if (!normA || !normB) {
+    return false;
+  }
+  const keysA = Object.keys(normA);
+  const keysB = Object.keys(normB);
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+  return keysA.every((k) => normA[k] === normB[k]);
+}
+
 function nextChannelPosition(contactId: string): number {
   const row = getDb()
     .prepare("SELECT COALESCE(MAX(position), -1) + 1 AS nextPos FROM contact_channels WHERE contactId = ?")
@@ -1466,10 +1486,24 @@ export interface UpdateChannelInput {
   verified?: boolean;
   /**
    * Who is setting or clearing `verified` in this patch. Recorded, with the
-   * time, whenever the patch changes `verified`; left as it was otherwise.
+   * time, whenever the patch changes `verified` (or explicitly promotes a
+   * legacy `verified: 1, verifiedBy: null` row on the primary operator card);
+   * left as it was otherwise.
    */
   verifiedBy?: string | null;
+  /**
+   * Explicitly promote a legacy `verified: 1, verifiedBy: null` row on the
+   * primary operator card to `verifiedBy: "operator"`. Only set by the
+   * operator-UI RPC after verifying `isOperatorCaller(client)`.
+   */
+  promoteLegacyOperatorVerification?: boolean;
   notifyVia?: string | null;
+}
+
+/** True when `contactId` is the primary operator contact card in the main list. */
+export function isPrimaryOperatorContactId(contactId: string): boolean {
+  const primary = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  return primary?.id === contactId;
 }
 
 export function updateChannel(id: string, patch: UpdateChannelInput): ContactChannel | null {
@@ -1520,12 +1554,37 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     verified: patch.verified === undefined ? current.verified : patch.verified,
     notifyVia: patch.notifyVia === undefined ? current.notifyVia : patch.notifyVia,
   };
+  const targetMetadataChanged = !sameTargetMetadata(current.targetMetadata, next.targetMetadata);
+  const destinationChanged =
+    next.address !== current.address || next.account !== current.account || targetMetadataChanged;
+  const operatorReverified = patch.verified === true && patch.verifiedBy === OPERATOR_VERIFIER;
+  const clearVerificationOnDestinationChange = destinationChanged && current.verified && !operatorReverified;
+
+  const finalVerified = clearVerificationOnDestinationChange ? false : next.verified;
   const now = nowIso();
   // The audit pair moves only when the bit does, so a patch that touches
-  // another field does not rewrite who verified the channel.
-  const verifiedChanged = next.verified !== current.verified;
-  const verifiedBy = verifiedChanged ? (patch.verifiedBy ?? null) : current.verifiedBy;
-  const verifiedAt = verifiedChanged ? now : current.verifiedAt;
+  // another field does not rewrite who verified the channel — except:
+  // 1. Changing address, account, or targetMetadata on a verified row clears
+  //    verification unless the operator's own gateway call re-verifies in the
+  //    same patch (#734 P1).
+  // 2. Explicit operator promotion of a legacy `verified: 1, verifiedBy: null`
+  //    row on the primary operator card (operator UI click only).
+  const verifiedChanged = finalVerified !== current.verified;
+  const legacyOperatorPromotion =
+    !verifiedChanged &&
+    patch.promoteLegacyOperatorVerification === true &&
+    operatorReverified &&
+    current.verified === true &&
+    current.verifiedBy === null &&
+    isPrimaryOperatorContactId(current.contactId);
+  const operatorReverifiedDestination = destinationChanged && current.verified && operatorReverified;
+  const verifiedUpdated = verifiedChanged || legacyOperatorPromotion || operatorReverifiedDestination;
+  const verifiedBy = clearVerificationOnDestinationChange
+    ? null
+    : verifiedUpdated
+      ? (patch.verifiedBy ?? null)
+      : current.verifiedBy;
+  const verifiedAt = clearVerificationOnDestinationChange ? null : verifiedUpdated ? now : current.verifiedAt;
   try {
     getDb()
       .prepare(
@@ -1539,7 +1598,7 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
           next.address,
           next.label,
           serializeTargetMetadata(next.targetMetadata),
-          next.verified ? 1 : 0,
+          finalVerified ? 1 : 0,
           verifiedBy,
           verifiedAt,
           next.notifyVia,

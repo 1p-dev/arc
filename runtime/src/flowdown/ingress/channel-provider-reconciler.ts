@@ -26,12 +26,13 @@
  * regardless of the workspace filter.
  */
 
-import * as fsSync from "node:fs";
+import fsSync from "node:fs";
 import { resolvePlayerOneConfigPath as getConfigPath } from "../../canon/paths.js";
 import { listOperatorChannelAdapters } from "../../channels/operator/registry.js";
 import { mutateConfigFile } from "../../config/mutate.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { findChannelByAddress } from "../runtime/contacts.js";
 import {
@@ -67,22 +68,59 @@ const log = createSubsystemLogger("flowdown/channel-providers");
  */
 const RECONCILER_KEY = Symbol.for("player-one.flowdown.ingress.channel-provider-reconciler");
 
+type ReconcileSnapshot = {
+  configPath: string;
+  configSig: string;
+  adaptersSig: string;
+  dbSig: string;
+  dbRef: unknown;
+};
+
 type ReconcilerState = {
   /** Takes the reconcile job off the maintenance scheduler; null while it is not on it. */
   unregister: (() => void) | null;
   running: boolean;
+  lastSnapshot?: ReconcileSnapshot | null;
 };
 
 function reconcilerState(): ReconcilerState {
   return resolveGlobalSingleton<ReconcilerState>(RECONCILER_KEY, () => ({
     unregister: null,
     running: false,
+    lastSnapshot: null,
   }));
 }
 
-function readPlayerOneConfig(): Record<string, unknown> | null {
+function statConfigSignature(configPath: string): string {
   try {
-    const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
+    const st = fsSync.statSync(configPath);
+    return `${st.mtimeMs}:${st.size}:${st.ctimeMs}:${st.ino}`;
+  } catch {
+    return "missing";
+  }
+}
+
+function readDbReconcileSignature(db: ReturnType<typeof getOrchestrationDb>): string {
+  try {
+    const contacts = db.prepare("SELECT COUNT(*) AS c, MAX(rowid) AS m FROM contact_channels").get() as
+      | { c?: number; m?: number | null }
+      | undefined;
+    const providers = db
+      .prepare(
+        `SELECT GROUP_CONCAT(id || ':' || state || ':' || COALESCE(updatedAt, ''), '|') AS s
+         FROM (SELECT id, state, updatedAt FROM flow_providers WHERE managedBy = 'channel-adapter' ORDER BY id)`,
+      )
+      .get() as { s?: string | null } | undefined;
+    const dv = db.prepare("PRAGMA data_version").get() as { data_version?: number } | undefined;
+    return `${contacts?.c ?? 0}:${contacts?.m ?? 0}|${providers?.s ?? ""}|${dv?.data_version ?? 0}`;
+  } catch {
+    return "";
+  }
+}
+
+function readPlayerOneConfig(configPath = getConfigPath()): Record<string, unknown> | null {
+  try {
+    const raw = fsSync.readFileSync(configPath, "utf-8");
     if (!raw.trim()) {
       return null;
     }
@@ -163,6 +201,7 @@ export async function setChannelAdapterEnabled(target: ChannelAdapterTarget, ena
     },
     { label: "channel-provider-reconcile" },
   );
+  reconcilerState().lastSnapshot = null;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -355,17 +394,42 @@ export function reconcileChannelProvidersOnce(): void {
   }
   state.running = true;
   try {
-    const config = readPlayerOneConfig();
+    const configPath = getConfigPath();
+    const configSig = statConfigSignature(configPath);
     const adapters = listOperatorChannelAdapters();
     const adapterEnabled = new Map<string, boolean>();
+    const adapterSigParts: string[] = [];
     for (const a of adapters) {
+      let enabled = false;
       try {
-        adapterEnabled.set(a.id, a.enabled());
+        enabled = a.enabled();
       } catch {
-        adapterEnabled.set(a.id, false);
+        enabled = false;
       }
+      adapterEnabled.set(a.id, enabled);
+      adapterSigParts.push(`${a.id}:${enabled ? "1" : "0"}`);
+    }
+    adapterSigParts.sort();
+    const adaptersSig = adapterSigParts.join(",");
+    const dbRef = getOrchestrationDb();
+    const dbSig = readDbReconcileSignature(dbRef);
+
+    // Skip the synchronous 1p.json read+parse and every SQLite upsert when
+    // neither the config file stat, the adapter enabled states, nor the
+    // orchestration DB state moved since the previous completed pass.
+    const prev = state.lastSnapshot;
+    if (
+      prev &&
+      prev.configPath === configPath &&
+      prev.configSig === configSig &&
+      prev.adaptersSig === adaptersSig &&
+      prev.dbSig === dbSig &&
+      prev.dbRef === dbRef
+    ) {
+      return;
     }
 
+    const config = readPlayerOneConfig(configPath);
     const desiredIds = new Set<string>();
     if (config) {
       const specs = enumerateChannelAccounts(config);
@@ -391,6 +455,14 @@ export function reconcileChannelProvidersOnce(): void {
         });
       }
     }
+
+    state.lastSnapshot = {
+      configPath,
+      configSig,
+      adaptersSig,
+      dbSig: readDbReconcileSignature(dbRef),
+      dbRef,
+    };
   } finally {
     reconcilerState().running = false;
   }
@@ -431,4 +503,5 @@ export function stopChannelProviderReconciler(): void {
   const state = reconcilerState();
   state.unregister?.();
   state.unregister = null;
+  state.lastSnapshot = null;
 }

@@ -14,6 +14,7 @@ import { describeCooldownReason } from "@/lib/cooldown-copy";
 import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
 import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
+import { createThrottledTask } from "@/lib/throttledTask";
 import {
   clearAccountCooldown,
   getCachedProviderHealth,
@@ -2374,6 +2375,8 @@ const POLL_INTERVAL = 10_000;
 // anything had changed — the dominant source of the dashboard's repeated fat
 // job.list traffic.
 const LIST_SAFETY_POLL_INTERVAL = 60_000;
+/** Job, task and run events read the list at most once per this window. */
+const JOB_LIST_EVENT_WINDOW_MS = 1_000;
 
 interface JobListSnapshot {
   key: string;
@@ -2505,13 +2508,24 @@ export function useJobList(params?: ListJobsParams) {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(() => void refresh(), LIST_SAFETY_POLL_INTERVAL);
     return () => {
-      clearInterval(id);
       requestId.current += 1;
     };
   }, [refresh]);
+  // The safety net runs only while the tab is shown, and once on its return:
+  // a hidden dashboard read up to 1,000 jobs a minute for nobody.
+  useVisiblePolling(() => void refresh(), true, LIST_SAFETY_POLL_INTERVAL);
 
+  // A run's steps arrive as a burst of job, task and run events; the list is
+  // read at most once per window for them (lib/throttledTask.ts), not once
+  // per event.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const eventRead = useMemo(
+    () => createThrottledTask(() => void refreshRef.current(), { windowMs: JOB_LIST_EVENT_WINDOW_MS, leading: true }),
+    [],
+  );
+  useEffect(() => () => eventRead.cancel(), [eventRead]);
   useOrchestrationEvents(
     useCallback(
       (event: OrchestrationEvent) => {
@@ -2521,10 +2535,10 @@ export function useJobList(params?: ListJobsParams) {
           event.type === "tasks.updated" ||
           event.type === "runs.updated"
         ) {
-          refresh();
+          eventRead.request();
         }
       },
-      [refresh],
+      [eventRead],
     ),
   );
 

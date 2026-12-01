@@ -18,6 +18,7 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
+import { hasActiveJournalTimeWait } from "./journal-wait-timer-state.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
 
 /**
@@ -146,22 +147,13 @@ export function gatewayWakeWaitersDeps(): WakeWaitersDeps {
   };
 }
 
-const JOURNAL_WAIT_TIMERS_SYMBOL = Symbol.for("player-one.journal-wait-timers.v1");
-
-function hasActiveTimeWaitTimer(taskId: string, project: string | null): boolean {
-  const state = (globalThis as Record<symbol, { byTask?: Map<string, Set<string>> } | undefined>)[
-    JOURNAL_WAIT_TIMERS_SYMBOL
-  ];
-  return Boolean(state?.byTask?.has(JSON.stringify([taskId, project])));
-}
-
 export function gatewayJournalWriteWakeDeps(): JournalWriteWakeDeps {
   return {
     ...gatewayWakeWaitersDeps(),
     previousTaskStatus: (params) => previousTaskStatusBefore(getJournalDb(), params),
     cancelSupersededTimeWaits: async (params) => {
       // Skip the dynamic import entirely when no in-process time wait is armed for this task.
-      if (!hasActiveTimeWaitTimer(params.taskId, params.project)) {
+      if (!hasActiveJournalTimeWait(params.taskId, params.project)) {
         return;
       }
       const { cancelSupersededJournalTimeWaits } = await import("./journal-wait-wake.js");

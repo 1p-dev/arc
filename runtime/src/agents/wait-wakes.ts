@@ -22,6 +22,15 @@ export const WAIT_ENDED_SYSTEM_ENTRY_TYPE = "wait-ended" as const;
 export const JOURNAL_WAIT_WAKE_KIND = "journal-wait" as const;
 
 const TASK_END_STATUSES: ReadonlySet<JournalStatus> = new Set(["completed", "stopped", "failed"]);
+/**
+ * Task statuses that wake peers waiting on `taskId`: terminal outcomes and
+ * `blocked`. Transitions between `active` and `waiting` are the peer's own
+ * bookkeeping (starting work, waiting on a runner or child) and must never
+ * wake waiters — otherwise a busy worker wakes its lead on every flip, and two
+ * sessions waiting on each other's tasks form an unbounded wake loop when each
+ * journals `active` and re-arms `waiting` (review-754.md, P1-1 / P2-1).
+ */
+const TASK_WAKE_STATUSES: ReadonlySet<JournalStatus> = new Set(["blocked", "completed", "stopped", "failed"]);
 const MAX_LINE = 160;
 
 /** The one idempotency key for waking a wait entry, shared by live wakes and ledger reloads. */
@@ -33,12 +42,10 @@ export function waitEndedIdempotencyKey(entryId: number): string {
  * Whether a committed journal entry should wake peers waiting on its `taskId`.
  *
  * - Runtime rows and entries without a task id never wake.
- * - Repeating the same status never wakes (`previousStatus === status`).
- * - A task's very first entry (`previousStatus === null`) with status `active`
- *   does not wake: in a lead-to-worker hand-off the lead waits on the task
- *   before the worker writes its initial `active` row, and waking on start
- *   would spuriously burn `wait-ended:<entryId>` before the task changes or ends.
- *   A first entry that immediately blocks, waits or ends the task does wake.
+ * - Only moving into `blocked`, `completed`, `stopped`, or `failed` wakes;
+ *   `active` and `waiting` transitions (including an initial `null -> active`
+ *   hand-off start or mutual re-arming) never wake.
+ * - Repeating the same status (`previousStatus === status`) never wakes.
  */
 export function shouldWakeTaskWaiters(params: {
   kind: JournalKind;
@@ -50,8 +57,8 @@ export function shouldWakeTaskWaiters(params: {
   if (params.runtime || !params.taskId) {
     return false;
   }
-  if (params.previousStatus === null) {
-    return params.status !== "active";
+  if (!TASK_WAKE_STATUSES.has(params.status)) {
+    return false;
   }
   return params.previousStatus !== params.status;
 }

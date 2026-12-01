@@ -1,9 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listOperatorRequests, respondToOperatorRequest } from "../../../channels/operator/registry.js";
+import {
+  getOperatorRequest,
+  listOperatorRequests,
+  respondToOperatorRequest,
+} from "../../../channels/operator/registry.js";
 import { writeMigratedOperatorRouting } from "../../../channels/operator/store.js";
 import { addChannel, createContact, DEFAULT_CONTACTS_WORKSPACE_ID } from "../../../flowdown/runtime/contacts.js";
 import { getInternalBus } from "../../../flowdown/runtime/event-bus.js";
-import { findDueTimeouts, getAskByCorrelationId } from "../../../flowdown/runtime/pending-asks.js";
+import {
+  findDueTimeouts,
+  getAskByCorrelationId,
+  markCancelled,
+  markFailed,
+  markTimedOut,
+} from "../../../flowdown/runtime/pending-asks.js";
 import { createRun } from "../../../flowdown/store/runs.js";
 import { switchContactMode } from "../../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
@@ -525,5 +535,74 @@ describe("flow askHuman / notifyHuman: N-08 levels and Urgent reason", () => {
     expect(
       listOperatorRequests({ unreadNotices: true }).find((r) => r.question.includes("Your order shipped")),
     ).toBeUndefined();
+  });
+
+  it("cancelling, failing, or timing out an inbox-floor flow ask also cancels its linked operator_requests row", async () => {
+    const { call } = makeApi();
+    const run = createRun({
+      flowName: "inbox-floor-terminal",
+      flowPath: "/tmp/inbox-floor-terminal/FLOW.md",
+      workspaceId: DEFAULT_CONTACTS_WORKSPACE_ID,
+      projectId: "proj-test",
+      agentId: "main",
+      sessionId: "sess-test",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+    });
+
+    const operator = createContact({
+      displayName: "Frank",
+      kind: "operator",
+      isPrimary: true,
+    });
+    switchContactMode({ contactId: operator.id, modeId: "sleep" });
+
+    const cases = [
+      {
+        label: "cancelled",
+        goal: "Cancel me from flow?",
+        end: (correlationId: string) => markCancelled(correlationId, "run_stopped"),
+        expectedReason: "flow_ask_cancelled:run_stopped",
+      },
+      {
+        label: "failed",
+        goal: "Fail me from flow?",
+        end: (correlationId: string) => markFailed(correlationId, "step_aborted"),
+        expectedReason: "flow_ask_failed:step_aborted",
+      },
+      {
+        label: "timed_out",
+        goal: "Time me out from flow?",
+        end: (correlationId: string) => markTimedOut(correlationId, "hard_deadline"),
+        expectedReason: "flow_ask_timed_out:hard_deadline",
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const asked = (await call("flow.runtime.askHuman", {
+        runId: run.id,
+        target: { kind: "operator" },
+        goal: c.goal,
+        schema: { type: "object" },
+        urgency: "normal",
+      })) as { correlationId?: string; error?: string };
+      expect(asked.error, c.label).toBeUndefined();
+      expect(asked.correlationId, c.label).toEqual(expect.any(String));
+
+      const ask = getAskByCorrelationId(asked.correlationId!);
+      const operatorRequestId = (ask?.metadata as { operatorRequestId?: string } | null)?.operatorRequestId;
+      expect(operatorRequestId, c.label).toEqual(expect.any(String));
+      expect(getOperatorRequest(operatorRequestId!)?.status, c.label).toBe("pending");
+
+      c.end(asked.correlationId!);
+
+      const after = getOperatorRequest(operatorRequestId!);
+      expect(after?.status, c.label).toBe("cancelled");
+      expect(after?.cancelReason, c.label).toBe(c.expectedReason);
+      expect(
+        listOperatorRequests({ status: "pending" }).find((r) => r.id === operatorRequestId),
+        c.label,
+      ).toBeUndefined();
+    }
   });
 });

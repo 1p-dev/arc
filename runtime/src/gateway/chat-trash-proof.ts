@@ -3,6 +3,7 @@ import path from "node:path";
 import { parseSessionArchiveTimestamp, parseUsageCountedSessionIdFromFileName } from "../config/sessions/artifacts.js";
 import { openTranscriptSync } from "../sessions/transcript-file.js";
 import { dropIndex } from "./chat-history-index.js";
+import { getSessionDirInventory } from "./session-dir-inventory-cache.js";
 import { resolveSessionTranscriptCandidates, restoreExactDeletedSessionTranscript } from "./session-utils.fs.js";
 
 export const CHAT_TRASH_PROOF_VERSION = 1 as const;
@@ -547,20 +548,7 @@ function indexInventoryName(build: InventoryBuild, name: string): void {
 }
 
 /**
- * Name order for a list filled from readdirSync. Until #10 the whole listing
- * was sorted with this and the lists filled from it; sorting each list on its
- * own gives the same lists, ties included, because the sort is stable and a
- * stable sort leaves any subset of the listing in the order a stable sort of
- * that subset alone gives. On a passthrough directory of 107,000 entries
- * nearly every list holds one name, so a few short lists are sorted instead
- * of the whole directory.
- */
-function compareNames(left: string, right: string): number {
-  return left.localeCompare(right);
-}
-
-/**
- * The same order for a list filled in any listing order. readdirSync's
+ * Name order for a list filled in any listing order. readdirSync's
  * listing comes back in byte order (libuv sorts it with strcmp), so names the
  * collation ties stay in byte order, and this breaks ties the same way. A
  * name's UTF-8 is its bytes on disk unless they were not valid UTF-8, which
@@ -585,29 +573,27 @@ function scanDirectory(
     }
     return existing;
   }
-  const build = newInventoryBuild(directory);
-  const inventory = build.inventory;
-  inventories.set(directory, inventory);
   try {
-    const names = fs
-      .readdirSync(directory, { withFileTypes: true })
-      .filter((entry) => entry.isFile() || entry.isSymbolicLink())
-      .map((entry) => entry.name);
-    if (stats) {
+    const cached = getSessionDirInventory(directory);
+    if (stats && !cached.fromCache) {
       stats.directoryScans += 1;
-      stats.indexedNames += names.length;
+      stats.indexedNames += cached.indexedCount;
     }
-    for (const name of names) {
-      indexInventoryName(build, name);
-    }
-    for (const list of build.sharedLists) {
-      list.sort(compareNames);
-    }
+    const inventory: DirectoryInventory = {
+      directory,
+      namesBySessionId: cached.namesBySessionId as Map<string, string[]>,
+      namesByCandidateBase: cached.namesByCandidateBase as Map<string, string[]>,
+      resetNamesByTimestamp: cached.resetNamesByTimestamp as Map<number, string[]>,
+    };
+    inventories.set(directory, inventory);
+    return inventory;
   } catch (error) {
+    const inventory = newInventoryBuild(directory).inventory;
     inventory.scanError = error;
+    inventories.set(directory, inventory);
     addProbeError(evidence, directory, "readdir", error);
+    return inventory;
   }
-  return inventory;
 }
 
 // Entries the asynchronous inventory indexes, and shared lists it sorts,
@@ -1348,24 +1334,26 @@ export function verifyCapturedChatTrashGenerationsAbsent(
     }
   }
   for (const directory of directories) {
-    let names = listed?.get(directory);
-    if (!names) {
-      try {
-        names = fs
-          .readdirSync(directory, { withFileTypes: true })
-          .filter((entry) => entry.isFile() || entry.isSymbolicLink())
-          .map((entry) => entry.name);
-      } catch (error) {
-        addProbeError(evidence, directory, "readdir", error);
-        continue;
+    const names = listed?.get(directory);
+    if (names) {
+      for (const name of names) {
+        const parsedSessionId = parseUsageCountedSessionIdFromFileName(name);
+        if (!parsedSessionId || !generationIds.has(parsedSessionId)) {
+          continue;
+        }
+        remaining.add(canonicalPath(path.join(directory, name)));
       }
+      continue;
     }
-    for (const name of names) {
-      const parsedSessionId = parseUsageCountedSessionIdFromFileName(name);
-      if (!parsedSessionId || !generationIds.has(parsedSessionId)) {
-        continue;
+    try {
+      const inventory = getSessionDirInventory(directory);
+      for (const sessionId of generationIds) {
+        for (const name of inventory.namesBySessionId.get(sessionId) ?? []) {
+          remaining.add(canonicalPath(path.join(directory, name)));
+        }
       }
-      remaining.add(canonicalPath(path.join(directory, name)));
+    } catch (error) {
+      addProbeError(evidence, directory, "readdir", error);
     }
   }
   const capturedGenerationsAbsent = remaining.size === 0 && evidence.probeErrors.length === 0;

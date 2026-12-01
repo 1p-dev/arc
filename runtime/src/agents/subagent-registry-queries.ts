@@ -71,7 +71,9 @@ export function listRunsForControllerFromRuns(
  * runs snapshot by the row count; grouping once keeps per-controller order
  * identical to the per-key filter (both follow map iteration order).
  */
-export function indexRunsByControllerFromRuns(runs: Map<string, SubagentRunRecord>): Map<string, SubagentRunRecord[]> {
+export function indexRunsByControllerFromRuns(
+  runs: ReadonlyMap<string, SubagentRunRecord>,
+): Map<string, SubagentRunRecord[]> {
   const byController = new Map<string, SubagentRunRecord[]>();
   for (const entry of runs.values()) {
     const key = resolveControllerSessionKey(entry);
@@ -114,6 +116,53 @@ export function indexLatestRunByChildSessionFromRuns(
     result.set(key, entry);
   }
   return result;
+}
+
+/**
+ * Every run per child session key, in map order. The structural half of the
+ * child lookup: which run is "latest" depends on `endedAt`, which a run sets in
+ * place, so `pickLatestRunForChildSession` decides it at lookup time.
+ */
+export function indexRunsByChildSessionFromRuns(
+  runs: ReadonlyMap<string, SubagentRunRecord>,
+): Map<string, SubagentRunRecord[]> {
+  const byChild = new Map<string, SubagentRunRecord[]>();
+  for (const entry of runs.values()) {
+    const key = entry.childSessionKey;
+    if (!key) {
+      continue;
+    }
+    const bucket = byChild.get(key);
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      byChild.set(key, [entry]);
+    }
+  }
+  return byChild;
+}
+
+/**
+ * The getSubagentRunByChildSessionKey rule over one child's runs: the latest
+ * active run (no endedAt, max createdAt), else the latest ended run; the first
+ * in map order wins a tie. Keep in lockstep with
+ * indexLatestRunByChildSessionFromRuns.
+ */
+export function pickLatestRunForChildSession(
+  bucket: readonly SubagentRunRecord[] | undefined,
+): SubagentRunRecord | undefined {
+  let latestActive: SubagentRunRecord | undefined;
+  let latestEnded: SubagentRunRecord | undefined;
+  for (const entry of bucket ?? []) {
+    if (typeof entry.endedAt !== "number") {
+      if (!latestActive || entry.createdAt > latestActive.createdAt) {
+        latestActive = entry;
+      }
+    } else if (!latestEnded || entry.createdAt > latestEnded.createdAt) {
+      latestEnded = entry;
+    }
+  }
+  return latestActive ?? latestEnded;
 }
 
 function findLatestRunForChildSession(

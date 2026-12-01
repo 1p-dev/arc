@@ -11,6 +11,7 @@ import type { SystemResourcesState } from "./system-resources";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
+import { createSessionGroupRefresher, sessionGroupEventVerdict } from "./sessionGroupEvents";
 import {
   getModelCatalogRevision,
   subscribeModelCatalogRevision,
@@ -1307,35 +1308,32 @@ async function fetchSessionGroup(
   }
 }
 
-const sessionGroupRefreshTimers = new WeakMap<
+const sessionGroupRefreshers = new WeakMap<
   GatewayClient,
-  Map<string, ReturnType<typeof setTimeout>>
+  { queryClient: QueryClient; refresher: ReturnType<typeof createSessionGroupRefresher> }
 >();
 
-function scheduleSessionGroupRefresh(
-  gw: GatewayClient,
-  queryClient: QueryClient,
-  sessionKey: string,
-): void {
-  let timers = sessionGroupRefreshTimers.get(gw);
-  if (!timers) {
-    timers = new Map();
-    sessionGroupRefreshTimers.set(gw, timers);
+/** One throttled group reader per gateway (sessionGroupEvents.ts), shared by
+ *  every `useSessionGroup` of the same group in the tab. */
+function sessionGroupRefresher(gw: GatewayClient, queryClient: QueryClient) {
+  let entry = sessionGroupRefreshers.get(gw);
+  if (!entry || entry.queryClient !== queryClient) {
+    entry = {
+      queryClient,
+      refresher: createSessionGroupRefresher((sessionKey) => {
+        void queryClient.invalidateQueries(
+          {
+            queryKey: sessionGroupQueryKey(sessionKey),
+            exact: true,
+            refetchType: "active",
+          },
+          { cancelRefetch: false },
+        );
+      }),
+    };
+    sessionGroupRefreshers.set(gw, entry);
   }
-  if (timers.has(sessionKey)) return;
-
-  const timer = setTimeout(() => {
-    timers.delete(sessionKey);
-    void queryClient.invalidateQueries(
-      {
-        queryKey: sessionGroupQueryKey(sessionKey),
-        exact: true,
-        refetchType: "active",
-      },
-      { cancelRefetch: false },
-    );
-  }, 200);
-  timers.set(sessionKey, timer);
+  return entry.refresher;
 }
 
 export function useSessionGroup(
@@ -1352,15 +1350,11 @@ export function useSessionGroup(
     gcTime: 60_000,
     retry: false,
   });
-  const memberKeysRef = useRef<Set<string>>(new Set());
-  memberKeysRef.current = new Set(group?.members.map((member) => member.key) ?? []);
+  const groupRef = useRef<SessionGroupData | null>(null);
+  groupRef.current = group;
 
-  const refetch = useCallback((coalesce = false) => {
+  const refetch = useCallback(() => {
     if (!sessionKey || gw.status !== "connected") return;
-    if (coalesce) {
-      scheduleSessionGroupRefresh(gw, queryClient, sessionKey);
-      return;
-    }
     void queryClient.invalidateQueries(
       {
         queryKey: sessionGroupQueryKey(sessionKey),
@@ -1371,26 +1365,14 @@ export function useSessionGroup(
     );
   }, [gw, queryClient, sessionKey]);
 
-  // Coalesced refetch: a job can spawn several workers at once, so a batch of
-  // session-index events would otherwise fire one read per event; this collapses
-  // a burst into a single read. refetch only issues the read RPCs
-  // session_group.get + counts -- no writes, no events emitted -- so it never loops.
-  const scheduleFetch = useCallback(() => {
-    refetch(true);
-  }, [refetch]);
-
-  // Refetch when an event is relevant to THIS tree: the active session, a session
-  // already in the tree (count tick / status / completion), or an UNKNOWN spawned
-  // child -- a subagent OR an acp-runtime session -- that may have just appeared. A
-  // fresh child carries its OWN session key as the event entityId, so it is neither
-  // the active session nor a known member yet -- and spawned children do NOT fire
-  // session_start, they only emit action:"message". Without the ":subagent:"/":acp:"
-  // clause the new child would not
-  // appear until the active session next wrote a message (for a job, its announce
-  // ~a minute later) or a reload. Unrelated top-level / passthrough / auto-title
-  // (non-subagent) activity is ignored so it never churns the tree. Refetches are
-  // coalesced (scheduleFetch) so a job's burst of subagent messages collapses to a
-  // single read; refetch only issues read RPCs, so it can never loop or cascade.
+  // Read the group again only for an event about THIS group: the open chat,
+  // its root or a member (a count tick, a status, a completion), a bulk
+  // rewrite, or a chat whose lineage (`leadKey`/`rootKey`, stamped on
+  // `message` and `session_start`) points into the group -- a helper just
+  // spawned for it, which the group cannot know yet. Every other chat's
+  // messages are ignored; before, any helper-shaped key anywhere on the
+  // install refetched every open group in every tab (sessionGroupEvents.ts).
+  // Reads are throttled per group, so a busy helper costs one read per window.
   //
   // Subscribe ONCE per runtime with a ref-held handler: pinning the effect to [gw]
   // keeps a single stable subscription while the handler body always reads the
@@ -1400,15 +1382,9 @@ export function useSessionGroup(
   // unsubscribed at poll time, so live updates never fired.
   const onEventRef = useRef<(event: OrchestrationEvent) => void>(() => {});
   onEventRef.current = (event) => {
-    if (event.type !== "session_index.updated") return;
-    const id = event.entityId;
-    const relevant =
-      !id ||
-      id === sessionKey ||
-      memberKeysRef.current.has(id) ||
-      id.includes(":subagent:") ||
-      id.includes(":acp:");
-    if (relevant) scheduleFetch();
+    if (!sessionKey || gw.status !== "connected") return;
+    const verdict = sessionGroupEventVerdict(event, sessionKey, groupRef.current);
+    sessionGroupRefresher(gw, queryClient).offer(sessionKey, verdict);
   };
   useEffect(() => {
     if (!gw) return;

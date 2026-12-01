@@ -26,7 +26,7 @@ import { pollRunningSyncOperations } from "../../workspaces/sync.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
 import { resumeBudgetExhausted } from "../model/safety.js";
 import { isJobDeletedError } from "../store/job-deleted.js";
-import { jobExists, listJobs, saveJob } from "../store/jobs.js";
+import { jobExists, listJobs, listJobsForOrchestratorSweep, saveJob } from "../store/jobs.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { canSetNeedsResume, clearCompletedResumeAttention } from "./attention.js";
@@ -302,7 +302,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           if (recoveryHeld) {
             log.info({ evt: "recovery-held-by-governor" }, "resource safeguard: skipping job recovery this tick");
           }
-          const jobs = await listJobs();
+          const jobs = await listJobsForOrchestratorSweep();
           for (const job of jobs) {
             // A delete that landed EARLIER IN THIS TICK leaves this snapshot
             // behind it: the job object is live in memory and its row is gone.

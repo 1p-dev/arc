@@ -10,6 +10,7 @@ import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js
 import { resolveStateDir } from "../paths.js";
 import type { PlayerOneConfig } from "../types.player-one.js";
 import { resolveAgentsDirFromSessionStorePath, resolveStorePath } from "./paths.js";
+import { onSessionNamespaceWrite, sessionStoreNamespace } from "./sessions-db.js";
 
 export type SessionStoreSelectionOptions = {
   store?: string;
@@ -193,12 +194,118 @@ function toDiscoveredSessionStoreTarget(sessionsDir: string, storePath: string):
   };
 }
 
+/**
+ * Every agent's session store, discovered from config and the agents folder.
+ *
+ * Discovery is a readdir of the agents folder plus an lstat and a realpath per
+ * agent (about 750 filesystem calls at 216 agent folders), and the gateway asks
+ * for it on every group walk, listing and point lookup. So the answer is kept
+ * for one config object and one environment (the object and every value in
+ * it, since tests and the CLI change process.env in place), and reused while
+ * nothing on disk it depends on can have moved:
+ *
+ *  - an agent folder added, removed or renamed changes its agents folder's
+ *    stamp, which is checked with one stat per agents folder on every call;
+ *  - a `sessions/` folder appearing inside an agent folder that already exists
+ *    does not, so a session write under a namespace the answer does not hold
+ *    drops it (`onSessionNamespaceWrite`), and the answer is never older than
+ *    `TARGETS_CACHE_MAX_AGE_MS` in any case;
+ *  - a stamp is trusted only once it is older than the filesystem's timestamp
+ *    granularity, so two changes inside one tick cannot hide the second.
+ *
+ * Callers get their own array; the target objects are frozen and shared.
+ */
 export function resolveAllAgentSessionStoreTargetsSync(
   cfg: PlayerOneConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTarget[] {
   const env = params.env ?? process.env;
+  const now = Date.now();
+  // Resolving the configured stores costs a filesystem call per configured
+  // agent, so the key is what they are resolved from, not their result.
+  const envValues = JSON.stringify(env);
+  const cached = targetsCache;
+  if (
+    cached &&
+    cached.cfg === cfg &&
+    cached.env === env &&
+    cached.envValues === envValues &&
+    now - cached.builtAt < TARGETS_CACHE_MAX_AGE_MS &&
+    cached.rootStamps.every((root) => root.stamp !== undefined && readAgentsRootStamp(root.path, now) === root.stamp)
+  ) {
+    return [...cached.targets];
+  }
   const { configuredTargets, agentsRoots } = resolveSessionStoreDiscoveryState(cfg, env);
+  // Stamped before the walk, so a change made during it shows on the next call.
+  const rootStamps = agentsRoots.map((root) => ({ path: root, stamp: readAgentsRootStamp(root, now) }));
+  const targets = discoverAllAgentSessionStoreTargetsSync(configuredTargets, agentsRoots).map((target) =>
+    Object.freeze(target),
+  );
+  targetsCache = {
+    cfg,
+    env,
+    envValues,
+    builtAt: now,
+    rootStamps,
+    namespaces: new Set(targets.map((target) => sessionStoreNamespace(target.storePath))),
+    targets,
+  };
+  return [...targets];
+}
+
+const TARGETS_CACHE_MAX_AGE_MS = 60_000;
+/** Directory timestamps move in kernel ticks; a stamp younger than this may still change unseen. */
+const STAMP_SETTLE_MS = 2_000;
+
+let targetsCache: {
+  cfg: PlayerOneConfig;
+  env: NodeJS.ProcessEnv;
+  /** Every value of `env` when the answer was made: process.env changes in place. */
+  envValues: string;
+  builtAt: number;
+  rootStamps: Array<{ path: string; stamp: string | undefined }>;
+  namespaces: ReadonlySet<string>;
+  targets: readonly SessionStoreTarget[];
+} | null = null;
+
+onSessionNamespaceWrite((namespace) => {
+  if (targetsCache && !targetsCache.namespaces.has(namespace)) {
+    targetsCache = null;
+  }
+});
+
+/** Drop the discovered-targets cache (tests, and callers that changed the agents folder out of band). */
+export function clearSessionStoreTargetsCache(): void {
+  targetsCache = null;
+}
+
+/**
+ * What identifies an agents folder's listing: its inode, link count and
+ * change times. Undefined while the folder changed too recently to be sure a
+ * further change would move the stamp; such an answer is never reused.
+ */
+function readAgentsRootStamp(agentsRoot: string, now: number): string | undefined {
+  let stat: fsSync.Stats | undefined;
+  try {
+    stat = fsSync.statSync(agentsRoot, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+  if (!stat) {
+    return "missing";
+  }
+  // Adding or removing an entry moves the folder's mtime; until that is older
+  // than a tick, another change could leave the stamp as it is.
+  if (now - stat.mtimeMs < STAMP_SETTLE_MS) {
+    return undefined;
+  }
+  return `${stat.dev}:${stat.ino}:${stat.nlink}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+function discoverAllAgentSessionStoreTargetsSync(
+  configuredTargets: SessionStoreTarget[],
+  agentsRoots: string[],
+): SessionStoreTarget[] {
   const realAgentsRoots = new Map<string, string>();
   const getRealAgentsRoot = (agentsRoot: string): string | undefined => {
     const cached = realAgentsRoots.get(agentsRoot);

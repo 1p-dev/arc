@@ -45,6 +45,7 @@ import {
   MAX_NOTIFICATION_TAG_FILTER_TERMS,
   normalizeModeChannelRef,
   normalizeNotificationAddress,
+  normalizeNotificationChannelId,
   normalizeNotificationEscapes,
   normalizeNotificationLevel,
   notificationChannelCanUpdate,
@@ -57,6 +58,7 @@ import {
   WEB_UI_NOTIFICATION_CHANNEL_ID,
   type AcceptedNotificationLevel,
   type ContactChannelCardRow,
+  type ExcludedNotificationTarget,
   type ModeLevelRule,
   type NotificationDeliveryResult,
   type NotificationKind,
@@ -860,6 +862,7 @@ function buildOperatorRouteOptions(params: {
   expectReply: boolean;
   explicitChannels?: readonly string[];
   excludeChannels?: readonly string[];
+  excludeTargets?: readonly ExcludedNotificationTarget[];
   strictAvailability?: boolean;
   startStepIndex?: number;
   now: Date;
@@ -871,6 +874,7 @@ function buildOperatorRouteOptions(params: {
     expectReply,
     explicitChannels,
     excludeChannels,
+    excludeTargets,
     strictAvailability,
     startStepIndex,
     now,
@@ -898,6 +902,7 @@ function buildOperatorRouteOptions(params: {
     ...(strictAvailability ? { strictAvailability: true } : {}),
     ...(reportMissingExplicit ? { reportMissingExplicit: true } : {}),
     ...(excludeChannels && excludeChannels.length > 0 ? { excludeChannels } : {}),
+    ...(excludeTargets && excludeTargets.length > 0 ? { excludeTargets } : {}),
     ...(startStepIndex !== undefined ? { startStepIndex } : {}),
     now: now.getTime(),
     onChannelDelivered,
@@ -2914,11 +2919,29 @@ export async function escalateDueReminders(): Promise<{ escalated: number }> {
 
     let sendStarted = false;
     try {
+      const priorDeliveries = listOperatorRequestDeliveries(existing.id);
+      const channelsWithTargetDeliveries = new Set(
+        priorDeliveries.map((entry) => normalizeNotificationChannelId(entry.channel)).filter(Boolean),
+      );
+      const excludeTargets: ExcludedNotificationTarget[] = priorDeliveries.map((entry) => ({
+        channel: entry.channel,
+        accountId: entry.accountId || null,
+        address: entry.conversationId,
+      }));
+      // Exclude channels with per-target delivery rows by target rather than by
+      // whole channel id so later steps on the same channel with a different row
+      // (e.g. `row:<email 2>` after `row:<email 1>`) still deliver. Channels
+      // without per-target delivery rows (e.g. self-registered `in-app`/`push`)
+      // stay excluded by channel id so Work -> Current skips duplicate `in-app`.
+      const excludeChannels = existing.channels.filter(
+        (ch) => !channelsWithTargetDeliveries.has(normalizeNotificationChannelId(ch)),
+      );
       const routeOptions = buildOperatorRouteOptions({
         request: existing,
         level,
         expectReply: true,
-        excludeChannels: existing.channels,
+        excludeChannels,
+        excludeTargets,
         startStepIndex,
         now: nowDate,
         timeoutMs,
