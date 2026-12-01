@@ -14,7 +14,8 @@ const world = vi.hoisted(() => ({
 }));
 
 vi.mock("../agent-harness/store.js", () => ({ getAgentHarness: () => world.row }));
-vi.mock("../auth-profiles/store.js", () => ({
+vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/store.js")>()),
   loadAuthProfileStore: () => {
     if (world.storeFails) {
       throw new Error("store fault");

@@ -4,11 +4,13 @@ import { getAuthProfileStoreGeneration } from "../../../agents/auth-profiles/sto
 import { getCatalogChangeGeneration } from "../../../agents/providers/events.js";
 import { resolvePlayerOneStateDir } from "../../../canon/paths.js";
 import { getConfigSourcesGeneration } from "../../../config/config-source-key.js";
-import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { roleScopesAllow } from "../../../shared/operator-scope-compat.js";
 import { WRITE_SCOPE } from "../../method-scopes.js";
 import type { Snapshot } from "../../protocol/index.js";
 import { isOnboardingCompletedAsync } from "../../server-methods/platform-status.js";
+import { getHelloOnboardingCacheState, invalidateHelloOnboardingCache } from "./hello-onboarding-cache.js";
+
+export { invalidateHelloOnboardingCache };
 
 export type HelloOnboardingSnapshot = NonNullable<Snapshot["onboarding"]>;
 
@@ -32,39 +34,7 @@ export interface HelloAccountBackfillDeps {
   schedule?: (fn: () => void) => void;
 }
 
-type CachedOnboardStatus = {
-  stateDir: string;
-  authGen: number;
-  catalogGen: number;
-  configGen: number;
-  explicitGen: number;
-  status: OnboardStatus;
-};
-
-type HelloOnboardingCacheState = {
-  explicitGen: number;
-  entry: CachedOnboardStatus | null;
-  backfillInFlight: boolean;
-};
-
-const HELLO_ONBOARDING_CACHE_KEY = Symbol.for("player-one.gateway.hello-onboarding-cache");
-
-const cacheState = resolveGlobalSingleton<HelloOnboardingCacheState>(HELLO_ONBOARDING_CACHE_KEY, () => ({
-  explicitGen: 0,
-  entry: null,
-  backfillInFlight: false,
-}));
-
-/**
- * Clear the cached `OnboardStatus` read used by `hello-ok` handshakes.
- *
- * Called on provider-auth broadcasts and config hot-reloads in addition to the
- * process-wide auth-profile, catalog, and config-source generation counters.
- */
-export function invalidateHelloOnboardingCache(): void {
-  cacheState.explicitGen += 1;
-  cacheState.entry = null;
-}
+const cacheState = getHelloOnboardingCacheState();
 
 function readCachedOnboardStatus(
   stateDir: string,
