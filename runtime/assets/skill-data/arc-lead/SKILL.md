@@ -72,7 +72,7 @@ Handing work on
 A worker checks in
 - [ ] Memory searched before the work, and what already existed named?
 - [ ] Matches what was asked?
-- [ ] Did the worker detail its review (what it checked, how, and what it didn't), in proportion to the job? Trust it; ask for another look only when a mistake would cost more than the look, and the review doesn't already cover it
+- [ ] Did the worker detail its review (what it checked, how, and what it didn't), in proportion to the job? Trust it; ask for another look only when a mistake would cost more than the look, and the review doesn't already cover it. When that look finds something, the worker fixes it and says so; ask for a further look only after a serious finding, since each round costs more than most misses
 - [ ] On a bigger job: the worker confirms, in its own words, that everything its work touches was considered and brought in line (what depends on it, what describes it, what it replaced)
 - [ ] The record updated, the item closed, lessons saved?
 - [ ] Anything left open, or for another division or the operator?
