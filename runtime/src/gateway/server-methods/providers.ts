@@ -66,6 +66,7 @@ import {
   PLAYER_ONE_PLAN_PROVIDER_ID,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_CODE,
   PLAYER_ONE_PLAN_REMOVE_CONFIRM_TEXT,
+  withoutPlanModelsMeta,
 } from "../../canon/player-one-plans.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
@@ -658,6 +659,12 @@ export function resolveUpsertEnabled(params: {
  * (`isUserAddressProvider`, CLIProxyAPI today) and the row holds none, so no request can reach the router. Accounts
  * reads it to say "Needs address" rather than look connected.
  */
+/** A provider row as a client sees it: the Player One AI plan check marker without the plans' real models. */
+export function withoutPlanModels<T extends ProviderRecord>(record: T): T {
+  const meta = withoutPlanModelsMeta(record.meta);
+  return meta === record.meta ? record : { ...record, meta };
+}
+
 export function withNeedsAddress(record: ProviderRecord): ProviderRecord & { needsAddress?: true } {
   return isUserAddressProvider(record.id) && !record.baseUrl?.trim() ? { ...record, needsAddress: true } : record;
 }
@@ -692,7 +699,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     respond(
       true,
-      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(row))) },
+      { providers: readProviders().map((row) => withRouterManagementLinks(withNeedsAddress(withoutPlanModels(row)))) },
       undefined,
     );
   },
@@ -710,7 +717,8 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { id } = params as { id: string };
-    respond(true, { provider: getProvider(id) ?? null }, undefined);
+    const record = getProvider(id);
+    respond(true, { provider: record ? withoutPlanModels(record) : null }, undefined);
   },
 
   "providers.set": async ({ params, respond, client }) => {

@@ -1,3 +1,4 @@
+import { withoutPlanModelsMeta } from "../../canon/player-one-plans.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DECISIONS_META_KEYS } from "../../judge/decisions-endpoints.js";
 import { AMAZON_BEDROCK_PROVIDER_ID } from "../amazon-bedrock-region.js";
@@ -31,11 +32,14 @@ type ProviderConfig = ProvidersMap[string];
 /**
  * A connection's non-secret meta, as the overlay spreads it. A decisions
  * endpoint's model list, wire and rank are the judge's
- * (judge/decisions-endpoints.ts), never config keys. For Amazon Bedrock the
+ * (judge/decisions-endpoints.ts), never config keys, and a Player One AI
+ * plan's real model is the gateway's (canon/player-one-plans.ts). For Amazon Bedrock the
  * endpoint keys (`baseUrl`, `api`, `endpoint`) are dropped: only the checked
  * top-level fields may name where its key is sent (bedrock-connection.ts).
  */
-function overlayMeta(id: string, meta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+function overlayMeta(id: string, rawMeta: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  // A Player One AI plan's real model is the gateway's alone: never in the config any reader may print.
+  const meta = withoutPlanModelsMeta(rawMeta);
   if (meta && DECISIONS_META_KEYS.some((key) => key in meta)) {
     const rest = Object.fromEntries(
       Object.entries(meta).filter(([key]) => !(DECISIONS_META_KEYS as readonly string[]).includes(key)),

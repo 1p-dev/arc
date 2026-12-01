@@ -32,6 +32,24 @@ describe("applyProvidersOverlay", () => {
     expect(applyProvidersOverlay(cfg)).toBe(cfg);
   });
 
+  it("never puts a Player One AI plan's real model into the config", () => {
+    upsertProvider(
+      {
+        id: "player-one-provider",
+        type: "player-one-provider",
+        baseUrl: "https://providers.1p.dev",
+        enabled: true,
+        discovery: false,
+        meta: { planCheck: { at: 1, outcome: "ok", models: { trial: { ref: "anthropic/claude-haiku-5-5", tools: [] } } } },
+      },
+      "connect",
+    );
+    const merged = applyProvidersOverlay(cfgWith({}));
+    const p1 = merged.models?.providers?.["player-one-provider"] as Record<string, unknown> | undefined;
+    expect(p1).toMatchObject({ planCheck: { at: 1, outcome: "ok" } });
+    expect(JSON.stringify(p1)).not.toContain("haiku");
+  });
+
   it("adds a store provider that the config lacks (connection only, no models)", () => {
     upsertProvider(
       {
