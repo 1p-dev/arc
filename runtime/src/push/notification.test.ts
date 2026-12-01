@@ -83,6 +83,7 @@ describe("the APNs payload", () => {
           category: "messages",
           "thread-id": CHAT_REF,
           badge: 3,
+          "content-available": 1,
         },
         instance: "https://arc.example.com",
         chatRef: CHAT_REF,
@@ -116,7 +117,12 @@ describe("the APNs payload", () => {
   it("a request from no chat groups with the other requests and names no chat", () => {
     const { payload } = buildApnsPushMessage({ kind: "notice", title: "Arc", requestId: "op_9" }, noPreview, closed);
     expect(payload).toEqual({
-      aps: { alert: { title: "Arc", body: "New notice" }, sound: "default", "thread-id": "requests" },
+      aps: {
+        alert: { title: "Arc", body: "New notice" },
+        sound: "default",
+        "thread-id": "requests",
+        "content-available": 1,
+      },
       instance: "https://arc.example.com",
       requestId: "op_9",
       kind: "notice",

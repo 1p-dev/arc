@@ -4,7 +4,9 @@
  *
  * Calls `routers.panel.signin` on the operator's authenticated connection and
  * replaces the current top-level navigation with the minted one-time-code URL
- * on the dedicated router origin (`PLAYER_ONE_ROUTER_URL`).
+ * on the dedicated router origin. When the built-in panel is off on this
+ * installation, it offers the router's own Management Center instead, in one
+ * plain line (no setup steps or env names).
  */
 
 import { useEffect, useState } from "react";
@@ -13,7 +15,12 @@ import { Server } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { mintRouterPanelSignin, ROUTER_INSTANCE_ID_RE } from "@/gateway/routerPanelApi";
+import {
+  getRouterPanelStatus,
+  isRouterManagementLink,
+  mintRouterPanelSignin,
+  ROUTER_INSTANCE_ID_RE,
+} from "@/gateway/routerPanelApi";
 import { useDelayedTrue } from "@/hooks/useDelayedTrue";
 
 export default function RouterPanelOpen() {
@@ -24,9 +31,13 @@ export default function RouterPanelOpen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(
     validId ? null : "Invalid router instance identifier.",
   );
-  const slow = useDelayedTrue(!errorMessage, 300);
+  const [directHref, setDirectHref] = useState<string | null>(null);
+  const slow = useDelayedTrue(!errorMessage && !directHref, 300);
 
   useEffect(() => {
+    // A new instance starts clean: no fallback link or error left from the previous one.
+    setDirectHref(null);
+    setErrorMessage(validId ? null : "Invalid router instance identifier.");
     if (!validId || status !== "connected") return;
     let live = true;
     mintRouterPanelSignin(gateway, instanceId)
@@ -34,8 +45,15 @@ export default function RouterPanelOpen() {
         if (!live) return;
         window.location.replace(result.url);
       })
-      .catch((err) => {
+      .catch(async (err) => {
+        // The built-in panel is off here: offer the router's own Management Center rather than an error.
+        const panel = await getRouterPanelStatus(gateway, instanceId).catch(() => null);
         if (!live) return;
+        const direct = panel?.links?.management;
+        if (panel?.reason === "router_origin_not_configured" && isRouterManagementLink(direct, "")) {
+          setDirectHref(direct);
+          return;
+        }
         setErrorMessage(
           err instanceof Error && err.message
             ? err.message
@@ -52,7 +70,20 @@ export default function RouterPanelOpen() {
       data-router-panel-open
       className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-background px-4 text-foreground"
     >
-      {errorMessage ? (
+      {directHref ? (
+        <>
+          <EmptyState
+            icon={Server}
+            title="Router management"
+            description="This opens the router's own management page."
+          />
+          <Button asChild size="sm">
+            <a href={directHref} rel="noopener noreferrer" data-router-link="management" data-router-link-via="direct">
+              Open management
+            </a>
+          </Button>
+        </>
+      ) : errorMessage ? (
         <>
           <EmptyState
             icon={Server}

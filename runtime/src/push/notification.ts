@@ -258,6 +258,9 @@ export function buildApnsPushMessage(
           ? pushChatRef(registration.refKey, notification.chatId)
           : ANDROID_CHANNEL_REQUESTS,
         ...(typeof notification.badge === "number" ? { badge: notification.badge } : {}),
+        // Wakes the app for a moment in the background as the banner shows, so its
+        // home and lock screen widgets catch up while it is closed. No words ride on it.
+        "content-available": 1,
       },
       ...customFields(notification, registration, facts),
     },

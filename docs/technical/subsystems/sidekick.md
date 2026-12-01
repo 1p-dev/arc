@@ -85,7 +85,7 @@ Every notification carries the custom fields a tap needs: `instance`, this insta
 
 No field carries the chat's session key, which goes to Apple, Google and the relay otherwise and can name a contact (a channel chat's key carries a phone number or a handle). Each registration holds a `refKey` of its own, 32 random bytes that `push.register` hands the phone in its answer and nobody else sees. `chatRef` is HMAC-SHA256 of the session key's UTF-8 bytes under that key, base64url without padding, its first 22 characters (`pushChatRef` in `runtime/src/push/notification.ts`). It is stable for a chat and a phone, and it means nothing without the key, a guessable session key included. The phone works out the same digest for each chat it knows and opens the one that matches; a chat it does not know yet it finds after reading its chat list again. The key is kept while the row is: a new token for the same device, kind and app keeps it, and a row stored before keys existed is given one when the file is next read, so that phone learns it the next time it registers. Until it does, its notifications open the app without a chat.
 
-On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the `chatRef` (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
+On APNs the payload is `aps.alert.title` and `aps.alert.body`, `aps.sound` `default`, `aps.thread-id` the `chatRef` (or `requests` for a request from no chat), `aps.badge` the number of the person's chats with an unread reply when it is above zero, `aps.content-available` 1 (iOS wakes the app for a moment in the background as the banner shows, so its home and lock screen widgets catch up while it is closed), and the custom fields beside `aps`. The request carries `apns-push-type: alert`, priority 10, an `apns-collapse-id` and an expiry a day ahead, so Apple keeps it for a phone that is off.
 
 On FCM it is an HTTP v1 message with a `notification` (title, body), `data` holding the custom fields as strings, and `android` with `collapse_key`, `priority` `HIGH`, a `ttl` of a day and a `notification` naming the channel and a `tag`. The channel id is `messages` for a reply and a test, `requests` for a request and a notice; the app creates both.
 
@@ -150,7 +150,7 @@ The relay reads the key from the instance itself, unauthenticated: `GET <instanc
   "priority": 10,
   "collapseId": "<32 hex characters>",
   "expiresAtSec": 1700086400,
-  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatRef>" }, "instance": "https://arc.example.com", "chatRef": "<chatRef>", "kind": "reply" }
+  "payload": { "aps": { "alert": { "title": "Ready", "body": "New message" }, "sound": "default", "thread-id": "<chatRef>", "content-available": 1 }, "instance": "https://arc.example.com", "chatRef": "<chatRef>", "kind": "reply" }
 }
 ```
 

@@ -226,6 +226,52 @@ describe("kept workspace crawl", () => {
     }
   });
 
+  it("re-dates a racy file stat once it is old enough, rather than stat'ing it on every crawl", async () => {
+    // Written now: within the racy window of the first crawl's stat.
+    for (let i = 0; i < 5; i++) {
+      writeFile(`area-0/fresh/new-${i}.md`, "just written", Date.now());
+    }
+    await buildWorkspaceFileSearchScope("ws-i");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    try {
+      await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
+      const before = counters();
+      await buildWorkspaceFileSearchScope("ws-i", { changedPaths: [] });
+      expect(since(before).fileStats).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("finds a deep new file by its parents when its new folders were not named", async () => {
+    await buildWorkspaceFileSearchScope("ws-i");
+    writeFile("area-0/new-one/new-two/deep.md", "named alone");
+    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: ["area-0/new-one/new-two/deep.md"] });
+    expect(scope.files.has("area-0/new-one/new-two/deep.md")).toBe(true);
+    expect(summary(scope)).toEqual(summary(await freshScope()));
+  });
+
+  it("drops a vanished folder's files from the list past the cap, so the selection matches a fresh crawl", async () => {
+    // Over the 5,000-file cap: the first folder's files are in the selection,
+    // and when it goes the next 60 files must move up into it.
+    for (let i = 0; i < 60; i++) {
+      writeFile(`aa-first/note-${i}.md`, "first");
+    }
+    for (let d = 0; d < 51; d++) {
+      for (let i = 0; i < 100; i++) {
+        writeFile(`zz/part-${d}/note-${i}.md`, "bulk");
+      }
+    }
+    ageFolders();
+    const first = await buildWorkspaceFileSearchScope("ws-i");
+    expect(first.capped).toBe(true);
+    fs.rmSync(path.join(root, "aa-first"), { recursive: true });
+
+    const scope = await buildWorkspaceFileSearchScope("ws-i", { changedPaths: ["aa-first"] });
+    expect(scope.fileCount).toBe(5_000);
+    expect(summary(scope)).toEqual(summary(await freshScope()));
+  }, 60_000);
+
   it("ignores a hint that climbs out of the workspace", async () => {
     await buildWorkspaceFileSearchScope("ws-i");
     const before = counters();
