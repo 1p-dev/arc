@@ -9,7 +9,7 @@ import {
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeProvidersStore,
   getProvider,
@@ -1211,6 +1211,86 @@ describe("router-panel P2 Vault fail-closed & credential kind/provenance validat
       expect(await res.text()).toContain("Vault is locked");
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("refuses empty or whitespace management keys in both Vault reads and HTTP proxy before any upstream call", async () => {
+    // 1. Vault read rejects empty and whitespace-only secrets with code "empty".
+    for (const blank of ["", "   ", "\t\r\n"]) {
+      const read = await readRouterManagementKeySecret("dummy-vault-item-1", {
+        getService: async () => makeMockVaultService(makeVaultItem({}), Buffer.from(blank, "utf8")),
+      });
+      expect(read, JSON.stringify(blank)).toEqual({
+        ok: false,
+        code: "empty",
+        message: "Router management key is empty: relink it on Accounts",
+      });
+    }
+
+    // 2. HTTP proxy refuses empty/whitespace secrets returned by readManagementKey (or code "empty") with 503 and 0 fetch calls.
+    const cases = [
+      { label: "empty secret", result: { ok: true as const, secret: "" } },
+      { label: "spaces secret", result: { ok: true as const, secret: "   " } },
+      { label: "tab/newline secret", result: { ok: true as const, secret: "\t\r\n" } },
+      {
+        label: "vault empty code",
+        result: {
+          ok: false as const,
+          code: "empty" as const,
+          message: "Router management key is empty: relink it on Accounts",
+        },
+      },
+    ];
+    for (const tc of cases) {
+      let srvOrigin = "";
+      const upstreamFetch = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const handler = createRouterPanelHttpHandler({
+        resolveRouterOrigin: () => srvOrigin,
+        getProvider: (id) =>
+          id === "cliproxy"
+            ? {
+                id: "cliproxy",
+                type: "cliproxy",
+                baseUrl: "http://127.0.0.1:8317/v1",
+                enabled: true,
+                discovery: true,
+                position: 0,
+                meta: { routerPanel: { managementKeyVaultItemId: VAULT_ITEM_ID, pinnedSha256: FIXTURE_SHA256 } },
+              }
+            : undefined,
+        readManagementKey: async () => tc.result,
+        fetchImpl: upstreamFetch as unknown as typeof fetch,
+      });
+      const srv = createServer((req, res) => {
+        void handler(req, res);
+      });
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      srvOrigin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      try {
+        const binding = {
+          instanceId: "cliproxy",
+          managementKeyVaultItemId: VAULT_ITEM_ID,
+          upstreamRoot: "http://127.0.0.1:8317",
+        };
+        const { code } = mintRouterSigninCode(binding);
+        const redeemed = redeemRouterSigninCode(code, binding);
+        if (!redeemed) {
+          throw new Error("expected redeemed session");
+        }
+        const res = await fetch(`${srvOrigin}/__router__/cliproxy/v8/management/config`, {
+          headers: {
+            Cookie: `p1_router_ui=${redeemed.sessionToken}`,
+            Authorization: `Bearer ${redeemed.csrfToken}`,
+            Origin: srvOrigin,
+            "Sec-Fetch-Site": "same-origin",
+          },
+        });
+        expect(res.status, tc.label).toBe(503);
+        expect(await res.text(), tc.label).toBe("Router management key is empty: relink it on Accounts.");
+        expect(upstreamFetch, tc.label).not.toHaveBeenCalled();
+      } finally {
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
+      }
     }
   });
 });

@@ -29,6 +29,7 @@ export type RouterVaultFailureCode =
   | "unsupported_kind"
   | "unsafe_provenance"
   | "locked"
+  | "empty"
   | "unavailable";
 
 /** What the item is, for a confirm step's facts and binding. Never the secret. */
@@ -292,7 +293,7 @@ export async function readRouterManagementKeySecret(
   try {
     const secret = material.toString("utf8").trim(); // secret-scan-ok -- decrypted Vault buffer read server-side
     if (!secret) {
-      return { ok: false, code: "unavailable", message: "Router management key Vault item is empty" };
+      return { ok: false, code: "empty", message: "Router management key is empty: relink it on Accounts" };
     }
     return { ok: true, secret };
   } finally {

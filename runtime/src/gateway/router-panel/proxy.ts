@@ -430,8 +430,17 @@ export function createRouterPanelHttpHandler(
       const body =
         secretResult.code === "locked"
           ? "Vault is locked. Unlock the Vault and retry."
-          : "Router management key could not be read from Vault.";
+          : secretResult.code === "empty"
+            ? "Router management key is empty: relink it on Accounts."
+            : "Router management key could not be read from Vault.";
       sendText(res, 503, body);
+      return;
+    }
+
+    const managementKey = typeof secretResult.secret === "string" ? secretResult.secret.trim() : "";
+    if (!managementKey) {
+      log.warn(`evt=router_panel_empty_management_key instanceId=${instanceId}`);
+      sendText(res, 503, "Router management key is empty: relink it on Accounts.");
       return;
     }
 
@@ -460,7 +469,7 @@ export function createRouterPanelHttpHandler(
         upstreamHeaders.set(name, val);
       }
     }
-    upstreamHeaders.set("Authorization", `Bearer ${secretResult.secret}`);
+    upstreamHeaders.set("Authorization", `Bearer ${managementKey}`);
 
     const timeoutMs = subpath.includes("/logs") ? LOGS_UPSTREAM_TIMEOUT_MS : DEFAULT_UPSTREAM_TIMEOUT_MS;
     let upstream: Response;
