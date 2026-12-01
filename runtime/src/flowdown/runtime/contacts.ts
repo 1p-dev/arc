@@ -1466,10 +1466,24 @@ export interface UpdateChannelInput {
   verified?: boolean;
   /**
    * Who is setting or clearing `verified` in this patch. Recorded, with the
-   * time, whenever the patch changes `verified`; left as it was otherwise.
+   * time, whenever the patch changes `verified` (or explicitly promotes a
+   * legacy `verified: 1, verifiedBy: null` row on the primary operator card);
+   * left as it was otherwise.
    */
   verifiedBy?: string | null;
+  /**
+   * Explicitly promote a legacy `verified: 1, verifiedBy: null` row on the
+   * primary operator card to `verifiedBy: "operator"`. Only set by the
+   * operator-UI RPC after verifying `isOperatorCaller(client)`.
+   */
+  promoteLegacyOperatorVerification?: boolean;
   notifyVia?: string | null;
+}
+
+/** True when `contactId` is the primary operator contact card in the main list. */
+export function isPrimaryOperatorContactId(contactId: string): boolean {
+  const primary = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  return primary?.id === contactId;
 }
 
 export function updateChannel(id: string, patch: UpdateChannelInput): ContactChannel | null {
@@ -1522,10 +1536,21 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
   };
   const now = nowIso();
   // The audit pair moves only when the bit does, so a patch that touches
-  // another field does not rewrite who verified the channel.
+  // another field does not rewrite who verified the channel — except when the
+  // operator explicitly promotes a legacy `verified: 1, verifiedBy: null` row
+  // on the primary operator card (operator UI click only).
   const verifiedChanged = next.verified !== current.verified;
-  const verifiedBy = verifiedChanged ? (patch.verifiedBy ?? null) : current.verifiedBy;
-  const verifiedAt = verifiedChanged ? now : current.verifiedAt;
+  const legacyOperatorPromotion =
+    !verifiedChanged &&
+    patch.promoteLegacyOperatorVerification === true &&
+    patch.verified === true &&
+    patch.verifiedBy === OPERATOR_VERIFIER &&
+    current.verified === true &&
+    current.verifiedBy === null &&
+    isPrimaryOperatorContactId(current.contactId);
+  const verifiedUpdated = verifiedChanged || legacyOperatorPromotion;
+  const verifiedBy = verifiedUpdated ? (patch.verifiedBy ?? null) : current.verifiedBy;
+  const verifiedAt = verifiedUpdated ? now : current.verifiedAt;
   try {
     getDb()
       .prepare(

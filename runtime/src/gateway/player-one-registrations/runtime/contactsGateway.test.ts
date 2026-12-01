@@ -19,9 +19,11 @@ import {
   contactAvatarKey,
   createContact,
   createContactList,
+  getChannel,
   getContact,
   setContactAvatarRef,
   touchContactLastSeen,
+  updateChannel,
 } from "../../../flowdown/runtime/contacts.js";
 import {
   clearNotificationChannelsForTests,
@@ -32,11 +34,14 @@ import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../player-one-db/orchestration-store.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../../protocol/client-info.js";
+import type { GatewayClient } from "../../server-methods/types.js";
 import { registerContactsGateway } from "./contactsGateway.js";
 
 type Handler = (ctx: {
   params: unknown;
   respond: (ok: boolean, data: Record<string, unknown>) => void;
+  client?: GatewayClient | null;
 }) => Promise<void> | void;
 
 /** Capture what the module registers, then drive the handlers directly. */
@@ -49,7 +54,7 @@ function registerAndCapture(): Map<string, Handler> {
   return handlers;
 }
 
-async function call(handlers: Map<string, Handler>, method: string, params: unknown) {
+async function call(handlers: Map<string, Handler>, method: string, params: unknown, client?: GatewayClient | null) {
   const handler = handlers.get(method);
   if (!handler) {
     throw new Error(`no handler registered for ${method}`);
@@ -57,6 +62,7 @@ async function call(handlers: Map<string, Handler>, method: string, params: unkn
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
   await handler({
     params,
+    client,
     respond: (ok, data) => {
       result = { ok, data };
     },
@@ -557,5 +563,129 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
         orderedRowIds: [otherRow.id],
       }),
     ).toMatchObject({ ok: false, data: { error: "not_found" } });
+  });
+
+  it("promotes a legacy verified:1/verifiedBy:null row on the primary operator card only for an operator caller", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    expect(opRes.ok).toBe(true);
+    const opId = (opRes.data.contact as { id: string }).id;
+
+    // Seed a legacy verified=1, verifiedBy=null row (the pre-N-05 shape).
+    const legacyRow = addChannel({
+      contactId: opId,
+      channel: "email",
+      address: "legacy-secondary@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    expect(legacyRow.verified).toBe(true);
+    expect(legacyRow.verifiedBy).toBeNull();
+
+    const operatorClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+    } as unknown as GatewayClient;
+
+    const agentToolClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME },
+      },
+    } as unknown as GatewayClient;
+
+    const capabilityClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+      },
+      internal: {
+        localRuntimeCapability: { agentId: "main", sessionKey: "agent:main:aa:test" },
+      },
+    } as unknown as GatewayClient;
+
+    // Non-operator callers sending the exact same patch (or forging verifiedBy / promote flag) are refused.
+    for (const caller of [agentToolClient, capabilityClient, null, undefined]) {
+      const refused = await call(
+        handlers,
+        "contacts.channels.update",
+        {
+          id: legacyRow.id,
+          verified: true,
+          verifiedBy: "operator",
+          promoteLegacyOperatorVerification: true,
+        },
+        caller,
+      );
+      expect(refused).toMatchObject({ ok: false, data: { error: "operator_only" } });
+      expect(getChannel(legacyRow.id)).toMatchObject({ verified: true, verifiedBy: null });
+
+      // Non-operator cannot bypass via unverify -> reverify or contacts.channels.add(verified: true).
+      const refusedUnverify = await call(
+        handlers,
+        "contacts.channels.update",
+        { id: legacyRow.id, verified: false },
+        caller,
+      );
+      expect(refusedUnverify).toMatchObject({ ok: false, data: { error: "operator_only" } });
+
+      const refusedAdd = await call(
+        handlers,
+        "contacts.channels.add",
+        { contactId: opId, channel: "email", address: "forged@example.com", verified: true },
+        caller,
+      );
+      expect(refusedAdd).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    }
+
+    // Agent-layer updateChannel (verifiedBy: "agent:main") cannot promote the legacy row either.
+    const agentPatched = updateChannel(legacyRow.id, {
+      verified: true,
+      verifiedBy: "agent:main",
+      promoteLegacyOperatorVerification: true,
+    });
+    expect(agentPatched).toMatchObject({ verified: true, verifiedBy: null });
+
+    // An operator edit that does not pass `verified: true` leaves verifiedBy untouched.
+    const labelOnly = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: legacyRow.id, label: "backup" },
+      operatorClient,
+    );
+    expect(labelOnly.ok, JSON.stringify(labelOnly.data)).toBe(true);
+    expect(getChannel(legacyRow.id)).toMatchObject({ label: "backup", verified: true, verifiedBy: null });
+
+    // A non-operator contact's legacy verified:1/verifiedBy:null row is NOT promoted by contacts.channels.update.
+    const customer = createContact({ displayName: "Customer", kind: "customer" });
+    const customerLegacy = addChannel({
+      contactId: customer.id,
+      channel: "email",
+      address: "customer@example.com",
+      verified: true,
+      verifiedBy: null,
+    });
+    const customerUpdate = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: customerLegacy.id, verified: true },
+      operatorClient,
+    );
+    expect(customerUpdate.ok, JSON.stringify(customerUpdate.data)).toBe(true);
+    expect(getChannel(customerLegacy.id)).toMatchObject({ verified: true, verifiedBy: null });
+
+    // Operator caller's own UI click promotes the legacy primary-operator row in one call.
+    const promoted = await call(
+      handlers,
+      "contacts.channels.update",
+      { id: legacyRow.id, verified: true },
+      operatorClient,
+    );
+    expect(promoted.ok, JSON.stringify(promoted.data)).toBe(true);
+    expect(promoted.data.channel).toMatchObject({
+      id: legacyRow.id,
+      verified: true,
+      verifiedBy: "operator",
+    });
+    expect((promoted.data.channel as { verifiedAt?: string | null }).verifiedAt).toEqual(expect.any(String));
   });
 });
