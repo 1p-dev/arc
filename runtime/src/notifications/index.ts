@@ -239,6 +239,7 @@ export {
 export {
   createReplyAlertService,
   decideReplyAlert,
+  isWorkerReplySessionKey,
   RECENT_REPLY_MAX,
   RECENT_REPLY_TTL_MS,
   type ChatViewer,

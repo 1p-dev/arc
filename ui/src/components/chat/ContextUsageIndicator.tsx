@@ -315,6 +315,7 @@ function pickEffectiveTokens(
 export function ContextUsageIndicator({
   sessionRow,
   sessionKey,
+  sessionExists = true,
   onCompactRequest,
   confirmOpen: controlledOpen,
   onConfirmOpenChange,
@@ -330,6 +331,12 @@ export function ContextUsageIndicator({
    * gauge falls back to the legacy row + active-model derivation.
    */
   sessionKey?: string;
+  /**
+   * Whether the session has a saved `session_index` row. When false (unsaved
+   * side chat or brand-new chat before its first turn), skips the
+   * `session_index.context_usage` RPC until the row appears. Defaults to true.
+   */
+  sessionExists?: boolean;
   /**
    * Start a fresh chat with the same agent. Passed in rather than built here:
    * routing does not belong to a gauge, and building it here would have made
@@ -387,8 +394,9 @@ export function ContextUsageIndicator({
   // optional `useChatModelOptional` returns null when the indicator is
   // rendered outside one and we render nothing.
   // Authoritative per-session usage (single source of truth). Populated once
-  // the `session_index.context_usage` RPC resolves; null before that.
-  const usage = useSessionContextUsage(sessionKey);
+  // the `session_index.context_usage` RPC resolves; null before that. Skipped
+  // while the chat has no saved `session_index` row yet.
+  const usage = useSessionContextUsage(sessionKey, { enabled: sessionExists });
   // The RPC additions are optional so this component remains compatible while
   // an older runtime or a freshly restarted runtime returns the legacy shape.
   const usageWithPolicy = usage as (NonNullable<typeof usage> & ContextUsagePolicy) | null;
