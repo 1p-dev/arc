@@ -23,6 +23,7 @@ import {
   type Selection,
 } from "@/gateway/backupApi";
 import type { ReauthProof } from "@/gateway/backupContracts";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { additionsSummary, entitySummary } from "./export-summary";
 import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
@@ -301,22 +302,25 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   // a ready or expanded one is read once, for the ways to take it and its part links.
   const building = status === "building";
   const needsDetail = building || expanded || status === "ready";
+  const detailGenRef = useRef(0);
+  const loadDetail = useCallback(() => {
+    const gen = detailGenRef.current;
+    void api.exportStatus(item.exportId).then(
+      (next) => { if (detailGenRef.current === gen) setDetail(next); },
+      () => undefined,
+    );
+  }, [api, item.exportId]);
+
   useEffect(() => {
+    detailGenRef.current += 1;
     if (!needsDetail) return;
-    let alive = true;
-    const tick = () => {
-      api.exportStatus(item.exportId).then(
-        (next) => { if (alive) setDetail(next); },
-        () => undefined,
-      );
-    };
-    tick();
-    const timer = building ? window.setInterval(tick, 3000) : undefined;
+    loadDetail();
     return () => {
-      alive = false;
-      if (timer) window.clearInterval(timer);
+      detailGenRef.current += 1;
     };
-  }, [api, building, item.exportId, needsDetail]);
+  }, [loadDetail, needsDetail]);
+
+  useVisiblePolling(loadDetail, needsDetail && building, 3000);
 
   // The same ways to take the set as the Backup tab's download area: the
   // first on the row, the rest in its menu, never the same one twice.
