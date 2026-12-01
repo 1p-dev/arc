@@ -26,7 +26,7 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
-import { providerOrderRank } from "../canon/provider-preference.js";
+import { preferredSubscription } from "../canon/provider-preference.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
@@ -238,36 +238,12 @@ export type SubscriptionStepFacts = {
 };
 
 /**
- * The plan-billed alternative a picked model's rotation goes to first (D-1201, Frank 1 Dec 2026 09:42: "plan
- * accounts first, pay-per-use last"; T-15b94974f8f3): any plan-billed alternative comes before the per-use row asked
- * for, whatever the operator's provider order, and the order ranks only among the plans. Only this step reads it:
- * `preferredSubscription`, the pickers' group order and every other comparison keep the order-first rule
- * (canon/provider-preference.ts, "The exception").
- */
-function planFirst<T extends { provider: string; subscription: boolean }>(
-  served: readonly T[],
-  order: readonly string[],
-): T | undefined {
-  let best: T | undefined;
-  for (const candidate of served) {
-    if (
-      candidate.subscription &&
-      (!best || providerOrderRank(candidate.provider, order) < providerOrderRank(best.provider, order))
-    ) {
-      best = candidate;
-    }
-  }
-  return best;
-}
-
-/**
  * The subscription step's answer for one row (canon/provider-preference.ts):
  * the subscription that should serve `ref` instead of the per-token key it
  * names, or undefined. Another connected provider, not switched off, that
  * serves the same model (a curated row of the same id, or a router row whose
- * verified canonical model is this one) and is plan-billed: any such plan comes
- * before the per-use row asked for, and the operator's provider order ranks
- * among the plans (D-1201; `planFirst`). The model must not be
+ * verified canonical model is this one) and that the operator's provider order
+ * puts first, or that the order leaves level while it is plan-billed. The model must not be
  * flagged unavailable or ignored there, and the row must be one the rule lets
  * run by itself for chat: a subscription switched off for chat, or a model the
  * operator blocked on it, is never put ahead of the model asked for (the
@@ -340,7 +316,7 @@ export function subscriptionAlternativeFor(
       // With the row's id: a router or custom connection can be Flat rate for one model only (canon/owner-billing.ts).
       subscription: isSubscriptionServedByStore(candidate.provider, store, candidate.id),
     }));
-    const best = planFirst(served, order);
+    const best = preferredSubscription({ provider: ref.provider, subscription: false }, served, order);
     return best ? normalizeModelRef(best.provider, best.id) : undefined;
   } catch {
     // An optimisation of whose account pays, never a reason to fail a turn.
