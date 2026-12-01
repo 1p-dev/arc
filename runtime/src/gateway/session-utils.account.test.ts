@@ -46,6 +46,32 @@ describe("a session list row's provider account", () => {
     });
   });
 
+  it("is the account that served after a model fallback to another provider, with the override beside it", () => {
+    // T-15b94974f8f3, mai's subagent row: pinned to player-one-provider/gemini-4-neon, served on anthropic.
+    const entry = {
+      modelProvider: "anthropic",
+      model: "claude-sonnet-5-5",
+      authProfileOverride: "player-one-provider:default",
+      authProfileOverrideSource: "auto" as const,
+      lastTurn: {
+        sessionId: "s1",
+        turn: {},
+        request: {
+          startedAt: 1,
+          provider: "anthropic",
+          model: "claude-sonnet-5-5",
+          authProfileId: "anthropic:d4",
+          promptTokens: 1,
+        },
+      },
+    };
+    expect(row(entry).providerAccount).toEqual({
+      profileId: "anthropic:d4",
+      source: "last-turn",
+      override: { profileId: "player-one-provider:default", source: "override-auto" },
+    });
+  });
+
   it("is absent when the row records no account", () => {
     expect(row({}).providerAccount).toBeUndefined();
   });

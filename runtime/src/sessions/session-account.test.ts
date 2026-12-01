@@ -25,7 +25,7 @@ describe("the session's account", () => {
       resolveSessionAccount({
         authProfileOverride: "anthropic:d2",
         authProfileOverrideSource: "user",
-        lastTurn: lastTurn("anthropic:d4"),
+        lastTurn: lastTurn("anthropic:d2"),
       }),
     ).toEqual({ profileId: "anthropic:d2", source: "override-user" });
     expect(resolveSessionAccount({ authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" })).toEqual({
@@ -34,6 +34,54 @@ describe("the session's account", () => {
     });
     // An override with no source is the runtime's own pick.
     expect(resolveSessionAccount({ authProfileOverride: "anthropic:d2" })).toEqual({
+      profileId: "anthropic:d2",
+      source: "override-auto",
+    });
+  });
+
+  // T-15b94974f8f3: the record names the account that served the last turn, and keeps the override (the next turn's
+  // first try) beside it.
+  it("names the account a model fallback to another provider served, with the auto override beside it", () => {
+    const entry = {
+      sessionId: "s",
+      authProfileOverride: "player-one-provider:default",
+      authProfileOverrideSource: "auto",
+      lastTurn: lastTurn("anthropic:d4"),
+    };
+    expect(resolveSessionAccount(entry)).toEqual({
+      profileId: "anthropic:d4",
+      source: "last-turn",
+      override: { profileId: "player-one-provider:default", source: "override-auto" },
+    });
+    // A reader that names the override's provider still gets the override: the next turn on it starts there.
+    expect(resolveSessionAccount(entry, "player-one-provider")).toEqual({
+      profileId: "player-one-provider:default",
+      source: "override-auto",
+    });
+  });
+
+  it("names the account a user's pin yielded to at a limit, keeping the pin beside it", () => {
+    const entry = {
+      authProfileOverride: "anthropic:d2",
+      authProfileOverrideSource: "user",
+      lastTurn: lastTurn("anthropic:d4"),
+    };
+    expect(resolveSessionAccount(entry)).toEqual({
+      profileId: "anthropic:d4",
+      source: "last-turn",
+      override: { profileId: "anthropic:d2", source: "override-user" },
+    });
+    // The provider-named readers (whoami, the compactors) still read the pin.
+    expect(resolveSessionAccount(entry, "anthropic")).toEqual({ profileId: "anthropic:d2", source: "override-user" });
+  });
+
+  it("keeps the override when the last request was another transcript's or named no account", () => {
+    const entry = { authProfileOverride: "anthropic:d2", authProfileOverrideSource: "auto" };
+    expect(resolveSessionAccount({ ...entry, sessionId: "new", lastTurn: lastTurn("openai-codex:a") })).toEqual({
+      profileId: "anthropic:d2",
+      source: "override-auto",
+    });
+    expect(resolveSessionAccount({ ...entry, lastTurn: lastTurn(undefined) })).toEqual({
       profileId: "anthropic:d2",
       source: "override-auto",
     });

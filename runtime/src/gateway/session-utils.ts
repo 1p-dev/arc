@@ -976,7 +976,8 @@ export function buildGatewaySessionRow(params: {
     lastChannel: deliveryFields.lastChannel ?? entry?.lastChannel,
     lastTo: deliveryFields.lastTo ?? entry?.lastTo,
     lastAccountId: deliveryFields.lastAccountId ?? entry?.lastAccountId,
-    // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider.
+    // Whichever provider it was on: a harness session's row model is its harness's, not its pin's provider. The
+    // account that served the last turn comes first, with the override beside it when a fallback or a limit moved it.
     providerAccount: resolveSessionAccount(entry),
     loadedTools: entry?.loadedTools,
     loadedSkills: entry?.loadedSkills,
