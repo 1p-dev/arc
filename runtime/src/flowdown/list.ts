@@ -198,13 +198,15 @@ function isRacy(readAt: number, mtimeMs: number): boolean {
 function walkFlowFiles(flowsDir: string, previous: FlowsTreeCache | undefined, next: FlowsTreeCache): string[] {
   const out: string[] = [];
   function visit(dir: string) {
-    let stat: nodeFs.Stats;
+    let stat: nodeFs.Stats | undefined;
     try {
-      stat = nodeFs.statSync(dir);
+      // Most workspaces have no flows/ folder: answering that without a thrown
+      // error is most of what a pass over them costs.
+      stat = nodeFs.statSync(dir, { throwIfNoEntry: false });
     } catch {
       return;
     }
-    if (!stat.isDirectory()) {
+    if (!stat?.isDirectory()) {
       return;
     }
     let folder = previous?.folders.get(dir);
