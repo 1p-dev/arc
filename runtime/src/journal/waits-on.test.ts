@@ -135,7 +135,11 @@ describe("waitsOn, as a write sends it", () => {
     it("never reaches the store", async () => {
       const { db, store } = memoryJournal();
       const result = await appendJournalEntry(
-        { sessionKey: ARC.worker1.sessionKey, raw: { ...WAITING, waitsOn: { kind: "run", ref: URL_REF } }, idemKey: null },
+        {
+          sessionKey: ARC.worker1.sessionKey,
+          raw: { ...WAITING, waitsOn: { kind: "run", ref: URL_REF } },
+          idemKey: null,
+        },
         arcServiceDeps(store, () => NOW),
       );
       expect(result).toMatchObject({ ok: false, field: "waitsOn.ref" });
@@ -243,7 +247,11 @@ describe("a named wait's ref, checked at write", () => {
   it("is refused with the check's words, and nothing is stored", async () => {
     const deps = depsWith(async () => ({ ok: false, message: "waitsOn.ref: no session here has that key." }));
     const result = await appendJournalEntry(
-      { sessionKey: ARC.worker1.sessionKey, raw: { ...WAITING, waitsOn: { kind: "session", ref: "agent:x:main" } }, idemKey: null },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        raw: { ...WAITING, waitsOn: { kind: "session", ref: "agent:x:main" } },
+        idemKey: null,
+      },
       deps,
     );
     expect(result).toMatchObject({ ok: false, code: "invalid_field", field: "waitsOn.ref", message: /no session/ });
@@ -259,10 +267,14 @@ describe("a named wait's ref, checked at write", () => {
   it("is checked as the writer's, in the writer's project, at the write's time", async () => {
     const check = vi.fn<NonNullable<JournalServiceDeps["checkWait"]>>(async () => ({ ok: true }));
     await write(depsWith(check), { waitsOn: { kind: "lock", ref: "deploy-mai" } });
-    expect(check).toHaveBeenCalledWith(ARC.worker1.sessionKey, { kind: "lock", ref: "deploy-mai" }, {
-      project: ARC.worker1.project,
-      nowMs: NOW,
-    });
+    expect(check).toHaveBeenCalledWith(
+      ARC.worker1.sessionKey,
+      { kind: "lock", ref: "deploy-mai" },
+      {
+        project: ARC.worker1.project,
+        nowMs: NOW,
+      },
+    );
   });
 
   it("is not checked when the entry names no wait", async () => {

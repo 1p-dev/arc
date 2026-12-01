@@ -32,9 +32,10 @@ function deps(overrides: Partial<WaitRefDeps> = {}): WaitRefDeps {
         : null,
     request: (id) =>
       id === "q-1"
-        ? ({ status: "pending", source: { kind: "agent", agentId: "arc-coder", sessionKey: WRITER } } as unknown as ReturnType<
-            WaitRefDeps["request"]
-          >)
+        ? ({
+            status: "pending",
+            source: { kind: "agent", agentId: "arc-coder", sessionKey: WRITER },
+          } as unknown as ReturnType<WaitRefDeps["request"]>)
         : null,
     lockHolders: (resource) => (resource === "deploy-mai" ? [WRITER] : []),
     ...overrides,
@@ -54,9 +55,9 @@ describe("where a named wait stands", () => {
     expect(at({ kind: "task", ref: "roll-26b" })).toBe("open");
     expect(at({ kind: "task", ref: "roll-25" })).toBe("ended");
     expect(at({ kind: "task", ref: "nobody-wrote-this" })).toBe("missing");
-    expect(resolveWaitRef(WRITER, { kind: "task", ref: "roll-26b" }, { ...CONTEXT, project: "proj-away" }, deps())).toBe(
-      "missing",
-    );
+    expect(
+      resolveWaitRef(WRITER, { kind: "task", ref: "roll-26b" }, { ...CONTEXT, project: "proj-away" }, deps()),
+    ).toBe("missing");
   });
 
   it("reads a run as the writer's own run_notice only", () => {
@@ -65,23 +66,35 @@ describe("where a named wait stands", () => {
     expect(at({ kind: "run", ref: "whk_gone" })).toBe("missing");
     const fired = deps({
       endpoint: () =>
-        ({ kind: "session_notice", target: { sessionKey: WRITER }, revokedAt: null, fireCount: 1, expiresAt: null }) as unknown as ReturnType<
-          WaitRefDeps["endpoint"]
-        >,
+        ({
+          kind: "session_notice",
+          target: { sessionKey: WRITER },
+          revokedAt: null,
+          fireCount: 1,
+          expiresAt: null,
+        }) as unknown as ReturnType<WaitRefDeps["endpoint"]>,
     });
     expect(at({ kind: "run", ref: "whk_open" }, WRITER, fired)).toBe("ended");
     const expired = deps({
       endpoint: () =>
-        ({ kind: "session_notice", target: { sessionKey: WRITER }, revokedAt: null, fireCount: 0, expiresAt: NOW }) as unknown as ReturnType<
-          WaitRefDeps["endpoint"]
-        >,
+        ({
+          kind: "session_notice",
+          target: { sessionKey: WRITER },
+          revokedAt: null,
+          fireCount: 0,
+          expiresAt: NOW,
+        }) as unknown as ReturnType<WaitRefDeps["endpoint"]>,
     });
     expect(at({ kind: "run", ref: "whk_open" }, WRITER, expired)).toBe("passed");
     const webhook = deps({
       endpoint: () =>
-        ({ kind: "webhook", target: { sessionKey: WRITER }, revokedAt: null, fireCount: 0, expiresAt: null }) as unknown as ReturnType<
-          WaitRefDeps["endpoint"]
-        >,
+        ({
+          kind: "webhook",
+          target: { sessionKey: WRITER },
+          revokedAt: null,
+          fireCount: 0,
+          expiresAt: null,
+        }) as unknown as ReturnType<WaitRefDeps["endpoint"]>,
     });
     expect(at({ kind: "run", ref: "whk_open" }, WRITER, webhook)).toBe("missing");
   });

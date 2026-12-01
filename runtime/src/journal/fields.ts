@@ -368,10 +368,16 @@ function parseWaitsOn(
   // Never stored if it looks like a secret, as a note's secret is masked: a run_notice URL, or its path segment, is
   // the credential that posts a result (review of #722, P1).
   if (redactSensitiveText(ref.value) !== ref.value) {
-    return refuse("waitsOn.ref", "waitsOn.ref looks like a secret, which is never stored: for a run, send the id run_notice gives you, never its URL.");
+    return refuse(
+      "waitsOn.ref",
+      "waitsOn.ref looks like a secret, which is never stored: for a run, send the id run_notice gives you, never its URL.",
+    );
   }
   if (waitKind.value === "run" && !RUN_ENDPOINT_ID.test(ref.value)) {
-    return refuse("waitsOn.ref", `a run wait names the id run_notice gives you (${RUN_ENDPOINT_ID_EXAMPLE}), never its URL.`);
+    return refuse(
+      "waitsOn.ref",
+      `a run wait names the id run_notice gives you (${RUN_ENDPOINT_ID_EXAMPLE}), never its URL.`,
+    );
   }
   if (waitKind.value === "time") {
     return parseWaitTime(ref.value, entry.nowMs);
