@@ -452,7 +452,12 @@ export type PassthroughReaperDependencies = {
   deleteStoreEntry: (
     storePath: string,
     sessionKey: string,
-    expectation: { sessionId: string; updatedAt: number; sessionFile: string | null; keepUserTitle?: boolean },
+    expectation: {
+      sessionId: string;
+      updatedAt: number;
+      sessionFile: string | null;
+      keepUserTitle?: boolean;
+    },
   ) => Promise<"deleted" | "missing" | "conflict">;
   deleteCorruptStoreEntry: (
     storePath: string,
@@ -2081,6 +2086,8 @@ const quarantineScanCursors = new Map<string, string>();
  * entry sessions folders while keeping 100% rollback compatibility.
  */
 const QUARANTINE_INDEX_RECONCILE_MS = 24 * 60 * 60 * 1000;
+const LEFTOVER_LISTING_CACHE_MAX_DIRS = 32;
+const LEFTOVER_DIR_RACY_WINDOW_MS = 2_000;
 
 type KnownQuarantineDir = {
   manifests: Set<string>;
@@ -2095,6 +2102,35 @@ type QuarantineIndexStore = {
   };
 };
 
+type LeftoverDirStamp = {
+  dev: number;
+  ino: number;
+  mtimeMs: number;
+  ctimeMs: number;
+};
+
+type CachedLeftoverDir = {
+  stamp: LeftoverDirStamp;
+  listing: LeftoverListing;
+  /**
+   * Earliest `now` at which a file previously proven younger than
+   * `LEFTOVER_RECLAIM_AFTER_MS` can become eligible. Entries are recorded only
+   * while strictly younger (`now < dueAt`) and discarded on directory stamp
+   * change or once `now >= dueAt`, so files already past seven days (including
+   * ones kept because SQLite references them) are always re-checked.
+   */
+  youngDueAtMs: Map<string, number>;
+};
+
+type LeftoverListingCacheStore = {
+  byDir: Map<string, CachedLeftoverDir>;
+  counters: {
+    dirListings: number;
+    dirCacheHits: number;
+    youngSkips: number;
+  };
+};
+
 const quarantineIndexStore = resolveGlobalSingleton(
   Symbol.for("player-one.sessions.passthrough-reaper.quarantine-index"),
   (): QuarantineIndexStore => ({
@@ -2103,13 +2139,49 @@ const quarantineIndexStore = resolveGlobalSingleton(
   }),
 );
 
+const leftoverListingCacheStore = resolveGlobalSingleton(
+  Symbol.for("player-one.sessions.passthrough-reaper.leftover-listing-cache"),
+  (): LeftoverListingCacheStore => ({
+    byDir: new Map(),
+    counters: { dirListings: 0, dirCacheHits: 0, youngSkips: 0 },
+  }),
+);
+
 /** Filesystem work counters for quarantine-drain tests and probes. */
 export const passthroughReaperQuarantineScanCounters = quarantineIndexStore.counters;
+
+/** Filesystem work counters for leftover-sweep tests and probes. */
+export const passthroughReaperLeftoverScanCounters = leftoverListingCacheStore.counters;
 
 export function resetPassthroughReaperQuarantineCacheForTests(): void {
   quarantineIndexStore.byLister = new WeakMap();
   quarantineIndexStore.counters.dirListings = 0;
   quarantineIndexStore.counters.cacheHits = 0;
+  leftoverListingCacheStore.byDir.clear();
+  leftoverListingCacheStore.counters.dirListings = 0;
+  leftoverListingCacheStore.counters.dirCacheHits = 0;
+  leftoverListingCacheStore.counters.youngSkips = 0;
+}
+
+function readLeftoverDirStamp(stat: Stats): LeftoverDirStamp | null {
+  const dev = Number(stat.dev);
+  const ino = Number(stat.ino);
+  const mtimeMs = Number(stat.mtimeMs);
+  const ctimeMs = Number(stat.ctimeMs);
+  if (!Number.isFinite(dev) || !Number.isFinite(ino) || !Number.isFinite(mtimeMs) || !Number.isFinite(ctimeMs)) {
+    return null;
+  }
+  return { dev, ino, mtimeMs, ctimeMs };
+}
+
+function sameLeftoverDirStamp(left: LeftoverDirStamp, right: LeftoverDirStamp): boolean {
+  return (
+    left.dev === right.dev && left.ino === right.ino && left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs
+  );
+}
+
+function invalidateLeftoverListingCache(directory: string): void {
+  leftoverListingCacheStore.byDir.delete(path.resolve(directory));
 }
 
 function quarantineDirMapFor(lister: PassthroughReaperDependencies["listDirectory"]): Map<string, KnownQuarantineDir> {
@@ -2376,7 +2448,11 @@ async function processCandidate(params: {
   try {
     metadataExpectation = deps.captureMetadataIdentity(candidate.sessionKey);
   } catch (error) {
-    return { removed: false, oneOff: false, deferredReason: `metadata_read:${errorMessage(error)}` };
+    return {
+      removed: false,
+      oneOff: false,
+      deferredReason: `metadata_read:${errorMessage(error)}`,
+    };
   }
 
   if (candidate.source === "catalogue" && metadataExpectation.catalogue?.agentId !== PASSTHROUGH_AGENT_ID) {
@@ -3477,17 +3553,47 @@ async function listLeftovers(
   deps: PassthroughReaperDependencies,
   outOfTime: () => boolean,
 ): Promise<
-  | { status: "listed"; listing: LeftoverListing }
+  | { status: "listed"; listing: LeftoverListing; youngDueAtMs?: Map<string, number> }
   | { status: "absent" }
   | { status: "partial" }
   | { status: "failed"; error: unknown }
 > {
+  const useCache =
+    deps.openDirectory === DEFAULT_DEPENDENCIES.openDirectory && deps.lstat === DEFAULT_DEPENDENCIES.lstat;
+  const resolvedDir = useCache ? path.resolve(directory) : "";
+  let dirStamp: LeftoverDirStamp | null = null;
+  let readStartedAtMs = 0;
+  if (useCache) {
+    readStartedAtMs = Date.now();
+    try {
+      const dirStat = await deps.lstat(directory);
+      if (dirStat.isDirectory()) {
+        dirStamp = readLeftoverDirStamp(dirStat);
+        if (dirStamp) {
+          const cached = leftoverListingCacheStore.byDir.get(resolvedDir);
+          if (cached && sameLeftoverDirStamp(cached.stamp, dirStamp)) {
+            leftoverListingCacheStore.byDir.delete(resolvedDir);
+            leftoverListingCacheStore.byDir.set(resolvedDir, cached);
+            leftoverListingCacheStore.counters.dirCacheHits += 1;
+            return { status: "listed", listing: cached.listing, youngDueAtMs: cached.youngDueAtMs };
+          }
+        }
+      }
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") {
+        leftoverListingCacheStore.byDir.delete(resolvedDir);
+        return { status: "absent" };
+      }
+      return { status: "failed", error };
+    }
+  }
   const listing: LeftoverListing = {
     preserved: new Map(),
     orphans: new Map(),
     archives: new Map(),
     manifestFamily: [],
   };
+  leftoverListingCacheStore.counters.dirListings += 1;
   try {
     const entries = await deps.openDirectory(directory);
     let listed = 0;
@@ -3528,7 +3634,29 @@ async function listLeftovers(
       }
     }
   } catch (error) {
+    if (useCache && errorCode(error) === "ENOENT") {
+      leftoverListingCacheStore.byDir.delete(resolvedDir);
+    }
     return errorCode(error) === "ENOENT" ? { status: "absent" } : { status: "failed", error };
+  }
+  if (useCache) {
+    if (dirStamp && readStartedAtMs - dirStamp.mtimeMs >= LEFTOVER_DIR_RACY_WINDOW_MS) {
+      const youngDueAtMs = new Map<string, number>();
+      leftoverListingCacheStore.byDir.delete(resolvedDir);
+      leftoverListingCacheStore.byDir.set(resolvedDir, {
+        stamp: dirStamp,
+        listing,
+        youngDueAtMs,
+      });
+      if (leftoverListingCacheStore.byDir.size > LEFTOVER_LISTING_CACHE_MAX_DIRS) {
+        const oldestKey = leftoverListingCacheStore.byDir.keys().next().value;
+        if (oldestKey !== undefined) {
+          leftoverListingCacheStore.byDir.delete(oldestKey);
+        }
+      }
+      return { status: "listed", listing, youngDueAtMs };
+    }
+    leftoverListingCacheStore.byDir.delete(resolvedDir);
   }
   return { status: "listed", listing };
 }
@@ -3681,11 +3809,20 @@ async function examinePreserved(params: {
   now: number;
   deps: PassthroughReaperDependencies;
   log: Logger;
+  youngDueAtMs?: Map<string, number>;
 }): Promise<LeftoverExamination<PreservedCandidate>> {
-  const { name, directory, storeDirectory, now, deps } = params;
+  const { name, directory, storeDirectory, now, deps, youngDueAtMs } = params;
   const match = PRESERVED_MANIFEST_NAME.exec(name);
   if (!match) {
     return { outcome: "skipped" };
+  }
+  const cachedDueAt = youngDueAtMs?.get(name);
+  if (cachedDueAt !== undefined) {
+    if (Number.isFinite(now) && now < cachedDueAt) {
+      leftoverListingCacheStore.counters.youngSkips += 1;
+      return { outcome: "skipped" };
+    }
+    youngDueAtMs?.delete(name);
   }
   const preservedPath = path.join(directory, name);
   const quarantinePath = path.join(directory, match[1]);
@@ -3694,7 +3831,11 @@ async function examinePreserved(params: {
   if (preserved === null || preserved === "unsafe") {
     return { outcome: "skipped" };
   }
-  if (!atLeastAgo(now, preservationTime(stampMs, preserved), LEFTOVER_RECLAIM_AFTER_MS)) {
+  const preservedAt = preservationTime(stampMs, preserved);
+  if (!atLeastAgo(now, preservedAt, LEFTOVER_RECLAIM_AFTER_MS)) {
+    if (youngDueAtMs && Number.isFinite(preservedAt)) {
+      youngDueAtMs.set(name, preservedAt + LEFTOVER_RECLAIM_AFTER_MS);
+    }
     return { outcome: "skipped" };
   }
   // Past its seven days: from here on, anything that stops it keeps it.
@@ -3784,11 +3925,20 @@ async function examineOrphan(params: {
   archives: ReadonlyMap<string, readonly string[]>;
   now: number;
   deps: PassthroughReaperDependencies;
+  youngDueAtMs?: Map<string, number>;
 }): Promise<LeftoverExamination<OrphanCandidate>> {
-  const { name, directory, storeDirectory, archives, now, deps } = params;
+  const { name, directory, storeDirectory, archives, now, deps, youngDueAtMs } = params;
   const match = ORPHAN_TRANSCRIPT_NAME.exec(name);
   if (!match) {
     return { outcome: "skipped" };
+  }
+  const cachedDueAt = youngDueAtMs?.get(name);
+  if (cachedDueAt !== undefined) {
+    if (Number.isFinite(now) && now < cachedDueAt) {
+      leftoverListingCacheStore.counters.youngSkips += 1;
+      return { outcome: "skipped" };
+    }
+    youngDueAtMs?.delete(name);
   }
   const generationId = match[1];
   const transcriptPath = path.join(directory, name);
@@ -3796,7 +3946,11 @@ async function examineOrphan(params: {
   if (transcript === null || transcript === "unsafe") {
     return { outcome: "skipped" };
   }
-  if (!atLeastAgo(now, lastChangedAt(transcript), LEFTOVER_RECLAIM_AFTER_MS)) {
+  const changedAt = lastChangedAt(transcript);
+  if (!atLeastAgo(now, changedAt, LEFTOVER_RECLAIM_AFTER_MS)) {
+    if (youngDueAtMs && Number.isFinite(changedAt)) {
+      youngDueAtMs.set(name, changedAt + LEFTOVER_RECLAIM_AFTER_MS);
+    }
     return { outcome: "skipped" };
   }
   // Seven days unchanged: from here on, anything that stops it keeps it. A
@@ -4115,7 +4269,7 @@ async function sweepLeftovers(params: {
     totals.status = "failed";
     return totals;
   }
-  const { listing } = listed;
+  const { listing, youngDueAtMs } = listed;
   // The directory as the store path spells it, which a stored sessionFile may use.
   const storeDirectory = path.dirname(path.resolve(storePath));
   const starts = leftoverWalkStarts.get(directory) ?? {};
@@ -4127,7 +4281,7 @@ async function sweepLeftovers(params: {
     start: starts.preserved,
     limit: LEFTOVER_PRESERVED_VISITS_PER_RUN,
     outOfTime,
-    examine: (name) => examinePreserved({ name, directory, storeDirectory, now, deps, log }),
+    examine: (name) => examinePreserved({ name, directory, storeDirectory, now, deps, log, youngDueAtMs }),
     onKept: () => {
       totals.preservedKept += 1;
     },
@@ -4140,7 +4294,16 @@ async function sweepLeftovers(params: {
         start: starts.orphans,
         limit: LEFTOVER_ORPHAN_VISITS_PER_RUN,
         outOfTime,
-        examine: (name) => examineOrphan({ name, directory, storeDirectory, archives: listing.archives, now, deps }),
+        examine: (name) =>
+          examineOrphan({
+            name,
+            directory,
+            storeDirectory,
+            archives: listing.archives,
+            now,
+            deps,
+            youngDueAtMs,
+          }),
         onKept: () => {
           totals.orphansKept += 1;
         },
@@ -4279,6 +4442,7 @@ async function sweepLeftovers(params: {
         keep(candidate);
         continue;
       }
+      invalidateLeftoverListingCache(directory);
       decided.add(candidate);
       totals.bytes += candidate.bytes;
       if (candidate.kind === "preserved") {
@@ -4420,7 +4584,14 @@ export async function reapPassthroughSessionsOnce(
   // returns rather than throws; the catch is for what it did not foresee.
   let leftovers: LeftoverSweepTotals;
   try {
-    leftovers = await sweepLeftovers({ now, storePath, canonicalStoreDirectory, deps, log, outOfTime });
+    leftovers = await sweepLeftovers({
+      now,
+      storePath,
+      canonicalStoreDirectory,
+      deps,
+      log,
+      outOfTime,
+    });
   } catch (error) {
     log.warn(`[passthrough-reaper] leftover sweep failed: ${errorMessage(error)}`);
     leftovers = {

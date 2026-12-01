@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { prepareChatTrashAbsenceCheck, type ChatTrashProofSnapshotV1 } from "../gateway/chat-trash-proof.js";
 import {
+  PASSTHROUGH_REAPER_BOUNDS,
+  passthroughReaperLeftoverScanCounters,
   passthroughReaperQuarantineScanCounters,
   reapPassthroughSessionsOnce,
   resetPassthroughReaperQuarantineCacheForTests,
@@ -217,5 +219,84 @@ describe("passthrough-reaper quarantine manifest index (rollback-safe in-place)"
     await reapPassthroughSessionsOnce(silentLog, deps);
     expect(listCalls).toBe(1);
     expect(passthroughReaperQuarantineScanCounters.cacheHits).toBe(3);
+  });
+
+  it("caches unchanged leftover listings and skips known-young transcripts until their 7-day threshold", async () => {
+    const dir = makeTempDir("reaper-lcache-");
+    const storePath = path.join(dir, "sessions.json");
+    const realNow = Date.now();
+    const pastSec = (realNow - 30_000) / 1000;
+
+    // Seed 20 valid orphan-shaped transcripts.
+    const orphanIds: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const id = `55555555-5555-4555-8555-${String(i).padStart(12, "0")}`;
+      orphanIds.push(id);
+      const filePath = path.join(dir, `${id}.jsonl`);
+      fs.writeFileSync(
+        filePath,
+        `${JSON.stringify({ type: "session", id, timestamp: new Date(realNow).toISOString() })}\n`,
+      );
+    }
+    // Push directory mtime outside the 2 s racy window.
+    fs.utimesSync(dir, pastSec, pastSec);
+
+    let now = realNow + 60_000;
+    const deps: Partial<PassthroughReaperDependencies> = {
+      now: () => now,
+      resolvePassthroughStorePath: () => storePath,
+      listStoreRows: () => ({ rows: [], corruptRows: [], scanned: 0 }),
+      readStoreEntry: () => ({ state: "missing" }),
+      deleteStoreEntry: async () => "missing",
+      deleteCorruptStoreEntry: async () => "missing",
+      restoreStoreEntryIfAbsent: async () => false,
+      listExpiredCatalogueRows: () => [],
+      listCatalogueRowsPastCutoff: () => [],
+      captureMetadataIdentity: () => ({
+        catalogue: null,
+        trash: null,
+        childCount: 0,
+        personInvolved: false,
+      }),
+      deleteMetadataExact: () => ({ catalogueDeleted: false, trashDeleted: false }),
+      prepareProofCapture: async () => {},
+      prepareAbsenceCheck: () => prepareChatTrashAbsenceCheck([]),
+      findGenerationReferences: () => new Set(),
+      scanGenerationReferences: async () => new Set(),
+    };
+
+    resetPassthroughReaperQuarantineCacheForTests();
+    const first = await reapPassthroughSessionsOnce(silentLog, deps);
+    expect(first.leftovers).toBe("complete");
+    expect(first.orphansRemoved).toBe(0);
+    expect(passthroughReaperLeftoverScanCounters.dirListings).toBe(1);
+    expect(passthroughReaperLeftoverScanCounters.dirCacheHits).toBe(0);
+    expect(passthroughReaperLeftoverScanCounters.youngSkips).toBe(0);
+
+    // Pass 2 (+10 min, dir unchanged, all transcripts still young): 0 opendir, 20 youngSkips!
+    now += 10 * 60 * 1000;
+    const second = await reapPassthroughSessionsOnce(silentLog, deps);
+    expect(second.leftovers).toBe("complete");
+    expect(second.orphansRemoved).toBe(0);
+    expect(passthroughReaperLeftoverScanCounters.dirListings).toBe(1);
+    expect(passthroughReaperLeftoverScanCounters.dirCacheHits).toBe(1);
+    expect(passthroughReaperLeftoverScanCounters.youngSkips).toBe(20);
+
+    // Pass 3 (+8 days, past LEFTOVER_RECLAIM_AFTER_MS): wakes up and reclaims all 20 orphans!
+    now = realNow + PASSTHROUGH_REAPER_BOUNDS.leftoverReclaimAfterMs + 60_000;
+    const third = await reapPassthroughSessionsOnce(silentLog, deps);
+    expect(third.leftovers).toBe("complete");
+    expect(third.orphansRemoved).toBe(20);
+    expect(passthroughReaperLeftoverScanCounters.dirListings).toBe(1);
+    expect(passthroughReaperLeftoverScanCounters.dirCacheHits).toBe(2);
+    expect(passthroughReaperLeftoverScanCounters.youngSkips).toBe(20);
+    for (const id of orphanIds) {
+      expect(fs.existsSync(path.join(dir, `${id}.jsonl`))).toBe(false);
+    }
+
+    // Pass 4 after deletions invalidated cache: re-lists cleanly (dirListings === 2).
+    const fourth = await reapPassthroughSessionsOnce(silentLog, deps);
+    expect(fourth.leftovers).toBe("complete");
+    expect(passthroughReaperLeftoverScanCounters.dirListings).toBe(2);
   });
 });
