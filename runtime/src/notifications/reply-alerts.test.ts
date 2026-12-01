@@ -228,7 +228,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     expect(webAlerts).toEqual([]);
     expect(pushSent).toEqual([]);
     expect(telegramSent).toEqual([]);
-    expect(listOperatorRequests({ status: "all" })).toEqual([]);
+    expect(listOperatorRequests()).toEqual([]);
   });
 
   it("in Work, a reply in a chat that is not open lights the web UI only (no phone push, no Telegram, no inbox item)", async () => {
@@ -258,7 +258,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     expect(JSON.stringify(webAlerts)).not.toContain("Secret reply body");
     expect(pushSent).toEqual([]);
     expect(telegramSent).toEqual([]);
-    expect(listOperatorRequests({ status: "all" })).toEqual([]);
+    expect(listOperatorRequests()).toEqual([]);
   });
 
   it("in Work with no browser connected, fails over to phone push with wire-compatible reply payload and badge", async () => {
@@ -289,7 +289,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
         level: "normal",
       });
     }
-    expect(listOperatorRequests({ status: "all" })).toEqual([]);
+    expect(listOperatorRequests()).toEqual([]);
   });
 
   it("in Work with no browser and no phone, fails over to Telegram", async () => {
