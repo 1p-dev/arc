@@ -499,9 +499,10 @@ describe("host-app supervisor", () => {
     const child = new FakeChild();
     const h = harness([child]);
     let triggerShutdown: (() => void) | undefined;
-    h.deps.spawn = (_argv, opts) => {
+    const origSpawn = h.deps.spawn;
+    h.deps.spawn = (argv, opts) => {
       triggerShutdown = opts.onShutdownSignal;
-      return child as unknown as SpawnedChild;
+      return origSpawn(argv, opts);
     };
 
     await launchApp(appMount({ id: "shutdown-app" }), h.deps);
