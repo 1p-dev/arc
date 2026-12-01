@@ -9,6 +9,8 @@ import {
   buildJobSearchDocuments,
   buildTaskSearchDocuments,
   buildWorkspaceFileSearchScope,
+  forgetWorkspaceCrawl,
+  type WorkspaceCrawlHint,
 } from "./search-documents.js";
 
 type SearchIndexerConfig = {
@@ -172,9 +174,38 @@ function bumpFullReindexGeneration(): void {
 
 type PendingWorkspaceReindex = {
   dirty: boolean;
+  /**
+   * The paths the workspace watcher named since the last flush, or null once
+   * any event that did not name all of its paths arrived (a sync, a tool
+   * write, a truncated watcher batch, a workspace update). Null makes the
+   * crawl re-stat every kept file; the paths let it re-stat only those.
+   */
+  changedPaths: Set<string> | null;
   timer?: ReturnType<typeof setTimeout>;
   inFlight?: Promise<void>;
 };
+
+/**
+ * The paths a `workspace.files.updated` event names completely, or null.
+ *
+ * Only the workspace watcher's events are taken at their word: it reports
+ * paths relative to the workspace root, and says so when it cut the list
+ * (`pathsTruncated`). Other publishers' `path` fields mean different things
+ * (a job folder, a link, a move's source), so their events count as naming
+ * nothing.
+ */
+export function watcherChangedPaths(event: {
+  type: string;
+  payload?: Record<string, unknown>;
+}): string[] | null {
+  const payload = event.payload;
+  if (event.type !== "workspace.files.updated" || payload?.origin !== "watcher" || payload.pathsTruncated === true) {
+    return null;
+  }
+  const named: unknown[] = Array.isArray(payload.paths) ? payload.paths : [payload.path];
+  const paths = named.filter((value): value is string => typeof value === "string" && value.length > 0);
+  return paths.length > 0 && paths.length === named.length ? paths : null;
+}
 
 export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink | null {
   const config = resolveConfig();
@@ -368,6 +399,8 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     }
 
     state.dirty = false;
+    const hint: WorkspaceCrawlHint = state.changedPaths ? { changedPaths: [...state.changedPaths] } : {};
+    state.changedPaths = new Set();
     forgetShippedScopesAfterFullReindex();
     // Timed in halves deliberately. The crawl runs on EVERY event, including the
     // ones the fingerprint then skips, so it is the floor no scope-level change
@@ -376,7 +409,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     // the prefix the before-picture was measured with and appends what went on
     // the wire and what the indexer did with it.
     const crawlStartedAt = Date.now();
-    const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchScope(workspaceId))
+    const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchScope(workspaceId, hint))
       .then(async (scope) => {
         const crawlMs = Date.now() - crawlStartedAt;
         const scopeKey = `workspace_files:${workspaceId}`;
@@ -480,10 +513,17 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     await run;
   }
 
-  function scheduleWorkspaceReindex(workspaceId: string): void {
-    const state = pendingWorkspaces.get(workspaceId) ?? { dirty: false };
+  function scheduleWorkspaceReindex(workspaceId: string, namedPaths: string[] | null): void {
+    const state = pendingWorkspaces.get(workspaceId) ?? { dirty: false, changedPaths: new Set<string>() };
     if (state.timer) {
       clearTimeout(state.timer);
+    }
+    if (!namedPaths) {
+      state.changedPaths = null;
+    } else if (state.changedPaths) {
+      for (const changed of namedPaths) {
+        state.changedPaths.add(changed);
+      }
     }
     state.dirty = true;
     pendingWorkspaces.set(workspaceId, state);
@@ -533,9 +573,10 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           return;
         case "workspace.updated":
         case "workspace.files.updated":
-          scheduleWorkspaceReindex(event.entityId);
+          scheduleWorkspaceReindex(event.entityId, watcherChangedPaths(event));
           return;
         case "workspace.deleted":
+          forgetWorkspaceCrawl(event.entityId);
           await replaceScope(config, `workspace_files:${event.entityId}`, []);
           // A workspace id can be reused by a restore; without this the
           // recreated scope would match its old fingerprint and never ship.
