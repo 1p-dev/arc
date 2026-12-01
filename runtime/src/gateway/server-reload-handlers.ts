@@ -29,7 +29,7 @@ import type { HookClientIpConfig } from "./server-http.js";
 import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { notifyInstanceOverviewChanged } from "./server/instance-overview-events.js";
-import { invalidateHelloOnboardingCache } from "./server/ws-connection/hello-onboarding.js";
+import { invalidateHelloOnboardingCache } from "./server/ws-connection/hello-onboarding-cache.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
 // Trailing-edge debounce window for the model-catalogue reset + router
