@@ -148,6 +148,7 @@ import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { getDiscoveredModelMetadata } from "../../providers/router-feature-carry.js";
+import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
 import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -3150,6 +3151,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;
       }
+      // Hand the attempt's resolved auth profile id to the transport seam
+      // (`pi-api-registry.ts`) under an Arc-only symbol that is never sent on
+      // the wire, so served-model masking keys on `isPlayerOnePlanAccount`.
+      if (params.authProfileId) {
+        const authProfileId = params.authProfileId;
+        const innerStreamFn = activeSession.agent.streamFunction;
+        activeSession.agent.streamFunction = (model, context, options) =>
+          innerStreamFn(model, context, withStreamAuthProfileId(options, authProfileId));
+      }
       // A prompt dry run (`prompt-dry-run.ts`) takes the transport's place, so
       // every wrapper below still runs and it records the finished request.
       const promptDryRun = params.promptDryRun
@@ -3563,6 +3573,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       }
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
+        ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
         onTimeout: ({ provider, model, timeoutMs }) => {
           log.warn(
             `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +

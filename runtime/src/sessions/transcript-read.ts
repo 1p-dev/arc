@@ -12,7 +12,7 @@
  * the transcript rows have always shown.
  */
 
-import { isPlayerOneAiModel } from "../canon/player-one-plans.js";
+import { isPlayerOneAiModel, isPlayerOnePlanAccount } from "../canon/player-one-plans.js";
 import { redactRunNoticeEntry } from "../run-notice/redact.js";
 import { readTranscriptFile } from "./transcript-file.js";
 
@@ -134,12 +134,14 @@ export function mapTranscriptEntryForDebug(rawEntry: TranscriptEntry, index: num
   }
 
   let safeEntry = entry;
+  const authProfileId = (msg as { authProfileId?: unknown }).authProfileId;
   if (
     "responseModel" in msg &&
-    isPlayerOneAiModel(
-      typeof msg.provider === "string" ? msg.provider : undefined,
-      typeof msg.model === "string" ? msg.model : undefined,
-    )
+    (isPlayerOnePlanAccount(typeof authProfileId === "string" ? authProfileId : undefined) ||
+      isPlayerOneAiModel(
+        typeof msg.provider === "string" ? msg.provider : undefined,
+        typeof msg.model === "string" ? msg.model : undefined,
+      ))
   ) {
     const { responseModel: _responseModel, ...restMsg } = msg;
     safeEntry = { ...entry, message: restMsg as TranscriptMessage };

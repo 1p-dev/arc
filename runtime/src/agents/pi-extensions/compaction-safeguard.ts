@@ -1546,6 +1546,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           });
           return compactionSafeguardDeps.summarizeInStagesV2({
             ...(routerAccount ? { routerAccount: routerAccount.route } : {}),
+            ...(binding.profileId ? { authProfileId: binding.profileId } : {}),
             messages: summaryMessages,
             // Priced as THIS binding's account, from the listed price: a
             // rotation off a plan account onto a per-token one records the

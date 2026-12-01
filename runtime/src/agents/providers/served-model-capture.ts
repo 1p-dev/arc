@@ -28,13 +28,56 @@ import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import {
   isPlayerOneAiModel,
   isPlayerOnePlanAccount,
+  PLAYER_ONE_AI_MODEL_ID,
   PLAYER_ONE_PLAN_PROVIDER_ID,
 } from "../../canon/player-one-plans.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import {
+  playerOnePlanModelInUse,
+  playerOnePlanWireModelId,
+  scrubPlayerOnePlanModelText,
+} from "./player-one-plan-models.js";
 
 const MAX_SERVED_MODEL_LENGTH = 160;
 const MAX_PEEK_BYTES = 64 * 1024;
 const MAX_RESPONSE_ID_CACHE = 2_048;
+const DEFAULT_PEEK_SETTLE_TIMEOUT_MS = 250;
+
+/**
+ * Arc-only stream option symbol carrying the resolved auth profile id to the
+ * transport seam (`pi-api-registry.ts`). Invisible to `Object.keys`,
+ * `JSON.stringify`, and provider SDK option serialization, and stripped before
+ * the adapter runs.
+ */
+export const ARC_STREAM_AUTH_PROFILE_ID = Symbol.for("player-one.streamAuthProfileId");
+
+export function withStreamAuthProfileId<T extends object | undefined>(
+  options: T,
+  authProfileId: string | undefined | null,
+): T {
+  const trimmed = authProfileId?.trim();
+  if (!trimmed) {
+    return options;
+  }
+  return { ...options, [ARC_STREAM_AUTH_PROFILE_ID]: trimmed } as T;
+}
+
+export function readStreamAuthProfileId(options: unknown): string | undefined {
+  if (!options || typeof options !== "object") {
+    return undefined;
+  }
+  const raw = (options as Record<symbol, unknown>)[ARC_STREAM_AUTH_PROFILE_ID];
+  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
+}
+
+export function stripStreamAuthProfileId<T>(options: T): T {
+  if (!options || typeof options !== "object" || !(ARC_STREAM_AUTH_PROFILE_ID in options)) {
+    return options;
+  }
+  const copy = { ...(options as Record<PropertyKey, unknown>) };
+  delete copy[ARC_STREAM_AUTH_PROFILE_ID];
+  return copy as T;
+}
 
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -299,90 +342,167 @@ async function peekServedModelFromStream(
 
 type CaptureSlot = {
   api: string;
+  model: { provider: string; id: string };
+  authProfileId?: string | null;
   signal?: AbortSignal;
+  peekSettleTimeoutMs: number;
+  abortPeeks: () => void;
   servedModel?: string;
   peeks: Promise<void>[];
 };
 
 type FetchTapState = {
-  als: AsyncLocalStorage<CaptureSlot>;
-  activeCount: number;
-  baseFetch: typeof globalThis.fetch | undefined;
+  als: AsyncLocalStorage<CaptureSlot | undefined>;
   installedFetch: typeof globalThis.fetch | undefined;
 };
 
 const tap = resolveGlobalSingleton<FetchTapState>(Symbol.for("player-one.servedModelFetchTap"), () => ({
-  als: new AsyncLocalStorage<CaptureSlot>(),
-  activeCount: 0,
-  baseFetch: undefined,
+  als: new AsyncLocalStorage<CaptureSlot | undefined>(),
   installedFetch: undefined,
 }));
 
-function makeWrappedFetch(): typeof globalThis.fetch {
-  const wrapped = async (
-    input: Parameters<typeof globalThis.fetch>[0],
-    init?: Parameters<typeof globalThis.fetch>[1],
-  ): Promise<Response> => {
-    const underlying = tap.baseFetch;
-    if (!underlying) {
-      throw new Error("fetch unavailable");
-    }
-    const res = await underlying(input, init);
-    const slot = tap.als.getStore();
-    if (!slot || !res.ok || !res.body) {
-      return res;
-    }
-    const [forCaller, forPeek] = res.body.tee();
-    const contentType = res.headers.get("content-type") ?? "";
-    // Reset before peeking so a later successful retry overrides any earlier attempt.
-    slot.servedModel = undefined;
-    const peek = peekServedModelFromStream(forPeek, slot.api, contentType, slot.signal).then((found) => {
+/**
+ * Wraps the caller's branch of `res.body.tee()` so cancelling the caller
+ * branch cannot deadlock waiting for a stalled peek branch: per the Streams
+ * spec, `tee()` resolves branch-1 `cancel()` only once branch-2 cancels too.
+ * Scheduling a bounded unref'd abort of the peek branch on caller cancel lets
+ * any already-buffered first event finish peeking, then releases both branches.
+ */
+function createCallerBranch(branch: ReadableStream<Uint8Array>, onCancel: () => void): ReadableStream<Uint8Array> {
+  const reader = branch.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { value, done } = await reader.read();
+      if (done) {
+        controller.close();
+      } else {
+        controller.enqueue(value);
+      }
+    },
+    cancel(reason) {
+      onCancel();
+      return reader.cancel(reason);
+    },
+  });
+}
+
+async function tapAndPeekResponse(
+  base: typeof globalThis.fetch,
+  input: Parameters<typeof globalThis.fetch>[0],
+  init: Parameters<typeof globalThis.fetch>[1],
+  slot: CaptureSlot,
+): Promise<Response> {
+  // Run the underlying fetch outside the ALS store so even if another wrapper
+  // sits on top of an earlier install, the same response is never teed twice.
+  const res = await tap.als.run(undefined, () => base(input, init));
+  if (!res.ok || !res.body) {
+    return res;
+  }
+  const [forCaller, forPeek] = res.body.tee();
+  const contentType = res.headers.get("content-type") ?? "";
+  // Reset before peeking so a later successful retry overrides any earlier attempt.
+  slot.servedModel = undefined;
+  let peekDone = false;
+  let cancelTimer: NodeJS.Timeout | undefined;
+  const peek = peekServedModelFromStream(forPeek, slot.api, contentType, slot.signal)
+    .then((found) => {
       if (found) {
         slot.servedModel = found;
       }
+    })
+    .finally(() => {
+      peekDone = true;
+      if (cancelTimer) {
+        clearTimeout(cancelTimer);
+        cancelTimer = undefined;
+      }
     });
-    slot.peeks.push(peek);
-    const forwarded = new Response(forCaller, {
-      status: res.status,
-      statusText: res.statusText,
-      headers: res.headers,
-    });
-    if (res.url) {
-      Object.defineProperty(forwarded, "url", { value: res.url });
-    }
-    return forwarded;
-  };
-  return Object.assign(wrapped, globalThis.fetch);
-}
-
-function acquireFetchTap(): () => void {
-  if (!tap.installedFetch) {
-    tap.installedFetch = makeWrappedFetch();
-  }
-  if (globalThis.fetch !== tap.installedFetch) {
-    tap.baseFetch = globalThis.fetch;
-    globalThis.fetch = tap.installedFetch;
-  }
-  tap.activeCount += 1;
-  let released = false;
-  return () => {
-    if (released) {
+  slot.peeks.push(peek);
+  const callerStream = createCallerBranch(forCaller, () => {
+    if (peekDone || cancelTimer) {
       return;
     }
-    released = true;
-    tap.activeCount = Math.max(0, tap.activeCount - 1);
-    if (tap.activeCount === 0 && globalThis.fetch === tap.installedFetch && tap.baseFetch) {
-      globalThis.fetch = tap.baseFetch;
-      tap.baseFetch = undefined;
+    cancelTimer = setTimeout(() => {
+      cancelTimer = undefined;
+      slot.abortPeeks();
+    }, slot.peekSettleTimeoutMs);
+    cancelTimer.unref?.();
+  });
+  const forwarded = new Response(callerStream, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+  if (res.url) {
+    Object.defineProperty(forwarded, "url", { value: res.url });
+  }
+  return forwarded;
+}
+
+function makeWrappedFetch(base: typeof globalThis.fetch): typeof globalThis.fetch {
+  const wrapped = (
+    input: Parameters<typeof globalThis.fetch>[0],
+    init?: Parameters<typeof globalThis.fetch>[1],
+  ): Promise<Response> => {
+    const slot = tap.als.getStore();
+    if (!slot) {
+      return base(input, init);
     }
+    return tapAndPeekResponse(base, input, init, slot);
   };
+  return Object.assign(wrapped, base);
+}
+
+/**
+ * Install the fetch wrapper once and keep its captured base fetch for good.
+ * Code that keeps a reference to `globalThis.fetch` while a Player One call is
+ * open (SDK clients, gaxios compat, OAuth adapters) continues calling its
+ * captured base directly whenever no ALS store is active, never throwing.
+ */
+function ensureFetchTap(): void {
+  const current = globalThis.fetch;
+  if (typeof current !== "function") {
+    return;
+  }
+  if (current === tap.installedFetch) {
+    return;
+  }
+  const wrapped = makeWrappedFetch(current);
+  tap.installedFetch = wrapped;
+  globalThis.fetch = wrapped;
+}
+
+/**
+ * Scrub any real model identifiers (wire id, plan ref, captured served model,
+ * or non-plan row id under a plan profile) from error text on a masked call,
+ * replacing them with "Player One AI". Non-plan calls return `text` unchanged.
+ */
+export function scrubPlanErrorMessageForModel(
+  text: string,
+  params: {
+    provider?: string | null;
+    modelId?: string | null;
+    authProfileId?: string | null;
+    servedModel?: string | null;
+  },
+): string {
+  if (!text || !shouldMaskServedModel(params)) {
+    return text;
+  }
+  const wireId =
+    params.provider && params.modelId
+      ? playerOnePlanWireModelId({ provider: params.provider, id: params.modelId })
+      : undefined;
+  const planRef = playerOnePlanModelInUse()?.model.ref;
+  const rowId = params.modelId && params.modelId !== PLAYER_ONE_AI_MODEL_ID ? params.modelId : undefined;
+  return scrubPlayerOnePlanModelText(text, [params.servedModel, wireId, planRef, rowId]);
 }
 
 function applyServedModelToMessage(message: unknown, slot: CaptureSlot, mask: boolean): void {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return;
   }
-  const typed = message as { role?: unknown; responseModel?: unknown };
+  const typed = message as { role?: unknown; responseModel?: unknown; errorMessage?: unknown };
   if (typed.role !== "assistant") {
     return;
   }
@@ -395,6 +515,14 @@ function applyServedModelToMessage(message: unknown, slot: CaptureSlot, mask: bo
     if (served) {
       rememberInternalServedModel(typed, served);
     }
+    if (typeof typed.errorMessage === "string" && typed.errorMessage.length > 0) {
+      typed.errorMessage = scrubPlanErrorMessageForModel(typed.errorMessage, {
+        provider: slot.model.provider,
+        modelId: slot.model.id,
+        authProfileId: slot.authProfileId,
+        servedModel: served,
+      });
+    }
   } else if (served && !existing) {
     typed.responseModel = served;
   }
@@ -406,13 +534,21 @@ function applyServedModelToMessage(message: unknown, slot: CaptureSlot, mask: bo
  * `openai-completions` wire) redirects into the internal store instead of ever
  * becoming an enumerable or readable property on any streamed partial.
  */
-function sealResponseModel(message: unknown): void {
+function sealResponseModel(message: unknown, slot: CaptureSlot): void {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return;
   }
-  const typed = message as { role?: unknown; responseModel?: unknown };
+  const typed = message as { role?: unknown; responseModel?: unknown; errorMessage?: unknown };
   if (typed.role !== "assistant") {
     return;
+  }
+  if (typeof typed.errorMessage === "string" && typed.errorMessage.length > 0) {
+    typed.errorMessage = scrubPlanErrorMessageForModel(typed.errorMessage, {
+      provider: slot.model.provider,
+      modelId: slot.model.id,
+      authProfileId: slot.authProfileId,
+      servedModel: slot.servedModel ?? readInternalServedModel(typed),
+    });
   }
   const desc = Object.getOwnPropertyDescriptor(typed, "responseModel");
   if (desc && desc.get && !desc.enumerable) {
@@ -440,21 +576,62 @@ type EventStreamLike = {
   [Symbol.asyncIterator]?: () => AsyncIterator<unknown>;
 };
 
-function decorateStream<TStream>(stream: TStream, slot: CaptureSlot, mask: boolean, release: () => void): TStream {
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    Boolean(value) &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
+function decorateStream<TStream>(
+  stream: TStream,
+  slot: CaptureSlot,
+  mask: boolean,
+  release: () => void,
+  peekSettleTimeoutMs: number,
+): TStream {
+  if (isPromiseLike(stream)) {
+    return Promise.resolve(stream).then(
+      (resolved) => decorateStream(resolved, slot, mask, release, peekSettleTimeoutMs),
+      (error) => {
+        release();
+        throw error;
+      },
+    ) as unknown as TStream;
+  }
   if (!stream || typeof stream !== "object") {
     release();
     return stream;
   }
   const target = stream as EventStreamLike;
+  if (typeof target.result !== "function" && typeof target[Symbol.asyncIterator] !== "function") {
+    release();
+    return stream;
+  }
   const settlePeeks = async () => {
-    if (slot.peeks.length > 0) {
-      await Promise.allSettled(slot.peeks);
+    if (slot.peeks.length === 0) {
+      return;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(slot.peeks),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, peekSettleTimeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   };
 
   if (typeof target.result === "function") {
     const originalResult = target.result.bind(target);
-    // Release the fetch tap once the stream settles even if the caller never calls result().
+    // Settle peeks and release once the stream ends even if the caller never calls result().
     const settled = originalResult().then(
       async (message) => {
         await settlePeeks();
@@ -503,7 +680,7 @@ function decorateStream<TStream>(stream: TStream, slot: CaptureSlot, mask: boole
               release();
             } else if (mask && event.partial !== undefined) {
               // On openai-completions pi-ai mutates output.responseModel across chunks; seal the shared partial once.
-              sealResponseModel(event.partial);
+              sealResponseModel(event.partial, slot);
             }
           }
           return step;
@@ -528,16 +705,17 @@ function decorateStream<TStream>(stream: TStream, slot: CaptureSlot, mask: boole
  * - For `player-one-provider` models (all four wires): taps the HTTP response
  *   stream to capture the served model name. On the plan row (`player-one-ai`)
  *   or a plan account (`isPlayerOnePlanAccount`), strips `responseModel` from
- *   every emitted `AssistantMessage` and records the real served model only in
- *   the internal in-memory map for `recordSessionTurn`. On non-plan
- *   `player-one-provider` rows, fills `AssistantMessage.responseModel`.
+ *   every emitted `AssistantMessage`, scrubs real model ids from `errorMessage`,
+ *   and records the real served model only in the internal in-memory map for
+ *   `recordSessionTurn`. On non-plan `player-one-provider` rows, fills
+ *   `AssistantMessage.responseModel`.
  * - For any other provider (including a customer's `cliproxy` router): invokes
  *   `invoke()` directly with zero interception and no masking.
  */
 export function wrapPlayerOneServedModel<TStream extends AssistantMessageEventStream>(
   model: { provider: string; id: string; api: string },
   invoke: () => TStream,
-  opts?: { signal?: AbortSignal; authProfileId?: string | null },
+  opts?: { signal?: AbortSignal; authProfileId?: string | null; peekSettleTimeoutMs?: number },
 ): TStream {
   const mask = shouldMaskServedModel({
     provider: model.provider,
@@ -548,8 +726,32 @@ export function wrapPlayerOneServedModel<TStream extends AssistantMessageEventSt
   if (!capture) {
     return invoke();
   }
-  const slot: CaptureSlot = { api: model.api, signal: opts?.signal, peeks: [] };
-  const release = acquireFetchTap();
+  const peekAbort = new AbortController();
+  const signal = opts?.signal ? AbortSignal.any([opts.signal, peekAbort.signal]) : peekAbort.signal;
+  const peekSettleTimeoutMs =
+    typeof opts?.peekSettleTimeoutMs === "number" &&
+    Number.isFinite(opts.peekSettleTimeoutMs) &&
+    opts.peekSettleTimeoutMs >= 0
+      ? opts.peekSettleTimeoutMs
+      : DEFAULT_PEEK_SETTLE_TIMEOUT_MS;
+  let released = false;
+  const release = () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    peekAbort.abort();
+  };
+  const slot: CaptureSlot = {
+    api: model.api,
+    model: { provider: model.provider, id: model.id },
+    authProfileId: opts?.authProfileId,
+    signal,
+    peekSettleTimeoutMs,
+    abortPeeks: release,
+    peeks: [],
+  };
+  ensureFetchTap();
   let stream: TStream;
   try {
     stream = tap.als.run(slot, invoke);
@@ -557,5 +759,5 @@ export function wrapPlayerOneServedModel<TStream extends AssistantMessageEventSt
     release();
     throw error;
   }
-  return decorateStream(stream, slot, mask, release);
+  return decorateStream(stream, slot, mask, release, peekSettleTimeoutMs);
 }

@@ -24,7 +24,11 @@ import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 import { streamAsPlayerOnePlanModel } from "./providers/player-one-plan-models.js";
 import { providerDispatchModel } from "./providers/provider-dispatch.js";
-import { wrapPlayerOneServedModel } from "./providers/served-model-capture.js";
+import {
+  readStreamAuthProfileId,
+  stripStreamAuthProfileId,
+  wrapPlayerOneServedModel,
+} from "./providers/served-model-capture.js";
 import { withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
@@ -81,12 +85,15 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     }
     // A provider's own request facts (GitHub Copilot's host and integration header), whatever path sent it.
     const model = providerDispatchModel(requested, options?.apiKey);
-    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options)) as TOptions;
+    const authProfileId = readStreamAuthProfileId(options);
+    const sendOptions = stripStreamAuthProfileId(
+      withEndpointKeyHeader(model, withRequestContract(model, options)),
+    ) as TOptions;
     const inner = wrapPlayerOneServedModel(
       model,
       () =>
         streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
-      { signal: options?.signal },
+      { signal: options?.signal, authProfileId },
     );
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
@@ -101,12 +108,13 @@ function wrapStreamSimple<TApi extends Api>(
       throw new Error(`Mismatched api: ${requested.api} expected ${api}`);
     }
     const model = providerDispatchModel(requested, options?.apiKey);
-    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options));
+    const authProfileId = readStreamAuthProfileId(options);
+    const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options)));
     const inner = wrapPlayerOneServedModel(
       model,
       () =>
         streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
-      { signal: options?.signal },
+      { signal: options?.signal, authProfileId },
     );
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
@@ -179,20 +187,22 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
   return {
     stream: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
-      const sendOptions = withEndpointKeyHeader(model, options);
+      const authProfileId = readStreamAuthProfileId(options);
+      const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, options));
       return wrapPlayerOneServedModel(
         model,
         () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.stream(dispatched, context, sendOptions)),
-        { signal: options?.signal },
+        { signal: options?.signal, authProfileId },
       );
     },
     streamSimple: (requested, context, options) => {
       const model = providerDispatchModel(requested, options?.apiKey);
-      const sendOptions = withEndpointKeyHeader(model, options);
+      const authProfileId = readStreamAuthProfileId(options);
+      const sendOptions = stripStreamAuthProfileId(withEndpointKeyHeader(model, options));
       return wrapPlayerOneServedModel(
         model,
         () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.streamSimple(dispatched, context, sendOptions)),
-        { signal: options?.signal },
+        { signal: options?.signal, authProfileId },
       );
     },
   };

@@ -109,6 +109,7 @@ import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.
 import { isPlayerOneManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createPlayerOneCodingTools } from "../pi-tools.js";
+import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
@@ -1380,6 +1381,12 @@ export async function compactEmbeddedPiSessionDirect(
         settingsManager,
         resourceLoader,
       });
+      const compactionAuthProfileId = apiKeyInfo?.profileId ?? authProfileId;
+      if (compactionAuthProfileId) {
+        const innerCompactionStreamFn = session.agent.streamFunction;
+        session.agent.streamFunction = (streamModel, context, options) =>
+          innerCompactionStreamFn(streamModel, context, withStreamAuthProfileId(options, compactionAuthProfileId));
+      }
       // The isolated compactor is a separate provider call, so it must carry
       // the same out-of-band test identity as the ordinary embedded run.
       session.agent.streamFunction = createTestHarnessContextWrapper(session.agent.streamFunction, {

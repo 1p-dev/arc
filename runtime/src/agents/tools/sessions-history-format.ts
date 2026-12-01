@@ -1,4 +1,4 @@
-import { isPlayerOneAiModel } from "../../canon/player-one-plans.js";
+import { isPlayerOneAiModel, isPlayerOnePlanAccount } from "../../canon/player-one-plans.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { redactRunNoticeMessage } from "../../run-notice/redact.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
@@ -27,6 +27,9 @@ export const NON_TEXT_HISTORY_MESSAGE = "[Non-text message omitted]";
 
 const SESSIONS_HISTORY_TEXT_MAX_CHARS = 100000;
 
+// Turn metadata fields stripped when `includeTurnInfo` is false (not an allowlist).
+// `responseModel` is stripped here when turn info is off, and stripped unconditionally
+// for Player One AI plan rows below even when `includeTurnInfo` is true.
 const TURN_INFO_FIELDS = ["api", "provider", "model", "responseId", "responseModel", "stopReason", "errorMessage"];
 
 export type HistorySanitizeOptions = {
@@ -357,6 +360,18 @@ export function sanitizeHistoryMessage(
     delete entry.details;
     truncated = true;
   }
+  // Player One AI plan rows never expose the real served model in sessions_history,
+  // whether includeTurnInfo is requested or not.
+  if (
+    "responseModel" in entry &&
+    (isPlayerOnePlanAccount(typeof entry.authProfileId === "string" ? entry.authProfileId : undefined) ||
+      isPlayerOneAiModel(
+        typeof entry.provider === "string" ? entry.provider : undefined,
+        typeof entry.model === "string" ? entry.model : undefined,
+      ))
+  ) {
+    delete entry.responseModel;
+  }
   if (!opts.includeTurnInfo) {
     if ("usage" in entry) {
       delete entry.usage;
@@ -370,16 +385,6 @@ export function sanitizeHistoryMessage(
       }
     }
   } else {
-    // Player One AI plan rows never expose the real served model even when includeTurnInfo is requested.
-    if (
-      "responseModel" in entry &&
-      isPlayerOneAiModel(
-        typeof entry.provider === "string" ? entry.provider : undefined,
-        typeof entry.model === "string" ? entry.model : undefined,
-      )
-    ) {
-      delete entry.responseModel;
-    }
     const meta =
       entry.__playerOne && typeof entry.__playerOne === "object" && !Array.isArray(entry.__playerOne)
         ? (entry.__playerOne as Record<string, unknown>)
