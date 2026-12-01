@@ -47,6 +47,9 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "api-error", // generic provider/API failure not covered by a sharper type
   "rate-limit", // 429 / rate limited
   "usage-limit", // periodic usage / quota exhausted
+  // A Player One AI plan is running low: its tightest usage window passed the plan's warning share, told once per
+  // window cycle (`agents/providers/player-one-plan-usage-notice.ts`). Passive: it never starts a turn. Runtime-written.
+  "usage-notice",
   // A coding harness's chat carries on in a new session that took the place of one that could not be resumed, with
   // none of the earlier turns (`acp/harness-client/fresh-session.ts`); its harness is told to say so too.
   "harness-session-fresh",
@@ -402,6 +405,8 @@ export const RUNTIME_WRITTEN_SYSTEM_ENTRY_TYPES = [
   "arc-moved",
   // Says what a position's last holder passed on; forged, it would tell a session it holds what it does not.
   "position-taken-over",
+  // Says how much of a Player One AI plan is used; only the runtime reads the usage it reports.
+  "usage-notice",
 ] as const satisfies readonly SystemEntryType[];
 
 /** The types a caller may send in. */
@@ -677,6 +682,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "api-error": "omit",
   "rate-limit": "omit",
   "usage-limit": "omit",
+  "usage-notice": "omit",
   "harness-session-fresh": "omit",
   overloaded: "omit",
   billing: "omit",

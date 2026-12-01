@@ -77,6 +77,28 @@ export function playerOnePlanAccountName(planName: string): string {
   return `Player One · ${planName}`;
 }
 
+/**
+ * The cooldown store's name for a plan whose allowance is used up (A3): the provider stated the window, so the name
+ * ends in `-limit` (`canon/availability.ts`). Spelled again in the provider's reader
+ * (`extensions/player-one-provider/refusal.ts`, `PLAYER_ONE_PLAN_LIMIT_REASON`), which cannot import canon.
+ */
+export const PLAYER_ONE_PLAN_REST_REASON = "plan-limit";
+
+/** The failover code of a turn refused because the plan's allowance is used up: the chat shows the used-up card. */
+export const PLAYER_ONE_PLAN_USED_UP_CODE = "player_one_plan_used_up";
+
+/** The failover code of a turn whose model the plan's key refused again after the one plan check. */
+export const PLAYER_ONE_PLAN_MODEL_REFUSED_CODE = "player_one_plan_model_refused";
+
+/** The used-up card's title (plan section 5). */
+export const PLAYER_ONE_PLAN_USED_UP_TITLE = "Your free Player One AI is used up";
+
+/** The used-up card's line under the title. */
+export const PLAYER_ONE_PLAN_USED_UP_MESSAGE = "Connect your own AI to carry on now, or buy a plan.";
+
+/** The share of the tightest usage window at which the chat is told the plan is running low, when the plan gives none. */
+export const PLAYER_ONE_PLAN_DEFAULT_WARN_PERCENT = 80;
+
 /** The providers.db `meta` key of the plan check's marker (`agents/providers/player-one-plans.ts`): server-owned. */
 export const PLAYER_ONE_PLAN_META_KEY = "planCheck";
 

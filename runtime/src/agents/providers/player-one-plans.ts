@@ -92,7 +92,15 @@ export type PlayerOnePlanCheckMarker = {
   nudgeId?: string;
   /** The highest nudge revision a check ended `ok` for: a nudge at or below it is a duplicate. */
   okRevision?: number;
+  /**
+   * The usage window cycles each plan's chat was already told it is running low in (A3,
+   * `player-one-plan-usage-notice.ts`), newest last: one notice per cycle, across restarts.
+   */
+  usageNotices?: Record<string, string[]>;
 };
+
+/** How many told cycles a plan keeps: enough for every window a plan has, with room. */
+const MAX_USAGE_NOTICE_CYCLES = 8;
 
 export type PlayerOnePlanSummary = {
   id: string;
@@ -101,6 +109,8 @@ export type PlayerOnePlanSummary = {
   status: "active" | "exhausted" | "suspended";
   buyUrl?: string;
   connectUrl?: string;
+  /** The share of the tightest usage window at which the chat is told the plan is running low (A3; default 80). */
+  warnAtPercent?: number;
 };
 
 export type PlayerOnePlanCheckResult =
@@ -188,6 +198,7 @@ export function readPlayerOnePlanMarker(
   const removedPlanIds = Array.isArray(raw.removedPlanIds) ? raw.removedPlanIds.filter(isValidPlayerOnePlanId) : [];
   const plans = Array.isArray(raw.plans) ? raw.plans.flatMap((plan) => (isRecord(plan) ? summaryOf(plan) : [])) : [];
   const plansUrl = httpsUrl(raw.plansUrl);
+  const usageNotices = readUsageNotices(raw.usageNotices);
   return {
     at: raw.at,
     outcome,
@@ -198,7 +209,24 @@ export function readPlayerOnePlanMarker(
     ...(revision !== undefined ? { revision } : {}),
     ...(nudgeId ? { nudgeId } : {}),
     ...(okRevision !== undefined ? { okRevision } : {}),
+    ...(usageNotices ? { usageNotices } : {}),
   };
+}
+
+function readUsageNotices(raw: unknown): Record<string, string[]> | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const out: Record<string, string[]> = {};
+  for (const [planId, cycles] of Object.entries(raw)) {
+    if (isValidPlayerOnePlanId(planId) && Array.isArray(cycles)) {
+      const kept = cycles.filter((cycle): cycle is string => typeof cycle === "string" && cycle.length <= 200);
+      if (kept.length > 0) {
+        out[planId] = kept.slice(-MAX_USAGE_NOTICE_CYCLES);
+      }
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** A nudge revision: a whole number, 0 or more. */
@@ -211,6 +239,11 @@ function planName(plan: { id: string; name?: unknown }): string {
   return (text(plan.name) ?? plan.id).slice(0, MAX_PLAN_NAME);
 }
 
+/** A warning share the platform may set: a whole number from 1 to 99, else none (the default applies). */
+function warnPercent(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 99 ? value : undefined;
+}
+
 function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
   if (!isValidPlayerOnePlanId(plan.id)) {
     return [];
@@ -218,6 +251,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
   const status = plan.status === "exhausted" || plan.status === "suspended" ? plan.status : "active";
   const buyUrl = httpsUrl(plan.buyUrl);
   const connectUrl = httpsUrl(plan.connectUrl);
+  const warnAtPercent = warnPercent(plan.warnAtPercent);
   return [
     {
       id: plan.id,
@@ -226,6 +260,7 @@ function summaryOf(plan: Record<string, unknown>): PlayerOnePlanSummary[] {
       status,
       ...(buyUrl ? { buyUrl } : {}),
       ...(connectUrl ? { connectUrl } : {}),
+      ...(warnAtPercent !== undefined ? { warnAtPercent } : {}),
     },
   ];
 }
@@ -593,6 +628,10 @@ async function checkOnce(
     keyed = new Set(heldPlanIds);
   }
 
+  // The told usage cycles go on for every plan that still has its account.
+  const usageNotices = Object.fromEntries(
+    Object.entries(previous?.usageNotices ?? {}).filter(([planId]) => keyed.has(planId)),
+  );
   const okRevision =
     answer.status === "ok" && input.revision !== undefined
       ? Math.max(input.revision, previous?.okRevision ?? -1)
@@ -608,6 +647,7 @@ async function checkOnce(
       ...(summaries.length > 0 ? { plans: summaries } : {}),
       ...(plansUrl ? { plansUrl } : {}),
       ...(removedPlanIds.size > 0 ? { removedPlanIds: [...removedPlanIds].toSorted() } : {}),
+      ...(Object.keys(usageNotices).length > 0 ? { usageNotices } : {}),
     },
     d,
   );
@@ -670,6 +710,34 @@ export function recordRemovedPlayerOnePlan(profileId: string, overrides?: Partia
     },
     d,
   );
+}
+
+/**
+ * Record that a plan's chat was told it is running low in usage window cycle `cycle` (A3). Returns false, writing
+ * nothing, when the cycle was told already or no check has run (there is no plan account without one).
+ */
+export function recordPlayerOnePlanUsageNotice(
+  planId: string,
+  cycle: string,
+  overrides?: Partial<PlayerOnePlanDeps>,
+): boolean {
+  const d = deps(overrides);
+  const previous = readPlayerOnePlanMarker(d.getProvider(PLAYER_ONE_PLAN_PROVIDER_ID));
+  if (!previous || !isValidPlayerOnePlanId(planId)) {
+    return false;
+  }
+  const told = previous.usageNotices?.[planId] ?? [];
+  if (told.includes(cycle)) {
+    return false;
+  }
+  writeMarker(
+    {
+      ...previous,
+      usageNotices: { ...previous.usageNotices, [planId]: [...told, cycle].slice(-MAX_USAGE_NOTICE_CYCLES) },
+    },
+    d,
+  );
+  return true;
 }
 
 /** The plan accounts in the store, for the removal confirm. */

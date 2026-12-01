@@ -4,11 +4,13 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
+import { isPlayerOnePlanAccount, PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
+import { restAccountAtLimit } from "../../gateway/harness-pool/resting.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { emitAgentEvent, getAgentRunContext } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
@@ -93,6 +95,7 @@ import {
   type ResolvedProviderAuth,
 } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
+import { PlayerOnePlanUsedUpError } from "../player-one-plan-used-up.js";
 import { resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
@@ -120,6 +123,14 @@ import {
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
 import { resolveEffectiveEffortSpecOrDerived } from "../providers/delegated-effort.js";
+import {
+  createPlayerOnePlanRefusalHandler,
+  notePlayerOnePlanTurnServed,
+  playerOnePlanBuyUrl,
+  playerOnePlanRefusalDeps,
+  readPlayerOnePlanRefusal,
+  reloadPlayerOnePlanAccount,
+} from "../providers/player-one-plan-refusal.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { profilesPassedOverForModel } from "../providers/router-derived-models.js";
 import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
@@ -1038,6 +1049,29 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 params.message?.trim() ||
                 (params.error ? describeUnknownError(params.error).trim() : "") ||
                 fallbackMessage;
+              // A3: every account is a Player One AI plan resting because its allowance is used up: the turn ends
+              // with the used-up card, as the refusal that rested it did.
+              const restingPlanIds = params.allInCooldown
+                ? profileCandidates.filter((id): id is string => typeof id === "string" && id.length > 0)
+                : [];
+              if (
+                restingPlanIds.length > 0 &&
+                restingPlanIds.every(
+                  (id) =>
+                    isPlayerOnePlanAccount(id) &&
+                    isProfileInUsageCooldown(authStore, id) &&
+                    authStore.usageStats?.[id]?.usageCooldownReason === PLAYER_ONE_PLAN_REST_REASON,
+                )
+              ) {
+                const [first] = restingPlanIds;
+                throw new PlayerOnePlanUsedUpError({
+                  model: modelId,
+                  profileId: first,
+                  until: authStore.usageStats?.[first]?.usageCooldownUntil,
+                  now: Date.now(),
+                  buyUrl: playerOnePlanBuyUrl(first),
+                });
+              }
               const reason = resolveAuthProfileFailoverReason({
                 allInCooldown: params.allInCooldown,
                 message,
@@ -1669,6 +1703,21 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
+              // A3: a Player One AI plan account's refusals (used up, busy, refused model or key) are the plan's to
+              // read, before the generic matchers bench the account or say "reconnect" (player-one-plan-refusal.ts).
+              const playerOnePlanRefusals = createPlayerOnePlanRefusalHandler(
+                playerOnePlanRefusalDeps(async (profileId, until) => {
+                  await restAccountAtLimit({
+                    limit: { kind: "account", until, reason: PLAYER_ONE_PLAN_REST_REASON },
+                    provider,
+                    profileId,
+                    store: authStore,
+                    agentDir,
+                    cfg: params.config,
+                    now: Date.now(),
+                  });
+                }),
+              );
               const playerOneCompactionContinuationGate = createPlayerOneCompactionContinuationGate();
               // Monotonic, explicit persistence state. Credential/model failures can
               // happen after the embedded session exists but before prompt submission,
@@ -2681,6 +2730,56 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }
                 }
 
+                // A3: a Player One AI plan account's refusal, read by the provider before the generic handling.
+                const playerOnePlanRefusal =
+                  !aborted && lastAssistant?.stopReason === "error" && attemptProfileId
+                    ? readPlayerOnePlanRefusal({
+                        provider,
+                        profileId: attemptProfileId,
+                        errorText: lastAssistant.errorMessage,
+                        cfg: params.config,
+                        now: Date.now(),
+                      })
+                    : undefined;
+                if (playerOnePlanRefusal && attemptProfileId) {
+                  const step = await playerOnePlanRefusals.onRefusal({
+                    refusal: playerOnePlanRefusal,
+                    profileId: attemptProfileId,
+                    model: modelId,
+                    now: Date.now(),
+                  });
+                  if (step.action === "retry") {
+                    log.info(`evt=plan_refusal_busy_retry runId=${params.runId} delayMs=${step.delayMs}`);
+                    try {
+                      await sleepWithAbort(step.delayMs, params.abortSignal);
+                    } catch (err) {
+                      const abortErr = new Error("Operation aborted", { cause: err });
+                      abortErr.name = "AbortError";
+                      throw abortErr;
+                    }
+                    continue;
+                  }
+                  // The check may have rotated the key: take the account as the check wrote it and resolve its key
+                  // again before the one retry. An account the check removed is not retried.
+                  if (
+                    step.action === "retry-after-check" &&
+                    reloadPlayerOnePlanAccount(authStore, agentDir, attemptProfileId)
+                  ) {
+                    try {
+                      await applyApiKeyInfo(attemptProfileId);
+                      continue;
+                    } catch (err) {
+                      log.warn(
+                        `evt=plan_refusal_retry_skipped runId=${params.runId} error=${err instanceof Error ? err.name : "unknown"}`,
+                      );
+                    }
+                  }
+                  if (step.action === "fail") {
+                    await recordHandedOverCost();
+                    throw step.error;
+                  }
+                }
+
                 const authFailure = isAuthAssistantError(lastAssistant);
                 const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
                 const billingFailure = isBillingAssistantError(lastAssistant);
@@ -2809,6 +2908,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     });
                   }
                   logAssistantFailoverDecision("surface_error");
+                }
+
+                // A3: the account served. A Player One AI plan account's next refusal may check the plan again, and
+                // its chat is told once per usage window when the plan runs low (no-op for any other account).
+                if (!aborted && !promptError && lastAssistant && lastAssistant.stopReason !== "error") {
+                  notePlayerOnePlanTurnServed({ profileId: attemptProfileId, sessionKey: params.sessionKey });
                 }
 
                 // The session's trigger crossed on the turn's last reply: a run
