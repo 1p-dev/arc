@@ -4,16 +4,40 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExportListItem, ExportStatusResponse, ImportStatusResponse } from "@/gateway/backupContracts";
 
-const mocks = vi.hoisted(() => ({
-  exportStatus: vi.fn<(exportId: string) => Promise<ExportStatusResponse>>(),
-  listExports: vi.fn(),
-  importStatus: vi.fn<(importId: string) => Promise<ImportStatusResponse>>(),
-  previewImport: vi.fn<(importId: string) => Promise<unknown>>(),
-  clickDownload: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  const exportStatus = vi.fn<(exportId: string) => Promise<ExportStatusResponse>>();
+  const listExports = vi.fn();
+  const importStatus = vi.fn<(importId: string) => Promise<ImportStatusResponse>>();
+  const previewImport = vi.fn<(importId: string) => Promise<unknown>>();
+  const clickDownload = vi.fn();
+  const gateway = { request: vi.fn() };
+  const backupApi = {
+    exportStatus,
+    listExports,
+    deleteExport: vi.fn(),
+    importStatus,
+    previewImport,
+    createImport: vi.fn(),
+    unlockImport: vi.fn(),
+    planImport: vi.fn(),
+    applyImport: vi.fn(),
+    confirmPull: vi.fn(),
+    goLive: vi.fn(),
+    cancelImport: vi.fn(),
+  };
+  return {
+    exportStatus,
+    listExports,
+    importStatus,
+    previewImport,
+    clickDownload,
+    gateway,
+    backupApi,
+  };
+});
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: vi.fn() }),
+  useGateway: () => mocks.gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 
@@ -21,20 +45,7 @@ vi.mock("@/gateway/backupApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/gateway/backupApi")>();
   return {
     ...actual,
-    useBackupApi: () => ({
-      exportStatus: mocks.exportStatus,
-      listExports: mocks.listExports,
-      deleteExport: vi.fn(),
-      importStatus: mocks.importStatus,
-      previewImport: mocks.previewImport,
-      createImport: vi.fn(),
-      unlockImport: vi.fn(),
-      planImport: vi.fn(),
-      applyImport: vi.fn(),
-      confirmPull: vi.fn(),
-      goLive: vi.fn(),
-      cancelImport: vi.fn(),
-    }),
+    useBackupApi: () => mocks.backupApi,
   };
 });
 
