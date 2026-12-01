@@ -444,14 +444,9 @@ export function refreshProviderDiscovery(opts?: {
       try {
         const resolved = apiKeys[normalizeProviderId(rec.id)];
         let failure: ProviderDiscoveryFailure | undefined;
-        const discovered = await discoverForProvider(
-          rec,
-          discover,
-          resolved?.apiKey,
-          (reported) => {
-            failure ??= reported;
-          },
-        );
+        const discovered = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
+          failure ??= reported;
+        });
         const { credentialSent } = discovered;
         // A CLIProxyAPI router lists every model again per prefixed account (`a1/<id>`); the pooled list keeps one row
         // per model (router full integration S4).

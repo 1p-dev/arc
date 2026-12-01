@@ -104,9 +104,17 @@ describe("discoverProviderModels", () => {
       "fetch",
       vi.fn(async () => jsonResponse(data)),
     );
-    const router = await discoverProviderModels({ type: "cliproxy", api: "openai-completions", baseUrl: "http://h/v1" });
+    const router = await discoverProviderModels({
+      type: "cliproxy",
+      api: "openai-completions",
+      baseUrl: "http://h/v1",
+    });
     expect(router.models).toEqual(["claude-opus-5-5", "meta/llama-3"]);
-    const other = await discoverProviderModels({ type: "openai_compat", api: "openai-completions", baseUrl: "http://h/v1" });
+    const other = await discoverProviderModels({
+      type: "openai_compat",
+      api: "openai-completions",
+      baseUrl: "http://h/v1",
+    });
     expect(other.models).toEqual(["claude-opus-5-5", "a1/claude-opus-5-5", "meta/llama-3"]);
   });
 });
