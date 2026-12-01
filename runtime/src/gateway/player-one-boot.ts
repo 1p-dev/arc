@@ -35,6 +35,7 @@ import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
 import { reconcileAuthProfileRegistrations } from "../agents/auth-profiles/registration-reconcile.js";
+import { installPlayerOnePlanModels } from "../agents/providers/player-one-plans.js";
 import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
@@ -45,7 +46,10 @@ import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
 import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir, playerOneWorkspaceStatePath } from "../canon/paths.js";
 import { confirmCatalogueCacheOnce } from "../catalog/catalogue-cache.js";
-import { startGatewayModelCatalogueRefresh } from "../catalog/catalogue-gateway.js";
+import {
+  reloadAfterPlayerOnePlanModelChange,
+  startGatewayModelCatalogueRefresh,
+} from "../catalog/catalogue-gateway.js";
 import { checkAndFixModelRouting } from "../catalog/model-routing-check.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
@@ -194,6 +198,11 @@ export function runPlayerOneBootSequence({
     bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolvePlayerOneConfigPath(), signal)),
   );
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
+  // A Player One AI plan's model, when a plan check stored one: the provider's one row from the first read, and a
+  // later check that changes it reloads what reads the catalogue, as a refresh's change does (A-1201-11).
+  bootTimeSync("player-one-plans:model", () =>
+    installPlayerOnePlanModels(() => reloadAfterPlayerOnePlanModelChange(log)),
+  );
   // Then check the published catalogue in the background, now and every 30
   // minutes; a newer verified one replaces it without a restart.
   startGatewayModelCatalogueRefresh(log);

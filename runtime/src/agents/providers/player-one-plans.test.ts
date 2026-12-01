@@ -17,6 +17,8 @@ import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 import type { AuthProfileStore } from "../auth-profiles.js";
 import {
+  installPlayerOnePlanModels,
+  playerOnePlanModelInUseOf,
   readPlayerOnePlanMarker,
   recordRemovedPlayerOnePlan,
   runClaimPlayerOnePlanCheck,
@@ -95,6 +97,7 @@ describe("Player One AI plan check", () => {
         rows.set(record.id, { ...record, position: rows.get(record.id)?.position ?? rows.size });
       }),
       emitCatalogChanged: vi.fn(),
+      applyPlanModel: vi.fn(() => true),
       now: () => 1_765_000_000_000,
       timeoutMs: 200,
     };
@@ -373,6 +376,103 @@ describe("Player One AI plan check", () => {
     expect(rows.get(PLAYER_ONE_PLAN_PROVIDER_ID)).toMatchObject({
       enabled: false,
       meta: { label: "kept", planCheck: { outcome: "ok" } },
+    });
+  });
+
+  describe("the plans' models (A2)", () => {
+    const HAIKU = { ref: "anthropic/claude-haiku-5-5", wire: "anthropic-messages" as const, effort: "low" };
+
+    it("keeps each held plan's model and tools on the marker, never in the check's result, and offers the plan's", async () => {
+      answer = async () => ({ status: "ok", plans: [trial({ model: HAIKU, tools: ["web_search"] })] });
+      const result = await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(JSON.stringify(result)).not.toContain("haiku");
+      expect(marker()?.models).toEqual({
+        trial: { ref: HAIKU.ref, wire: HAIKU.wire, effort: "low", tools: ["web_search"] },
+      });
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith({
+        planId: "trial",
+        displayName: "Player One AI",
+        model: { ref: HAIKU.ref, wire: HAIKU.wire, effort: "low", tools: ["web_search"] },
+      });
+    });
+
+    it("refuses a malformed model and keeps the plan's account", async () => {
+      answer = async () => ({ status: "ok", plans: [trial({ model: { ref: "not a ref" } })] });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(Object.keys(authStore.profiles)).toEqual(["player-one-provider:plan-trial"]);
+      expect(marker()?.models).toBeUndefined();
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("keeps the model through an unreachable check and drops it with none, or a plan without a key", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      answer = async () => ({ status: "unreachable" });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(Object.keys(marker()?.models ?? {})).toEqual(["trial"]);
+      answer = async () => ({ status: "ok", plans: [trial({ key: undefined })] });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(marker()?.models).toBeUndefined();
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      answer = async () => ({ status: "none" });
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      expect(marker()?.models).toBeUndefined();
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("changes the model with a later check, under the plan's display name", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      answer = async () => ({
+        status: "ok",
+        plans: [trial({ displayName: "Player One AI Pro", model: { ref: "google/gemini-4-neon", contextWindow: 200_000 } })],
+      });
+      await runPlayerOnePlanCheck({ trigger: "nudge", revision: 2 }, deps);
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith({
+        planId: "trial",
+        displayName: "Player One AI Pro",
+        model: { ref: "google/gemini-4-neon", contextWindow: 200_000, tools: [] },
+      });
+    });
+
+    it("drops a removed plan's model, so its row goes with its account", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      recordRemovedPlayerOnePlan("player-one-provider:plan-trial", deps);
+      expect(marker()?.models).toBeUndefined();
+      expect(marker()?.removedPlanIds).toEqual(["trial"]);
+      expect(deps.applyPlanModel).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("offers the first active plan holding a model, in the platform's order", () => {
+      const models = { a: { ref: "x-1", tools: [] }, b: { ref: "x-2", tools: [] } };
+      const plans = [
+        { id: "a", name: "A", displayName: "Player One AI", status: "exhausted" as const },
+        { id: "b", name: "B", displayName: "Player One AI", status: "active" as const },
+      ];
+      expect(playerOnePlanModelInUseOf({ plans, models })?.planId).toBe("b");
+      expect(playerOnePlanModelInUseOf({ plans: [plans[0]!], models })?.planId).toBe("a");
+      expect(playerOnePlanModelInUseOf({ plans, models, removedPlanIds: ["b"] })?.planId).toBe("a");
+      expect(playerOnePlanModelInUseOf({ plans })).toBeUndefined();
+    });
+
+    it("re-checks a stored model as it reads the marker", () => {
+      const read = readPlayerOnePlanMarker({
+        meta: {
+          planCheck: {
+            at: 1,
+            outcome: "ok",
+            models: { trial: { ref: "ok-1", contextWindow: -5, tools: ["web_search"] }, bad: { ref: "a b" }, "../x": { ref: "y" } },
+          },
+        },
+      });
+      expect(read?.models).toEqual({ trial: { ref: "ok-1", tools: ["web_search"] } });
+    });
+
+    it("at gateway start offers the stored model before any listener is set", async () => {
+      await runPlayerOnePlanCheck({ trigger: "request" }, deps);
+      const apply = vi.fn(() => true);
+      const listener = vi.fn();
+      installPlayerOnePlanModels(listener, { ...deps, applyPlanModel: apply });
+      expect(apply).toHaveBeenCalledWith(expect.objectContaining({ planId: "trial" }));
+      expect(listener).not.toHaveBeenCalled();
     });
   });
 });
